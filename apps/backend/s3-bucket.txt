@@ -1,0 +1,830 @@
+================================================================================
+AWS S3 BUCKET IMPLEMENTATION GUIDE FOR NESTJS
+================================================================================
+
+📦 STEP 1: INSTALL DEPENDENCIES
+================================================================================
+
+Run from: turbo-template/ (root directory)
+
+pnpm add @aws-sdk/client-s3 @aws-sdk/s3-request-presigner --filter=backend
+
+Or run from: apps/backend/
+
+pnpm add @aws-sdk/client-s3 @aws-sdk/s3-request-presigner
+
+
+📝 STEP 2: ENVIRONMENT VARIABLES
+================================================================================
+
+Add to: apps/backend/.env
+
+AWS_REGION=us-east-1
+AWS_ACCESS_KEY_ID=your-access-key-id
+AWS_SECRET_ACCESS_KEY=your-secret-access-key
+AWS_S3_BUCKET_NAME=your-bucket-name
+
+# Optional: For local development with MinIO or LocalStack
+AWS_ENDPOINT=http://localhost:9000  # Only if using local S3-compatible storage
+
+
+📁 STEP 3: CREATE S3 MODULE
+================================================================================
+
+Location: apps/backend/src/modules/s3/s3.module.ts
+
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { S3Service } from './s3.service';
+
+@Module({
+  imports: [ConfigModule],
+  providers: [S3Service],
+  exports: [S3Service],
+})
+export class S3Module {}
+
+
+📁 STEP 4: CREATE S3 SERVICE
+================================================================================
+
+Location: apps/backend/src/modules/s3/s3.service.ts
+
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  ListObjectsV2Command,
+  HeadObjectCommand,
+  CopyObjectCommand,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Readable } from 'stream';
+
+export interface UploadResult {
+  key: string;
+  url: string;
+  bucket: string;
+  size?: number;
+}
+
+export interface PresignedUrlOptions {
+  expiresIn?: number; // seconds, default: 3600 (1 hour)
+  contentType?: string;
+  metadata?: Record<string, string>;
+}
+
+@Injectable()
+export class S3Service {
+  private readonly logger = new Logger(S3Service.name);
+  private readonly s3Client: S3Client;
+  private readonly bucketName: string;
+
+  constructor(private readonly configService: ConfigService) {
+    const region = this.configService.get<string>('AWS_REGION');
+    const endpoint = this.configService.get<string>('AWS_ENDPOINT');
+
+    this.s3Client = new S3Client({
+      region,
+      credentials: {
+        accessKeyId: this.configService.get<string>('AWS_ACCESS_KEY_ID'),
+        secretAccessKey: this.configService.get<string>('AWS_SECRET_ACCESS_KEY'),
+      },
+      ...(endpoint && { endpoint }), // For local development
+    });
+
+    this.bucketName = this.configService.get<string>('AWS_S3_BUCKET_NAME');
+  }
+
+  /**
+   * Upload a file to S3
+   */
+  async uploadFile(
+    file: Express.Multer.File,
+    folder: string = '',
+  ): Promise<UploadResult> {
+    try {
+      const key = folder
+        ? `${folder}/${Date.now()}-${file.originalname}`
+        : `${Date.now()}-${file.originalname}`;
+
+      const command = new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+        Metadata: {
+          originalName: file.originalname,
+          uploadedAt: new Date().toISOString(),
+        },
+      });
+
+      await this.s3Client.send(command);
+
+      this.logger.log(`File uploaded successfully: ${key}`);
+
+      return {
+        key,
+        url: `https://${this.bucketName}.s3.amazonaws.com/${key}`,
+        bucket: this.bucketName,
+        size: file.size,
+      };
+    } catch (error) {
+      this.logger.error(`Failed to upload file: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Upload buffer to S3
+   */
+  async uploadBuffer(
+    buffer: Buffer,
+    key: string,
+    contentType: string,
+    metadata?: Record<string, string>,
+  ): Promise<UploadResult> {
+    try {
+      const command = new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+        Body: buffer,
+        ContentType: contentType,
+        Metadata: metadata,
+      });
+
+      await this.s3Client.send(command);
+
+      this.logger.log(`Buffer uploaded successfully: ${key}`);
+
+      return {
+        key,
+        url: `https://${this.bucketName}.s3.amazonaws.com/${key}`,
+        bucket: this.bucketName,
+        size: buffer.length,
+      };
+    } catch (error) {
+      this.logger.error(`Failed to upload buffer: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Get a file from S3
+   */
+  async getFile(key: string): Promise<Buffer> {
+    try {
+      const command = new GetObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+      });
+
+      const response = await this.s3Client.send(command);
+      const stream = response.Body as Readable;
+
+      return new Promise((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        stream.on('data', (chunk) => chunks.push(chunk));
+        stream.on('error', reject);
+        stream.on('end', () => resolve(Buffer.concat(chunks)));
+      });
+    } catch (error) {
+      this.logger.error(`Failed to get file: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Get a presigned URL for uploading
+   */
+  async getPresignedUploadUrl(
+    key: string,
+    options: PresignedUrlOptions = {},
+  ): Promise<string> {
+    try {
+      const command = new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+        ContentType: options.contentType,
+        Metadata: options.metadata,
+      });
+
+      const url = await getSignedUrl(this.s3Client, command, {
+        expiresIn: options.expiresIn || 3600,
+      });
+
+      this.logger.log(`Generated presigned upload URL for: ${key}`);
+      return url;
+    } catch (error) {
+      this.logger.error(`Failed to generate presigned upload URL: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Get a presigned URL for downloading
+   */
+  async getPresignedDownloadUrl(
+    key: string,
+    expiresIn: number = 3600,
+  ): Promise<string> {
+    try {
+      const command = new GetObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+      });
+
+      const url = await getSignedUrl(this.s3Client, command, { expiresIn });
+
+      this.logger.log(`Generated presigned download URL for: ${key}`);
+      return url;
+    } catch (error) {
+      this.logger.error(`Failed to generate presigned download URL: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete a file from S3
+   */
+  async deleteFile(key: string): Promise<void> {
+    try {
+      const command = new DeleteObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+      });
+
+      await this.s3Client.send(command);
+      this.logger.log(`File deleted successfully: ${key}`);
+    } catch (error) {
+      this.logger.error(`Failed to delete file: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete multiple files from S3
+   */
+  async deleteFiles(keys: string[]): Promise<void> {
+    try {
+      await Promise.all(keys.map((key) => this.deleteFile(key)));
+      this.logger.log(`Deleted ${keys.length} files successfully`);
+    } catch (error) {
+      this.logger.error(`Failed to delete files: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * List files in a folder
+   */
+  async listFiles(prefix: string = '', maxKeys: number = 1000): Promise<string[]> {
+    try {
+      const command = new ListObjectsV2Command({
+        Bucket: this.bucketName,
+        Prefix: prefix,
+        MaxKeys: maxKeys,
+      });
+
+      const response = await this.s3Client.send(command);
+      return response.Contents?.map((item) => item.Key) || [];
+    } catch (error) {
+      this.logger.error(`Failed to list files: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Check if file exists
+   */
+  async fileExists(key: string): Promise<boolean> {
+    try {
+      const command = new HeadObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+      });
+
+      await this.s3Client.send(command);
+      return true;
+    } catch (error) {
+      if (error.name === 'NotFound') {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Copy file within bucket
+   */
+  async copyFile(sourceKey: string, destinationKey: string): Promise<void> {
+    try {
+      const command = new CopyObjectCommand({
+        Bucket: this.bucketName,
+        CopySource: `${this.bucketName}/${sourceKey}`,
+        Key: destinationKey,
+      });
+
+      await this.s3Client.send(command);
+      this.logger.log(`File copied from ${sourceKey} to ${destinationKey}`);
+    } catch (error) {
+      this.logger.error(`Failed to copy file: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Get file metadata
+   */
+  async getFileMetadata(key: string): Promise<{
+    size: number;
+    contentType: string;
+    lastModified: Date;
+    metadata?: Record<string, string>;
+  }> {
+    try {
+      const command = new HeadObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+      });
+
+      const response = await this.s3Client.send(command);
+
+      return {
+        size: response.ContentLength,
+        contentType: response.ContentType,
+        lastModified: response.LastModified,
+        metadata: response.Metadata,
+      };
+    } catch (error) {
+      this.logger.error(`Failed to get file metadata: ${error.message}`);
+      throw error;
+    }
+  }
+}
+
+
+📁 STEP 5: CREATE FILE UPLOAD CONTROLLER EXAMPLE
+================================================================================
+
+Location: apps/backend/src/modules/upload/upload.controller.ts
+
+import {
+  Controller,
+  Post,
+  Get,
+  Delete,
+  UseInterceptors,
+  UploadedFile,
+  UploadedFiles,
+  Param,
+  Query,
+  BadRequestException,
+} from '@nestjs/common';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { S3Service } from '../s3/s3.service';
+
+@Controller('upload')
+export class UploadController {
+  constructor(private readonly s3Service: S3Service) {}
+
+  /**
+   * Upload single file
+   */
+  @Post('single')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadSingle(@UploadedFile() file: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException('No file provided');
+    }
+
+    return await this.s3Service.uploadFile(file, 'uploads');
+  }
+
+  /**
+   * Upload multiple files
+   */
+  @Post('multiple')
+  @UseInterceptors(FilesInterceptor('files', 10)) // Max 10 files
+  async uploadMultiple(@UploadedFiles() files: Express.Multer.File[]) {
+    if (!files || files.length === 0) {
+      throw new BadRequestException('No files provided');
+    }
+
+    const results = await Promise.all(
+      files.map((file) => this.s3Service.uploadFile(file, 'uploads')),
+    );
+
+    return results;
+  }
+
+  /**
+   * Get presigned upload URL (for client-side direct upload)
+   */
+  @Get('presigned-upload-url')
+  async getPresignedUploadUrl(
+    @Query('filename') filename: string,
+    @Query('contentType') contentType: string,
+  ) {
+    if (!filename) {
+      throw new BadRequestException('Filename is required');
+    }
+
+    const key = `uploads/${Date.now()}-${filename}`;
+    const url = await this.s3Service.getPresignedUploadUrl(key, {
+      contentType,
+      expiresIn: 3600, // 1 hour
+    });
+
+    return { url, key };
+  }
+
+  /**
+   * Get presigned download URL
+   */
+  @Get('presigned-download-url/:key')
+  async getPresignedDownloadUrl(@Param('key') key: string) {
+    const url = await this.s3Service.getPresignedDownloadUrl(key, 3600);
+    return { url };
+  }
+
+  /**
+   * Delete file
+   */
+  @Delete(':key')
+  async deleteFile(@Param('key') key: string) {
+    await this.s3Service.deleteFile(key);
+    return { message: 'File deleted successfully' };
+  }
+
+  /**
+   * List files
+   */
+  @Get('list')
+  async listFiles(@Query('prefix') prefix: string = 'uploads/') {
+    const files = await this.s3Service.listFiles(prefix);
+    return { files };
+  }
+}
+
+
+📁 STEP 6: CREATE UPLOAD MODULE
+================================================================================
+
+Location: apps/backend/src/modules/upload/upload.module.ts
+
+import { Module } from '@nestjs/common';
+import { UploadController } from './upload.controller';
+import { S3Module } from '../s3/s3.module';
+
+@Module({
+  imports: [S3Module],
+  controllers: [UploadController],
+})
+export class UploadModule {}
+
+
+📁 STEP 7: REGISTER MODULES IN APP MODULE
+================================================================================
+
+Location: apps/backend/src/app.module.ts
+
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { S3Module } from './modules/s3/s3.module';
+import { UploadModule } from './modules/upload/upload.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+    }),
+    S3Module,
+    UploadModule,
+    // ... your other modules
+  ],
+})
+export class AppModule {}
+
+
+📁 STEP 8: FILE SIZE AND TYPE VALIDATION (OPTIONAL)
+================================================================================
+
+Location: apps/backend/src/common/pipes/file-validation.pipe.ts
+
+import { PipeTransform, Injectable, BadRequestException } from '@nestjs/common';
+
+@Injectable()
+export class FileSizeValidationPipe implements PipeTransform {
+  constructor(private readonly maxSize: number = 5 * 1024 * 1024) {} // 5MB default
+
+  transform(value: Express.Multer.File) {
+    if (value.size > this.maxSize) {
+      throw new BadRequestException(
+        `File size exceeds maximum allowed size of ${this.maxSize / (1024 * 1024)}MB`,
+      );
+    }
+    return value;
+  }
+}
+
+@Injectable()
+export class FileTypeValidationPipe implements PipeTransform {
+  constructor(private readonly allowedTypes: string[]) {}
+
+  transform(value: Express.Multer.File) {
+    if (!this.allowedTypes.includes(value.mimetype)) {
+      throw new BadRequestException(
+        `File type ${value.mimetype} is not allowed. Allowed types: ${this.allowedTypes.join(', ')}`,
+      );
+    }
+    return value;
+  }
+}
+
+// Usage example:
+@Post('upload-image')
+@UseInterceptors(FileInterceptor('file'))
+async uploadImage(
+  @UploadedFile(
+    new FileSizeValidationPipe(2 * 1024 * 1024), // 2MB
+    new FileTypeValidationPipe(['image/jpeg', 'image/png', 'image/webp']),
+  )
+  file: Express.Multer.File,
+) {
+  return await this.s3Service.uploadFile(file, 'images');
+}
+
+
+📁 STEP 9: FRONTEND INTEGRATION EXAMPLES
+================================================================================
+
+A) Direct Upload (Server provides presigned URL):
+
+// 1. Get presigned URL from backend
+const response = await fetch('/upload/presigned-upload-url?filename=myfile.jpg&contentType=image/jpeg');
+const { url, key } = await response.json();
+
+// 2. Upload directly to S3 from client
+await fetch(url, {
+  method: 'PUT',
+  body: file,
+  headers: {
+    'Content-Type': 'image/jpeg',
+  },
+});
+
+console.log('File uploaded with key:', key);
+
+
+B) Traditional Upload (Through Backend):
+
+const formData = new FormData();
+formData.append('file', file);
+
+const response = await fetch('/upload/single', {
+  method: 'POST',
+  body: formData,
+});
+
+const result = await response.json();
+console.log('File URL:', result.url);
+
+
+C) Download with Presigned URL:
+
+const response = await fetch(`/upload/presigned-download-url/${fileKey}`);
+const { url } = await response.json();
+
+// Use this URL to download the file
+window.open(url, '_blank');
+
+
+📁 STEP 10: FOLDER STRUCTURE BEST PRACTICES
+================================================================================
+
+Organize your S3 bucket with a clear folder structure:
+
+your-bucket/
+├── uploads/              # General uploads
+├── images/              # Image files
+│   ├── profiles/       # User profile images
+│   ├── courses/        # Course images
+│   └── attachments/    # Attachment images
+├── documents/           # PDF, DOCX, etc.
+├── videos/              # Video files
+├── audio/               # Audio files
+├── temp/                # Temporary files (auto-delete after 24h)
+└── archived/            # Archived content
+
+Example: Set folder in upload:
+await this.s3Service.uploadFile(file, 'images/profiles');
+
+
+📁 STEP 11: S3 BUCKET CONFIGURATION (AWS Console)
+================================================================================
+
+1. Create S3 Bucket:
+   - Go to AWS S3 Console
+   - Click "Create bucket"
+   - Name: your-bucket-name
+   - Region: us-east-1 (or your preferred region)
+   - Block Public Access: Keep enabled (use presigned URLs)
+   - Enable versioning (recommended)
+
+2. CORS Configuration (for direct client uploads):
+   
+   [
+     {
+       "AllowedHeaders": ["*"],
+       "AllowedMethods": ["GET", "PUT", "POST", "DELETE"],
+       "AllowedOrigins": ["http://localhost:3000", "https://yourdomain.com"],
+       "ExposeHeaders": ["ETag"]
+     }
+   ]
+
+3. Lifecycle Rules (Optional):
+   - Auto-delete files in temp/ after 1 day
+   - Move to Glacier after 90 days for archives
+
+4. IAM User Policy:
+
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": [
+           "s3:PutObject",
+           "s3:GetObject",
+           "s3:DeleteObject",
+           "s3:ListBucket",
+           "s3:GetObjectMetadata"
+         ],
+         "Resource": [
+           "arn:aws:s3:::your-bucket-name",
+           "arn:aws:s3:::your-bucket-name/*"
+         ]
+       }
+     ]
+   }
+
+
+📁 STEP 12: TESTING
+================================================================================
+
+Location: apps/backend/src/modules/s3/s3.service.spec.ts
+
+import { Test, TestingModule } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
+import { S3Service } from './s3.service';
+
+describe('S3Service', () => {
+  let service: S3Service;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        S3Service,
+        {
+          provide: ConfigService,
+          useValue: {
+            get: jest.fn((key: string) => {
+              const config = {
+                AWS_REGION: 'us-east-1',
+                AWS_ACCESS_KEY_ID: 'test-key',
+                AWS_SECRET_ACCESS_KEY: 'test-secret',
+                AWS_S3_BUCKET_NAME: 'test-bucket',
+              };
+              return config[key];
+            }),
+          },
+        },
+      ],
+    }).compile();
+
+    service = module.get<S3Service>(S3Service);
+  });
+
+  it('should be defined', () => {
+    expect(service).toBeDefined();
+  });
+
+  // Add more tests...
+});
+
+
+📁 STEP 13: ADVANCED FEATURES (OPTIONAL)
+================================================================================
+
+A) Image Processing with Sharp:
+
+pnpm add sharp
+
+import * as sharp from 'sharp';
+
+async uploadAndResizeImage(file: Express.Multer.File) {
+  // Resize image
+  const resizedBuffer = await sharp(file.buffer)
+    .resize(800, 600, { fit: 'inside' })
+    .jpeg({ quality: 80 })
+    .toBuffer();
+
+  // Upload resized version
+  return await this.s3Service.uploadBuffer(
+    resizedBuffer,
+    `images/resized/${Date.now()}-${file.originalname}`,
+    'image/jpeg',
+  );
+}
+
+
+B) Multipart Upload for Large Files:
+
+import { Upload } from '@aws-sdk/lib-storage';
+
+async uploadLargeFile(file: Express.Multer.File) {
+  const upload = new Upload({
+    client: this.s3Client,
+    params: {
+      Bucket: this.bucketName,
+      Key: `large-files/${Date.now()}-${file.originalname}`,
+      Body: file.buffer,
+      ContentType: file.mimetype,
+    },
+  });
+
+  upload.on('httpUploadProgress', (progress) => {
+    console.log(`Uploaded ${progress.loaded} of ${progress.total} bytes`);
+  });
+
+  return await upload.done();
+}
+
+
+C) CloudFront CDN Integration:
+
+// Add to .env
+CLOUDFRONT_DOMAIN=d111111abcdef8.cloudfront.net
+
+// Update service to use CloudFront URLs
+getPublicUrl(key: string): string {
+  const domain = this.configService.get<string>('CLOUDFRONT_DOMAIN');
+  return `https://${domain}/${key}`;
+}
+
+
+📁 STEP 14: SECURITY BEST PRACTICES
+================================================================================
+
+1. Never expose AWS credentials in client-side code
+2. Use presigned URLs with short expiration times
+3. Validate file types and sizes on the server
+4. Implement rate limiting for upload endpoints
+5. Use separate IAM users with minimal permissions
+6. Enable S3 bucket versioning for backup
+7. Enable S3 bucket logging for audit trails
+8. Encrypt sensitive files at rest (S3 SSE)
+9. Use separate buckets for different environments (dev/staging/prod)
+10. Implement virus scanning for uploaded files (optional)
+
+
+📁 TROUBLESHOOTING
+================================================================================
+
+Common Issues:
+
+1. "Access Denied" Error:
+   - Check IAM user permissions
+   - Verify bucket policy
+   - Ensure credentials are correct
+
+2. CORS Errors:
+   - Configure CORS on S3 bucket
+   - Check allowed origins
+
+3. File Too Large:
+   - Increase NestJS body parser limit
+   - Use multipart upload for large files
+
+4. Slow Uploads:
+   - Use direct client upload with presigned URLs
+   - Enable S3 Transfer Acceleration
+
+5. Environment Variables Not Loading:
+   - Check .env file location
+   - Verify ConfigModule is imported
+
+
+================================================================================
+END OF GUIDE
+================================================================================
+
+You now have a complete S3 implementation! Start with the basic upload/download
+and gradually add advanced features as needed.
+
+For questions or issues, check the AWS SDK documentation:
+https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/

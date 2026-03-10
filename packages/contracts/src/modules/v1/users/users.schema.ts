@@ -1,0 +1,89 @@
+import { z } from "zod"
+
+export const UserRoleSchema = z.enum(["enduser", "supply", "inspection", "superadmin"])
+const GmailSchema = z.string().email().regex(/^[a-zA-Z0-9._%+-]+@gmail\.com$/i, "Only Gmail addresses are allowed")
+
+export const UserStatusSchema = z.enum(["active", "inactive"])
+
+export const CreateUserSchema = z.object({
+	email: GmailSchema,
+	password: z.string().min(8),
+	name: z.string().min(1),
+	image: z.string().optional(),
+	firstname: z.string().optional(),
+	lastname: z.string().optional(),
+	role: UserRoleSchema.default("enduser"),
+	phoneNumber: z.string().optional(),
+	address: z.string().optional(),
+	nationality: z.string().optional(),
+	birthdate: z.string().optional(),
+	gender: z.string().optional(),
+})
+
+export const UpdateUserSchema = z.object({
+	id: z.string(),
+	email: z.string().email().optional(),
+	name: z.string().min(1).optional(),
+	firstname: z.string().optional(),
+	lastname: z.string().optional(),
+	role: UserRoleSchema.optional(),
+	phoneNumber: z.string().optional(),
+	address: z.string().optional(),
+	nationality: z.string().optional(),
+	birthdate: z.string().optional(),
+	gender: z.string().optional(),
+	image: z.string().nullable().optional(),
+	isSuspended: z.boolean().optional(),
+})
+
+export const UserIdSchema = z.object({
+	id: z.string(),
+})
+
+export const UserSchema = z.object({
+	id: z.string(),
+	email: z.string(),
+	name: z.string(),
+	firstname: z.string().nullable(),
+	lastname: z.string().nullable(),
+	role: UserRoleSchema,
+	phoneNumber: z.string().nullable(),
+	address: z.string().nullable(),
+	nationality: z.string().nullable(),
+	birthdate: z.string().nullable(),
+	gender: z.string().nullable(),
+	image: z.string().nullable(),
+	emailVerified: z.boolean(),
+	isSuspended: z.boolean(),
+	createdAt: z.date(),
+	updatedAt: z.date(),
+})
+
+export const UserListQuerySchema = z.object({
+	role: UserRoleSchema.optional(),
+})
+
+export const ResetPasswordSchema = z.object({
+	id: z.string(),
+	newPassword: z.string().min(8),
+	initiatedBy: z.string().optional(),
+})
+
+export const ForgotPasswordRequestSchema = z.object({
+	email: z.string().email(),
+})
+
+export const ForgotPasswordResetSchema = z.object({
+	email: z.string().email(),
+	token: z.string().min(10),
+	newPassword: z.string().min(8),
+})
+
+export const UserEsignSchema = z.object({
+	esign: z.string().nullable(),
+})
+
+export const UpdateUserEsignSchema = z.object({
+	id: z.string(),
+	esign: z.string().nullable(),
+})

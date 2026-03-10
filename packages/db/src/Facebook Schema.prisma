@@ -1,0 +1,1789 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model PPMP {
+  id             String        @id @default(cuid())
+  fiscal_year    Int
+  status         ProjectStatus @default(DRAFT)
+  head_signature String?
+  user_signature String?
+  prepared_by_id String
+  office_id      String
+  approved_by_id String?
+  date_submitted DateTime?
+  date_approved  DateTime?
+  remarks        String?
+  ApprovedBy     Users?        @relation("PPMPApprovedBy", fields: [approved_by_id], references: [id])
+  Office         Office        @relation(fields: [office_id], references: [id])
+  PreparedBy     Users         @relation("PPMPPreparedBy", fields: [prepared_by_id], references: [id])
+  PPMPProjects   PPMPProject[] @relation("PPMPToPPMPProjects")
+
+  @@map("ppmp")
+}
+
+model PPMPProject {
+  id                  String            @id @default(cuid())
+  ppmp_id             String
+  procurement_mode_id String
+  project_title       String
+  project_code        String?
+  project_description String
+  classifications     String[]
+  user_budget_id      String
+  abc                 Float?
+  contract_scope      String?
+  app_id              String?
+  status              ProjectStatus     @default(DRAFT)
+  PPMPItem            PPMPItem[]
+  PPMP                PPMP              @relation("PPMPToPPMPProjects", fields: [ppmp_id], references: [id])
+  ProcurementMode     ProcurementMode   @relation(fields: [procurement_mode_id], references: [id])
+  UserBudget          UserBudget        @relation(fields: [user_budget_id], references: [id])
+  PurchaseRequest     PurchaseRequest?
+  ConferenceEvent     ConferenceEvent[] @relation("ConferenceEventToPPMPProject")
+  PPMPSchedule        PPMPSchedule[]    @relation("PPMPProjectToPPMPSchedule")
+
+  @@map("ppmp_projects")
+}
+
+model ProcurementProcess {
+  id                  String            @id @default(cuid())
+  name                String
+  process_order       Int
+  procurement_mode_id ProcurementMethod
+
+  @@map("procurement_process")
+}
+
+model ProcurementMode {
+  id          String            @id @default(cuid())
+  mode_name   String
+  method      ProcurementMethod
+  PPMPProject PPMPProject[]
+
+  @@map("procurement_modes")
+}
+
+model FundSource {
+  id          String   @id @default(cuid())
+  source_name String
+  APP         APP[]
+  Budget      Budget[]
+
+  @@map("funding_sources")
+}
+
+model Budget {
+  id               String       @id @default(cuid())
+  office_id        String
+  fund_id          String
+  created_by       String
+  fiscal_year      Int
+  budget_name      String
+  allocated_budget Float
+  used_amount      Float
+  date_created     DateTime
+  budget_type      BudgetType
+  FundSource       FundSource   @relation(fields: [fund_id], references: [id])
+  Office           Office       @relation(fields: [office_id], references: [id])
+  UserBudget       UserBudget[]
+
+  @@map("budgets")
+}
+
+model UserBudget {
+  id               String        @id @default(cuid())
+  user_id          String
+  budget_id        String
+  allocated_amount Float
+  used_amount      Float
+  date_allocated   DateTime
+  PPMPProject      PPMPProject[]
+  Budget           Budget        @relation(fields: [budget_id], references: [id])
+  Users            Users         @relation(fields: [user_id], references: [id])
+
+  @@map("user_budgets")
+}
+
+model PPMPItem {
+  id                      String      @id @default(cuid())
+  ppmp_project_id         String
+  quantity_required       Int
+  unit_of_measurement     String
+  estimated_unit_cost     Float
+  estimated_total_cost    Float
+  classification          String
+  technical_specification String?
+  scope_of_work           String?
+  terms_of_reference      String?
+  PPMPProject             PPMPProject @relation(fields: [ppmp_project_id], references: [id])
+
+  @@map("ppmp_items")
+}
+
+model PPMPSchedule {
+  id          String        @id @default(cuid())
+  ppmp_id     String
+  milestone   String
+  date        DateTime
+  PPMPProject PPMPProject[] @relation("PPMPProjectToPPMPSchedule")
+
+  @@map("ppmp_schedules")
+}
+
+model Approvals {
+  id              String         @id @default(cuid())
+  approver_id     String
+  entity_id       String
+  approval_status ApprovalStatus
+  remarks         String?
+  signature       String?
+  timestamp       DateTime
+  document_id     String
+  Approver        Approver       @relation(fields: [approver_id], references: [id])
+
+  @@map("approvals")
+}
+
+model Approver {
+  id             String      @id @default(cuid())
+  user_id        String
+  entity_id      String
+  name           String
+  approval_order Int
+  process_id     String?
+  Approvals      Approvals[]
+  Users          Users       @relation(fields: [user_id], references: [id])
+
+  @@map("approvers")
+}
+
+model Entity {
+  id          Int        @id @default(autoincrement())
+  name        EntityType
+  description String?
+
+  @@map("entities")
+}
+
+model APP {
+  id                      String     @id @default(cuid())
+  fund_source             String
+  prepared_by             String
+  approvals_id            String
+  fiscal_year             Int
+  date_prepared           DateTime
+  date_approved           DateTime?
+  total_quantity_required Int
+  total_estimated_cost    Float
+  FundSource              FundSource @relation(fields: [fund_source], references: [id])
+  Users                   Users      @relation(fields: [prepared_by], references: [id])
+
+  @@map("app")
+}
+
+model PurchaseRequest {
+  id                        String        @id @default(cuid())
+  prNo                      String
+  user_id                   String
+  office_id                 String
+  project_id                String        @unique
+  current_approver_level    Int
+  current_procurement_level Int?
+  request_date              DateTime
+  status                    RequestStatus
+  signature                 String?
+  Contract                  Contract[]
+  Office                    Office        @relation(fields: [office_id], references: [id])
+  PPMPProject               PPMPProject   @relation(fields: [project_id], references: [id])
+  Users                     Users         @relation(fields: [user_id], references: [id])
+
+  @@map("purchase_requests")
+}
+
+model VendorInfo {
+  id          String @id @default(cuid())
+  companyName String
+  tin         String
+  address     String
+  telFax      String
+  email       String
+
+  @@map("vendor_info")
+}
+
+model Department {
+  id     String   @id @default(cuid())
+  name   String
+  Office Office[]
+  Asset  Asset[]
+
+  @@map("departments")
+}
+
+model Building {
+  id              String    @id @default(cuid())
+  name            String
+  address         String
+  numberOfFloors  Int
+  dateConstructed DateTime?
+  Office          Office[]
+
+  @@map("buildings")
+}
+
+model Office {
+  id              String            @id @default(cuid())
+  department_id   String
+  building_id     String?
+  name            String
+  roomNumber      String?
+  Budget          Budget[]
+  Building        Building?         @relation(fields: [building_id], references: [id])
+  Department      Department        @relation(fields: [department_id], references: [id])
+  PPMP            PPMP[]
+  PurchaseRequest PurchaseRequest[]
+  Users           Users[]
+
+  @@map("offices")
+}
+
+model Users {
+  id              String            @id @default(cuid())
+  fullname        String
+  username        String            @unique
+  password        String
+  position        String?
+  user_type       UserType
+  role            UserRole
+  isAdmin         Boolean?
+  profile         String
+  officeId        String
+  APP             APP[]
+  Approver        Approver[]
+  PPMPApproved    PPMP[]            @relation("PPMPApprovedBy")
+  PPMPPrepared    PPMP[]            @relation("PPMPPreparedBy")
+  PurchaseRequest PurchaseRequest[]
+  UserBudget      UserBudget[]
+  office          Office            @relation(fields: [officeId], references: [id])
+  SupplierDetails SupplierDetails?  @relation("UserSupplierDetails")
+
+  @@map("users")
+}
+
+model Contract {
+  id                   String                 @id @default(cuid())
+  purchase_request_id  String
+  contractor_name      String
+  contract_amount      Float
+  contract_date        DateTime
+  start_date           DateTime
+  end_date             DateTime
+  status               ContractStatus
+  PurchaseRequest      PurchaseRequest        @relation(fields: [purchase_request_id], references: [id])
+  InspectionAcceptance InspectionAcceptance[]
+  Payment              Payment[]
+
+  @@map("contracts")
+}
+
+model InspectionAcceptance {
+  id              String   @id @default(cuid())
+  contract_id     String
+  inspected_by    Int
+  inspection_date DateTime
+  signature       String
+  remarks         String?
+  Contract        Contract @relation(fields: [contract_id], references: [id])
+
+  @@map("inspection_acceptance")
+}
+
+model Payment {
+  id                        String        @id @default(cuid())
+  contract_id               String
+  disbursement_voucher_date DateTime
+  payment_date              DateTime
+  amount_paid               Float
+  payment_method            PaymentMethod
+  Contract                  Contract      @relation(fields: [contract_id], references: [id])
+
+  @@map("payments")
+}
+
+model AuditTrail {
+  id           String      @id @default(cuid())
+  entity_id    String
+  record_id    String
+  approvals_id String
+  action       AuditAction
+  performed_by String
+  performed_at DateTime
+  remarks      String?
+
+  @@map("audit_trail")
+}
+
+model Notification {
+  id         Int              @id @default(autoincrement())
+  message    String
+  type       NotificationType
+  created_at DateTime
+  is_read    Boolean
+  office_id  String?
+  user_id    String?
+  role       UserRole?
+
+  @@map("notifications")
+}
+
+model Document {
+  id                     String   @id @default(cuid())
+  procurement_process_id String
+  entity_id              Int
+  record_id              Int
+  file_path              String
+  uploaded_by            Int
+  upload_date            DateTime
+
+  @@map("documents")
+}
+
+model ConferenceEvent {
+  id          String        @id @default(cuid())
+  ppmp_id     String
+  date        DateTime
+  event_time  DateTime
+  mode        EventMode
+  platform    String?
+  type        EventType
+  created_by  String
+  created_at  DateTime
+  Invitation  Invitation[]
+  PPMPProject PPMPProject[] @relation("ConferenceEventToPPMPProject")
+
+  @@map("conference_events")
+}
+
+model Invitation {
+  id              String          @id @default(cuid())
+  event_id        String
+  ppmp_id         String
+  date            DateTime
+  time            DateTime
+  mode            EventMode
+  platform        String?
+  participants    String[]
+  type            EventType
+  sent_by         String
+  sent_at         DateTime
+  ConferenceEvent ConferenceEvent @relation(fields: [event_id], references: [id])
+
+  @@map("invitations")
+}
+
+model PaymentTerm {
+  id                 String  @id @default(cuid())
+  code               String
+  name               String
+  description        String
+  days               Int
+  percentageRequired Float
+  isActive           Boolean
+
+  @@map("payment_terms")
+}
+
+model Category {
+  id          String  @id @default(uuid())
+  name        String
+  code        String
+  description String
+  status      String  @default("Active")
+  Asset       Asset[]
+
+  @@map("categories")
+}
+
+model Asset {
+  id             String  @id @default(uuid())
+  propertyNumber String  @unique // COA REQUIRED - Primary identifier
+  name           String // Asset description/name
+  categoryId     String? // Optional until classified
+  propertyTypeId String?
+
+  // Acquisition Info
+  acquisitionDate   DateTime // COA: Date Acquired
+  acquisitionSource AcquisitionSource? // Purchase/Donation/Transfer/Fabrication/Lease
+  acquisitionNo     String? // Reference to acquisition record
+  purchaseCost      Float
+  vendor            String?
+  invoice           String?
+  poNumber          String? // Purchase Order reference
+
+  // Physical Details
+  serialNumber  String? // Optional - not all assets have serial numbers
+  model         String?
+  barcode       String? // Generated during classification
+  qrCode        String? // Generated during classification
+  image         String?
+  unitOfMeasure String  @default("unit") // unit, set, piece, lot, etc. - flexible
+  quantity      Int     @default(1) // For grouped identical items
+
+  // COA Required Fields
+  fundCluster         String @default("01") // e.g., "01 - General Fund"
+  entityName          String @default("Local Government Unit") // Government entity name
+  estimatedUsefulLife Int? // In years, for depreciation
+
+  // Assignment/Custody
+  departmentId            String?
+  locationId              String?
+  accountableOfficer      String? // COA: Person responsible
+  accountableOfficerEmail String? // For tracking
+  designation             String? // Officer's position
+  issueDate               DateTime? // Date asset was issued to current officer
+  parNo                   String? // Property Acknowledgment Receipt number
+  icsNo                   String? // Inventory Custodian Slip number
+
+  // Status & Condition
+  status    AssetStatus     @default(ACTIVE)
+  condition AssetCondition? @default(GOOD)
+
+  // Depreciation Tracking
+  isDepreciable           Boolean            @default(false)
+  salvageValue            Float? // Value at end of useful life
+  annualDepreciation      Float? // Calculated based on cost, salvage value, useful life
+  accumulatedDepreciation Float?              @default(0) // Total depreciation to date
+  lastDepreciationDate    DateTime? // Last time depreciation was calculated
+  depreciationMethod      DepreciationMethod? @default(STRAIGHT_LINE)
+
+  // Financial
+  depreciation Float  @default(0) // Deprecated: use accumulatedDepreciation
+  currentValue Float? // Book value after depreciation (purchaseCost - accumulatedDepreciation)
+  bookValue    Float? // Same as currentValue, for COA compliance
+
+  // Documentation
+  warrantyExpiry   DateTime?
+  ownershipDetails String?
+  notes            String?
+  remarks          String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  category     Category?     @relation(fields: [categoryId], references: [id])
+  department   Department?   @relation(fields: [departmentId], references: [id])
+  location     Location?     @relation(fields: [locationId], references: [id])
+  propertyType PropertyType? @relation(fields: [propertyTypeId], references: [id])
+
+  // Asset lifecycle records
+  RepairHistory        RepairHistory[]
+  AssetIssuanceItem    AssetIssuanceItem[]
+  AssetTransfer        AssetTransfer[]      @relation("AssetTransfers")
+  AssetReturnItem      AssetReturnItem[]
+  AssetPullout         AssetPullout[]
+  AssetDisposalItem    AssetDisposalItem[]
+  DepreciationRecord   DepreciationRecord[]
+
+  @@map("assets")
+}
+
+// Asset Acquisition - Track acquisition of assets from various sources
+model AssetAcquisition {
+  id              String   @id @default(uuid())
+  acquisitionNo   String   @unique // e.g., "ACQ-2025-001"
+  acquisitionDate DateTime
+  acquisitionType String // Purchase, Donation, Transfer, Fabrication
+  source          String // Purchase, Donation, Transfer from Other Agency, Fabrication
+
+  // Source-specific details
+  supplier       String?
+  poNumber       String? // Purchase Order reference
+  donorName      String? // For donations
+  transferorName String? // For transfers
+
+  // Description and value
+  description String
+  totalValue  Float
+  itemCount   Int
+
+  // Status tracking
+  status     AcquisitionStatus @default(PENDING) // Tracks receipt and verification workflow
+  receivedBy String
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  items AssetAcquisitionItem[]
+
+  @@map("asset_acquisitions")
+}
+
+// Asset Acquisition Items - Individual items in an acquisition
+model AssetAcquisitionItem {
+  id             String  @id @default(uuid())
+  acquisitionId  String
+  propertyNumber String
+  description    String
+  unitOfMeasure  String
+  quantity       Int
+  unitCost       Float
+  serialNumber   String?
+  model          String?
+  remarks        String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  acquisition AssetAcquisition @relation(fields: [acquisitionId], references: [id], onDelete: Cascade)
+
+  @@map("asset_acquisition_items")
+}
+
+model RepairHistory {
+  id          String   @id @default(uuid())
+  assetId     String
+  description String
+  date        DateTime
+  cost        Float
+  asset       Asset    @relation(fields: [assetId], references: [id])
+
+  @@map("repair_history")
+}
+
+// Asset Issuance - Track when assets are issued to officers/departments
+model AssetIssuance {
+  id        String   @id @default(uuid())
+  issueNo   String   @unique // e.g., "ISS-2025-001"
+  issueDate DateTime @default(now())
+
+  // Recipient details
+  issuedTo     String // Name of person receiving the asset
+  designation  String // Position of recipient
+  departmentId String? // Department receiving the asset
+
+  // Document references
+  parNo String? // Property Acknowledgment Receipt number
+  icsNo String? // Inventory Custodian Slip number
+
+  // Issuance details
+  purpose    String? // Purpose of issuance
+  duration   String? // "permanent", "temporary", "1-3 months", etc.
+  entityName String? // Government entity name
+
+  // Status & tracking - ISSUANCE LEVEL STATUS (not asset status)
+  status   AssetIssuanceStatus  @default(PENDING) // Starts as PENDING, requires approval before ISSUED
+  remarks  String?
+  issuedBy String // Name/ID of person who issued the asset
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  items AssetIssuanceItem[]
+
+  @@map("asset_issuances")
+}
+
+// Asset Issuance Items - Individual assets in an issuance
+model AssetIssuanceItem {
+  id          String  @id @default(uuid())
+  issuanceId  String
+  assetId     String
+  quantity    Int     @default(1)
+  remarks     String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  issuance AssetIssuance @relation(fields: [issuanceId], references: [id], onDelete: Cascade)
+  asset    Asset         @relation(fields: [assetId], references: [id])
+
+  @@map("asset_issuance_items")
+}
+
+// Asset Transfer - Track movements between users/departments/locations
+model AssetTransfer {
+  id           String   @id @default(uuid())
+  transferNo   String   @unique // e.g., "TRF-2025-001"
+  assetId      String
+  transferDate DateTime @default(now())
+
+  // From details
+  fromUser        String
+  fromDepartment  String
+  fromDesignation String
+  fromLocation    String?
+
+  // To details
+  toUser        String
+  toDepartment  String
+  toDesignation String
+  toLocation    String?
+
+  // Transfer details
+  transferType String // department, user, location, temporary, permanent
+  reason       String
+  notes        String?
+
+  // Approval & completion
+  transferredBy String // Person who initiated transfer
+  approvedBy    String? // Approver name
+  approvedDate  DateTime?
+  completedDate DateTime?
+
+  // Status tracking
+  status AssetTransferStatus @default(PENDING)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  asset Asset @relation("AssetTransfers", fields: [assetId], references: [id])
+
+  @@map("asset_transfers")
+}
+
+// Asset Return - Track assets returned to property office
+model AssetReturn {
+  id         String   @id @default(uuid())
+  returnNo   String   @unique // e.g., "RET-2025-001"
+  returnDate DateTime @default(now())
+
+  // Return details
+  returnedBy   String // Name of person returning
+  returnedFrom String // Department/location returning from
+  receivedBy   String // Property officer receiving
+
+  // Reason
+  reason  String // end_of_use, transfer, repair, separation, etc.
+  remarks String?
+
+  // Processing
+  status       AssetReturnStatus @default(PENDING)
+  approvedBy   String?
+  approvedDate DateTime?
+
+  // Next action
+  nextAction String? // reissue, repair, disposal, storage
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  items AssetReturnItem[]
+
+  @@map("asset_returns")
+}
+
+// Asset Return Items - Individual assets in a return
+model AssetReturnItem {
+  id          String  @id @default(uuid())
+  returnId    String
+  assetId     String
+  quantity    Int     @default(1)
+  condition   String // excellent, good, fair, poor, damaged, beyond_repair
+  remarks     String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  return AssetReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  asset  Asset      @relation(fields: [assetId], references: [id])
+
+  @@map("asset_return_items")
+}
+
+// Asset Pullout - Temporary removal for maintenance, repair, inspection, etc.
+model AssetPullout {
+  id          String   @id @default(uuid())
+  pulloutNo   String   @unique // e.g., "PLO-2025-001"
+  assetId     String
+  pulloutDate DateTime @default(now())
+
+  // Pullout details
+  requestedBy String // Person requesting pullout
+  department  String
+  type        String // maintenance, repairs, inspection, audit, etc.
+  reason      String // Detailed reason for pullout
+
+  // Timeline
+  expectedReturn DateTime?
+  actualReturn   DateTime?
+
+  // Status & tracking
+  status  AssetPulloutStatus @default(PENDING)
+  remarks String?
+
+  // Return condition (filled when returned)
+  returnCondition String? // excellent, good, fair, poor, damaged
+  returnRemarks   String?
+
+  // Approval
+  approvedBy   String?
+  approvedDate DateTime?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  asset Asset @relation(fields: [assetId], references: [id])
+
+  @@map("asset_pullouts")
+}
+
+// Asset Disposal - Track disposal process (sale, donation, destruction, etc.)
+model AssetDisposal {
+  id         String @id @default(uuid())
+  disposalNo String @unique // e.g., "DSP-2025-001"
+
+  // Disposal details (shared across all items)
+  disposalType   String // sale, donation, destruction, transfer, barter, trade_in
+  disposalMethod String? // public_bidding, negotiated, etc.
+  reason         String // worn_out, obsolete, unserviceable, etc.
+
+  // Processing
+  initiatedBy   String
+  initiatedDate DateTime @default(now())
+
+  // IIRUP/WCGP Report details (for future implementation)
+  reportType     String? // IIRUP or WCGP
+  reportDate     DateTime?
+  classification String? // unserviceable, obsolete, idle, etc.
+  findings       String? // Inspection findings
+
+  // Approval workflow
+  status        DisposalStatus @default(PENDING)
+  approvedBy    String?
+  approvedDate  DateTime?
+  completedDate DateTime?
+
+  // Recipient (if donation/transfer)
+  recipientName String?
+  recipientType String? // government_agency, non_profit, etc.
+
+  // Documentation
+  remarks       String?
+  certificateNo String? // Certificate of disposal/transfer
+
+  // Financial totals (aggregated from items)
+  totalEstimatedValue Float? // Sum of all items' estimated values
+  totalActualValue    Float? // Actual amount received (if sold)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  items AssetDisposalItem[]
+
+  @@map("asset_disposals")
+}
+
+// Asset Disposal Items - Individual assets in a disposal
+model AssetDisposalItem {
+  id          String @id @default(uuid())
+  disposalId  String
+  assetId     String
+
+  // Asset-specific disposal details
+  condition      String // Current condition of this specific asset
+  acquisitionCost Float? // Original cost
+  bookValue      Float? // Current book value
+  estimatedValue Float? // Estimated disposal value for this asset
+  actualValue    Float? // Actual amount received for this asset (if sold)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  disposal AssetDisposal @relation(fields: [disposalId], references: [id], onDelete: Cascade)
+  asset   Asset          @relation(fields: [assetId], references: [id])
+
+  @@map("asset_disposal_items")
+}
+
+// Depreciation Records - Track periodic depreciation calculations
+model DepreciationRecord {
+  id      String @id @default(uuid())
+  assetId String
+
+  // Depreciation period
+  periodYear      Int // Year of depreciation
+  periodMonth     Int? // Month (optional, for monthly depreciation)
+  calculationDate DateTime @default(now())
+
+  // Values at calculation
+  bookValueBefore    Float // Book value before this depreciation
+  depreciationAmount Float // Amount depreciated in this period
+  bookValueAfter     Float // Book value after this depreciation
+
+  // Depreciation details
+  method String @default("Straight Line")
+  rate   Float? // Depreciation rate (if applicable)
+
+  // Metadata
+  calculatedBy String? // User who ran the calculation
+  remarks      String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relations
+  asset Asset @relation(fields: [assetId], references: [id])
+
+  @@unique([assetId, periodYear, periodMonth])
+  @@map("depreciation_records")
+}
+
+model Transfer {
+  id                  String   @id @default(uuid())
+  fromWarehouseId     String
+  toWarehouseId       String
+  noOfProducts        Int
+  quantityTransferred Int
+  refNumber           String
+  date                DateTime
+
+  @@map("transfers")
+}
+
+model Items {
+  id          String    @id @default(uuid())
+  product     String
+  barcode     String    @unique
+  warehouseId String
+  category    String
+  quantity    Int
+  dateAdded   DateTime
+  description String
+  imageFile   String?
+  imageUrl    String?
+  minimumQty  Int
+  unit        String
+  status      String
+  brand       String?
+  subCategory String?
+  Warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+
+  @@map("items")
+}
+
+model Warehouse {
+  id       String  @id @default(uuid())
+  name     String
+  building String
+  Items    Items[]
+
+  @@map("warehouses")
+}
+
+model Location {
+  id          String  @id @default(cuid())
+  name        String
+  address     String?
+  description String?
+  code        String?
+  Asset       Asset[]
+
+  @@map("locations")
+}
+
+model PropertyType {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  code        String?
+  Asset       Asset[]
+
+  @@map("property_types")
+}
+
+model Person {
+  id       Int    @id @default(autoincrement())
+  name     String
+  image    String
+  position String
+
+  @@map("persons")
+}
+
+model DocumentCategory {
+  id      String   @id @default(uuid())
+  name    String
+  key     String
+  checked Boolean?
+
+  @@map("document_categories")
+}
+
+enum ProcurementMethod {
+  Public
+  Alternative
+}
+
+enum BudgetType {
+  MOOE
+  CO
+}
+
+enum ProjectStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum ApprovalStatus {
+  Approved
+  Rejected
+}
+
+enum EntityType {
+  PPMP
+  PurchaseRequest
+  APP
+  ProcurementProcess
+  Contract
+  InspectionAcceptance
+  Payment
+}
+
+enum RequestStatus {
+  Draft
+  Pending
+  Approved
+}
+
+enum UserType {
+  SuperAdmin
+  Admin
+  User
+  Head
+}
+
+enum UserRole {
+  superadmin
+  accounting
+  supply
+  bac
+  inspection
+  enduser
+  president
+  supplier
+  asset_manager
+}
+
+enum ContractStatus {
+  Active
+  Completed
+  Terminated
+}
+
+enum AssetStatus {
+  // Acquisition & Classification
+  PENDING_CLASSIFICATION // Just acquired, needs classification
+  CLASSIFIED // Classified but not yet issued
+
+  // Active Use
+  ACTIVE // In active use by assigned officer
+  ISSUED // Formally issued via PAR/ICS
+
+  // Temporary States
+  IN_TRANSIT // Being transferred
+  PULLED_OUT // Temporarily removed for maintenance/inspection
+  UNDER_MAINTENANCE
+  UNDER_REPAIR
+
+  // Inactive States
+  INACTIVE // Not in use but available
+  RETURNED // Returned to property office
+  IN_STORAGE // Stored, not assigned
+
+  // Disposal Process
+  FOR_DISPOSAL // Marked for disposal
+  DISPOSAL_PENDING // Awaiting disposal approval
+  DISPOSED // Disposal completed
+
+  // Loss
+  LOST
+  STOLEN
+
+  // Depreciation
+  FULLY_DEPRECIATED // Reached end of useful life
+}
+
+enum DisposalStatus {
+  PENDING   // Disposal request created, awaiting approval
+  APPROVED  // Disposal approved, ready for execution
+  COMPLETED // Disposal process completed
+  CANCELLED // Disposal request cancelled
+}
+
+enum AssetCondition {
+  EXCELLENT
+  GOOD
+  FAIR
+  POOR
+  UNSERVICEABLE
+}
+
+enum AcquisitionSource {
+  PURCHASE
+  DONATION
+  TRANSFER
+  FABRICATION
+  LEASE
+}
+
+// Philippine COA-approved depreciation methods
+enum DepreciationMethod {
+  STRAIGHT_LINE // Most common: Equal depreciation per period
+  DECLINING_BALANCE // Accelerated depreciation method
+  SUM_OF_YEARS_DIGITS // Front-loaded depreciation
+}
+
+// Asset Acquisition Status - Tracks the receipt and verification workflow
+enum AcquisitionStatus {
+  PENDING // Pending receipt - acquisition created but items not yet received
+  RECEIVED // Items received and counted
+  VERIFIED // Items verified and ready to create individual assets for classification
+  CANCELLED // Acquisition cancelled
+}
+
+// Asset Issuance Status - Tracks the status of asset issuances
+enum AssetIssuanceStatus {
+  PENDING // Pending approval or processing
+  ISSUED // Assets have been issued to recipient
+  RECEIVED // Recipient has confirmed receipt
+  RETURNED // Assets have been returned
+  CANCELLED // Issuance was cancelled
+}
+
+// Asset Transfer Status - Tracks the status of asset transfers
+enum AssetTransferStatus {
+  PENDING // Transfer request created, awaiting approval
+  IN_TRANSIT // Asset is being transferred
+  COMPLETED // Transfer completed successfully
+  CANCELLED // Transfer was cancelled
+}
+
+// Asset Return Status - Tracks the status of asset returns
+enum AssetReturnStatus {
+  PENDING // Return request created, awaiting processing
+  APPROVED // Return approved
+  RETURNED // Assets have been returned
+  COMPLETED // Return process completed
+  FOR_DISPOSAL // Returned assets marked for disposal
+}
+
+// Asset Pullout Status - Tracks the status of asset pullouts
+enum AssetPulloutStatus {
+  PENDING // Pullout request created, awaiting approval
+  APPROVED // Pullout approved
+  PULLED_OUT // Asset has been pulled out
+  RETURNED // Asset has been returned
+  OVERDUE // Asset pullout is overdue
+  CANCELLED // Pullout was cancelled
+}
+
+enum PaymentMethod {
+  Check
+  ADA
+}
+
+enum AuditAction {
+  Created
+  Updated
+  Approved
+  Rejected
+  Deleted
+  Cancelled
+  Completed
+  Confirmed
+  Verified
+  Returned
+  Issued
+  Submitted
+  Received
+}
+
+enum NotificationType {
+  info
+  success
+  warning
+  error
+}
+
+enum EventMode {
+  Online
+  InPerson
+  Hybrid
+}
+
+model RequestItem {
+  id                    String    @id @default(cuid())
+  itemcode              String    @map("itemcode")
+  codenumber            String    @map("codenumber")
+  department            String
+  requestedby           String    @map("requestedby")
+  daterequest           DateTime  @map("daterequest")
+  dateapproved          DateTime? @map("dateapproved")
+  approvedby            String?   @map("approvedby")
+  approverposition      String?   @map("approverposition")
+  dateissued            DateTime? @map("dateissued")
+  issuedby              String?   @map("issuedby")
+  issuerposition        String?   @map("issuerposition")
+  datedelivered         DateTime? @map("datedelivered")
+  status                String    @default("Pending")
+  purpose               String?
+  remarks               String?
+  deliverylocation      String?   @map("deliverylocation")
+  isbeingdelivered      Boolean   @default(false) @map("isbeingdelivered")
+  previousrequestid     String?   @map("previousrequestid")
+  isresubmission        Boolean   @default(false) @map("isresubmission")
+  originalreturnremarks String?   @map("originalreturnremarks")
+  items                 Json? // Store RequestItemDetail array as JSON
+  deliverystatus        String?   @map("deliverystatus") // Track delivery completion status
+  deliveredstockid      String?   @map("deliveredstockid") // Link to DeliveredStock
+  deliverycompletedate  DateTime? @map("deliverycompletedate") // When delivery was completed
+  deliveryremarks       String?   @map("deliveryremarks") // Additional delivery notes
+
+  @@map("request_items")
+}
+
+model RequestItemDetail {
+  id                String  @id @default(cuid())
+  requestItemId     String
+  stockNo           String
+  itemName          String
+  itemType          String
+  unit              String
+  quantity          Int
+  issueQuantity     Int?
+  stockAvailable    String  @default("no")
+  remarks           String?
+  availableQuantity Int?
+
+  @@map("request_item_details")
+}
+
+model DeliveryReceipt {
+  id                   String                 @id @default(cuid())
+  receipt_number       String
+  supplier_id          String
+  department_id        String?
+  department_name      String?
+  supplier_name        String
+  delivery_date        DateTime
+  supporting_documents String[]
+  total_amount         Float
+  notes                String?
+  status               DRStatus               @default(UNVERIFIED)
+  purchase_order       String?
+  stocked              Boolean                @default(false)
+  receipt_files        String[]
+  supplier_tin         String
+  created_at           DateTime               @default(now())
+  updated_at           DateTime               @updatedAt
+  hasInvoice           Boolean                @default(false)
+  vatType              VATType                @default(VAT)
+  deliveryReceiptItems DeliveryReceiptItems[]
+
+  @@map("delivery_receipts")
+}
+
+model InventoryLocation {
+  id       String  @id @default(cuid())
+  name     String
+  officeId String
+  capacity Int
+  notes    String?
+
+  @@map("inventory_locations")
+}
+
+model Inventory {
+  id           String    @id @default(cuid())
+  itemName     String
+  locationId   String
+  quantity     Int
+  dateAcquired DateTime?
+  notes        String?
+
+  @@map("inventory")
+}
+
+model DeliveryReceiptItems {
+  id                String          @id @default(cuid())
+  deliveryReceiptId String
+  stockId           String
+  quantity          Int
+  unitPrice         Float?
+  totalPrice        Float?
+  deliveryReceipt   DeliveryReceipt @relation(fields: [deliveryReceiptId], references: [id])
+
+  @@map("delivery_receipt_items")
+}
+
+enum EventType {
+  PreProcurement
+  PreBidding
+}
+
+model SupplierDetails {
+  id             String  @id @default(cuid())
+  name           String?
+  User_id        String  @unique
+  contact_person String
+  contact_number String
+  email          String
+  address        String
+  tin_number     String
+  sec_number     String
+  dti_number     String
+  mayors_permit  String
+
+  // Relations
+  user            Users           @relation("UserSupplierDetails", fields: [User_id], references: [id])
+  purchase_orders PurchaseOrder[]
+
+  @@map("supplier_details")
+}
+
+model ICS {
+  ics_no                String   @id
+  fund_cluster          String
+  entity_name           String
+  date                  DateTime
+  inventory_item_no     String
+  quantity              Int
+  unit                  String
+  unit_cost             Float
+  description           String?
+  estimated_useful_life String
+  created_at            DateTime @default(now())
+  updated_at            DateTime @updatedAt
+
+  @@map("ics")
+}
+
+model IAR {
+  id           String   @id @default(cuid())
+  iar_no       String
+  po_no        String
+  supplier     String
+  date         DateTime
+  invoice_no   String
+  total_amount Float
+  status       String
+  remarks      String?
+  created_at   DateTime @default(now())
+
+  @@map("iar")
+}
+
+model RPCI {
+  id                  String   @id @default(cuid())
+  rpci_no             String
+  fund_cluster        String
+  date                DateTime
+  department          String
+  accountable_officer String
+  total_value         Float
+  status              String
+  remarks             String
+  created_at          DateTime @default(now())
+
+  @@map("rpci")
+}
+
+model RPCPPE {
+  id                 String       @id @default(cuid())
+  rpcppeNo           String
+  entityName         String
+  fundCluster        String
+  accountableOfficer String
+  designation        String
+  accountabilityDate DateTime
+  date               DateTime
+  totalValue         Float
+  remarks            String
+  status             String       @default("draft")
+  items              RPCPPEItem[]
+
+  @@map("rpcppe")
+}
+
+model RPCPPEItem {
+  id            String @id @default(cuid())
+  rpcppeId      String
+  article       String
+  description   String
+  propertyNo    String
+  quantity      Int
+  unitValue     Float
+  totalValue    Float
+  shortageQty   Int
+  shortageValue Float
+  remarks       String
+  rpcppe        RPCPPE @relation(fields: [rpcppeId], references: [id])
+
+  @@map("rpcppe_items")
+}
+
+model IIRUP {
+  id                 String      @id @default(cuid())
+  iirupNo            String
+  entityName         String
+  fundCluster        String
+  department         String
+  accountableOfficer String
+  designation        String
+  date               DateTime
+  totalValue         Float
+  disposalType       String
+  remarks            String
+  status             String      @default("draft")
+  items              IIRUPItem[]
+
+  @@map("iirup")
+}
+
+model IIRUPItem {
+  id             String   @id @default(cuid())
+  iirupId        String
+  dateAcquired   DateTime
+  article        String
+  propertyNo     String
+  quantity       Int
+  unitCost       Float
+  totalCost      Float
+  remarks        String
+  disposalType   String
+  appraisedValue Float
+  salesAmount    Float
+  iirup          IIRUP    @relation(fields: [iirupId], references: [id])
+
+  @@map("iirup_items")
+}
+
+model PTR {
+  id                String    @id @default(cuid())
+  ptrNo             String
+  entityName        String
+  fundCluster       String
+  fromOfficer       String
+  fromDepartment    String
+  fromFundCluster   String
+  toOfficer         String
+  toDepartment      String
+  toFundCluster     String
+  date              DateTime
+  transferType      String
+  otherTransferType String?
+  totalValue        Float
+  transferReason    String
+  remarks           String
+  status            String    @default("draft")
+  items             PTRItem[]
+
+  @@map("ptr")
+}
+
+model PTRItem {
+  id           String   @id @default(cuid())
+  ptrId        String
+  dateAcquired DateTime
+  propertyNo   String
+  description  String
+  amount       Float
+  condition    String
+  ptr          PTR      @relation(fields: [ptrId], references: [id])
+
+  @@map("ptr_items")
+}
+
+model PAR {
+  id           String    @id @default(cuid())
+  parNo        String
+  entityName   String
+  fundCluster  String
+  receivedBy   String
+  receivedFrom String
+  date         DateTime
+  status       String    @default("draft")
+  items        PARItem[]
+
+  @@map("par")
+}
+
+model PARItem {
+  id          String @id @default(cuid())
+  parId       String
+  propertyNo  String
+  description String
+  quantity    Int
+  unit        String
+  par         PAR    @relation(fields: [parId], references: [id])
+
+  @@map("par_items")
+}
+
+model RLSDDP {
+  id                     String       @id @default(cuid())
+  rlsddpNo               String
+  entityName             String
+  fundCluster            String
+  department             String
+  accountableOfficer     String
+  designation            String
+  date                   DateTime
+  parNo                  String
+  policeNotified         Boolean      @default(false)
+  policeStation          String?
+  policeNotificationDate DateTime?
+  propertyStatus         String
+  circumstances          String
+  totalValue             Float
+  govtIdNo               String?
+  govtIdDateIssued       DateTime?
+  status                 String       @default("draft")
+  items                  RLSDDPItem[]
+
+  @@map("rlsddp")
+}
+
+model RLSDDPItem {
+  id              String   @id @default(cuid())
+  rlsddpId        String
+  propertyNo      String
+  description     String
+  dateAcquired    DateTime
+  acquisitionCost Float
+  propertyStatus  String
+  remarks         String
+  rlsddp          RLSDDP   @relation(fields: [rlsddpId], references: [id])
+
+  @@map("rlsddp_items")
+}
+
+model ObligationRequest {
+  id                   String   @id @default(cuid())
+  serialNo             String
+  entityName           String
+  date                 String
+  fundSourceId         String
+  requestingOffice     String
+  payee                String
+  address              String
+  responsibilityCenter String
+  supportingDocs       String[]
+  status               String   @default("Pending")
+  obligationAmount     Float?
+  payableNotYetDue     Float?
+  payableDue           Float    @default(0)
+  paymentAmount        Float    @default(0)
+  balanceObligation    Float?
+  balancePayable       Float?
+  requestDate          DateTime @default(now())
+  accountCode          String
+  contractId           String?
+  totalAmount          Float    @default(0)
+
+  @@map("obligation_requests")
+}
+
+model StockRequest {
+  id                       String    @id @default(cuid())
+  requestId                String
+  requesterName            String
+  requesterDepartment      String
+  requestDate              DateTime
+  priorityLevel            String
+  itemName                 String
+  itemCode                 String
+  quantityRequested        Int
+  unitOfMeasurement        String
+  reasonForRequest         String
+  approverName             String
+  approvalStatus           String
+  estimatedDeliveryDate    DateTime?
+  currentStockAvailability String
+  supplierDetails          String
+  deliveryLocation         String
+  requestStatus            String
+  dateAdded                DateTime  @default(now())
+
+  @@map("stock_requests")
+}
+
+model Stock {
+  id           String   @id @default(cuid())
+  dr_id        String   @map("dr_id")
+  storage_id   String?  @map("storage_id")
+  storage_name String?  @map("storage_name")
+  product_id   String?  @map("product_id")
+  product_name String?  @map("product_name")
+  name         String
+  ticker       String
+  price        Float
+  quantity     Int
+  dateAdded    DateTime @default(now()) @map("date_added")
+  description  String?
+  qrs          String[] @default([])
+  status       String?  @default("pending")
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  @@map("stocks")
+}
+
+model StockDetail {
+  id                String    @id @default(cuid())
+  itemName          String
+  category          String
+  quantity          Int
+  unit              String
+  unitPrice         Float?
+  isVerified        Boolean?
+  deliveryStatus    String?
+  dateReceived      DateTime?
+  remarks           String?
+  itemCode          String
+  itemType          String
+  deliveredQuantity Int?
+
+  @@map("stock_details")
+}
+
+model DeliveredStock {
+  id                     String    @id @default(cuid())
+  supplier               String    @map("supplier")
+  receiptNo              String    @map("receiptno")
+  requisitionNumber      String?   @map("requisitionnumber")
+  dateDelivered          DateTime  @map("datedelivered")
+  department             String    @map("department")
+  status                 String    @map("status")
+  subStatus              String?   @map("substatus")
+  statusUpdateTime       DateTime? @map("statusupdatetime")
+  requestedBy            String?   @map("requestedby")
+  dateRequested          DateTime? @map("daterequested")
+  poNumber               Int?      @map("ponumber")
+  remarks                String?   @map("remarks")
+  followUpAction         String?   @map("followupaction")
+  expectedCompletionDate DateTime? @map("expectedcompletiondate")
+  deliveryAddress        String?   @map("deliveryaddress")
+  division               String?   @map("division")
+  fundCluster            String?   @map("fundcluster")
+  approvedBy             String?   @map("approvedby")
+  issuedBy               String?   @map("issuedby")
+  cancelledBy            String?   @map("cancelledby")
+  cancellerPosition      String?   @map("cancellerposition")
+  cancellationDate       DateTime? @map("cancellationdate")
+  purpose                String?   @map("purpose")
+  returnedToInventory    Boolean?  @default(false) @map("returnedtoinventory")
+  returnTime             DateTime? @map("returntime")
+  details                String? // JSON string for StockDetail[]
+  deliveredItemCount     Int?      @map("delivereditemcount")
+  totalItemCount         Int?      @map("totalitemcount")
+  returnDate             DateTime? @map("returndate")
+  returnedBy             String?   @map("returnedby")
+  returnReason           String?   @map("returnreason")
+  receivedByName         String?   @map("receivedbyname")
+  receivedByPosition     String?   @map("receivedbyposition")
+  dateReceived           DateTime? @map("datereceived")
+
+  @@map("delivered_stock")
+}
+
+model QuotationRequest {
+  id                    String    @id @default(cuid())
+  supplierId            String
+  requesterId           String
+  subject               String
+  message               String
+  attachments           String[]
+  dateRequested         DateTime  @default(now())
+  status                String    @default("pending")
+  supplierName          String
+  supplierContact       String
+  supplierEmail         String
+  responseDate          DateTime?
+  price                 Float?
+  estimatedDeliveryDate DateTime?
+  responseNotes         String?
+
+  @@map("quotation_requests")
+}
+
+model SupplierItems {
+  id          String   @id @default(cuid())
+  product     String
+  barcode     String
+  warehouse   String
+  category    String
+  quantity    Int
+  dateAdded   DateTime @default(now())
+  description String
+  imageUrl    String?
+  imageFile   String?
+  minimumQty  Int
+  unit        String
+  status      String   @default("Available")
+  brand       String?
+  subCategory String?
+
+  @@map("supplier_items")
+}
+
+model Receiving {
+  id              String    @id @default(cuid())
+  itemName        String
+  description     String
+  quantity        Int
+  unit            String
+  condition       String
+  donor           String?
+  receivedDate    DateTime
+  remarks         String?
+  status          String    @default("pending")
+  type            String // 'special' | 'regular' | 'supplies' | 'donation' | 'fixed_asset'
+  department      String?
+  receivedBy      String?
+  receivedFrom    String?
+  category        String?
+  supplier        String?
+  expiryDate      DateTime?
+  storageLocation String?
+  serialNumber    String?
+  model           String?
+  manufacturer    String?
+  purchasePrice   Float?
+  location        String?
+  purchaseDate    DateTime?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@map("receiving")
+}
+
+model CompletionCertificate {
+  id                 String           @id @default(cuid())
+  referenceNo        String
+  contractorName     String
+  projectTitle       String
+  contractAmount     Float
+  completionDate     DateTime
+  inspectionDate     DateTime
+  status             CompletionStatus @default(PENDING)
+  inspectionFindings String?
+  supportingDocs     Boolean          @default(false)
+  remarks            String?
+  created_at         DateTime         @default(now())
+  updated_at         DateTime         @updatedAt
+
+  @@map("completion_certificates")
+}
+
+model ProductType {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  status      String   @default("Active")
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  @@map("product_types")
+}
+
+model PurchaseOrder {
+  id             String              @id @default(cuid())
+  po_number      String              @unique
+  requisition_id String?
+  supplier_id    String
+  supplier_name  String
+  total_amount   Float
+  date_created   DateTime            @default(now())
+  status         PurchaseOrderStatus @default(PENDING)
+  stocked        Boolean             @default(false)
+  receipts       String[]            @default([])
+  notes          String?
+  created_at     DateTime            @default(now())
+  updated_at     DateTime            @updatedAt
+
+  // Relations
+  supplier SupplierDetails     @relation(fields: [supplier_id], references: [id])
+  items    PurchaseOrderItem[]
+
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id                String                  @id @default(cuid())
+  purchase_order_id String
+  item_name         String
+  description       String?
+  quantity          Int
+  unit_price        Float
+  total_price       Float
+  unit_of_measure   String?
+  created_at        DateTime                @default(now())
+  updated_at        DateTime                @updatedAt
+  status            PurchaseOrderItemStatus @default(PENDING)
+
+  // Relations
+  purchase_order PurchaseOrder @relation(fields: [purchase_order_id], references: [id], onDelete: Cascade)
+
+  @@map("purchase_order_items")
+}
+
+enum CompletionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum VATType {
+  VAT
+  NON_VAT
+}
+
+enum PurchaseOrderItemStatus {
+  PENDING
+  DELIVERED
+}
+
+enum DRStatus {
+  UNVERIFIED
+  PROCESSING
+  VERIFIED
+  COMPLETED
+}
+
+enum PurchaseOrderStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
