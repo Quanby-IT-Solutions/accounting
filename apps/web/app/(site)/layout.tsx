@@ -28,11 +28,11 @@ export default async function RootLayout({
 	return (
 		<SidebarProvider>
 			<AppSidebar session={session} />
-			<SidebarInset>
-				<header className="flex h-16 shrink-0 items-center gap-2 border-b">
-					<div className="flex w-full items-center justify-between px-4">
+			<SidebarInset className="bg-transparent">
+				<header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-border/70 bg-white/80 backdrop-blur-md">
+					<div className="flex w-full items-center justify-between px-4 md:px-6">
 						<div className="flex items-center gap-2">
-							<SidebarTrigger className="-ml-1" />
+							<SidebarTrigger className="-ml-1 border border-border/70 bg-white shadow-sm" />
 							<Separator
 								orientation="vertical"
 								className="mr-2 h-4 data-[orientation=vertical]:w-px"
@@ -46,14 +46,14 @@ export default async function RootLayout({
 										<BreadcrumbPage>Dashboard</BreadcrumbPage>
 									</BreadcrumbItem>
 								</BreadcrumbList>
-							</Breadcrumb>
+								</Breadcrumb>
+							</div>
+							<div className="flex items-center gap-2 rounded-full border border-border/70 bg-white/80 px-2 py-1 shadow-sm">
+								<NotificationsModal />
+								<MessagingModal />
+							</div>
 						</div>
-						<div className="flex items-center gap-2">
-							<NotificationsModal />
-							<MessagingModal />
-						</div>
-					</div>
-				</header>
+					</header>
 				{children}
 			</SidebarInset>
 		</SidebarProvider>

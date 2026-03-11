@@ -1,39 +1,167 @@
 /**
- * Database seed script for creating test users
+ * Complete database seed (5 rows per table in current schema)
  * Run with: pnpm --filter @repo/db seed
- *
- * Modes:
- * - SEED_MODE=api: create users via Better Auth API only
- * - SEED_MODE=direct: create users directly in DB only
- * - default(auto): try API first, fallback to direct DB if backend is unreachable
  */
 
 import { config } from "dotenv"
 import { randomBytes, randomUUID, scrypt as scryptCallback, type ScryptOptions } from "node:crypto"
+import { and, eq, inArray, like } from "drizzle-orm"
 
-// Load environment variables from packages/db/.env
 config()
 
 import { createDBClient } from "./client.js"
-import { users, accounts } from "./schema.js"
-import { eq } from "drizzle-orm"
+import {
+	accounts,
+	buildings,
+	departments,
+	gamActivityLogs,
+	gamPageCollections,
+	offices,
+	sessions,
+	todos,
+	twoFactors,
+	userEsigns,
+	users,
+	verifications,
+} from "./schema.js"
 
 const db = createDBClient()
 
-type SeedRole = "enduser" | "supply" | "inspection" | "superadmin"
+const SEED_PREFIX = "seed"
+const PASSWORD = "password123"
 
-type SeedUser = {
-	email: string
-	password: string
-	name: string
-	role: SeedRole
-	firstname: string
-	lastname: string
-}
+const now = new Date()
+const plusDays = (days: number) => new Date(now.getTime() + days * 24 * 60 * 60 * 1000)
 
-function normalizeUrl(url: string): string {
-	return url.replace(/\/+$/, "")
-}
+const departmentRows = Array.from({ length: 5 }, (_, i) => ({
+	id: `${SEED_PREFIX}-dept-${i + 1}`,
+	name: `Seed Department ${i + 1}`,
+	deptCode: `SD-${String(i + 1).padStart(2, "0")}`,
+}))
+
+const buildingRows = Array.from({ length: 5 }, (_, i) => ({
+	id: `${SEED_PREFIX}-bldg-${i + 1}`,
+	name: `Seed Building ${i + 1}`,
+	address: `Seed Campus Block ${i + 1}`,
+	numberOfFloors: 2 + i,
+	dateConstructed: plusDays(-(365 * (10 - i))),
+}))
+
+const officeRows = Array.from({ length: 5 }, (_, i) => ({
+	id: `${SEED_PREFIX}-office-${i + 1}`,
+	departmentId: departmentRows[i]?.id ?? null,
+	buildingId: buildingRows[i]?.id ?? null,
+	name: `Seed Office ${i + 1}`,
+	roomNumber: `R-${100 + i}`,
+}))
+
+const userRows = [
+	{
+		id: `${SEED_PREFIX}-user-1`,
+		email: "seed.superadmin@gmail.com",
+		name: "Seed Super Admin",
+		firstname: "Seed",
+		lastname: "Superadmin",
+		role: "superadmin" as const,
+		phoneNumber: "+639170000001",
+		address: "Seed Address 1",
+		nationality: "Filipino",
+		birthdate: "1990-01-01",
+		gender: "Male",
+		position: "System Administrator",
+		userType: "SuperAdmin" as const,
+		isAdmin: true,
+		officeId: officeRows[0]?.id ?? null,
+	},
+	{
+		id: `${SEED_PREFIX}-user-2`,
+		email: "seed.supply@gmail.com",
+		name: "Seed Supply Officer",
+		firstname: "Seed",
+		lastname: "Supply",
+		role: "supply" as const,
+		phoneNumber: "+639170000002",
+		address: "Seed Address 2",
+		nationality: "Filipino",
+		birthdate: "1991-02-02",
+		gender: "Female",
+		position: "Supply Officer",
+		userType: "Admin" as const,
+		isAdmin: false,
+		officeId: officeRows[1]?.id ?? null,
+	},
+	{
+		id: `${SEED_PREFIX}-user-3`,
+		email: "seed.inspection@gmail.com",
+		name: "Seed Inspection Officer",
+		firstname: "Seed",
+		lastname: "Inspection",
+		role: "inspection" as const,
+		phoneNumber: "+639170000003",
+		address: "Seed Address 3",
+		nationality: "Filipino",
+		birthdate: "1992-03-03",
+		gender: "Male",
+		position: "Inspection Officer",
+		userType: "User" as const,
+		isAdmin: false,
+		officeId: officeRows[2]?.id ?? null,
+	},
+	{
+		id: `${SEED_PREFIX}-user-4`,
+		email: "seed.enduser@gmail.com",
+		name: "Seed End User",
+		firstname: "Seed",
+		lastname: "Enduser",
+		role: "enduser" as const,
+		phoneNumber: "+639170000004",
+		address: "Seed Address 4",
+		nationality: "Filipino",
+		birthdate: "1993-04-04",
+		gender: "Female",
+		position: "Administrative Aide",
+		userType: "User" as const,
+		isAdmin: false,
+		officeId: officeRows[3]?.id ?? null,
+	},
+	{
+		id: `${SEED_PREFIX}-user-5`,
+		email: "seed.accounting@gmail.com",
+		name: "Seed Accounting Officer",
+		firstname: "Seed",
+		lastname: "Accounting",
+		role: "accounting" as const,
+		phoneNumber: "+639170000005",
+		address: "Seed Address 5",
+		nationality: "Filipino",
+		birthdate: "1994-05-05",
+		gender: "Male",
+		position: "Accounting Officer",
+		userType: "Head" as const,
+		isAdmin: false,
+		officeId: officeRows[4]?.id ?? null,
+	},
+]
+
+const gamModuleRows = Array.from({ length: 5 }, (_, i) => {
+	const moduleKey = `${SEED_PREFIX}-module-${i + 1}`
+	return {
+		moduleKey,
+		collectionKey: "rows",
+		payload: [
+			{
+				id: `${moduleKey}-row-1`,
+				title: `Seed record ${i + 1}`,
+				status: i % 2 === 0 ? "Approved" : "Draft",
+			},
+		],
+		updatedBy: userRows[i]?.id ?? null,
+		createdAt: plusDays(-(i + 1)),
+		updatedAt: plusDays(-(i + 1)),
+	}
+})
+
+const firstSeedUserId = userRows[0]?.id ?? `${SEED_PREFIX}-user-1`
 
 async function hashPasswordForBetterAuth(password: string): Promise<string> {
 	const scryptOptions: ScryptOptions = {
@@ -55,173 +183,172 @@ async function hashPasswordForBetterAuth(password: string): Promise<string> {
 	return `${salt}:${key.toString("hex")}`
 }
 
-async function createUserDirect(user: SeedUser): Promise<string> {
-	const userId = randomUUID()
-	const now = new Date()
-	const hashedPassword = await hashPasswordForBetterAuth(user.password)
+async function cleanup() {
+	const seedUserIds = userRows.map(user => user.id)
+	const seedDeptIds = departmentRows.map(row => row.id)
+	const seedBuildingIds = buildingRows.map(row => row.id)
+	const seedOfficeIds = officeRows.map(row => row.id)
 
-	await db.insert(users).values({
-		id: userId,
-		email: user.email,
-		name: user.name,
-		role: user.role,
-		firstname: user.firstname,
-		lastname: user.lastname,
-		emailVerified: true,
-		createdAt: now,
-		updatedAt: now,
-	})
+	await db.delete(gamActivityLogs).where(like(gamActivityLogs.moduleKey, `${SEED_PREFIX}-%`))
+	await db.delete(gamPageCollections).where(like(gamPageCollections.moduleKey, `${SEED_PREFIX}-%`))
+	await db.delete(todos).where(inArray(todos.authorId, seedUserIds))
+	await db.delete(verifications).where(like(verifications.identifier, `${SEED_PREFIX}:%`))
+	await db.delete(sessions).where(inArray(sessions.userId, seedUserIds))
+	await db.delete(twoFactors).where(inArray(twoFactors.userId, seedUserIds))
+	await db.delete(userEsigns).where(inArray(userEsigns.userId, seedUserIds))
 
-	await db.insert(accounts).values({
-		accountId: userId,
-		providerId: "credential",
-		userId,
-		password: hashedPassword,
-		createdAt: now,
-		updatedAt: now,
-	})
+	for (const userId of seedUserIds) {
+		await db
+			.delete(accounts)
+			.where(and(eq(accounts.providerId, "credential"), eq(accounts.accountId, userId)))
+	}
 
-	return userId
+	await db.delete(users).where(inArray(users.id, seedUserIds))
+	await db.delete(offices).where(inArray(offices.id, seedOfficeIds))
+	await db.delete(buildings).where(inArray(buildings.id, seedBuildingIds))
+	await db.delete(departments).where(inArray(departments.id, seedDeptIds))
 }
 
 async function seed() {
-	console.log("🌱 Seeding database...")
+	console.log("🌱 Running complete seed (5 rows per table)...")
 
-	// Create test users via better-auth API
-	const testUsers: SeedUser[] = [
-		{
-			email: "enduser@example.com",
-			password: "password123",
-			name: "End User",
-			role: "enduser" as const,
-			firstname: "End",
-			lastname: "User",
-		},
-		{
-			email: "supply@example.com",
-			password: "password123",
-			name: "Supply Officer",
-			role: "supply" as const,
-			firstname: "Supply",
-			lastname: "Officer",
-		},
-		{
-			email: "inspection@example.com",
-			password: "password123",
-			name: "Inspection Officer",
-			role: "inspection" as const,
-			firstname: "Inspection",
-			lastname: "Officer",
-		},
-		{
-			email: "superadmin@example.com",
-			password: "password123",
-			name: "Super Admin",
-			role: "superadmin" as const,
-			firstname: "Super",
-			lastname: "Admin",
-		},
-	]
-	const testEmails = testUsers.map(user => user.email)
+	await cleanup()
 
-	// First, clean up any existing test users
-	console.log("🧹 Cleaning up existing test users...")
-	let existingUsers: Array<{ id: string; email: string }> = []
+	await db.insert(departments).values(departmentRows)
+	await db.insert(buildings).values(buildingRows)
+	await db.insert(offices).values(officeRows)
 
-	for (const email of testEmails) {
-		const found = await db.select({ id: users.id, email: users.email }).from(users).where(eq(users.email, email))
-		existingUsers = existingUsers.concat(found)
-	}
+	const hashedPassword = await hashPasswordForBetterAuth(PASSWORD)
 
-	for (const user of existingUsers) {
-		// Delete accounts first (foreign key constraint)
-		await db.delete(accounts).where(eq(accounts.userId, user.id))
-		// Then delete user
-		await db.delete(users).where(eq(users.id, user.id))
-		console.log(`🗑️  Deleted existing user: ${user.email}`)
-	}
+	await db.insert(users).values(
+		userRows.map((user, i) => ({
+			id: user.id,
+			email: user.email,
+			name: user.name,
+			fullname: user.name,
+			username: user.email.split("@")[0] ?? user.id,
+			position: user.position,
+			userType: user.userType,
+			role: user.role,
+			isAdmin: user.isAdmin,
+			profile: `Seed profile ${i + 1}`,
+			officeId: user.officeId,
+			firstname: user.firstname,
+			lastname: user.lastname,
+			image: `https://picsum.photos/seed/${user.id}/200/200`,
+			phoneNumber: user.phoneNumber,
+			address: user.address,
+			nationality: user.nationality,
+			birthdate: user.birthdate,
+			gender: user.gender,
+			emailVerified: true,
+			twoFactorEnabled: i % 2 === 0,
+			lastSeen: plusDays(-i),
+			isSuspended: false,
+			createdAt: plusDays(-(30 + i)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
 
-	const backendUrl = normalizeUrl(process.env.BACKEND_URL || "http://localhost:3000")
-	const seedMode = (process.env.SEED_MODE || "auto").toLowerCase()
-	let useDirectDb = seedMode === "direct"
-	const createdUsers: string[] = []
+	await db.insert(accounts).values(
+		userRows.map((user, i) => ({
+			id: `${SEED_PREFIX}-acct-${i + 1}`,
+			accountId: user.id,
+			providerId: "credential",
+			userId: user.id,
+			password: hashedPassword,
+			scope: "seed:full",
+			createdAt: plusDays(-(30 + i)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
 
-	for (const user of testUsers) {
-		try {
-			if (!useDirectDb && seedMode !== "direct") {
-				try {
-					// Create user via Better Auth signup endpoint
-					const response = await fetch(`${backendUrl}/api/v1/auth/sign-up/email`, {
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							"Origin": backendUrl,
-						},
-						body: JSON.stringify({
-							email: user.email,
-							password: user.password,
-							name: user.name,
-						}),
-					})
+	await db.insert(sessions).values(
+		userRows.map((user, i) => ({
+			id: `${SEED_PREFIX}-session-${i + 1}`,
+			token: `${SEED_PREFIX}-token-${i + 1}-${randomUUID()}`,
+			userId: user.id,
+			expiresAt: plusDays(7 + i),
+			ipAddress: `10.0.0.${10 + i}`,
+			userAgent: "Seed Agent/1.0",
+			createdAt: plusDays(-i),
+			updatedAt: plusDays(-i),
+		})),
+	)
 
-					if (!response.ok) {
-						const error = await response.text()
-						throw new Error(`Failed to create user: ${error}`)
-					}
+	await db.insert(verifications).values(
+		Array.from({ length: 5 }, (_, i) => ({
+			id: `${SEED_PREFIX}-verify-${i + 1}`,
+			identifier: `${SEED_PREFIX}:verify:${i + 1}`,
+			value: `${SEED_PREFIX}-value-${i + 1}`,
+			expiresAt: plusDays(2 + i),
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
 
-					const result = (await response.json()) as { user?: { id: string } }
-					const userId = result.user?.id
+	await db.insert(twoFactors).values(
+		userRows.map((user, i) => ({
+			secret: randomBytes(16).toString("hex"),
+			backupCodes: JSON.stringify(Array.from({ length: 5 }, (_, idx) => `${SEED_PREFIX}-${i + 1}-code-${idx + 1}`)),
+			userId: user.id,
+		})),
+	)
 
-					if (!userId) {
-						throw new Error("User creation succeeded but no user ID returned")
-					}
+	await db.insert(userEsigns).values(
+		userRows.map((user, i) => ({
+			userId: user.id,
+			esign: `https://picsum.photos/seed/esign-${i + 1}/300/120`,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
 
-					await db
-						.update(users)
-						.set({
-							role: user.role,
-							firstname: user.firstname,
-							lastname: user.lastname,
-							emailVerified: true,
-							updatedAt: new Date(),
-						})
-						.where(eq(users.id, userId))
-				} catch (apiError) {
-					if (seedMode === "api") {
-						throw apiError
-					}
-					useDirectDb = true
-					console.warn(`⚠️  Backend signup unavailable at ${backendUrl}. Falling back to direct DB seeding.`)
-					await createUserDirect(user)
-				}
-			} else {
-				await createUserDirect(user)
-			}
+	await db.insert(todos).values(
+		Array.from({ length: 5 }, (_, i) => ({
+			title: `Seed Todo ${i + 1}`,
+			completed: i % 2 === 0,
+			authorId: userRows[i % userRows.length]?.id ?? firstSeedUserId,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
 
-			console.log(`✅ Created ${user.role}: ${user.email}`)
-			createdUsers.push(`${user.role}: ${user.email}`)
-		} catch (error) {
-			console.error(`❌ Error creating ${user.email}:`, error)
-		}
-	}
+	await db.insert(gamPageCollections).values(gamModuleRows)
 
-	if (createdUsers.length === 0) {
-		console.error("\n❌ Seeding failed! No users were created.")
-		console.error(`\n⚠️  Current mode: ${seedMode}`)
-		console.error(`   BACKEND_URL: ${backendUrl}`)
-		console.error("   For API-only mode, run backend or set BACKEND_URL to your AWS API URL.\n")
-		process.exit(1)
-	}
+	await db.insert(gamActivityLogs).values(
+		Array.from({ length: 5 }, (_, i) => ({
+			moduleKey: gamModuleRows[i]?.moduleKey ?? `${SEED_PREFIX}-module-${i + 1}`,
+			collectionKey: "rows",
+			action: "seed-init",
+			description: `Seeded module payload ${i + 1}`,
+			actorId: userRows[i]?.id ?? null,
+			metadata: {
+				seedRun: true,
+				index: i + 1,
+			},
+			createdAt: plusDays(-(i + 1)),
+		})),
+	)
 
-	console.log("\n🎉 Seeding completed successfully!")
-	console.log(`\n📊 Created ${createdUsers.length} of ${testUsers.length} users:`)
-	createdUsers.forEach((user) => console.log(`   ✓ ${user}`))
-	console.log("\n📝 Password for all test users: password123")
-
-	process.exit(0)
+	console.log("✅ Seed completed.")
+	console.log("\nSeeded tables (5 rows each):")
+	console.log("- departments")
+	console.log("- buildings")
+	console.log("- offices")
+	console.log("- users")
+	console.log("- accounts")
+	console.log("- sessions")
+	console.log("- verifications")
+	console.log("- two_factors")
+	console.log("- user_esigns")
+	console.log("- todos")
+	console.log("- gam_page_collections")
+	console.log("- gam_activity_logs")
+	console.log(`\nDefault seeded password for all users: ${PASSWORD}`)
 }
 
-seed().catch((error) => {
-	console.error("❌ Seeding failed:", error)
+seed().catch(error => {
+	console.error("❌ Complete seed failed:", error)
 	process.exit(1)
 })

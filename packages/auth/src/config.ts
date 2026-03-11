@@ -56,8 +56,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		}
 
 		const candidates = [
-			resolve(process.cwd(), "apps/web/public/pcic.png"),
-			resolve(process.cwd(), "../../apps/web/public/pcic.png"),
+			resolve(process.cwd(), "apps/web/public/bcs.png"),
+			resolve(process.cwd(), "../../apps/web/public/bcs.png"),
 		]
 
 		return candidates.find(candidate => existsSync(candidate)) ?? candidates[0]
@@ -144,15 +144,15 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 									: "Login Verification Code"
 						const description =
 							resolvedPurpose === "enable"
-								? "Use this code to enable 2 factor authentication to your PCIC PSMS account."
+								? "Use this code to enable 2 factor authentication to your BCS account."
 								: resolvedPurpose === "disable"
-									? "Use this code to disable 2 factor authentication to your PCIC PSMS account."
-									: "Use this code to continue logging in to your PCIC PSMS account."
+									? "Use this code to disable 2 factor authentication to your BCS account."
+									: "Use this code to continue logging in to your BCS account."
 
 						await transporter.sendMail({
-							from: `"PCIC PSMS" <${emailUser}>`,
+							from: `"BCS" <${emailUser}>`,
 							to: user.email,
-							subject: `PCIC PSMS - ${title}`,
+							subject: `BCS - ${title}`,
 							html: `
 								<div style="background:#f7f8f8;padding:24px 12px;font-family:'Open Sans',Arial,sans-serif;color:#0f1419">
 									<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e1eaef;border-radius:12px;overflow:hidden">
@@ -160,7 +160,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 										<div style="padding:24px;border-bottom:1px solid #e1eaef;text-align:center">
 											<img src="cid:pcic-logo" alt="PCIC Logo" style="width:56px;height:56px;border-radius:10px;display:block;margin:0 auto 12px" />
 											<h2 style="margin:0 0 6px;font-size:24px;line-height:1.2">${title}</h2>
-											<p style="margin:0;color:#0f1419;opacity:.8;font-size:14px">PCIC PSMS Security Verification</p>
+											<p style="margin:0;color:#0f1419;opacity:.8;font-size:14px">BCS Security Verification</p>
 										</div>
 										<div style="padding:24px">
 											<p style="margin:0 0 12px">Hello <strong>${user.name ?? user.email}</strong>,</p>
@@ -175,7 +175,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 											<p style="margin:12px 0 0;color:#0f1419;opacity:.75;font-size:13px;font-style:italic">For your safety, never share this code with anyone.</p>
 										</div>
 										<div style="padding:20px 24px;border-top:1px solid #e1eaef;font-size:12px;color:#0f1419;opacity:.8;text-align:center">
-											PCIC PSMS • This is an automated message. Please do not reply.
+											BCS • This is an automated message. Please do not reply.
 										</div>
 									</div>
 								</div>

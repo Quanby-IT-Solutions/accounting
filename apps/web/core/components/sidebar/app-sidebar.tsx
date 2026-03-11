@@ -46,6 +46,7 @@ function getNavSections(role?: string): NavSection[] {
 	if (role === "supply") {
 		return [
 			{ label: "Supply", items: supplyNavItems },
+			{ label: "Reports", items: reportNavItems },
 			{ label: "Shared", items: sharedNavItems },
 		]
 	}
@@ -77,17 +78,21 @@ export function AppSidebar({ session }: { session: AuthSession }) {
 	const sections = getNavSections(userRole)
 
 	return (
-		<Sidebar collapsible="icon" variant="inset">
-			<SidebarHeader>
+		<Sidebar collapsible="icon" variant="inset" className="border-r border-sidebar-border/70">
+			<SidebarHeader className="p-3">
 				<SidebarMenu>
 					<SidebarMenuItem>
-						<SidebarMenuButton size="xl" render={<Link href="/" />}>
-							<div className="flex aspect-square items-center justify-center rounded-md p-2 bg-accent-foreground/5 border border-white/5">
-								<Image src="/pcic.png" alt="PCIC" width={40} height={40} className="rounded-md" />
+						<SidebarMenuButton
+							size="xl"
+							className="h-14 rounded-xl border border-sidebar-border/70 bg-white/80 px-3 shadow-sm hover:bg-white"
+							render={<Link href="/" />}
+						>
+							<div className="flex aspect-square items-center justify-center rounded-lg border border-primary/10 bg-primary/[0.03] p-2">
+								<Image src="/bcs.png" alt="PCIC" width={40} height={40} className="rounded-md" />
 							</div>
 							<div className="grid flex-1 text-left text-lg leading-tight">
-								<span className="truncate font-semibold">PCIC PSMS</span>
-								<span className="truncate text-xs font-extralight">Asset Management</span>
+								<span className="truncate font-semibold">BCS</span>
+								<span className="truncate text-xs font-extralight">Inventory Management</span>
 							</div>
 						</SidebarMenuButton>
 					</SidebarMenuItem>

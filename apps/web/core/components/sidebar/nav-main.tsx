@@ -10,10 +10,8 @@ import {
 	Building,
 	ClipboardCheck,
 	ClipboardList,
-	Home,
 	Inbox,
 	LayoutDashboard,
-	MessageSquare,
 	Settings,
 	Task01Icon,
 	User,
@@ -41,14 +39,14 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 	const pathname = usePathname()
 
 	return (
-		<SidebarGroup className="group-data-[collapsible=icon]:hidden">
+		<SidebarGroup className="group-data-[collapsible=icon]:hidden px-3">
 			{label && (
-				<SidebarGroupLabel className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/70 px-2 mb-2">
+				<SidebarGroupLabel className="mb-2 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground/65">
 					{label}
 				</SidebarGroupLabel>
 			)}
 			<SidebarGroupContent>
-				<SidebarMenu className="gap-1">
+				<SidebarMenu className="gap-1.5">
 					{items.map(item => {
 						const isActive = pathname === item.url
 						return (
@@ -57,7 +55,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 									<SidebarMenuButton
 										isActive={isActive}
 										tooltip={item.title}
-										className="group/item relative h-10 px-3 transition-all duration-200 hover:bg-accent/50 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:shadow-sm w-full"
+										className="group/item relative h-10 w-full rounded-xl border border-transparent px-3 transition-all duration-200 hover:border-primary/10 hover:bg-accent/45 data-[active=true]:border-primary/20 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:shadow-sm"
 									>
 										<HugeiconsIcon
 											icon={item.icon}
@@ -65,12 +63,12 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 											className="shrink-0 transition-all duration-200 group-hover/item:scale-110"
 										/>
 										<span className="font-medium">{item.title}</span>
-										{item.isNew && (
-											<Badge className="ml-auto bg-orange-500/90 text-white text-[10px] px-1.5 py-0 h-5">
-												beta
-											</Badge>
-										)}
-									</SidebarMenuButton>
+											{item.isNew && (
+												<Badge className="ml-auto h-5 bg-orange-500/90 px-1.5 py-0 text-[10px] text-white">
+													beta
+												</Badge>
+											)}
+										</SidebarMenuButton>
 								</Link>
 							</SidebarMenuItem>
 						)
@@ -82,46 +80,51 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 }
 
 export const endUserNavItems: NavMainItem[] = [
-	{ title: "PPMP", url: "/enduser/ppmp", icon: ClipboardList },
-	{ title: "Purchase Order", url: "/enduser/purchase-order", icon: ClipboardCheck },
-	{ title: "Delivery Tracking", url: "/enduser/delivery-tracking", icon: Bell },
+	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, isNew: true },
 	{ title: "Request Item", url: "/enduser/request-item", icon: Inbox },
-	//{ title: "CA Certificates", url: "/enduser/ca-certificates", icon: Award },
-	//{ title: "Obligation Requests", url: "/enduser/obligation-requests", icon: BookOpen },
-	{ title: "Inventory Items", url: "/enduser/inventory-items", icon: Building },
 ]
 
 export const supplyNavItems: NavMainItem[] = [
-	{ title: "Purchase Order", url: "/supply/purchase-order", icon: ClipboardCheck },
-	{ title: "Delivery Receipts", url: "/supply/delivery-receipts", icon: ClipboardList },
-	{ title: "Supply Stocking", url: "/supply/supply-stocking", icon: Building },
-	{ title: "Special Receiving", url: "/supply/special-receiving", icon: Award },
-	{ title: "Request Item", url: "/supply/request-item", icon: Inbox },
-	{ title: "Delivery Tracking", url: "/supply/delivery-tracking", icon: Bell },
 	{ title: "Inventory Item", url: "/supply/inventory-item", icon: BookOpen },
-	{ title: "Manage Warehouse", url: "/supply/manage-warehouse", icon: Settings },
+	{ title: "Batch & Expiry", url: "/supply/batch-expiry-monitoring", icon: Bell, isNew: true },
+	{ title: "Picking Criteria", url: "/supply/picking-criteria", icon: Settings, isNew: true },
+	{ title: "Barcode Ops", url: "/inventory/barcode-operations", icon: ClipboardList, isNew: true },
 ]
 
 export const inspectionNavItems: NavMainItem[] = [
-	{ title: "Purchase Order", url: "/inspection/purchase-order", icon: ClipboardCheck },
-	{ title: "Receipt Approval", url: "/inspection/receipt-approval", icon: Award },
+	{ title: "IAR", url: "/reports/iar", icon: ClipboardCheck, isNew: true },
+	{ title: "RPCI", url: "/reports/rpci", icon: ClipboardList },
+	{ title: "RPCPPE", url: "/reports/rpcppe", icon: ClipboardList },
+	{ title: "IIRUP", url: "/reports/iirup", icon: Award, isNew: true },
+	{ title: "IIRUSP", url: "/reports/iirusp", icon: Award, isNew: true },
+	{ title: "RPCSP", url: "/reports/rpcsp", icon: ClipboardList, isNew: true },
 ]
 
 export const assetNavItems: NavMainItem[] = [
 	{ title: "Asset & Property", url: "/asset/asset-property", icon: Building },
-	{ title: "Asset Lifecycle", url: "/asset/asset-lifecycle", icon: LayoutDashboard },
-	{ title: "Asset Acquisition", url: "/asset/asset-acquisition", icon: Inbox },
-	{ title: "Asset Classification", url: "/asset/asset-classification", icon: ClipboardList },
 	{ title: "Depreciation Tracking", url: "/asset/depreciation-tracking", icon: Bell },
-	{ title: "Asset Issuance", url: "/asset/asset-issuance", icon: BookOpen },
-	{ title: "Asset Transfer", url: "/asset/asset-transfer", icon: MessageSquare },
-	{ title: "Asset Return", url: "/asset/asset-return", icon: Home },
-	{ title: "Asset Pullout", url: "/asset/asset-pullout", icon: ClipboardCheck },
-	{ title: "Asset Disposal", url: "/asset/asset-disposal", icon: Settings },
-	{ title: "Asset Audit Trail", url: "/asset/asset-audit-trail", icon: Award },
 ]
 
 export const reportNavItems: NavMainItem[] = [
+	{ title: "PR", url: "/reports/pr", icon: ClipboardList, isNew: true },
+	{ title: "RIS", url: "/reports/ris", icon: ClipboardList, isNew: true },
+	{ title: "Stock Card", url: "/reports/stock-card", icon: ClipboardList, isNew: true },
+	{ title: "Property Card", url: "/reports/property-card", icon: ClipboardList, isNew: true },
+	{ title: "IAR", url: "/reports/iar", icon: ClipboardList, isNew: true },
+	{ title: "RSMI", url: "/reports/rsmi", icon: ClipboardList, isNew: true },
+	{ title: "WMR", url: "/reports/wmr", icon: ClipboardList, isNew: true },
+	{ title: "PTR", url: "/reports/ptr", icon: ClipboardList, isNew: true },
+	{ title: "IIRUP", url: "/reports/iirup", icon: ClipboardList, isNew: true },
+	{ title: "PPELC", url: "/reports/ppelc", icon: ClipboardList, isNew: true },
+	{ title: "SPC", url: "/reports/spc", icon: ClipboardList, isNew: true },
+	{ title: "SPLC", url: "/reports/splc", icon: ClipboardList, isNew: true },
+	{ title: "RegSPI", url: "/reports/regspi", icon: ClipboardList, isNew: true },
+	{ title: "ITR", url: "/reports/itr", icon: ClipboardList, isNew: true },
+	{ title: "RRSP", url: "/reports/rrsp", icon: ClipboardList, isNew: true },
+	{ title: "RSPI", url: "/reports/rspi", icon: ClipboardList, isNew: true },
+	{ title: "RPCSP", url: "/reports/rpcsp", icon: ClipboardList, isNew: true },
+	{ title: "RLSDDSP", url: "/reports/rlsddsp", icon: ClipboardList, isNew: true },
+	{ title: "IIRUSP", url: "/reports/iirusp", icon: ClipboardList, isNew: true },
 	{ title: "PAR", url: "/reports/par", icon: ClipboardList },
 	{ title: "ICS", url: "/reports/ics", icon: ClipboardList },
 	{ title: "RPCI", url: "/reports/rpci", icon: ClipboardList },

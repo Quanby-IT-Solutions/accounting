@@ -37,11 +37,11 @@ export class EmailService {
 		}
 
 		const candidates = [
-			resolve(process.cwd(), "apps/web/public/pcic.png"),
-			resolve(process.cwd(), "../../apps/web/public/pcic.png"),
+			resolve(process.cwd(), "apps/web/public/bcs.png"),
+			resolve(process.cwd(), "../../apps/web/public/bcs.png"),
 		]
 
-		return candidates.find(candidate => existsSync(candidate)) ?? resolve(process.cwd(), "apps/web/public/pcic.png")
+		return candidates.find(candidate => existsSync(candidate)) ?? resolve(process.cwd(), "apps/web/public/bcs.png")
 	}
 
 	private async sendMail(params: {
@@ -53,7 +53,7 @@ export class EmailService {
 		const { to, subject, html, errorMessage } = params
 
 		const mailOptions = {
-			from: `"PCIC PSMS" <${process.env.EMAIL_USER || "software@quanbyit.com"}>`,
+			from: `"BCS" <${process.env.EMAIL_USER || "software@quanbyit.com"}>`,
 			to,
 			subject,
 			html,
@@ -88,7 +88,7 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: "Welcome to PCIC PSMS - Your Account is Ready",
+			subject: "Welcome to BCS - Your Account is Ready",
 			html,
 			errorMessage: "Failed to send welcome email:",
 		})
@@ -106,7 +106,7 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: "PCIC PSMS - Password Reset Notification",
+			subject: "BCS - Password Reset Notification",
 			html,
 			errorMessage: "Failed to send password reset email:",
 		})
@@ -121,7 +121,7 @@ export class EmailService {
 
 		return this.sendMail({
 			to,
-			subject: "PCIC PSMS - Reset Password Link",
+			subject: "BCS - Reset Password Link",
 			html,
 			errorMessage: "Failed to send forgot password email:",
 		})
@@ -140,9 +140,9 @@ export class EmailService {
 		})
 
 		const subjectMap: Record<TwoFactorEmailPurpose, string> = {
-			login: "PCIC PSMS - Login Verification Code",
-			enable: "PCIC PSMS - Enable Two-Factor Authentication",
-			disable: "PCIC PSMS - Disable Two-Factor Authentication",
+			login: "BCS - Login Verification Code",
+			enable: "BCS - Enable Two-Factor Authentication",
+			disable: "BCS - Disable Two-Factor Authentication",
 		}
 
 		return this.sendMail({

@@ -49,14 +49,14 @@ export function NavUser({ session }: { session: AuthSession }) {
 		<SidebarMenu>
 			<SidebarMenuItem>
 				<DropdownMenu>
-					<DropdownMenuTrigger
-						render={
-							<SidebarMenuButton
-								size="lg"
-								className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-							/>
-						}
-					>
+						<DropdownMenuTrigger
+							render={
+								<SidebarMenuButton
+									size="lg"
+									className="rounded-xl border border-sidebar-border/70 bg-white/80 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+								/>
+							}
+						>
 						<Avatar className="h-8 w-8 rounded-lg">
 							<AvatarImage src={avatarUrl} alt={displayName} />
 							<AvatarFallback className="rounded-lg">
@@ -70,12 +70,12 @@ export function NavUser({ session }: { session: AuthSession }) {
 						<HugeiconsIcon icon={UnfoldMoreIcon} className="ml-auto size-4" strokeWidth={2} />
 					</DropdownMenuTrigger>
 
-						<DropdownMenuContent
-							className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
-							side={isMobile ? "bottom" : "right"}
-							align="end"
-							sideOffset={4}
-						>
+							<DropdownMenuContent
+								className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-xl border-border/70 shadow-[0_20px_40px_-30px_rgba(20,26,78,0.4)]"
+								side={isMobile ? "bottom" : "right"}
+								align="end"
+								sideOffset={4}
+							>
 						<DropdownMenuGroup>
 							<DropdownMenuLabel className="p-0 font-normal">
 								<div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">

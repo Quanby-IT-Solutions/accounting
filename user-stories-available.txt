@@ -1,0 +1,158 @@
+User Stories - Available Pages (GAM-Aligned, Philippines)
+
+Reference Basis Used
+- Government Accounting Manual (GAM) for NGAs, Volume II (Accounting Books, Registries, Records, Forms and Reports), including prescribed inventory/property forms and reports.
+- Government Accounting Manual (GAM) for NGAs, Volume I, Chapter 8 (Inventories) and Chapter 10 (Property, Plant and Equipment).
+- COA Circular No. 2022-004 (May 31, 2022) for semi-expendable property controls and updated capitalization threshold implementation.
+
+Important GAM Alignment Note
+- The older GAM Volume II text for ICS shows the former threshold. For implementation, apply COA Circular No. 2022-004 for the current semi-expendable treatment and controls.
+
+Common Acceptance Criteria (applies to all pages below)
+1. Every transaction/report is tagged by fund cluster and office/responsibility center where applicable.
+2. Document numbers are system-generated, unique, and traceable with no silent overwrites.
+3. Required signatories/approvers are enforced before final posting or final export.
+4. Draft, submitted, approved, and cancelled states are auditable with user, timestamp, and reason.
+5. Printed/exported forms preserve prescribed labels and column structure.
+6. Any adjustment/reversal keeps history; edits after approval require authorized workflow.
+7. Role-based access follows supply/property/accounting/inspection segregation of duties.
+8. Reports support PDF and XLSX export and keep an immutable export log.
+
+A) GAM Report Pages Already Available
+
+[US-A01] Inventory Custodian Slip (ICS)
+Existing page(s)
+- /reports/ics
+- apps/web/app/(site)/reports/ics/page.tsx
+GAM/COA basis
+- ICS prescribed in GAM Volume II; threshold/control updates under COA Circular No. 2022-004.
+User story
+- As a Property/Supply Custodian, I want to issue and track ICS records so that end-user accountability for semi-expendable items is formally established.
+Acceptance criteria
+1. ICS creation requires item details, accountable officer/end-user, office, quantity, unit cost, and custody date.
+2. System blocks issuance if item classification is not valid for ICS policy rules.
+3. ICS records can be renewed/reissued on change of custodian and keep prior ICS linkage.
+4. Return/cancellation actions require reason and supporting reference (e.g., return/disposal document).
+5. ICS entries can be traced to source acquisition and to subsequent registry/report outputs.
+
+[US-A02] Property Acknowledgement Receipt (PAR)
+Existing page(s)
+- /reports/par
+- apps/web/app/(site)/reports/par/page.tsx
+GAM basis
+- PAR prescribed in GAM Volume II (property accountability issuance form).
+User story
+- As a Property Custodian, I want to issue PAR documents for PPE so that accountability transfer to end-users is properly documented.
+Acceptance criteria
+1. PAR captures PPE description, property number, accountable officer, and issuing office.
+2. System validates that issued quantity and item identity match available custodial records.
+3. PAR supports transfer/turnover linkage so accountability chain is complete.
+4. PAR can be renewed on change in custodianship without losing historical copies.
+5. PAR exports use a printable, prescribed-layout output with document controls.
+
+[US-A03] Report of Lost, Stolen, Damaged or Destroyed Property (RLSDDP)
+Existing page(s)
+- /reports/rlsddp
+- apps/web/app/(site)/reports/rlsddp/page.tsx
+GAM basis
+- RLSDDP prescribed in GAM Volume II.
+User story
+- As an Accountable Officer, I want to file RLSDDP reports so that property incidents are properly reported for audit, accounting action, and relief processing.
+Acceptance criteria
+1. RLSDDP records incident type, date, location, property details, accountable officer, and narrative.
+2. System requires routing to required officials (including accounting and audit-notification workflow).
+3. Supporting attachments (incident report, investigation notes, photos) are stored and versioned.
+4. Status progression (filed, evaluated, recommended, closed) is fully logged.
+5. Linked property records are flagged to prevent unauthorized disposal/transfer while case is open.
+
+[US-A04] Report on the Physical Count of Inventories (RPCI)
+Existing page(s)
+- /reports/rpci
+- apps/web/app/(site)/reports/rpci/page.tsx
+GAM basis
+- RPCI prescribed in GAM Volume II as a semi-annual inventory count report.
+User story
+- As an Inventory Committee member, I want to generate RPCI so that counted inventory balances are reconciled with stock and accounting records.
+Acceptance criteria
+1. RPCI supports inventory count entry per item type and fund cluster for period cutoff.
+2. System shows per-card and per-count quantities with shortage/overage computation.
+3. Discrepancies require explanation and approval before finalization.
+4. Final RPCI locks the counted period against backdated stock movements unless reopened by authorized role.
+5. Reconciliation output is available against SC/SLC data and archived with signatories.
+
+[US-A05] Report on the Physical Count of Property, Plant and Equipment (RPCPPE)
+Existing page(s)
+- /reports/rpcppe
+- apps/web/app/(site)/reports/rpcppe/page.tsx
+GAM basis
+- RPCPPE prescribed in GAM Volume II (yearly PPE physical count report).
+User story
+- As an Inventory Committee member, I want to prepare RPCPPE so that physical PPE balances and conditions are validated against property/accounting records.
+Acceptance criteria
+1. RPCPPE supports property type grouping and physical count details per item/property number.
+2. Condition/status and custodianship are captured during count.
+3. Variances versus property/ledger records are computed and reported.
+4. Approval workflow requires committee certification and authorized approval before final export.
+5. Final report supports year-end audit package generation.
+
+B) Required Capability Pages Already Available
+
+[US-A06] Inventory Item Operations (supports SC discipline)
+Existing page(s)
+- /supply/inventory-item
+- apps/web/app/(site)/supply/inventory-item/page.tsx
+GAM basis
+- Supports GAM inventory controls and Stock Card (SC) record integrity.
+User story
+- As a Supply Officer, I want to maintain inventory master and balances so that stock movements remain accurate and report-ready.
+Acceptance criteria
+1. Inventory records keep item code, unit, category, warehouse/bin, and active status.
+2. Receipts/issues/adjustments update running balances with reference documents.
+3. Negative stock and invalid unit conversions are blocked.
+4. Backdated entries require authorized override and are logged.
+5. Card-level movement history is viewable and exportable for reconciliation.
+
+[US-A07] Asset and Property Management (supports PC/PPELC source data)
+Existing page(s)
+- /asset/asset-property
+- apps/web/app/(site)/asset/asset-property/page.tsx
+GAM basis
+- Supports Property Card (PC) and PPE record controls under GAM PPE guidance.
+User story
+- As a Property Officer, I want to maintain complete asset/property records so that accountability, movement, and reporting remain compliant.
+Acceptance criteria
+1. Asset records include property number, class, acquisition details, custodian, location, and status.
+2. Lifecycle actions (issue, transfer, return, disposal) maintain full chronological history.
+3. Property record changes require role-based authorization and reason codes.
+4. Record-level attachments (documents, images) are retained with version history.
+5. Data is structured for direct use in PC, PAR, PTR, RPCPPE, and IIRUP outputs.
+
+[US-A08] Depreciation Tracking (supports PPELC and GAM valuation)
+Existing page(s)
+- /asset/depreciation-tracking
+- apps/web/app/(site)/asset/depreciation-tracking/page.tsx
+GAM basis
+- Supports GAM PPE accounting concepts (estimated life, depreciation, book value).
+User story
+- As an Accountant, I want automated depreciation tracking so that PPE valuation and financial reporting are accurate and timely.
+Acceptance criteria
+1. Depreciation setup captures method, useful life, acquisition cost, residual value, and start date.
+2. Monthly/periodic depreciation runs are reproducible and auditable.
+3. Book value, accumulated depreciation, and remaining life are recomputed after approved adjustments.
+4. Depreciation postings are linked to source asset IDs and period controls.
+5. Reports are exportable for reconciliation with PPE ledger and financial statements.
+
+[US-A09] Consolidated Reports Workspace
+Existing page(s)
+- /reports/compile-reports
+- apps/web/app/(site)/reports/compile-reports/page.tsx
+GAM basis
+- Supports packaging/submission workflow for GAM-prescribed reports.
+User story
+- As a Supply/Property/Accounting lead, I want one workspace to compile GAM reports so that review, approval, and submission are efficient.
+Acceptance criteria
+1. User can select reporting period, fund cluster, and report set to compile.
+2. System validates completeness (no missing required reports before final package).
+3. Generated package keeps report version numbers and checksum/hash metadata.
+4. Approval routing and final submission status are visible in one dashboard.
+5. Compiled package can be exported and archived with immutable audit trail.

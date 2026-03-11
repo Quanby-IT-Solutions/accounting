@@ -23,7 +23,7 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-	title: "PCIC PSMS",
+	title: "BCS",
 	description: "PSMS",
 }
 

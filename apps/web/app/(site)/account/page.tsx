@@ -254,7 +254,7 @@ export default function AccountPage() {
 						<div className="relative overflow-hidden rounded-2xl border border-border bg-gradient-to-r from-muted/40 via-muted/10 to-transparent p-5">
 							<div className="absolute inset-0 opacity-35">
 								<Image
-									src="/pcic.png"
+									src="/bcs.png"
 									alt="PCIC"
 									fill
 									className="object-cover"

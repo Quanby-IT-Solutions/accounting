@@ -192,8 +192,8 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 					${actions}
 				</div>
 				<div class="footer">
-					PCIC PSMS • This is an automated message. Please do not reply.<br>
-					&copy; ${new Date().getFullYear()} PCIC PSMS by Quanby IT. All rights reserved.
+					BCS • This is an automated message. Please do not reply.<br>
+					&copy; ${new Date().getFullYear()} BCS by Quanby IT. All rights reserved.
 				</div>
 			</div>
 		</body>

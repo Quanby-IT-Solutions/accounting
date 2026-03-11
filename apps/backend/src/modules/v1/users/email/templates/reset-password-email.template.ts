@@ -17,7 +17,7 @@ export function buildResetPasswordEmailTemplate(
 		: `Your password was reset by ${initiatedBy}.`
 
 	return buildEmailLayout({
-		title: "PCIC PSMS Password Reset Notification",
+		title: "BCS Password Reset Notification",
 		subtitle: "Account security notice",
 			content: `
 				<p>Hello <strong>${name}</strong>,</p>
