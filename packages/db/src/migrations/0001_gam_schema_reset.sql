@@ -113,4 +113,19 @@ CREATE TABLE IF NOT EXISTS gam_activity_logs (
 CREATE INDEX IF NOT EXISTS gam_activity_logs_module_idx ON gam_activity_logs (module_key, collection_key);
 CREATE INDEX IF NOT EXISTS gam_activity_logs_created_idx ON gam_activity_logs (created_at);
 
+CREATE TABLE IF NOT EXISTS gam_field_registry (
+	id serial PRIMARY KEY,
+	module_key text NOT NULL,
+	section_key text NOT NULL,
+	field_key text NOT NULL,
+	label text NOT NULL,
+	data_type text NOT NULL,
+	required boolean NOT NULL DEFAULT false,
+	created_at timestamp NOT NULL DEFAULT now(),
+	updated_at timestamp NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS gam_field_registry_module_idx ON gam_field_registry (module_key, section_key);
+CREATE INDEX IF NOT EXISTS gam_field_registry_field_idx ON gam_field_registry (field_key);
+
 COMMIT;

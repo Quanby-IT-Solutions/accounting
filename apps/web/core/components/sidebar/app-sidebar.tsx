@@ -88,10 +88,10 @@ export function AppSidebar({ session }: { session: AuthSession }) {
 							render={<Link href="/" />}
 						>
 							<div className="flex aspect-square items-center justify-center rounded-lg border border-primary/10 bg-primary/[0.03] p-2">
-								<Image src="/bcs.png" alt="PCIC" width={40} height={40} className="rounded-md" />
+								<Image src="/pcic.png" alt="PCIC" width={40} height={40} className="rounded-md" />
 							</div>
 							<div className="grid flex-1 text-left text-lg leading-tight">
-								<span className="truncate font-semibold">BCS</span>
+								<span className="truncate font-semibold">PCIC</span>
 								<span className="truncate text-xs font-extralight">Inventory Management</span>
 							</div>
 						</SidebarMenuButton>

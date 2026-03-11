@@ -12,17 +12,44 @@ config()
 import { createDBClient } from "./client.js"
 import {
 	accounts,
+	approvalWorkflowSteps,
+	approvalWorkflows,
 	buildings,
+	documentApprovalSteps,
+	documentApprovals,
 	departments,
 	gamActivityLogs,
+	gamFieldRegistry,
 	gamPageCollections,
+	iirupReports,
+	iiruspReports,
+	inspectionAndAcceptanceReports,
+	inventoryCustodianSlips,
+	itrReports,
 	offices,
+	purchaseRequests,
+	propertyAcknowledgementReceipts,
+	propertyCards,
+	propertyTransferReports,
+	ppelcReports,
+	requisitionAndIssueSlips,
+	regSpiReports,
+	reportOfSuppliesAndMaterialsIssued,
+	rpcppeReports,
+	rpcspReports,
+	rrspReports,
+	rspiReports,
+	rlsddpReports,
 	sessions,
+	spcReports,
+	splcReports,
+	stockCards,
 	todos,
 	twoFactors,
 	userEsigns,
 	users,
 	verifications,
+	wasteMaterialReports,
 } from "./schema.js"
 
 const db = createDBClient()
@@ -143,25 +170,608 @@ const userRows = [
 	},
 ]
 
-const gamModuleRows = Array.from({ length: 5 }, (_, i) => {
-	const moduleKey = `${SEED_PREFIX}-module-${i + 1}`
+type FieldSpec = {
+	key: string
+	label: string
+	dataType: string
+	required?: boolean
+}
+
+const pageModuleKeys = [
+	"reports-pr",
+	"reports-ris",
+	"reports-stock-card",
+	"reports-property-card",
+	"reports-iar",
+	"reports-rsmi",
+	"reports-wmr",
+	"reports-ptr",
+	"reports-iirup",
+	"reports-ppelc",
+	"reports-spc",
+	"reports-splc",
+	"reports-regspi",
+	"reports-itr",
+	"reports-rrsp",
+	"reports-rspi",
+	"reports-rpcsp",
+	"reports-rlsddsp",
+	"reports-iirusp",
+	"reports-ics",
+	"reports-par",
+	"reports-rpci",
+	"reports-rpcppe",
+	"reports-rlsddp",
+	"reports-compile-reports",
+	"supply-inventory-item",
+	"supply-batch-expiry-monitoring",
+	"supply-picking-criteria",
+	"inventory-barcode-operations",
+	"asset-asset-property",
+	"asset-depreciation-tracking",
+	"supply-request-item",
+	"enduser-request-item",
+]
+
+function standardWorkbenchFieldSpecs(): FieldSpec[] {
+	return [
+		{ key: "search", label: "Search", dataType: "text" },
+		{ key: "status_filter", label: "Status Filter", dataType: "select" },
+		{ key: "action_reason", label: "Action Reason", dataType: "text" },
+		{ key: "record_no", label: "Record No", dataType: "text" },
+		{ key: "primary_detail", label: "Primary Detail", dataType: "text" },
+		{ key: "secondary_detail", label: "Secondary Detail", dataType: "text" },
+		{ key: "status", label: "Status", dataType: "status" },
+		{ key: "trail", label: "Trail", dataType: "text" },
+		{ key: "actions", label: "Actions", dataType: "action" },
+		{ key: "total", label: "Total", dataType: "number" },
+		{ key: "draft", label: "Draft", dataType: "number" },
+		{ key: "submitted", label: "Submitted", dataType: "number" },
+		{ key: "approved", label: "Approved", dataType: "number" },
+		{ key: "closed", label: "Closed", dataType: "number" },
+	]
+}
+
+const customFieldCatalog: Record<string, FieldSpec[]> = {
+	"reports-pr": [
+		{ key: "pr_no", label: "PR No.", dataType: "text", required: true },
+		{ key: "project_title", label: "Project Title", dataType: "text", required: true },
+		{ key: "purpose", label: "Purpose", dataType: "text", required: true },
+		{ key: "entity_name", label: "Entity Name", dataType: "text", required: true },
+		{ key: "fund_cluster", label: "Fund Cluster", dataType: "text", required: true },
+		{ key: "fund_source", label: "Fund Source", dataType: "text", required: true },
+		{ key: "fund_type", label: "Fund Type", dataType: "text", required: true },
+		{ key: "office_section", label: "Office/Section", dataType: "text", required: true },
+		{ key: "responsibility_center_code", label: "Responsibility Center Code", dataType: "text", required: true },
+		{ key: "requested_by", label: "Requested By", dataType: "text" },
+		{ key: "approved_by", label: "Approved By", dataType: "text" },
+		{ key: "items", label: "Items", dataType: "json", required: true },
+	],
+	"reports-ics": [
+		{ key: "item_code", label: "Item Code", dataType: "text", required: true },
+		{ key: "item_name", label: "Item Name", dataType: "text", required: true },
+		{ key: "custodian", label: "Custodian", dataType: "text", required: true },
+		{ key: "office", label: "Office", dataType: "text", required: true },
+		{ key: "quantity", label: "Quantity", dataType: "number", required: true },
+		{ key: "unit_cost", label: "Unit Cost", dataType: "number", required: true },
+		{ key: "custody_date", label: "Custody Date", dataType: "date", required: true },
+		{ key: "classification", label: "Classification", dataType: "text", required: true },
+		{ key: "source_acquisition", label: "Source Acquisition", dataType: "text", required: true },
+		{ key: "registry_ref", label: "Registry Ref", dataType: "text", required: true },
+	],
+	"reports-par": [
+		{ key: "property_no", label: "Property No.", dataType: "text", required: true },
+		{ key: "description", label: "Description", dataType: "text", required: true },
+		{ key: "accountable_officer", label: "Accountable Officer", dataType: "text", required: true },
+		{ key: "issuing_office", label: "Issuing Office", dataType: "text", required: true },
+		{ key: "quantity", label: "Quantity", dataType: "number", required: true },
+		{ key: "available_qty", label: "Available Qty", dataType: "number" },
+		{ key: "issued_date", label: "Issued Date", dataType: "date", required: true },
+		{ key: "source_doc", label: "Source Document", dataType: "text", required: true },
+	],
+	"reports-rlsddp": [
+		{ key: "incident_type", label: "Incident Type", dataType: "text", required: true },
+		{ key: "property_no", label: "Property No.", dataType: "text", required: true },
+		{ key: "property_name", label: "Property Name", dataType: "text", required: true },
+		{ key: "incident_date", label: "Incident Date", dataType: "date", required: true },
+		{ key: "location", label: "Location", dataType: "text", required: true },
+		{ key: "accountable_officer", label: "Accountable Officer", dataType: "text", required: true },
+		{ key: "narrative", label: "Narrative", dataType: "text", required: true },
+		{ key: "attachments", label: "Attachments", dataType: "json" },
+		{ key: "flagged_property", label: "Flagged Property", dataType: "boolean" },
+	],
+	"reports-rpci": [
+		{ key: "period", label: "Period", dataType: "text", required: true },
+		{ key: "fund_cluster", label: "Fund Cluster", dataType: "text", required: true },
+		{ key: "item_code", label: "Item Code", dataType: "text", required: true },
+		{ key: "item_name", label: "Item Name", dataType: "text", required: true },
+		{ key: "warehouse", label: "Warehouse", dataType: "text", required: true },
+		{ key: "card_qty", label: "Card Qty", dataType: "number", required: true },
+		{ key: "physical_qty", label: "Physical Qty", dataType: "number", required: true },
+		{ key: "explanation", label: "Explanation", dataType: "text" },
+	],
+	"reports-rpcppe": [
+		{ key: "year", label: "Year", dataType: "text", required: true },
+		{ key: "property_no", label: "Property No.", dataType: "text", required: true },
+		{ key: "asset_name", label: "Asset Name", dataType: "text", required: true },
+		{ key: "property_type", label: "Property Type", dataType: "text", required: true },
+		{ key: "custodian", label: "Custodian", dataType: "text", required: true },
+		{ key: "record_qty", label: "Record Qty", dataType: "number", required: true },
+		{ key: "physical_qty", label: "Physical Qty", dataType: "number", required: true },
+		{ key: "condition", label: "Condition", dataType: "text", required: true },
+	],
+	"reports-compile-reports": [
+		{ key: "period", label: "Period", dataType: "text", required: true },
+		{ key: "fund_cluster", label: "Fund Cluster", dataType: "text", required: true },
+		{ key: "package_name", label: "Package Name", dataType: "text", required: true },
+		{ key: "required_reports_approved", label: "Required Reports Approved", dataType: "number" },
+		{ key: "package_readiness", label: "Package Readiness", dataType: "status" },
+	],
+	"supply-inventory-item": [
+		{ key: "item_code", label: "Item Code", dataType: "text", required: true },
+		{ key: "product", label: "Product", dataType: "text", required: true },
+		{ key: "category", label: "Category", dataType: "text", required: true },
+		{ key: "uom", label: "UOM", dataType: "text", required: true },
+		{ key: "warehouse", label: "Warehouse", dataType: "text", required: true },
+		{ key: "quantity", label: "Quantity", dataType: "number", required: true },
+		{ key: "min_stock", label: "Min Stock", dataType: "number", required: true },
+		{ key: "transaction_type", label: "Transaction Type", dataType: "text", required: true },
+		{ key: "reference_doc", label: "Reference Document", dataType: "text", required: true },
+	],
+	"supply-batch-expiry-monitoring": [
+		{ key: "item_code", label: "Item Code", dataType: "text", required: true },
+		{ key: "item_name", label: "Item Name", dataType: "text", required: true },
+		{ key: "batch_no", label: "Batch No", dataType: "text", required: true },
+		{ key: "mfg_date", label: "Manufacturing Date", dataType: "date", required: true },
+		{ key: "expiry_date", label: "Expiry Date", dataType: "date", required: true },
+		{ key: "on_hand", label: "On Hand", dataType: "number", required: true },
+		{ key: "status", label: "Batch Status", dataType: "status", required: true },
+	],
+	"supply-picking-criteria": [
+		{ key: "category", label: "Category", dataType: "text", required: true },
+		{ key: "warehouse", label: "Warehouse", dataType: "text", required: true },
+		{ key: "policy", label: "Policy", dataType: "text", required: true },
+		{ key: "effective_date", label: "Effective Date", dataType: "date", required: true },
+		{ key: "version", label: "Version", dataType: "number", required: true },
+		{ key: "override_reason", label: "Override Reason", dataType: "text" },
+	],
+	"inventory-barcode-operations": [
+		{ key: "item_code", label: "Item Code", dataType: "text", required: true },
+		{ key: "serial", label: "Serial", dataType: "text", required: true },
+		{ key: "barcode", label: "Barcode", dataType: "text", required: true },
+		{ key: "mode", label: "Scan Mode", dataType: "text", required: true },
+		{ key: "quantity", label: "Quantity", dataType: "number", required: true },
+		{ key: "reference_doc", label: "Reference Document", dataType: "text", required: true },
+		{ key: "session", label: "Session", dataType: "text", required: true },
+	],
+	"asset-asset-property": [
+		{ key: "property_no", label: "Property No.", dataType: "text", required: true },
+		{ key: "asset_name", label: "Asset Name", dataType: "text", required: true },
+		{ key: "asset_class", label: "Asset Class", dataType: "text", required: true },
+		{ key: "acquired_on", label: "Acquired On", dataType: "date", required: true },
+		{ key: "acquisition_cost", label: "Acquisition Cost", dataType: "number", required: true },
+		{ key: "custodian", label: "Custodian", dataType: "text", required: true },
+		{ key: "location", label: "Location", dataType: "text", required: true },
+		{ key: "status", label: "Asset Status", dataType: "status", required: true },
+	],
+	"asset-depreciation-tracking": [
+		{ key: "property_no", label: "Property No.", dataType: "text", required: true },
+		{ key: "asset_name", label: "Asset Name", dataType: "text", required: true },
+		{ key: "method", label: "Method", dataType: "text", required: true },
+		{ key: "useful_life_years", label: "Useful Life (Years)", dataType: "number", required: true },
+		{ key: "acquisition_cost", label: "Acquisition Cost", dataType: "number", required: true },
+		{ key: "residual_value", label: "Residual Value", dataType: "number", required: true },
+		{ key: "accumulated_depreciation", label: "Accumulated Depreciation", dataType: "number", required: true },
+		{ key: "book_value", label: "Book Value", dataType: "number", required: true },
+	],
+	"supply-request-item": [
+		{ key: "department", label: "Department", dataType: "text", required: true },
+		{ key: "requested_by", label: "Requested By", dataType: "text", required: true },
+		{ key: "item_description", label: "Item Description", dataType: "text", required: true },
+		{ key: "quantity", label: "Quantity", dataType: "number", required: true },
+		{ key: "required_date", label: "Required Date", dataType: "date", required: true },
+		{ key: "status", label: "Status", dataType: "status", required: true },
+	],
+	"enduser-request-item": [
+		{ key: "department", label: "Department", dataType: "text", required: true },
+		{ key: "requested_by", label: "Requested By", dataType: "text", required: true },
+		{ key: "item_description", label: "Item Description", dataType: "text", required: true },
+		{ key: "quantity", label: "Quantity", dataType: "number", required: true },
+		{ key: "required_date", label: "Required Date", dataType: "date", required: true },
+		{ key: "status", label: "Status", dataType: "status", required: true },
+	],
+}
+
+const gamFieldRegistryRows = pageModuleKeys.flatMap((moduleKey, moduleIndex) => {
+	const specs = customFieldCatalog[moduleKey] ?? standardWorkbenchFieldSpecs()
+	return specs.map((spec, index) => ({
+		moduleKey,
+		sectionKey: index < 3 ? "filters" : index < 9 ? "table" : "metrics",
+		fieldKey: spec.key,
+		label: spec.label,
+		dataType: spec.dataType,
+		required: spec.required ?? false,
+		createdAt: plusDays(-(moduleIndex + 1)),
+		updatedAt: plusDays(-(moduleIndex + 1)),
+	}))
+})
+
+const gamModuleRows = pageModuleKeys.map((moduleKey, i) => {
 	return {
 		moduleKey,
 		collectionKey: "rows",
 		payload: [
 			{
-				id: `${moduleKey}-row-1`,
-				title: `Seed record ${i + 1}`,
+				id: `${SEED_PREFIX}-${moduleKey}-row-1`,
+				title: `${moduleKey} seed record`,
 				status: i % 2 === 0 ? "Approved" : "Draft",
 			},
 		],
-		updatedBy: userRows[i]?.id ?? null,
+		updatedBy: userRows[i % userRows.length]?.id ?? null,
 		createdAt: plusDays(-(i + 1)),
 		updatedAt: plusDays(-(i + 1)),
 	}
 })
 
 const firstSeedUserId = userRows[0]?.id ?? `${SEED_PREFIX}-user-1`
+const seedOfficeName = officeRows[0]?.name ?? "Seed Office 1"
+const seedApproverId = userRows[1]?.id ?? firstSeedUserId
+const seedPreparerId = userRows[4]?.id ?? firstSeedUserId
+
+const purchaseRequestRows = Array.from({ length: 5 }, (_, i) => ({
+	prNo: `SEED-PR-2026-${String(i + 1).padStart(4, "0")}`,
+	projectTitle: `Seed Procurement Project ${i + 1}`,
+	purpose: `Seed purpose ${i + 1}`,
+	entityName: "PCIC Asset",
+	fundCluster: `FC-${i + 1}`,
+	fundSource: "General Fund",
+	fundType: "MOOE",
+	officeSection: seedOfficeName,
+	responsibilityCenterCode: `RCC-${i + 1}`,
+	status: i % 2 === 0 ? "Submitted" : "Draft",
+	requestedById: userRows[3]?.id ?? firstSeedUserId,
+	approvedById: seedApproverId,
+	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
+	items: [{ description: `Seed Item ${i + 1}`, quantity: i + 1, unitCost: 100 * (i + 1) }],
+	remarks: "Seed PR row",
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const requisitionAndIssueSlipRows = Array.from({ length: 5 }, (_, i) => ({
+	risNo: `SEED-RIS-2026-${String(i + 1).padStart(4, "0")}`,
+	requestRef: purchaseRequestRows[i]?.prNo ?? purchaseRequestRows[0]?.prNo ?? null,
+	itemName: `Seed RIS Item ${i + 1}`,
+	stockOnHand: String(100 + i * 10),
+	quantityIssued: String(5 + i),
+	requisitioner: userRows[3]?.name ?? "Seed Requisitioner",
+	approver: userRows[1]?.name ?? "Seed Approver",
+	issueDate: plusDays(-(i + 1)),
+	status: i % 2 === 0 ? "Approved" : "Submitted",
+	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
+	processedById: userRows[1]?.id ?? firstSeedUserId,
+	remarks: "Seed RIS row",
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const stockCardRows = Array.from({ length: 5 }, (_, i) => ({
+	stockCardNo: `SEED-SC-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode: `SEED-ITM-${i + 1}`,
+	itemName: `Seed Stock Item ${i + 1}`,
+	warehouse: `WH-${i + 1}`,
+	receiptQty: String(20 + i),
+	issueQty: String(5 + i),
+	balanceQty: String(15 + i),
+	referenceDoc: requisitionAndIssueSlipRows[i]?.risNo ?? null,
+	transactionDate: plusDays(-(i + 1)),
+	status: "Approved",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const propertyCardRows = Array.from({ length: 5 }, (_, i) => ({
+	propertyCardNo: `SEED-PC-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo: `SEED-PROP-${i + 1}`,
+	description: `Seed property description ${i + 1}`,
+	custodian: userRows[3]?.name ?? "Seed Custodian",
+	location: `Seed Room ${100 + i}`,
+	actionType: i % 2 === 0 ? "Issue" : "Transfer",
+	referenceDoc: `SEED-REF-${i + 1}`,
+	actionDate: plusDays(-(i + 1)),
+	status: "Submitted",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const iarRows = Array.from({ length: 5 }, (_, i) => ({
+	iarNo: `SEED-IAR-2026-${String(i + 1).padStart(4, "0")}`,
+	poNo: `SEED-PO-2026-${String(i + 1).padStart(4, "0")}`,
+	supplier: `Seed Supplier ${i + 1}`,
+	deliveryDate: plusDays(-(i + 1)),
+	itemName: `Seed Delivery Item ${i + 1}`,
+	acceptedQty: String(10 + i),
+	rejectedQty: String(i % 2),
+	inspectionRemarks: "Seed inspection remarks",
+	status: "Approved",
+	inspectedById: userRows[2]?.id ?? firstSeedUserId,
+	approvedById: userRows[1]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const icsRows = Array.from({ length: 5 }, (_, i) => ({
+	icsNo: `SEED-ICS-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode: `SEED-ICS-ITM-${i + 1}`,
+	itemName: `Seed ICS Item ${i + 1}`,
+	custodian: userRows[3]?.name ?? "Seed Custodian",
+	office: seedOfficeName,
+	quantity: String(i + 1),
+	unitCost: String(1500 + i * 100),
+	custodyDate: plusDays(-(i + 1)),
+	classification: "Semi-Expendable",
+	sourceAcquisition: "Procurement",
+	registryRef: iarRows[i]?.iarNo ?? null,
+	status: "Approved",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const parRows = Array.from({ length: 5 }, (_, i) => ({
+	parNo: `SEED-PAR-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo: `SEED-PPE-${i + 1}`,
+	description: `Seed PAR Property ${i + 1}`,
+	accountableOfficer: userRows[3]?.name ?? "Seed Officer",
+	issuingOffice: seedOfficeName,
+	quantity: "1",
+	availableQty: "1",
+	issuedDate: plusDays(-(i + 1)),
+	sourceDoc: icsRows[i]?.icsNo ?? null,
+	status: "Approved",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const rsmiRows = Array.from({ length: 5 }, (_, i) => ({
+	rsmiNo: `SEED-RSMI-2026-${String(i + 1).padStart(4, "0")}`,
+	period: `2026-0${i + 1}`,
+	office: seedOfficeName,
+	itemCategory: "Office Supplies",
+	totalIssuedQty: String(20 + i * 2),
+	totalIssuedValue: String(5000 + i * 500),
+	fundCluster: `FC-${i + 1}`,
+	status: "Approved",
+	createdById: seedPreparerId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const wmrRows = Array.from({ length: 5 }, (_, i) => ({
+	wmrNo: `SEED-WMR-2026-${String(i + 1).padStart(4, "0")}`,
+	sourceProcess: "Warehouse Cleanup",
+	wasteType: i % 2 === 0 ? "Damaged Packaging" : "Defective Item",
+	quantity: String(3 + i),
+	assessedValue: String(300 + i * 50),
+	disposition: "For disposal",
+	referenceDoc: `SEED-WMR-REF-${i + 1}`,
+	status: "Submitted",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const rlsddpRows = Array.from({ length: 5 }, (_, i) => ({
+	rlsddpNo: `SEED-RLSDDP-2026-${String(i + 1).padStart(4, "0")}`,
+	incidentType: i % 2 === 0 ? "Loss" : "Damage",
+	propertyNo: `SEED-PROP-${i + 1}`,
+	propertyName: `Seed Property ${i + 1}`,
+	incidentDate: plusDays(-(i + 1)),
+	location: `Seed Site ${i + 1}`,
+	accountableOfficer: userRows[3]?.name ?? "Seed Officer",
+	narrative: `Seed narrative ${i + 1}`,
+	attachments: [`seed-attachment-${i + 1}.pdf`],
+	flaggedProperty: i % 2 === 0,
+	status: "Submitted",
+	createdById: userRows[2]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const ptrRows = Array.from({ length: 5 }, (_, i) => ({
+	ptrNo: `SEED-PTR-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo: `SEED-PROP-${i + 1}`,
+	fromOfficer: userRows[3]?.name ?? "Seed From",
+	toOfficer: userRows[4]?.name ?? "Seed To",
+	transferDate: plusDays(-(i + 1)),
+	reason: `Seed transfer reason ${i + 1}`,
+	sourceDoc: parRows[i]?.parNo ?? null,
+	status: "Approved",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	approvedById: seedApproverId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const iirupRows = Array.from({ length: 5 }, (_, i) => ({
+	iirupNo: `SEED-IIRUP-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo: `SEED-PROP-${i + 1}`,
+	description: `Seed Unserviceable ${i + 1}`,
+	condition: "Unserviceable",
+	recommendedDisposition: "Auction",
+	inspectionDate: plusDays(-(i + 1)),
+	committeeLead: userRows[2]?.name ?? "Seed Committee",
+	status: "Submitted",
+	createdById: userRows[2]?.id ?? firstSeedUserId,
+	approvedById: seedApproverId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const ppelcRows = Array.from({ length: 5 }, (_, i) => ({
+	ppelcNo: `SEED-PPELC-2026-${String(i + 1).padStart(4, "0")}`,
+	period: `2026-0${i + 1}`,
+	assetClass: "Machinery and Equipment",
+	beginningBalance: String(100000 + i * 1000),
+	additions: String(5000 + i * 500),
+	deductions: String(1000 + i * 100),
+	endingBalance: String(104000 + i * 1400),
+	status: "Approved",
+	preparedById: seedPreparerId,
+	certifiedById: seedApproverId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const rpcppeRows = Array.from({ length: 5 }, (_, i) => ({
+	rpcppeNo: `SEED-RPCPPE-2026-${String(i + 1).padStart(4, "0")}`,
+	year: "2026",
+	propertyNo: `SEED-PPE-${i + 1}`,
+	assetName: `Seed Asset ${i + 1}`,
+	propertyType: "PPE",
+	custodian: userRows[3]?.name ?? "Seed Custodian",
+	recordQty: "1",
+	physicalQty: i % 2 === 0 ? "1" : "0",
+	condition: i % 2 === 0 ? "Good" : "Missing",
+	status: "Submitted",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const spcRows = Array.from({ length: 5 }, (_, i) => ({
+	spcNo: `SEED-SPC-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode: `SEED-SPC-ITM-${i + 1}`,
+	itemName: `Seed SPC Item ${i + 1}`,
+	warehouse: `WH-${i + 1}`,
+	stockNo: `STK-${i + 1}`,
+	unit: "pcs",
+	unitCost: String(100 + i * 10),
+	onHandQty: String(50 + i),
+	status: "Approved",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const splcRows = Array.from({ length: 5 }, (_, i) => ({
+	splcNo: `SEED-SPLC-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo: `SEED-PPE-${i + 1}`,
+	description: `Seed SPLC Property ${i + 1}`,
+	location: `Seed Building ${i + 1}`,
+	custodian: userRows[3]?.name ?? "Seed Custodian",
+	acquisitionCost: String(15000 + i * 1000),
+	accumulatedDepreciation: String(2000 + i * 200),
+	bookValue: String(13000 + i * 800),
+	status: "Approved",
+	createdById: seedPreparerId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const regSpiRows = Array.from({ length: 5 }, (_, i) => ({
+	regSpiNo: `SEED-REGSPI-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode: `SEED-REGSPI-ITM-${i + 1}`,
+	itemName: `Seed RegSPI Item ${i + 1}`,
+	stockNo: `RS-${i + 1}`,
+	unit: "pcs",
+	quantity: String(30 + i),
+	unitCost: String(120 + i * 10),
+	totalCost: String((30 + i) * (120 + i * 10)),
+	status: "Approved",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const itrRows = Array.from({ length: 5 }, (_, i) => ({
+	itrNo: `SEED-ITR-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode: `SEED-ITR-ITM-${i + 1}`,
+	itemName: `Seed ITR Item ${i + 1}`,
+	fromLocation: `WH-${i + 1}`,
+	toLocation: `OFF-${i + 1}`,
+	transferQty: String(2 + i),
+	transferDate: plusDays(-(i + 1)),
+	reason: `Seed transfer reason ${i + 1}`,
+	status: "Submitted",
+	createdById: userRows[1]?.id ?? firstSeedUserId,
+	approvedById: seedApproverId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const rrspRows = Array.from({ length: 5 }, (_, i) => ({
+	rrspNo: `SEED-RRSP-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode: `SEED-RRSP-ITM-${i + 1}`,
+	itemName: `Seed RRSP Item ${i + 1}`,
+	receivedQty: String(10 + i),
+	inspectedQty: String(10 + i),
+	acceptedQty: String(9 + i),
+	rejectedQty: "1",
+	inspectionDate: plusDays(-(i + 1)),
+	status: "Approved",
+	createdById: userRows[2]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const rspiRows = Array.from({ length: 5 }, (_, i) => ({
+	rspiNo: `SEED-RSPI-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode: `SEED-RSPI-ITM-${i + 1}`,
+	itemName: `Seed RSPI Item ${i + 1}`,
+	beginningQty: String(100 + i),
+	receivedQty: String(20 + i),
+	issuedQty: String(10 + i),
+	endingQty: String(110 + i),
+	period: `2026-0${i + 1}`,
+	status: "Approved",
+	createdById: userRows[4]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const rpcspRows = Array.from({ length: 5 }, (_, i) => ({
+	rpcspNo: `SEED-RPCSP-2026-${String(i + 1).padStart(4, "0")}`,
+	period: `2026-0${i + 1}`,
+	fundCluster: `FC-${i + 1}`,
+	itemCode: `SEED-RPCSP-ITM-${i + 1}`,
+	itemName: `Seed RPCSP Item ${i + 1}`,
+	cardQty: String(50 + i),
+	physicalQty: String(49 + i),
+	explanation: "Minor variance due to pending posting",
+	status: "Submitted",
+	createdById: seedPreparerId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const iiruspRows = Array.from({ length: 5 }, (_, i) => ({
+	iiruspNo: `SEED-IIRUSP-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo: `SEED-LOWVAL-${i + 1}`,
+	description: `Seed low-value unserviceable ${i + 1}`,
+	condition: "Unserviceable",
+	recommendedDisposition: "Discard",
+	inspectionDate: plusDays(-(i + 1)),
+	committeeLead: userRows[2]?.name ?? "Seed Committee",
+	status: "Submitted",
+	createdById: userRows[2]?.id ?? firstSeedUserId,
+	approvedById: seedApproverId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const approvalWorkflowRows = Array.from({ length: 5 }, (_, i) => ({
+	documentType: ["purchase_request", "ris", "iar", "par", "rpcppe"][i] ?? "purchase_request",
+	name: `Seed Workflow ${i + 1}`,
+	description: `Seed approval workflow for module ${i + 1}`,
+	isActive: true,
+	createdById: userRows[0]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
 
 async function hashPasswordForBetterAuth(password: string): Promise<string> {
 	const scryptOptions: ScryptOptions = {
@@ -189,8 +799,35 @@ async function cleanup() {
 	const seedBuildingIds = buildingRows.map(row => row.id)
 	const seedOfficeIds = officeRows.map(row => row.id)
 
-	await db.delete(gamActivityLogs).where(like(gamActivityLogs.moduleKey, `${SEED_PREFIX}-%`))
-	await db.delete(gamPageCollections).where(like(gamPageCollections.moduleKey, `${SEED_PREFIX}-%`))
+	await db.delete(documentApprovalSteps).where(like(documentApprovalSteps.actionRemarks, "Seed%"))
+	await db.delete(documentApprovals).where(like(documentApprovals.documentNo, "SEED-%"))
+	await db.delete(approvalWorkflows).where(like(approvalWorkflows.name, "Seed Workflow%"))
+	await db.delete(iiruspReports).where(like(iiruspReports.iiruspNo, "SEED-%"))
+	await db.delete(rpcspReports).where(like(rpcspReports.rpcspNo, "SEED-%"))
+	await db.delete(rspiReports).where(like(rspiReports.rspiNo, "SEED-%"))
+	await db.delete(rrspReports).where(like(rrspReports.rrspNo, "SEED-%"))
+	await db.delete(itrReports).where(like(itrReports.itrNo, "SEED-%"))
+	await db.delete(regSpiReports).where(like(regSpiReports.regSpiNo, "SEED-%"))
+	await db.delete(splcReports).where(like(splcReports.splcNo, "SEED-%"))
+	await db.delete(spcReports).where(like(spcReports.spcNo, "SEED-%"))
+	await db.delete(rpcppeReports).where(like(rpcppeReports.rpcppeNo, "SEED-%"))
+	await db.delete(ppelcReports).where(like(ppelcReports.ppelcNo, "SEED-%"))
+	await db.delete(iirupReports).where(like(iirupReports.iirupNo, "SEED-%"))
+	await db.delete(propertyTransferReports).where(like(propertyTransferReports.ptrNo, "SEED-%"))
+	await db.delete(rlsddpReports).where(like(rlsddpReports.rlsddpNo, "SEED-%"))
+	await db.delete(wasteMaterialReports).where(like(wasteMaterialReports.wmrNo, "SEED-%"))
+	await db.delete(reportOfSuppliesAndMaterialsIssued).where(like(reportOfSuppliesAndMaterialsIssued.rsmiNo, "SEED-%"))
+	await db.delete(propertyAcknowledgementReceipts).where(like(propertyAcknowledgementReceipts.parNo, "SEED-%"))
+	await db.delete(inventoryCustodianSlips).where(like(inventoryCustodianSlips.icsNo, "SEED-%"))
+	await db.delete(inspectionAndAcceptanceReports).where(like(inspectionAndAcceptanceReports.iarNo, "SEED-%"))
+	await db.delete(propertyCards).where(like(propertyCards.propertyCardNo, "SEED-%"))
+	await db.delete(stockCards).where(like(stockCards.stockCardNo, "SEED-%"))
+	await db.delete(requisitionAndIssueSlips).where(like(requisitionAndIssueSlips.risNo, "SEED-%"))
+	await db.delete(purchaseRequests).where(like(purchaseRequests.prNo, "SEED-%"))
+
+	await db.delete(gamActivityLogs).where(inArray(gamActivityLogs.moduleKey, pageModuleKeys))
+	await db.delete(gamPageCollections).where(inArray(gamPageCollections.moduleKey, pageModuleKeys))
+	await db.delete(gamFieldRegistry).where(inArray(gamFieldRegistry.moduleKey, pageModuleKeys))
 	await db.delete(todos).where(inArray(todos.authorId, seedUserIds))
 	await db.delete(verifications).where(like(verifications.identifier, `${SEED_PREFIX}:%`))
 	await db.delete(sessions).where(inArray(sessions.userId, seedUserIds))
@@ -314,6 +951,87 @@ async function seed() {
 		})),
 	)
 
+	await db.insert(purchaseRequests).values(purchaseRequestRows)
+	await db.insert(requisitionAndIssueSlips).values(requisitionAndIssueSlipRows)
+	await db.insert(stockCards).values(stockCardRows)
+	await db.insert(propertyCards).values(propertyCardRows)
+	await db.insert(inspectionAndAcceptanceReports).values(iarRows)
+	await db.insert(inventoryCustodianSlips).values(icsRows)
+	await db.insert(propertyAcknowledgementReceipts).values(parRows)
+	await db.insert(reportOfSuppliesAndMaterialsIssued).values(rsmiRows)
+	await db.insert(wasteMaterialReports).values(wmrRows)
+	await db.insert(rlsddpReports).values(rlsddpRows)
+	await db.insert(propertyTransferReports).values(ptrRows)
+	await db.insert(iirupReports).values(iirupRows)
+	await db.insert(ppelcReports).values(ppelcRows)
+	await db.insert(rpcppeReports).values(rpcppeRows)
+	await db.insert(spcReports).values(spcRows)
+	await db.insert(splcReports).values(splcRows)
+	await db.insert(regSpiReports).values(regSpiRows)
+	await db.insert(itrReports).values(itrRows)
+	await db.insert(rrspReports).values(rrspRows)
+	await db.insert(rspiReports).values(rspiRows)
+	await db.insert(rpcspReports).values(rpcspRows)
+	await db.insert(iiruspReports).values(iiruspRows)
+
+	const insertedWorkflows = await db
+		.insert(approvalWorkflows)
+		.values(approvalWorkflowRows)
+		.returning({ id: approvalWorkflows.id, documentType: approvalWorkflows.documentType })
+
+	await db.insert(approvalWorkflowSteps).values(
+		insertedWorkflows.map((workflow, i) => ({
+			workflowId: workflow.id,
+			sequenceNo: 1,
+			approverRole: i % 2 === 0 ? ("supply" as const) : ("accounting" as const),
+			approverUserId: seedApproverId,
+			minApprovalsRequired: 1,
+			isRequired: true,
+			canReturn: true,
+			canReject: true,
+			slaHours: 24,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+
+	const insertedApprovals = await db
+		.insert(documentApprovals)
+		.values(
+			insertedWorkflows.map((workflow, i) => ({
+				documentType: workflow.documentType,
+				documentNo: `SEED-APPROVAL-${String(i + 1).padStart(4, "0")}`,
+				documentPk: `seed-doc-${i + 1}`,
+				workflowId: workflow.id,
+				currentSequenceNo: 1,
+				status: i % 2 === 0 ? "InReview" : "Submitted",
+				submittedById: firstSeedUserId,
+				submittedAt: plusDays(-(i + 1)),
+				finalApprovedById: i % 2 === 0 ? seedApproverId : null,
+				finalApprovedAt: i % 2 === 0 ? plusDays(-i) : null,
+				remarks: `Seed document approval ${i + 1}`,
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			})),
+		)
+		.returning({ id: documentApprovals.id })
+
+	await db.insert(documentApprovalSteps).values(
+		insertedApprovals.map((approval, i) => ({
+			documentApprovalId: approval.id,
+			sequenceNo: 1,
+			approverRole: i % 2 === 0 ? ("supply" as const) : ("accounting" as const),
+			approverUserId: seedApproverId,
+			status: i % 2 === 0 ? "Approved" : "Pending",
+			actionAt: i % 2 === 0 ? plusDays(-i) : null,
+			actionRemarks: `Seed document approval step ${i + 1}`,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+
+	await db.insert(gamFieldRegistry).values(gamFieldRegistryRows)
+
 	await db.insert(gamPageCollections).values(gamModuleRows)
 
 	await db.insert(gamActivityLogs).values(
@@ -332,7 +1050,7 @@ async function seed() {
 	)
 
 	console.log("✅ Seed completed.")
-	console.log("\nSeeded tables (5 rows each):")
+	console.log("\nSeeded base tables (5 rows each):")
 	console.log("- departments")
 	console.log("- buildings")
 	console.log("- offices")
@@ -343,8 +1061,35 @@ async function seed() {
 	console.log("- two_factors")
 	console.log("- user_esigns")
 	console.log("- todos")
-	console.log("- gam_page_collections")
-	console.log("- gam_activity_logs")
+	console.log("- purchase_requests")
+	console.log("- requisition_and_issue_slips")
+	console.log("- stock_cards")
+	console.log("- property_cards")
+	console.log("- inspection_and_acceptance_reports")
+	console.log("- inventory_custodian_slips")
+	console.log("- property_acknowledgement_receipts")
+	console.log("- report_of_supplies_and_materials_issued")
+	console.log("- waste_material_reports")
+	console.log("- rlsddp_reports")
+	console.log("- property_transfer_reports")
+	console.log("- iirup_reports")
+	console.log("- ppelc_reports")
+	console.log("- rpcppe_reports")
+	console.log("- spc_reports")
+	console.log("- splc_reports")
+	console.log("- reg_spi_reports")
+	console.log("- itr_reports")
+	console.log("- rrsp_reports")
+	console.log("- rspi_reports")
+	console.log("- rpcsp_reports")
+	console.log("- iirusp_reports")
+	console.log("- approval_workflows")
+	console.log("- approval_workflow_steps")
+	console.log("- document_approvals")
+	console.log("- document_approval_steps")
+	console.log(`- gam_page_collections (${gamModuleRows.length} rows)`)
+	console.log(`- gam_field_registry (${gamFieldRegistryRows.length} rows)`)
+	console.log("- gam_activity_logs (5 rows)")
 	console.log(`\nDefault seeded password for all users: ${PASSWORD}`)
 }
 
