@@ -86,12 +86,19 @@ function buildInitialForm(fields: GamField[]) {
 function buildInitialRows(reportCode: string, initialRows: GamInitialRow[] = []): GamRow[] {
 	return initialRows.map((row, index) => ({
 		id: buildRecordId(reportCode, index + 1),
-		values: row.values,
+		values: row.values ?? {},
 		status: row.status ?? "Draft",
 		note: row.note,
 		updatedAt: new Date(Date.now() - index * 1000 * 60 * 30).toISOString(),
 		updatedBy: "reports.user",
 	}))
+}
+
+function getRowValues(row: Partial<GamRow> | null | undefined): Record<string, string> {
+	if (!row || typeof row !== "object" || !row.values || typeof row.values !== "object") {
+		return {}
+	}
+	return row.values
 }
 
 function formatDateTime(value: string) {
@@ -111,6 +118,214 @@ function statusClassName(status: GamStatus) {
 	if (status === "Returned") return "bg-amber-100 text-amber-700"
 	if (status === "Cancelled") return "bg-rose-100 text-rose-700"
 	return "bg-slate-100 text-slate-700"
+}
+
+function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: GamField[]) {
+	const map: Record<string, { table: string; columns: string[]; tables?: Array<{ name: string; columns: string[] }> }> = {
+		PR: {
+			table: "purchase_requests",
+			columns: ["id", "prNo", "projectTitle", "purpose", "entityName", "fundCluster", "fundSource", "fundType", "officeSection", "responsibilityCenterCode", "status", "requestedById", "approvedById", "officeId", "remarks", "createdAt", "updatedAt"],
+			tables: [
+				{
+					name: "purchase_requests",
+					columns: ["id", "prNo", "projectTitle", "purpose", "entityName", "fundCluster", "fundSource", "fundType", "officeSection", "responsibilityCenterCode", "status", "requestedById", "approvedById", "officeId", "remarks", "createdAt", "updatedAt"],
+				},
+				{
+					name: "purchase_request_items",
+					columns: ["id", "purchaseRequestId", "lineNo", "stockNo", "unit", "itemDescription", "quantity", "unitCost", "totalCost", "remarks", "createdAt", "updatedAt"],
+				},
+			],
+		},
+		PAR: {
+			table: "property_acknowledgement_receipts",
+			columns: ["id", "parNo", "entityName", "fundCluster", "propertyNo", "description", "quantity", "unit", "dateApproved", "amount", "status", "createdById", "createdAt", "updatedAt"],
+			tables: [
+				{
+					name: "property_acknowledgement_receipts",
+					columns: ["id", "parNo", "entityName", "fundCluster", "propertyNo", "description", "quantity", "unit", "dateApproved", "amount", "status", "createdById", "createdAt", "updatedAt"],
+				},
+				{
+					name: "property_acknowledgement_receipt_items",
+					columns: ["id", "parId", "lineNo", "quantity", "unit", "description", "propertyNumber", "dateApproved", "amount", "createdAt", "updatedAt"],
+				},
+			],
+		},
+		ICS: {
+			table: "inventory_custodian_slips",
+			columns: ["id", "icsNo", "entityName", "fundCluster", "quantity", "unit", "amount", "unitCost", "totalCost", "description", "inventoryItemNo", "estimatedUsefulLife", "status", "createdById", "createdAt", "updatedAt"],
+		},
+		RIS: {
+			table: "requisition_and_issue_slips",
+			columns: ["risNo", "requestRef", "itemName", "stockOnHand", "quantityIssued", "requisitioner", "approver", "issueDate", "status"],
+		},
+		SC: {
+			table: "stock_cards",
+			columns: ["stockCardNo", "itemCode", "itemName", "warehouse", "receiptQty", "issueQty", "balanceQty", "referenceDoc", "transactionDate", "status"],
+		},
+		PC: {
+			table: "property_cards",
+			columns: ["id", "propertyCardNo", "propertyNo", "description", "custodian", "location", "actionType", "referenceDoc", "actionDate", "status", "createdById", "createdAt", "updatedAt"],
+			tables: [
+				{
+					name: "property_cards",
+					columns: ["id", "propertyCardNo", "propertyNo", "description", "custodian", "location", "actionType", "referenceDoc", "actionDate", "status", "createdById", "createdAt", "updatedAt"],
+				},
+				{
+					name: "property_card_entries",
+					columns: ["id", "propertyCardId", "lineNo", "entryDate", "referenceParNo", "receiptQty", "issueTransferDisposalQty", "issueTransferDisposalOfficeOfficer", "balanceQty", "amount", "remarks", "createdAt", "updatedAt"],
+				},
+			],
+		},
+		IAR: {
+			table: "inspection_and_acceptance_reports",
+			columns: ["iarNo", "poNo", "supplier", "deliveryDate", "itemName", "acceptedQty", "rejectedQty", "inspectionRemarks", "status"],
+		},
+		RSMI: {
+			table: "report_of_supplies_and_materials_issued",
+			columns: ["id", "rsmiNo", "entityName", "fundCluster", "serialNo", "reportDate", "period", "office", "itemCategory", "totalIssuedQty", "totalIssuedValue", "status", "createdById", "createdAt", "updatedAt"],
+			tables: [
+				{
+					name: "report_of_supplies_and_materials_issued",
+					columns: ["id", "rsmiNo", "entityName", "fundCluster", "serialNo", "reportDate", "period", "office", "itemCategory", "totalIssuedQty", "totalIssuedValue", "status", "createdById", "createdAt", "updatedAt"],
+				},
+				{
+					name: "rsmi_lines",
+					columns: ["id", "rsmiId", "lineNo", "risNo", "responsibilityCenterCode", "stockNo", "item", "unit", "quantityIssued", "unitCost", "amount", "createdAt", "updatedAt"],
+				},
+				{
+					name: "rsmi_recapitulation_supply_rows",
+					columns: ["id", "rsmiId", "lineNo", "stockNo", "quantity", "createdAt", "updatedAt"],
+				},
+				{
+					name: "rsmi_recapitulation_accounting_rows",
+					columns: ["id", "rsmiId", "lineNo", "unitCost", "totalCost", "uacsObjectCode", "createdAt", "updatedAt"],
+				},
+			],
+		},
+		WMR: {
+			table: "waste_material_reports",
+			columns: ["wmrNo", "sourceProcess", "wasteType", "quantity", "assessedValue", "disposition", "referenceDoc", "status"],
+		},
+		PTR: {
+			table: "property_transfer_reports",
+			columns: ["ptrNo", "propertyNo", "fromOfficer", "toOfficer", "transferDate", "reason", "sourceDoc", "status"],
+		},
+		RLSDDP: {
+			table: "rlsddp_reports",
+			columns: ["id", "rlsddpNo", "entityName", "fundCluster", "departmentOffice", "accountableOfficer", "designation", "policeNotified", "policeNotifiedDate", "rlsddpDate", "parNo", "parDate", "statusOfProperty", "propertyNo", "propertyName", "description", "acquisitionCost", "circumstance", "docNo", "pageNo", "bookNo", "notaryPublic", "status", "createdById", "createdAt", "updatedAt"],
+			tables: [
+				{
+					name: "rlsddp_reports",
+					columns: ["id", "rlsddpNo", "entityName", "fundCluster", "departmentOffice", "accountableOfficer", "designation", "policeNotified", "policeNotifiedDate", "rlsddpDate", "parNo", "parDate", "statusOfProperty", "propertyNo", "propertyName", "description", "acquisitionCost", "circumstance", "docNo", "pageNo", "bookNo", "notaryPublic", "status", "createdById", "createdAt", "updatedAt"],
+				},
+				{
+					name: "rlsddp_attachments",
+					columns: ["id", "rlsddpReportId", "lineNo", "fileName", "fileUrl", "createdAt", "updatedAt"],
+				},
+			],
+		},
+		IIRUP: {
+			table: "iirup_reports",
+			columns: ["iirupNo", "propertyNo", "description", "condition", "recommendedDisposition", "inspectionDate", "committeeLead", "status"],
+		},
+		PPELC: {
+			table: "ppelc_reports",
+			columns: ["ppelcNo", "period", "assetClass", "beginningBalance", "additions", "deductions", "endingBalance", "status"],
+		},
+		SPC: {
+			table: "spc_reports",
+			columns: ["spcNo", "itemCode", "itemName", "warehouse", "stockNo", "unit", "unitCost", "onHandQty", "status"],
+		},
+		SPLC: {
+			table: "splc_reports",
+			columns: ["splcNo", "propertyNo", "description", "location", "custodian", "acquisitionCost", "accumulatedDepreciation", "bookValue", "status"],
+		},
+		REGSPI: {
+			table: "reg_spi_reports",
+			columns: ["regSpiNo", "itemCode", "itemName", "stockNo", "unit", "quantity", "unitCost", "totalCost", "status"],
+		},
+		ITR: {
+			table: "itr_reports",
+			columns: ["itrNo", "itemCode", "itemName", "fromLocation", "toLocation", "transferQty", "transferDate", "reason", "status"],
+		},
+		RRSP: {
+			table: "rrsp_reports",
+			columns: ["rrspNo", "itemCode", "itemName", "receivedQty", "inspectedQty", "acceptedQty", "rejectedQty", "inspectionDate", "status"],
+		},
+		RSPI: {
+			table: "rspi_reports",
+			columns: ["rspiNo", "itemCode", "itemName", "beginningQty", "receivedQty", "issuedQty", "endingQty", "period", "status"],
+		},
+		RPCSP: {
+			table: "rpcsp_reports",
+			columns: ["rpcspNo", "period", "fundCluster", "itemCode", "itemName", "cardQty", "physicalQty", "explanation", "status"],
+		},
+		RPCI: {
+			table: "rpci_reports",
+			columns: ["id", "rpciNo", "asAtDate", "fundCluster", "nameOfSchool", "schoolIdNo", "nameOfAccountableOfficer", "officialDesignation", "entityName", "uacsObjectCode", "typeOfInventory", "status", "createdById", "createdAt", "updatedAt"],
+			tables: [
+				{
+					name: "rpci_reports",
+					columns: ["id", "rpciNo", "asAtDate", "fundCluster", "nameOfSchool", "schoolIdNo", "nameOfAccountableOfficer", "officialDesignation", "entityName", "uacsObjectCode", "typeOfInventory", "status", "createdById", "createdAt", "updatedAt"],
+				},
+				{
+					name: "rpci_report_lines",
+					columns: ["id", "rpciReportId", "lineNo", "article", "description", "stockNo", "unitOfMeasure", "balancePerCard", "unitValue", "onHandPerCount", "shortageOverage", "remarks", "createdAt", "updatedAt"],
+				},
+			],
+		},
+		RPCPPE: {
+			table: "rpcppe_reports",
+			columns: ["id", "rpcppeNo", "typeOfPropertyPlantEquipment", "fundCluster", "nameOfAccountableOfficer", "officialDesignation", "entityName", "dateOfAssumption", "status", "createdById", "createdAt", "updatedAt"],
+			tables: [
+				{
+					name: "rpcppe_reports",
+					columns: ["id", "rpcppeNo", "typeOfPropertyPlantEquipment", "fundCluster", "nameOfAccountableOfficer", "officialDesignation", "entityName", "dateOfAssumption", "status", "createdById", "createdAt", "updatedAt"],
+				},
+				{
+					name: "rpcppe_lines",
+					columns: ["id", "rpcppeId", "lineNo", "article", "description", "propertyNumber", "unitOfMeasure", "unitValue", "quantityPerPropertyCard", "quantityPerPhysicalCount", "shortageOverageQuantity", "shortageOverageValue", "remarks", "createdAt", "updatedAt"],
+				},
+			],
+		},
+		RLSDDSP: {
+			table: "rlsddsp_reports",
+			columns: ["id", "rlsddspNo", "incidentType", "incidentDate", "custodian", "itemCode", "itemName", "quantity", "narrative", "status", "createdById", "createdAt", "updatedAt"],
+			tables: [
+				{
+					name: "rlsddsp_reports",
+					columns: ["id", "rlsddspNo", "incidentType", "incidentDate", "custodian", "itemCode", "itemName", "quantity", "narrative", "status", "createdById", "createdAt", "updatedAt"],
+				},
+				{
+					name: "rlsddsp_attachments",
+					columns: ["id", "rlsddspReportId", "lineNo", "fileName", "fileUrl", "createdAt", "updatedAt"],
+				},
+			],
+		},
+		IIRUSP: {
+			table: "iirusp_reports",
+			columns: ["iiruspNo", "propertyNo", "description", "condition", "recommendedDisposition", "inspectionDate", "committeeLead", "status"],
+		},
+	}
+	const normalized = reportCode.toUpperCase()
+	const entry = map[normalized]
+	if (entry) {
+		const formColumns = fields.map(field => field.id)
+		const mergedColumns = Array.from(new Set([...entry.columns, ...formColumns]))
+		const mergedTables =
+			entry.tables && entry.tables.length > 0
+				? entry.tables.map((table, index) =>
+						index === 0 ? { ...table, columns: Array.from(new Set([...table.columns, ...formColumns])) } : table,
+				  )
+				: entry.tables
+
+		return { ...entry, columns: mergedColumns, tables: mergedTables }
+	}
+	return {
+		table: `gam_page_collections (moduleKey=${moduleKey})`,
+		columns: fields.map(field => field.id),
+		tables: undefined,
+	}
 }
 
 function renderFieldInput(field: GamField, value: string, onChange: (value: string) => void) {
@@ -163,6 +378,7 @@ export function GamReportWorkbench({
 	initialRows,
 }: GamReportWorkbenchProps) {
 	const resolvedModuleKey = moduleKey ?? `reports-${reportCode.toLowerCase()}`
+	const schemaMetadata = resolveSchemaMetadata(reportCode, resolvedModuleKey, fields)
 	const { value: rows, setValue: setRows, isHydrating: isHydratingRows } = useGamCollectionState<GamRow[]>({
 		moduleKey: resolvedModuleKey,
 		collectionKey: "rows",
@@ -186,7 +402,7 @@ export function GamReportWorkbench({
 	const filteredRows = useMemo(() => {
 		return rows.filter(row => {
 			const matchedStatus = statusFilter === "All" || row.status === statusFilter
-			const detailText = `${row.id} ${Object.values(row.values).join(" ")}`.toLowerCase()
+			const detailText = `${row.id} ${Object.values(getRowValues(row)).join(" ")}`.toLowerCase()
 			const matchedSearch = search.trim().length === 0 || detailText.includes(search.toLowerCase())
 			return matchedStatus && matchedSearch
 		})
@@ -202,12 +418,12 @@ export function GamReportWorkbench({
 		}
 	}, [rows])
 
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
 	const paginatedRows = useMemo(() => {
 		const start = (page - 1) * pageSize
 		return filteredRows.slice(start, start + pageSize)
-	}, [filteredRows, page])
+	}, [filteredRows, page, pageSize])
 	useEffect(() => {
 		if (page > totalPages) {
 			setPage(totalPages)
@@ -231,7 +447,7 @@ export function GamReportWorkbench({
 
 	function openEditModal(row: GamRow) {
 		setEditingRowId(row.id)
-		setForm({ ...row.values })
+		setForm({ ...getRowValues(row) })
 		setFormError(null)
 		setIsCreateOpen(true)
 	}
@@ -333,6 +549,9 @@ export function GamReportWorkbench({
 						story={story}
 						regulatoryBasis={regulatoryBasis}
 						acceptanceChecks={acceptanceChecks}
+						schemaReference={schemaMetadata.table}
+						schemaColumns={schemaMetadata.columns}
+						schemaTables={schemaMetadata.tables}
 					/>
 				}
 			>
@@ -353,6 +572,9 @@ export function GamReportWorkbench({
 					story={story}
 					regulatoryBasis={regulatoryBasis}
 					acceptanceChecks={acceptanceChecks}
+					schemaReference={schemaMetadata.table}
+					schemaColumns={schemaMetadata.columns}
+					schemaTables={schemaMetadata.tables}
 				/>
 			}
 		>
@@ -451,7 +673,7 @@ export function GamReportWorkbench({
 					<ModuleTableShell>
 						{isHydratingRows ? (
 							<div className="p-3">
-								<DataTableSkeleton columnCount={6} rowCount={10} />
+								<DataTableSkeleton columnCount={fields.length + 4} rowCount={10} />
 							</div>
 						) : (
 						<div key={`${statusFilter}-${search}-${page}`} className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
@@ -459,8 +681,11 @@ export function GamReportWorkbench({
 							<thead className="bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">{reportCode} No.</th>
-									<th className="px-3 py-2 text-left">Primary Detail</th>
-									<th className="px-3 py-2 text-left">Secondary Detail</th>
+									{fields.map(field => (
+										<th key={`header-${field.id}`} className="px-3 py-2 text-left">
+											{field.label}
+										</th>
+									))}
 									<th className="px-3 py-2 text-left">Status</th>
 									<th className="px-3 py-2 text-left">Trail</th>
 									<th className="px-3 py-2 text-left">Actions</th>
@@ -469,7 +694,7 @@ export function GamReportWorkbench({
 							<tbody>
 								{paginatedRows.length === 0 && (
 									<tr>
-										<td colSpan={6} className="px-3 py-8 text-center text-sm text-muted-foreground">
+										<td colSpan={fields.length + 4} className="px-3 py-8 text-center text-sm text-muted-foreground">
 											No records found.
 										</td>
 									</tr>
@@ -477,20 +702,11 @@ export function GamReportWorkbench({
 								{paginatedRows.map(row => (
 									<tr key={row.id} className="border-b align-top">
 										<td className="px-3 py-2 font-medium">{row.id}</td>
-										<td className="px-3 py-2">
-											{fields.slice(0, 3).map(field => (
-												<p key={`${row.id}-${field.id}`} className="text-xs text-muted-foreground">
-													<span className="font-medium text-foreground">{field.label}:</span> {row.values[field.id] || "-"}
-												</p>
-											))}
-										</td>
-										<td className="px-3 py-2 text-xs text-muted-foreground">
-											{fields.slice(3).map(field => (
-												<p key={`${row.id}-${field.id}`}>
-													{field.label}: {row.values[field.id] || "-"}
-												</p>
-											))}
-										</td>
+										{fields.map(field => (
+											<td key={`${row.id}-${field.id}`} className="px-3 py-2 text-xs text-muted-foreground">
+												{getRowValues(row)[field.id] || "-"}
+											</td>
+										))}
 										<td className="px-3 py-2">
 											<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(row.status)}`}>
 												{row.status}
@@ -552,7 +768,16 @@ export function GamReportWorkbench({
 						</div>
 						)}
 					</ModuleTableShell>
-					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+					<ModulePagination
+						page={page}
+						totalPages={totalPages}
+						onPageChange={setPage}
+						pageSize={pageSize}
+						onPageSizeChange={size => {
+							setPageSize(size)
+							setPage(1)
+						}}
+					/>
 				</ModuleSection>
 			</div>
 

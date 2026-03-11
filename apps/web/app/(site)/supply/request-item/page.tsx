@@ -146,6 +146,8 @@ export default function Page() {
 					storyTitle="Request Item User Stories"
 					story="As a Supply Officer, I want to view and filter request-item records so that I can process RIS issuance quickly and with traceability."
 					regulatoryBasis="GAM Volume II prescribed Requisition and Issue Slip (RIS) workflow."
+					schemaReference="gam_page_collections (moduleKey=supply-request-item, collectionKey=rows)"
+					schemaColumns={["id", "department", "requestedBy", "itemDescription", "quantity", "requiredDate", "status", "createdAt"]}
 					acceptanceChecks={[
 						"Search and filter controls are placed above the table.",
 						"Request lines are listed in a table with status visibility.",

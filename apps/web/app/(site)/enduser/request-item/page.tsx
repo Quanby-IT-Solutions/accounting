@@ -146,6 +146,8 @@ export default function Page() {
 					storyTitle="Request Item User Stories"
 					story="As an End User, I want to create and track request items so that supply issuance can be processed through RIS with full audit trail."
 					regulatoryBasis="GAM Volume II prescribed Requisition and Issue Slip (RIS) controls."
+					schemaReference="gam_page_collections (moduleKey=enduser-request-item, collectionKey=rows)"
+					schemaColumns={["id", "department", "requestedBy", "itemDescription", "quantity", "requiredDate", "status", "createdAt"]}
 					acceptanceChecks={[
 						"Search and status filter are available above the table.",
 						"Request records are listed in tabular format with lifecycle status.",

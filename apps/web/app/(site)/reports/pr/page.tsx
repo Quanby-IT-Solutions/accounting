@@ -259,6 +259,16 @@ export default function Page() {
 						storyTitle="Purchase Request User Stories"
 						story="As an End User, I want to create and track Purchase Requests so procurement can process needed items with complete controls and approvals."
 						regulatoryBasis="GAM Volume II prescribed Purchase Request (PR) form."
+						schemaTables={[
+							{
+								name: "purchase_requests",
+								columns: ["id", "prNo", "projectTitle", "purpose", "entityName", "fundCluster", "fundSource", "fundType", "officeSection", "responsibilityCenterCode", "status", "requestedById", "approvedById", "officeId", "remarks", "createdAt", "updatedAt"],
+							},
+							{
+								name: "purchase_request_items",
+								columns: ["id", "purchaseRequestId", "lineNo", "stockNo", "unit", "itemDescription", "quantity", "unitCost", "totalCost", "remarks", "createdAt", "updatedAt"],
+							},
+						]}
 						acceptanceChecks={[
 							"Search and status filter are positioned above the PR table.",
 							"PR records are listed with item totals and workflow status.",
@@ -283,6 +293,16 @@ export default function Page() {
 					storyTitle="Purchase Request User Stories"
 					story="As an End User, I want to create and track Purchase Requests so procurement can process needed items with complete controls and approvals."
 					regulatoryBasis="GAM Volume II prescribed Purchase Request (PR) form."
+					schemaTables={[
+						{
+							name: "purchase_requests",
+							columns: ["id", "prNo", "projectTitle", "purpose", "entityName", "fundCluster", "fundSource", "fundType", "officeSection", "responsibilityCenterCode", "status", "requestedById", "approvedById", "officeId", "remarks", "createdAt", "updatedAt"],
+						},
+						{
+							name: "purchase_request_items",
+							columns: ["id", "purchaseRequestId", "lineNo", "stockNo", "unit", "itemDescription", "quantity", "unitCost", "totalCost", "remarks", "createdAt", "updatedAt"],
+						},
+					]}
 					acceptanceChecks={[
 						"Search and status filter are positioned above the PR table.",
 						"PR records are listed with item totals and workflow status.",

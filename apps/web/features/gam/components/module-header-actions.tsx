@@ -10,6 +10,12 @@ type ModuleHeaderActionsProps = {
 	story: string
 	regulatoryBasis?: string
 	acceptanceChecks?: string[]
+	schemaReference?: string
+	schemaColumns?: Array<string | { name: string; dataType: string; nullable?: boolean }>
+	schemaTables?: Array<{
+		name: string
+		columns: Array<string | { name: string; dataType: string; nullable?: boolean }>
+	}>
 }
 
 export function ModuleHeaderActions({
@@ -19,6 +25,9 @@ export function ModuleHeaderActions({
 	story,
 	regulatoryBasis,
 	acceptanceChecks,
+	schemaReference = "gam_page_collections (module-scoped collection state)",
+	schemaColumns = [],
+	schemaTables,
 }: ModuleHeaderActionsProps) {
 	return (
 		<div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
@@ -27,6 +36,9 @@ export function ModuleHeaderActions({
 				story={story}
 				regulatoryBasis={regulatoryBasis}
 				acceptanceChecks={acceptanceChecks}
+				schemaReference={schemaReference}
+				schemaColumns={schemaColumns}
+				schemaTables={schemaTables}
 			/>
 			<Button type="button" onClick={onCreate} className="shadow-sm">
 				{createLabel}

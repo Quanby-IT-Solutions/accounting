@@ -183,6 +183,8 @@ export default function Page() {
 					storyTitle="Compile Reports User Stories"
 					story="As a Supply/Property/Accounting lead, I want to compile GAM report packages from one workspace so completeness checks, approvals, and submissions are centralized."
 					regulatoryBasis="GAM Volume II report packaging and audit-trail controls."
+					schemaReference="compile_reports"
+					schemaColumns={["compileNo", "period", "fundCluster", "packageName", "requiredReportsApproved", "packageReadiness", "status"]}
 					acceptanceChecks={[
 						"Search/filter configuration is available before the package table.",
 						"Compiled package records are listed in a status-driven table.",

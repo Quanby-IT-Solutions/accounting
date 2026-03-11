@@ -1,5 +1,5 @@
 /**
- * Complete database seed (5 rows per table in current schema)
+ * Complete database seed (5 rows for all active app tables; 2FA intentionally left empty)
  * Run with: pnpm --filter @repo/db seed
  */
 
@@ -15,33 +15,57 @@ import {
 	approvalWorkflowSteps,
 	approvalWorkflows,
 	buildings,
+	compileReports,
 	documentApprovalSteps,
 	documentApprovals,
 	departments,
 	gamActivityLogs,
 	gamFieldRegistry,
 	gamPageCollections,
+	iirupReportItems,
 	iirupReports,
+	iiruspReportItems,
 	iiruspReports,
 	inspectionAndAcceptanceReports,
 	inventoryCustodianSlips,
+	itrReportItems,
 	itrReports,
 	offices,
-	purchaseRequests,
-	propertyAcknowledgementReceipts,
-	propertyCards,
-	propertyTransferReports,
+	ppelcEntries,
 	ppelcReports,
+	propertyAcknowledgementReceiptItems,
+	propertyAcknowledgementReceipts,
+	propertyCardEntries,
+	propertyCards,
+	propertyTransferReportItems,
+	propertyTransferReports,
+	purchaseRequestItems,
+	purchaseRequests,
 	requisitionAndIssueSlips,
+	regSpiEntries,
 	regSpiReports,
 	reportOfSuppliesAndMaterialsIssued,
-	rpcppeReports,
-	rpcspReports,
-	rrspReports,
-	rspiReports,
+	rlsddpAttachments,
 	rlsddpReports,
+	rlsddspAttachments,
+	rlsddspReports,
+	rpciReportLines,
+	rpciReports,
+	rpcppeLines,
+	rpcppeReports,
+	rpcspLines,
+	rpcspReports,
+	rrspReportItems,
+	rrspReports,
+	rsmiLines,
+	rsmiRecapitulationAccountingRows,
+	rsmiRecapitulationSupplyRows,
+	rspiLines,
+	rspiReports,
 	sessions,
+	spcEntries,
 	spcReports,
+	splcEntries,
 	splcReports,
 	stockCards,
 	todos,
@@ -49,6 +73,7 @@ import {
 	userEsigns,
 	users,
 	verifications,
+	wasteMaterialReportItems,
 	wasteMaterialReports,
 } from "./schema.js"
 
@@ -486,7 +511,6 @@ const purchaseRequestRows = Array.from({ length: 5 }, (_, i) => ({
 	requestedById: userRows[3]?.id ?? firstSeedUserId,
 	approvedById: seedApproverId,
 	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
-	items: [{ description: `Seed Item ${i + 1}`, quantity: i + 1, unitCost: 100 * (i + 1) }],
 	remarks: "Seed PR row",
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
@@ -627,8 +651,51 @@ const rlsddpRows = Array.from({ length: 5 }, (_, i) => ({
 	location: `Seed Site ${i + 1}`,
 	accountableOfficer: userRows[3]?.name ?? "Seed Officer",
 	narrative: `Seed narrative ${i + 1}`,
-	attachments: [`seed-attachment-${i + 1}.pdf`],
 	flaggedProperty: i % 2 === 0,
+	status: "Submitted",
+	createdById: userRows[2]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const rlsddspRows = Array.from({ length: 5 }, (_, i) => ({
+	rlsddspNo: `SEED-RLSDDSP-2026-${String(i + 1).padStart(4, "0")}`,
+	entityName: "PCIC Asset",
+	fundCluster: `FC-${i + 1}`,
+	departmentOffice: seedOfficeName,
+	accountableOfficer: userRows[3]?.name ?? "Seed Officer",
+	designation: userRows[3]?.position ?? "Administrative Aide",
+	policeNotified: i % 2 === 0 ? "Yes" : "No",
+	policeStation: i % 2 === 0 ? `Seed Police Station ${i + 1}` : null,
+	policeNotifiedDate: plusDays(-(i + 2)),
+	rlsddspDate: plusDays(-(i + 1)),
+	icsNo: icsRows[i]?.icsNo ?? null,
+	icsDate: plusDays(-(i + 1)),
+	statusOfProperty: i % 2 === 0 ? "Lost" : "Damaged",
+	propertyNo: `SEED-ICS-PROP-${i + 1}`,
+	description: `Seed RLSDDSP description ${i + 1}`,
+	acquisitionCost: String(1200 + i * 250),
+	circumstances: `Seed RLSDDSP circumstances ${i + 1}`,
+	accountableOfficerSignature: userRows[3]?.name ?? "Seed Officer",
+	accountableOfficerDate: plusDays(-i),
+	governmentIssuedId: "PhilSys",
+	idNo: `SEED-RLSDDSP-ID-${i + 1}`,
+	idDateIssued: plusDays(-(365 + i)),
+	immediateSupervisorSignature: userRows[1]?.name ?? "Seed Supervisor",
+	immediateSupervisorDate: plusDays(-i),
+	swornDate: plusDays(-i),
+	docNo: `DOC-${i + 1}`,
+	pageNo: String(i + 1),
+	bookNo: `BOOK-${i + 1}`,
+	seriesOf: "2026",
+	notaryPublic: `Seed Notary ${i + 1}`,
+	incidentType: i % 2 === 0 ? "Lost" : "Stolen",
+	incidentDate: plusDays(-(i + 1)),
+	custodian: userRows[3]?.name ?? "Seed Custodian",
+	itemCode: `SEED-RLSDDSP-ITM-${i + 1}`,
+	itemName: `Seed RLSDDSP Item ${i + 1}`,
+	quantity: String(1 + i),
+	narrative: `Seed RLSDDSP narrative ${i + 1}`,
 	status: "Submitted",
 	createdById: userRows[2]?.id ?? firstSeedUserId,
 	createdAt: plusDays(-(i + 1)),
@@ -646,6 +713,37 @@ const ptrRows = Array.from({ length: 5 }, (_, i) => ({
 	status: "Approved",
 	createdById: userRows[1]?.id ?? firstSeedUserId,
 	approvedById: seedApproverId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
+const rpciRows = Array.from({ length: 5 }, (_, i) => ({
+	rpciNo: `SEED-RPCI-2026-${String(i + 1).padStart(4, "0")}`,
+	asAtDate: plusDays(-(i + 1)),
+	nameOfSchool: `Seed School ${i + 1}`,
+	schoolIdNo: `SCH-${String(i + 1).padStart(3, "0")}`,
+	nameOfAccountableOfficer: userRows[3]?.name ?? "Seed Officer",
+	officialDesignation: userRows[3]?.position ?? "Administrative Aide",
+	entityName: "PCIC Asset",
+	uacsObjectCode: `5-02-${String(100 + i)}`,
+	typeOfInventory: "Supplies and Materials",
+	stockNo: `STK-${i + 1}`,
+	unitOfMeasure: "pcs",
+	balancePerCard: String(50 + i),
+	unitValue: String(100 + i * 10),
+	onHandPerCount: String(49 + i),
+	shortageOverage: "-1",
+	remarks: "Seed variance under review",
+	period: `2026-0${i + 1}`,
+	fundCluster: `FC-${i + 1}`,
+	itemCode: `SEED-RPCI-ITM-${i + 1}`,
+	itemName: `Seed RPCI Item ${i + 1}`,
+	warehouse: `WH-${i + 1}`,
+	cardQty: String(50 + i),
+	physicalQty: String(49 + i),
+	explanation: "Minor variance due to pending posting",
+	status: i % 2 === 0 ? "Submitted" : "Approved",
+	createdById: seedPreparerId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
@@ -817,6 +915,19 @@ const iiruspRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
+const compileReportRows = Array.from({ length: 5 }, (_, i) => ({
+	compileNo: `SEED-COMPILE-2026-${String(i + 1).padStart(4, "0")}`,
+	period: `2026-0${i + 1}`,
+	fundCluster: `FC-${i + 1}`,
+	packageName: `Seed GAM Package ${i + 1}`,
+	requiredReportsApproved: 4 + (i % 2),
+	packageReadiness: i % 2 === 0 ? "Ready" : "In Progress",
+	status: i % 2 === 0 ? "Approved" : "Draft",
+	createdById: userRows[0]?.id ?? firstSeedUserId,
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
+
 const approvalWorkflowRows = Array.from({ length: 5 }, (_, i) => ({
 	documentType: ["purchase_request", "ris", "iar", "par", "rpcppe"][i] ?? "purchase_request",
 	name: `Seed Workflow ${i + 1}`,
@@ -870,14 +981,16 @@ const gamCollectionRows = [
 			requestedBy: userRows[3]?.name ?? "Seed End User",
 			designation: "Admin Aide II",
 			approvedBy: userRows[1]?.name ?? "Seed Supply Officer",
-			items: (row.items as Array<{ description: string; quantity: number; unitCost: number }>).map((item, itemIdx) => ({
-				id: `ITEM-${i + 1}-${itemIdx + 1}`,
-				stockNo: `STK-${i + 1}-${itemIdx + 1}`,
-				unit: "pcs",
-				description: item.description,
-				quantity: item.quantity,
-				unitCost: item.unitCost,
-			})),
+			items: [
+				{
+					id: `ITEM-${i + 1}-1`,
+					stockNo: `STK-${i + 1}-1`,
+					unit: "pcs",
+					description: `Seed Item ${i + 1}`,
+					quantity: i + 1,
+					unitCost: 100 * (i + 1),
+				},
+			],
 			status: row.status === "Submitted" ? "Submitted" : "Draft",
 			createdAt: row.createdAt.toISOString(),
 		})),
@@ -932,11 +1045,11 @@ const gamCollectionRows = [
 	{
 		moduleKey: "reports-rpci",
 		collectionKey: "rows",
-		payload: rpcspRows.map((row, i) => ({
+		payload: rpciRows.map((row, i) => ({
 			id: String(i + 1),
 			itemCode: row.itemCode,
 			itemName: row.itemName,
-			warehouse: `WH-${i + 1}`,
+			warehouse: row.warehouse,
 			cardQty: Number(row.cardQty),
 			physicalQty: Number(row.physicalQty),
 			explanation: row.explanation ?? "",
@@ -974,7 +1087,7 @@ const gamCollectionRows = [
 			location: row.location,
 			accountableOfficer: row.accountableOfficer,
 			narrative: row.narrative,
-			attachments: row.attachments ?? [],
+			attachments: [`seed-attachment-${i + 1}.pdf`],
 			status: "Filed",
 			flaggedProperty: row.flaggedProperty,
 			updatedAt: row.updatedAt.toISOString(),
@@ -1234,6 +1347,7 @@ async function cleanup() {
 	await db.delete(documentApprovalSteps).where(like(documentApprovalSteps.actionRemarks, "Seed%"))
 	await db.delete(documentApprovals).where(like(documentApprovals.documentNo, "SEED-%"))
 	await db.delete(approvalWorkflows).where(like(approvalWorkflows.name, "Seed Workflow%"))
+	await db.delete(compileReports).where(like(compileReports.compileNo, "SEED-%"))
 	await db.delete(iiruspReports).where(like(iiruspReports.iiruspNo, "SEED-%"))
 	await db.delete(rpcspReports).where(like(rpcspReports.rpcspNo, "SEED-%"))
 	await db.delete(rspiReports).where(like(rspiReports.rspiNo, "SEED-%"))
@@ -1244,8 +1358,10 @@ async function cleanup() {
 	await db.delete(spcReports).where(like(spcReports.spcNo, "SEED-%"))
 	await db.delete(rpcppeReports).where(like(rpcppeReports.rpcppeNo, "SEED-%"))
 	await db.delete(ppelcReports).where(like(ppelcReports.ppelcNo, "SEED-%"))
+	await db.delete(rpciReports).where(like(rpciReports.rpciNo, "SEED-%"))
 	await db.delete(iirupReports).where(like(iirupReports.iirupNo, "SEED-%"))
 	await db.delete(propertyTransferReports).where(like(propertyTransferReports.ptrNo, "SEED-%"))
+	await db.delete(rlsddspReports).where(like(rlsddspReports.rlsddspNo, "SEED-%"))
 	await db.delete(rlsddpReports).where(like(rlsddpReports.rlsddpNo, "SEED-%"))
 	await db.delete(wasteMaterialReports).where(like(wasteMaterialReports.wmrNo, "SEED-%"))
 	await db.delete(reportOfSuppliesAndMaterialsIssued).where(like(reportOfSuppliesAndMaterialsIssued.rsmiNo, "SEED-%"))
@@ -1375,28 +1491,507 @@ async function seed() {
 		})),
 	)
 
-	await db.insert(purchaseRequests).values(purchaseRequestRows)
+	const insertedPurchaseRequests = await db
+		.insert(purchaseRequests)
+		.values(purchaseRequestRows)
+		.returning({ id: purchaseRequests.id })
+	await db.insert(purchaseRequestItems).values(
+		insertedPurchaseRequests.map((row, i) => ({
+			purchaseRequestId: row.id,
+			lineNo: 1,
+			stockNo: `STK-${i + 1}-1`,
+			unit: "pcs",
+			itemDescription: `Seed Item ${i + 1}`,
+			quantity: String(i + 1),
+			unitCost: String(100 * (i + 1)),
+			totalCost: String((i + 1) * (100 * (i + 1))),
+			remarks: "Seed PR item row",
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
 	await db.insert(requisitionAndIssueSlips).values(requisitionAndIssueSlipRows)
 	await db.insert(stockCards).values(stockCardRows)
-	await db.insert(propertyCards).values(propertyCardRows)
+	const insertedPropertyCards = await db
+		.insert(propertyCards)
+		.values(propertyCardRows)
+		.returning({ id: propertyCards.id })
+	await db.insert(propertyCardEntries).values(
+		insertedPropertyCards.map((row, i) => ({
+			propertyCardId: row.id,
+			lineNo: 1,
+			entryDate: plusDays(-(i + 1)),
+			referenceParNo: `SEED-PAR-2026-${String(i + 1).padStart(4, "0")}`,
+			receiptQty: String(3 + i),
+			issueTransferDisposalQty: String(1 + i),
+			issueTransferDisposalOfficeOfficer: userRows[3]?.name ?? "Seed Officer",
+			balanceQty: String(2 + i),
+			amount: String((2 + i) * 1500),
+			remarks: "Seed property card entry",
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
 	await db.insert(inspectionAndAcceptanceReports).values(iarRows)
 	await db.insert(inventoryCustodianSlips).values(icsRows)
-	await db.insert(propertyAcknowledgementReceipts).values(parRows)
-	await db.insert(reportOfSuppliesAndMaterialsIssued).values(rsmiRows)
-	await db.insert(wasteMaterialReports).values(wmrRows)
-	await db.insert(rlsddpReports).values(rlsddpRows)
-	await db.insert(propertyTransferReports).values(ptrRows)
-	await db.insert(iirupReports).values(iirupRows)
-	await db.insert(ppelcReports).values(ppelcRows)
-	await db.insert(rpcppeReports).values(rpcppeRows)
-	await db.insert(spcReports).values(spcRows)
-	await db.insert(splcReports).values(splcRows)
-	await db.insert(regSpiReports).values(regSpiRows)
-	await db.insert(itrReports).values(itrRows)
-	await db.insert(rrspReports).values(rrspRows)
-	await db.insert(rspiReports).values(rspiRows)
-	await db.insert(rpcspReports).values(rpcspRows)
-	await db.insert(iiruspReports).values(iiruspRows)
+	const insertedParRows = await db
+		.insert(propertyAcknowledgementReceipts)
+		.values(parRows)
+		.returning({ id: propertyAcknowledgementReceipts.id, parNo: propertyAcknowledgementReceipts.parNo })
+	await db.insert(propertyAcknowledgementReceiptItems).values(
+		insertedParRows.map((row, i) => ({
+			parId: row.id,
+			lineNo: 1,
+			quantity: String(i + 1),
+			unit: "unit",
+			description: parRows[i]?.description ?? `Seed PAR Item ${i + 1}`,
+			propertyNumber: parRows[i]?.propertyNo ?? `SEED-PPE-${i + 1}`,
+			dateApproved: plusDays(-(i + 1)),
+			amount: String(4000 + i * 500),
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+	const insertedRsmi = await db
+		.insert(reportOfSuppliesAndMaterialsIssued)
+		.values(rsmiRows)
+		.returning({ id: reportOfSuppliesAndMaterialsIssued.id })
+	await db.insert(rsmiLines).values(
+		insertedRsmi.map((row, i) => ({
+			rsmiId: row.id,
+			lineNo: 1,
+			risNo: requisitionAndIssueSlipRows[i]?.risNo ?? null,
+			responsibilityCenterCode: `RCC-${i + 1}`,
+			stockNo: `STK-${i + 1}`,
+			item: `Seed RIS Item ${i + 1}`,
+			unit: "pcs",
+			quantityIssued: String(2 + i),
+			unitCost: String(120 + i * 10),
+			amount: String((2 + i) * (120 + i * 10)),
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+	await db.insert(rsmiRecapitulationSupplyRows).values(
+		insertedRsmi.map((row, i) => ({
+			rsmiId: row.id,
+			lineNo: 1,
+			stockNo: `STK-${i + 1}`,
+			quantity: String(2 + i),
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+	await db.insert(rsmiRecapitulationAccountingRows).values(
+		insertedRsmi.map((row, i) => ({
+			rsmiId: row.id,
+			lineNo: 1,
+			unitCost: String(120 + i * 10),
+			totalCost: String((2 + i) * (120 + i * 10)),
+			uacsObjectCode: `5-02-${String(100 + i)}`,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+	const insertedWmr = await db
+		.insert(wasteMaterialReports)
+		.values(wmrRows)
+		.returning({ id: wasteMaterialReports.id })
+	await db.insert(wasteMaterialReportItems).values(
+		insertedWmr.map((row, i) => ({
+			wasteMaterialReportId: row.id,
+			lineNo: 1,
+			item: wmrRows[i]?.wasteType ?? `Waste Item ${i + 1}`,
+			quantity: wmrRows[i]?.quantity ?? String(3 + i),
+			description: `Seed waste detail ${i + 1}`,
+			recordOfSales: `ROS-${String(i + 1).padStart(4, "0")}`,
+			officialReceiptNo: `OR-${String(i + 1).padStart(4, "0")}`,
+			saleDate: plusDays(-(i + 1)),
+			amount: String(200 + i * 50),
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+	const insertedRlsddp = await db
+		.insert(rlsddpReports)
+		.values(rlsddpRows)
+		.returning({ id: rlsddpReports.id })
+	await db.insert(rlsddpAttachments).values(
+		insertedRlsddp.map((row, i) => ({
+			rlsddpReportId: row.id,
+			lineNo: 1,
+			fileName: `seed-attachment-${i + 1}.pdf`,
+			fileUrl: `/seed/attachments/seed-attachment-${i + 1}.pdf`,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+	const insertedRlsddsp = await db
+		.insert(rlsddspReports)
+		.values(rlsddspRows)
+		.returning({ id: rlsddspReports.id })
+	await db.insert(rlsddspAttachments).values(
+		insertedRlsddsp.map((row, i) => ({
+			rlsddspReportId: row.id,
+			lineNo: 1,
+			fileName: `seed-rlsddsp-attachment-${i + 1}.pdf`,
+			fileUrl: `/seed/attachments/seed-rlsddsp-attachment-${i + 1}.pdf`,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+
+	const insertedPtr = await db
+		.insert(propertyTransferReports)
+		.values(ptrRows)
+		.returning({ id: propertyTransferReports.id })
+	await db.insert(propertyTransferReportItems).values(
+		insertedPtr.map((row, i) => ({
+			ptrId: row.id,
+			lineNo: 1,
+			dateAcquired: plusDays(-(365 + i)),
+			propertyNo: ptrRows[i]?.propertyNo ?? `SEED-PROP-${i + 1}`,
+			description: `Seed PTR item ${i + 1}`,
+			amount: String(18000 + i * 1200),
+			conditionOfPpe: i % 2 === 0 ? "Good" : "Fair",
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+
+	const insertedRpci = await db
+		.insert(rpciReports)
+		.values(rpciRows)
+		.returning({ id: rpciReports.id })
+	await db.insert(rpciReportLines).values(
+		insertedRpci.map((row, i) => ({
+			rpciReportId: row.id,
+			lineNo: 1,
+			article: `Article ${i + 1}`,
+			description: rpciRows[i]?.itemName ?? `Seed RPCI Item ${i + 1}`,
+			stockNo: rpciRows[i]?.stockNo ?? `STK-${i + 1}`,
+			unitOfMeasure: rpciRows[i]?.unitOfMeasure ?? "pcs",
+			balancePerCard: rpciRows[i]?.cardQty ?? String(50 + i),
+			unitValue: rpciRows[i]?.unitValue ?? String(100 + i * 10),
+			onHandPerCount: rpciRows[i]?.physicalQty ?? String(49 + i),
+			shortageOverage: "-1",
+			remarks: rpciRows[i]?.remarks ?? "Seeded line item",
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+
+	const insertedIirup = await db
+		.insert(iirupReports)
+		.values(iirupRows)
+		.returning({ id: iirupReports.id })
+	await db.insert(iirupReportItems).values(
+		insertedIirup.map((row, i) => {
+			const qty = 1 + i
+			const unitCost = 3500 + i * 450
+			const totalCost = qty * unitCost
+			const accumulatedDepreciation = 1000 + i * 150
+			return {
+				iirupReportId: row.id,
+				lineNo: 1,
+				inventory: `Inventory ${i + 1}`,
+				dateAcquired: plusDays(-(500 + i)),
+				particularsArticles: iirupRows[i]?.description ?? `Seed IIRUP Article ${i + 1}`,
+				propertyNo: iirupRows[i]?.propertyNo ?? `SEED-IIRUP-${i + 1}`,
+				qty: String(qty),
+				unitCost: String(unitCost),
+				totalCost: String(totalCost),
+				accumulatedDepreciation: String(accumulatedDepreciation),
+				carryingAmount: String(totalCost - accumulatedDepreciation),
+				remarks: "Seed IIRUP line",
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		}),
+	)
+
+	await db.insert(compileReports).values(compileReportRows)
+
+	const insertedPpelc = await db
+		.insert(ppelcReports)
+		.values(ppelcRows)
+		.returning({ id: ppelcReports.id })
+	await db.insert(ppelcEntries).values(
+		insertedPpelc.map((row, i) => {
+			const qty = 1 + i
+			const unitCost = 2000 + i * 250
+			const totalCost = qty * unitCost
+			const accumulatedDepreciation = 500 + i * 70
+			const impairment = 100 + i * 20
+			return {
+				ppelcId: row.id,
+				lineNo: 1,
+				entryDate: plusDays(-(i + 1)),
+				reference: `PPELC-REF-${String(i + 1).padStart(4, "0")}`,
+				qty: String(qty),
+				receiptQty: String(qty),
+				unitCost: String(unitCost),
+				totalCost: String(totalCost),
+				accumulatedDepreciation: String(accumulatedDepreciation),
+				accumulatedImpairmentLosses: String(impairment),
+				adjustmentsIssuesTransfer: "Transfer adjustment",
+				adjustedCost: String(totalCost - accumulatedDepreciation - impairment),
+				repairHistory: "Preventive maintenance",
+				natureOfRepair: "Calibration",
+				amount: String(300 + i * 40),
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		}),
+	)
+
+	const insertedRpcppe = await db
+		.insert(rpcppeReports)
+		.values(rpcppeRows)
+		.returning({ id: rpcppeReports.id })
+	await db.insert(rpcppeLines).values(
+		insertedRpcppe.map((row, i) => {
+			const unitValue = 15000 + i * 1200
+			const quantityPerPropertyCard = 1
+			const quantityPerPhysicalCount = Number(rpcppeRows[i]?.physicalQty ?? "0")
+			const shortageQty = quantityPerPhysicalCount - quantityPerPropertyCard
+			return {
+				rpcppeId: row.id,
+				lineNo: 1,
+				article: `Article ${i + 1}`,
+				description: rpcppeRows[i]?.assetName ?? `Seed Asset ${i + 1}`,
+				propertyNumber: rpcppeRows[i]?.propertyNo ?? `SEED-PPE-${i + 1}`,
+				unitOfMeasure: "unit",
+				unitValue: String(unitValue),
+				quantityPerPropertyCard: String(quantityPerPropertyCard),
+				quantityPerPhysicalCount: String(quantityPerPhysicalCount),
+				shortageOverageQuantity: String(shortageQty),
+				shortageOverageValue: String(shortageQty * unitValue),
+				remarks: shortageQty < 0 ? "Missing unit for reconciliation" : "No variance",
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		}),
+	)
+
+	const insertedSpc = await db
+		.insert(spcReports)
+		.values(spcRows)
+		.returning({ id: spcReports.id })
+	await db.insert(spcEntries).values(
+		insertedSpc.map((row, i) => {
+			const receiptQty = 5 + i
+			const receiptUnitCost = Number(spcRows[i]?.unitCost ?? "0")
+			const issueQty = 1 + i
+			const balanceQty = receiptQty - issueQty
+			return {
+				spcId: row.id,
+				lineNo: 1,
+				entryDate: plusDays(-(i + 1)),
+				reference: `SPC-REF-${String(i + 1).padStart(4, "0")}`,
+				receiptQty: String(receiptQty),
+				receiptUnitCost: String(receiptUnitCost),
+				receiptTotalCost: String(receiptQty * receiptUnitCost),
+				itemNo: `SPC-ITEM-${String(i + 1).padStart(4, "0")}`,
+				issueTransferDisposalQty: String(issueQty),
+				issueTransferDisposalOfficeOfficer: userRows[3]?.name ?? "Seed Officer",
+				balanceQty: String(balanceQty),
+				amount: String(balanceQty * receiptUnitCost),
+				remarks: "Seed SPC entry",
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		}),
+	)
+
+	const insertedSplc = await db
+		.insert(splcReports)
+		.values(splcRows)
+		.returning({ id: splcReports.id })
+	await db.insert(splcEntries).values(
+		insertedSplc.map((row, i) => {
+			const receiptQty = 1 + i
+			const unitCost = 8500 + i * 700
+			const totalCost = receiptQty * unitCost
+			const impairment = 250 + i * 50
+			return {
+				splcId: row.id,
+				lineNo: 1,
+				entryDate: plusDays(-(i + 1)),
+				reference: `SPLC-REF-${String(i + 1).padStart(4, "0")}`,
+				receiptQty: String(receiptQty),
+				unitCost: String(unitCost),
+				totalCost: String(totalCost),
+				issuesTransfersAdjustments: "Issued to office",
+				accumulatedImpairmentLosses: String(impairment),
+				adjustedCost: String(totalCost - impairment),
+				natureOfRepair: "Minor repair",
+				amount: String(500 + i * 75),
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		}),
+	)
+
+	const insertedRegSpi = await db
+		.insert(regSpiReports)
+		.values(regSpiRows)
+		.returning({ id: regSpiReports.id })
+	await db.insert(regSpiEntries).values(
+		insertedRegSpi.map((row, i) => {
+			const issuedQty = 5 + i
+			const returnedQty = 1
+			const reissuedQty = 1
+			const disposedQty = 0
+			const balance = issuedQty - returnedQty + reissuedQty - disposedQty
+			const unitCost = Number(regSpiRows[i]?.unitCost ?? "0")
+			return {
+				regSpiId: row.id,
+				lineNo: 1,
+				entryDate: plusDays(-(i + 1)),
+				reference: `REGSPI-REF-${String(i + 1).padStart(4, "0")}`,
+				iicRrspNo: rrspRows[i]?.rrspNo ?? null,
+				semiExpendablePropertyNo: `SEMI-${String(i + 1).padStart(4, "0")}`,
+				itemDescription: regSpiRows[i]?.itemName ?? `Seed RegSPI Item ${i + 1}`,
+				estimatedUsefulLife: "3 years",
+				issuedQty: String(issuedQty),
+				issuedOfficeOfficer: userRows[3]?.name ?? "Seed End User",
+				returnedQty: String(returnedQty),
+				returnedOfficeOfficer: userRows[3]?.name ?? "Seed End User",
+				reissuedQty: String(reissuedQty),
+				reissuedOfficeOfficer: userRows[4]?.name ?? "Seed Accounting Officer",
+				disposedQty: String(disposedQty),
+				balance: String(balance),
+				amount: String(balance * unitCost),
+				remarks: "Seed RegSPI line",
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		}),
+	)
+
+	const insertedItr = await db
+		.insert(itrReports)
+		.values(itrRows)
+		.returning({ id: itrReports.id })
+	await db.insert(itrReportItems).values(
+		insertedItr.map((row, i) => ({
+			itrReportId: row.id,
+			lineNo: 1,
+			dateAcquired: plusDays(-(365 + i)),
+			itemNo: `ITR-ITEM-${String(i + 1).padStart(4, "0")}`,
+			icsNo: icsRows[i]?.icsNo ?? null,
+			icsDate: icsRows[i]?.custodyDate ?? plusDays(-(i + 1)),
+			description: itrRows[i]?.itemName ?? `Seed ITR Item ${i + 1}`,
+			amount: String(1200 + i * 150),
+			conditionOfInventory: i % 2 === 0 ? "Good" : "Serviceable",
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+
+	const insertedRrsp = await db
+		.insert(rrspReports)
+		.values(rrspRows)
+		.returning({ id: rrspReports.id })
+	await db.insert(rrspReportItems).values(
+		insertedRrsp.map((row, i) => ({
+			rrspReportId: row.id,
+			lineNo: 1,
+			itemDescription: rrspRows[i]?.itemName ?? `Seed RRSP Item ${i + 1}`,
+			quantity: rrspRows[i]?.acceptedQty ?? String(9 + i),
+			icsNo: icsRows[i]?.icsNo ?? null,
+			endUser: userRows[3]?.name ?? "Seed End User",
+			remarks: "Returned in serviceable condition",
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		})),
+	)
+
+	const insertedRspi = await db
+		.insert(rspiReports)
+		.values(rspiRows)
+		.returning({ id: rspiReports.id })
+	await db.insert(rspiLines).values(
+		insertedRspi.map((row, i) => {
+			const quantityIssued = Number(rspiRows[i]?.issuedQty ?? "0")
+			const unitCost = 200 + i * 20
+			return {
+				rspiId: row.id,
+				lineNo: 1,
+				icsNo: icsRows[i]?.icsNo ?? null,
+				responsibilityCenterCode: `RCC-${i + 1}`,
+				semiExpendablePropertyNo: `SEMI-${String(i + 1).padStart(4, "0")}`,
+				itemDescription: rspiRows[i]?.itemName ?? `Seed RSPI Item ${i + 1}`,
+				unit: "pcs",
+				quantityIssued: String(quantityIssued),
+				unitCost: String(unitCost),
+				amount: String(quantityIssued * unitCost),
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		}),
+	)
+
+	const insertedRpcsp = await db
+		.insert(rpcspReports)
+		.values(rpcspRows)
+		.returning({ id: rpcspReports.id })
+	await db.insert(rpcspLines).values(
+		insertedRpcsp.map((row, i) => {
+			const balancePerCardQty = Number(rpcspRows[i]?.cardQty ?? "0")
+			const onHandPerCardQty = Number(rpcspRows[i]?.physicalQty ?? "0")
+			const unitValue = 300 + i * 35
+			const shortageOverageQty = onHandPerCardQty - balancePerCardQty
+			return {
+				rpcspId: row.id,
+				lineNo: 1,
+				article: `Article ${i + 1}`,
+				description: rpcspRows[i]?.itemName ?? `Seed RPCSP Item ${i + 1}`,
+				semiExpendablePropertyNo: `SEMI-${String(i + 1).padStart(4, "0")}`,
+				unitOfMeasure: "pcs",
+				unitValue: String(unitValue),
+				balancePerCardQty: String(balancePerCardQty),
+				onHandPerCardQty: String(onHandPerCardQty),
+				shortageOverageQty: String(shortageOverageQty),
+				shortageOverageValue: String(shortageOverageQty * unitValue),
+				remarks: shortageOverageQty < 0 ? "Needs reconciliation" : "Balanced",
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		}),
+	)
+
+	const insertedIirusp = await db
+		.insert(iiruspReports)
+		.values(iiruspRows)
+		.returning({ id: iiruspReports.id })
+	await db.insert(iiruspReportItems).values(
+		insertedIirusp.map((row, i) => {
+			const qty = 1 + i
+			const unitCost = 1100 + i * 120
+			const totalCost = qty * unitCost
+			const accumulatedDepreciation = 250 + i * 35
+			const impairment = 100 + i * 20
+			return {
+				iiruspReportId: row.id,
+				lineNo: 1,
+				inventory: `Inventory ${i + 1}`,
+				dateAcquired: plusDays(-(500 + i)),
+				particularsArticles: iiruspRows[i]?.description ?? `Seed IIRUSP Article ${i + 1}`,
+				propertyNo: iiruspRows[i]?.propertyNo ?? `SEED-IIRUSP-${i + 1}`,
+				qty: String(qty),
+				unitCost: String(unitCost),
+				totalCost: String(totalCost),
+				accumulatedDepreciation: String(accumulatedDepreciation),
+				accumulatedImpairmentLosses: String(impairment),
+				carryingAmount: String(totalCost - accumulatedDepreciation - impairment),
+				remarks: "Seed IIRUSP line",
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		}),
+	)
 
 	const insertedWorkflows = await db
 		.insert(approvalWorkflows)
@@ -1490,27 +2085,52 @@ async function seed() {
 	console.log("- user_esigns")
 	console.log("- todos")
 	console.log("- purchase_requests")
+	console.log("- purchase_request_items")
 	console.log("- requisition_and_issue_slips")
 	console.log("- stock_cards")
 	console.log("- property_cards")
+	console.log("- property_card_entries")
 	console.log("- inspection_and_acceptance_reports")
 	console.log("- inventory_custodian_slips")
 	console.log("- property_acknowledgement_receipts")
+	console.log("- property_acknowledgement_receipt_items")
 	console.log("- report_of_supplies_and_materials_issued")
+	console.log("- rsmi_lines")
+	console.log("- rsmi_recapitulation_supply_rows")
+	console.log("- rsmi_recapitulation_accounting_rows")
 	console.log("- waste_material_reports")
+	console.log("- waste_material_report_items")
 	console.log("- rlsddp_reports")
+	console.log("- rlsddp_attachments")
+	console.log("- rlsddsp_reports")
+	console.log("- rlsddsp_attachments")
 	console.log("- property_transfer_reports")
+	console.log("- property_transfer_report_items")
+	console.log("- rpci_reports")
+	console.log("- rpci_report_lines")
 	console.log("- iirup_reports")
+	console.log("- iirup_report_items")
+	console.log("- compile_reports")
 	console.log("- ppelc_reports")
+	console.log("- ppelc_entries")
 	console.log("- rpcppe_reports")
+	console.log("- rpcppe_lines")
 	console.log("- spc_reports")
+	console.log("- spc_entries")
 	console.log("- splc_reports")
+	console.log("- splc_entries")
 	console.log("- reg_spi_reports")
+	console.log("- reg_spi_entries")
 	console.log("- itr_reports")
+	console.log("- itr_report_items")
 	console.log("- rrsp_reports")
+	console.log("- rrsp_report_items")
 	console.log("- rspi_reports")
+	console.log("- rspi_lines")
 	console.log("- rpcsp_reports")
+	console.log("- rpcsp_lines")
 	console.log("- iirusp_reports")
+	console.log("- iirusp_report_items")
 	console.log("- approval_workflows")
 	console.log("- approval_workflow_steps")
 	console.log("- document_approvals")
@@ -1518,6 +2138,7 @@ async function seed() {
 	console.log(`- gam_page_collections (${gamCollectionRows.length} rows)`)
 	console.log(`- gam_field_registry (${gamFieldRegistryRows.length} rows)`)
 	console.log("- gam_activity_logs (5 rows)")
+	console.log("- two_factors (0 rows by design; quick-login seed without 2FA)")
 	console.log(`\nDefault seeded password for all users: ${PASSWORD}`)
 }
 
