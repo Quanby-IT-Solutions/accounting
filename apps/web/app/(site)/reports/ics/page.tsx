@@ -5,6 +5,7 @@ import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
@@ -40,56 +41,7 @@ type ExportLog = {
 	filters: string
 }
 
-const INITIAL_ICS_RECORDS: IcsRecord[] = [
-	{
-		id: "ICS-2026-0001",
-		itemCode: "SE-IT-0002",
-		itemName: "Barcode Scanner",
-		custodian: "Ramon P. Garcia",
-		office: "IT Division",
-		quantity: 2,
-		unitCost: 3800,
-		custodyDate: "2026-01-16",
-		classification: "Semi-Expendable",
-		sourceAcquisition: "PO-2026-0041",
-		registryRef: "RegSPI-2026-011",
-		status: "Approved",
-		updatedAt: "2026-01-16T10:40:00",
-		updatedBy: "supply.officer",
-	},
-	{
-		id: "ICS-2026-0002",
-		itemCode: "SE-FN-0003",
-		itemName: "Office Chair",
-		custodian: "Jennifer A. Fernandez",
-		office: "HR Division",
-		quantity: 1,
-		unitCost: 5400,
-		custodyDate: "2026-02-03",
-		classification: "Semi-Expendable",
-		sourceAcquisition: "PO-2026-0069",
-		registryRef: "RegSPI-2026-024",
-		status: "Submitted",
-		updatedAt: "2026-02-03T09:18:00",
-		updatedBy: "supply.officer",
-	},
-	{
-		id: "ICS-2026-0003",
-		itemCode: "SE-OFF-0012",
-		itemName: "External SSD",
-		custodian: "Eric M. Cabrera",
-		office: "Marketing",
-		quantity: 1,
-		unitCost: 3200,
-		custodyDate: "2026-02-07",
-		classification: "Semi-Expendable",
-		sourceAcquisition: "PO-2026-0075",
-		registryRef: "RegSPI-2026-031",
-		status: "Draft",
-		updatedAt: "2026-02-07T15:02:00",
-		updatedBy: "supply.officer",
-	},
-]
+const INITIAL_ICS_RECORDS: IcsRecord[] = []
 
 function formatCurrency(value: number) {
 	return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(value)
@@ -123,7 +75,7 @@ export default function Page() {
 		collectionKey: "records",
 		initialValue: INITIAL_ICS_RECORDS,
 	})
-	const { value: exportLogs, setValue: setExportLogs } = useGamCollectionState<ExportLog[]>({
+	const { setValue: setExportLogs } = useGamCollectionState<ExportLog[]>({
 		moduleKey: "reports-ics",
 		collectionKey: "export-logs",
 		initialValue: [],
@@ -164,7 +116,7 @@ export default function Page() {
 			approved: records.filter(record => record.status === "Approved").length,
 		}
 	}, [records])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
 	const paginatedRecords = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -288,6 +240,10 @@ export default function Page() {
 		])
 	}
 
+	function deleteRecord(id: string) {
+		setRecords(prev => prev.filter(record => record.id !== id))
+	}
+
 	function logExport(format: "PDF" | "XLSX") {
 		setExportLogs(prev => [
 			{
@@ -302,8 +258,8 @@ export default function Page() {
 
 	return (
 		<PsmsModulePage
-			title="ICS"
-			description="Inventory Custodian Slip workbench with GAM-required controls: required fields, lifecycle states, traceability, and export audit log."
+			title="Inventory Custodian Slip (ICS)"
+			description="Inventory Custodian Slip (ICS) workbench with GAM-required controls: required fields, lifecycle states, traceability, and export audit log."
 			headerChildren={
 				<ModuleHeaderActions
 					createLabel="Create ICS"
@@ -423,82 +379,30 @@ export default function Page() {
 											{record.actionReason && <p>Reason: {record.actionReason}</p>}
 										</td>
 										<td className="px-3 py-2">
-											<div className="flex flex-wrap gap-1">
-												{(record.status === "Draft" || record.status === "Returned") && (
-													<button
-														onClick={() => updateStatus(record.id, "Submitted")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Submit
-													</button>
-												)}
-												{record.status === "Submitted" && (
-													<>
-														<button
-															onClick={() => updateStatus(record.id, "Approved")}
-															className="rounded border px-2 py-1 text-xs"
-														>
-															Approve
-														</button>
-														<button
-															onClick={() => updateStatus(record.id, "Returned")}
-															className="rounded border px-2 py-1 text-xs"
-														>
-															Return
-														</button>
-													</>
-												)}
-												{record.status !== "Cancelled" && record.status !== "Approved" && (
-													<button
-														onClick={() => updateStatus(record.id, "Cancelled")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Cancel
-													</button>
-												)}
-												{(record.status === "Approved" || record.status === "Cancelled") && (
-													<button onClick={() => renewRecord(record.id)} className="rounded border px-2 py-1 text-xs">
-														Renew
-													</button>
-												)}
-											</div>
+											<DataTableRowActions
+												row={record}
+												onView={target => setSearch(target.id)}
+												onEdit={target => setSearch(target.id)}
+												onDelete={target => deleteRecord(target.id)}
+												customActions={[
+													{ label: "Submit", onClick: target => updateStatus(target.id, "Submitted") },
+													{ label: "Approve", onClick: target => updateStatus(target.id, "Approved") },
+													{ label: "Return", onClick: target => updateStatus(target.id, "Returned") },
+													{ label: "Cancel", onClick: target => updateStatus(target.id, "Cancelled") },
+													{ label: "Renew", onClick: target => renewRecord(target.id) },
+													{ label: "Export PDF", onClick: () => logExport("PDF") },
+													{ label: "Export XLSX", onClick: () => logExport("XLSX") },
+												]}
+											/>
 										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<div>
-							<h2 className="text-sm font-semibold">Export & Audit Trail</h2>
-							<p className="text-xs text-muted-foreground">All exports are logged with filters for traceability.</p>
-						</div>
-						<div className="flex gap-2">
-							<button onClick={() => logExport("PDF")} className="rounded-md border px-3 py-2 text-sm">
-								Export PDF
-							</button>
-							<button onClick={() => logExport("XLSX")} className="rounded-md border px-3 py-2 text-sm">
-								Export XLSX
-							</button>
-						</div>
-					</div>
-					<div className="mt-3 space-y-2 text-xs">
-						{exportLogs.length === 0 && <p className="text-muted-foreground">No exports yet.</p>}
-						{exportLogs.map(log => (
-							<div key={log.id} className="rounded-md border p-2">
-								<p className="font-medium">
-									{log.id} • {log.format}
-								</p>
-								<p className="text-muted-foreground">{formatDateTime(log.edAt)}</p>
-								<p className="text-muted-foreground">Filters: {log.filters}</p>
-							</div>
-						))}
-					</div>
-				</div>
 			</div>
 
 			<CreateRecordModal

@@ -5,6 +5,7 @@ import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -60,35 +61,7 @@ function formatDateTime(value: string) {
 	})
 }
 
-const INITIAL_RECORDS: PrRecord[] = [
-	{
-		id: "1",
-		prNo: "PR-2026-03-007",
-		projectTitle: "Office Supplies Replenishment",
-		purpose: "For quarterly inventory replenishment",
-		entityName: "Department of Education - NCR",
-		fundCluster: "Regular Agency Fund",
-		fundSource: "MOOE",
-		fundType: "General Fund",
-		officeSection: "General Services",
-		responsibilityCenterCode: "GS-001",
-		requestedBy: "END USER",
-		designation: "Admin Aide II",
-		approvedBy: "Supply Head",
-		items: [
-			{
-				id: "I-001",
-				stockNo: "INV-0004",
-				unit: "Ream",
-				description: "Bond Paper A4",
-				quantity: 50,
-				unitCost: 220,
-			},
-		],
-		status: "Submitted",
-		createdAt: "2026-03-10T09:15:00",
-	},
-]
+const INITIAL_RECORDS: PrRecord[] = []
 
 const EMPTY_BASIC_FORM = {
 	projectTitle: "",
@@ -144,7 +117,7 @@ export default function Page() {
 			approved: records.filter(record => record.status === "Approved").length,
 		}
 	}, [records])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
 	const paginatedRecords = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -269,10 +242,14 @@ export default function Page() {
 		setRecords(prev => prev.map(record => (record.id === id ? { ...record, status } : record)))
 	}
 
+	function deleteRecord(id: string) {
+		setRecords(prev => prev.filter(record => record.id !== id))
+	}
+
 	return (
 		<PsmsModulePage
-			title="PR"
-			description="Purchase Request management with modal creation workflow and live document preview."
+			title="Purchase Request (PR)"
+			description="Purchase Request (PR) management with modal creation workflow and live document preview."
 			headerChildren={
 				<ModuleHeaderActions
 					createLabel="Create Purchase Request"
@@ -359,17 +336,23 @@ export default function Page() {
 											<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{record.status}</span>
 										</td>
 										<td className="px-3 py-2">
-											<div className="flex flex-wrap gap-1">
-												{record.status === "Draft" && <button onClick={() => updateStatus(record.id, "Submitted")} className="rounded border px-2 py-1 text-xs">Submit</button>}
-												{record.status === "Submitted" && <button onClick={() => updateStatus(record.id, "Approved")} className="rounded border px-2 py-1 text-xs">Approve</button>}
-											</div>
+											<DataTableRowActions
+												row={record}
+												onView={target => setSearch(target.prNo)}
+												onEdit={target => setSearch(target.prNo)}
+												onDelete={target => deleteRecord(target.id)}
+												customActions={[
+													{ label: "Submit", onClick: target => updateStatus(target.id, "Submitted") },
+													{ label: "Approve", onClick: target => updateStatus(target.id, "Approved") },
+												]}
+											/>
 										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
 					</div>
-					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 				</div>
 
 			</div>

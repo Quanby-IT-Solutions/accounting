@@ -5,6 +5,7 @@ import { CheckmarkCircle02Icon, File01Icon, ShippingCenterIcon, TimeQuarterPassI
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
@@ -30,36 +31,7 @@ type ParRecord = {
 	note?: string
 }
 
-const INITIAL_PAR: ParRecord[] = [
-	{
-		id: "PAR-2026-0014",
-		propertyNo: "PPE-OE-2024-001",
-		description: "Air Conditioner - Split Type",
-		accountableOfficer: "Ricardo B. Santos",
-		issuingOffice: "General Services",
-		quantity: 1,
-		availableQty: 1,
-		issuedDate: "2026-01-15",
-		sourceDoc: "IAR-2026-0007",
-		status: "Approved",
-		updatedAt: "2026-01-15T09:30:00",
-		updatedBy: "property.custodian",
-	},
-	{
-		id: "PAR-2026-0019",
-		propertyNo: "PPE-IT-2024-017",
-		description: "Laptop Computer",
-		accountableOfficer: "Jennifer A. Fernandez",
-		issuingOffice: "IT Division",
-		quantity: 1,
-		availableQty: 2,
-		issuedDate: "2026-02-03",
-		sourceDoc: "IAR-2026-0012",
-		status: "Submitted",
-		updatedAt: "2026-02-03T14:12:00",
-		updatedBy: "property.custodian",
-	},
-]
+const INITIAL_PAR: ParRecord[] = []
 
 function formatDateTime(value: string) {
 	return new Date(value).toLocaleString("en-PH", {
@@ -124,7 +96,7 @@ export default function Page() {
 			transferred: records.filter(record => record.status === "Transferred").length,
 		}
 	}, [records])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
 	const paginated = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -254,10 +226,14 @@ export default function Page() {
 		])
 	}
 
+	function deleteRecord(id: string) {
+		setRecords(prev => prev.filter(record => record.id !== id))
+	}
+
 	return (
 		<PsmsModulePage
-			title="PAR"
-			description="Property Acknowledgement Receipt workflow with quantity validation, transfer handling, and accountability trace linkage."
+			title="Property Acknowledgement Receipt (PAR)"
+			description="Property Acknowledgement Receipt (PAR) workflow with quantity validation, transfer handling, and accountability trace linkage."
 			headerChildren={
 				<ModuleHeaderActions
 					createLabel="Create PAR"
@@ -377,40 +353,24 @@ export default function Page() {
 											{record.note && <p>Note: {record.note}</p>}
 										</td>
 										<td className="px-3 py-2">
-											<div className="flex flex-wrap gap-1">
-												{record.status === "Draft" && (
-													<button
-														onClick={() => updateStatus(record.id, "Submitted")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Submit
-													</button>
-												)}
-												{record.status === "Submitted" && (
-													<button
-														onClick={() => updateStatus(record.id, "Approved")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Approve
-													</button>
-												)}
-												{record.status === "Approved" && (
-													<button onClick={() => transferRecord(record.id)} className="rounded border px-2 py-1 text-xs">
-														Transfer
-													</button>
-												)}
-												{(record.status === "Approved" || record.status === "Transferred") && (
-													<button onClick={() => renewRecord(record.id)} className="rounded border px-2 py-1 text-xs">
-														Renew
-													</button>
-												)}
-											</div>
+											<DataTableRowActions
+												row={record}
+												onView={target => setSearch(target.id)}
+												onEdit={target => setSearch(target.id)}
+												onDelete={target => deleteRecord(target.id)}
+												customActions={[
+													{ label: "Submit", onClick: target => updateStatus(target.id, "Submitted") },
+													{ label: "Approve", onClick: target => updateStatus(target.id, "Approved") },
+													{ label: "Transfer", onClick: target => transferRecord(target.id) },
+													{ label: "Renew", onClick: target => renewRecord(target.id) },
+												]}
+											/>
 										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 					</div>
 				</div>
 

@@ -84,10 +84,10 @@ export function AppSidebar({ session }: { session: AuthSession }) {
 					<SidebarMenuItem>
 						<SidebarMenuButton
 							size="xl"
-							className="h-14 rounded-xl border border-sidebar-border/70 bg-white/80 px-3 shadow-sm hover:bg-white"
+							className="h-14 rounded-xl border border-sidebar-border/70 bg-sidebar/85 px-3 shadow-sm hover:bg-sidebar-accent"
 							render={<Link href="/" />}
 						>
-							<div className="flex aspect-square items-center justify-center rounded-lg border border-primary/10 bg-primary/[0.03] p-2">
+							<div className="flex aspect-square items-center justify-center  p-2">
 								<Image src="/pcic.png" alt="PCIC" width={40} height={40} className="rounded-md" />
 							</div>
 							<div className="grid flex-1 text-left text-lg leading-tight">

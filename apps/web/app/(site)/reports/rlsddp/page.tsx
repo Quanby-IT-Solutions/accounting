@@ -5,6 +5,7 @@ import { Alert02Icon, CheckmarkCircle02Icon, Shield01Icon } from "@hugeicons/cor
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
@@ -31,38 +32,7 @@ type RlsddpRecord = {
 	updatedBy: string
 }
 
-const INITIAL_RECORDS: RlsddpRecord[] = [
-	{
-		id: "RLSDDP-2026-0003",
-		incidentType: "Damaged",
-		propertyNo: "PPE-OE-2024-003",
-		propertyName: "Photocopier Machine",
-		incidentDate: "2026-02-12",
-		location: "Finance Office",
-		accountableOfficer: "Ricardo B. Santos",
-		narrative: "Paper feeder motor failed during operation.",
-		attachments: ["incident-report.pdf", "photo-1.jpg"],
-		status: "Under Evaluation",
-		flaggedProperty: true,
-		updatedAt: "2026-02-13T08:35:00",
-		updatedBy: "property.custodian",
-	},
-	{
-		id: "RLSDDP-2026-0002",
-		incidentType: "Lost",
-		propertyNo: "PPE-IT-2024-017",
-		propertyName: "Laptop Computer",
-		incidentDate: "2026-01-30",
-		location: "Client Site",
-		accountableOfficer: "Jennifer A. Fernandez",
-		narrative: "Declared missing after site return.",
-		attachments: ["incident-report.pdf", "investigation-note.docx"],
-		status: "Recommended",
-		flaggedProperty: true,
-		updatedAt: "2026-02-02T10:10:00",
-		updatedBy: "inspection.committee",
-	},
-]
+const INITIAL_RECORDS: RlsddpRecord[] = []
 
 function buildId(index: number) {
 	return `RLSDDP-2026-${String(index).padStart(4, "0")}`
@@ -124,7 +94,7 @@ export default function Page() {
 			closed: records.filter(record => record.status === "Closed").length,
 		}
 	}, [records])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
 	const paginated = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -218,10 +188,14 @@ export default function Page() {
 		)
 	}
 
+	function deleteRecord(id: string) {
+		setRecords(prev => prev.filter(record => record.id !== id))
+	}
+
 	return (
 		<PsmsModulePage
-			title="RLSDDP"
-			description="Incident reporting workbench for lost, stolen, damaged, or destroyed property with routing lifecycle and flagged-asset control."
+			title="Report of Lost, Stolen, Damaged, or Destroyed Property (RLSDDP)"
+			description="Incident reporting workbench for Report of Lost, Stolen, Damaged, or Destroyed Property (RLSDDP) with routing lifecycle and flagged-asset control."
 			headerChildren={
 				<ModuleHeaderActions
 					createLabel="Create RLSDDP"
@@ -337,38 +311,23 @@ export default function Page() {
 											<p className="mt-1">{record.narrative}</p>
 										</td>
 										<td className="px-3 py-2">
-											<div className="flex flex-wrap gap-1">
-												{record.status === "Filed" && (
-													<button
-														onClick={() => updateStatus(record.id, "Under Evaluation")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Evaluate
-													</button>
-												)}
-												{record.status === "Under Evaluation" && (
-													<button
-														onClick={() => updateStatus(record.id, "Recommended")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Recommend
-													</button>
-												)}
-												{record.status === "Recommended" && (
-													<button
-														onClick={() => updateStatus(record.id, "Closed")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Close
-													</button>
-												)}
-											</div>
+											<DataTableRowActions
+												row={record}
+												onView={target => setSearch(target.id)}
+												onEdit={target => setSearch(target.id)}
+												onDelete={target => deleteRecord(target.id)}
+												customActions={[
+													{ label: "Evaluate", onClick: target => updateStatus(target.id, "Under Evaluation") },
+													{ label: "Recommend", onClick: target => updateStatus(target.id, "Recommended") },
+													{ label: "Close", onClick: target => updateStatus(target.id, "Closed") },
+												]}
+											/>
 										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 					</div>
 				</div>
 

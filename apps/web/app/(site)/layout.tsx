@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation"
 
+import { HeaderSearch } from "@/core/components/header/header-search"
 import { AppSidebar } from "@/core/components/sidebar/app-sidebar"
-import { MessagingModal } from "@/core/components/header/messaging-modal"
 import { NotificationsModal } from "@/core/components/header/notifications-modal"
 import {
 	Breadcrumb,
@@ -29,14 +29,11 @@ export default async function RootLayout({
 		<SidebarProvider>
 			<AppSidebar session={session} />
 			<SidebarInset className="bg-transparent">
-				<header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-border/70 bg-white/80 backdrop-blur-md">
+				<header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-border/70 bg-background/80 backdrop-blur-md">
 					<div className="flex w-full items-center justify-between px-4 md:px-6">
 						<div className="flex items-center gap-2">
-							<SidebarTrigger className="-ml-1 border border-border/70 bg-white shadow-sm" />
-							<Separator
-								orientation="vertical"
-								className="mr-2 h-4 data-[orientation=vertical]:w-px"
-							/>
+							<SidebarTrigger className="-ml-1 border border-border/70 bg-card shadow-sm" />
+							<Separator orientation="vertical" className="mr-2 h-4 data-[orientation=vertical]:w-px" />
 							<Breadcrumb>
 								<BreadcrumbList>
 									<BreadcrumbItem className="hidden md:block">
@@ -46,14 +43,14 @@ export default async function RootLayout({
 										<BreadcrumbPage>Dashboard</BreadcrumbPage>
 									</BreadcrumbItem>
 								</BreadcrumbList>
-								</Breadcrumb>
-							</div>
-							<div className="flex items-center gap-2 rounded-full border border-border/70 bg-white/80 px-2 py-1 shadow-sm">
-								<NotificationsModal />
-								<MessagingModal />
-							</div>
+							</Breadcrumb>
 						</div>
-					</header>
+						<HeaderSearch />
+						<div className="flex items-center gap-2 rounded-full border border-border/70 bg-card/85 px-2 py-1 shadow-sm">
+							<NotificationsModal />
+						</div>
+					</div>
+				</header>
 				{children}
 			</SidebarInset>
 		</SidebarProvider>

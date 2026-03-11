@@ -46,28 +46,7 @@ type OverrideLog = {
 	edAt: string
 }
 
-const INITIAL_RULES: RuleRow[] = [
-	{
-		id: "RULE-0001",
-		category: "Office Supplies",
-		warehouse: "WH-A",
-		policy: "FIFO",
-		effectiveDate: "2026-01-01",
-		version: 1,
-		updatedBy: "supply.supervisor",
-		updatedAt: "2026-01-01T09:00:00",
-	},
-	{
-		id: "RULE-0002",
-		category: "ICT Supplies",
-		warehouse: "WH-A",
-		policy: "FEFO",
-		effectiveDate: "2026-02-15",
-		version: 2,
-		updatedBy: "supply.supervisor",
-		updatedAt: "2026-02-15T11:30:00",
-	},
-]
+const INITIAL_RULES: RuleRow[] = []
 
 const LOTS: LotRow[] = [
 	{
@@ -193,7 +172,7 @@ export default function Page() {
 			return matchedPolicy && matchedSearch
 		})
 	}, [rules, search, policyFilter])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filteredRules.length / pageSize))
 	const paginatedRules = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -340,7 +319,7 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 					</div>
 				</div>
 

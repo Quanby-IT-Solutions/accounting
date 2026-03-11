@@ -38,36 +38,7 @@ type DepRun = {
 
 type AdjustmentType = "Increase Depreciation" | "Decrease Depreciation"
 
-const INITIAL_ASSETS: DepAsset[] = [
-	{
-		id: "1",
-		propertyNo: "PPE-OE-2024-001",
-		assetName: "Air Conditioner - Split Type",
-		category: "Office Equipment",
-		method: "Straight Line",
-		usefulLifeYears: 8,
-		acquisitionCost: 32000,
-		residualValue: 2000,
-		startDate: "2024-09-01",
-		accumulatedDepreciation: 5000,
-		bookValue: 27000,
-		status: "Active",
-	},
-	{
-		id: "2",
-		propertyNo: "PPE-IT-2024-017",
-		assetName: "Laptop Computer",
-		category: "ICT Equipment",
-		method: "Straight Line",
-		usefulLifeYears: 4,
-		acquisitionCost: 65000,
-		residualValue: 5000,
-		startDate: "2024-10-01",
-		accumulatedDepreciation: 15000,
-		bookValue: 50000,
-		status: "Active",
-	},
-]
+const INITIAL_ASSETS: DepAsset[] = []
 
 function formatCurrency(value: number) {
 	return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(value)
@@ -140,7 +111,7 @@ export default function Page() {
 			return search.trim().length === 0 || text.includes(search.toLowerCase())
 		})
 	}, [assets, search])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const assetsTotalPages = Math.max(1, Math.ceil(visibleAssets.length / pageSize))
 	const paginatedAssets = useMemo(() => {
 		const start = (assetsPage - 1) * pageSize
@@ -407,12 +378,6 @@ export default function Page() {
 						<button onClick={unlockPeriod} className="rounded-md border px-3 py-2 text-sm">
 							Unlock Period
 						</button>
-						<button onClick={() => logExport("PDF")} className="rounded-md border px-3 py-2 text-sm">
-							Export PDF
-						</button>
-						<button onClick={() => logExport("XLSX")} className="rounded-md border px-3 py-2 text-sm">
-							Export XLSX
-						</button>
 					</div>
 					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
 				</div>
@@ -502,7 +467,17 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={assetsPage} totalPages={assetsTotalPages} onPageChange={setAssetsPage} />
+						<ModulePagination
+							page={assetsPage}
+							totalPages={assetsTotalPages}
+							onPageChange={setAssetsPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setAssetsPage(1)
+								setRunsPage(1)
+							}}
+						/>
 					</div>
 				</div>
 
@@ -523,7 +498,17 @@ export default function Page() {
 								</div>
 							))}
 						</div>
-						<ModulePagination page={runsPage} totalPages={runsTotalPages} onPageChange={setRunsPage} />
+						<ModulePagination
+							page={runsPage}
+							totalPages={runsTotalPages}
+							onPageChange={setRunsPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setAssetsPage(1)
+								setRunsPage(1)
+							}}
+						/>
 					</div>
 					<div className="rounded-lg border bg-white p-4">
 						<h2 className="text-sm font-semibold">Export Trail</h2>

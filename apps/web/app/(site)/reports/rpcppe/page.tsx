@@ -31,41 +31,7 @@ type FinalizedRecord = {
 	finalizedAt: string
 }
 
-const INITIAL_ROWS: RpcppeRow[] = [
-	{
-		id: "1",
-		propertyNo: "PPE-OE-2024-001",
-		assetName: "Air Conditioner - Split Type",
-		propertyType: "Office Equipment",
-		custodian: "Ricardo B. Santos",
-		recordQty: 1,
-		physicalQty: 1,
-		condition: "Good",
-		varianceExplanation: "",
-	},
-	{
-		id: "2",
-		propertyNo: "PPE-IT-2024-017",
-		assetName: "Laptop Computer",
-		propertyType: "ICT Equipment",
-		custodian: "Jennifer A. Fernandez",
-		recordQty: 2,
-		physicalQty: 1,
-		condition: "Needs Repair",
-		varianceExplanation: "One unit under RLSDDP evaluation",
-	},
-	{
-		id: "3",
-		propertyNo: "PPE-ME-2024-002",
-		assetName: "Generator Set",
-		propertyType: "Machinery",
-		custodian: "Ramon P. Garcia",
-		recordQty: 1,
-		physicalQty: 1,
-		condition: "Good",
-		varianceExplanation: "",
-	},
-]
+const INITIAL_ROWS: RpcppeRow[] = []
 
 function formatDateTime(value: string) {
 	return new Date(value).toLocaleString("en-PH", {
@@ -125,7 +91,7 @@ export default function Page() {
 			discrepancies,
 		}
 	}, [rows])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
 	const paginatedRows = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -249,8 +215,8 @@ export default function Page() {
 
 	return (
 		<PsmsModulePage
-			title="RPCPPE"
-			description="Report on the Physical Count of Property, Plant and Equipment with certification workflow, discrepancy handling, and period locking."
+			title="Report on the Physical Count of Property, Plant and Equipment (RPCPPE)"
+			description="Report on the Physical Count of Property, Plant and Equipment (RPCPPE) with certification workflow, discrepancy handling, and period locking."
 			headerChildren={
 				<ModuleHeaderActions
 					createLabel="Create RPCPPE Line"
@@ -331,12 +297,6 @@ export default function Page() {
 						<button onClick={reopen} className="rounded-md border px-3 py-2 text-sm">
 							Reopen
 						</button>
-						<button onClick={() => exportReport("PDF")} className="rounded-md border px-3 py-2 text-sm">
-							Export PDF
-						</button>
-						<button onClick={() => exportReport("XLSX")} className="rounded-md border px-3 py-2 text-sm">
-							Export XLSX
-						</button>
 					</div>
 					{locked && <p className="mt-2 text-xs text-emerald-700">Selected report set is finalized and locked.</p>}
 					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
@@ -401,7 +361,7 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 					</div>
 				</div>
 

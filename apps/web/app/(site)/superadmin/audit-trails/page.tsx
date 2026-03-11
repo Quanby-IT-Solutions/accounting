@@ -1,132 +1,346 @@
 "use client"
 
-import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import {
+	Activity02Icon,
+	Delete02Icon,
+	RefreshIcon,
+	TaskDone02Icon,
+	TimeQuarterPassIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
-type AuditLog = {
-	timestamp: string
-	user: string
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { DataTableSkeleton } from "@/core/components/data-table/data-table-skeleton"
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
+import { env } from "@/env"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import {
+	ModuleMetricCard,
+	ModulePagination,
+	ModuleSearchFilterRow,
+	ModuleSection,
+	ModuleTableShell,
+} from "@/features/gam/components/module-primitives"
+
+type AuditLogRecord = {
+	id: number
+	moduleKey: string
+	collectionKey: string
 	action: string
-	module: string
-	description: string
-	ip: string
-	status: "Success" | "Failed"
+	description: string | null
+	metadata: Record<string, unknown> | null
+	createdAt: string
+	actorId: string | null
+	actor: string
 }
 
-const MOCK_LOGS: AuditLog[] = [
-	{ timestamp: "02/20/2026 03:12 PM", user: "Robert Johnson", action: "Logout", module: "Inventory", description: "Department - Changed user permissions", ip: "192.168.59.3", status: "Success" },
-	{ timestamp: "02/19/2026 07:21 PM", user: "Maria Garcia", action: "Logout", module: "Purchase Order", description: "User - Updated user profile information", ip: "192.168.13.155", status: "Failed" },
-	{ timestamp: "02/18/2026 09:08 AM", user: "Supply Officer", action: "Export", module: "Office", description: "Department - Created new user account", ip: "192.168.182.195", status: "Success" },
-	{ timestamp: "02/17/2026 05:57 PM", user: "Robert Johnson", action: "Export", module: "User Management", description: "Department - Changed user permissions", ip: "192.168.100.113", status: "Failed" },
-	{ timestamp: "02/17/2026 08:43 AM", user: "Robert Johnson", action: "View", module: "Authentication", description: "Department - Updated asset information", ip: "192.168.32.226", status: "Success" },
-]
+type LogsResponse = {
+	items: AuditLogRecord[]
+	page: number
+	pageSize: number
+	total: number
+	totalPages: number
+	stats: {
+		total: number
+		upserts: number
+		deletes: number
+		other: number
+	}
+}
+
+function buildApiBase() {
+	const baseUrl = env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "")
+	const apiBase = /\/api$/i.test(baseUrl) ? baseUrl : `${baseUrl}/api`
+	const apiVersion = env.NEXT_PUBLIC_API_VERSION.replace(/^\/+|\/+$/g, "")
+	return `${apiBase}/${apiVersion}`
+}
+
+function formatDateTime(value: string) {
+	return new Date(value).toLocaleString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+	})
+}
+
+function prettyModule(value: string) {
+	return value
+		.replace(/[-_]/g, " ")
+		.replace(/\b\w/g, char => char.toUpperCase())
+}
+
+function prettyAction(value: string) {
+	return value
+		.replace(/[-_]/g, " ")
+		.replace(/\b\w/g, char => char.toUpperCase())
+}
 
 export default function Page() {
-	const [page] = useState(1)
-	const [perPage] = useState(10)
+	const [records, setRecords] = useState<AuditLogRecord[]>([])
+	const [stats, setStats] = useState<LogsResponse["stats"]>({ total: 0, upserts: 0, deletes: 0, other: 0 })
+	const [search, setSearch] = useState("")
+	const [moduleKey, setModuleKey] = useState("")
+	const [action, setAction] = useState("")
+	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(10)
+	const [totalPages, setTotalPages] = useState(1)
+	const [total, setTotal] = useState(0)
+	const [loading, setLoading] = useState(false)
+	const [selectedLog, setSelectedLog] = useState<AuditLogRecord | null>(null)
+	const [refreshTick, setRefreshTick] = useState(0)
+
+	const availableModules = useMemo(() => {
+		return Array.from(new Set(records.map(record => record.moduleKey))).sort((a, b) => a.localeCompare(b))
+	}, [records])
+
+	const availableActions = useMemo(() => {
+		return Array.from(new Set(records.map(record => record.action))).sort((a, b) => a.localeCompare(b))
+	}, [records])
+
+	useEffect(() => {
+		let cancelled = false
+
+		async function fetchLogs() {
+			setLoading(true)
+			try {
+				const params = new URLSearchParams({
+					page: String(page),
+					pageSize: String(pageSize),
+				})
+				if (search.trim()) params.set("search", search.trim())
+				if (moduleKey) params.set("moduleKey", moduleKey)
+				if (action) params.set("action", action)
+
+				const response = await fetch(`${buildApiBase()}/gam/state/logs?${params.toString()}`, {
+					credentials: "include",
+					cache: "no-store",
+				})
+				if (!response.ok) return
+				const data = (await response.json()) as LogsResponse
+				if (cancelled) return
+				setRecords(data.items)
+				setStats(data.stats)
+				setTotal(data.total)
+				setTotalPages(data.totalPages)
+			} finally {
+				if (!cancelled) setLoading(false)
+			}
+		}
+
+		void fetchLogs()
+
+		return () => {
+			cancelled = true
+		}
+	}, [search, moduleKey, action, page, pageSize, refreshTick])
+
+	useEffect(() => {
+		setPage(1)
+	}, [search, moduleKey, action])
+
+	if (loading && records.length === 0) {
+		return (
+			<PsmsModulePage
+				title="Audit Trails"
+				description="Audit Trails page for system activities with searchable event logs, module/action filters, and traceability across all GAM workspaces."
+				headerChildren={
+					<div className="flex items-center gap-2">
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => {
+								setPage(1)
+								setRefreshTick(prev => prev + 1)
+							}}
+						>
+							<HugeiconsIcon icon={RefreshIcon} className="mr-1.5 h-4 w-4" />
+							Refresh
+						</Button>
+					</div>
+				}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
 
 	return (
-		<PsmsModulePage title="Audit Trails" description="View system audit trails and activity logs.">
-			<div className="mt-4 rounded-lg border bg-white p-4">
-				<div className="grid grid-cols-4 gap-4 mb-4 items-end">
-					<div>
-						<label className="text-xs text-gray-500">Search</label>
-						<input placeholder="Search logs..." className="mt-1 w-full border rounded-md px-3 py-2" />
-					</div>
-					<div>
-						<label className="text-xs text-gray-500">Action</label>
-						<select className="mt-1 w-full border rounded-md px-3 py-2">
-							<option>All Actions</option>
-							<option>View</option>
-							<option>Export</option>
-							<option>Logout</option>
-						</select>
-					</div>
-					<div>
-						<label className="text-xs text-gray-500">Module</label>
-						<select className="mt-1 w-full border rounded-md px-3 py-2">
-							<option>All Modules</option>
-							<option>Inventory</option>
-							<option>Purchase Order</option>
-							<option>User Management</option>
-						</select>
-					</div>
-					<div>
-						<label className="text-xs text-gray-500">Status</label>
-						<select className="mt-1 w-full border rounded-md px-3 py-2">
-							<option>All Status</option>
-							<option>Success</option>
-							<option>Failed</option>
-						</select>
-					</div>
+		<PsmsModulePage
+			title="Audit Trails"
+			description="Audit Trails page for system activities with searchable event logs, module/action filters, and traceability across all GAM workspaces."
+			headerChildren={
+				<div className="flex items-center gap-2">
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => {
+							setPage(1)
+							setRefreshTick(prev => prev + 1)
+						}}
+					>
+						<HugeiconsIcon icon={RefreshIcon} className="mr-1.5 h-4 w-4" />
+						Refresh
+					</Button>
+				</div>
+			}
+		>
+			<ModuleSection>
+				<div className="mb-4 grid gap-3 md:grid-cols-4">
+					<ModuleMetricCard
+						label="Total Logs"
+						value={stats.total}
+						icon={<HugeiconsIcon icon={Activity02Icon} className="h-5 w-5" />}
+					/>
+					<ModuleMetricCard
+						label="Upsert Actions"
+						value={stats.upserts}
+						icon={<HugeiconsIcon icon={TaskDone02Icon} className="h-5 w-5" />}
+					/>
+					<ModuleMetricCard
+						label="Delete Actions"
+						value={stats.deletes}
+						icon={<HugeiconsIcon icon={Delete02Icon} className="h-5 w-5" />}
+					/>
+					<ModuleMetricCard
+						label="Other Actions"
+						value={stats.other}
+						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="h-5 w-5" />}
+					/>
 				</div>
 
-				<div className="flex items-center gap-3 mb-4">
-					<div className="w-64">
-						<label className="text-xs text-gray-500">Date Range</label>
-						<div className="mt-1 flex items-center gap-2">
-							<input placeholder="Select date range" className="w-full border rounded-md px-3 py-2" />
-							<button className="px-3 py-2 rounded-md border">📅</button>
+				<ModuleSearchFilterRow>
+					<input
+						value={search}
+						onChange={event => setSearch(event.target.value)}
+						placeholder="Search actor, action, module, description"
+						className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+					/>
+					<select
+						value={moduleKey}
+						onChange={event => setModuleKey(event.target.value)}
+						className="rounded-md border px-3 py-2 text-sm"
+					>
+						<option value="">All Modules</option>
+						{availableModules.map(item => (
+							<option key={item} value={item}>
+								{prettyModule(item)}
+							</option>
+						))}
+					</select>
+					<select
+						value={action}
+						onChange={event => setAction(event.target.value)}
+						className="rounded-md border px-3 py-2 text-sm"
+					>
+						<option value="">All Actions</option>
+						{availableActions.map(item => (
+							<option key={item} value={item}>
+								{prettyAction(item)}
+							</option>
+						))}
+					</select>
+				</ModuleSearchFilterRow>
+
+				<ModuleTableShell>
+					{loading ? (
+						<div className="p-3">
+							<DataTableSkeleton columnCount={7} rowCount={10} />
 						</div>
-					</div>
-					<div className="ml-auto flex items-center gap-2">
-						<button className="px-3 py-2 rounded-md border text-primary">Clear Filters</button>
-						<button className="px-3 py-2 rounded-md bg-green-500 text-white">Export</button>
-					</div>
-				</div>
-
-				<div className="overflow-x-auto">
-					<table className="min-w-full divide-y divide-gray-200">
-						<thead className="bg-gray-50">
-							<tr>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Timestamp</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">User</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Module</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">IP Address</th>
-								<th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-							</tr>
-						</thead>
-						<tbody className="bg-white divide-y divide-gray-200">
-							{MOCK_LOGS.slice((page - 1) * perPage, page * perPage).map((l, idx) => (
-								<tr key={idx}>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{l.timestamp}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{l.user}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-blue-600">{l.action}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm">
-										<span className="inline-block bg-primary/10 text-primary px-2 py-1 rounded-full text-xs">{l.module}</span>
-									</td>
-									<td className="px-6 py-4 text-sm text-gray-700">{l.description}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{l.ip}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-center">
-										{l.status === "Success" ? (
-											<span className="px-2 py-1 rounded-full bg-green-100 text-green-700 text-xs">Success</span>
-										) : (
-											<span className="px-2 py-1 rounded-full bg-red-100 text-red-700 text-xs">Failed</span>
-										)}
-									</td>
+					) : (
+						<table className="min-w-full border-collapse text-[15px]">
+							<thead className="bg-gray-50">
+								<tr className="border-b">
+									<th className="border-r px-4 py-3 text-left font-semibold">Timestamp</th>
+									<th className="border-r px-4 py-3 text-left font-semibold">Actor</th>
+									<th className="border-r px-4 py-3 text-left font-semibold">Action</th>
+									<th className="border-r px-4 py-3 text-left font-semibold">Module</th>
+									<th className="border-r px-4 py-3 text-left font-semibold">Collection</th>
+									<th className="border-r px-4 py-3 text-left font-semibold">Description</th>
+									<th className="px-4 py-3 text-center font-semibold">Actions</th>
 								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
+							</thead>
+							<tbody>
+								{records.length === 0 && (
+									<tr>
+										<td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">
+											No audit logs found.
+										</td>
+									</tr>
+								)}
+								{records.map(row => (
+									<tr key={row.id} className="border-b align-top">
+										<td className="border-r px-4 py-4">{formatDateTime(row.createdAt)}</td>
+										<td className="border-r px-4 py-4">{row.actor}</td>
+										<td className="border-r px-4 py-4">
+											<span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
+												{prettyAction(row.action)}
+											</span>
+										</td>
+										<td className="border-r px-4 py-4">{prettyModule(row.moduleKey)}</td>
+										<td className="border-r px-4 py-4">{row.collectionKey}</td>
+										<td className="border-r px-4 py-4 text-sm text-muted-foreground">
+											{row.description || "No description"}
+										</td>
+										<td className="px-4 py-4 text-center">
+											<DataTableRowActions
+												row={row}
+												onView={target => setSelectedLog(target)}
+												onEdit={target => setSelectedLog(target)}
+												onDelete={target => setSelectedLog(target)}
+											/>
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					)}
+				</ModuleTableShell>
 
-				<div className="mt-4 flex items-center justify-between text-sm text-gray-600">
-					<div>Showing 1 to {MOCK_LOGS.length} of {MOCK_LOGS.length} entries</div>
-					<div className="flex items-center gap-2">
-						<button className="px-2 py-1 rounded-md border">«</button>
-						<button className="px-2 py-1 rounded-md border">‹</button>
-						<div className="px-3 py-1 rounded-full bg-primary/10">1</div>
-						<button className="px-2 py-1 rounded-md border">›</button>
-						<button className="px-2 py-1 rounded-md border">»</button>
-						<select className="ml-4 border rounded-md px-2 py-1">
-							<option>5</option>
-							<option>10</option>
-						</select>
-					</div>
-				</div>
-			</div>
+				<ModulePagination
+					page={page}
+					totalPages={totalPages}
+					onPageChange={setPage}
+					pageSize={pageSize}
+					onPageSizeChange={size => {
+						setPageSize(size)
+						setPage(1)
+					}}
+				/>
+				<p className="mt-2 text-sm text-muted-foreground">
+					Showing {records.length} of {total} logs
+				</p>
+			</ModuleSection>
+
+			<Dialog open={!!selectedLog} onOpenChange={open => !open && setSelectedLog(null)}>
+				<DialogContent className="sm:max-w-2xl">
+					<DialogHeader>
+						<DialogTitle>Audit Log Details</DialogTitle>
+					</DialogHeader>
+					{selectedLog && (
+						<div className="grid gap-2 text-sm">
+							<p><strong>Timestamp:</strong> {formatDateTime(selectedLog.createdAt)}</p>
+							<p><strong>Actor:</strong> {selectedLog.actor}</p>
+							<p><strong>Action:</strong> {prettyAction(selectedLog.action)}</p>
+							<p><strong>Module:</strong> {prettyModule(selectedLog.moduleKey)}</p>
+							<p><strong>Collection:</strong> {selectedLog.collectionKey}</p>
+							<p><strong>Description:</strong> {selectedLog.description || "No description"}</p>
+							<pre className="mt-2 max-h-64 overflow-auto rounded-md border bg-muted/35 p-3 text-xs">
+								{JSON.stringify(selectedLog.metadata ?? {}, null, 2)}
+							</pre>
+						</div>
+					)}
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
 	)
 }

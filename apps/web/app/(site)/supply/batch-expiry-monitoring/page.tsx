@@ -57,41 +57,7 @@ function statusClassName(status: BatchStatus) {
 	return "bg-rose-100 text-rose-700"
 }
 
-const INITIAL_BATCHES: BatchRow[] = [
-	{
-		id: "B-0001",
-		itemCode: "INV-0004",
-		itemName: "Bond Paper A4",
-		batchNo: "PAPR-2404-A",
-		mfgDate: "2025-10-01",
-		expiryDate: "2026-11-01",
-		onHand: 280,
-		warehouse: "WH-A",
-		status: computeStatus("2026-11-01"),
-	},
-	{
-		id: "B-0002",
-		itemCode: "INV-0010",
-		itemName: "Printer Ink",
-		batchNo: "INK-2502-C",
-		mfgDate: "2025-02-20",
-		expiryDate: "2026-04-10",
-		onHand: 24,
-		warehouse: "WH-A",
-		status: computeStatus("2026-04-10"),
-	},
-	{
-		id: "B-0003",
-		itemCode: "INV-0010",
-		itemName: "Printer Ink",
-		batchNo: "INK-2410-B",
-		mfgDate: "2024-10-14",
-		expiryDate: "2026-03-01",
-		onHand: 8,
-		warehouse: "WH-A",
-		status: computeStatus("2026-03-01"),
-	},
-]
+const INITIAL_BATCHES: BatchRow[] = []
 
 export default function Page() {
 	const { value: batches, setValue: setBatches } = useGamCollectionState<BatchRow[]>({
@@ -140,7 +106,7 @@ export default function Page() {
 			onHand: batches.reduce((sum, batch) => sum + batch.onHand, 0),
 		}
 	}, [batches])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(visibleBatches.length / pageSize))
 	const paginatedBatches = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -402,7 +368,7 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 					</div>
 				</div>
 

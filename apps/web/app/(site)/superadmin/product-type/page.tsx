@@ -8,33 +8,7 @@ type ProductType = {
 	description: string
 }
 
-const MOCK_PRODUCT_TYPES: ProductType[] = [
-	{
-		name: "Electronics",
-		description:
-			"Electronics are products that operate using electrical circuits, signals, and components such as microchips, transistors, and sensors. They are designed to process, store, or transmit information and to make everyday tasks easier, faster, and more efficient.",
-	},
-	{
-		name: "Office / School Items",
-		description:
-			"Office / School items are tools and materials used to support learning, teaching, writing, organizing, and administrative work in schools, colleges, and workplaces. They help improve productivity, maintain records, and facilitate effective communication and study.",
-	},
-	{
-		name: "IT & Technology Items",
-		description:
-			"IT & Technology Items include all hardware, software, and digital infrastructure required to support an organization's information systems, communication, data processing, and cybersecurity needs. These items enable daily operations, automation, data storage, and connectivity across departments.",
-	},
-	{
-		name: "Raw Materials",
-		description:
-			"Raw Materials are basic inputs used in the manufacturing or production process. They are transformed into finished or semi-finished goods and are essential for continuous production operations. These materials are typically procured in bulk and consumed during manufacturing.",
-	},
-	{
-		name: "Machinery & Equipment",
-		description:
-			"Machinery & Equipment consist of mechanical, electrical, or electronic assets used to perform production, processing, construction, or maintenance activities. These items are generally high-value, long-term assets and require installation, operation, and regular maintenance.",
-	},
-]
+const MOCK_PRODUCT_TYPES: ProductType[] = []
 
 export default function Page() {
 	const [page] = useState(1)

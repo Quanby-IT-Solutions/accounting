@@ -8,16 +8,7 @@ type Department = {
 	id: string
 }
 
-const MOCK_DEPARTMENTS: Department[] = [
-	{ name: "IT", id: "123e4567-e89b-12d3-a456-426614174002" },
-	{ name: "Marketing", id: "123e4567-e89b-12d3-a456-426614174003" },
-	{ name: "Human Resources", id: "123e4567-e89b-12d3-a456-426614174001" },
-	{ name: "Finance", id: "123e4567-e89b-12d3-a456-426614174000" },
-	{ name: "Maintenance", id: "0be3a9a1-bc38-4af1-b752-659f048069c7" },
-	{ name: "Health, Safety & Environment", id: "73f49c88-e636-405e-8de9-e118e19582a1" },
-	{ name: "Inventory", id: "2a517240-5dfc-4681-b067-74ba2f7346d4" },
-	{ name: "Operations", id: "180ded15-ab1e-4e57-b304-d221390cab4f" },
-]
+const MOCK_DEPARTMENTS: Department[] = []
 
 export default function Page() {
 	const [page] = useState(1)

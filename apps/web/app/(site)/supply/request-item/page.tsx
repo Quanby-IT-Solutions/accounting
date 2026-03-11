@@ -22,28 +22,7 @@ type RequestItemRow = {
 	createdAt: string
 }
 
-const INITIAL_ROWS: RequestItemRow[] = [
-	{
-		id: "RIS-2026-0005",
-		department: "Finance",
-		requestedBy: "Test User",
-		itemDescription: "Bond Paper A4",
-		quantity: 20,
-		requiredDate: "2026-03-25",
-		status: "Submitted",
-		createdAt: "2026-03-10T09:30:00",
-	},
-	{
-		id: "RIS-2026-0004",
-		department: "IT",
-		requestedBy: "Juan Dela Cruz",
-		itemDescription: "Printer Ink",
-		quantity: 4,
-		requiredDate: "2026-03-18",
-		status: "Issued",
-		createdAt: "2026-03-09T14:22:00",
-	},
-]
+const INITIAL_ROWS: RequestItemRow[] = []
 
 function statusClassName(status: RequestStatus) {
 	if (status === "Issued") return "bg-emerald-100 text-emerald-700"
@@ -90,7 +69,7 @@ export default function Page() {
 			return matchedFilter && matchedSearch
 		})
 	}, [rows, search, filter])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
 	const paginatedRows = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -219,7 +198,7 @@ export default function Page() {
 							</tbody>
 						</table>
 					</div>
-					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 				</div>
 
 			</div>

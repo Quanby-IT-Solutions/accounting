@@ -12,13 +12,7 @@ type User = {
 	userType: string
 }
 
-const MOCK_USERS: User[] = [
-	{ fullName: "Anton Doe", username: "budget", role: "accounting", position: "Accounting Head", office: "Tech Support Office", userType: "Admin" },
-	{ fullName: "Alice Johnson", username: "supply", role: "supply", position: "Supply Head", office: "Tech Support Office", userType: "Admin" },
-	{ fullName: "Bob Brown", username: "bac", role: "bac", position: "BAC User", office: "Tech Support Office", userType: "User" },
-	{ fullName: "Charlie White", username: "inspection", role: "inspection", position: "Inspection Head", office: "Tech Support Office", userType: "Admin" },
-	{ fullName: "Diana Green", username: "enduser", role: "enduser", position: "BUCS Faculty III", office: "Tech Support Office", userType: "User" },
-]
+const MOCK_USERS: User[] = []
 
 export default function Page() {
 	const [page] = useState(1)

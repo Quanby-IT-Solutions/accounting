@@ -38,13 +38,7 @@ type PackageRecord = {
 	updatedBy: string
 }
 
-const INITIAL_REPORTS: ReportItem[] = [
-	{ key: "ICS", name: "Inventory Custodian Slip", required: true, status: "Approved", lastUpdated: "2026-06-12T08:30:00" },
-	{ key: "PAR", name: "Property Acknowledgement Receipt", required: true, status: "Approved", lastUpdated: "2026-06-12T08:31:00" },
-	{ key: "RLSDDP", name: "Report of Lost/Stolen/Damaged/Destroyed Property", required: true, status: "Submitted", lastUpdated: "2026-06-12T08:35:00" },
-	{ key: "RPCI", name: "Report on Physical Count of Inventories", required: true, status: "Approved", lastUpdated: "2026-06-12T08:40:00" },
-	{ key: "RPCPPE", name: "Report on Physical Count of PPE", required: true, status: "Approved", lastUpdated: "2026-06-12T08:42:00" },
-]
+const INITIAL_REPORTS: ReportItem[] = []
 
 function formatDateTime(value: string) {
 	return new Date(value).toLocaleString("en-PH", {
@@ -102,7 +96,7 @@ export default function Page() {
 			approvedCount: requiredReports.length - missing.length,
 		}
 	}, [reports])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const reportsTotalPages = Math.max(1, Math.ceil(reports.length / pageSize))
 	const paginatedReports = useMemo(() => {
 		const start = (reportsPage - 1) * pageSize
@@ -283,7 +277,17 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={reportsPage} totalPages={reportsTotalPages} onPageChange={setReportsPage} />
+						<ModulePagination
+							page={reportsPage}
+							totalPages={reportsTotalPages}
+							onPageChange={setReportsPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setReportsPage(1)
+								setPackagesPage(1)
+							}}
+						/>
 					</div>
 					{!completeness.complete && (
 						<div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-700">
@@ -370,7 +374,17 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={packagesPage} totalPages={packagesTotalPages} onPageChange={setPackagesPage} />
+						<ModulePagination
+							page={packagesPage}
+							totalPages={packagesTotalPages}
+							onPageChange={setPackagesPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setReportsPage(1)
+								setPackagesPage(1)
+							}}
+						/>
 					</div>
 				</div>
 

@@ -8,11 +8,7 @@ type PropertyType = {
 	description: string
 }
 
-const MOCK_PROPERTY_TYPES: PropertyType[] = [
-	{ name: "Tangible", description: "Physical assets that can be touched and seen" },
-	{ name: "Movable", description: "Assets that can be moved from one location to another" },
-	{ name: "Fixed Asset", description: "Assets with long-term use and expected life" },
-]
+const MOCK_PROPERTY_TYPES: PropertyType[] = []
 
 export default function Page() {
 	const [page] = useState(1)

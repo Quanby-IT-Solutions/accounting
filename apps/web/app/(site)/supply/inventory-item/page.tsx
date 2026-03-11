@@ -40,67 +40,9 @@ type StockTransaction = {
 	resultingQty: number
 }
 
-const INITIAL_ITEMS: InventoryItem[] = [
-	{
-		id: "1",
-		itemCode: "INV-0004",
-		product: "Bond Paper A4",
-		category: "Office Supplies",
-		uom: "Ream",
-		warehouse: "WH-A",
-		quantity: 500,
-		minStock: 120,
-		status: "In Stock",
-		updatedAt: "2026-06-12T09:30:00",
-	},
-	{
-		id: "2",
-		itemCode: "INV-0010",
-		product: "Printer Ink",
-		category: "ICT Supplies",
-		uom: "Cartridge",
-		warehouse: "WH-A",
-		quantity: 118,
-		minStock: 60,
-		status: "In Stock",
-		updatedAt: "2026-06-12T09:35:00",
-	},
-	{
-		id: "3",
-		itemCode: "INV-0042",
-		product: "Stapler Pin #10",
-		category: "Office Supplies",
-		uom: "Box",
-		warehouse: "WH-B",
-		quantity: 40,
-		minStock: 50,
-		status: "Low Stock",
-		updatedAt: "2026-06-12T09:40:00",
-	},
-]
+const INITIAL_ITEMS: InventoryItem[] = []
 
-const INITIAL_TRANSACTIONS: StockTransaction[] = [
-	{
-		id: "TXN-0001",
-		date: "2026-06-10",
-		itemCode: "INV-0004",
-		transactionType: "Receipt",
-		quantity: 200,
-		referenceDoc: "DR-2026-0041",
-		enteredBy: "warehouse.staff",
-		resultingQty: 500,
-	},
-	{
-		id: "TXN-0002",
-		date: "2026-06-11",
-		itemCode: "INV-0042",
-		transactionType: "Issue",
-		quantity: 10,
-		referenceDoc: "RIS-2026-0112",
-		enteredBy: "warehouse.staff",
-		resultingQty: 40,
-	},
-]
+const INITIAL_TRANSACTIONS: StockTransaction[] = []
 
 function computeStatus(quantity: number, minStock: number): InventoryStatus {
 	if (quantity <= 0) return "Out of Stock"
@@ -159,7 +101,7 @@ export default function Page() {
 	const visibleTransactions = useMemo(() => {
 		return transactions.filter(item => transactionFilter === "All" || item.transactionType === transactionFilter)
 	}, [transactions, transactionFilter])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const itemsTotalPages = Math.max(1, Math.ceil(visibleItems.length / pageSize))
 	const paginatedItems = useMemo(() => {
 		const start = (itemsPage - 1) * pageSize
@@ -342,7 +284,17 @@ export default function Page() {
 							</tbody>
 						</table>
 					</div>
-					<ModulePagination page={itemsPage} totalPages={itemsTotalPages} onPageChange={setItemsPage} />
+					<ModulePagination
+						page={itemsPage}
+						totalPages={itemsTotalPages}
+						onPageChange={setItemsPage}
+						pageSize={pageSize}
+						onPageSizeChange={size => {
+							setPageSize(size)
+							setItemsPage(1)
+							setTransactionsPage(1)
+						}}
+					/>
 					<p className="mt-3 text-xs text-muted-foreground">Visible stock units total: {totalStockValue}</p>
 				</div>
 
@@ -383,6 +335,12 @@ export default function Page() {
 							page={transactionsPage}
 							totalPages={transactionsTotalPages}
 							onPageChange={setTransactionsPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setItemsPage(1)
+								setTransactionsPage(1)
+							}}
 							className="mt-3"
 						/>
 					</div>

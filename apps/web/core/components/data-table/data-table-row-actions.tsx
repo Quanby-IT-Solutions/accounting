@@ -1,6 +1,18 @@
 "use client"
 
-import { Edit, Eye, MoreHorizontal, Trash } from "@hugeicons/core-free-icons"
+import type { ReactNode } from "react"
+import {
+	ArrowRight01Icon,
+	Cancel01Icon,
+	CheckmarkCircle02Icon,
+	Download01Icon,
+	Edit,
+	Eye,
+	MoreHorizontal,
+	TaskDone01Icon,
+	Trash,
+	Undo02Icon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { Button } from "@/core/components/ui/button"
@@ -11,6 +23,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/core/components/ui/dropdown-menu"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
 
 interface DataTableRowActionsProps<TData> {
 	row: TData
@@ -19,9 +32,30 @@ interface DataTableRowActionsProps<TData> {
 	onDelete?: (row: TData) => void
 	customActions?: {
 		label: string
-		icon?: React.ReactNode
+		icon?: ReactNode
 		onClick: (row: TData) => void
 	}[]
+}
+
+function inferActionIcon(label: string) {
+	const normalized = label.toLowerCase()
+
+	if (normalized.includes("approve")) return CheckmarkCircle02Icon
+	if (normalized.includes("submit")) return TaskDone01Icon
+	if (normalized.includes("close")) return TaskDone01Icon
+	if (normalized.includes("return")) return Undo02Icon
+	if (normalized.includes("cancel")) return Cancel01Icon
+	if (normalized.includes("transfer")) return ArrowRight01Icon
+	if (normalized.includes("export") || normalized.includes("download")) return Download01Icon
+
+	return null
+}
+
+function renderCustomActionIcon(action: { label: string; icon?: ReactNode }) {
+	if (action.icon) return <span className="mr-2">{action.icon}</span>
+
+	const Icon = inferActionIcon(action.label)
+	return Icon ? <HugeiconsIcon icon={Icon} className="mr-2 h-4 w-4" /> : null
 }
 
 export function DataTableRowActions<TData>({
@@ -33,10 +67,19 @@ export function DataTableRowActions<TData>({
 }: DataTableRowActionsProps<TData>) {
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover:bg-accent hover:text-accent-foreground h-8 w-8 p-0 data-[state=open]:bg-muted">
-				<HugeiconsIcon icon={MoreHorizontal} className="h-4 w-4" />
-				<span className="sr-only">Open menu</span>
-			</DropdownMenuTrigger>
+			<Tooltip>
+				<TooltipTrigger
+					render={
+						<DropdownMenuTrigger className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover:bg-accent hover:text-accent-foreground h-8 w-8 p-0 data-[state=open]:bg-muted" />
+					}
+				>
+					<>
+						<HugeiconsIcon icon={MoreHorizontal} className="h-4 w-4" />
+						<span className="sr-only">Open menu</span>
+					</>
+				</TooltipTrigger>
+				<TooltipContent>Actions</TooltipContent>
+			</Tooltip>
 			<DropdownMenuContent align="end" className="w-40">
 				{onView && (
 					<DropdownMenuItem onClick={() => onView(row)}>
@@ -55,7 +98,7 @@ export function DataTableRowActions<TData>({
 						<DropdownMenuSeparator />
 						{customActions.map((action, index) => (
 							<DropdownMenuItem key={index} onClick={() => action.onClick(row)}>
-								{action.icon && <span className="mr-2">{action.icon}</span>}
+								{renderCustomActionIcon(action)}
 								{action.label}
 							</DropdownMenuItem>
 						))}

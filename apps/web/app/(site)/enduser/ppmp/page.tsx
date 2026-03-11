@@ -14,11 +14,7 @@ type PPMP = {
 	procurementMode: string
 }
 
-const MOCK_DATA: PPMP[] = [
-	{ code: "IT-2025-001", projectTitle: "IT Infrastructure Upgrade 2025", office: "Faculty's Office - CBA", fiscalYear: "2025", status: "DRAFT", items: 25, totalAmount: "₱25,000,000.00", procurementMode: "Limited Source Bidding" },
-	{ code: "RPD-2025-001", projectTitle: "Research Program Development 2025", office: "Faculty's Office - CBA", fiscalYear: "2025", status: "DRAFT", items: 1, totalAmount: "₱500,000.00", procurementMode: "Negotiated Procurement" },
-	{ code: "SCD-2025-001", projectTitle: "Smart Campus Development", office: "Faculty's Office - CBA", fiscalYear: "2025", status: "DRAFT", items: 3, totalAmount: "₱3,000,000.00", procurementMode: "Public Bidding" },
-]
+const MOCK_DATA: PPMP[] = []
 
 export default function Page() {
 	const [page] = useState(1)

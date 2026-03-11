@@ -13,17 +13,7 @@ type DeliveryItem = {
 	status: string
 }
 
-const MOCK_DELIVERIES: DeliveryItem[] = [
-	{
-		id: "d1",
-		requester: "Mike",
-		risNumber: "RIS-20260003",
-		date: "Feb 18, 2026",
-		department: "Finance",
-		deliveryAddress: "Legazpi City",
-		status: "Under Delivery",
-	},
-]
+const MOCK_DELIVERIES: DeliveryItem[] = []
 
 export default function Page() {
 	const [page] = useState(1)

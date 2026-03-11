@@ -41,52 +41,9 @@ type LifecycleLog = {
 	performedBy: string
 }
 
-const INITIAL_ASSETS: AssetRecord[] = [
-	{
-		id: "1",
-		propertyNo: "PPE-ME-2024-001",
-		assetName: "Generator Set",
-		assetClass: "Machinery and Equipment",
-		acquiredOn: "2024-05-16",
-		acquisitionCost: 175000,
-		custodian: "Ramon P. Garcia",
-		location: "Main Warehouse",
-		status: "Issued",
-		sourceDoc: "IAR-2024-0021",
-		attachments: ["warranty.pdf", "spec-sheet.pdf"],
-		updatedAt: "2026-06-12T09:20:00",
-		updatedBy: "property.custodian",
-	},
-	{
-		id: "2",
-		propertyNo: "PPE-IT-2024-017",
-		assetName: "Laptop Computer",
-		assetClass: "ICT Equipment",
-		acquiredOn: "2024-08-06",
-		acquisitionCost: 65000,
-		custodian: "Jennifer A. Fernandez",
-		location: "HR Office",
-		status: "Active",
-		sourceDoc: "IAR-2024-0061",
-		attachments: ["delivery-note.pdf"],
-		updatedAt: "2026-06-12T09:28:00",
-		updatedBy: "property.custodian",
-	},
-]
+const INITIAL_ASSETS: AssetRecord[] = []
 
-const INITIAL_LOGS: LifecycleLog[] = [
-	{
-		id: "LIF-0001",
-		propertyNo: "PPE-ME-2024-001",
-		action: "Issue",
-		fromCustodian: "General Services",
-		toCustodian: "Ramon P. Garcia",
-		referenceDoc: "PAR-2025-0020",
-		reason: "Initial accountability issuance",
-		actionDate: "2025-01-09",
-		performedBy: "property.custodian",
-	},
-]
+const INITIAL_LOGS: LifecycleLog[] = []
 
 function statusClassName(status: AssetStatus) {
 	if (status === "Active") return "bg-emerald-100 text-emerald-700"
@@ -156,7 +113,7 @@ export default function Page() {
 			return matchesStatus && matchesSearch
 		})
 	}, [assets, search, statusFilter])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const assetsTotalPages = Math.max(1, Math.ceil(visibleAssets.length / pageSize))
 	const paginatedAssets = useMemo(() => {
 		const start = (assetsPage - 1) * pageSize
@@ -458,6 +415,12 @@ export default function Page() {
 								page={assetsPage}
 								totalPages={assetsTotalPages}
 								onPageChange={setAssetsPage}
+								pageSize={pageSize}
+								onPageSizeChange={size => {
+									setPageSize(size)
+									setAssetsPage(1)
+									setLogsPage(1)
+								}}
 								className="px-3 pb-3"
 							/>
 						</div>
@@ -503,6 +466,12 @@ export default function Page() {
 								page={logsPage}
 								totalPages={logsTotalPages}
 								onPageChange={setLogsPage}
+								pageSize={pageSize}
+								onPageSizeChange={size => {
+									setPageSize(size)
+									setAssetsPage(1)
+									setLogsPage(1)
+								}}
 								className="px-3 pb-3"
 							/>
 						</div>

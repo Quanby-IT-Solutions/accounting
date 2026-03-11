@@ -12,11 +12,7 @@ type PO = {
     stocked: boolean
 }
 
-const MOCK_DATA: PO[] = [
-    { id: "PO-2026-02-003", supplier: "Furniture World Ltd.", requisitionId: "R-456", dateCreated: "2/13/26", totalAmount: "P80,000.00", stocked: false },
-    { id: "PO-2026-02-001", supplier: "Tech Solutions Inc.", requisitionId: "R-123", dateCreated: "2/13/26", totalAmount: "P250,000.00", stocked: false },
-    { id: "PO-2026-02-004", supplier: "Electronics Hub", requisitionId: "R-789", dateCreated: "2/13/26", totalAmount: "P50,000.00", stocked: true },
-]
+const MOCK_DATA: PO[] = []
 
 export default function Page() {
     const [page] = useState(1)

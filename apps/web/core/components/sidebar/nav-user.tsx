@@ -53,7 +53,7 @@ export function NavUser({ session }: { session: AuthSession }) {
 							render={
 								<SidebarMenuButton
 									size="lg"
-									className="rounded-xl border border-sidebar-border/70 bg-white/80 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+									className="rounded-xl border border-sidebar-border/70 bg-sidebar/85 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
 								/>
 							}
 						>

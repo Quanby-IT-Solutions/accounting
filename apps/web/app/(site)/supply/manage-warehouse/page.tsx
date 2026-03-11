@@ -10,13 +10,7 @@ type Warehouse = {
 	productsCount: number
 }
 
-const MOCK_WAREHOUSES: Warehouse[] = [
-	{ id: "w1", name: "Main Warehouse", building: "Building A", productsCount: 2 },
-	{ id: "w2", name: "Secondary Warehouse", building: "Building B", productsCount: 1 },
-	{ id: "w3", name: "Cold Storage Warehouse", building: "Building C", productsCount: 0 },
-	{ id: "w4", name: "Electronics Warehouse", building: "Building D", productsCount: 0 },
-	{ id: "w5", name: "Furniture Warehouse", building: "Building E", productsCount: 0 },
-]
+const MOCK_WAREHOUSES: Warehouse[] = []
 
 export default function Page() {
 	const [page] = useState(1)

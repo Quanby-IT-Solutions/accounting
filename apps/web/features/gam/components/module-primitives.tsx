@@ -6,7 +6,7 @@ export function ModuleSection({ children, className }: { children: ReactNode; cl
 	return (
 		<section
 			className={cn(
-				"rounded-2xl border border-border/75 bg-white/95 p-4 shadow-[0_14px_34px_-26px_rgba(20,26,78,0.3)] md:p-5",
+				"rounded-2xl border border-border/75 bg-card/95 p-4 shadow-[0_14px_34px_-26px_rgba(20,26,78,0.3)] md:p-5 dark:shadow-[0_16px_34px_-28px_rgba(0,0,0,0.8)]",
 				className,
 			)}
 		>
@@ -20,7 +20,7 @@ export function ModuleSearchFilterRow({ children, className }: { children: React
 }
 
 export function ModuleTableShell({ children, className }: { children: ReactNode; className?: string }) {
-	return <div className={cn("mt-4 overflow-x-auto rounded-xl border border-border/70 bg-white", className)}>{children}</div>
+	return <div className={cn("mt-4 overflow-x-auto rounded-xl border border-border/70 bg-card", className)}>{children}</div>
 }
 
 export function ModuleActionRow({ children, className }: { children: ReactNode; className?: string }) {
@@ -31,19 +31,40 @@ export function ModulePagination({
 	page,
 	totalPages,
 	onPageChange,
+	pageSize = 10,
+	onPageSizeChange,
+	pageSizeOptions = [10, 20, 50, 100],
 	className,
 }: {
 	page: number
 	totalPages: number
 	onPageChange: (page: number) => void
+	pageSize?: number
+	onPageSizeChange?: (size: number) => void
+	pageSizeOptions?: number[]
 	className?: string
 }) {
 	return (
-		<div className={cn("mt-4 flex items-center justify-between gap-3", className)}>
+		<div className={cn("mt-4 flex flex-wrap items-center justify-between gap-3", className)}>
 			<p className="text-sm font-medium text-muted-foreground">
 				Page {totalPages === 0 ? 0 : page} of {totalPages}
 			</p>
-			<div className="flex items-center gap-2">
+			<div className="flex flex-wrap items-center gap-2">
+				<div className="flex items-center gap-1.5">
+					<label className="text-xs font-medium text-muted-foreground">Rows</label>
+					<select
+						value={pageSize}
+						onChange={event => onPageSizeChange?.(Number(event.target.value))}
+						disabled={!onPageSizeChange}
+						className="rounded-md border bg-card px-2 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+					>
+						{pageSizeOptions.map(option => (
+							<option key={option} value={option}>
+								{option}
+							</option>
+						))}
+					</select>
+				</div>
 				<button
 					type="button"
 					onClick={() => onPageChange(Math.max(1, page - 1))}
@@ -79,7 +100,7 @@ export function ModuleMetricCard({
 	return (
 		<div
 			className={cn(
-				"psms-metric-card min-h-[112px] rounded-xl border border-border/80 bg-gradient-to-br from-white to-muted/30 p-4 shadow-[0_16px_30px_-24px_rgba(20,26,78,0.5)]",
+				"psms-metric-card min-h-[112px] rounded-xl border border-border/80 bg-gradient-to-br from-card to-muted/30 p-4 shadow-[0_16px_30px_-24px_rgba(20,26,78,0.5)] dark:shadow-[0_16px_30px_-24px_rgba(0,0,0,0.85)]",
 				className,
 			)}
 		>

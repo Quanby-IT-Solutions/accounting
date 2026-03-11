@@ -13,10 +13,7 @@ type SpecialItem = {
 	receivedDate?: string
 }
 
-const MOCK_SPECIAL_ITEMS: SpecialItem[] = [
-	{ id: "1", name: "Emergency Medical Supplies", description: "First aid kits and medical equipment", quantity: 20, unit: "kits", donor: "", receivedDate: "1/15/24" },
-	{ id: "2", name: "Laptop", description: "Test", quantity: 100, unit: "unit", donor: "Mayor", receivedDate: "2/16/26" },
-]
+const MOCK_SPECIAL_ITEMS: SpecialItem[] = []
 
 export default function Page() {
 	const [page] = useState(1)

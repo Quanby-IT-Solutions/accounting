@@ -16,6 +16,7 @@ type UseGamCollectionStateResult<T> = {
 	isHydrating: boolean
 	error: string | null
 	reload: () => Promise<void>
+	reset: () => Promise<void>
 }
 
 type StateResponse<T> = {
@@ -23,9 +24,59 @@ type StateResponse<T> = {
 	payload: T | null
 }
 
-function buildUrl(moduleKey: string, collectionKey: string) {
+function buildApiBase() {
 	const baseUrl = env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "")
-	return `${baseUrl}/api/v1/gam/state/${encodeURIComponent(moduleKey)}/${encodeURIComponent(collectionKey)}`
+	const apiBase = /\/api$/i.test(baseUrl) ? baseUrl : `${baseUrl}/api`
+	const apiVersion = env.NEXT_PUBLIC_API_VERSION.replace(/^\/+|\/+$/g, "")
+	return `${apiBase}/${apiVersion}`
+}
+
+function buildPagesUrl(moduleKey: string, collectionKey: string) {
+	const apiBase = buildApiBase()
+	const modulePath = encodeURIComponent(moduleKey)
+	const collection = encodeURIComponent(collectionKey)
+	return `${apiBase}/pages/${modulePath}?collection=${collection}`
+}
+
+function buildLegacyUrl(moduleKey: string, collectionKey: string) {
+	const apiBase = buildApiBase()
+	const modulePath = encodeURIComponent(moduleKey)
+	const collectionPath = encodeURIComponent(collectionKey)
+	return `${apiBase}/gam/state/${modulePath}/${collectionPath}`
+}
+
+async function fetchWithFallback(
+	moduleKey: string,
+	collectionKey: string,
+	init: RequestInit,
+	primaryBody?: unknown,
+	legacyBody?: unknown,
+) {
+	const headers = {
+		...(init.headers ?? {}),
+	} as Record<string, string>
+
+	const primaryInit: RequestInit = {
+		...init,
+		headers,
+		body: primaryBody !== undefined ? JSON.stringify(primaryBody) : init.body,
+	}
+
+	try {
+		const primaryResponse = await fetch(buildPagesUrl(moduleKey, collectionKey), primaryInit)
+		if (primaryResponse.ok) return primaryResponse
+		if (![404, 405].includes(primaryResponse.status)) return primaryResponse
+	} catch {
+		// Fall back to legacy endpoint if page endpoint is unreachable.
+	}
+
+	const fallbackInit: RequestInit = {
+		...init,
+		headers,
+		body: legacyBody !== undefined ? JSON.stringify(legacyBody) : init.body,
+	}
+
+	return fetch(buildLegacyUrl(moduleKey, collectionKey), fallbackInit)
 }
 
 export function useGamCollectionState<T>({
@@ -38,20 +89,31 @@ export function useGamCollectionState<T>({
 	const [error, setError] = useState<string | null>(null)
 	const hasLocalMutationRef = useRef(false)
 	const persistTimerRef = useRef<number | null>(null)
+	const didBootstrapRef = useRef(false)
+	const initialValueRef = useRef(initialValue)
 
 	const persist = useCallback(
 		async (nextValue: T, action = "upsert") => {
-			const response = await fetch(buildUrl(moduleKey, collectionKey), {
-				method: "PUT",
-				headers: {
-					"Content-Type": "application/json",
+			const response = await fetchWithFallback(
+				moduleKey,
+				collectionKey,
+				{
+					method: "PUT",
+					headers: {
+						"Content-Type": "application/json",
+					},
+					credentials: "include",
 				},
-				credentials: "include",
-				body: JSON.stringify({
+				{
+					collectionKey,
 					payload: nextValue,
 					action,
-				}),
-			})
+				},
+				{
+					payload: nextValue,
+					action,
+				},
+			)
 
 			if (!response.ok) {
 				throw new Error(`Failed to persist ${moduleKey}/${collectionKey}`)
@@ -65,7 +127,8 @@ export function useGamCollectionState<T>({
 		setError(null)
 
 		try {
-			const response = await fetch(buildUrl(moduleKey, collectionKey), {
+			const response = await fetchWithFallback(moduleKey, collectionKey, {
+				method: "GET",
 				cache: "no-store",
 				credentials: "include",
 			})
@@ -78,17 +141,23 @@ export function useGamCollectionState<T>({
 			if (!hasLocalMutationRef.current && body.found && body.payload !== null) {
 				setValueRaw(body.payload)
 			}
+			if (!body.found && !didBootstrapRef.current) {
+				didBootstrapRef.current = true
+				await persist(initialValueRef.current, "bootstrap")
+			}
 		} catch (fetchError) {
 			setError(fetchError instanceof Error ? fetchError.message : "Unable to load persisted state")
 		} finally {
 			setIsHydrating(false)
 		}
-	}, [moduleKey, collectionKey])
+	}, [moduleKey, collectionKey, persist])
 
 	useEffect(() => {
+		initialValueRef.current = initialValue
 		hasLocalMutationRef.current = false
+		didBootstrapRef.current = false
 		void reload()
-	}, [reload])
+	}, [reload, initialValue])
 
 	useEffect(() => {
 		return () => {
@@ -115,11 +184,45 @@ export function useGamCollectionState<T>({
 		[persist],
 	)
 
+	const reset = useCallback(async () => {
+		setError(null)
+		const response = await fetchWithFallback(
+			moduleKey,
+			collectionKey,
+			{
+				method: "DELETE",
+				headers: {
+					"Content-Type": "application/json",
+				},
+				credentials: "include",
+			},
+			{
+				collectionKey,
+				action: "delete",
+				description: "Collection reset from UI",
+			},
+			{
+				action: "delete",
+				description: "Collection reset from UI",
+			},
+		)
+
+		if (!response.ok) {
+			throw new Error(`Failed to reset ${moduleKey}/${collectionKey}`)
+		}
+
+		hasLocalMutationRef.current = false
+		didBootstrapRef.current = false
+		setValueRaw(initialValueRef.current)
+		await persist(initialValueRef.current, "bootstrap")
+	}, [collectionKey, moduleKey, persist])
+
 	return {
 		value,
 		setValue,
 		isHydrating,
 		error,
 		reload,
+		reset,
 	}
 }

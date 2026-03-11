@@ -9,16 +9,7 @@ type ProcStep = {
 	variant?: "Public" | "Alternative"
 }
 
-const MOCK_PROC_STEPS: ProcStep[] = [
-	{ level: 1, name: "Pre-Procurement Conference", variant: "Public" },
-	{ level: 2, name: "Invitation to Bid", variant: "Public" },
-	{ level: 3, name: "Posting / Publication", variant: "Public" },
-	{ level: 4, name: "Pre-bid conference", variant: "Public" },
-	{ level: 5, name: "Opening of Bids // Bidding", variant: "Public" },
-	{ level: 6, name: "Post Qualification", variant: "Public" },
-	{ level: 1, name: "Alternative Step A", variant: "Alternative" },
-	{ level: 2, name: "Alternative Step B", variant: "Alternative" },
-]
+const MOCK_PROC_STEPS: ProcStep[] = []
 
 export default function Page() {
 	const [page] = useState(1)

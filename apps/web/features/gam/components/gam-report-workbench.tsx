@@ -5,11 +5,13 @@ import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TaskDone01Icon, TimeQuarte
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { DataTableSkeleton } from "@/core/components/data-table/data-table-skeleton"
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
-	ModuleActionRow,
 	ModuleMetricCard,
 	ModulePagination,
 	ModuleSearchFilterRow,
@@ -161,7 +163,7 @@ export function GamReportWorkbench({
 	initialRows,
 }: GamReportWorkbenchProps) {
 	const resolvedModuleKey = moduleKey ?? `reports-${reportCode.toLowerCase()}`
-	const { value: rows, setValue: setRows } = useGamCollectionState<GamRow[]>({
+	const { value: rows, setValue: setRows, isHydrating: isHydratingRows } = useGamCollectionState<GamRow[]>({
 		moduleKey: resolvedModuleKey,
 		collectionKey: "rows",
 		initialValue: buildInitialRows(reportCode, initialRows),
@@ -173,6 +175,7 @@ export function GamReportWorkbench({
 	})
 	const [form, setForm] = useState<Record<string, string>>(() => buildInitialForm(fields))
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
+	const [editingRowId, setEditingRowId] = useState<string | null>(null)
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<GamStatus | "All">("All")
 	const [page, setPage] = useState(1)
@@ -215,10 +218,25 @@ export function GamReportWorkbench({
 
 	function resetForm() {
 		setForm(buildInitialForm(fields))
+		setEditingRowId(null)
 		setFormError(null)
 	}
 
-	function createDraft() {
+	function openCreateModal() {
+		setEditingRowId(null)
+		setForm(buildInitialForm(fields))
+		setFormError(null)
+		setIsCreateOpen(true)
+	}
+
+	function openEditModal(row: GamRow) {
+		setEditingRowId(row.id)
+		setForm({ ...row.values })
+		setFormError(null)
+		setIsCreateOpen(true)
+	}
+
+	function saveRecord() {
 		setFormError(null)
 
 		for (const field of fields) {
@@ -237,16 +255,31 @@ export function GamReportWorkbench({
 			}
 		}
 
-		setRows(prev => [
-			{
-				id: buildRecordId(reportCode, prev.length + 1),
-				values: { ...form },
-				status: "Draft",
-				updatedAt: new Date().toISOString(),
-				updatedBy: "reports.preparer",
-			},
-			...prev,
-		])
+		if (editingRowId) {
+			setRows(prev =>
+				prev.map(row =>
+					row.id === editingRowId
+						? {
+								...row,
+								values: { ...form },
+								updatedAt: new Date().toISOString(),
+								updatedBy: "reports.preparer",
+						  }
+						: row,
+				),
+			)
+		} else {
+			setRows(prev => [
+				{
+					id: buildRecordId(reportCode, prev.length + 1),
+					values: { ...form },
+					status: "Draft",
+					updatedAt: new Date().toISOString(),
+					updatedBy: "reports.preparer",
+				},
+				...prev,
+			])
+		}
 
 		resetForm()
 		return true
@@ -286,6 +319,27 @@ export function GamReportWorkbench({
 		])
 	}
 
+	if (isHydratingRows) {
+		return (
+			<PsmsModulePage
+				title={title}
+				description={description}
+				headerChildren={
+					<ModuleHeaderActions
+						createLabel={`Create ${reportCode}`}
+						onCreate={openCreateModal}
+						storyTitle={`${title} User Stories`}
+						story={story}
+						regulatoryBasis={regulatoryBasis}
+						acceptanceChecks={acceptanceChecks}
+					/>
+				}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
 	return (
 		<PsmsModulePage
 			title={title}
@@ -293,7 +347,7 @@ export function GamReportWorkbench({
 			headerChildren={
 				<ModuleHeaderActions
 					createLabel={`Create ${reportCode}`}
-					onCreate={() => setIsCreateOpen(true)}
+					onCreate={openCreateModal}
 					storyTitle={`${title} User Stories`}
 					story={story}
 					regulatoryBasis={regulatoryBasis}
@@ -330,28 +384,6 @@ export function GamReportWorkbench({
 							icon={<HugeiconsIcon icon={TaskDone01Icon} className="size-5" />}
 						/>
 					</div>
-
-					<ModuleActionRow>
-						<Button type="button" variant="outline" onClick={() => logExport("PDF")}>
-							Export PDF
-						</Button>
-						<Button type="button" variant="outline" onClick={() => logExport("XLSX")}>
-							Export XLSX
-						</Button>
-					</ModuleActionRow>
-
-					<div className="mt-3 space-y-2 text-xs">
-						{exportLogs.length === 0 && <p className="text-muted-foreground">No export actions yet.</p>}
-						{exportLogs.map(log => (
-							<div key={log.id} className="rounded-md border p-2">
-								<p className="font-medium">
-									{log.id} • {log.format}
-								</p>
-								<p className="text-muted-foreground">{formatDateTime(log.edAt)}</p>
-								<p className="text-muted-foreground">Filters: {log.filter}</p>
-							</div>
-						))}
-					</div>
 				</ModuleSection>
 
 				<ModuleSection>
@@ -386,6 +418,11 @@ export function GamReportWorkbench({
 					{actionError && <p className="mt-2 text-sm text-rose-600">{actionError}</p>}
 
 					<ModuleTableShell>
+						{isHydratingRows ? (
+							<div className="p-3">
+								<DataTableSkeleton columnCount={6} rowCount={10} />
+							</div>
+						) : (
 						<table className="min-w-full divide-y divide-gray-200 text-sm">
 							<thead className="bg-gray-50">
 								<tr>
@@ -398,6 +435,13 @@ export function GamReportWorkbench({
 								</tr>
 							</thead>
 							<tbody>
+								{paginatedRows.length === 0 && (
+									<tr>
+										<td colSpan={6} className="px-3 py-8 text-center text-sm text-muted-foreground">
+											No records found.
+										</td>
+									</tr>
+								)}
 								{paginatedRows.map(row => (
 									<tr key={row.id} className="border-b align-top">
 										<td className="px-3 py-2 font-medium">{row.id}</td>
@@ -426,53 +470,50 @@ export function GamReportWorkbench({
 											{row.note && <p>Note: {row.note}</p>}
 										</td>
 										<td className="px-3 py-2">
-											<div className="flex flex-wrap gap-1">
-												{(row.status === "Draft" || row.status === "Returned") && (
-													<button
-														onClick={() => updateStatus(row.id, "Submitted")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Submit
-													</button>
-												)}
-												{row.status === "Submitted" && (
-													<>
-														<button
-															onClick={() => updateStatus(row.id, "Approved")}
-															className="rounded border px-2 py-1 text-xs"
-														>
-															Approve
-														</button>
-														<button
-															onClick={() => updateStatus(row.id, "Returned")}
-															className="rounded border px-2 py-1 text-xs"
-														>
-															Return
-														</button>
-													</>
-												)}
-												{row.status === "Approved" && (
-													<button
-														onClick={() => updateStatus(row.id, "Closed")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Close
-													</button>
-												)}
-												{row.status !== "Closed" && row.status !== "Cancelled" && (
-													<button
-														onClick={() => updateStatus(row.id, "Cancelled")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Cancel
-													</button>
-												)}
-											</div>
+											<DataTableRowActions
+												row={row}
+												onView={target => openEditModal(target)}
+												onEdit={target => openEditModal(target)}
+												onDelete={target =>
+													setRows(prev => prev.filter(current => current.id !== target.id))
+												}
+												customActions={[
+													{
+														label: "Submit",
+														onClick: target => updateStatus(target.id, "Submitted"),
+													},
+													{
+														label: "Approve",
+														onClick: target => updateStatus(target.id, "Approved"),
+													},
+													{
+														label: "Close",
+														onClick: target => updateStatus(target.id, "Closed"),
+													},
+													{
+														label: "Return",
+														onClick: target => updateStatus(target.id, "Returned"),
+													},
+													{
+														label: "Cancel",
+														onClick: target => updateStatus(target.id, "Cancelled"),
+													},
+													{
+														label: "Export PDF",
+														onClick: () => logExport("PDF"),
+													},
+													{
+														label: "Export XLSX",
+														onClick: () => logExport("XLSX"),
+													},
+												]}
+											/>
 										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
+						)}
 					</ModuleTableShell>
 					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
 				</ModuleSection>
@@ -483,11 +524,11 @@ export function GamReportWorkbench({
 				onOpenChange={setIsCreateOpen}
 				title={`Add ${title}`}
 				description="Left side is form entry, right side is live document preview."
-				createLabel={`Create ${reportCode}`}
+				createLabel={editingRowId ? "Save Changes" : `Create ${reportCode}`}
 				onReset={resetForm}
 				error={formError}
 				onCreate={() => {
-					if (createDraft()) {
+					if (saveRecord()) {
 						setIsCreateOpen(false)
 					}
 				}}

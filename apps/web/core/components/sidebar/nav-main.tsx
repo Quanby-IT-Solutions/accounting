@@ -19,6 +19,7 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { Badge } from "@/core/components/ui/badge"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
 import {
 	SidebarGroup,
 	SidebarGroupContent,
@@ -26,17 +27,19 @@ import {
 	SidebarMenu,
 	SidebarMenuButton,
 	SidebarMenuItem,
+	useSidebar,
 } from "@/core/components/ui/sidebar"
 
 export interface NavMainItem {
 	title: string
 	url: string
 	icon: IconSvgElement
-	isNew?: boolean
+	badge?: string
 }
 
 export function NavMain({ items, label }: { items: NavMainItem[]; label?: string }) {
 	const pathname = usePathname()
+	const { isMobile, state } = useSidebar()
 
 	return (
 		<SidebarGroup className="group-data-[collapsible=icon]:hidden px-3">
@@ -54,18 +57,27 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 								<Link href={item.url as Route}>
 									<SidebarMenuButton
 										isActive={isActive}
-										tooltip={item.title}
-										className="group/item relative h-10 w-full rounded-xl border border-transparent px-3 transition-all duration-200 hover:border-primary/10 hover:bg-accent/45 data-[active=true]:border-primary/20 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:shadow-sm"
+										tooltip={{ children: `Click to Go to ${item.title}` }}
+										className="group/item relative h-10 w-full rounded-xl border border-transparent px-3 transition-all duration-200 hover:border-primary/10 hover:bg-accent/45 data-[active=true]:border-primary/20 data-[active=true]:bg-primary data-[active=true]:text-white data-[active=true]:shadow-sm dark:data-[active=true]:text-white"
 									>
 										<HugeiconsIcon
 											icon={item.icon}
 											strokeWidth={isActive ? 2.5 : 2}
 											className="shrink-0 transition-all duration-200 group-hover/item:scale-110"
 										/>
-										<span className="font-medium">{item.title}</span>
-											{item.isNew && (
-												<Badge className="ml-auto h-5 bg-orange-500/90 px-1.5 py-0 text-[10px] text-white">
-													beta
+										<Tooltip>
+											<TooltipTrigger
+												render={<span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5" />}
+											>
+												{item.title}
+											</TooltipTrigger>
+											<TooltipContent hidden={state === "collapsed" && !isMobile}>
+												Click to Go to {item.title}
+											</TooltipContent>
+										</Tooltip>
+											{item.badge && (
+												<Badge className="ml-auto h-5 border-primary/70 bg-primary px-1.5 py-0 text-[10px] text-white">
+													{item.badge}
 												</Badge>
 											)}
 										</SidebarMenuButton>
@@ -80,24 +92,24 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 }
 
 export const endUserNavItems: NavMainItem[] = [
-	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, isNew: true },
+	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, badge: "PR" },
 	{ title: "Request Item", url: "/enduser/request-item", icon: Inbox },
 ]
 
 export const supplyNavItems: NavMainItem[] = [
 	{ title: "Inventory Item", url: "/supply/inventory-item", icon: BookOpen },
-	{ title: "Batch & Expiry", url: "/supply/batch-expiry-monitoring", icon: Bell, isNew: true },
-	{ title: "Picking Criteria", url: "/supply/picking-criteria", icon: Settings, isNew: true },
-	{ title: "Barcode Ops", url: "/inventory/barcode-operations", icon: ClipboardList, isNew: true },
+	{ title: "Batch and Expiry Monitoring", url: "/supply/batch-expiry-monitoring", icon: Bell },
+	{ title: "Picking Criteria", url: "/supply/picking-criteria", icon: Settings },
+	{ title: "Barcode Operations", url: "/inventory/barcode-operations", icon: ClipboardList },
 ]
 
 export const inspectionNavItems: NavMainItem[] = [
-	{ title: "IAR", url: "/reports/iar", icon: ClipboardCheck, isNew: true },
-	{ title: "RPCI", url: "/reports/rpci", icon: ClipboardList },
-	{ title: "RPCPPE", url: "/reports/rpcppe", icon: ClipboardList },
-	{ title: "IIRUP", url: "/reports/iirup", icon: Award, isNew: true },
-	{ title: "IIRUSP", url: "/reports/iirusp", icon: Award, isNew: true },
-	{ title: "RPCSP", url: "/reports/rpcsp", icon: ClipboardList, isNew: true },
+	{ title: "Inspection and Acceptance Report", url: "/reports/iar", icon: ClipboardCheck, badge: "IAR" },
+	{ title: "Report on the Physical Count of Inventories", url: "/reports/rpci", icon: ClipboardList, badge: "RPCI" },
+	{ title: "Report on the Physical Count of PPE", url: "/reports/rpcppe", icon: ClipboardList, badge: "RPCPPE" },
+	{ title: "Inventory and Inspection Report of Unserviceable Property", url: "/reports/iirup", icon: Award, badge: "IIRUP" },
+	{ title: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", url: "/reports/iirusp", icon: Award, badge: "IIRUSP" },
+	{ title: "Report on the Physical Count of Semi-Expendable Property", url: "/reports/rpcsp", icon: ClipboardList, badge: "RPCSP" },
 ]
 
 export const assetNavItems: NavMainItem[] = [
@@ -106,30 +118,30 @@ export const assetNavItems: NavMainItem[] = [
 ]
 
 export const reportNavItems: NavMainItem[] = [
-	{ title: "PR", url: "/reports/pr", icon: ClipboardList, isNew: true },
-	{ title: "RIS", url: "/reports/ris", icon: ClipboardList, isNew: true },
-	{ title: "Stock Card", url: "/reports/stock-card", icon: ClipboardList, isNew: true },
-	{ title: "Property Card", url: "/reports/property-card", icon: ClipboardList, isNew: true },
-	{ title: "IAR", url: "/reports/iar", icon: ClipboardList, isNew: true },
-	{ title: "RSMI", url: "/reports/rsmi", icon: ClipboardList, isNew: true },
-	{ title: "WMR", url: "/reports/wmr", icon: ClipboardList, isNew: true },
-	{ title: "PTR", url: "/reports/ptr", icon: ClipboardList, isNew: true },
-	{ title: "IIRUP", url: "/reports/iirup", icon: ClipboardList, isNew: true },
-	{ title: "PPELC", url: "/reports/ppelc", icon: ClipboardList, isNew: true },
-	{ title: "SPC", url: "/reports/spc", icon: ClipboardList, isNew: true },
-	{ title: "SPLC", url: "/reports/splc", icon: ClipboardList, isNew: true },
-	{ title: "RegSPI", url: "/reports/regspi", icon: ClipboardList, isNew: true },
-	{ title: "ITR", url: "/reports/itr", icon: ClipboardList, isNew: true },
-	{ title: "RRSP", url: "/reports/rrsp", icon: ClipboardList, isNew: true },
-	{ title: "RSPI", url: "/reports/rspi", icon: ClipboardList, isNew: true },
-	{ title: "RPCSP", url: "/reports/rpcsp", icon: ClipboardList, isNew: true },
-	{ title: "RLSDDSP", url: "/reports/rlsddsp", icon: ClipboardList, isNew: true },
-	{ title: "IIRUSP", url: "/reports/iirusp", icon: ClipboardList, isNew: true },
-	{ title: "PAR", url: "/reports/par", icon: ClipboardList },
-	{ title: "ICS", url: "/reports/ics", icon: ClipboardList },
-	{ title: "RPCI", url: "/reports/rpci", icon: ClipboardList },
-	{ title: "RPCPPE", url: "/reports/rpcppe", icon: ClipboardList },
-	{ title: "RLSDDP", url: "/reports/rlsddp", icon: ClipboardList },
+	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, badge: "PR" },
+	{ title: "Requisition and Issue Slip", url: "/reports/ris", icon: ClipboardList, badge: "RIS" },
+	{ title: "Stock Card", url: "/reports/stock-card", icon: ClipboardList, badge: "SC" },
+	{ title: "Property Card", url: "/reports/property-card", icon: ClipboardList, badge: "PC" },
+	{ title: "Inspection and Acceptance Report", url: "/reports/iar", icon: ClipboardList, badge: "IAR" },
+	{ title: "Report of Supplies and Materials Issued", url: "/reports/rsmi", icon: ClipboardList, badge: "RSMI" },
+	{ title: "Waste Material Report", url: "/reports/wmr", icon: ClipboardList, badge: "WMR" },
+	{ title: "Property Transfer Report", url: "/reports/ptr", icon: ClipboardList, badge: "PTR" },
+	{ title: "Inventory and Inspection Report of Unserviceable Property", url: "/reports/iirup", icon: ClipboardList, badge: "IIRUP" },
+	{ title: "Property, Plant and Equipment Ledger Card", url: "/reports/ppelc", icon: ClipboardList, badge: "PPELC" },
+	{ title: "Semi-Expendable Property Card", url: "/reports/spc", icon: ClipboardList, badge: "SPC" },
+	{ title: "Semi-Expendable Property Ledger Card", url: "/reports/splc", icon: ClipboardList, badge: "SPLC" },
+	{ title: "Registry of Semi-Expendable Property Issued", url: "/reports/regspi", icon: ClipboardList, badge: "RegSPI" },
+	{ title: "Inventory Transfer Report", url: "/reports/itr", icon: ClipboardList, badge: "ITR" },
+	{ title: "Receipt of Returned Semi-Expendable Property", url: "/reports/rrsp", icon: ClipboardList, badge: "RRSP" },
+	{ title: "Report of Semi-Expendable Property Issued", url: "/reports/rspi", icon: ClipboardList, badge: "RSPI" },
+	{ title: "Report on the Physical Count of Semi-Expendable Property", url: "/reports/rpcsp", icon: ClipboardList, badge: "RPCSP" },
+	{ title: "Report of Lost, Stolen, Damaged or Destroyed Semi-Expendable Property", url: "/reports/rlsddsp", icon: ClipboardList, badge: "RLSDDSP" },
+	{ title: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", url: "/reports/iirusp", icon: ClipboardList, badge: "IIRUSP" },
+	{ title: "Property Acknowledgement Receipt", url: "/reports/par", icon: ClipboardList, badge: "PAR" },
+	{ title: "Inventory Custodian Slip", url: "/reports/ics", icon: ClipboardList, badge: "ICS" },
+	{ title: "Report on the Physical Count of Inventories", url: "/reports/rpci", icon: ClipboardList, badge: "RPCI" },
+	{ title: "Report on the Physical Count of Property, Plant and Equipment", url: "/reports/rpcppe", icon: ClipboardList, badge: "RPCPPE" },
+	{ title: "Report of Lost, Stolen, Damaged or Destroyed Property", url: "/reports/rlsddp", icon: ClipboardList, badge: "RLSDDP" },
 	{ title: "Compile Reports", url: "/reports/compile-reports", icon: BookOpen },
 ]
 

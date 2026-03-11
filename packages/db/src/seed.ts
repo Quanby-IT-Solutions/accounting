@@ -211,6 +211,7 @@ const pageModuleKeys = [
 	"asset-depreciation-tracking",
 	"supply-request-item",
 	"enduser-request-item",
+	"enduser-inventory-items",
 ]
 
 function standardWorkbenchFieldSpecs(): FieldSpec[] {
@@ -380,6 +381,15 @@ const customFieldCatalog: Record<string, FieldSpec[]> = {
 		{ key: "required_date", label: "Required Date", dataType: "date", required: true },
 		{ key: "status", label: "Status", dataType: "status", required: true },
 	],
+	"enduser-inventory-items": [
+		{ key: "product", label: "Product", dataType: "text", required: true },
+		{ key: "property_code", label: "Property Code", dataType: "text" },
+		{ key: "category", label: "Category", dataType: "text" },
+		{ key: "warehouse", label: "Warehouse", dataType: "text" },
+		{ key: "quantity", label: "Quantity", dataType: "number", required: true },
+		{ key: "status", label: "Status", dataType: "status", required: true },
+		{ key: "date_added", label: "Date Added", dataType: "text" },
+	],
 }
 
 const gamFieldRegistryRows = pageModuleKeys.flatMap((moduleKey, moduleIndex) => {
@@ -396,22 +406,66 @@ const gamFieldRegistryRows = pageModuleKeys.flatMap((moduleKey, moduleIndex) => 
 	}))
 })
 
-const gamModuleRows = pageModuleKeys.map((moduleKey, i) => {
-	return {
-		moduleKey,
-		collectionKey: "rows",
-		payload: [
-			{
-				id: `${SEED_PREFIX}-${moduleKey}-row-1`,
-				title: `${moduleKey} seed record`,
-				status: i % 2 === 0 ? "Approved" : "Draft",
-			},
-		],
-		updatedBy: userRows[i % userRows.length]?.id ?? null,
-		createdAt: plusDays(-(i + 1)),
-		updatedAt: plusDays(-(i + 1)),
-	}
-})
+const workbenchModuleKeys = [
+	"reports-ris",
+	"reports-stock-card",
+	"reports-property-card",
+	"reports-iar",
+	"reports-rsmi",
+	"reports-wmr",
+	"reports-ptr",
+	"reports-iirup",
+	"reports-ppelc",
+	"reports-spc",
+	"reports-splc",
+	"reports-regspi",
+	"reports-itr",
+	"reports-rrsp",
+	"reports-rspi",
+	"reports-rpcsp",
+	"reports-rlsddsp",
+	"reports-iirusp",
+]
+
+function createWorkbenchRows(moduleKey: string, index: number) {
+	return Array.from({ length: 5 }, (_, rowIndex) => ({
+		id: `${moduleKey.toUpperCase()}-${String(index * 5 + rowIndex + 1).padStart(4, "0")}`,
+		values: {
+			primary: `${moduleKey} primary detail ${rowIndex + 1}`,
+			secondary: `${moduleKey} secondary detail ${rowIndex + 1}`,
+			date: plusDays(-(index + rowIndex + 1)).toISOString().slice(0, 10),
+		},
+		status: rowIndex % 3 === 0 ? "Approved" : rowIndex % 2 === 0 ? "Submitted" : "Draft",
+		note: "Seeded from database",
+		updatedAt: plusDays(-(index + rowIndex + 1)).toISOString(),
+		updatedBy: "reports.user",
+	}))
+}
+
+function ensureMinimumCollectionRows(payload: unknown, moduleKey: string, collectionKey: string) {
+	if (!Array.isArray(payload) || payload.length >= 5) return payload
+
+	const seed = payload[0]
+	if (seed === undefined) return payload
+
+	const clones = Array.from({ length: 5 - payload.length }, (_, idx) => {
+		if (typeof seed === "string") return `${seed}-${idx + 2}`
+		if (typeof seed === "number") return seed + idx + 1
+		if (typeof seed === "boolean") return seed
+		if (seed && typeof seed === "object") {
+			const copy = { ...(seed as Record<string, unknown>) }
+			if ("id" in copy) {
+				copy.id = `${String(copy.id)}-${idx + 2}`
+			} else {
+				copy.id = `${moduleKey}-${collectionKey}-${idx + 2}`
+			}
+			return copy
+		}
+		return seed
+	})
+
+	return [...payload, ...clones]
+}
 
 const firstSeedUserId = userRows[0]?.id ?? `${SEED_PREFIX}-user-1`
 const seedOfficeName = officeRows[0]?.name ?? "Seed Office 1"
@@ -773,6 +827,384 @@ const approvalWorkflowRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
+const gamCollectionRows = [
+	...workbenchModuleKeys.flatMap((moduleKey, i) => [
+		{
+			moduleKey,
+			collectionKey: "rows",
+			payload: createWorkbenchRows(moduleKey, i),
+			updatedBy: userRows[i % userRows.length]?.id ?? null,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		},
+		{
+			moduleKey,
+			collectionKey: "export-logs",
+			payload: [
+				{
+					id: `EXP-${String(i + 1).padStart(4, "0")}`,
+					format: "PDF",
+					edAt: plusDays(-(i + 1)).toISOString(),
+					filter: "seed",
+				},
+			],
+			updatedBy: userRows[i % userRows.length]?.id ?? null,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		},
+	]),
+	{
+		moduleKey: "reports-pr",
+		collectionKey: "records",
+		payload: purchaseRequestRows.map((row, i) => ({
+			id: String(i + 1),
+			prNo: row.prNo,
+			projectTitle: row.projectTitle,
+			purpose: row.purpose,
+			entityName: row.entityName,
+			fundCluster: row.fundCluster,
+			fundSource: row.fundSource,
+			fundType: row.fundType,
+			officeSection: row.officeSection,
+			responsibilityCenterCode: row.responsibilityCenterCode ?? "",
+			requestedBy: userRows[3]?.name ?? "Seed End User",
+			designation: "Admin Aide II",
+			approvedBy: userRows[1]?.name ?? "Seed Supply Officer",
+			items: (row.items as Array<{ description: string; quantity: number; unitCost: number }>).map((item, itemIdx) => ({
+				id: `ITEM-${i + 1}-${itemIdx + 1}`,
+				stockNo: `STK-${i + 1}-${itemIdx + 1}`,
+				unit: "pcs",
+				description: item.description,
+				quantity: item.quantity,
+				unitCost: item.unitCost,
+			})),
+			status: row.status === "Submitted" ? "Submitted" : "Draft",
+			createdAt: row.createdAt.toISOString(),
+		})),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-1),
+		updatedAt: plusDays(-1),
+	},
+	{
+		moduleKey: "reports-par",
+		collectionKey: "records",
+		payload: parRows.map((row, i) => ({
+			id: `PAR-2026-${String(i + 1).padStart(4, "0")}`,
+			propertyNo: row.propertyNo,
+			description: row.description,
+			accountableOfficer: row.accountableOfficer,
+			issuingOffice: row.issuingOffice,
+			quantity: Number(row.quantity),
+			availableQty: Number(row.availableQty),
+			issuedDate: row.issuedDate?.toISOString().slice(0, 10) ?? "",
+			sourceDoc: row.sourceDoc ?? "",
+			status: row.status === "Approved" ? "Approved" : "Submitted",
+			updatedAt: row.updatedAt.toISOString(),
+			updatedBy: "property.custodian",
+		})),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-2),
+		updatedAt: plusDays(-2),
+	},
+	{
+		moduleKey: "reports-ics",
+		collectionKey: "records",
+		payload: icsRows.map((row, i) => ({
+			id: `ICS-2026-${String(i + 1).padStart(4, "0")}`,
+			itemCode: row.itemCode,
+			itemName: row.itemName,
+			custodian: row.custodian,
+			office: row.office,
+			quantity: Number(row.quantity),
+			unitCost: Number(row.unitCost),
+			custodyDate: row.custodyDate?.toISOString().slice(0, 10) ?? "",
+			classification: "Semi-Expendable",
+			sourceAcquisition: row.sourceAcquisition ?? "",
+			registryRef: row.registryRef ?? "",
+			status: "Approved",
+			updatedAt: row.updatedAt.toISOString(),
+			updatedBy: "supply.officer",
+		})),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-3),
+		updatedAt: plusDays(-3),
+	},
+	{
+		moduleKey: "reports-rpci",
+		collectionKey: "rows",
+		payload: rpcspRows.map((row, i) => ({
+			id: String(i + 1),
+			itemCode: row.itemCode,
+			itemName: row.itemName,
+			warehouse: `WH-${i + 1}`,
+			cardQty: Number(row.cardQty),
+			physicalQty: Number(row.physicalQty),
+			explanation: row.explanation ?? "",
+		})),
+		updatedBy: userRows[4]?.id ?? null,
+		createdAt: plusDays(-4),
+		updatedAt: plusDays(-4),
+	},
+	{
+		moduleKey: "reports-rpcppe",
+		collectionKey: "rows",
+		payload: rpcppeRows.map((row, i) => ({
+			id: String(i + 1),
+			propertyNo: row.propertyNo,
+			assetName: row.assetName,
+			propertyType: row.propertyType,
+			custodian: row.custodian,
+			recordQty: Number(row.recordQty),
+			physicalQty: Number(row.physicalQty),
+			condition: row.condition,
+		})),
+		updatedBy: userRows[4]?.id ?? null,
+		createdAt: plusDays(-5),
+		updatedAt: plusDays(-5),
+	},
+	{
+		moduleKey: "reports-rlsddp",
+		collectionKey: "records",
+		payload: rlsddpRows.map((row, i) => ({
+			id: `RLSDDP-2026-${String(i + 1).padStart(4, "0")}`,
+			incidentType: row.incidentType === "Damage" ? "Damaged" : "Lost",
+			propertyNo: row.propertyNo,
+			propertyName: row.propertyName,
+			incidentDate: row.incidentDate?.toISOString().slice(0, 10) ?? "",
+			location: row.location,
+			accountableOfficer: row.accountableOfficer,
+			narrative: row.narrative,
+			attachments: row.attachments ?? [],
+			status: "Filed",
+			flaggedProperty: row.flaggedProperty,
+			updatedAt: row.updatedAt.toISOString(),
+			updatedBy: "accountable.officer",
+		})),
+		updatedBy: userRows[2]?.id ?? null,
+		createdAt: plusDays(-6),
+		updatedAt: plusDays(-6),
+	},
+	{
+		moduleKey: "reports-compile-reports",
+		collectionKey: "reports",
+		payload: [
+			{ key: "ICS", name: "Inventory Custodian Slip", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
+			{ key: "PAR", name: "Property Acknowledgement Receipt", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
+			{ key: "RLSDDP", name: "RLSDDP", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
+			{ key: "RPCI", name: "RPCI", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
+			{ key: "RPCPPE", name: "RPCPPE", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
+		],
+		updatedBy: userRows[4]?.id ?? null,
+		createdAt: plusDays(-7),
+		updatedAt: plusDays(-7),
+	},
+	{
+		moduleKey: "reports-compile-reports",
+		collectionKey: "packages",
+		payload: [
+			{
+				id: "GAM-PKG-0001",
+				name: "Seed GAM Package",
+				period: "2026-06",
+				fundCluster: "Regular Agency Fund",
+				version: 1,
+				checksum: "PKG-0000SEED",
+				status: "Draft",
+				reportsIncluded: ["ICS", "PAR", "RLSDDP", "RPCI", "RPCPPE"],
+				createdAt: plusDays(-7).toISOString(),
+				updatedAt: plusDays(-7).toISOString(),
+				updatedBy: "reports.coordinator",
+			},
+		],
+		updatedBy: userRows[4]?.id ?? null,
+		createdAt: plusDays(-7),
+		updatedAt: plusDays(-7),
+	},
+	{
+		moduleKey: "supply-inventory-item",
+		collectionKey: "items",
+		payload: stockCardRows.map((row, i) => ({
+			id: `INV-${i + 1}`,
+			itemCode: row.itemCode,
+			product: row.itemName,
+			category: "Office Supplies",
+			uom: "pcs",
+			warehouse: row.warehouse,
+			quantity: Number(row.balanceQty),
+			minStock: 10,
+			status: Number(row.balanceQty) <= 0 ? "Out of Stock" : Number(row.balanceQty) <= 10 ? "Low Stock" : "In Stock",
+			updatedAt: row.updatedAt.toISOString(),
+		})),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-8),
+		updatedAt: plusDays(-8),
+	},
+	{
+		moduleKey: "supply-inventory-item",
+		collectionKey: "transactions",
+		payload: requisitionAndIssueSlipRows.map((row, i) => ({
+			id: `TXN-${String(i + 1).padStart(4, "0")}`,
+			date: row.issueDate?.toISOString().slice(0, 10) ?? "",
+			itemCode: stockCardRows[i]?.itemCode ?? `SEED-ITM-${i + 1}`,
+			transactionType: "Issue",
+			quantity: Number(row.quantityIssued),
+			referenceDoc: row.risNo,
+			enteredBy: "warehouse.staff",
+			resultingQty: Number(stockCardRows[i]?.balanceQty ?? "0"),
+		})),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-8),
+		updatedAt: plusDays(-8),
+	},
+	{
+		moduleKey: "supply-batch-expiry-monitoring",
+		collectionKey: "batches",
+		payload: stockCardRows.map((row, i) => ({
+			id: `B-${String(i + 1).padStart(4, "0")}`,
+			itemCode: row.itemCode,
+			itemName: row.itemName,
+			batchNo: `BTCH-${i + 1}`,
+			mfgDate: plusDays(-(60 + i)).toISOString().slice(0, 10),
+			expiryDate: plusDays(40 + i * 20).toISOString().slice(0, 10),
+			onHand: Number(row.balanceQty),
+			warehouse: row.warehouse,
+			status: i % 3 === 0 ? "Near Expiry" : "Healthy",
+		})),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-9),
+		updatedAt: plusDays(-9),
+	},
+	{
+		moduleKey: "supply-picking-criteria",
+		collectionKey: "rules",
+		payload: [
+			{
+				id: "RULE-0001",
+				category: "Office Supplies",
+				warehouse: "WH-A",
+				policy: "FIFO",
+				effectiveDate: plusDays(-30).toISOString().slice(0, 10),
+				version: 1,
+				updatedBy: "supply.supervisor",
+				updatedAt: plusDays(-5).toISOString(),
+			},
+		],
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-10),
+		updatedAt: plusDays(-10),
+	},
+	{
+		moduleKey: "inventory-barcode-operations",
+		collectionKey: "labels",
+		payload: stockCardRows.map((row, i) => ({
+			id: `LBL-${String(i + 1).padStart(4, "0")}`,
+			itemCode: row.itemCode,
+			serial: `SERIAL-${i + 1}`,
+			barcode: `BCODE-${i + 1}`,
+			qrData: `QR:${row.itemCode}:${i + 1}`,
+		})),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-11),
+		updatedAt: plusDays(-11),
+	},
+	{
+		moduleKey: "asset-asset-property",
+		collectionKey: "assets",
+		payload: rpcppeRows.map((row, i) => ({
+			id: String(i + 1),
+			propertyNo: row.propertyNo,
+			assetName: row.assetName,
+			assetClass: row.propertyType,
+			acquiredOn: plusDays(-(365 + i)).toISOString().slice(0, 10),
+			acquisitionCost: 15000 + i * 1000,
+			custodian: row.custodian,
+			location: `Seed Office ${i + 1}`,
+			status: "Active",
+			sourceDoc: row.rpcppeNo,
+			attachments: [`seed-${i + 1}.pdf`],
+			updatedAt: plusDays(-(i + 1)).toISOString(),
+			updatedBy: "property.custodian",
+		})),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-12),
+		updatedAt: plusDays(-12),
+	},
+	{
+		moduleKey: "asset-depreciation-tracking",
+		collectionKey: "assets",
+		payload: splcRows.map((row, i) => ({
+			id: String(i + 1),
+			propertyNo: row.propertyNo,
+			assetName: row.description,
+			category: "Office Equipment",
+			method: "Straight Line",
+			usefulLifeYears: 5,
+			acquisitionCost: Number(row.acquisitionCost),
+			residualValue: 1000,
+			startDate: plusDays(-(365 + i)).toISOString().slice(0, 10),
+			accumulatedDepreciation: Number(row.accumulatedDepreciation),
+			bookValue: Number(row.bookValue),
+			status: "Active",
+		})),
+		updatedBy: userRows[4]?.id ?? null,
+		createdAt: plusDays(-13),
+		updatedAt: plusDays(-13),
+	},
+	{
+		moduleKey: "supply-request-item",
+		collectionKey: "rows",
+		payload: requisitionAndIssueSlipRows.map((row, i) => ({
+			id: row.risNo,
+			department: `Seed Department ${i + 1}`,
+			requestedBy: userRows[3]?.name ?? "Seed End User",
+			itemDescription: row.itemName,
+			quantity: Number(row.quantityIssued),
+			requiredDate: plusDays(2 + i).toISOString().slice(0, 10),
+			status: "Submitted",
+			createdAt: row.createdAt.toISOString(),
+		})),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-14),
+		updatedAt: plusDays(-14),
+	},
+	{
+		moduleKey: "enduser-request-item",
+		collectionKey: "rows",
+		payload: requisitionAndIssueSlipRows.map((row, i) => ({
+			id: `ERIS-2026-${String(i + 1).padStart(4, "0")}`,
+			department: `Seed Department ${i + 1}`,
+			requestedBy: userRows[3]?.name ?? "Seed End User",
+			itemDescription: row.itemName,
+			quantity: Number(row.quantityIssued),
+			requiredDate: plusDays(3 + i).toISOString().slice(0, 10),
+			status: "Draft",
+			createdAt: row.createdAt.toISOString(),
+		})),
+		updatedBy: userRows[3]?.id ?? null,
+		createdAt: plusDays(-15),
+		updatedAt: plusDays(-15),
+	},
+	{
+		moduleKey: "enduser-inventory-items",
+		collectionKey: "rows",
+		payload: stockCardRows.map((row, i) => ({
+			id: `EINV-${i + 1}`,
+			product: row.itemName,
+			propertyCode: row.itemCode,
+			category: "Office Supplies",
+			warehouse: row.warehouse,
+			quantity: Number(row.balanceQty),
+			status: Number(row.balanceQty) <= 0 ? "Out of Stock" : "In Stock",
+			dateAdded: plusDays(-(i + 1)).toISOString(),
+		})),
+		updatedBy: userRows[3]?.id ?? null,
+		createdAt: plusDays(-16),
+		updatedAt: plusDays(-16),
+	},
+]
+
+const gamCollectionModuleKeys = [...new Set(gamCollectionRows.map(row => row.moduleKey))]
+
 async function hashPasswordForBetterAuth(password: string): Promise<string> {
 	const scryptOptions: ScryptOptions = {
 		N: 16384,
@@ -825,8 +1257,8 @@ async function cleanup() {
 	await db.delete(requisitionAndIssueSlips).where(like(requisitionAndIssueSlips.risNo, "SEED-%"))
 	await db.delete(purchaseRequests).where(like(purchaseRequests.prNo, "SEED-%"))
 
-	await db.delete(gamActivityLogs).where(inArray(gamActivityLogs.moduleKey, pageModuleKeys))
-	await db.delete(gamPageCollections).where(inArray(gamPageCollections.moduleKey, pageModuleKeys))
+	await db.delete(gamActivityLogs).where(inArray(gamActivityLogs.moduleKey, gamCollectionModuleKeys))
+	await db.delete(gamPageCollections).where(inArray(gamPageCollections.moduleKey, gamCollectionModuleKeys))
 	await db.delete(gamFieldRegistry).where(inArray(gamFieldRegistry.moduleKey, pageModuleKeys))
 	await db.delete(todos).where(inArray(todos.authorId, seedUserIds))
 	await db.delete(verifications).where(like(verifications.identifier, `${SEED_PREFIX}:%`))
@@ -1032,11 +1464,16 @@ async function seed() {
 
 	await db.insert(gamFieldRegistry).values(gamFieldRegistryRows)
 
-	await db.insert(gamPageCollections).values(gamModuleRows)
+	await db.insert(gamPageCollections).values(
+		gamCollectionRows.map(row => ({
+			...row,
+			payload: ensureMinimumCollectionRows(row.payload, row.moduleKey, row.collectionKey),
+		})),
+	)
 
 	await db.insert(gamActivityLogs).values(
 		Array.from({ length: 5 }, (_, i) => ({
-			moduleKey: gamModuleRows[i]?.moduleKey ?? `${SEED_PREFIX}-module-${i + 1}`,
+			moduleKey: gamCollectionRows[i]?.moduleKey ?? `${SEED_PREFIX}-module-${i + 1}`,
 			collectionKey: "rows",
 			action: "seed-init",
 			description: `Seeded module payload ${i + 1}`,
@@ -1087,7 +1524,7 @@ async function seed() {
 	console.log("- approval_workflow_steps")
 	console.log("- document_approvals")
 	console.log("- document_approval_steps")
-	console.log(`- gam_page_collections (${gamModuleRows.length} rows)`)
+	console.log(`- gam_page_collections (${gamCollectionRows.length} rows)`)
 	console.log(`- gam_field_registry (${gamFieldRegistryRows.length} rows)`)
 	console.log("- gam_activity_logs (5 rows)")
 	console.log(`\nDefault seeded password for all users: ${PASSWORD}`)

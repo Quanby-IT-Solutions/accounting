@@ -15,9 +15,7 @@ type StockItem = {
 	description?: string
 }
 
-const MOCK_ITEMS: StockItem[] = [
-	{ id: "1", name: "Printer Paper", propertyCode: "PC-001", storage: "WH-A", type: "Consumable", price: "P200.00", quantity: 10, dateAdded: "2/16/26", description: "A4, 80gsm" },
-]
+const MOCK_ITEMS: StockItem[] = []
 
 export default function Page() {
 	const [page] = useState(1)

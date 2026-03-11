@@ -29,11 +29,7 @@ type FinalizedRecord = {
 	reconciliationNote: string
 }
 
-const INITIAL_ROWS: RpciRow[] = [
-	{ id: "1", itemCode: "INV-0004", itemName: "Bond Paper A4", warehouse: "WH-A", cardQty: 500, physicalQty: 500, explanation: "" },
-	{ id: "2", itemCode: "INV-0010", itemName: "Printer Ink", warehouse: "WH-A", cardQty: 120, physicalQty: 118, explanation: "Two units damaged during storage" },
-	{ id: "3", itemCode: "INV-0042", itemName: "Stapler Pin #10", warehouse: "WH-B", cardQty: 240, physicalQty: 260, explanation: "Late posting from prior week issuance reversal" },
-]
+const INITIAL_ROWS: RpciRow[] = []
 
 function formatDateTime(value: string) {
 	return new Date(value).toLocaleString("en-PH", {
@@ -92,7 +88,7 @@ export default function Page() {
 			unresolved,
 		}
 	}, [rows])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
 	const paginatedRows = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -203,8 +199,8 @@ export default function Page() {
 
 	return (
 		<PsmsModulePage
-			title="RPCI"
-			description="Report on the Physical Count of Inventories with discrepancy explanations, finalization lock, and reconciliation controls."
+			title="Report on the Physical Count of Inventories (RPCI)"
+			description="Report on the Physical Count of Inventories (RPCI) with discrepancy explanations, finalization lock, and reconciliation controls."
 			headerChildren={
 				<ModuleHeaderActions
 					createLabel="Create RPCI Line"
@@ -282,12 +278,6 @@ export default function Page() {
 						<button onClick={reopenPeriod} className="rounded-md border px-3 py-2 text-sm">
 							Reopen Selected Period
 						</button>
-						<button onClick={() => exportReport("PDF")} className="rounded-md border px-3 py-2 text-sm">
-							Export PDF
-						</button>
-						<button onClick={() => exportReport("XLSX")} className="rounded-md border px-3 py-2 text-sm">
-							Export XLSX
-						</button>
 					</div>
 					{selectedPeriodLocked && (
 						<p className="mt-2 text-xs text-emerald-700">Selected period is locked (finalized). Editing is disabled.</p>
@@ -346,7 +336,7 @@ export default function Page() {
 								})}
 							</tbody>
 						</table>
-						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 					</div>
 				</div>
 

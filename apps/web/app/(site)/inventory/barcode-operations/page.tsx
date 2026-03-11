@@ -93,7 +93,7 @@ export default function Page() {
 			return matchedMode && matchedSearch
 		})
 	}, [events, search, modeFilter])
-	const pageSize = 8
+	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filteredEvents.length / pageSize))
 	const paginatedEvents = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -246,7 +246,7 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 					</div>
 				</div>
 

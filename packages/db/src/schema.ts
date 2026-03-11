@@ -13,12 +13,8 @@ export const userRoleEnum = pgEnum("user_role", [
 	"superadmin",
 	"accounting",
 	"supply",
-	"bac",
 	"inspection",
 	"enduser",
-	"president",
-	"supplier",
-	"asset_manager",
 ])
 
 // ============================================================================

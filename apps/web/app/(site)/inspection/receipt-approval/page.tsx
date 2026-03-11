@@ -11,10 +11,7 @@ type Receipt = {
 	notes?: string
 }
 
-const MOCK_DATA: Receipt[] = [
-	{ receiptNumber: "R-098", supplierName: "Furniture World Ltd.", deliveryDate: "2/17/26", totalAmount: "₱250,000.00", notes: "Test" },
-	{ receiptNumber: "R-768", supplierName: "Electronics Hub", deliveryDate: "2/18/26", totalAmount: "₱50,000.00", notes: "Test" },
-]
+const MOCK_DATA: Receipt[] = []
 
 export default function Page() {
 	const [page] = useState(1)
