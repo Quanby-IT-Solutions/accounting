@@ -13,7 +13,6 @@ import {
 	Inbox,
 	LayoutDashboard,
 	Settings,
-	Task01Icon,
 	User,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
@@ -155,12 +154,7 @@ export const sharedNavItems: NavMainItem[] = [
 export const superadminNavItems: NavMainItem[] = [
 	{ title: "User Management", url: "/superadmin/user-management", icon: User },
 	{ title: "Department", url: "/superadmin/department", icon: Building },
-	{ title: "Product Type", url: "/superadmin/product-type", icon: BookOpen },
-	{ title: "Property Type", url: "/superadmin/property-type", icon: ClipboardList },
-	{ title: "Procurement Process", url: "/superadmin/procurement-process", icon: Settings },
 	{ title: "Audit Trails", url: "/superadmin/audit-trails", icon: Award },
-	{ title: "Manage Task", url: "/superadmin/manage-task", icon: Task01Icon },
-	{ title: "Manage Asset", url: "/superadmin/manage-asset", icon: ClipboardCheck },
 ]
 
 export const mainNavItems: NavMainItem[] = [

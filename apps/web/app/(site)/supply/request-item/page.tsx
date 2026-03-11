@@ -1,12 +1,14 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { Cancel01Icon, CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
-import { ModulePagination } from "@/features/gam/components/module-primitives"
+import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
 type RequestStatus = "Draft" | "Submitted" | "Issued" | "Cancelled"
@@ -70,6 +72,15 @@ export default function Page() {
 		})
 	}, [rows, search, filter])
 	const [pageSize, setPageSize] = useState(10)
+	const summary = useMemo(() => {
+		return {
+			total: rows.length,
+			draft: rows.filter(row => row.status === "Draft").length,
+			submitted: rows.filter(row => row.status === "Submitted").length,
+			issued: rows.filter(row => row.status === "Issued").length,
+			cancelled: rows.filter(row => row.status === "Cancelled").length,
+		}
+	}, [rows])
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
 	const paginatedRows = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -144,6 +155,63 @@ export default function Page() {
 			}
 		>
 			<div className="space-y-4">
+				<div className="grid gap-3 md:grid-cols-5">
+					<ModuleMetricCard
+						label="Total"
+						value={summary.total}
+						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
+						onClick={() => {
+							setFilter("All")
+							setPage(1)
+						}}
+						tooltipText="Click to filter All statuses"
+						active={filter === "All"}
+					/>
+					<ModuleMetricCard
+						label="Draft"
+						value={summary.draft}
+						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
+						onClick={() => {
+							setFilter("Draft")
+							setPage(1)
+						}}
+						tooltipText="Click to filter Draft"
+						active={filter === "Draft"}
+					/>
+					<ModuleMetricCard
+						label="Submitted"
+						value={summary.submitted}
+						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
+						onClick={() => {
+							setFilter("Submitted")
+							setPage(1)
+						}}
+						tooltipText="Click to filter Submitted"
+						active={filter === "Submitted"}
+					/>
+					<ModuleMetricCard
+						label="Issued"
+						value={summary.issued}
+						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
+						onClick={() => {
+							setFilter("Issued")
+							setPage(1)
+						}}
+						tooltipText="Click to filter Issued"
+						active={filter === "Issued"}
+					/>
+					<ModuleMetricCard
+						label="Cancelled"
+						value={summary.cancelled}
+						icon={<HugeiconsIcon icon={Cancel01Icon} className="size-5" />}
+						onClick={() => {
+							setFilter("Cancelled")
+							setPage(1)
+						}}
+						tooltipText="Click to filter Cancelled"
+						active={filter === "Cancelled"}
+					/>
+				</div>
 				<div className="rounded-lg border bg-white p-4">
 					<div className="grid gap-2 md:grid-cols-4">
 						<input
@@ -164,7 +232,10 @@ export default function Page() {
 							<option value="Cancelled">Cancelled</option>
 						</select>
 					</div>
-					<div className="mt-4 overflow-x-auto">
+					<div
+						key={`${filter}-${search}-${page}`}
+						className="mt-4 overflow-x-auto animate-in fade-in-0 slide-in-from-bottom-1 duration-200"
+					>
 						<table className="min-w-full divide-y divide-gray-200 text-sm">
 							<thead className="bg-gray-50">
 								<tr>

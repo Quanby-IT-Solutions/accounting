@@ -85,7 +85,7 @@ const officeRows = Array.from({ length: 5 }, (_, i) => ({
 const userRows = [
 	{
 		id: `${SEED_PREFIX}-user-1`,
-		email: "seed.superadmin@gmail.com",
+		email: "cabais1212@gmail.com",
 		name: "Seed Super Admin",
 		firstname: "Seed",
 		lastname: "Superadmin",
@@ -119,7 +119,7 @@ const userRows = [
 	},
 	{
 		id: `${SEED_PREFIX}-user-3`,
-		email: "seed.inspection@gmail.com",
+		email: "cabais619@gmail.com",
 		name: "Seed Inspection Officer",
 		firstname: "Seed",
 		lastname: "Inspection",
@@ -1311,7 +1311,7 @@ async function seed() {
 			birthdate: user.birthdate,
 			gender: user.gender,
 			emailVerified: true,
-			twoFactorEnabled: i % 2 === 0,
+			twoFactorEnabled: false,
 			lastSeen: plusDays(-i),
 			isSuspended: false,
 			createdAt: plusDays(-(30 + i)),
@@ -1353,14 +1353,6 @@ async function seed() {
 			expiresAt: plusDays(2 + i),
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
-	)
-
-	await db.insert(twoFactors).values(
-		userRows.map((user, i) => ({
-			secret: randomBytes(16).toString("hex"),
-			backupCodes: JSON.stringify(Array.from({ length: 5 }, (_, idx) => `${SEED_PREFIX}-${i + 1}-code-${idx + 1}`)),
-			userId: user.id,
 		})),
 	)
 
@@ -1495,7 +1487,6 @@ async function seed() {
 	console.log("- accounts")
 	console.log("- sessions")
 	console.log("- verifications")
-	console.log("- two_factors")
 	console.log("- user_esigns")
 	console.log("- todos")
 	console.log("- purchase_requests")

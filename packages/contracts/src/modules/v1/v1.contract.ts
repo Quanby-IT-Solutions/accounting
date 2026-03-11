@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract"
 
+import { departmentsContract } from "./departments/departments.contract.js"
 import { v1Example } from "./examples/v1.example.js"
 import { healthContract } from "./health/health.contract.js"
 import { usersContract } from "./users/users.contract.js"
@@ -13,6 +14,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		health: healthContract,
 		example: v1Example,
 		users: usersContract,
+		departments: departmentsContract,
 	})
 )
 

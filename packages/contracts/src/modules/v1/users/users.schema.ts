@@ -1,6 +1,7 @@
 import { z } from "zod"
 
-export const UserRoleSchema = z.enum(["enduser", "supply", "inspection", "superadmin"])
+export const UserRoleSchema = z.enum(["enduser", "supply", "inspection", "accounting", "superadmin"])
+export const UserTypeSchema = z.enum(["SuperAdmin", "Admin", "User", "Head"])
 const GmailSchema = z.string().email().regex(/^[a-zA-Z0-9._%+-]+@gmail\.com$/i, "Only Gmail addresses are allowed")
 
 export const UserStatusSchema = z.enum(["active", "inactive"])
@@ -12,6 +13,11 @@ export const CreateUserSchema = z.object({
 	image: z.string().optional(),
 	firstname: z.string().optional(),
 	lastname: z.string().optional(),
+	fullname: z.string().optional(),
+	username: z.string().optional(),
+	position: z.string().optional(),
+	userType: UserTypeSchema.optional(),
+	officeId: z.string().nullable().optional(),
 	role: UserRoleSchema.default("enduser"),
 	phoneNumber: z.string().optional(),
 	address: z.string().optional(),
@@ -26,6 +32,11 @@ export const UpdateUserSchema = z.object({
 	name: z.string().min(1).optional(),
 	firstname: z.string().optional(),
 	lastname: z.string().optional(),
+	fullname: z.string().optional(),
+	username: z.string().optional(),
+	position: z.string().optional(),
+	userType: UserTypeSchema.optional(),
+	officeId: z.string().nullable().optional(),
 	role: UserRoleSchema.optional(),
 	phoneNumber: z.string().optional(),
 	address: z.string().optional(),
@@ -46,6 +57,11 @@ export const UserSchema = z.object({
 	name: z.string(),
 	firstname: z.string().nullable(),
 	lastname: z.string().nullable(),
+	fullname: z.string().nullable(),
+	username: z.string().nullable(),
+	position: z.string().nullable(),
+	userType: UserTypeSchema.nullable(),
+	officeId: z.string().nullable(),
 	role: UserRoleSchema,
 	phoneNumber: z.string().nullable(),
 	address: z.string().nullable(),

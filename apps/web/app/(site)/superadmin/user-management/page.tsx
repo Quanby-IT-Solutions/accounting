@@ -1,80 +1,472 @@
 "use client"
 
-import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { useState } from "react"
+import { useMemo, useState } from "react"
+import type { Dispatch, SetStateAction } from "react"
+import { CheckmarkCircle02Icon, NoteIcon, TaskDone01Icon, UserIcon, UserListIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
-type User = {
-	fullName: string
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@/core/components/ui/dialog"
+import { Input } from "@/core/components/ui/input"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import {
+	useCreateUserMutation,
+	useDeleteUserMutation,
+	useUpdateUserMutation,
+	useUsersQuery,
+} from "@/features/users/api/users.hooks"
+
+type Role = "superadmin" | "accounting" | "supply" | "inspection" | "enduser"
+type UserType = "SuperAdmin" | "Admin" | "User" | "Head"
+
+type UserFormState = {
+	email: string
+	password: string
+	name: string
+	fullname: string
 	username: string
-	role: string
 	position: string
-	office: string
-	userType: string
+	userType: UserType
+	role: Role
 }
 
-const MOCK_USERS: User[] = []
+const DEFAULT_FORM: UserFormState = {
+	email: "",
+	password: "",
+	name: "",
+	fullname: "",
+	username: "",
+	position: "",
+	userType: "User",
+	role: "enduser",
+}
 
 export default function Page() {
-	const [page] = useState(1)
-	const [perPage] = useState(10)
+	const [search, setSearch] = useState("")
+	const [roleFilter, setRoleFilter] = useState<Role | "">("")
+	const [statusFilter, setStatusFilter] = useState<"All" | "Active" | "Inactive">("All")
+	const [page, setPage] = useState(1)
+	const [perPage, setPerPage] = useState(10)
+	const [createOpen, setCreateOpen] = useState(false)
+	const [editOpen, setEditOpen] = useState(false)
+	const [editId, setEditId] = useState<string>("")
+	const [form, setForm] = useState<UserFormState>(DEFAULT_FORM)
+
+	const usersQuery = useUsersQuery(roleFilter || undefined)
+	const createMutation = useCreateUserMutation()
+	const updateMutation = useUpdateUserMutation()
+	const deleteMutation = useDeleteUserMutation()
+
+	const users = usersQuery.data ?? []
+
+	const filteredUsers = useMemo(() => {
+		const keyword = search.trim().toLowerCase()
+		return users.filter(user => {
+			const matchedStatus =
+				statusFilter === "All" ||
+				(statusFilter === "Active" ? !user.isSuspended : user.isSuspended)
+			const values = [
+				user.name,
+				user.email,
+				user.firstname ?? "",
+				user.lastname ?? "",
+				user.fullname ?? "",
+				user.username ?? "",
+				user.position ?? "",
+				user.role,
+			]
+			const matchedSearch = keyword.length === 0 || values.some(value => value.toLowerCase().includes(keyword))
+			return matchedStatus && matchedSearch
+		})
+	}, [users, search, statusFilter])
+
+	const stats = useMemo(
+		() => ({
+			total: users.length,
+			active: users.filter(user => !user.isSuspended).length,
+			inactive: users.filter(user => user.isSuspended).length,
+			superadmin: users.filter(user => user.role === "superadmin").length,
+			accounting: users.filter(user => user.role === "accounting").length,
+		}),
+		[users],
+	)
+
+	const total = filteredUsers.length
+	const totalPages = Math.max(1, Math.ceil(total / perPage))
+	const safePage = Math.min(page, totalPages)
+	const pageUsers = filteredUsers.slice((safePage - 1) * perPage, safePage * perPage)
+
+	function resetForm() {
+		setForm(DEFAULT_FORM)
+	}
+
+	function openCreate() {
+		resetForm()
+		setCreateOpen(true)
+	}
+
+	function openEdit(user: (typeof users)[number]) {
+		setEditId(user.id)
+		setForm({
+			email: user.email,
+			password: "",
+			name: user.name,
+			fullname: user.fullname ?? "",
+			username: user.username ?? "",
+			position: user.position ?? "",
+			userType: (user.userType ?? "User") as UserType,
+			role: user.role as Role,
+		})
+		setEditOpen(true)
+	}
+
+	async function onCreateSubmit() {
+		if (!form.email || !form.password || !form.name) {
+			toast.error("Email, password, and name are required.")
+			return
+		}
+		try {
+			await createMutation.mutateAsync({
+				email: form.email,
+				password: form.password,
+				name: form.name,
+				fullname: form.fullname || undefined,
+				username: form.username || undefined,
+				position: form.position || undefined,
+				userType: form.userType,
+				role: form.role,
+			})
+			toast.success("User created.")
+			setCreateOpen(false)
+			resetForm()
+		} catch {
+			toast.error("Failed to create user.")
+		}
+	}
+
+	async function onEditSubmit() {
+		if (!editId || !form.email || !form.name) {
+			toast.error("Email and name are required.")
+			return
+		}
+		try {
+			await updateMutation.mutateAsync({
+				id: editId,
+				email: form.email,
+				name: form.name,
+				fullname: form.fullname || undefined,
+				username: form.username || undefined,
+				position: form.position || undefined,
+				userType: form.userType,
+				role: form.role,
+			})
+			toast.success("User updated.")
+			setEditOpen(false)
+		} catch {
+			toast.error("Failed to update user.")
+		}
+	}
+
+	async function onDelete(id: string) {
+		try {
+			await deleteMutation.mutateAsync({ id })
+			toast.success("User deleted.")
+		} catch {
+			toast.error("Failed to delete user.")
+		}
+	}
+
+	if (usersQuery.isLoading) {
+		return (
+			<PsmsModulePage title="User Management" description="Manage users, roles, and account access.">
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
 
 	return (
-		<PsmsModulePage title="User Management" description="Manage application users and roles.">
-			<div className="mt-4 rounded-lg border bg-white p-4">
-				<div className="flex items-center justify-between mb-4">
-					<input placeholder="Search users..." className="border rounded-md px-3 py-2 w-1/3" />
-					<button className="px-3 py-1 rounded-md bg-primary text-white">+ Add User</button>
+		<PsmsModulePage
+			title="User Management"
+			description="Manage users, roles, and account access."
+			headerChildren={
+				<Dialog open={createOpen} onOpenChange={setCreateOpen}>
+					<DialogTrigger render={<Button type="button" onClick={openCreate} />}>Create User</DialogTrigger>
+					<DialogContent className="max-w-2xl">
+						<DialogHeader>
+							<DialogTitle>Create User</DialogTitle>
+						</DialogHeader>
+						<UserForm form={form} setForm={setForm} isCreate />
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+								Cancel
+							</Button>
+							<Button type="button" onClick={onCreateSubmit} disabled={createMutation.isPending}>
+								{createMutation.isPending ? "Saving..." : "Save"}
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+			}
+		>
+			<div className="space-y-4">
+				<div className="grid gap-3 md:grid-cols-5">
+					<ModuleMetricCard
+						label="Total Users"
+						value={stats.total}
+						icon={<HugeiconsIcon icon={UserListIcon} className="size-5" />}
+						onClick={() => {
+							setStatusFilter("All")
+							setPage(1)
+						}}
+						tooltipText="Click to filter all users"
+						active={statusFilter === "All"}
+					/>
+					<ModuleMetricCard
+						label="Active"
+						value={stats.active}
+						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
+						onClick={() => {
+							setStatusFilter("Active")
+							setPage(1)
+						}}
+						tooltipText="Click to filter active users"
+						active={statusFilter === "Active"}
+					/>
+					<ModuleMetricCard
+						label="Inactive"
+						value={stats.inactive}
+						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
+						onClick={() => {
+							setStatusFilter("Inactive")
+							setPage(1)
+						}}
+						tooltipText="Click to filter inactive users"
+						active={statusFilter === "Inactive"}
+					/>
+					<ModuleMetricCard
+						label="Superadmin"
+						value={stats.superadmin}
+						icon={<HugeiconsIcon icon={TaskDone01Icon} className="size-5" />}
+						onClick={() => {
+							setRoleFilter("superadmin")
+							setStatusFilter("All")
+							setPage(1)
+						}}
+						tooltipText="Click to filter superadmin users"
+						active={roleFilter === "superadmin"}
+					/>
+					<ModuleMetricCard
+						label="Accounting"
+						value={stats.accounting}
+						icon={<HugeiconsIcon icon={TaskDone01Icon} className="size-5" />}
+						onClick={() => {
+							setRoleFilter("accounting")
+							setStatusFilter("All")
+							setPage(1)
+						}}
+						tooltipText="Click to filter accounting users"
+						active={roleFilter === "accounting"}
+					/>
+				</div>
+				<div className="rounded-xl border p-4">
+				<div className="mb-4 grid gap-3 md:grid-cols-3">
+					<Input
+						value={search}
+						onChange={event => {
+							setSearch(event.target.value)
+							setPage(1)
+						}}
+						placeholder="Search name, email, username, role"
+					/>
+					<select
+						value={roleFilter}
+						onChange={event => {
+							setRoleFilter(event.target.value as Role | "")
+							setPage(1)
+						}}
+						className="h-9 rounded-lg border bg-background px-3 text-sm"
+					>
+						<option value="">All Roles</option>
+						<option value="superadmin">Super Admin</option>
+						<option value="accounting">Accounting</option>
+						<option value="supply">Supply</option>
+						<option value="inspection">Inspection</option>
+						<option value="enduser">End User</option>
+					</select>
+					<select
+						value={String(perPage)}
+						onChange={event => {
+							setPerPage(Number(event.target.value))
+							setPage(1)
+						}}
+						className="h-9 rounded-lg border bg-background px-3 text-sm"
+					>
+						<option value="10">10 per page</option>
+						<option value="20">20 per page</option>
+						<option value="50">50 per page</option>
+					</select>
 				</div>
 
-				<div className="overflow-x-auto">
-					<table className="min-w-full divide-y divide-gray-200">
-						<thead className="bg-gray-50">
-							<tr>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Full Name</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Username</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Position</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Office</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">User Type</th>
-								<th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+				<div
+					key={`${statusFilter}-${roleFilter}-${search}-${page}`}
+					className="overflow-x-auto rounded-lg border animate-in fade-in-0 slide-in-from-bottom-1 duration-200"
+				>
+					<table className="min-w-full border-collapse">
+						<thead>
+							<tr className="border-b bg-muted/40 text-left text-sm">
+								<th className="px-4 py-3">Full Name</th>
+								<th className="px-4 py-3">Email</th>
+								<th className="px-4 py-3">Username</th>
+								<th className="px-4 py-3">Role</th>
+								<th className="px-4 py-3">Position</th>
+								<th className="px-4 py-3">User Type</th>
+								<th className="px-4 py-3">Status</th>
+								<th className="px-4 py-3 text-center">Actions</th>
 							</tr>
 						</thead>
-						<tbody className="bg-white divide-y divide-gray-200">
-							{MOCK_USERS.slice((page - 1) * perPage, page * perPage).map((u, idx) => (
-								<tr key={idx}>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{u.fullName}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{u.username}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{u.role}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{u.position}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{u.office}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{u.userType}</td>
-									<td className="px-6 py-4 whitespace-nowrap text-center">
-										<div className="flex items-center justify-center gap-2">
-											<button className="p-2 rounded-full border text-indigo-600">✎</button>
-											<button className="p-2 rounded-full border text-red-600">🗑</button>
-										</div>
+						<tbody>
+							{pageUsers.map(user => (
+								<tr key={user.id} className="border-b text-sm hover:bg-muted/30">
+									<td className="px-4 py-3">{user.fullname || user.name}</td>
+									<td className="px-4 py-3">{user.email}</td>
+									<td className="px-4 py-3">{user.username || "-"}</td>
+									<td className="px-4 py-3 capitalize">{user.role}</td>
+									<td className="px-4 py-3">{user.position || "-"}</td>
+									<td className="px-4 py-3">{user.userType || "-"}</td>
+									<td className="px-4 py-3">{user.isSuspended ? "Inactive" : "Active"}</td>
+									<td className="px-4 py-3 text-center">
+										<DataTableRowActions
+											row={user}
+											onView={() => openEdit(user)}
+											onEdit={() => openEdit(user)}
+											onDelete={() => void onDelete(user.id)}
+										/>
 									</td>
 								</tr>
 							))}
+							{pageUsers.length === 0 && (
+								<tr>
+									<td colSpan={8} className="px-4 py-8 text-center text-sm text-muted-foreground">
+										No users found.
+									</td>
+								</tr>
+							)}
 						</tbody>
 					</table>
 				</div>
 
-				<div className="mt-4 flex items-center justify-between text-sm text-gray-600">
-					<div>Showing 1 to {MOCK_USERS.length} of {MOCK_USERS.length} entries</div>
+				<div className="mt-3 flex items-center justify-between text-sm">
+					<p>
+						Showing {(safePage - 1) * perPage + (pageUsers.length ? 1 : 0)} to {(safePage - 1) * perPage + pageUsers.length} of {total}
+					</p>
 					<div className="flex items-center gap-2">
-						<button className="px-2 py-1 rounded-md border">«</button>
-						<button className="px-2 py-1 rounded-md border">‹</button>
-						<div className="px-3 py-1 rounded-full bg-primary/10">1</div>
-						<button className="px-2 py-1 rounded-md border">›</button>
-						<button className="px-2 py-1 rounded-md border">»</button>
-						<select className="ml-4 border rounded-md px-2 py-1">
-							<option>5</option>
-							<option>10</option>
-						</select>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={safePage <= 1}
+							onClick={() => setPage(prev => Math.max(1, prev - 1))}
+						>
+							Previous
+						</Button>
+						<span>
+							Page {safePage} of {totalPages}
+						</span>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={safePage >= totalPages}
+							onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}
+						>
+							Next
+						</Button>
 					</div>
 				</div>
 			</div>
+			</div>
+
+			<Dialog open={editOpen} onOpenChange={setEditOpen}>
+				<DialogContent className="max-w-2xl">
+					<DialogHeader>
+						<DialogTitle className="flex items-center gap-2">
+							<HugeiconsIcon icon={UserIcon} className="h-4 w-4" />
+							Edit User
+						</DialogTitle>
+					</DialogHeader>
+					<UserForm form={form} setForm={setForm} />
+					<DialogFooter>
+						<Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
+							Cancel
+						</Button>
+						<Button type="button" onClick={onEditSubmit} disabled={updateMutation.isPending}>
+							{updateMutation.isPending ? "Updating..." : "Update"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
+	)
+}
+
+function UserForm({
+	form,
+	setForm,
+	isCreate = false,
+}: {
+	form: UserFormState
+	setForm: Dispatch<SetStateAction<UserFormState>>
+	isCreate?: boolean
+}) {
+	function setValue<K extends keyof UserFormState>(key: K, value: UserFormState[K]) {
+		setForm(prev => ({ ...prev, [key]: value }))
+	}
+
+	return (
+		<div className="grid gap-3 md:grid-cols-2">
+			<Input value={form.email} onChange={event => setValue("email", event.target.value)} placeholder="Email (gmail)" />
+			<Input value={form.name} onChange={event => setValue("name", event.target.value)} placeholder="Display Name" />
+			<Input value={form.fullname} onChange={event => setValue("fullname", event.target.value)} placeholder="Full Name" />
+			<Input value={form.username} onChange={event => setValue("username", event.target.value)} placeholder="Username" />
+			<Input value={form.position} onChange={event => setValue("position", event.target.value)} placeholder="Position" />
+			<select
+				value={form.userType}
+				onChange={event => setValue("userType", event.target.value as UserType)}
+				className="h-9 rounded-lg border bg-background px-3 text-sm"
+			>
+				<option value="SuperAdmin">SuperAdmin</option>
+				<option value="Admin">Admin</option>
+				<option value="User">User</option>
+				<option value="Head">Head</option>
+			</select>
+			<select
+				value={form.role}
+				onChange={event => setValue("role", event.target.value as Role)}
+				className="h-9 rounded-lg border bg-background px-3 text-sm"
+			>
+				<option value="superadmin">superadmin</option>
+				<option value="accounting">accounting</option>
+				<option value="supply">supply</option>
+				<option value="inspection">inspection</option>
+				<option value="enduser">enduser</option>
+			</select>
+			{isCreate && (
+				<Input
+					type="password"
+					value={form.password}
+					onChange={event => setValue("password", event.target.value)}
+					placeholder="Password"
+				/>
+			)}
+		</div>
 	)
 }

@@ -12,6 +12,7 @@ type CreateRecordModalProps = {
 	form: ReactNode
 	preview: ReactNode
 	onCreate: () => void
+	onSaveDraft?: () => void
 	onReset?: () => void
 	error?: string | null
 }
@@ -25,6 +26,7 @@ export function CreateRecordModal({
 	form,
 	preview,
 	onCreate,
+	onSaveDraft,
 	onReset,
 	error,
 }: CreateRecordModalProps) {
@@ -44,6 +46,11 @@ export function CreateRecordModal({
 								{onReset && (
 									<Button type="button" variant="outline" onClick={onReset}>
 										Reset
+									</Button>
+								)}
+								{onSaveDraft && (
+									<Button type="button" variant="secondary" onClick={onSaveDraft} className="shadow-sm">
+										Save as Draft
 									</Button>
 								)}
 								<Button type="button" onClick={onCreate} className="shadow-sm">

@@ -11,8 +11,8 @@ import { UsersService } from "./users.service"
 export class UsersController {
 	constructor(private readonly usersService: UsersService) {}
 
-	private normalizeRole(role: string | null | undefined): "enduser" | "supply" | "inspection" | "superadmin" {
-		if (role === "supply" || role === "inspection" || role === "superadmin") {
+	private normalizeRole(role: string | null | undefined): "enduser" | "supply" | "inspection" | "accounting" | "superadmin" {
+		if (role === "supply" || role === "inspection" || role === "accounting" || role === "superadmin") {
 			return role
 		}
 		return "enduser"
@@ -31,6 +31,11 @@ export class UsersController {
 				name: user.name,
 				firstname: user.firstname,
 				lastname: user.lastname,
+				fullname: user.fullname,
+				username: user.username,
+				position: user.position,
+				userType: user.userType,
+				officeId: user.officeId,
 				role: this.normalizeRole(user.role),
 				phoneNumber: user.phoneNumber,
 					address: user.address,
@@ -58,6 +63,11 @@ export class UsersController {
 				name: user.name,
 				firstname: user.firstname,
 				lastname: user.lastname,
+				fullname: user.fullname,
+				username: user.username,
+				position: user.position,
+				userType: user.userType,
+				officeId: user.officeId,
 				role: this.normalizeRole(user.role),
 				phoneNumber: user.phoneNumber,
 					address: user.address,
@@ -84,6 +94,11 @@ export class UsersController {
 				name: user.name!,
 				firstname: user.firstname ?? null,
 				lastname: user.lastname ?? null,
+				fullname: user.fullname ?? null,
+				username: user.username ?? null,
+				position: user.position ?? null,
+				userType: user.userType ?? null,
+				officeId: user.officeId ?? null,
 				role: this.normalizeRole(user.role),
 				phoneNumber: user.phoneNumber ?? null,
 					address: user.address ?? null,
@@ -111,6 +126,11 @@ export class UsersController {
 				name: user.name,
 				firstname: user.firstname,
 				lastname: user.lastname,
+				fullname: user.fullname,
+				username: user.username,
+				position: user.position,
+				userType: user.userType,
+				officeId: user.officeId,
 				role: this.normalizeRole(user.role),
 				phoneNumber: user.phoneNumber,
 					address: user.address,

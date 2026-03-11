@@ -236,7 +236,7 @@ export function GamReportWorkbench({
 		setIsCreateOpen(true)
 	}
 
-	function saveRecord() {
+	function saveRecord(nextStatus: GamStatus = "Draft") {
 		setFormError(null)
 
 		for (const field of fields) {
@@ -262,6 +262,7 @@ export function GamReportWorkbench({
 						? {
 								...row,
 								values: { ...form },
+								status: nextStatus === "Draft" ? "Draft" : nextStatus,
 								updatedAt: new Date().toISOString(),
 								updatedBy: "reports.preparer",
 						  }
@@ -273,7 +274,7 @@ export function GamReportWorkbench({
 				{
 					id: buildRecordId(reportCode, prev.length + 1),
 					values: { ...form },
-					status: "Draft",
+					status: nextStatus,
 					updatedAt: new Date().toISOString(),
 					updatedBy: "reports.preparer",
 				},
@@ -453,6 +454,7 @@ export function GamReportWorkbench({
 								<DataTableSkeleton columnCount={6} rowCount={10} />
 							</div>
 						) : (
+						<div key={`${statusFilter}-${search}-${page}`} className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
 						<table className="min-w-full divide-y divide-gray-200 text-sm">
 							<thead className="bg-gray-50">
 								<tr>
@@ -508,10 +510,14 @@ export function GamReportWorkbench({
 													setRows(prev => prev.filter(current => current.id !== target.id))
 												}
 												customActions={[
-													{
-														label: "Submit",
-														onClick: target => updateStatus(target.id, "Submitted"),
-													},
+													...(row.status === "Draft"
+														? [
+																{
+																	label: "Submit",
+																	onClick: (target: GamRow) => updateStatus(target.id, "Submitted"),
+																},
+															]
+														: []),
 													{
 														label: "Approve",
 														onClick: target => updateStatus(target.id, "Approved"),
@@ -543,6 +549,7 @@ export function GamReportWorkbench({
 								))}
 							</tbody>
 						</table>
+						</div>
 						)}
 					</ModuleTableShell>
 					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
@@ -554,11 +561,16 @@ export function GamReportWorkbench({
 				onOpenChange={setIsCreateOpen}
 				title={`Add ${title}`}
 				description="Left side is form entry, right side is live document preview."
-				createLabel={editingRowId ? "Save Changes" : `Create ${reportCode}`}
+				createLabel={editingRowId ? "Save and Submit" : `Create and Submit ${reportCode}`}
 				onReset={resetForm}
 				error={formError}
+				onSaveDraft={() => {
+					if (saveRecord("Draft")) {
+						setIsCreateOpen(false)
+					}
+				}}
 				onCreate={() => {
-					if (saveRecord()) {
+					if (saveRecord("Submitted")) {
 						setIsCreateOpen(false)
 					}
 				}}

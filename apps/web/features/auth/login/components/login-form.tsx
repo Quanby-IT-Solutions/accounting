@@ -2,9 +2,6 @@
 
 import { useState } from "react"
 import Image from "next/image"
-import type { Route } from "next"
-import { useRouter } from "next/navigation"
-import { useQueryClient } from "@tanstack/react-query"
 import { useForm } from "@tanstack/react-form"
 import { toast } from "sonner"
 
@@ -17,76 +14,23 @@ import {
 	FieldLabel,
 } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/core/components/ui/input-otp"
 import { cn } from "@/core/lib/utils"
-import { sessionKeys } from "@/features/auth/api/session.hooks"
 import { LottieCarousel } from "@/features/auth/components/lottie-carousel"
 import { PasswordInput } from "@/features/auth/components/password-input"
-import { authClient } from "@/services/better-auth/auth-client"
 
 import { useLoginMutation } from "../api/login.hooks"
 import { LoginSchema } from "../api/login.schema"
 import { ForgotPasswordModal } from "./forgot-password-modal"
 
 export function LoginForm({ className, ...props }: React.ComponentProps<"div">) {
-	const router = useRouter()
-	const queryClient = useQueryClient()
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
 	const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
-	const [twoFactorRequired, setTwoFactorRequired] = useState(false)
-	const [twoFactorCode, setTwoFactorCode] = useState("")
-	const [isVerifyingTwoFactor, setIsVerifyingTwoFactor] = useState(false)
-	const [isSendingTwoFactorCode, setIsSendingTwoFactorCode] = useState(false)
 
-	const redirectAfterLogin = (role?: string | null) => {
-		if (role === "enduser") {
-			router.push("/enduser/ppmp" as Route)
-		} else if (role === "supply") {
-			router.push("/supply/purchase-order" as Route)
-		} else if (role === "inspection") {
-			router.push("/inspection/purchase-order" as Route)
-		} else if (role === "superadmin") {
-			router.push("/superadmin/dashboard" as Route)
-		} else {
-			router.push("/dashboard" as Route)
-		}
-		router.refresh()
-	}
-
-	const sendTwoFactorCode = async () => {
-		setIsSendingTwoFactorCode(true)
+	async function quickLogin(email: string) {
 		try {
-			await authClient.twoFactor.sendOtp()
-			toast.success("Verification code sent to your email")
+			await login({ email, password: "password123" })
 		} catch {
-			toast.error("Failed to send verification code")
-		} finally {
-			setIsSendingTwoFactorCode(false)
-		}
-	}
-
-	const verifyTwoFactorCode = async () => {
-		if (twoFactorCode.length !== 6) {
-			toast.error("Enter the 6-digit verification code")
-			return
-		}
-
-		setIsVerifyingTwoFactor(true)
-		try {
-			const result = await authClient.twoFactor.verifyOtp({
-				code: twoFactorCode,
-			})
-			if (result.error) {
-				throw new Error(result.error.message || "Invalid verification code")
-			}
-
-			await queryClient.invalidateQueries({ queryKey: sessionKeys.all })
-			const role = (result.data?.user as any)?.role as string | undefined
-			redirectAfterLogin(role)
-		} catch (verifyError) {
-			toast.error(verifyError instanceof Error ? verifyError.message : "Failed to verify code")
-		} finally {
-			setIsVerifyingTwoFactor(false)
+			toast.error("Quick login failed. Check seed data or password.")
 		}
 	}
 
@@ -99,13 +43,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 			onSubmit: LoginSchema,
 		},
 		onSubmit: async ({ value }) => {
-			const result = await login(value)
-			const data = result?.data as Record<string, unknown> | undefined
-			if (data?.twoFactorRedirect === true) {
-				setTwoFactorRequired(true)
-				setTwoFactorCode("")
-				await sendTwoFactorCode()
-			}
+			await login(value)
 		},
 	})
 
@@ -123,11 +61,11 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 								<FieldGroup className="w-full space-y-6">
 									<div className="mb-2 flex flex-col items-start gap-3 text-left">
 										<div className="self-center rounded-xl border border-white/20 bg-white/10 p-3 shadow-xl backdrop-blur-xl">
-											<Image src="/bcs.png" alt="Pcic" width={44} height={44} />
+											<Image src="/pcic.png" alt="Pcic" width={44} height={44} />
 										</div>
 											<div className="w-full text-center">
 												<div className="text-primary/90 text-sm italic font-medium">
-													Sign in to continue to your BCS workspace.
+													Sign in to continue to your PCIC workspace.
 												</div>
 											</div>
 									</div>
@@ -138,7 +76,6 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 									</div>
 								)}
 
-							{!twoFactorRequired && (
 								<form.Field
 									name="email"
 									children={field => {
@@ -165,9 +102,6 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 										)
 									}}
 								/>
-							)}
-
-							{!twoFactorRequired ? (
 								<>
 									<form.Field
 										name="password"
@@ -210,63 +144,26 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 											{isPending ? "Signing in..." : "Login"}
 										</Button>
 									</Field>
-								</>
-							) : (
-								<>
 									<Field>
 										<div className="space-y-2">
-											<p className="text-sm">
-												Hi <span className="font-semibold">{form.state.values.email}</span>, a code was sent to your email.
-											</p>
-												<div className="flex flex-col items-center justify-center w-full gap-y-4 p-6">
-													<FieldLabel htmlFor="two-factor-code">Verification Code</FieldLabel>
-											<InputOTP
-												id="two-factor-code"
-												maxLength={6}
-												value={twoFactorCode}
-												onChange={setTwoFactorCode}
-												disabled={isVerifyingTwoFactor || isSendingTwoFactorCode}
-											>
-												<InputOTPGroup>
-													<InputOTPSlot index={0} />
-													<InputOTPSlot index={1} />
-													<InputOTPSlot index={2} />
-													<InputOTPSlot index={3} />
-													<InputOTPSlot index={4} />
-													<InputOTPSlot index={5} />
-												</InputOTPGroup>
-											</InputOTP>
-				
+											<p className="text-xs text-muted-foreground">Quick login (seed accounts)</p>
+											<div className="grid grid-cols-2 gap-2">
+												<Button type="button" variant="outline" disabled={isPending} onClick={() => void quickLogin("cabais1212@gmail.com")}>
+													Superadmin
+												</Button>
+												<Button type="button" variant="outline" disabled={isPending} onClick={() => void quickLogin("seed.enduser@gmail.com")}>
+													Enduser
+												</Button>
+												<Button type="button" variant="outline" disabled={isPending} onClick={() => void quickLogin("cabais619@gmail.com")}>
+													Inspection
+												</Button>
+												<Button type="button" variant="outline" disabled={isPending} onClick={() => void quickLogin("seed.supply@gmail.com")}>
+													Supply
+												</Button>
 											</div>
-											
-											<p className="text-muted-foreground text-xs">
-												You are almost in. Enter the 6-digit code sent to your email to continue login.
-											</p>
-										</div>
-									</Field>
-									<Field>
-										<div className="flex flex-wrap gap-2">
-											<Button
-												type="button"
-												size="lg"
-												onClick={verifyTwoFactorCode}
-												disabled={isVerifyingTwoFactor || twoFactorCode.length !== 6}
-											>
-												{isVerifyingTwoFactor ? "Verifying..." : "Verify Code"}
-											</Button>
-											<Button
-												type="button"
-												size="lg"
-												variant="outline"
-												onClick={sendTwoFactorCode}
-												disabled={isSendingTwoFactorCode}
-											>
-												{isSendingTwoFactorCode ? "Sending..." : "Resend Code"}
-											</Button>
 										</div>
 									</Field>
 								</>
-							)}
 							</FieldGroup>
 						</form>
 
