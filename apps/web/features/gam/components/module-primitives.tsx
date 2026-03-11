@@ -1,18 +1,10 @@
 import type { ReactNode } from "react"
 
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
 import { cn } from "@/core/lib/utils"
 
 export function ModuleSection({ children, className }: { children: ReactNode; className?: string }) {
-	return (
-		<section
-			className={cn(
-				"rounded-2xl border border-border/75 bg-card/95 p-4 shadow-[0_14px_34px_-26px_rgba(20,26,78,0.3)] md:p-5 dark:shadow-[0_16px_34px_-28px_rgba(0,0,0,0.8)]",
-				className,
-			)}
-		>
-			{children}
-		</section>
-	)
+	return <section className={cn("p-0", className)}>{children}</section>
 }
 
 export function ModuleSearchFilterRow({ children, className }: { children: ReactNode; className?: string }) {
@@ -20,7 +12,7 @@ export function ModuleSearchFilterRow({ children, className }: { children: React
 }
 
 export function ModuleTableShell({ children, className }: { children: ReactNode; className?: string }) {
-	return <div className={cn("mt-4 overflow-x-auto rounded-xl border border-border/70 bg-card", className)}>{children}</div>
+	return <div className={cn("mt-4 overflow-x-auto", className)}>{children}</div>
 }
 
 export function ModuleActionRow({ children, className }: { children: ReactNode; className?: string }) {
@@ -90,17 +82,38 @@ export function ModuleMetricCard({
 	label,
 	value,
 	icon,
+	onClick,
+	tooltipText,
+	active,
 	className,
 }: {
 	label: string
 	value: ReactNode
 	icon?: ReactNode
+	onClick?: () => void
+	tooltipText?: string
+	active?: boolean
 	className?: string
 }) {
-	return (
+	const card = (
 		<div
+			role={onClick ? "button" : undefined}
+			tabIndex={onClick ? 0 : undefined}
+			onClick={onClick}
+			onKeyDown={
+				onClick
+					? event => {
+						if (event.key === "Enter" || event.key === " ") {
+							event.preventDefault()
+							onClick()
+						}
+					}
+					: undefined
+			}
 			className={cn(
 				"psms-metric-card min-h-[112px] rounded-xl border border-border/80 bg-gradient-to-br from-card to-muted/30 p-4 shadow-[0_16px_30px_-24px_rgba(20,26,78,0.5)] dark:shadow-[0_16px_30px_-24px_rgba(0,0,0,0.85)]",
+				onClick && "cursor-pointer",
+				active && "border-primary/55 ring-1 ring-primary/35",
 				className,
 			)}
 		>
@@ -117,4 +130,15 @@ export function ModuleMetricCard({
 			</div>
 		</div>
 	)
+
+	if (onClick) {
+		return (
+			<Tooltip>
+				<TooltipTrigger render={<div />}>{card}</TooltipTrigger>
+				<TooltipContent>{tooltipText ?? `Click to filter ${label}`}</TooltipContent>
+			</Tooltip>
+		)
+	}
+
+	return card
 }

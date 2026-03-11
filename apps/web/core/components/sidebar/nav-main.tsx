@@ -40,10 +40,11 @@ export interface NavMainItem {
 export function NavMain({ items, label }: { items: NavMainItem[]; label?: string }) {
 	const pathname = usePathname()
 	const { isMobile, state } = useSidebar()
+	const isCollapsed = state === "collapsed" && !isMobile
 
 	return (
-		<SidebarGroup className="group-data-[collapsible=icon]:hidden px-3">
-			{label && (
+		<SidebarGroup className="px-3">
+			{label && !isCollapsed && (
 				<SidebarGroupLabel className="mb-2 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground/65">
 					{label}
 				</SidebarGroupLabel>
@@ -65,21 +66,23 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 											strokeWidth={isActive ? 2.5 : 2}
 											className="shrink-0 transition-all duration-200 group-hover/item:scale-110"
 										/>
-										<Tooltip>
-											<TooltipTrigger
-												render={<span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5" />}
-											>
-												{item.title}
-											</TooltipTrigger>
-											<TooltipContent hidden={state === "collapsed" && !isMobile}>
-												Click to Go to {item.title}
-											</TooltipContent>
-										</Tooltip>
-											{item.badge && (
+										{!isCollapsed && (
+											<Tooltip>
+												<TooltipTrigger
+													render={<span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5" />}
+												>
+													{item.title}
+												</TooltipTrigger>
+												<TooltipContent>
+													Click to Go to {item.title}
+												</TooltipContent>
+											</Tooltip>
+										)}
+										{!isCollapsed && item.badge && (
 												<Badge className="ml-auto h-5 border-primary/70 bg-primary px-1.5 py-0 text-[10px] text-white">
 													{item.badge}
 												</Badge>
-											)}
+										)}
 										</SidebarMenuButton>
 								</Link>
 							</SidebarMenuItem>

@@ -10,6 +10,7 @@ import { Button } from "@/core/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
@@ -78,7 +79,7 @@ const EMPTY_BASIC_FORM = {
 }
 
 export default function Page() {
-	const { value: records, setValue: setRecords } = useGamCollectionState<PrRecord[]>({
+	const { value: records, setValue: setRecords, isHydrating } = useGamCollectionState<PrRecord[]>({
 		moduleKey: "reports-pr",
 		collectionKey: "records",
 		initialValue: INITIAL_RECORDS,
@@ -244,6 +245,31 @@ export default function Page() {
 
 	function deleteRecord(id: string) {
 		setRecords(prev => prev.filter(record => record.id !== id))
+	}
+
+	if (isHydrating) {
+		return (
+			<PsmsModulePage
+				title="Purchase Request (PR)"
+				description="Purchase Request (PR) management with modal creation workflow and live document preview."
+				headerChildren={
+					<ModuleHeaderActions
+						createLabel="Create Purchase Request"
+						onCreate={openCreateModal}
+						storyTitle="Purchase Request User Stories"
+						story="As an End User, I want to create and track Purchase Requests so procurement can process needed items with complete controls and approvals."
+						regulatoryBasis="GAM Volume II prescribed Purchase Request (PR) form."
+						acceptanceChecks={[
+							"Search and status filter are positioned above the PR table.",
+							"PR records are listed with item totals and workflow status.",
+							"Create action is available in the header and opens modal with document preview.",
+						]}
+					/>
+				}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
 	}
 
 	return (

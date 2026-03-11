@@ -362,26 +362,56 @@ export function GamReportWorkbench({
 							label="Total"
 							value={summary.total}
 							icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("All")
+								setPage(1)
+							}}
+							tooltipText="Click to filter All Statuses"
+							active={statusFilter === "All"}
 						/>
 						<ModuleMetricCard
 							label="Draft"
 							value={summary.draft}
 							icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("Draft")
+								setPage(1)
+							}}
+							tooltipText="Click to filter Draft"
+							active={statusFilter === "Draft"}
 						/>
 						<ModuleMetricCard
 							label="Submitted"
 							value={summary.submitted}
 							icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("Submitted")
+								setPage(1)
+							}}
+							tooltipText="Click to filter Submitted"
+							active={statusFilter === "Submitted"}
 						/>
 						<ModuleMetricCard
 							label="Approved"
 							value={summary.approved}
 							icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("Approved")
+								setPage(1)
+							}}
+							tooltipText="Click to filter Approved"
+							active={statusFilter === "Approved"}
 						/>
 						<ModuleMetricCard
 							label="Closed"
 							value={summary.closed}
 							icon={<HugeiconsIcon icon={TaskDone01Icon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("Closed")
+								setPage(1)
+							}}
+							tooltipText="Click to filter Closed"
+							active={statusFilter === "Closed"}
 						/>
 					</div>
 				</ModuleSection>
