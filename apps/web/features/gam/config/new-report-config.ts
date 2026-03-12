@@ -91,6 +91,8 @@ export const newReportConfigs = {
 			{ id: "propertyPlantEquipment", label: "Property, Plant and Equipment", type: "text", required: true },
 			{ id: "description", label: "Description", type: "text", required: true },
 			{ id: "propertyNumber", label: "Property Number", type: "text", required: true },
+		],
+		tableFields: [
 			{ id: "entryDate", label: "Date", type: "date", required: true },
 			{ id: "referenceParNo", label: "Reference / PAR No.", type: "text", required: true },
 			{ id: "receiptQty", label: "Receipt (Qty)", type: "number", required: true },
