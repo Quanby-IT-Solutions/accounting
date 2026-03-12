@@ -57,7 +57,7 @@ export function CreateRecordModal({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="psms-create-modal border-border/80 flex h-[min(94vh,980px)] w-[min(1520px,calc(100vw-2rem))] !max-w-none flex-col overflow-hidden rounded-2xl p-0 shadow-[0_32px_64px_-36px_rgba(20,26,78,0.5)] sm:!max-w-none">
-				<DialogHeader className="to-muted/30 bg-gradient-to-r from-white via-white px-6 pt-6 pb-3">
+				<DialogHeader className="to-muted/30 bg-gradient-to-r from-background via-background px-6 pt-6 pb-3">
 					<DialogTitle>{title}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>
 				</DialogHeader>
