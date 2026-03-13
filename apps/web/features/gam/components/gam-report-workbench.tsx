@@ -11,9 +11,9 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
-import { DataTableSkeleton } from "@/core/components/data-table/data-table-skeleton"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -28,6 +28,8 @@ import { useGamCollectionState } from "@/features/gam/components/use-gam-collect
 
 export type GamFieldType = "text" | "number" | "date" | "textarea" | "select"
 
+export type GamNumberType = "int" | "float"
+
 export type GamField = {
 	id: string
 	label: string
@@ -35,6 +37,17 @@ export type GamField = {
 	required?: boolean
 	placeholder?: string
 	options?: string[]
+	numberType?: GamNumberType
+}
+
+export type GamTableField = {
+	id: string
+	label: string
+	type: GamFieldType
+	required?: boolean
+	placeholder?: string
+	options?: string[]
+	numberType?: GamNumberType
 }
 
 export type GamStatus = "Draft" | "Submitted" | "Approved" | "Closed" | "Returned" | "Cancelled"
@@ -46,7 +59,7 @@ export type GamInitialRow = {
 	note?: string
 }
 
-type GamRow = {
+export type GamRow = {
 	id: string
 	values: Record<string, string>
 	tableRows?: Record<string, string>[]
@@ -63,15 +76,6 @@ type ExportLog = {
 	filter: string
 }
 
-export type GamTableField = {
-	id: string
-	label: string
-	type: GamFieldType
-	required?: boolean
-	placeholder?: string
-	options?: string[]
-}
-
 export type GamReportWorkbenchProps = {
 	title: string
 	description: string
@@ -83,6 +87,25 @@ export type GamReportWorkbenchProps = {
 	fields: GamField[]
 	tableFields?: GamTableField[]
 	initialRows?: GamInitialRow[]
+	rows?: GamRow[]
+	isLoading?: boolean
+	onCreate?: (data: {
+		values: Record<string, string>
+		tableRows?: Record<string, string>[]
+	}) => Promise<boolean> | boolean
+	onUpdate?: (
+		id: string,
+		data: { values: Record<string, string>; tableRows?: Record<string, string>[] }
+	) => Promise<boolean> | boolean
+	onDelete?: (id: string) => Promise<void> | void
+	onStatusChange?: (id: string, status: GamStatus, note?: string) => Promise<void> | void
+	onExport?: (
+		format: "PDF" | "XLSX",
+		row: GamRow,
+		fields: GamField[],
+		tableFields?: GamTableField[]
+	) => Promise<void> | void
+	onGenerateId?: (index: number) => string
 }
 
 function buildRecordId(reportCode: string, index: number) {
@@ -127,6 +150,18 @@ function getTableRowValues(row: Partial<GamRow> | null | undefined): Record<stri
 	return row.tableRows
 }
 
+function buildInitialTableRow(tableFields: GamTableField[]) {
+	return tableFields.reduce<Record<string, string>>((acc, field) => {
+		if (field.type === "select" && field.options && field.options.length > 0) {
+			const firstOption = field.options[0]
+			acc[field.id] = firstOption ?? ""
+			return acc
+		}
+		acc[field.id] = ""
+		return acc
+	}, {})
+}
+
 function formatDateTime(value: string) {
 	return new Date(value).toLocaleString("en-PH", {
 		year: "numeric",
@@ -144,6 +179,42 @@ function statusClassName(status: GamStatus) {
 	if (status === "Returned") return "bg-amber-100 text-amber-700"
 	if (status === "Cancelled") return "bg-rose-100 text-rose-700"
 	return "bg-slate-100 text-slate-700"
+}
+
+function getFieldById(fields: GamField[], id: string): GamField | undefined {
+	return fields.find(f => f.id === id)
+}
+
+function getTableFieldById(fields: GamTableField[], id: string): GamTableField | undefined {
+	return fields.find(f => f.id === id)
+}
+
+function formatFieldValue(
+	value: string,
+	fieldType: GamFieldType | undefined,
+	numberType: GamNumberType | undefined
+): string {
+	if (!value || value.trim() === "") return "-"
+
+	if (fieldType === "number") {
+		const num = Number(value)
+		if (Number.isNaN(num)) return value
+
+		if (numberType === "int") {
+			return Number.isInteger(num) ? num.toString() : Math.round(num).toString()
+		}
+		return num.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+	}
+
+	if (fieldType === "date") {
+		try {
+			return new Date(value).toLocaleDateString("en-PH")
+		} catch {
+			return value
+		}
+	}
+
+	return value
 }
 
 function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: GamField[]) {
@@ -291,35 +362,6 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 				"updatedAt",
 			],
 		},
-		RIS: {
-			table: "requisition_and_issue_slips",
-			columns: [
-				"risNo",
-				"requestRef",
-				"itemName",
-				"stockOnHand",
-				"quantityIssued",
-				"requisitioner",
-				"approver",
-				"issueDate",
-				"status",
-			],
-		},
-		SC: {
-			table: "stock_cards",
-			columns: [
-				"stockCardNo",
-				"itemCode",
-				"itemName",
-				"warehouse",
-				"receiptQty",
-				"issueQty",
-				"balanceQty",
-				"referenceDoc",
-				"transactionDate",
-				"status",
-			],
-		},
 		PC: {
 			table: "property_cards",
 			columns: [
@@ -374,6 +416,35 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 						"updatedAt",
 					],
 				},
+			],
+		},
+		SC: {
+			table: "stock_cards",
+			columns: [
+				"stockCardNo",
+				"itemCode",
+				"itemName",
+				"warehouse",
+				"receiptQty",
+				"issueQty",
+				"balanceQty",
+				"referenceDoc",
+				"transactionDate",
+				"status",
+			],
+		},
+		RIS: {
+			table: "requisition_and_issue_slips",
+			columns: [
+				"risNo",
+				"requestRef",
+				"itemName",
+				"stockOnHand",
+				"quantityIssued",
+				"requisitioner",
+				"approver",
+				"issueDate",
+				"status",
 			],
 		},
 		IAR: {
@@ -448,49 +519,6 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 						"updatedAt",
 					],
 				},
-				{
-					name: "rsmi_recapitulation_supply_rows",
-					columns: ["id", "rsmiId", "lineNo", "stockNo", "quantity", "createdAt", "updatedAt"],
-				},
-				{
-					name: "rsmi_recapitulation_accounting_rows",
-					columns: [
-						"id",
-						"rsmiId",
-						"lineNo",
-						"unitCost",
-						"totalCost",
-						"uacsObjectCode",
-						"createdAt",
-						"updatedAt",
-					],
-				},
-			],
-		},
-		WMR: {
-			table: "waste_material_reports",
-			columns: [
-				"wmrNo",
-				"sourceProcess",
-				"wasteType",
-				"quantity",
-				"assessedValue",
-				"disposition",
-				"referenceDoc",
-				"status",
-			],
-		},
-		PTR: {
-			table: "property_transfer_reports",
-			columns: [
-				"ptrNo",
-				"propertyNo",
-				"fromOfficer",
-				"toOfficer",
-				"transferDate",
-				"reason",
-				"sourceDoc",
-				"status",
 			],
 		},
 		RLSDDP: {
@@ -522,175 +550,6 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 				"createdById",
 				"createdAt",
 				"updatedAt",
-			],
-			tables: [
-				{
-					name: "rlsddp_reports",
-					columns: [
-						"id",
-						"rlsddpNo",
-						"entityName",
-						"fundCluster",
-						"departmentOffice",
-						"accountableOfficer",
-						"designation",
-						"policeNotified",
-						"policeNotifiedDate",
-						"rlsddpDate",
-						"parNo",
-						"parDate",
-						"statusOfProperty",
-						"propertyNo",
-						"propertyName",
-						"description",
-						"acquisitionCost",
-						"circumstance",
-						"docNo",
-						"pageNo",
-						"bookNo",
-						"notaryPublic",
-						"status",
-						"createdById",
-						"createdAt",
-						"updatedAt",
-					],
-				},
-				{
-					name: "rlsddp_attachments",
-					columns: [
-						"id",
-						"rlsddpReportId",
-						"lineNo",
-						"fileName",
-						"fileUrl",
-						"createdAt",
-						"updatedAt",
-					],
-				},
-			],
-		},
-		IIRUP: {
-			table: "iirup_reports",
-			columns: [
-				"iirupNo",
-				"propertyNo",
-				"description",
-				"condition",
-				"recommendedDisposition",
-				"inspectionDate",
-				"committeeLead",
-				"status",
-			],
-		},
-		PPELC: {
-			table: "ppelc_reports",
-			columns: [
-				"ppelcNo",
-				"period",
-				"assetClass",
-				"beginningBalance",
-				"additions",
-				"deductions",
-				"endingBalance",
-				"status",
-			],
-		},
-		SPC: {
-			table: "spc_reports",
-			columns: [
-				"spcNo",
-				"itemCode",
-				"itemName",
-				"warehouse",
-				"stockNo",
-				"unit",
-				"unitCost",
-				"onHandQty",
-				"status",
-			],
-		},
-		SPLC: {
-			table: "splc_reports",
-			columns: [
-				"splcNo",
-				"propertyNo",
-				"description",
-				"location",
-				"custodian",
-				"acquisitionCost",
-				"accumulatedDepreciation",
-				"bookValue",
-				"status",
-			],
-		},
-		REGSPI: {
-			table: "reg_spi_reports",
-			columns: [
-				"regSpiNo",
-				"itemCode",
-				"itemName",
-				"stockNo",
-				"unit",
-				"quantity",
-				"unitCost",
-				"totalCost",
-				"status",
-			],
-		},
-		ITR: {
-			table: "itr_reports",
-			columns: [
-				"itrNo",
-				"itemCode",
-				"itemName",
-				"fromLocation",
-				"toLocation",
-				"transferQty",
-				"transferDate",
-				"reason",
-				"status",
-			],
-		},
-		RRSP: {
-			table: "rrsp_reports",
-			columns: [
-				"rrspNo",
-				"itemCode",
-				"itemName",
-				"receivedQty",
-				"inspectedQty",
-				"acceptedQty",
-				"rejectedQty",
-				"inspectionDate",
-				"status",
-			],
-		},
-		RSPI: {
-			table: "rspi_reports",
-			columns: [
-				"rspiNo",
-				"itemCode",
-				"itemName",
-				"beginningQty",
-				"receivedQty",
-				"issuedQty",
-				"endingQty",
-				"period",
-				"status",
-			],
-		},
-		RPCSP: {
-			table: "rpcsp_reports",
-			columns: [
-				"rpcspNo",
-				"period",
-				"fundCluster",
-				"itemCode",
-				"itemName",
-				"cardQty",
-				"physicalQty",
-				"explanation",
-				"status",
 			],
 		},
 		RPCI: {
@@ -810,69 +669,6 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 				},
 			],
 		},
-		RLSDDSP: {
-			table: "rlsddsp_reports",
-			columns: [
-				"id",
-				"rlsddspNo",
-				"incidentType",
-				"incidentDate",
-				"custodian",
-				"itemCode",
-				"itemName",
-				"quantity",
-				"narrative",
-				"status",
-				"createdById",
-				"createdAt",
-				"updatedAt",
-			],
-			tables: [
-				{
-					name: "rlsddsp_reports",
-					columns: [
-						"id",
-						"rlsddspNo",
-						"incidentType",
-						"incidentDate",
-						"custodian",
-						"itemCode",
-						"itemName",
-						"quantity",
-						"narrative",
-						"status",
-						"createdById",
-						"createdAt",
-						"updatedAt",
-					],
-				},
-				{
-					name: "rlsddsp_attachments",
-					columns: [
-						"id",
-						"rlsddspReportId",
-						"lineNo",
-						"fileName",
-						"fileUrl",
-						"createdAt",
-						"updatedAt",
-					],
-				},
-			],
-		},
-		IIRUSP: {
-			table: "iirusp_reports",
-			columns: [
-				"iiruspNo",
-				"propertyNo",
-				"description",
-				"condition",
-				"recommendedDisposition",
-				"inspectionDate",
-				"committeeLead",
-				"status",
-			],
-		},
 	}
 	const normalized = reportCode.toUpperCase()
 	const entry = map[normalized]
@@ -898,6 +694,9 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 }
 
 function renderFieldInput(field: GamField, value: string, onChange: (value: string) => void) {
+	const isNumber = field.type === "number"
+	const step = isNumber ? (field.numberType === "int" ? "1" : "0.01") : undefined
+
 	if (field.type === "textarea") {
 		return (
 			<textarea
@@ -928,27 +727,15 @@ function renderFieldInput(field: GamField, value: string, onChange: (value: stri
 
 	return (
 		<input
-			type={field.type}
+			type={isNumber ? "number" : field.type}
 			value={value}
 			onChange={event => onChange(event.target.value)}
-			min={field.type === "number" ? 0 : undefined}
-			step={field.type === "number" ? "0.01" : undefined}
+			min={isNumber ? 0 : undefined}
+			step={step}
 			className="w-full rounded-md border px-3 py-2 text-sm"
 			placeholder={field.placeholder ?? field.label}
 		/>
 	)
-}
-
-function buildInitialTableRow(tableFields: GamTableField[]) {
-	return tableFields.reduce<Record<string, string>>((acc, field) => {
-		if (field.type === "select" && field.options && field.options.length > 0) {
-			const firstOption = field.options[0]
-			acc[field.id] = firstOption ?? ""
-			return acc
-		}
-		acc[field.id] = ""
-		return acc
-	}, {})
 }
 
 export function GamReportWorkbench({
@@ -962,23 +749,57 @@ export function GamReportWorkbench({
 	fields,
 	tableFields,
 	initialRows,
+	rows: externalRows,
+	isLoading: externalIsLoading,
+	onCreate,
+	onUpdate,
+	onDelete,
+	onStatusChange,
+	onExport,
+	onGenerateId,
 }: GamReportWorkbenchProps) {
 	const resolvedModuleKey = moduleKey ?? `reports-${reportCode.toLowerCase()}`
 	const schemaMetadata = resolveSchemaMetadata(reportCode, resolvedModuleKey, fields)
-	const {
-		value: rows,
-		setValue: setRows,
-		isHydrating: isHydratingRows,
-	} = useGamCollectionState<GamRow[]>({
+
+	const useExternalData = externalRows !== undefined && externalRows !== null
+
+	const builtInitialRows = useMemo(
+		() => buildInitialRows(reportCode, initialRows),
+		[reportCode, initialRows]
+	)
+
+	const [localRows, setLocalRows] = useState<GamRow[]>(builtInitialRows)
+	const [isInitialLoad, setIsInitialLoad] = useState(true)
+
+	const internalRowsState = useGamCollectionState<GamRow[]>({
 		moduleKey: resolvedModuleKey,
 		collectionKey: "rows",
-		initialValue: buildInitialRows(reportCode, initialRows),
+		initialValue: builtInitialRows,
 	})
-	const { value: exportLogs, setValue: setExportLogs } = useGamCollectionState<ExportLog[]>({
-		moduleKey: resolvedModuleKey,
-		collectionKey: "export-logs",
-		initialValue: [],
-	})
+
+	useEffect(() => {
+		if (!internalRowsState.isHydrating) {
+			setIsInitialLoad(false)
+			if (internalRowsState.value.length > 0) {
+				setLocalRows(internalRowsState.value)
+			}
+		}
+	}, [internalRowsState.isHydrating, internalRowsState.value])
+
+	const rows = (useExternalData ? externalRows : localRows) ?? builtInitialRows
+	const setRows = useExternalData
+		? (((_val: React.SetStateAction<GamRow[]>) => {}) as React.Dispatch<
+				React.SetStateAction<GamRow[]>
+			>)
+		: (val: React.SetStateAction<GamRow[]>) => {
+				const newVal = typeof val === "function" ? val(localRows) : val
+				setLocalRows(newVal)
+				internalRowsState.setValue(newVal)
+			}
+
+	const isLoading =
+		externalIsLoading ?? (useExternalData ? false : isInitialLoad || internalRowsState.isHydrating)
+
 	const [form, setForm] = useState<Record<string, string>>(() => buildInitialForm(fields))
 	const [tableRows, setTableRows] = useState<Record<string, string>[]>(() =>
 		tableFields && tableFields.length > 0 ? [buildInitialTableRow(tableFields)] : []
@@ -992,6 +813,7 @@ export function GamReportWorkbench({
 	const [actionReason, setActionReason] = useState("")
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
+	const [isSubmitting, setIsSubmitting] = useState(false)
 
 	const filteredRows = useMemo(() => {
 		return rows.filter(row => {
@@ -1024,8 +846,6 @@ export function GamReportWorkbench({
 		}
 	}, [page, totalPages])
 
-	const previewFields = useMemo(() => fields.slice(0, 8), [fields])
-
 	function resetForm() {
 		setForm(buildInitialForm(fields))
 		setTableRows(tableFields && tableFields.length > 0 ? [buildInitialTableRow(tableFields)] : [])
@@ -1035,9 +855,12 @@ export function GamReportWorkbench({
 
 	function openCreateModal() {
 		setEditingRowId(null)
+		setViewMode(false)
 		setForm(buildInitialForm(fields))
 		setTableRows(tableFields && tableFields.length > 0 ? [buildInitialTableRow(tableFields)] : [])
 		setFormError(null)
+		setActionError(null)
+		setActionReason("")
 		setIsCreateOpen(true)
 	}
 
@@ -1054,6 +877,8 @@ export function GamReportWorkbench({
 					: []
 		)
 		setFormError(null)
+		setActionError(null)
+		setActionReason("")
 		setIsCreateOpen(true)
 	}
 
@@ -1069,96 +894,116 @@ export function GamReportWorkbench({
 		setIsCreateOpen(true)
 	}
 
-	function saveRecord(nextStatus: GamStatus = "Draft") {
+	async function saveRecord(nextStatus: GamStatus = "Draft") {
 		setFormError(null)
+		setIsSubmitting(true)
 
 		for (const field of fields) {
 			const currentValue = form[field.id] ?? ""
 			if (field.required && currentValue.trim().length === 0) {
-				setFormError(`Field \"${field.label}\" is required.`)
+				setFormError(`Field "${field.label}" is required.`)
+				setIsSubmitting(false)
 				return false
 			}
 
 			if (field.type === "number" && currentValue.length > 0) {
 				const numeric = Number(currentValue)
 				if (!Number.isFinite(numeric) || numeric < 0) {
-					setFormError(`Field \"${field.label}\" must be a valid non-negative number.`)
+					setFormError(`Field "${field.label}" must be a valid non-negative number.`)
+					setIsSubmitting(false)
 					return false
 				}
 			}
 		}
 
+		const data = {
+			values: { ...form },
+			tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
+		}
+
 		if (editingRowId) {
-			setRows(prev =>
-				prev.map(row =>
-					row.id === editingRowId
-						? {
-								...row,
-								values: { ...form },
-								tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
-								status: nextStatus === "Draft" ? "Draft" : nextStatus,
-								updatedAt: new Date().toISOString(),
-								updatedBy: "reports.preparer",
-							}
-						: row
+			if (onUpdate) {
+				const success = await onUpdate(editingRowId, data)
+				if (!success) {
+					setIsSubmitting(false)
+					return false
+				}
+			} else {
+				setRows(prev =>
+					prev.map(row =>
+						row.id === editingRowId
+							? {
+									...row,
+									values: { ...form },
+									tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
+									status: nextStatus === "Draft" ? "Draft" : nextStatus,
+									updatedAt: new Date().toISOString(),
+									updatedBy: "reports.preparer",
+								}
+							: row
+					)
 				)
-			)
+			}
 		} else {
-			setRows(prev => [
-				{
-					id: buildRecordId(reportCode, prev.length + 1),
-					values: { ...form },
-					tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
-					status: nextStatus,
-					updatedAt: new Date().toISOString(),
-					updatedBy: "reports.preparer",
-				},
-				...prev,
-			])
+			const newId = onGenerateId
+				? onGenerateId(rows.length + 1)
+				: buildRecordId(reportCode, rows.length + 1)
+			if (onCreate) {
+				const success = await onCreate(data)
+				if (!success) {
+					setIsSubmitting(false)
+					return false
+				}
+			} else {
+				setRows(prev => [
+					{
+						id: newId,
+						values: { ...form },
+						tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
+						status: nextStatus,
+						updatedAt: new Date().toISOString(),
+						updatedBy: "reports.preparer",
+					},
+					...prev,
+				])
+			}
 		}
 
 		resetForm()
+		setIsSubmitting(false)
 		return true
 	}
 
-	function updateStatus(id: string, nextStatus: GamStatus) {
-		setActionError(null)
-
-		if (
-			(nextStatus === "Returned" || nextStatus === "Cancelled") &&
-			actionReason.trim().length < 5
-		) {
-			setActionError("Returned/Cancelled action requires a reason (minimum 5 characters).")
-			return
+	async function updateStatus(id: string, nextStatus: GamStatus) {
+		if (onStatusChange) {
+			await onStatusChange(id, nextStatus, actionReason.trim() || undefined)
+		} else {
+			setRows(prev =>
+				prev.map(row => {
+					if (row.id !== id) return row
+					return {
+						...row,
+						status: nextStatus,
+						note: actionReason.trim() || row.note,
+						updatedAt: new Date().toISOString(),
+						updatedBy: "reports.approver",
+					}
+				})
+			)
 		}
-
-		setRows(prev =>
-			prev.map(row => {
-				if (row.id !== id) return row
-				return {
-					...row,
-					status: nextStatus,
-					note: actionReason.trim() || row.note,
-					updatedAt: new Date().toISOString(),
-					updatedBy: "reports.approver",
-				}
-			})
-		)
 	}
 
-	function logExport(format: "PDF" | "XLSX") {
-		setExportLogs(prev => [
-			{
-				id: `EXP-${String(prev.length + 1).padStart(4, "0")}`,
-				format,
-				edAt: new Date().toISOString(),
-				filter: `status=${statusFilter};search=${search || "none"}`,
-			},
-			...prev,
-		])
+	async function logExport(format: "PDF" | "XLSX", id?: string) {
+		if (onExport) {
+			const rowsToExport = id ? rows.find(r => r.id === id) : rows[0]
+
+			if (!rowsToExport) return
+
+			await onExport(format, rowsToExport, fields, tableFields)
+		}
 	}
 
-	if (isHydratingRows) {
+	if (isLoading) {
 		return (
 			<PsmsModulePage
 				title={title}
@@ -1262,49 +1107,41 @@ export function GamReportWorkbench({
 				</ModuleSection>
 
 				<ModuleSection>
-					<ModuleSearchFilterRow>
-						<input
-							value={search}
-							onChange={event => setSearch(event.target.value)}
-							placeholder="Search records"
-							className="rounded-md border px-3 py-2 text-sm md:col-span-2"
-						/>
-						<select
-							value={statusFilter}
-							onChange={event => setStatusFilter(event.target.value as GamStatus | "All")}
-							className="rounded-md border px-3 py-2 text-sm"
-						>
-							<option value="All">All Statuses</option>
-							<option value="Draft">Draft</option>
-							<option value="Submitted">Submitted</option>
-							<option value="Approved">Approved</option>
-							<option value="Closed">Closed</option>
-							<option value="Returned">Returned</option>
-							<option value="Cancelled">Cancelled</option>
-						</select>
-					</ModuleSearchFilterRow>
-
-					<ModuleTableShell>
-						{isHydratingRows ? (
-							<div className="p-3">
-								<DataTableSkeleton columnCount={fields.length + 4} rowCount={10} />
-							</div>
-						) : (
-							<div
-								key={`${statusFilter}-${search}-${page}`}
-								className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200"
+					<div className="rounded-lg border bg-white p-4">
+						<ModuleSearchFilterRow>
+							<input
+								value={search}
+								onChange={event => setSearch(event.target.value)}
+								placeholder="Search records"
+								className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+							/>
+							<select
+								value={statusFilter}
+								onChange={event => setStatusFilter(event.target.value as GamStatus | "All")}
+								className="rounded-md border px-3 py-2 text-sm"
 							>
+								<option value="All">All Statuses</option>
+								<option value="Draft">Draft</option>
+								<option value="Submitted">Submitted</option>
+								<option value="Approved">Approved</option>
+								<option value="Closed">Closed</option>
+								<option value="Returned">Returned</option>
+								<option value="Cancelled">Cancelled</option>
+							</select>
+						</ModuleSearchFilterRow>
+
+						<ModuleTableShell>
+							<div className="mt-4 overflow-x-auto">
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
 									<thead className="bg-gray-50">
 										<tr>
 											<th className="px-3 py-2 text-left">{reportCode} No.</th>
-											{fields.map(field => (
+											{fields.slice(0, 4).map(field => (
 												<th key={`header-${field.id}`} className="px-3 py-2 text-left">
 													{field.label}
 												</th>
 											))}
 											<th className="px-3 py-2 text-left">Status</th>
-											<th className="px-3 py-2 text-left">Trail</th>
 											<th className="px-3 py-2 text-left">Actions</th>
 										</tr>
 									</thead>
@@ -1321,8 +1158,13 @@ export function GamReportWorkbench({
 										)}
 										{paginatedRows.map(row => (
 											<tr key={row.id} className="border-b align-top">
-												<td className="px-3 py-2 font-medium">{row.id}</td>
-												{fields.map(field => (
+												<td className="px-3 py-2 font-medium">
+													<p>{row.id}</p>
+													<p className="text-muted-foreground text-xs">
+														{formatDateTime(row.updatedAt)}
+													</p>
+												</td>
+												{fields.slice(0, 4).map(field => (
 													<td
 														key={`${row.id}-${field.id}`}
 														className="text-muted-foreground px-3 py-2 text-xs"
@@ -1336,11 +1178,6 @@ export function GamReportWorkbench({
 													>
 														{row.status}
 													</span>
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs">
-													<p>{formatDateTime(row.updatedAt)}</p>
-													<p>{row.updatedBy}</p>
-													{row.note && <p>Note: {row.note}</p>}
 												</td>
 												<td className="px-3 py-2">
 													<DataTableRowActions
@@ -1376,18 +1213,18 @@ export function GamReportWorkbench({
 									</tbody>
 								</table>
 							</div>
-						)}
-					</ModuleTableShell>
-					<ModulePagination
-						page={page}
-						totalPages={totalPages}
-						onPageChange={setPage}
-						pageSize={pageSize}
-						onPageSizeChange={size => {
-							setPageSize(size)
-							setPage(1)
-						}}
-					/>
+							<ModulePagination
+								page={page}
+								totalPages={totalPages}
+								onPageChange={setPage}
+								pageSize={pageSize}
+								onPageSizeChange={size => {
+									setPageSize(size)
+									setPage(1)
+								}}
+							/>
+						</ModuleTableShell>
+					</div>
 				</ModuleSection>
 			</div>
 
@@ -1399,7 +1236,7 @@ export function GamReportWorkbench({
 				description={
 					viewMode
 						? "Viewing record details with table fields in tabular format."
-						: "Left side is form entry, right side is live document preview."
+						: "Left side is form input, right side is live document preview."
 				}
 				createLabel={
 					viewMode ? "Close" : editingRowId ? "Save and Submit" : `Create and Submit ${reportCode}`
@@ -1409,8 +1246,9 @@ export function GamReportWorkbench({
 				onSaveDraft={
 					viewMode
 						? undefined
-						: () => {
-								if (saveRecord("Draft")) {
+						: async () => {
+								const success = await saveRecord("Draft")
+								if (success) {
 									setIsCreateOpen(false)
 								}
 							}
@@ -1418,8 +1256,9 @@ export function GamReportWorkbench({
 				onCreate={
 					viewMode
 						? () => setIsCreateOpen(false)
-						: () => {
-								if (saveRecord("Submitted")) {
+						: async () => {
+								const success = await saveRecord("Submitted")
+								if (success) {
 									setIsCreateOpen(false)
 								}
 							}
@@ -1474,15 +1313,104 @@ export function GamReportWorkbench({
 						: undefined
 				}
 				actionError={actionError}
+				loading={isSubmitting}
 				form={
 					viewMode ? (
 						<div className="text-muted-foreground flex h-full items-center justify-center">
 							<p>View mode - see preview on the right</p>
 						</div>
+					) : tableFields && tableFields.length > 0 ? (
+						<Tabs defaultValue="basic">
+							<TabsList className="grid w-full grid-cols-2">
+								<TabsTrigger value="basic">Basic Info</TabsTrigger>
+								<TabsTrigger value="details">Details</TabsTrigger>
+							</TabsList>
+
+							<TabsContent value="basic" className="mt-4 space-y-3">
+								{fields.map(field => (
+									<div key={field.id}>
+										<label className="mb-1 block text-xs font-medium">
+											{field.label}
+											{field.required ? " *" : ""}
+										</label>
+										{renderFieldInput(field, form[field.id] ?? "", value =>
+											setForm(prev => ({ ...prev, [field.id]: value }))
+										)}
+									</div>
+								))}
+							</TabsContent>
+
+							<TabsContent value="details" className="mt-4 space-y-3">
+								<div className="rounded-md border">
+									<div className="overflow-x-auto">
+										<table className="min-w-full border-collapse text-xs">
+											<thead className="bg-gray-50">
+												<tr>
+													{tableFields.map(field => (
+														<th key={`table-header-${field.id}`} className="border p-2 text-left">
+															{field.label}
+														</th>
+													))}
+													<th className="w-20 border p-2">Action</th>
+												</tr>
+											</thead>
+											<tbody>
+												{tableRows.length === 0 ? (
+													<tr>
+														<td
+															colSpan={tableFields.length + 1}
+															className="text-muted-foreground border p-3 text-center"
+														>
+															No details added yet.
+														</td>
+													</tr>
+												) : (
+													tableRows.map((row, rowIndex) => (
+														<tr key={rowIndex}>
+															{tableFields.map(field => (
+																<td key={`${rowIndex}-${field.id}`} className="border p-1">
+																	{renderFieldInput(field, row[field.id] ?? "", value =>
+																		setTableRows(prev =>
+																			prev.map((r, i) =>
+																				i === rowIndex ? { ...r, [field.id]: value } : r
+																			)
+																		)
+																	)}
+																</td>
+															))}
+															<td className="border p-1 text-center">
+																<button
+																	onClick={() =>
+																		setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
+																	}
+																	className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-xs text-rose-600 hover:bg-rose-100"
+																>
+																	Remove
+																</button>
+															</td>
+														</tr>
+													))
+												)}
+											</tbody>
+										</table>
+									</div>
+									<div className="border-t bg-gray-50 p-2">
+										<button
+											onClick={() =>
+												setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
+											}
+											className="bg-primary hover:bg-primary/90 rounded px-3 py-1.5 text-sm text-white"
+										>
+											+ Add Row
+										</button>
+									</div>
+								</div>
+							</TabsContent>
+						</Tabs>
 					) : (
-						<div className="grid gap-3 md:grid-cols-2">
+						<div className="space-y-3">
 							{fields.map(field => (
-								<div key={field.id} className={field.type === "textarea" ? "md:col-span-2" : ""}>
+								<div key={field.id}>
 									<label className="mb-1 block text-xs font-medium">
 										{field.label}
 										{field.required ? " *" : ""}
@@ -1492,65 +1420,6 @@ export function GamReportWorkbench({
 									)}
 								</div>
 							))}
-							{tableFields && tableFields.length > 0 && (
-								<div className="md:col-span-2">
-									<div className="bg-card mb-3 rounded-lg border p-4">
-										<div className="mb-3 flex items-center justify-between">
-											<h3 className="text-sm font-semibold">Table Details</h3>
-											<Button
-												type="button"
-												variant="outline"
-												size="sm"
-												onClick={() =>
-													setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
-												}
-											>
-												+ Add Row
-											</Button>
-										</div>
-										{tableRows.map((row, rowIndex) => (
-											<div key={rowIndex} className="bg-muted/30 mb-4 rounded border p-3">
-												<div className="mb-2 flex items-center justify-between">
-													<span className="text-xs font-medium">Row {rowIndex + 1}</span>
-													{tableRows.length > 1 && (
-														<Button
-															type="button"
-															variant="ghost"
-															size="sm"
-															className="h-6 text-rose-600 hover:text-rose-700"
-															onClick={() =>
-																setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
-															}
-														>
-															Remove
-														</Button>
-													)}
-												</div>
-												<div className="grid gap-3 md:grid-cols-4">
-													{tableFields.map(field => (
-														<div
-															key={field.id}
-															className={field.type === "textarea" ? "md:col-span-4" : ""}
-														>
-															<label className="mb-1 block text-xs font-medium">
-																{field.label}
-																{field.required ? " *" : ""}
-															</label>
-															{renderFieldInput(field, row[field.id] ?? "", value =>
-																setTableRows(prev =>
-																	prev.map((r, i) =>
-																		i === rowIndex ? { ...r, [field.id]: value } : r
-																	)
-																)
-															)}
-														</div>
-													))}
-												</div>
-											</div>
-										))}
-									</div>
-								</div>
-							)}
 						</div>
 					)
 				}
@@ -1599,6 +1468,7 @@ export function GamReportWorkbench({
 									</p>
 								)}
 							</div>
+
 							<table className="mt-4 min-w-full border-collapse text-xs">
 								<thead>
 									<tr>
@@ -1607,16 +1477,17 @@ export function GamReportWorkbench({
 									</tr>
 								</thead>
 								<tbody>
-									{previewFields.map(field => (
+									{fields.map(field => (
 										<tr key={`preview-${field.id}`}>
 											<td className="border p-2 align-top font-medium">{field.label}</td>
 											<td className="border p-2 align-top text-slate-700">
-												{form[field.id] || "-"}
+												{formatFieldValue(form[field.id] ?? "", field.type, field.numberType)}
 											</td>
 										</tr>
 									))}
 								</tbody>
 							</table>
+
 							{tableFields && tableFields.length > 0 && tableRows.length > 0 && (
 								<div className="mt-4">
 									<h5 className="mb-2 text-sm font-semibold">Table Details</h5>
@@ -1638,7 +1509,7 @@ export function GamReportWorkbench({
 												<tr key={`table-row-${rowIndex}`}>
 													{tableFields.map(field => (
 														<td key={`table-cell-${rowIndex}-${field.id}`} className="border p-2">
-															{row[field.id] || "-"}
+															{formatFieldValue(row[field.id] ?? "", field.type, field.numberType)}
 														</td>
 													))}
 												</tr>
