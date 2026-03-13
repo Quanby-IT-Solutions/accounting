@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
 	CheckmarkCircle02Icon,
 	File01Icon,
@@ -30,7 +30,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/core/components/ui/select"
-import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
 import {
 	WastematerialReportWmrCreateForm,
@@ -45,7 +44,22 @@ import {
 	generateWmrNo,
 } from "./components/waste-material-report-wmr-utils"
 
-// ─── Status badge colors ───────────────────────────────────────────────────────
+// ─── API base ─────────────────────────────────────────────────────────────────
+const API_BASE = "/api/v1/waste-material-reports"
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+	const res = await fetch(`${API_BASE}${path}`, {
+		headers: { "Content-Type": "application/json" },
+		...init,
+	})
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({}))
+		throw new Error((err as any)?.message ?? `HTTP ${res.status}`)
+	}
+	return res.json() as Promise<T>
+}
+
+// ─── Status badge ─────────────────────────────────────────────────────────────
 function statusClassName(status: WmrStatus) {
 	if (status === "Approved")
 		return "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
@@ -60,35 +74,26 @@ function statusClassName(status: WmrStatus) {
 	return "bg-slate-100 text-slate-700 dark:bg-slate-700/60 dark:text-slate-300"
 }
 
-// ─── Shared input class for search/filter ────────────────────────────────────
 const inputCls =
 	"w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 " +
 	"placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 " +
 	"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
 
-// ─── Schema reference for user story modal ────────────────────────────────────
+// ─── Schema / user story constants ───────────────────────────────────────────
 const WMR_SCHEMA_TABLES = [
 	{
 		name: "waste_material_reports",
 		columns: [
-			"wmrNo",
-			"schoolStorageName",
-			"reportDate",
-			"item",
-			"quantity",
-			"description",
-			"recordOfSales",
-			"officialReceiptNo",
-			"saleDate",
-			"amount",
-			"sourceProcess",
-			"wasteType",
-			"assessedValue",
-			"disposition",
-			"referenceDoc",
-			"status",
-			"createdAt",
-			"updatedAt",
+			"wmrNo", "schoolStorageName", "reportDate", "sourceProcess", "wasteType",
+			"quantity", "assessedValue", "disposition", "referenceDoc", "status",
+			"createdAt", "updatedAt",
+		],
+	},
+	{
+		name: "waste_material_report_items",
+		columns: [
+			"wasteMaterialReportId", "lineNo", "item", "quantity", "description",
+			"recordOfSales", "officialReceiptNo", "saleDate", "amount",
 		],
 	},
 ]
@@ -101,19 +106,42 @@ const WMR_ACCEPTANCE_CHECKS = [
 	"Records sale details including OR number, sale date, and amount.",
 ]
 
-export default function Page() {
-	// ── Persisted state ──────────────────────────────────────────────────────
-	const {
-		value: records,
-		setValue: setRecords,
-		isHydrating,
-	} = useGamCollectionState<WmrRecord[]>({
-		moduleKey: "reports-wmr",
-		collectionKey: "records",
-		initialValue: [],
-	})
+// ─── Map API record → WmrRecord (for table/form) ──────────────────────────────
+function toWmrRecord(raw: any): WmrRecord {
+	// The first item (if any) provides the per-item fields shown in the table
+	const firstItem = raw.items?.[0]
+	return {
+		id: String(raw.id),
+		wmrNo: raw.wmrNo ?? raw.wmr_no ?? "",
+		schoolStorageName: raw.schoolStorageName ?? raw.school_storage_name ?? "",
+		reportDate: raw.reportDate ?? raw.report_date ?? "",
+		item: firstItem?.item ?? "",
+		quantity: Number(firstItem?.quantity ?? raw.quantity ?? 0),
+		description: firstItem?.description ?? "",
+		recordOfSales: firstItem?.recordOfSales ?? firstItem?.record_of_sales ?? "",
+		officialReceiptNo: firstItem?.officialReceiptNo ?? firstItem?.official_receipt_no ?? "",
+		saleDate: firstItem?.saleDate ?? firstItem?.sale_date ?? "",
+		amount: Number(firstItem?.amount ?? 0),
+		sourceProcess: raw.sourceProcess ?? raw.source_process ?? "",
+		wasteType: raw.wasteType ?? raw.waste_type ?? "",
+		assessedValue: Number(raw.assessedValue ?? raw.assessed_value ?? 0),
+		disposition: raw.disposition ?? "",
+		referenceDoc: raw.referenceDoc ?? raw.reference_doc ?? "",
+		status: (raw.status ?? "Draft") as WmrStatus,
+		updatedAt: raw.updatedAt ?? raw.updated_at ?? new Date().toISOString(),
+		updatedBy: raw.updatedBy ?? raw.updated_by ?? "",
+		note: raw.note ?? "",
+	}
+}
 
-	// ── Local UI state ───────────────────────────────────────────────────────
+// ─── Page ─────────────────────────────────────────────────────────────────────
+export default function Page() {
+	// ── Data state ───────────────────────────────────────────────────────────
+	const [records, setRecords] = useState<WmrRecord[]>([])
+	const [isLoading, setIsLoading] = useState(true)
+	const [apiError, setApiError] = useState<string | null>(null)
+
+	// ── UI state ─────────────────────────────────────────────────────────────
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<WmrStatus | "All">("All")
 	const [actionReason, setActionReason] = useState("")
@@ -127,8 +155,27 @@ export default function Page() {
 	const [wmrNo, setWmrNo] = useState(generateWmrNo(1))
 	const [form, setForm] = useState<WmrBasicForm>({ ...EMPTY_BASIC_FORM })
 	const [formError, setFormError] = useState<string | null>(null)
+	const [isSaving, setIsSaving] = useState(false)
 
-	// ── Derived / filtered data ───────────────────────────────────────────────
+	// ── Load records ─────────────────────────────────────────────────────────
+	const loadRecords = useCallback(async () => {
+		try {
+			setIsLoading(true)
+			setApiError(null)
+			const raw = await apiFetch<any[]>("")
+			setRecords(raw.map(toWmrRecord))
+		} catch (e: any) {
+			setApiError(e.message)
+		} finally {
+			setIsLoading(false)
+		}
+	}, [])
+
+	useEffect(() => {
+		loadRecords()
+	}, [loadRecords])
+
+	// ── Derived data ─────────────────────────────────────────────────────────
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
 			const matchedStatus = statusFilter === "All" || record.status === statusFilter
@@ -200,17 +247,11 @@ export default function Page() {
 		setForm(prev => ({ ...prev, [field]: value }))
 	}
 
-	// ── Validation ─────────────────────────────────────────────────────────────
+	// ── Validation ────────────────────────────────────────────────────────────
 	function validateForm(): boolean {
 		const required: (keyof WmrBasicForm)[] = [
-			"schoolStorageName",
-			"reportDate",
-			"item",
-			"quantity",
-			"sourceProcess",
-			"wasteType",
-			"assessedValue",
-			"disposition",
+			"schoolStorageName", "reportDate", "item", "quantity",
+			"sourceProcess", "wasteType", "assessedValue", "disposition",
 		]
 		for (const key of required) {
 			if (!form[key]?.trim()) {
@@ -231,73 +272,63 @@ export default function Page() {
 		return true
 	}
 
-	// ── Save ───────────────────────────────────────────────────────────────────
-	function saveRecord(nextStatus: WmrStatus = "Draft"): boolean {
+	// ── Save (create or update) ───────────────────────────────────────────────
+	async function saveRecord(nextStatus: WmrStatus = "Draft"): Promise<boolean> {
 		setFormError(null)
 		if (!validateForm()) return false
+		setIsSaving(true)
 
-		const now = new Date().toISOString()
-
-		if (editingId) {
-			setRecords(prev =>
-				prev.map(r =>
-					r.id === editingId
-						? {
-								...r,
-								schoolStorageName: form.schoolStorageName,
-								reportDate: form.reportDate,
-								item: form.item,
-								quantity: Number(form.quantity),
-								description: form.description,
-								recordOfSales: form.recordOfSales,
-								officialReceiptNo: form.officialReceiptNo,
-								saleDate: form.saleDate,
-								amount: Number(form.amount) || 0,
-								sourceProcess: form.sourceProcess,
-								wasteType: form.wasteType,
-								assessedValue: Number(form.assessedValue),
-								disposition: form.disposition,
-								referenceDoc: form.referenceDoc,
-								status: nextStatus,
-								updatedAt: now,
-								updatedBy: "reports.preparer",
-						  }
-						: r,
-				),
-			)
-		} else {
-			setRecords(prev => [
-				{
-					id: String(prev.length + 1),
-					wmrNo,
-					schoolStorageName: form.schoolStorageName,
-					reportDate: form.reportDate,
-					item: form.item,
-					quantity: Number(form.quantity),
-					description: form.description,
-					recordOfSales: form.recordOfSales,
-					officialReceiptNo: form.officialReceiptNo,
-					saleDate: form.saleDate,
-					amount: Number(form.amount) || 0,
-					sourceProcess: form.sourceProcess,
-					wasteType: form.wasteType,
-					assessedValue: Number(form.assessedValue),
-					disposition: form.disposition,
-					referenceDoc: form.referenceDoc,
-					status: nextStatus,
-					updatedAt: now,
-					updatedBy: "reports.preparer",
-				},
-				...prev,
-			])
+		// Build the item from the flat form fields
+		const itemPayload = {
+			lineNo: 1,
+			item: form.item,
+			quantity: form.quantity,
+			description: form.description,
+			recordOfSales: form.recordOfSales,
+			officialReceiptNo: form.officialReceiptNo,
+			saleDate: form.saleDate || null,
+			amount: form.amount || "0",
 		}
 
-		resetForm()
-		return true
+		const body = {
+			wmrNo,
+			schoolStorageName: form.schoolStorageName,
+			reportDate: form.reportDate || null,
+			sourceProcess: form.sourceProcess,
+			wasteType: form.wasteType,
+			quantity: form.quantity,
+			assessedValue: form.assessedValue,
+			disposition: form.disposition,
+			referenceDoc: form.referenceDoc || null,
+			status: nextStatus,
+			items: [itemPayload],
+		}
+
+		try {
+			if (editingId) {
+				await apiFetch(`/${editingId}`, {
+					method: "PATCH",
+					body: JSON.stringify(body),
+				})
+			} else {
+				await apiFetch("", {
+					method: "POST",
+					body: JSON.stringify(body),
+				})
+			}
+			await loadRecords()
+			resetForm()
+			return true
+		} catch (e: any) {
+			setFormError(e.message ?? "Failed to save record.")
+			return false
+		} finally {
+			setIsSaving(false)
+		}
 	}
 
-	// ── Status transitions ─────────────────────────────────────────────────────
-	function updateStatus(id: string, nextStatus: WmrStatus) {
+	// ── Status transitions ────────────────────────────────────────────────────
+	async function updateStatus(id: string, nextStatus: WmrStatus) {
 		setActionError(null)
 		if (
 			(nextStatus === "Returned" || nextStatus === "Cancelled") &&
@@ -306,23 +337,29 @@ export default function Page() {
 			setActionError("A reason (min 5 characters) is required for Returned / Cancelled.")
 			return
 		}
-		setRecords(prev =>
-			prev.map(r =>
-				r.id === id
-					? {
-							...r,
-							status: nextStatus,
-							note: actionReason.trim() || r.note,
-							updatedAt: new Date().toISOString(),
-							updatedBy: "reports.approver",
-					  }
-					: r,
-			),
-		)
+		try {
+			await apiFetch(`/${id}/status`, {
+				method: "PATCH",
+				body: JSON.stringify({ status: nextStatus, note: actionReason.trim() || undefined }),
+			})
+			await loadRecords()
+		} catch (e: any) {
+			setActionError(e.message ?? "Failed to update status.")
+		}
 	}
 
-	// ── Loading skeleton ───────────────────────────────────────────────────────
-	if (isHydrating) {
+	// ── Delete ────────────────────────────────────────────────────────────────
+	async function deleteRecord(id: string) {
+		try {
+			await apiFetch(`/${id}`, { method: "DELETE" })
+			await loadRecords()
+		} catch (e: any) {
+			setActionError(e.message ?? "Failed to delete record.")
+		}
+	}
+
+	// ── Loading / error states ────────────────────────────────────────────────
+	if (isLoading) {
 		return (
 			<PsmsModulePage
 				title="Waste Material Report (WMR)"
@@ -344,7 +381,7 @@ export default function Page() {
 		)
 	}
 
-	// ── Main render ────────────────────────────────────────────────────────────
+	// ── Main render ───────────────────────────────────────────────────────────
 	return (
 		<PsmsModulePage
 			title="Waste Material Report (WMR)"
@@ -362,6 +399,15 @@ export default function Page() {
 			}
 		>
 			<div className="space-y-4">
+				{apiError && (
+					<div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-400">
+						API Error: {apiError}{" "}
+						<button className="underline" onClick={loadRecords}>
+							Retry
+						</button>
+					</div>
+				)}
+
 				{/* ── Metric cards ── */}
 				<ModuleSection>
 					<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
@@ -447,24 +493,15 @@ export default function Page() {
 					)}
 
 					<ModuleTableShell>
-						<div className="overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
+	<div className="overflow-auto max-h-[calc(100vh-380px)]">
+		<table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
 								<thead className="bg-gray-50 dark:bg-gray-800/60">
 									<tr>
 										{[
-											"WMR No.",
-											"Name of School Storage",
-											"Date",
-											"Item",
-											"Quantity",
-											"Description",
-											"Record of Sales",
-											"Official Receipt No.",
-											"Date",
-											"Amount",
-											"Status",
-											"Trail",
-											"Actions",
+											"WMR No.", "Name of School Storage", "Date", "Item",
+											"Quantity", "Description", "Record of Sales",
+											"Official Receipt No.", "Date", "Amount",
+											"Status", "Trail", "Actions",
 										].map(h => (
 											<th
 												key={h}
@@ -542,9 +579,7 @@ export default function Page() {
 													row={record}
 													onView={target => openEditModal(target)}
 													onEdit={target => openEditModal(target)}
-													onDelete={target =>
-														setRecords(prev => prev.filter(r => r.id !== target.id))
-													}
+													onDelete={target => deleteRecord(target.id)}
 													customActions={[
 														...(record.status === "Draft"
 															? [
@@ -604,11 +639,11 @@ export default function Page() {
 				createLabel={editingId ? "Save and Submit" : "Create and Submit WMR"}
 				onReset={resetForm}
 				error={formError}
-				onSaveDraft={() => {
-					if (saveRecord("Draft")) setIsCreateOpen(false)
+				onSaveDraft={async () => {
+					if (await saveRecord("Draft")) setIsCreateOpen(false)
 				}}
-				onCreate={() => {
-					if (saveRecord("Submitted")) setIsCreateOpen(false)
+				onCreate={async () => {
+					if (await saveRecord("Submitted")) setIsCreateOpen(false)
 				}}
 				form={
 					<WastematerialReportWmrCreateForm
