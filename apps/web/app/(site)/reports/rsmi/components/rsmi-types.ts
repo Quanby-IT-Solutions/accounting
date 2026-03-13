@@ -4,6 +4,8 @@ export type RsmiBasicForm = {
 	fundCluster: string
 	serialNo: string
 	reportDate: string
+	supplyCustodian: string
+	designatedAccountingStaff: string
 	totalIssuedQty: string
 	totalIssuedValue: string
 }
@@ -33,13 +35,3 @@ export type RsmiRecapLineDraft = Omit<RsmiRecapLine, "id">
 
 export type RsmiLineDraft = Omit<RsmiLine, "id">
 
-export type RsmiCombinedDraft = {
-	risNo: string
-	responsibilityCenterCode: string
-	stockNo: string
-	item: string
-	unit: string
-	quantity: string
-	unitCost: string
-	uacsCode: string
-}

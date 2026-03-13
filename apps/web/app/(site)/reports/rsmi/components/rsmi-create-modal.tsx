@@ -1,0 +1,120 @@
+import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
+
+import { generateRsmiNo, type RsmiRecord } from "../hooks/use-rsmi"
+import type {
+	RsmiBasicForm,
+	RsmiLine,
+	RsmiLineDraft,
+	RsmiRecapLine,
+	RsmiRecapLineDraft,
+} from "./rsmi-types"
+import { RsmiCreateForm } from "./rsmi-create-form"
+import { RsmiDocumentBody } from "./rsmi-document-body"
+
+type RsmiCreateModalProps = {
+	open: boolean
+	onOpenChange: (open: boolean) => void
+	selectedRecord: RsmiRecord | null
+	setSelectedRecord: (record: RsmiRecord | null) => void
+	resetForm: () => void
+	handleCreateRsmi: () => void
+	activeTab: string
+	setActiveTab: (tab: string) => void
+	rsmiNo: string
+	setRsmiNo: (rsmiNo: string) => void
+	recordsCount: number
+	basicForm: RsmiBasicForm
+	setBasicForm: React.Dispatch<React.SetStateAction<RsmiBasicForm>>
+	lines: RsmiLine[]
+	setLines: React.Dispatch<React.SetStateAction<RsmiLine[]>>
+	recapitulation: RsmiRecapLine[]
+	setRecapitulation: React.Dispatch<React.SetStateAction<RsmiRecapLine[]>>
+	lineDraft: RsmiLineDraft
+	setLineDraft: React.Dispatch<React.SetStateAction<RsmiLineDraft>>
+	recapDraft: RsmiRecapLineDraft
+	setRecapDraft: React.Dispatch<React.SetStateAction<RsmiRecapLineDraft>>
+	handleAddLine: () => void
+	handleAddRecap: () => void
+	handleEditLine: (id: string) => void
+}
+
+export function RsmiCreateModal({
+	open,
+	onOpenChange,
+	selectedRecord,
+	setSelectedRecord,
+	resetForm,
+	handleCreateRsmi,
+	activeTab,
+	setActiveTab,
+	rsmiNo,
+	setRsmiNo,
+	recordsCount,
+	basicForm,
+	setBasicForm,
+	lines,
+	setLines,
+	recapitulation,
+	setRecapitulation,
+	lineDraft,
+	setLineDraft,
+	recapDraft,
+	setRecapDraft,
+	handleAddLine,
+	handleAddRecap,
+	handleEditLine,
+}: RsmiCreateModalProps) {
+	return (
+		<CreateRecordModal
+			open={open}
+			onOpenChange={nextOpen => {
+				onOpenChange(nextOpen)
+				if (!nextOpen) {
+					setSelectedRecord(null)
+					resetForm()
+				}
+			}}
+			title={selectedRecord ? "Edit Report of Supplies and Materials Issued" : "Add Report of Supplies and Materials Issued"}
+			description="Left is form input, right is live document preview."
+			createLabel={selectedRecord ? "Update RSMI" : "Create RSMI"}
+			onSaveDraft={handleCreateRsmi}
+			onReset={resetForm}
+			onCreate={handleCreateRsmi}
+			form={
+				<RsmiCreateForm
+					activeTab={activeTab}
+					onActiveTabChange={setActiveTab}
+					rsmiNo={rsmiNo}
+					onRefreshRsmiNo={() => setRsmiNo(generateRsmiNo(recordsCount + 1))}
+					basicForm={basicForm}
+					onBasicFieldChange={(field, value) => setBasicForm(prev => ({ ...prev, [field]: value }))}
+					recapItems={recapitulation}
+					onRemoveRecap={id => setRecapitulation(recapitulation.filter(r => r.id !== id))}
+					lineDraft={lineDraft}
+					onLineDraftChange={(field, value) => setLineDraft(prev => ({ ...prev, [field]: value }))}
+					onAddLine={handleAddLine}
+					recapDraft={recapDraft}
+					onRecapDraftChange={(field, value) => setRecapDraft(prev => ({ ...prev, [field]: value }))}
+					onAddRecap={handleAddRecap}
+				/>
+			}
+			preview={
+				<div className="rounded-lg border bg-slate-50 p-6">
+					<h3 className="mb-4 text-lg font-semibold text-slate-900">Document Preview</h3>
+					<RsmiDocumentBody
+						entityName={basicForm.entityName}
+						fundCluster={basicForm.fundCluster}
+						serialNo={basicForm.serialNo}
+						reportDate={basicForm.reportDate}
+						supplyCustodian={basicForm.supplyCustodian}
+						designatedAccountingStaff={basicForm.designatedAccountingStaff}
+						lines={lines}
+						recapitulation={recapitulation}
+						onEditLine={handleEditLine}
+						onRemoveLine={lineId => setLines(lines.filter(line => line.id !== lineId))}
+					/>
+				</div>
+			}
+		/>
+	)
+}

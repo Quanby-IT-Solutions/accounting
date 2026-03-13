@@ -4,7 +4,8 @@ import type {
 	RsmiBasicForm, 
 	RsmiLine, 
 	RsmiRecapLine, 
-	RsmiCombinedDraft 
+	RsmiLineDraft,
+	RsmiRecapLineDraft 
 } from "../components/rsmi-types"
 
 export type RsmiStatus = "Draft" | "Submitted" | "Approved"
@@ -27,19 +28,29 @@ export const EMPTY_BASIC_FORM: RsmiBasicForm = {
 	fundCluster: "Regular Agency Fund",
 	serialNo: "",
 	reportDate: new Date().toISOString().split("T")[0]!,
+	supplyCustodian: "",
+	designatedAccountingStaff: "",
 	totalIssuedQty: "0",
 	totalIssuedValue: "0",
 }
 
-export const EMPTY_COMBINED_DRAFT: RsmiCombinedDraft = {
+export const EMPTY_LINE_DRAFT: RsmiLineDraft = {
 	risNo: "",
 	responsibilityCenterCode: "",
 	stockNo: "",
 	item: "",
 	unit: "",
-	quantity: "0",
+	quantityIssued: "0",
 	unitCost: "0",
+	amount: "0",
+}
+
+export const EMPTY_RECAP_DRAFT: RsmiRecapLineDraft = {
+	stockNo: "",
+	quantity: "0",
 	uacsCode: "",
+	unitCost: "0",
+	totalCost: "0",
 }
 
 export function useRsmi() {
@@ -52,13 +63,16 @@ export function useRsmi() {
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<RsmiStatus | "All">("All")
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
+	const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+	const [selectedRecord, setSelectedRecord] = useState<RsmiRecord | null>(null)
 	const [activeTab, setActiveTab] = useState("basic")
 	const [page, setPage] = useState(1)
 	const [rsmiNo, setRsmiNo] = useState(generateRsmiNo(records.length + 1))
 	const [basicForm, setBasicForm] = useState<RsmiBasicForm>({ ...EMPTY_BASIC_FORM })
 	const [lines, setLines] = useState<RsmiLine[]>([])
 	const [recapitulation, setRecapitulation] = useState<RsmiRecapLine[]>([])
-	const [combinedDraft, setCombinedDraft] = useState<RsmiCombinedDraft>({ ...EMPTY_COMBINED_DRAFT })
+	const [lineDraft, setLineDraft] = useState<RsmiLineDraft>({ ...EMPTY_LINE_DRAFT })
+	const [recapDraft, setRecapDraft] = useState<RsmiRecapLineDraft>({ ...EMPTY_RECAP_DRAFT })
 
 	const summary = useMemo(() => {
 		return {
@@ -85,83 +99,148 @@ export function useRsmi() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })
 		setLines([])
 		setRecapitulation([])
-		setCombinedDraft({ ...EMPTY_COMBINED_DRAFT })
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setRecapDraft({ ...EMPTY_RECAP_DRAFT })
 		setRsmiNo(generateRsmiNo(records.length + 2))
 		setActiveTab("basic")
 	}
 
 	const handleCreateRsmi = () => {
-		const newRecord: RsmiRecord = {
-			...basicForm,
-			id: crypto.randomUUID(),
-			rsmiNo: rsmiNo,
-			lines: lines,
-			recapitulation: recapitulation,
-			status: "Submitted",
-			createdAt: new Date().toISOString(),
+		if (selectedRecord) {
+			// Update existing record
+			const updatedRecords: RsmiRecord[] = records.map(r => 
+				r.id === selectedRecord.id 
+					? { ...r, ...basicForm, lines, recapitulation, rsmiNo, status: "Submitted" as const } 
+					: r
+			)
+			setRecords(updatedRecords)
+		} else {
+			// Create new record
+			const newRecord: RsmiRecord = {
+				...basicForm,
+				id: crypto.randomUUID(),
+				rsmiNo: rsmiNo,
+				lines: lines,
+				recapitulation: recapitulation,
+				status: "Submitted",
+				createdAt: new Date().toISOString(),
+			}
+			setRecords([...records, newRecord])
 		}
-		setRecords([...records, newRecord])
 		setIsCreateOpen(false)
 		resetForm()
 	}
 
-	const handleAddCombined = () => {
-		const amount = (Number(combinedDraft.quantity) * Number(combinedDraft.unitCost)).toString()
-		const lineId = crypto.randomUUID()
-		
-		const newLine: RsmiLine = {
-			id: lineId,
-			risNo: combinedDraft.risNo,
-			responsibilityCenterCode: combinedDraft.responsibilityCenterCode,
-			stockNo: combinedDraft.stockNo,
-			item: combinedDraft.item,
-			unit: combinedDraft.unit,
-			quantityIssued: combinedDraft.quantity,
-			unitCost: combinedDraft.unitCost,
-			amount: amount,
-		}
+	const handleAddLine = () => {
+		const amount = (Number(lineDraft.quantityIssued) * Number(lineDraft.unitCost)).toString()
 
-		const newRecap: RsmiRecapLine = {
-			id: lineId,
-			stockNo: combinedDraft.stockNo,
-			quantity: combinedDraft.quantity,
-			unitCost: combinedDraft.unitCost,
-			totalCost: amount,
-			uacsCode: combinedDraft.uacsCode,
+		const newLine: RsmiLine = {
+			id: crypto.randomUUID(),
+			risNo: lineDraft.risNo,
+			responsibilityCenterCode: lineDraft.responsibilityCenterCode,
+			stockNo: lineDraft.stockNo,
+			item: lineDraft.item,
+			unit: lineDraft.unit,
+			quantityIssued: lineDraft.quantityIssued,
+			unitCost: lineDraft.unitCost,
+			amount,
 		}
 
 		setLines([...lines, newLine])
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+	}
+
+	const handleAddRecap = () => {
+		const totalCost = (Number(recapDraft.quantity) * Number(recapDraft.unitCost)).toString()
+
+		const newRecap: RsmiRecapLine = {
+			id: crypto.randomUUID(),
+			stockNo: recapDraft.stockNo,
+			quantity: recapDraft.quantity,
+			unitCost: recapDraft.unitCost,
+			totalCost,
+			uacsCode: recapDraft.uacsCode,
+		}
+
 		setRecapitulation([...recapitulation, newRecap])
-		setCombinedDraft({ ...EMPTY_COMBINED_DRAFT })
+		setRecapDraft({ ...EMPTY_RECAP_DRAFT })
+	}
+
+	const handleEditLine = (id: string) => {
+		const line = lines.find(l => l.id === id)
+		if (!line) return
+
+		setLineDraft({
+			risNo: line.risNo,
+			responsibilityCenterCode: line.responsibilityCenterCode,
+			stockNo: line.stockNo,
+			item: line.item,
+			unit: line.unit,
+			quantityIssued: line.quantityIssued,
+			unitCost: line.unitCost,
+			amount: line.amount,
+		})
+
+		setLines(lines.filter(l => l.id !== id))
+		setActiveTab("items")
 	}
 
 	const handleView = (record: RsmiRecord) => {
-		console.log("Viewing record:", record)
+		setSelectedRecord(record)
+		setIsPreviewOpen(true)
 	}
 
 	const handleEdit = (record: RsmiRecord) => {
-		console.log("Editing record:", record)
+		setSelectedRecord(record)
+		setBasicForm({
+			rsmiNo: record.rsmiNo,
+			entityName: record.entityName,
+			fundCluster: record.fundCluster,
+			serialNo: record.serialNo,
+			reportDate: record.reportDate,
+			supplyCustodian: record.supplyCustodian ?? "",
+			designatedAccountingStaff: record.designatedAccountingStaff ?? "",
+			totalIssuedQty: record.totalIssuedQty,
+			totalIssuedValue: record.totalIssuedValue,
+		})
+		setLines(record.lines)
+		setRecapitulation(record.recapitulation)
+		setRsmiNo(record.rsmiNo)
+		setIsCreateOpen(true)
 	}
 
 	const handleDelete = (record: RsmiRecord) => {
 		setRecords(records.filter(r => r.id !== record.id))
 	}
 
-	const handleApprove = (record: RsmiRecord) => {
-		setRecords(records.map(r => r.id === record.id ? { ...r, status: "Approved" } : r))
+	const handleApprove = (record: RsmiRecord | null = null) => {
+		const targetRecord = record || selectedRecord
+		if (!targetRecord) return
+		setRecords(records.map(r => r.id === targetRecord.id ? { ...r, status: "Approved" } : r))
+		if (selectedRecord && selectedRecord.id === targetRecord.id) {
+			setSelectedRecord({ ...selectedRecord, status: "Approved" })
+		}
 	}
 
-	const handleSubmit = (record: RsmiRecord) => {
-		setRecords(records.map(r => r.id === record.id ? { ...r, status: "Submitted" } : r))
+	const handleSubmit = (record: RsmiRecord | null = null) => {
+		const targetRecord = record || selectedRecord
+		if (!targetRecord) return
+		setRecords(records.map(r => r.id === targetRecord.id ? { ...r, status: "Submitted" } : r))
+		if (selectedRecord && selectedRecord.id === targetRecord.id) {
+			setSelectedRecord({ ...selectedRecord, status: "Submitted" })
+		}
 	}
 
-	const handleExport = (record: RsmiRecord) => {
-		console.log("Exporting record PDF:", record)
-		// Usually this would trigger a PDF generation or CSV download
+	const handleExport = (record: RsmiRecord | null = null) => {
+		const targetRecord = record || selectedRecord
+		if (!targetRecord) return
+		console.log("Exporting record PDF:", targetRecord)
 	}
 
-	const handleExportXlsx = (record: RsmiRecord) => {
-		console.log("Exporting record XLSX:", record)
+	const handleExportXlsx = (record: RsmiRecord | null = null) => {
+		const targetRecord = record || selectedRecord
+		if (!targetRecord) return
+		console.log("Exporting record XLSX:", targetRecord)
 	}
 
 	return {
@@ -173,6 +252,10 @@ export function useRsmi() {
 		setStatusFilter,
 		isCreateOpen,
 		setIsCreateOpen,
+		isPreviewOpen,
+		setIsPreviewOpen,
+		selectedRecord,
+		setSelectedRecord,
 		activeTab,
 		setActiveTab,
 		page,
@@ -185,15 +268,19 @@ export function useRsmi() {
 		setLines,
 		recapitulation,
 		setRecapitulation,
-		combinedDraft,
-		setCombinedDraft,
+		lineDraft,
+		setLineDraft,
+		recapDraft,
+		setRecapDraft,
 		summary,
 		filteredRecords,
 		pageSize,
 		paginatedRecords,
 		handleCreateRsmi,
 		resetForm,
-		handleAddCombined,
+		handleAddLine,
+		handleAddRecap,
+		handleEditLine,
 		handleView,
 		handleEdit,
 		handleDelete,

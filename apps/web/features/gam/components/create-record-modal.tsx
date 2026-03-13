@@ -20,6 +20,8 @@ type CreateRecordModalProps = {
 	onCreate: () => void
 	onSaveDraft?: () => void
 	onReset?: () => void
+	onExportPdf?: () => void
+	onExportXlsx?: () => void
 	error?: string | null
 	viewMode?: boolean
 	showActions?: boolean
@@ -43,6 +45,8 @@ export function CreateRecordModal({
 	onCreate,
 	onSaveDraft,
 	onReset,
+	onExportPdf,
+	onExportXlsx,
 	error,
 	viewMode,
 	showActions,
@@ -56,7 +60,7 @@ export function CreateRecordModal({
 }: CreateRecordModalProps) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="psms-create-modal border-border/80 flex h-[min(94vh,980px)] w-[min(1520px,calc(100vw-2rem))] !max-w-none flex-col overflow-hidden rounded-2xl p-0 shadow-[0_32px_64px_-36px_rgba(20,26,78,0.5)] sm:!max-w-none">
+			<DialogContent className="psms-create-modal border-border/80 flex h-[min(94vh,980px)] w-[min(1520px,calc(100vw-2rem))]-fit w-[95vw] !max-w-none flex-col overflow-hidden rounded-2xl p-0 shadow-[0_32px_64px_-36px_rgba(20,26,78,0.5)] sm:!max-w-none">
 				<DialogHeader className="to-muted/30 bg-gradient-to-r from-white via-white px-6 pt-6 pb-3">
 					<DialogTitle>{title}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>
@@ -79,12 +83,33 @@ export function CreateRecordModal({
 								{showActions && (
 									<div className="mx-auto max-w-2xl">
 										<p className="mb-2 text-center text-sm font-medium text-slate-600">
-											Take Action
+											Actions
 										</p>
 										<div className="flex flex-wrap justify-center gap-2">
+											{onExportPdf && (
+												<Button
+													variant="outline"
+													size="sm"
+													onClick={onExportPdf}
+													className="border-slate-300 text-slate-700 hover:bg-slate-50"
+												>
+													Export PDF
+												</Button>
+											)}
+											{onExportXlsx && (
+												<Button
+													variant="outline"
+													size="sm"
+													onClick={onExportXlsx}
+													className="border-slate-300 text-slate-700 hover:bg-slate-50"
+												>
+													Export XLSX
+												</Button>
+											)}
 											{onApprove && (
 												<Button
 													type="button"
+													size="sm"
 													onClick={onApprove}
 													className="bg-emerald-600 px-6 text-white hover:bg-emerald-700"
 												>
@@ -94,6 +119,7 @@ export function CreateRecordModal({
 											{onClose && (
 												<Button
 													type="button"
+													size="sm"
 													onClick={onClose}
 													className="bg-violet-600 px-6 text-white hover:bg-violet-700"
 												>
@@ -103,6 +129,7 @@ export function CreateRecordModal({
 											{onReturn && (
 												<Button
 													type="button"
+													size="sm"
 													onClick={onReturn}
 													className="bg-amber-500 px-6 text-white hover:bg-amber-600"
 												>
@@ -112,6 +139,7 @@ export function CreateRecordModal({
 											{onCancel && (
 												<Button
 													type="button"
+													size="sm"
 													onClick={onCancel}
 													className="bg-rose-600 px-6 text-white hover:bg-rose-700"
 												>
