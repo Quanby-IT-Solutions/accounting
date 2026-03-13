@@ -147,41 +147,7 @@ export function RsmiCreateForm({
 							</button>
 						</div>
 
-						{recapItems.length > 0 && (
-							<div className="rounded-md border bg-white">
-								<div className="border-b px-3 py-2 text-xs font-semibold uppercase text-slate-600">Added Recapitulation</div>
-								<div className="max-h-48 overflow-auto">
-									<table className="w-full text-xs">
-										<thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
-											<tr>
-												<th className="px-2 py-1 text-left">Stock No.</th>
-												<th className="px-2 py-1 text-right">Qty</th>
-												<th className="px-2 py-1 text-right">Unit Cost</th>
-												<th className="px-2 py-1 text-right">Total Cost</th>
-												<th className="px-2 py-1 text-left">UACS</th>
-												<th className="px-2 py-1"></th>
-											</tr>
-										</thead>
-										<tbody>
-											{recapItems.map(recap => (
-												<tr key={recap.id} className="border-t">
-													<td className="px-2 py-1">{recap.stockNo}</td>
-													<td className="px-2 py-1 text-right">{recap.quantity}</td>
-													<td className="px-2 py-1 text-right">{formatCurrency(recap.unitCost)}</td>
-													<td className="px-2 py-1 text-right">{formatCurrency(recap.totalCost)}</td>
-													<td className="px-2 py-1">{recap.uacsCode}</td>
-													<td className="px-2 py-1 text-right">
-														<button onClick={() => onRemoveRecap(recap.id)} className="rounded border px-2 py-0.5 text-[10px] text-red-700 hover:bg-red-50">
-															Remove
-														</button>
-													</td>
-												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-							</div>
-						)}
+					
 					</div>
 				</div>
 			</TabsContent>

@@ -78,29 +78,25 @@ export function RsmiDocumentBody({
 							const recap = recapitulation[idx]
 							return (
 								<tr key={line.id} className="group border-b border-slate-300 transition-colors hover:bg-slate-50">
-									<td className={`border-r border-slate-300 p-1 ${isEditable ? "relative" : ""}`}>
+									<td className={`border-r border-slate-300 p-1 ${isEditable ? "relative pr-16" : ""}`}>
 										{isEditable && (
-											<div className="absolute -left-12 top-1/2 flex -translate-y-1/2 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+											<div className="pointer-events-none absolute right-1 top-1/2 z-10 flex -translate-y-1/2 items-center gap-1 rounded-md bg-white/95 px-1 py-0.5 opacity-0 shadow-sm ring-1 ring-slate-200 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
 												<TooltipProvider>
 													<Tooltip>
-														<TooltipTrigger>
-															<button
-																onClick={() => onEditLine?.(line.id)}
-																className="flex size-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm transition-all hover:bg-slate-50 hover:text-indigo-600"
-															>
-																<HugeiconsIcon icon={PencilEdit01Icon} className="size-3.5" />
-															</button>
+														<TooltipTrigger
+															onClick={() => onEditLine?.(line.id)}
+															className="flex size-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition-all hover:bg-slate-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+														>
+															<HugeiconsIcon icon={PencilEdit01Icon} className="size-3.5" />
 														</TooltipTrigger>
 														<TooltipContent side="left">Edit this item</TooltipContent>
 													</Tooltip>
 													<Tooltip>
-														<TooltipTrigger>
-															<button
-																onClick={() => onRemoveLine?.(line.id)}
-																className="flex size-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm transition-all hover:bg-slate-50 hover:text-red-600"
-															>
-																<HugeiconsIcon icon={Delete01Icon} className="size-3.5" />
-															</button>
+														<TooltipTrigger
+															onClick={() => onRemoveLine?.(line.id)}
+															className="flex size-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition-all hover:bg-slate-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+														>
+															<HugeiconsIcon icon={Delete01Icon} className="size-3.5" />
 														</TooltipTrigger>
 														<TooltipContent side="left">Remove this item</TooltipContent>
 													</Tooltip>

@@ -35,7 +35,7 @@ type RsmiCreateModalProps = {
 	setRecapDraft: React.Dispatch<React.SetStateAction<RsmiRecapLineDraft>>
 	handleAddLine: () => void
 	handleAddRecap: () => void
-	handleEditLine: (id: string) => void
+	handleEditLine: (id: string, index: number) => void
 }
 
 export function RsmiCreateModal({
@@ -110,8 +110,17 @@ export function RsmiCreateModal({
 						designatedAccountingStaff={basicForm.designatedAccountingStaff}
 						lines={lines}
 						recapitulation={recapitulation}
-						onEditLine={handleEditLine}
-						onRemoveLine={lineId => setLines(lines.filter(line => line.id !== lineId))}
+						onEditLine={(id) => {
+							const index = lines.findIndex(l => l.id === id)
+							handleEditLine(id, index)
+						}}
+						onRemoveLine={id => {
+							const index = lines.findIndex(l => l.id === id)
+							setLines(lines.filter(l => l.id !== id))
+							if (index !== -1) {
+								setRecapitulation(recapitulation.filter((_, i) => i !== index))
+							}
+						}}
 					/>
 				</div>
 			}

@@ -166,7 +166,7 @@ export function useRsmi() {
 		setRecapDraft({ ...EMPTY_RECAP_DRAFT })
 	}
 
-	const handleEditLine = (id: string) => {
+	const handleEditLine = (id: string, index: number) => {
 		const line = lines.find(l => l.id === id)
 		if (!line) return
 
@@ -180,6 +180,18 @@ export function useRsmi() {
 			unitCost: line.unitCost,
 			amount: line.amount,
 		})
+
+		const recap = recapitulation[index]
+		if (recap) {
+			setRecapDraft({
+				stockNo: recap.stockNo,
+				quantity: recap.quantity,
+				unitCost: recap.unitCost,
+				totalCost: recap.totalCost,
+				uacsCode: recap.uacsCode,
+			})
+			setRecapitulation(recapitulation.filter((_, i) => i !== index))
+		}
 
 		setLines(lines.filter(l => l.id !== id))
 		setActiveTab("items")
