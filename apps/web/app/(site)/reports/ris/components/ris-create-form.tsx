@@ -2,7 +2,6 @@
 
 import { Delete02Icon, PlusSignIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
@@ -11,7 +10,7 @@ import { Switch } from "@/core/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/core/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 
-import type { RisBasicForm, RisItem, RisItemDraft } from "./ris-types"
+import type { RisBasicForm, RisItem, RisItemDraft } from "../types"
 
 type RisCreateFormProps = {
 	activeTab: string
@@ -60,6 +59,22 @@ export function RisCreateForm({
 					</div>
 				</div>
 
+				<div className="grid gap-2 md:grid-cols-2">
+					<input
+						type="date"
+						value={basicForm.risDate}
+						onChange={event => onBasicFieldChange("risDate", event.target.value)}
+						className="w-full rounded-md border px-3 py-2 text-sm"
+					/>
+					<input
+						type="date"
+						value={basicForm.issueDate}
+						onChange={event => onBasicFieldChange("issueDate", event.target.value)}
+						placeholder="Issue Date"
+						className="w-full rounded-md border px-3 py-2 text-sm"
+					/>
+				</div>
+
 				<input value={basicForm.entityName} onChange={event => onBasicFieldChange("entityName", event.target.value)} placeholder="Entity Name" className="w-full rounded-md border px-3 py-2 text-sm" />
 
 				<select value={basicForm.fundCluster} onChange={event => onBasicFieldChange("fundCluster", event.target.value)} className="w-full rounded-md border px-3 py-2 text-sm">
@@ -74,27 +89,31 @@ export function RisCreateForm({
 					<input value={basicForm.responsibilityCenterCode} onChange={event => onBasicFieldChange("responsibilityCenterCode", event.target.value)} placeholder="Responsibility Center Code" className="w-full rounded-md border px-3 py-2 text-sm" />
 				</div>
 
-				<input value={basicForm.office} onChange={event => onBasicFieldChange("office", event.target.value)} placeholder="Office" className="w-full rounded-md border px-3 py-2 text-sm" />
+				<input value={basicForm.officeName} onChange={event => onBasicFieldChange("officeName", event.target.value)} placeholder="Office" className="w-full rounded-md border px-3 py-2 text-sm" />
 
 				<textarea value={basicForm.purpose} onChange={event => onBasicFieldChange("purpose", event.target.value)} placeholder="Purpose" className="w-full rounded-md border px-3 py-2 text-sm" rows={3} />
 
 				<div className="rounded-md border border-slate-200 bg-slate-50 p-3">
 					<p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Signatories</p>
 					<div className="grid gap-2 md:grid-cols-2">
-						<input value={basicForm.requestedBy} onChange={event => onBasicFieldChange("requestedBy", event.target.value)} placeholder="Requested by" className="w-full rounded-md border px-3 py-2 text-sm" />
+						<input value={basicForm.requestedByName} onChange={event => onBasicFieldChange("requestedByName", event.target.value)} placeholder="Requested by" className="w-full rounded-md border px-3 py-2 text-sm" />
 						<input value={basicForm.requestedByDesignation} onChange={event => onBasicFieldChange("requestedByDesignation", event.target.value)} placeholder="Designation (Requested by)" className="w-full rounded-md border px-3 py-2 text-sm" />
+						<input type="date" value={basicForm.requestedByDate || ""} onChange={event => onBasicFieldChange("requestedByDate", event.target.value)} className="w-full rounded-md border px-3 py-2 text-sm" />
 					</div>
 					<div className="mt-2 grid gap-2 md:grid-cols-2">
-						<input value={basicForm.approvedBy} onChange={event => onBasicFieldChange("approvedBy", event.target.value)} placeholder="Approved by" className="w-full rounded-md border px-3 py-2 text-sm" />
+						<input value={basicForm.approvedByName} onChange={event => onBasicFieldChange("approvedByName", event.target.value)} placeholder="Approved by" className="w-full rounded-md border px-3 py-2 text-sm" />
 						<input value={basicForm.approvedByDesignation} onChange={event => onBasicFieldChange("approvedByDesignation", event.target.value)} placeholder="Designation (Approved by)" className="w-full rounded-md border px-3 py-2 text-sm" />
+						<input type="date" value={basicForm.approvedByDate || ""} onChange={event => onBasicFieldChange("approvedByDate", event.target.value)} className="w-full rounded-md border px-3 py-2 text-sm" />
 					</div>
 					<div className="mt-2 grid gap-2 md:grid-cols-2">
-						<input value={basicForm.issuedBy} onChange={event => onBasicFieldChange("issuedBy", event.target.value)} placeholder="Issued by" className="w-full rounded-md border px-3 py-2 text-sm" />
+						<input value={basicForm.issuedByName} onChange={event => onBasicFieldChange("issuedByName", event.target.value)} placeholder="Issued by" className="w-full rounded-md border px-3 py-2 text-sm" />
 						<input value={basicForm.issuedByDesignation} onChange={event => onBasicFieldChange("issuedByDesignation", event.target.value)} placeholder="Designation (Issued by)" className="w-full rounded-md border px-3 py-2 text-sm" />
+						<input type="date" value={basicForm.issuedByDate || ""} onChange={event => onBasicFieldChange("issuedByDate", event.target.value)} className="w-full rounded-md border px-3 py-2 text-sm" />
 					</div>
 					<div className="mt-2 grid gap-2 md:grid-cols-2">
-						<input value={basicForm.receivedBy} onChange={event => onBasicFieldChange("receivedBy", event.target.value)} placeholder="Received by" className="w-full rounded-md border px-3 py-2 text-sm" />
+						<input value={basicForm.receivedByName} onChange={event => onBasicFieldChange("receivedByName", event.target.value)} placeholder="Received by" className="w-full rounded-md border px-3 py-2 text-sm" />
 						<input value={basicForm.receivedByDesignation} onChange={event => onBasicFieldChange("receivedByDesignation", event.target.value)} placeholder="Designation (Received by)" className="w-full rounded-md border px-3 py-2 text-sm" />
+						<input type="date" value={basicForm.receivedByDate || ""} onChange={event => onBasicFieldChange("receivedByDate", event.target.value)} className="w-full rounded-md border px-3 py-2 text-sm" />
 					</div>
 				</div>
 			</TabsContent>
@@ -104,12 +123,13 @@ export function RisCreateForm({
 					<Table>
 						<TableHeader>
 							<TableRow className="bg-muted/50">
-								<TableHead colSpan={4} className="border-r border-border text-xs font-semibold">Requisition</TableHead>
+								<TableHead colSpan={5} className="border-r border-border text-xs font-semibold">Requisition</TableHead>
 								<TableHead className="border-r border-border text-center text-xs font-semibold">Stock Available?</TableHead>
 								<TableHead colSpan={2} className="border-r border-border text-xs font-semibold">Issue</TableHead>
 								<TableHead className="text-xs font-semibold">Action</TableHead>
 							</TableRow>
 							<TableRow className="bg-muted/30">
+								<TableHead className="text-xs">Line</TableHead>
 								<TableHead className="text-xs">Stock No.</TableHead>
 								<TableHead className="text-xs">Unit</TableHead>
 								<TableHead className="text-xs">Description</TableHead>
@@ -123,6 +143,7 @@ export function RisCreateForm({
 						<TableBody>
 							{items.map(item => (
 								<TableRow key={item.id}>
+									<TableCell className="text-xs">{item.lineNo}</TableCell>
 									<TableCell className="text-xs">{item.stockNo}</TableCell>
 									<TableCell className="text-xs">{item.unit}</TableCell>
 									<TableCell className="text-xs">{item.description}</TableCell>
@@ -143,7 +164,7 @@ export function RisCreateForm({
 							))}
 							{items.length === 0 && (
 								<TableRow>
-									<TableCell colSpan={8} className="h-16 text-center text-xs text-muted-foreground">
+									<TableCell colSpan={9} className="h-16 text-center text-xs text-muted-foreground">
 										No items added yet. Use the form below to add line items.
 									</TableCell>
 								</TableRow>

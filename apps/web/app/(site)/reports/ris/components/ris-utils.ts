@@ -1,4 +1,4 @@
-import type { RisBasicForm, RisItemDraft } from "./ris-types"
+import type { RisBasicForm, RisItemDraft } from "../types"
 
 export function generateRisNo(index: number) {
 	return `RIS-2026-03-${String(index).padStart(3, "0")}`
@@ -14,21 +14,29 @@ export function formatDateTime(value: string) {
 	})
 }
 
+const TODAY_ISO = new Date().toISOString().slice(0, 10)
+
 export const EMPTY_BASIC_FORM: RisBasicForm = {
 	entityName: "",
 	fundCluster: "",
 	division: "",
 	responsibilityCenterCode: "",
-	office: "General Services",
+	officeName: "General Services",
+	risDate: TODAY_ISO,
+	issueDate: "",
 	purpose: "",
-	requestedBy: "END USER",
+	requestedByName: "END USER",
 	requestedByDesignation: "Admin Aide II",
-	approvedBy: "",
+	requestedByDate: TODAY_ISO,
+	approvedByName: "",
 	approvedByDesignation: "",
-	issuedBy: "",
+	approvedByDate: "",
+	issuedByName: "",
 	issuedByDesignation: "",
-	receivedBy: "",
+	issuedByDate: "",
+	receivedByName: "",
 	receivedByDesignation: "",
+	receivedByDate: "",
 }
 
 export const EMPTY_ITEM_DRAFT: RisItemDraft = {

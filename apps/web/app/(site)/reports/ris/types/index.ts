@@ -2,6 +2,7 @@ export type RisStatus = "Draft" | "Submitted" | "Approved"
 
 export type RisItem = {
 	id: string
+	lineNo: number
 	stockNo: string
 	unit: string
 	description: string
@@ -18,16 +19,22 @@ export type RisRecord = {
 	fundCluster: string
 	division: string
 	responsibilityCenterCode: string
-	office: string
+	officeName: string
+	risDate: string
+	issueDate: string
 	purpose: string
-	requestedBy: string
+	requestedByName: string
 	requestedByDesignation: string
-	approvedBy: string
+	requestedByDate?: string
+	approvedByName: string
 	approvedByDesignation: string
-	issuedBy: string
+	approvedByDate?: string
+	issuedByName: string
 	issuedByDesignation: string
-	receivedBy: string
+	issuedByDate?: string
+	receivedByName: string
 	receivedByDesignation: string
+	receivedByDate?: string
 	items: RisItem[]
 	status: RisStatus
 	createdAt: string
@@ -38,16 +45,22 @@ export type RisBasicForm = {
 	fundCluster: string
 	division: string
 	responsibilityCenterCode: string
-	office: string
+	officeName: string
+	risDate: string
+	issueDate: string
 	purpose: string
-	requestedBy: string
+	requestedByName: string
 	requestedByDesignation: string
-	approvedBy: string
+	requestedByDate?: string
+	approvedByName: string
 	approvedByDesignation: string
-	issuedBy: string
+	approvedByDate?: string
+	issuedByName: string
 	issuedByDesignation: string
-	receivedBy: string
+	issuedByDate?: string
+	receivedByName: string
 	receivedByDesignation: string
+	receivedByDate?: string
 }
 
 export type RisItemDraft = {

@@ -1,4 +1,4 @@
-import type { RisBasicForm, RisItem } from "./ris-types"
+import type { RisBasicForm, RisItem } from "../types"
 
 type RisDocumentPreviewProps = {
 	basicForm: RisBasicForm
@@ -23,8 +23,12 @@ export function RisDocumentPreview({ basicForm, risNo, items }: RisDocumentPrevi
 						<td className="border p-2"><span className="font-semibold">Responsibility Center Code:</span> {basicForm.responsibilityCenterCode || "-"}</td>
 					</tr>
 					<tr>
-						<td className="border p-2"><span className="font-semibold">Office:</span> {basicForm.office || "-"}</td>
+						<td className="border p-2"><span className="font-semibold">Office:</span> {basicForm.officeName || "-"}</td>
 						<td className="border p-2"><span className="font-semibold">RIS No.:</span> {risNo}</td>
+					</tr>
+					<tr>
+						<td className="border p-2"><span className="font-semibold">RIS Date:</span> {basicForm.risDate || "-"}</td>
+						<td className="border p-2"><span className="font-semibold">Issue Date:</span> {basicForm.issueDate || "-"}</td>
 					</tr>
 				</tbody>
 			</table>
@@ -32,11 +36,12 @@ export function RisDocumentPreview({ basicForm, risNo, items }: RisDocumentPrevi
 			<table className="mb-3 min-w-full border-collapse text-xs">
 				<thead>
 					<tr>
-						<th className="border p-1 text-center" colSpan={4}>Requisition</th>
+						<th className="border p-1 text-center" colSpan={5}>Requisition</th>
 						<th className="border p-1 text-center" colSpan={2}>Stock Available?</th>
 						<th className="border p-1 text-center" colSpan={2}>Issue</th>
 					</tr>
 					<tr>
+						<th className="border p-1">Line</th>
 						<th className="border p-1">Stock No.</th>
 						<th className="border p-1">Unit</th>
 						<th className="border p-1">Description</th>
@@ -50,6 +55,7 @@ export function RisDocumentPreview({ basicForm, risNo, items }: RisDocumentPrevi
 				<tbody>
 					{items.map(item => (
 						<tr key={`preview-${item.id}`}>
+							<td className="border p-1 text-center">{item.lineNo}</td>
 							<td className="border p-1">{item.stockNo}</td>
 							<td className="border p-1">{item.unit}</td>
 							<td className="border p-1">{item.description}</td>
@@ -62,7 +68,7 @@ export function RisDocumentPreview({ basicForm, risNo, items }: RisDocumentPrevi
 					))}
 					{items.length === 0 && (
 						<tr>
-							<td className="border p-2 text-center text-muted-foreground" colSpan={8}>No items added</td>
+							<td className="border p-2 text-center text-muted-foreground" colSpan={9}>No items added</td>
 						</tr>
 					)}
 				</tbody>
@@ -90,10 +96,10 @@ export function RisDocumentPreview({ basicForm, risNo, items }: RisDocumentPrevi
 					</tr>
 					<tr>
 						<td className="border p-2 font-semibold">Printed Name:</td>
-						<td className="border p-2 font-semibold">{basicForm.requestedBy || "-"}</td>
-						<td className="border p-2 font-semibold">{basicForm.approvedBy || "-"}</td>
-						<td className="border p-2 font-semibold">{basicForm.issuedBy || "-"}</td>
-						<td className="border p-2 font-semibold">{basicForm.receivedBy || "-"}</td>
+						<td className="border p-2 font-semibold">{basicForm.requestedByName || "-"}</td>
+						<td className="border p-2 font-semibold">{basicForm.approvedByName || "-"}</td>
+						<td className="border p-2 font-semibold">{basicForm.issuedByName || "-"}</td>
+						<td className="border p-2 font-semibold">{basicForm.receivedByName || "-"}</td>
 					</tr>
 					<tr>
 						<td className="border p-2 font-semibold">Designation:</td>
@@ -104,10 +110,10 @@ export function RisDocumentPreview({ basicForm, risNo, items }: RisDocumentPrevi
 					</tr>
 					<tr>
 						<td className="border p-2 font-semibold">Date:</td>
-						<td className="border p-2">{new Date().toLocaleDateString("en-PH")}</td>
-						<td className="border p-2">&nbsp;</td>
-						<td className="border p-2">&nbsp;</td>
-						<td className="border p-2">&nbsp;</td>
+						<td className="border p-2">{basicForm.requestedByDate || "-"}</td>
+						<td className="border p-2">{basicForm.approvedByDate || "-"}</td>
+						<td className="border p-2">{basicForm.issuedByDate || "-"}</td>
+						<td className="border p-2">{basicForm.receivedByDate || "-"}</td>
 					</tr>
 				</tbody>
 			</table>
