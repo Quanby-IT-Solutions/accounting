@@ -32,6 +32,8 @@ type CreateRecordModalProps = {
 	onReturn?: () => void
 	onCancel?: () => void
 	actionError?: string | null
+	isLoading?: boolean
+	disabled?: boolean
 }
 
 export function CreateRecordModal({
@@ -57,6 +59,8 @@ export function CreateRecordModal({
 	onReturn,
 	onCancel,
 	actionError,
+	isLoading,
+	disabled,
 }: CreateRecordModalProps) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -169,8 +173,14 @@ export function CreateRecordModal({
 										variant="outline"
 										onClick={onCreate}
 										className="px-8 shadow-sm"
+										disabled={disabled || isLoading}
 									>
-										{createLabel}
+										{isLoading ? (
+											<div className="flex items-center gap-2">
+												<span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" />
+												<span>Processing...</span>
+											</div>
+										) : createLabel}
 									</Button>
 								</div>
 							</div>
@@ -182,7 +192,7 @@ export function CreateRecordModal({
 								{error && <p className="mt-3 text-sm text-rose-600">{error}</p>}
 								<div className="mt-5 flex flex-wrap gap-2">
 									{onReset && (
-										<Button type="button" variant="outline" onClick={onReset}>
+										<Button type="button" variant="outline" onClick={onReset} disabled={disabled || isLoading}>
 											Reset
 										</Button>
 									)}
@@ -192,12 +202,23 @@ export function CreateRecordModal({
 											variant="secondary"
 											onClick={onSaveDraft}
 											className="shadow-sm"
+											disabled={disabled || isLoading}
 										>
-											Save as Draft
+											{isLoading ? "Saving..." : "Save as Draft"}
 										</Button>
 									)}
-									<Button type="button" onClick={onCreate} className="shadow-sm">
-										{createLabel}
+									<Button 
+										type="button" 
+										onClick={onCreate} 
+										className="shadow-sm" 
+										disabled={disabled || isLoading}
+									>
+										{isLoading ? (
+											<div className="flex items-center gap-2">
+												<span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+												<span>Processing...</span>
+											</div>
+										) : createLabel}
 									</Button>
 								</div>
 							</div>

@@ -17,6 +17,7 @@ export default function Page() {
 		setSearch,
 		statusFilter,
 		setStatusFilter,
+		isSubmitting,
 		isCreateOpen,
 		setIsCreateOpen,
 		isPreviewOpen,
@@ -123,11 +124,18 @@ export default function Page() {
 				handleAddLine={handleAddLine}
 				handleAddRecap={handleAddRecap}
 				handleEditLine={handleEditLine}
+				isSubmitting={isSubmitting}
 			/>
 
 			<RsmiPreviewModal
 				open={isPreviewOpen}
-				onOpenChange={setIsPreviewOpen}
+				onOpenChange={(open) => {
+					setIsPreviewOpen(open)
+					if (!open) {
+						setSelectedRecord(null)
+						resetForm()
+					}
+				}}
 				selectedRecord={selectedRecord}
 				onExportPdf={handleExport}
 				onExportXlsx={handleExportXlsx}

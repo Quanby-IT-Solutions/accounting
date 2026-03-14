@@ -515,6 +515,8 @@ export const reportOfSuppliesAndMaterialsIssued = createTable("report_of_supplie
 	totalIssuedValue: t.numeric("total_issued_value", { precision: 14, scale: 2 }).notNull().default("0"),
 	fundCluster: t.text("fund_cluster"),
 	status: t.text("status").notNull().default("Draft"),
+	supplyCustodianName: t.text("supply_custodian_name"),      
+	accountingStaffName: t.text("accounting_staff_name"),   
 	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),

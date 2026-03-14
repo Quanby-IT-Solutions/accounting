@@ -50,8 +50,8 @@ export function RsmiPreviewModal({
 							fundCluster={selectedRecord.fundCluster}
 							serialNo={selectedRecord.serialNo}
 							reportDate={selectedRecord.reportDate}
-							supplyCustodian={selectedRecord.supplyCustodian}
-							designatedAccountingStaff={selectedRecord.designatedAccountingStaff}
+							supplyCustodianName={selectedRecord.supplyCustodianName ?? selectedRecord.supplyCustodian}
+							accountingStaffName={selectedRecord.accountingStaffName ?? selectedRecord.designatedAccountingStaff}
 							lines={selectedRecord.lines}
 							recapitulation={selectedRecord.recapitulation}
 						/>

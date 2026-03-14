@@ -11,8 +11,8 @@ type RsmiDocumentBodyProps = {
 	fundCluster: string
 	serialNo: string
 	reportDate: string
-	supplyCustodian?: string
-	designatedAccountingStaff?: string
+	supplyCustodianName?: string
+	accountingStaffName?: string
 	lines: RsmiLine[]
 	recapitulation: RsmiRecapLine[]
 	onEditLine?: (lineId: string) => void
@@ -24,8 +24,8 @@ export function RsmiDocumentBody({
 	fundCluster,
 	serialNo,
 	reportDate,
-	supplyCustodian,
-	designatedAccountingStaff,
+	supplyCustodianName,
+	accountingStaffName,
 	lines,
 	recapitulation,
 	onEditLine,
@@ -144,12 +144,12 @@ export function RsmiDocumentBody({
 								<div className="grid grid-cols-2 gap-8 text-[10px] text-slate-700">
 									<div className="text-center">
 										<p className="mb-5">I hereby certify to the correctness of the above information.</p>
-										<p className="min-h-4 font-semibold uppercase">{supplyCustodian || "-"}</p>
+										<p className="min-h-4 font-semibold uppercase">{supplyCustodianName || "-"}</p>
 										<p className="mt-2 border-t border-slate-400 pt-1 uppercase">Signature over Printed Name of Supply and/or Property Custodian</p>
 									</div>
 									<div className="text-center">
 										<p className="mb-5">Posted by:</p>
-										<p className="min-h-4 font-semibold uppercase">{designatedAccountingStaff || "-"}</p>
+										<p className="min-h-4 font-semibold uppercase">{accountingStaffName || "-"}</p>
 										<p className="mt-2 border-t border-slate-400 pt-1 uppercase">Signature over Printed Name of Designated Accounting Staff</p>
 									</div>
 								</div>

@@ -4,8 +4,8 @@ export type RsmiBasicForm = {
 	fundCluster: string
 	serialNo: string
 	reportDate: string
-	supplyCustodian: string
-	designatedAccountingStaff: string
+	supplyCustodianName: string
+	accountingStaffName: string
 	totalIssuedQty: string
 	totalIssuedValue: string
 }
@@ -29,6 +29,20 @@ export type RsmiRecapLine = {
 	uacsCode: string
 	unitCost: string
 	totalCost: string
+}
+
+export type RsmiStatus = "Draft" | "Submitted" | "Approved"
+
+export type RsmiRecord = RsmiBasicForm & {
+	id: string
+	backendId?: number
+	lines: RsmiLine[]
+	recapitulation: RsmiRecapLine[]
+	status: RsmiStatus
+	createdAt: string
+	// Backward-compatible fields for previously saved payloads.
+	supplyCustodian?: string
+	designatedAccountingStaff?: string
 }
 
 export type RsmiRecapLineDraft = Omit<RsmiRecapLine, "id">

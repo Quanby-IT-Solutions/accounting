@@ -63,8 +63,8 @@ export function RsmiCreateForm({
 					<input type="date" value={basicForm.reportDate} onChange={e => onBasicFieldChange("reportDate", e.target.value)} className="w-full rounded-md border px-3 py-2 text-sm" />
 				</div>
 				<div className="grid gap-2 md:grid-cols-2">
-					<input value={basicForm.supplyCustodian} onChange={e => onBasicFieldChange("supplyCustodian", e.target.value)} placeholder="Supply and/or Property Custodian" className="w-full rounded-md border px-3 py-2 text-sm" />
-					<input value={basicForm.designatedAccountingStaff} onChange={e => onBasicFieldChange("designatedAccountingStaff", e.target.value)} placeholder="Designated Accounting Staff" className="w-full rounded-md border px-3 py-2 text-sm" />
+					<input value={basicForm.supplyCustodianName} onChange={e => onBasicFieldChange("supplyCustodianName", e.target.value)} placeholder="Supply and/or Property Custodian" className="w-full rounded-md border px-3 py-2 text-sm" />
+					<input value={basicForm.accountingStaffName} onChange={e => onBasicFieldChange("accountingStaffName", e.target.value)} placeholder="Designated Accounting Staff" className="w-full rounded-md border px-3 py-2 text-sm" />
 				</div>
 			</TabsContent>
 

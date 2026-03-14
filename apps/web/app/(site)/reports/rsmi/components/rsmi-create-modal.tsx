@@ -1,6 +1,7 @@
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 
-import { generateRsmiNo, type RsmiRecord } from "../hooks/use-rsmi"
+import { type RsmiRecord } from "../hooks/use-rsmi"
+import { generateRsmiNo } from "../hooks/use-rsmi-form"
 import type {
 	RsmiBasicForm,
 	RsmiLine,
@@ -36,6 +37,7 @@ type RsmiCreateModalProps = {
 	handleAddLine: () => void
 	handleAddRecap: () => void
 	handleEditLine: (id: string, index: number) => void
+	isSubmitting?: boolean
 }
 
 export function RsmiCreateModal({
@@ -63,6 +65,7 @@ export function RsmiCreateModal({
 	handleAddLine,
 	handleAddRecap,
 	handleEditLine,
+	isSubmitting,
 }: RsmiCreateModalProps) {
 	return (
 		<CreateRecordModal
@@ -70,7 +73,6 @@ export function RsmiCreateModal({
 			onOpenChange={nextOpen => {
 				onOpenChange(nextOpen)
 				if (!nextOpen) {
-					setSelectedRecord(null)
 					resetForm()
 				}
 			}}
@@ -80,6 +82,8 @@ export function RsmiCreateModal({
 			onSaveDraft={handleCreateRsmi}
 			onReset={resetForm}
 			onCreate={handleCreateRsmi}
+			isLoading={isSubmitting}
+			disabled={isSubmitting}
 			form={
 				<RsmiCreateForm
 					activeTab={activeTab}
@@ -106,8 +110,8 @@ export function RsmiCreateModal({
 						fundCluster={basicForm.fundCluster}
 						serialNo={basicForm.serialNo}
 						reportDate={basicForm.reportDate}
-						supplyCustodian={basicForm.supplyCustodian}
-						designatedAccountingStaff={basicForm.designatedAccountingStaff}
+						supplyCustodianName={basicForm.supplyCustodianName}
+						accountingStaffName={basicForm.accountingStaffName}
 						lines={lines}
 						recapitulation={recapitulation}
 						onEditLine={(id) => {
