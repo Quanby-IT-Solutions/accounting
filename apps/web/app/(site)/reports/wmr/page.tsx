@@ -146,6 +146,7 @@ export default function Page() {
 	const [statusFilter, setStatusFilter] = useState<WmrStatus | "All">("All")
 	const [actionReason, setActionReason] = useState("")
 	const [actionError, setActionError] = useState<string | null>(null)
+	const [isDownloading, setIsDownloading] = useState(false)
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
 
@@ -245,6 +246,43 @@ export default function Page() {
 
 	function handleFieldChange<K extends keyof WmrBasicForm>(field: K, value: WmrBasicForm[K]) {
 		setForm(prev => ({ ...prev, [field]: value }))
+	}
+
+	function getFilenameFromDisposition(value: string | null, fallback: string) {
+		if (!value) return fallback
+		const utf8Match = value.match(/filename\*=UTF-8''([^;]+)/i)
+		if (utf8Match?.[1]) return decodeURIComponent(utf8Match[1])
+		const plainMatch = value.match(/filename="?([^";]+)"?/i)
+		return plainMatch?.[1] ?? fallback
+	}
+
+	async function downloadRecordFile(id: string, format: "pdf" | "xlsx", defaultName?: string) {
+		try {
+			setIsDownloading(true)
+			setActionError(null)
+			const response = await fetch(`${API_BASE}/${id}/export/${format}`)
+			if (!response.ok) {
+				const err = await response.json().catch(() => ({}))
+				throw new Error((err as { message?: string })?.message ?? `HTTP ${response.status}`)
+			}
+
+			const blob = await response.blob()
+			const fallback = `${defaultName ?? `wmr-${id}`}.${format}`
+			const filename = getFilenameFromDisposition(
+				response.headers.get("content-disposition"),
+				fallback,
+			)
+			const url = window.URL.createObjectURL(blob)
+			const a = document.createElement("a")
+			a.href = url
+			a.download = filename
+			a.click()
+			window.URL.revokeObjectURL(url)
+		} catch (e: any) {
+			setActionError(e.message ?? "Failed to download file.")
+		} finally {
+			setIsDownloading(false)
+		}
 	}
 
 	// ── Validation ────────────────────────────────────────────────────────────
@@ -610,6 +648,16 @@ export default function Page() {
 															onClick: (target: WmrRecord) =>
 																updateStatus(target.id, "Cancelled"),
 														},
+															{
+																label: "Download PDF",
+																onClick: (target: WmrRecord) =>
+																	downloadRecordFile(target.id, "pdf", target.wmrNo),
+															},
+															{
+																label: "Download Excel",
+																onClick: (target: WmrRecord) =>
+																	downloadRecordFile(target.id, "xlsx", target.wmrNo),
+															},
 													]}
 												/>
 											</td>
@@ -658,9 +706,24 @@ export default function Page() {
 				}
 				preview={
 					<div>
-						<div className="mb-3 flex items-center justify-end">
-							<Button type="button" variant="outline" size="sm">
-								PDF Preview
+						<div className="mb-3 flex items-center justify-end gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={!editingId || isDownloading}
+								onClick={() => editingId && downloadRecordFile(editingId, "pdf", wmrNo)}
+							>
+								Download PDF
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={!editingId || isDownloading}
+								onClick={() => editingId && downloadRecordFile(editingId, "xlsx", wmrNo)}
+							>
+								Download Excel
 							</Button>
 						</div>
 						<WastematerialReportWmrDocumentPreview wmrNo={wmrNo} form={form} />

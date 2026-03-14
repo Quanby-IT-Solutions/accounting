@@ -1,4 +1,16 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post } from "@nestjs/common"
+import {
+	Body,
+	Controller,
+	Delete,
+	Get,
+	Param,
+	ParseIntPipe,
+	Patch,
+	Post,
+	Res,
+	StreamableFile,
+} from "@nestjs/common"
+import type { Response } from "express"
 
 import { WasteMaterialReportsService } from "./waste-material-reports.service"
 
@@ -22,6 +34,27 @@ export class WasteMaterialReportsController {
 	@Get(":id/items")
 	getItems(@Param("id", ParseIntPipe) id: number) {
 		return this.service.getItems(id)
+	}
+
+	// GET /waste-material-reports/:id/export/pdf
+	@Get(":id/export/pdf")
+	async exportPdf(@Param("id", ParseIntPipe) id: number, @Res({ passthrough: true }) res: Response) {
+		const { buffer, filename } = await this.service.exportPdf(id)
+		res.setHeader("Content-Type", "application/pdf")
+		res.setHeader("Content-Disposition", `attachment; filename=\"${filename}\"`)
+		return new StreamableFile(buffer)
+	}
+
+	// GET /waste-material-reports/:id/export/xlsx
+	@Get(":id/export/xlsx")
+	async exportXlsx(@Param("id", ParseIntPipe) id: number, @Res({ passthrough: true }) res: Response) {
+		const { buffer, filename } = await this.service.exportXlsx(id)
+		res.setHeader(
+			"Content-Type",
+			"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		)
+		res.setHeader("Content-Disposition", `attachment; filename=\"${filename}\"`)
+		return new StreamableFile(buffer)
 	}
 
 	// POST /waste-material-reports → create report + optional items

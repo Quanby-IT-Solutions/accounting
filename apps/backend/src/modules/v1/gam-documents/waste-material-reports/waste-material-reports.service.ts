@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
 import { desc, eq } from "drizzle-orm"
+import ExcelJS from "exceljs"
+import PDFDocument from "pdfkit"
 
 import { createDBClient } from "@repo/db/client"
 import { wasteMaterialReportItems, wasteMaterialReports } from "@repo/db/schema"
@@ -31,11 +33,39 @@ interface WmrCreateInput {
 	items?: WmrItemInput[]
 }
 
+type ExportFile = {
+	filename: string
+	buffer: Buffer
+}
+
 // ── Service ───────────────────────────────────────────────────────────────────
 
 @Injectable()
 export class WasteMaterialReportsService {
 	private readonly db = createDBClient()
+
+	private toIsoDate(value?: Date | string | null) {
+		if (!value) return "-"
+		const date = value instanceof Date ? value : new Date(value)
+		if (Number.isNaN(date.getTime())) return "-"
+		return date.toISOString().slice(0, 10)
+	}
+
+	private toCurrency(value?: string | number | null) {
+		const numeric = Number(value ?? 0)
+		return Number.isFinite(numeric)
+			? new Intl.NumberFormat("en-PH", {
+					style: "currency",
+					currency: "PHP",
+					minimumFractionDigits: 2,
+					maximumFractionDigits: 2,
+				}).format(numeric)
+			: "PHP 0.00"
+	}
+
+	private sanitizeFilename(value: string) {
+		return value.replace(/[^a-zA-Z0-9-_]+/g, "_")
+	}
 
 	// ── List all reports (with items) ────────────────────────────────────────
 	async list() {
@@ -71,6 +101,139 @@ export class WasteMaterialReportsService {
 			.orderBy(wasteMaterialReportItems.lineNo)
 
 		return { ...row, items }
+	}
+
+	async exportPdf(id: number): Promise<ExportFile> {
+		const report = await this.get(id)
+		const doc = new PDFDocument({ size: "A4", margin: 50 })
+		const chunks: Uint8Array[] = []
+
+		doc.on("data", chunk => chunks.push(chunk))
+
+		doc.fontSize(16).text("Waste Material Report (WMR)", { align: "center" })
+		doc.moveDown(1)
+		doc.fontSize(10)
+
+		const summaryRows: Array<[string, string]> = [
+			["WMR No", report.wmrNo],
+			["School Storage", report.schoolStorageName ?? "-"],
+			["Report Date", this.toIsoDate(report.reportDate)],
+			["Source Process", report.sourceProcess],
+			["Waste Type", report.wasteType],
+			["Quantity", String(report.quantity ?? "0")],
+			["Assessed Value", this.toCurrency(report.assessedValue)],
+			["Disposition", report.disposition],
+			["Reference Doc", report.referenceDoc ?? "-"],
+			["Status", report.status],
+		]
+
+		for (const [label, value] of summaryRows) {
+			doc.font("Helvetica-Bold").text(`${label}: `, { continued: true })
+			doc.font("Helvetica").text(value || "-")
+		}
+
+		doc.moveDown(1)
+		doc.font("Helvetica-Bold").text("Items", { underline: true })
+		doc.moveDown(0.5)
+
+		if (report.items.length === 0) {
+			doc.font("Helvetica").text("No line items.")
+		} else {
+			for (const item of report.items) {
+				doc
+					.font("Helvetica-Bold")
+					.text(`Line ${item.lineNo}: ${item.item}`)
+					.font("Helvetica")
+					.text(`Quantity: ${item.quantity}`)
+					.text(`Description: ${item.description ?? "-"}`)
+					.text(`Record of Sales: ${item.recordOfSales ?? "-"}`)
+					.text(`Official Receipt No: ${item.officialReceiptNo ?? "-"}`)
+					.text(`Sale Date: ${this.toIsoDate(item.saleDate)}`)
+					.text(`Amount: ${this.toCurrency(item.amount)}`)
+					.moveDown(0.75)
+			}
+		}
+
+		doc.end()
+
+		const buffer = await new Promise<Buffer>((resolve, reject) => {
+			doc.on("end", () => resolve(Buffer.concat(chunks.map(chunk => Buffer.from(chunk)))))
+			doc.on("error", reject)
+		})
+
+		return {
+			filename: `${this.sanitizeFilename(report.wmrNo || `wmr-${id}`)}.pdf`,
+			buffer,
+		}
+	}
+
+	async exportXlsx(id: number): Promise<ExportFile> {
+		const report = await this.get(id)
+		const workbook = new ExcelJS.Workbook()
+		workbook.creator = "PSMS"
+		workbook.created = new Date()
+
+		const summary = workbook.addWorksheet("Summary")
+		summary.columns = [
+			{ header: "Field", key: "field", width: 28 },
+			{ header: "Value", key: "value", width: 44 },
+		]
+
+		summary.addRows([
+			{ field: "WMR No", value: report.wmrNo },
+			{ field: "School Storage", value: report.schoolStorageName ?? "-" },
+			{ field: "Report Date", value: this.toIsoDate(report.reportDate) },
+			{ field: "Source Process", value: report.sourceProcess },
+			{ field: "Waste Type", value: report.wasteType },
+			{ field: "Quantity", value: String(report.quantity ?? "0") },
+			{ field: "Assessed Value", value: this.toCurrency(report.assessedValue) },
+			{ field: "Disposition", value: report.disposition },
+			{ field: "Reference Doc", value: report.referenceDoc ?? "-" },
+			{ field: "Status", value: report.status },
+		])
+
+		summary.getRow(1).font = { bold: true }
+		summary.views = [{ state: "frozen", ySplit: 1 }]
+
+		const itemsSheet = workbook.addWorksheet("Items")
+		itemsSheet.columns = [
+			{ header: "Line No", key: "lineNo", width: 10 },
+			{ header: "Item", key: "item", width: 28 },
+			{ header: "Quantity", key: "quantity", width: 12 },
+			{ header: "Description", key: "description", width: 32 },
+			{ header: "Record of Sales", key: "recordOfSales", width: 20 },
+			{ header: "Official Receipt No", key: "officialReceiptNo", width: 20 },
+			{ header: "Sale Date", key: "saleDate", width: 14 },
+			{ header: "Amount", key: "amount", width: 14 },
+		]
+
+		for (const item of report.items) {
+			itemsSheet.addRow({
+				lineNo: item.lineNo,
+				item: item.item,
+				quantity: String(item.quantity ?? "0"),
+				description: item.description ?? "-",
+				recordOfSales: item.recordOfSales ?? "-",
+				officialReceiptNo: item.officialReceiptNo ?? "-",
+				saleDate: this.toIsoDate(item.saleDate),
+				amount: this.toCurrency(item.amount),
+			})
+		}
+
+		if (report.items.length === 0) {
+			itemsSheet.addRow({ item: "No line items" })
+		}
+
+		itemsSheet.getRow(1).font = { bold: true }
+		itemsSheet.views = [{ state: "frozen", ySplit: 1 }]
+
+		const arrayBuffer = await workbook.xlsx.writeBuffer()
+		const buffer = Buffer.from(arrayBuffer)
+
+		return {
+			filename: `${this.sanitizeFilename(report.wmrNo || `wmr-${id}`)}.xlsx`,
+			buffer,
+		}
 	}
 
 	// ── Get items for a report ───────────────────────────────────────────────
