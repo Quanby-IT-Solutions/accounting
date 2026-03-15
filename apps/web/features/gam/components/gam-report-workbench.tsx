@@ -17,6 +17,8 @@ import { Button } from "@/core/components/ui/button"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { RISForm } from "@/features/gam/components/ris-form"
+import { RISPreview } from "@/features/gam/components/ris-preview"
 import {
 	ModuleMetricCard,
 	ModulePagination,
@@ -965,6 +967,11 @@ export function GamReportWorkbench({
 }: GamReportWorkbenchProps) {
 	const resolvedModuleKey = moduleKey ?? `reports-${reportCode.toLowerCase()}`
 	const schemaMetadata = resolveSchemaMetadata(reportCode, resolvedModuleKey, fields)
+	const initialRowState = useMemo(
+		() => buildInitialRows(reportCode, initialRows),
+		[reportCode, initialRows],
+	)
+	const initialExportLogs = useMemo<ExportLog[]>(() => [], [])
 	const {
 		value: rows,
 		setValue: setRows,
@@ -972,12 +979,12 @@ export function GamReportWorkbench({
 	} = useGamCollectionState<GamRow[]>({
 		moduleKey: resolvedModuleKey,
 		collectionKey: "rows",
-		initialValue: buildInitialRows(reportCode, initialRows),
+		initialValue: initialRowState,
 	})
 	const { value: exportLogs, setValue: setExportLogs } = useGamCollectionState<ExportLog[]>({
 		moduleKey: resolvedModuleKey,
 		collectionKey: "export-logs",
-		initialValue: [],
+		initialValue: initialExportLogs,
 	})
 	const [form, setForm] = useState<Record<string, string>>(() => buildInitialForm(fields))
 	const [tableRows, setTableRows] = useState<Record<string, string>[]>(() =>
@@ -1479,6 +1486,16 @@ export function GamReportWorkbench({
 						<div className="text-muted-foreground flex h-full items-center justify-center">
 							<p>View mode - see preview on the right</p>
 						</div>
+					) : reportCode === "RIS" && tableFields ? (
+						<RISForm
+							form={form}
+							setForm={setForm}
+							tableRows={tableRows}
+							setTableRows={setTableRows}
+							tableFields={tableFields}
+							onAddRow={() => setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])}
+							onRemoveRow={(index) => setTableRows(prev => prev.filter((_, i) => i !== index))}
+						/>
 					) : (
 						<div className="grid gap-3 md:grid-cols-2">
 							{fields.map(field => (
@@ -1555,100 +1572,136 @@ export function GamReportWorkbench({
 					)
 				}
 				preview={
-					<div>
-						{!viewMode && (
-							<div className="mb-3 flex items-center justify-end">
-								<Button type="button" variant="outline" size="sm" onClick={() => logExport("PDF")}>
-									PDF Preview
-								</Button>
-							</div>
-						)}
-						<div className={`rounded-md border bg-white p-6 ${viewMode ? "shadow-sm" : ""}`}>
-							<h4
-								className={`mb-4 text-center font-semibold tracking-wide ${viewMode ? "text-2xl" : "text-3xl"}`}
-							>
-								{title.toUpperCase()}
-							</h4>
-							<div
-								className={`grid gap-2 border p-3 text-xs ${viewMode ? "md:grid-cols-3" : "md:grid-cols-2"}`}
-							>
-								<p>
-									<span className="font-semibold">Document No:</span>{" "}
-									{viewMode && editingRowId
-										? editingRowId
-										: buildRecordId(reportCode, rows.length + 1)}
-								</p>
-								<p>
-									<span className="font-semibold">Prepared Date:</span>{" "}
-									{viewMode && editingRowId
-										? rows.find(r => r.id === editingRowId)?.updatedAt
-											? new Date(
-													rows.find(r => r.id === editingRowId)!.updatedAt
-												).toLocaleDateString("en-PH")
-											: "-"
-										: new Date().toLocaleDateString("en-PH")}
-								</p>
-								{viewMode && editingRowId && (
-									<p>
-										<span className="font-semibold">Status:</span>{" "}
-										<span
-											className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusClassName(rows.find(r => r.id === editingRowId)?.status || "Draft")}`}
-										>
-											{rows.find(r => r.id === editingRowId)?.status || "Draft"}
-										</span>
-									</p>
-								)}
-							</div>
-							<table className="mt-4 min-w-full border-collapse text-xs">
-								<thead>
-									<tr>
-										<th className="border bg-slate-50 p-2 text-left">Field</th>
-										<th className="border bg-slate-50 p-2 text-left">Value</th>
-									</tr>
-								</thead>
-								<tbody>
-									{previewFields.map(field => (
-										<tr key={`preview-${field.id}`}>
-											<td className="border p-2 align-top font-medium">{field.label}</td>
-											<td className="border p-2 align-top text-slate-700">
-												{form[field.id] || "-"}
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
-							{tableFields && tableFields.length > 0 && tableRows.length > 0 && (
-								<div className="mt-4">
-									<h5 className="mb-2 text-sm font-semibold">Table Details</h5>
-									<table className="min-w-full border-collapse text-xs">
-										<thead>
-											<tr>
-												{tableFields.map(field => (
-													<th
-														key={`table-header-${field.id}`}
-														className="border bg-gray-50 p-2 text-left"
-													>
-														{field.label}
-													</th>
-												))}
-											</tr>
-										</thead>
-										<tbody>
-											{tableRows.map((row, rowIndex) => (
-												<tr key={`table-row-${rowIndex}`}>
-													{tableFields.map(field => (
-														<td key={`table-cell-${rowIndex}-${field.id}`} className="border p-2">
-															{row[field.id] || "-"}
-														</td>
-													))}
-												</tr>
-											))}
-										</tbody>
-									</table>
+					reportCode === "RIS" ? (
+						<RISPreview
+							data={{
+								entityName: form.entityName ?? "",
+								fundCluster: form.fundCluster ?? "",
+								division: form.division ?? "",
+								office: form.office ?? "",
+								rcCode: form.rcCode ?? "",
+								risNo: form.risNo ?? "",
+								purpose: form.purpose ?? "",
+								requestedBy: form.requestedBy ?? "",
+								approvedBy: form.approvedBy ?? "",
+								issuedBy: form.issuedBy ?? "",
+								receivedBy: form.receivedBy ?? "",
+								requestedByDesig: form.requestedByDesig ?? "",
+								approvedByDesig: form.approvedByDesig ?? "",
+								issuedByDesig: form.issuedByDesig ?? "",
+								receivedByDesig: form.receivedByDesig ?? "",
+								requestedByDate: form.requestedByDate ?? "",
+								approvedByDate: form.approvedByDate ?? "",
+								issuedByDate: form.issuedByDate ?? "",
+								receivedByDate: form.receivedByDate ?? "",
+							}}
+							tableRows={tableRows.map(row => ({
+								stockNo: row.stockNo ?? "",
+								unit: row.unit ?? "",
+								description: row.description ?? "",
+								quantity: row.quantity ?? "",
+								stockYes: row.stockYes ?? "",
+								stockNo_: row.stockNo_ ?? "",
+								issueQuantity: row.issueQuantity ?? "",
+								remarks: row.remarks ?? "",
+							}))}
+						/>
+					) : (
+						<div>
+							{!viewMode && (
+								<div className="mb-3 flex items-center justify-end">
+									<Button type="button" variant="outline" size="sm" onClick={() => logExport("PDF")}>
+										PDF Preview
+									</Button>
 								</div>
 							)}
+							<div className={`rounded-md border bg-white p-6 ${viewMode ? "shadow-sm" : ""}`}>
+								<h4
+									className={`mb-4 text-center font-semibold tracking-wide ${viewMode ? "text-2xl" : "text-3xl"}`}
+								>
+									{title.toUpperCase()}
+								</h4>
+								<div
+									className={`grid gap-2 border p-3 text-xs ${viewMode ? "md:grid-cols-3" : "md:grid-cols-2"}`}
+								>
+									<p>
+										<span className="font-semibold">Document No:</span>{" "}
+										{viewMode && editingRowId
+											? editingRowId
+											: buildRecordId(reportCode, rows.length + 1)}
+									</p>
+									<p>
+										<span className="font-semibold">Prepared Date:</span>{" "}
+										{viewMode && editingRowId
+											? rows.find(r => r.id === editingRowId)?.updatedAt
+												? new Date(
+														rows.find(r => r.id === editingRowId)!.updatedAt
+													).toLocaleDateString("en-PH")
+												: "-"
+											: new Date().toLocaleDateString("en-PH")}
+									</p>
+									{viewMode && editingRowId && (
+										<p>
+											<span className="font-semibold">Status:</span>{" "}
+											<span
+												className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusClassName(rows.find(r => r.id === editingRowId)?.status || "Draft")}`}
+											>
+												{rows.find(r => r.id === editingRowId)?.status || "Draft"}
+											</span>
+										</p>
+									)}
+								</div>
+								<table className="mt-4 min-w-full border-collapse text-xs">
+									<thead>
+										<tr>
+											<th className="border bg-slate-50 p-2 text-left">Field</th>
+											<th className="border bg-slate-50 p-2 text-left">Value</th>
+										</tr>
+									</thead>
+									<tbody>
+										{previewFields.map(field => (
+											<tr key={`preview-${field.id}`}>
+												<td className="border p-2 align-top font-medium">{field.label}</td>
+												<td className="border p-2 align-top text-slate-700">
+													{form[field.id] || "-"}
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+								{tableFields && tableFields.length > 0 && tableRows.length > 0 && (
+									<div className="mt-4">
+										<h5 className="mb-2 text-sm font-semibold">Table Details</h5>
+										<table className="min-w-full border-collapse text-xs">
+											<thead>
+												<tr>
+													{tableFields.map(field => (
+														<th
+															key={`table-header-${field.id}`}
+															className="border bg-gray-50 p-2 text-left"
+														>
+															{field.label}
+														</th>
+													))}
+												</tr>
+											</thead>
+											<tbody>
+												{tableRows.map((row, rowIndex) => (
+													<tr key={`table-row-${rowIndex}`}>
+														{tableFields.map(field => (
+															<td key={`table-cell-${rowIndex}-${field.id}`} className="border p-2">
+																{row[field.id] || "-"}
+															</td>
+														))}
+													</tr>
+												))}
+											</tbody>
+										</table>
+									</div>
+								)}
+							</div>
 						</div>
-					</div>
+					)
 				}
 			/>
 		</PsmsModulePage>
