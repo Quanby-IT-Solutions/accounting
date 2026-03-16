@@ -55,7 +55,8 @@ export default function Page() {
 		handleApprove,
 		handleSubmit,
 		handleExport,
-		handleExportXlsx
+		handleExportXlsx,
+		editingLineId
 	} = useRsmi()
 
 	if (isHydrating) return <ModuleLoadingSkeleton />
@@ -124,6 +125,7 @@ export default function Page() {
 				handleAddLine={handleAddLine}
 				handleAddRecap={handleAddRecap}
 				handleEditLine={handleEditLine}
+				editingLineId={editingLineId}
 				isSubmitting={isSubmitting}
 			/>
 

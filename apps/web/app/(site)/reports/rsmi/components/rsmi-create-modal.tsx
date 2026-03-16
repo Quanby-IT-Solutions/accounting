@@ -37,6 +37,7 @@ type RsmiCreateModalProps = {
 	handleAddLine: () => void
 	handleAddRecap: () => void
 	handleEditLine: (id: string, index: number) => void
+	editingLineId?: string | null
 	isSubmitting?: boolean
 }
 
@@ -65,6 +66,7 @@ export function RsmiCreateModal({
 	handleAddLine,
 	handleAddRecap,
 	handleEditLine,
+	editingLineId,
 	isSubmitting,
 }: RsmiCreateModalProps) {
 	return (
@@ -97,6 +99,7 @@ export function RsmiCreateModal({
 					lineDraft={lineDraft}
 					onLineDraftChange={(field, value) => setLineDraft(prev => ({ ...prev, [field]: value }))}
 					onAddLine={handleAddLine}
+					editingLineId={editingLineId}
 					recapDraft={recapDraft}
 					onRecapDraftChange={(field, value) => setRecapDraft(prev => ({ ...prev, [field]: value }))}
 					onAddRecap={handleAddRecap}

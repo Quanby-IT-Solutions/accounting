@@ -45,104 +45,112 @@ status,
 }
 
 function mapBackendLinesToLocal(rows: BackendRsmiLine[]): RsmiLine[] {
-return [...rows]
-.sort((a, b) => a.lineNo - b.lineNo)
-.map(row => ({
-id: crypto.randomUUID(),
-risNo: row.risNo ?? "",
-responsibilityCenterCode: row.responsibilityCenterCode ?? "",
-stockNo: row.stockNo ?? "",
-item: row.item ?? "",
-unit: row.unit ?? "",
-quantityIssued: row.quantityIssued ?? "0",
-unitCost: row.unitCost ?? "0",
-amount: row.amount ?? "0",
-}))
+	return [...rows]
+		.sort((a, b) => a.lineNo - b.lineNo)
+		.map(row => ({
+			id: crypto.randomUUID(),
+			risNo: row.risNo ?? "",
+			responsibilityCenterCode: row.responsibilityCenterCode ?? "",
+			stockNo: row.stockNo ?? "",
+			item: row.item ?? "",
+			unit: row.unit ?? "",
+			quantityIssued: row.quantityIssued ?? "0",
+			unitCost: row.unitCost ?? "0",
+			amount: row.amount ?? "0",
+		}))
 }
 
 function mapBackendRecapsToLocal(
-supplyRows: BackendRsmiRecapSupplyRow[],
-accountingRows: BackendRsmiRecapAccountingRow[],
+	supplyRows: BackendRsmiRecapSupplyRow[],
+	accountingRows: BackendRsmiRecapAccountingRow[],
+	localLines: RsmiLine[]
 ): RsmiRecapLine[] {
-const byLineNo = new Map(accountingRows.map(row => [row.lineNo, row]))
-return [...supplyRows]
-.sort((a, b) => a.lineNo - b.lineNo)
-.map(supply => {
-const accounting = byLineNo.get(supply.lineNo)
-return {
-id: crypto.randomUUID(),
-stockNo: supply.stockNo ?? "",
-quantity: supply.quantity ?? "0",
-unitCost: accounting?.unitCost ?? "0",
-totalCost: accounting?.totalCost ?? "0",
-uacsCode: accounting?.uacsObjectCode ?? "",
-}
-})
+	const byLineNo = new Map(accountingRows.map(row => [row.lineNo, row]))
+	return [...supplyRows]
+		.sort((a, b) => a.lineNo - b.lineNo)
+		.map(supply => {
+			const accounting = byLineNo.get(supply.lineNo)
+			const lineId = localLines[supply.lineNo - 1]?.id
+			return {
+				id: crypto.randomUUID(),
+				stockNo: supply.stockNo ?? "",
+				quantity: supply.quantity ?? "0",
+				unitCost: accounting?.unitCost ?? "0",
+				totalCost: accounting?.totalCost ?? "0",
+				uacsCode: accounting?.uacsObjectCode ?? "",
+				lineId
+			}
+		})
 }
 
 async function syncBackendChildren(rsmiId: number, lines: RsmiLine[], recapitulation: RsmiRecapLine[]) {
-const [existingLines, existingSupplyRows, existingAccountingRows] = await Promise.all([
-rsmiApi.lines.list(rsmiId),
-rsmiApi.recapSupply.list(rsmiId),
-rsmiApi.recapAccounting.list(rsmiId),
-])
+	const [existingLines, existingSupplyRows, existingAccountingRows] = await Promise.all([
+		rsmiApi.lines.list(rsmiId),
+		rsmiApi.recapSupply.list(rsmiId),
+		rsmiApi.recapAccounting.list(rsmiId),
+	])
 
-await Promise.all([
-...existingLines.map(row => rsmiApi.lines.delete(rsmiId, row.id)),
-...existingSupplyRows.map(row => rsmiApi.recapSupply.delete(rsmiId, row.id)),
-...existingAccountingRows.map(row => rsmiApi.recapAccounting.delete(rsmiId, row.id)),
-])
+	await Promise.all([
+		...existingLines.map(row => rsmiApi.lines.delete(rsmiId, row.id)),
+		...existingSupplyRows.map(row => rsmiApi.recapSupply.delete(rsmiId, row.id)),
+		...existingAccountingRows.map(row => rsmiApi.recapAccounting.delete(rsmiId, row.id)),
+	])
 
-await Promise.all(
-lines.map((line, index) =>
-rsmiApi.lines.create(rsmiId, {
-lineNo: index + 1,
-risNo: line.risNo,
-responsibilityCenterCode: line.responsibilityCenterCode,
-stockNo: line.stockNo,
-item: line.item,
-unit: line.unit,
-quantityIssued: line.quantityIssued,
-unitCost: line.unitCost,
-amount: line.amount,
-}),
-),
-)
+	await Promise.all(
+		lines.map((line, index) =>
+			rsmiApi.lines.create(rsmiId, {
+				lineNo: index + 1,
+				risNo: line.risNo,
+				responsibilityCenterCode: line.responsibilityCenterCode,
+				stockNo: line.stockNo,
+				item: line.item,
+				unit: line.unit,
+				quantityIssued: line.quantityIssued,
+				unitCost: line.unitCost,
+				amount: line.amount,
+			}),
+		),
+	)
 
-await Promise.all(
-recapitulation.map((recap, index) =>
-rsmiApi.recapSupply.create(rsmiId, {
-lineNo: index + 1,
-stockNo: recap.stockNo,
-quantity: recap.quantity,
-}),
-),
-)
+	await Promise.all(
+		recapitulation.map((recap, index) => {
+			const lineIndex = lines.findIndex(l => l.id === recap.lineId)
+			const lineNo = lineIndex !== -1 ? lineIndex + 1 : index + 1
+			return rsmiApi.recapSupply.create(rsmiId, {
+				lineNo,
+				stockNo: recap.stockNo,
+				quantity: recap.quantity,
+			})
+		}),
+	)
 
-await Promise.all(
-recapitulation.map((recap, index) =>
-rsmiApi.recapAccounting.create(rsmiId, {
-lineNo: index + 1,
-unitCost: recap.unitCost,
-totalCost: recap.totalCost,
-uacsObjectCode: recap.uacsCode,
-}),
-),
-)
+	await Promise.all(
+		recapitulation.map((recap, index) => {
+			const lineIndex = lines.findIndex(l => l.id === recap.lineId)
+			const lineNo = lineIndex !== -1 ? lineIndex + 1 : index + 1
+			return rsmiApi.recapAccounting.create(rsmiId, {
+				lineNo,
+				unitCost: recap.unitCost,
+				totalCost: recap.totalCost,
+				uacsObjectCode: recap.uacsCode,
+			})
+		}),
+	)
 }
 
 async function hydrateRecordChildren(record: RsmiRecord): Promise<RsmiRecord> {
-if (!record.backendId) return record
-const [backendLines, supplyRows, accountingRows] = await Promise.all([
-rsmiApi.lines.list(record.backendId),
-rsmiApi.recapSupply.list(record.backendId),
-rsmiApi.recapAccounting.list(record.backendId),
-])
-return {
-...record,
-lines: mapBackendLinesToLocal(backendLines),
-recapitulation: mapBackendRecapsToLocal(supplyRows, accountingRows),
-}
+	if (!record.backendId) return record
+	const [backendLines, supplyRows, accountingRows] = await Promise.all([
+		rsmiApi.lines.list(record.backendId),
+		rsmiApi.recapSupply.list(record.backendId),
+		rsmiApi.recapAccounting.list(record.backendId),
+	])
+	const localLines = mapBackendLinesToLocal(backendLines)
+	return {
+		...record,
+		lines: localLines,
+		recapitulation: mapBackendRecapsToLocal(supplyRows, accountingRows, localLines),
+	}
 }
 
 export function useRsmi() {
