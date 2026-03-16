@@ -260,6 +260,8 @@ export const newReportConfigs = {
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
 			{ id: "serialNo", label: "Serial No.", type: "text", required: true },
 			{ id: "reportDate", label: "Date", type: "date", required: true },
+			{ id: "supplyCustodianName", label: "Supply and/or Property Custodian", type: "text", required: false },
+			{ id: "accountingStaffName", label: "Designated Accounting Staff", type: "text", required: false },
 			{ id: "risNo", label: "RIS No.", type: "text", required: true },
 			{
 				id: "responsibilityCenterCode",

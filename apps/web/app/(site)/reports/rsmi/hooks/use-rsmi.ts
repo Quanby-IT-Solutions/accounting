@@ -1,0 +1,452 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+
+import type { RsmiBasicForm, RsmiLine, RsmiRecapLine, RsmiRecord, RsmiStatus } from "../components/rsmi-types"
+export type { RsmiRecord, RsmiStatus }
+import { rsmiApi, type BackendRsmiLine, type BackendRsmiRecapAccountingRow, type BackendRsmiRecapSupplyRow } from "./use-rsmi-api"
+import { exportRsmiPdf, exportRsmiXlsx } from "./use-rsmi-export"
+import { generateRsmiNo, useRsmiForm } from "./use-rsmi-form"
+
+const INITIAL_RSMI_RECORDS: RsmiRecord[] = []
+
+function toStatus(value: string | null | undefined): RsmiStatus {
+if (value === "Approved" || value === "Submitted" || value === "Draft") return value
+return "Draft"
+}
+
+function formatNumeric(value: number) {
+if (!Number.isFinite(value)) return "0"
+return value.toFixed(2)
+}
+
+function computeTotals(lines: RsmiLine[]) {
+const totalIssuedQty = lines.reduce((sum, line) => sum + Number(line.quantityIssued || 0), 0)
+const totalIssuedValue = lines.reduce((sum, line) => sum + Number(line.amount || 0), 0)
+return {
+totalIssuedQty: formatNumeric(totalIssuedQty),
+totalIssuedValue: formatNumeric(totalIssuedValue),
+}
+}
+
+function buildBackendPayload(basicForm: RsmiBasicForm, lines: RsmiLine[], status: RsmiStatus) {
+const totals = computeTotals(lines)
+return {
+rsmiNo: basicForm.rsmiNo,
+entityName: basicForm.entityName,
+fundCluster: basicForm.fundCluster,
+serialNo: basicForm.serialNo,
+reportDate: basicForm.reportDate ? new Date(basicForm.reportDate).toISOString() : null,
+totalIssuedQty: totals.totalIssuedQty,
+totalIssuedValue: totals.totalIssuedValue,
+supplyCustodianName: basicForm.supplyCustodianName || null,
+accountingStaffName: basicForm.accountingStaffName || null,
+status,
+}
+}
+
+function mapBackendLinesToLocal(rows: BackendRsmiLine[]): RsmiLine[] {
+return [...rows]
+.sort((a, b) => a.lineNo - b.lineNo)
+.map(row => ({
+id: crypto.randomUUID(),
+risNo: row.risNo ?? "",
+responsibilityCenterCode: row.responsibilityCenterCode ?? "",
+stockNo: row.stockNo ?? "",
+item: row.item ?? "",
+unit: row.unit ?? "",
+quantityIssued: row.quantityIssued ?? "0",
+unitCost: row.unitCost ?? "0",
+amount: row.amount ?? "0",
+}))
+}
+
+function mapBackendRecapsToLocal(
+supplyRows: BackendRsmiRecapSupplyRow[],
+accountingRows: BackendRsmiRecapAccountingRow[],
+): RsmiRecapLine[] {
+const byLineNo = new Map(accountingRows.map(row => [row.lineNo, row]))
+return [...supplyRows]
+.sort((a, b) => a.lineNo - b.lineNo)
+.map(supply => {
+const accounting = byLineNo.get(supply.lineNo)
+return {
+id: crypto.randomUUID(),
+stockNo: supply.stockNo ?? "",
+quantity: supply.quantity ?? "0",
+unitCost: accounting?.unitCost ?? "0",
+totalCost: accounting?.totalCost ?? "0",
+uacsCode: accounting?.uacsObjectCode ?? "",
+}
+})
+}
+
+async function syncBackendChildren(rsmiId: number, lines: RsmiLine[], recapitulation: RsmiRecapLine[]) {
+const [existingLines, existingSupplyRows, existingAccountingRows] = await Promise.all([
+rsmiApi.lines.list(rsmiId),
+rsmiApi.recapSupply.list(rsmiId),
+rsmiApi.recapAccounting.list(rsmiId),
+])
+
+await Promise.all([
+...existingLines.map(row => rsmiApi.lines.delete(rsmiId, row.id)),
+...existingSupplyRows.map(row => rsmiApi.recapSupply.delete(rsmiId, row.id)),
+...existingAccountingRows.map(row => rsmiApi.recapAccounting.delete(rsmiId, row.id)),
+])
+
+await Promise.all(
+lines.map((line, index) =>
+rsmiApi.lines.create(rsmiId, {
+lineNo: index + 1,
+risNo: line.risNo,
+responsibilityCenterCode: line.responsibilityCenterCode,
+stockNo: line.stockNo,
+item: line.item,
+unit: line.unit,
+quantityIssued: line.quantityIssued,
+unitCost: line.unitCost,
+amount: line.amount,
+}),
+),
+)
+
+await Promise.all(
+recapitulation.map((recap, index) =>
+rsmiApi.recapSupply.create(rsmiId, {
+lineNo: index + 1,
+stockNo: recap.stockNo,
+quantity: recap.quantity,
+}),
+),
+)
+
+await Promise.all(
+recapitulation.map((recap, index) =>
+rsmiApi.recapAccounting.create(rsmiId, {
+lineNo: index + 1,
+unitCost: recap.unitCost,
+totalCost: recap.totalCost,
+uacsObjectCode: recap.uacsCode,
+}),
+),
+)
+}
+
+async function hydrateRecordChildren(record: RsmiRecord): Promise<RsmiRecord> {
+if (!record.backendId) return record
+const [backendLines, supplyRows, accountingRows] = await Promise.all([
+rsmiApi.lines.list(record.backendId),
+rsmiApi.recapSupply.list(record.backendId),
+rsmiApi.recapAccounting.list(record.backendId),
+])
+return {
+...record,
+lines: mapBackendLinesToLocal(backendLines),
+recapitulation: mapBackendRecapsToLocal(supplyRows, accountingRows),
+}
+}
+
+export function useRsmi() {
+const { value: records, setValue: setRecords, isHydrating } = useGamCollectionState<RsmiRecord[]>({
+moduleKey: "reports-rsmi",
+collectionKey: "records",
+initialValue: INITIAL_RSMI_RECORDS,
+})
+
+const hasLinkedBackendRef = useRef(false)
+const isSavingRef = useRef(false)
+const [isSubmitting, setIsSubmitting] = useState(false)
+const [search, setSearch] = useState("")
+const [statusFilter, setStatusFilter] = useState<RsmiStatus | "All">("All")
+const [isCreateOpen, setIsCreateOpen] = useState(false)
+const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+const [selectedRecord, setSelectedRecord] = useState<RsmiRecord | null>(null)
+const [page, setPage] = useState(1)
+
+const form = useRsmiForm(generateRsmiNo(records.length + 1))
+
+useEffect(() => {
+if (isHydrating || hasLinkedBackendRef.current || records.length === 0) return
+hasLinkedBackendRef.current = true
+
+void (async () => {
+try {
+const backendRows = await rsmiApi.list()
+if (backendRows.length === 0) return
+
+const byRsmiNo = new Map(backendRows.map(row => [row.rsmiNo, row]))
+let changed = false
+
+const nextRecords = records.map(record => {
+const backend = byRsmiNo.get(record.rsmiNo)
+if (!backend) return record
+
+const nextRecord: RsmiRecord = {
+...record,
+backendId: record.backendId ?? backend.id,
+supplyCustodianName: record.supplyCustodianName || backend.supplyCustodianName || record.supplyCustodian || "",
+accountingStaffName: record.accountingStaffName || backend.accountingStaffName || record.designatedAccountingStaff || "",
+status: record.status ?? toStatus(backend.status),
+}
+
+if (
+nextRecord.backendId !== record.backendId ||
+nextRecord.supplyCustodianName !== record.supplyCustodianName ||
+nextRecord.accountingStaffName !== record.accountingStaffName
+) {
+changed = true
+}
+
+return nextRecord
+})
+
+if (changed) setRecords(nextRecords)
+} catch (error) {
+console.error("Failed to link local RSMI records with backend ids", error)
+}
+})()
+}, [isHydrating, records, setRecords])
+
+const filteredRecords = useMemo(() => {
+return records.filter(record => {
+const matchesSearch = record.rsmiNo.toLowerCase().includes(search.toLowerCase()) || record.entityName.toLowerCase().includes(search.toLowerCase())
+const matchesStatus = statusFilter === "All" || record.status === statusFilter
+return matchesSearch && matchesStatus
+})
+}, [records, search, statusFilter])
+
+const pageSize = 10
+const paginatedRecords = filteredRecords.slice((page - 1) * pageSize, page * pageSize)
+
+const summary = useMemo(() => {
+return {
+total: records.length,
+draft: records.filter(r => r.status === "Draft").length,
+submitted: records.filter(r => r.status === "Submitted").length,
+approved: records.filter(r => r.status === "Approved").length,
+}
+}, [records])
+
+const handleCreateRsmi = async () => {
+if (isSavingRef.current) return
+isSavingRef.current = true
+setIsSubmitting(true)
+
+const targetStatus: RsmiStatus = "Submitted"
+const formWithNo: RsmiBasicForm = { ...form.basicForm, rsmiNo: form.rsmiNo || generateRsmiNo(records.length + 1) }
+const backendPayload = buildBackendPayload(formWithNo, form.lines, targetStatus)
+
+try {
+if (selectedRecord) {
+const saved = selectedRecord.backendId
+? await rsmiApi.update(selectedRecord.backendId, backendPayload)
+: await rsmiApi.create(backendPayload)
+await syncBackendChildren(saved.id, form.lines, form.recapitulation)
+
+const updatedRecords: RsmiRecord[] = records.map(r =>
+r.id === selectedRecord.id
+? {
+...r,
+...formWithNo,
+...computeTotals(form.lines),
+lines: form.lines,
+recapitulation: form.recapitulation,
+backendId: saved.id,
+status: targetStatus,
+}
+: r,
+)
+setRecords(updatedRecords)
+} else {
+const created = await rsmiApi.create(backendPayload)
+await syncBackendChildren(created.id, form.lines, form.recapitulation)
+const totals = computeTotals(form.lines)
+
+const newRecord: RsmiRecord = {
+...formWithNo,
+...totals,
+id: crypto.randomUUID(),
+backendId: created.id,
+lines: form.lines,
+recapitulation: form.recapitulation,
+status: targetStatus,
+createdAt: new Date().toISOString(),
+}
+setRecords([...records, newRecord])
+}
+} catch (error) {
+console.error("Failed to save RSMI header to backend", error)
+if (selectedRecord) {
+const updatedRecords: RsmiRecord[] = records.map(r =>
+r.id === selectedRecord.id ? { ...r, ...formWithNo, lines: form.lines, recapitulation: form.recapitulation, status: targetStatus } : r,
+)
+setRecords(updatedRecords)
+} else {
+const newRecord: RsmiRecord = {
+...formWithNo,
+...computeTotals(form.lines),
+id: crypto.randomUUID(),
+lines: form.lines,
+recapitulation: form.recapitulation,
+status: targetStatus,
+createdAt: new Date().toISOString(),
+}
+setRecords([...records, newRecord])
+}
+}
+
+setIsCreateOpen(false)
+form.resetForm(generateRsmiNo(records.length + 1))
+setSelectedRecord(null)
+isSavingRef.current = false
+setIsSubmitting(false)
+}
+
+const handleView = (record: RsmiRecord) => {
+setIsPreviewOpen(true)
+void (async () => {
+try {
+const hydrated = await hydrateRecordChildren(record)
+setSelectedRecord(hydrated)
+setRecords(records.map(r => (r.id === hydrated.id ? hydrated : r)))
+} catch (error) {
+console.error("Failed to load RSMI child rows", error)
+setSelectedRecord(record)
+}
+})()
+}
+
+const handleEdit = (record: RsmiRecord) => {
+void (async () => {
+let editable = record
+try {
+editable = await hydrateRecordChildren(record)
+setRecords(records.map(r => (r.id === editable.id ? editable : r)))
+} catch (error) {
+console.error("Failed to load RSMI child rows for edit", error)
+}
+setSelectedRecord(editable)
+form.loadRecord(editable)
+setIsCreateOpen(true)
+})()
+}
+
+const handleDelete = async (record: RsmiRecord) => {
+try {
+if (record.backendId) {
+await rsmiApi.delete(record.backendId)
+}
+} catch (error) {
+console.error("Failed to delete backend RSMI header", error)
+}
+setRecords(records.filter(r => r.id !== record.id))
+}
+
+const handleApprove = async (record: RsmiRecord | null = null) => {
+const targetRecord = record || selectedRecord
+if (!targetRecord) return
+try {
+if (targetRecord.backendId) {
+await rsmiApi.update(
+targetRecord.backendId,
+buildBackendPayload(
+{
+rsmiNo: targetRecord.rsmiNo,
+entityName: targetRecord.entityName,
+fundCluster: targetRecord.fundCluster,
+serialNo: targetRecord.serialNo,
+reportDate: targetRecord.reportDate,
+supplyCustodianName: targetRecord.supplyCustodianName ?? targetRecord.supplyCustodian ?? "",
+accountingStaffName: targetRecord.accountingStaffName ?? targetRecord.designatedAccountingStaff ?? "",
+totalIssuedQty: targetRecord.totalIssuedQty,
+totalIssuedValue: targetRecord.totalIssuedValue,
+},
+targetRecord.lines,
+"Approved",
+),
+)
+}
+} catch (error) {
+console.error("Failed to approve backend RSMI header", error)
+}
+setRecords(records.map(r => (r.id === targetRecord.id ? { ...r, status: "Approved" } : r)))
+if (selectedRecord && selectedRecord.id === targetRecord.id) {
+setSelectedRecord({ ...selectedRecord, status: "Approved" })
+}
+}
+
+const handleSubmit = async (record: RsmiRecord | null = null) => {
+const targetRecord = record || selectedRecord
+if (!targetRecord) return
+try {
+if (targetRecord.backendId) {
+await rsmiApi.update(
+targetRecord.backendId,
+buildBackendPayload(
+{
+rsmiNo: targetRecord.rsmiNo,
+entityName: targetRecord.entityName,
+fundCluster: targetRecord.fundCluster,
+serialNo: targetRecord.serialNo,
+reportDate: targetRecord.reportDate,
+supplyCustodianName: targetRecord.supplyCustodianName ?? targetRecord.supplyCustodian ?? "",
+accountingStaffName: targetRecord.accountingStaffName ?? targetRecord.designatedAccountingStaff ?? "",
+totalIssuedQty: targetRecord.totalIssuedQty,
+totalIssuedValue: targetRecord.totalIssuedValue,
+},
+targetRecord.lines,
+"Submitted",
+),
+)
+}
+} catch (error) {
+console.error("Failed to submit backend RSMI header", error)
+}
+setRecords(records.map(r => (r.id === targetRecord.id ? { ...r, status: "Submitted" } : r)))
+if (selectedRecord && selectedRecord.id === targetRecord.id) {
+setSelectedRecord({ ...selectedRecord, status: "Submitted" })
+}
+}
+
+const handleExport = (record: RsmiRecord | null = null) => {
+const targetRecord = record || selectedRecord
+if (!targetRecord) return
+exportRsmiPdf(targetRecord)
+}
+
+const handleExportXlsx = (record: RsmiRecord | null = null) => {
+const targetRecord = record || selectedRecord
+if (!targetRecord) return
+exportRsmiXlsx(targetRecord)
+}
+
+return {
+records,
+isHydrating,
+search,
+setSearch,
+statusFilter,
+setStatusFilter,
+isSubmitting,
+isCreateOpen,
+setIsCreateOpen,
+isPreviewOpen,
+setIsPreviewOpen,
+selectedRecord,
+setSelectedRecord,
+page,
+setPage,
+summary,
+filteredRecords,
+pageSize,
+paginatedRecords,
+...form,
+handleCreateRsmi,
+handleView,
+handleEdit,
+handleDelete,
+handleApprove,
+handleSubmit,
+handleExport,
+handleExportXlsx,
+}
+}
