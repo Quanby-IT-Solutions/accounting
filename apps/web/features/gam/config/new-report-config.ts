@@ -37,47 +37,131 @@ export const newReportConfigs = {
 		],
 		fields: [
 			// Section 1: Document Information
-			{ id: "entityName", label: "Entity Name", type: "text", required: true, placeholder: "e.g., State University" },
-			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true, placeholder: "e.g., NTF" },
-			{ id: "risNo", label: "RIS No.", type: "text", required: true, placeholder: "e.g., RIS-2026-001" },
-			
+			{
+				id: "entityName",
+				label: "Entity Name",
+				type: "text",
+				required: true,
+				placeholder: "e.g., State University",
+			},
+			{
+				id: "fundCluster",
+				label: "Fund Cluster",
+				type: "text",
+				required: true,
+				placeholder: "e.g., NTF",
+			},
+			{
+				id: "risNo",
+				label: "RIS No.",
+				type: "text",
+				required: true,
+				placeholder: "e.g., RIS-2026-001",
+			},
+
 			// Section 2: Requesting Office Information
-			{ id: "division", label: "Division", type: "text", required: true, placeholder: "e.g., Academic Affairs" },
-			{ id: "office", label: "Office", type: "text", required: true, placeholder: "e.g., Office of the Dean" },
-			{ id: "rcCode", label: "Responsibility Center Code", type: "text", required: true, placeholder: "e.g., RC-001" },
-			
+			{
+				id: "division",
+				label: "Division",
+				type: "text",
+				required: true,
+				placeholder: "e.g., Academic Affairs",
+			},
+			{
+				id: "office",
+				label: "Office",
+				type: "text",
+				required: true,
+				placeholder: "e.g., Office of the Dean",
+			},
+			{
+				id: "rcCode",
+				label: "Responsibility Center Code",
+				type: "text",
+				required: true,
+				placeholder: "e.g., RC-001",
+			},
+
 			// Section 3: Purpose
-			{ id: "purpose", label: "Purpose", type: "textarea", required: true, placeholder: "Describe the purpose of this requisition..." },
-			
+			{
+				id: "purpose",
+				label: "Purpose",
+				type: "textarea",
+				required: true,
+				placeholder: "Describe the purpose of this requisition...",
+			},
+
 			// Section 4: Requested By
 			{ id: "requestedBy", label: "Requested By (Printed Name)", type: "text", required: true },
 			{ id: "requestedByDesig", label: "Requested By (Designation)", type: "text", required: true },
 			{ id: "requestedByDate", label: "Requested By (Date)", type: "date", required: true },
-			
+
 			// Section 5: Approved By
 			{ id: "approvedBy", label: "Approved By (Printed Name)", type: "text", required: true },
 			{ id: "approvedByDesig", label: "Approved By (Designation)", type: "text", required: true },
 			{ id: "approvedByDate", label: "Approved By (Date)", type: "date", required: true },
-			
+
 			// Section 6: Issued By
 			{ id: "issuedBy", label: "Issued By (Printed Name)", type: "text", required: true },
 			{ id: "issuedByDesig", label: "Issued By (Designation)", type: "text", required: true },
 			{ id: "issuedByDate", label: "Issued By (Date)", type: "date", required: true },
-			
+
 			// Section 7: Received By
 			{ id: "receivedBy", label: "Received By (Printed Name)", type: "text", required: true },
 			{ id: "receivedByDesig", label: "Received By (Designation)", type: "text", required: true },
 			{ id: "receivedByDate", label: "Received By (Date)", type: "date", required: true },
 		],
 		tableFields: [
-			{ id: "stockNo", label: "Stock No.", type: "text", required: true, placeholder: "e.g., S-001" },
+			{
+				id: "stockNo",
+				label: "Stock No.",
+				type: "text",
+				required: true,
+				placeholder: "e.g., S-001",
+			},
 			{ id: "unit", label: "Unit", type: "text", required: true, placeholder: "e.g., pcs, box" },
-			{ id: "description", label: "Description", type: "text", required: true, placeholder: "Item description" },
-			{ id: "quantity", label: "Quantity (Requisitioned)", type: "text", required: true, placeholder: "e.g., 10" },
-			{ id: "stockYes", label: "Stock Available (Yes)", type: "text", required: false, placeholder: "✓" },
-			{ id: "stockNo_", label: "Stock Available (No)", type: "text", required: false, placeholder: "✓" },
-			{ id: "issueQuantity", label: "Issue Quantity", type: "text", required: true, placeholder: "e.g., 5" },
-			{ id: "remarks", label: "Remarks", type: "textarea", required: false, placeholder: "Additional notes..." },
+			{
+				id: "description",
+				label: "Description",
+				type: "text",
+				required: true,
+				placeholder: "Item description",
+			},
+			{
+				id: "quantity",
+				label: "Quantity (Requisitioned)",
+				type: "text",
+				required: true,
+				placeholder: "e.g., 10",
+			},
+			{
+				id: "stockYes",
+				label: "Stock Available (Yes)",
+				type: "text",
+				required: false,
+				placeholder: "✓",
+			},
+			{
+				id: "stockNo_",
+				label: "Stock Available (No)",
+				type: "text",
+				required: false,
+				placeholder: "✓",
+			},
+			{
+				id: "issueQuantity",
+				label: "Issue Quantity",
+				type: "text",
+				required: true,
+				placeholder: "e.g., 5",
+			},
+			{
+				id: "remarks",
+				label: "Remarks",
+				type: "textarea",
+				required: false,
+				placeholder: "Additional notes...",
+			},
 		],
 		initialRows: [],
 	},
@@ -260,8 +344,18 @@ export const newReportConfigs = {
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
 			{ id: "serialNo", label: "Serial No.", type: "text", required: true },
 			{ id: "reportDate", label: "Date", type: "date", required: true },
-			{ id: "supplyCustodianName", label: "Supply and/or Property Custodian", type: "text", required: false },
-			{ id: "accountingStaffName", label: "Designated Accounting Staff", type: "text", required: false },
+			{
+				id: "supplyCustodianName",
+				label: "Supply and/or Property Custodian",
+				type: "text",
+				required: false,
+			},
+			{
+				id: "accountingStaffName",
+				label: "Designated Accounting Staff",
+				type: "text",
+				required: false,
+			},
 			{ id: "risNo", label: "RIS No.", type: "text", required: true },
 			{
 				id: "responsibilityCenterCode",
@@ -462,6 +556,7 @@ export const newReportConfigs = {
 		title: "Property, Plant and Equipment Ledger Card (PPELC)",
 		description: "Property, Plant and Equipment Ledger Card (PPELC) maintenance.",
 		reportCode: "PPELC",
+		moduleKey: "reports-ppelc",
 		regulatoryBasis: "GAM Volume II prescribed PPE Ledger Card (PPELC).",
 		story:
 			"As an Accountant, I want PPELC records so cost and depreciation movement is reconciled.",

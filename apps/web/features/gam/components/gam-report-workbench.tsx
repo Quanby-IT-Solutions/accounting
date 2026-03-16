@@ -18,15 +18,6 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { IirupPreview } from "@/features/gam/components/iirup-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { PropertyCardPreview } from "@/features/gam/components/property-card-preview"
-import { RISForm } from "@/features/gam/components/ris-form"
-import { RISPreview } from "@/features/gam/components/ris-preview"
-import { SplcEntryForm } from "@/features/gam/components/splc-entry-form"
-import { SplcPreview } from "@/features/gam/components/splc-preview"
-import {
-	getInitialTableRowsForReport,
-	useSplcEntryEditor,
-} from "@/features/gam/splc-reports/use-splc-entry-editor"
 import {
 	ModuleMetricCard,
 	ModulePagination,
@@ -34,7 +25,17 @@ import {
 	ModuleSection,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
+import { PPELCPreview } from "@/features/gam/components/ppelc-preview"
+import { PropertyCardPreview } from "@/features/gam/components/property-card-preview"
+import { RISForm } from "@/features/gam/components/ris-form"
+import { RISPreview } from "@/features/gam/components/ris-preview"
+import { SplcEntryForm } from "@/features/gam/components/splc-entry-form"
+import { SplcPreview } from "@/features/gam/components/splc-preview"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	getInitialTableRowsForReport,
+	useSplcEntryEditor,
+} from "@/features/gam/splc-reports/use-splc-entry-editor"
 
 export type GamFieldType = "text" | "number" | "date" | "textarea" | "select"
 
@@ -106,7 +107,11 @@ export type GamReportWorkbenchProps = {
 	}) => Promise<boolean> | boolean
 	onUpdate?: (
 		id: string,
-		data: { values: Record<string, string>; tableRows?: Record<string, string>[]; status?: GamStatus }
+		data: {
+			values: Record<string, string>
+			tableRows?: Record<string, string>[]
+			status?: GamStatus
+		}
 	) => Promise<boolean> | boolean
 	onDelete?: (id: string) => Promise<void> | void
 	onStatusChange?: (id: string, status: GamStatus, note?: string) => Promise<void> | void
@@ -952,7 +957,7 @@ export function GamReportWorkbench({
 	const schemaMetadata = resolveSchemaMetadata(reportCode, resolvedModuleKey, fields)
 	const initialRowState = useMemo(
 		() => buildInitialRows(reportCode, initialRows),
-		[reportCode, initialRows],
+		[reportCode, initialRows]
 	)
 	const initialExportLogs = useMemo<ExportLog[]>(() => [], [])
 
@@ -1328,7 +1333,9 @@ export function GamReportWorkbench({
 				</ModuleSection>
 
 				<ModuleSection>
-					<div className={`rounded-lg border p-4 ${reportCode === "IIRUP" ? "bg-card text-card-foreground" : "bg-white"}`}>
+					<div
+						className={`rounded-lg border p-4 ${reportCode === "IIRUP" ? "bg-card text-card-foreground" : "bg-white"}`}
+					>
 						<ModuleSearchFilterRow>
 							<input
 								value={search}
@@ -1405,13 +1412,13 @@ export function GamReportWorkbench({
 														row={row}
 														onView={target => openViewModal(target)}
 														onEdit={target => openEditModal(target)}
-																		onDelete={target => {
-																			if (onDelete) {
-																				void onDelete(target.id)
-																				return
-																			}
-																			setRows(prev => prev.filter(current => current.id !== target.id))
-																		}}
+														onDelete={target => {
+															if (onDelete) {
+																void onDelete(target.id)
+																return
+															}
+															setRows(prev => prev.filter(current => current.id !== target.id))
+														}}
 														customActions={[
 															...(row.status === "Draft"
 																? [
@@ -1495,12 +1502,8 @@ export function GamReportWorkbench({
 				}
 				actionReason={actionReason}
 				onActionReasonChange={setActionReason}
-				onExportPdf={
-					viewMode && editingRowId ? () => logExport("PDF", editingRowId) : undefined
-				}
-				onExportXlsx={
-					viewMode && editingRowId ? () => logExport("XLSX", editingRowId) : undefined
-				}
+				onExportPdf={viewMode && editingRowId ? () => logExport("PDF", editingRowId) : undefined}
+				onExportXlsx={viewMode && editingRowId ? () => logExport("XLSX", editingRowId) : undefined}
 				onApprove={
 					viewMode && editingRowId
 						? () => {
@@ -1558,7 +1561,7 @@ export function GamReportWorkbench({
 							setTableRows={setTableRows}
 							tableFields={tableFields}
 							onAddRow={() => setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])}
-							onRemoveRow={(index) => setTableRows(prev => prev.filter((_, i) => i !== index))}
+							onRemoveRow={index => setTableRows(prev => prev.filter((_, i) => i !== index))}
 						/>
 					) : reportCode === "IIRUP" ? (
 						<div className="space-y-4">
@@ -1800,6 +1803,30 @@ export function GamReportWorkbench({
 								remarks: row.remarks ?? "",
 							}))}
 						/>
+					) : reportCode === "PPELC" ? (
+						<PPELCPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							propertyPlantEquipment={form.propertyPlantEquipment ?? ""}
+							description={form.description ?? ""}
+							objectAccountCode={form.objectAccountCode ?? ""}
+							estimatedUsefulLife={form.estimatedUsefulLife ?? ""}
+							rateOfDepreciation={form.rateOfDepreciation ?? ""}
+							entryDate={form.entryDate ?? ""}
+							reference={form.reference ?? ""}
+							qty={form.qty ?? ""}
+							receiptQty={form.receiptQty ?? ""}
+							unitCost={form.unitCost ?? ""}
+							totalCost={form.totalCost ?? ""}
+							accumulatedDepreciation={form.accumulatedDepreciation ?? ""}
+							accumulatedImpairmentLosses={form.accumulatedImpairmentLosses ?? ""}
+							adjustmentsIssuesTransfer={form.adjustmentsIssuesTransfer ?? ""}
+							adjustedCost={form.adjustedCost ?? ""}
+							repairHistory={form.repairHistory ?? ""}
+							natureOfRepair={form.natureOfRepair ?? ""}
+							amount={form.amount ?? ""}
+							ppelcNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+						/>
 					) : reportCode === "SPLC" ? (
 						<SplcPreview
 							entityName={form.entityName ?? ""}
@@ -1821,11 +1848,7 @@ export function GamReportWorkbench({
 								natureOfRepair: row.natureOfRepair ?? "",
 								amount: row.amount ?? "",
 							}))}
-							onEditEntry={
-								viewMode
-									? undefined
-									: entryIndex => editEntryFromPreview(entryIndex)
-							}
+							onEditEntry={viewMode ? undefined : entryIndex => editEntryFromPreview(entryIndex)}
 							onDeleteEntry={
 								viewMode ? undefined : entryIndex => deleteEntryFromPreview(entryIndex)
 							}
@@ -1835,7 +1858,12 @@ export function GamReportWorkbench({
 						<div>
 							{!viewMode && (
 								<div className="mb-3 flex items-center justify-end">
-									<Button type="button" variant="outline" size="sm" onClick={() => logExport("PDF")}>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() => logExport("PDF")}
+									>
 										PDF Preview
 									</Button>
 								</div>
@@ -1876,8 +1904,8 @@ export function GamReportWorkbench({
 										</p>
 									)}
 								</div>
-	
-							<table className="mt-4 min-w-full border-collapse text-xs">
+
+								<table className="mt-4 min-w-full border-collapse text-xs">
 									<thead>
 										<tr>
 											<th className="border bg-slate-50 p-2 text-left">Field</th>
@@ -1895,8 +1923,8 @@ export function GamReportWorkbench({
 										))}
 									</tbody>
 								</table>
-	
-							{tableFields && tableFields.length > 0 && tableRows.length > 0 && (
+
+								{tableFields && tableFields.length > 0 && tableRows.length > 0 && (
 									<div className="mt-4">
 										<h5 className="mb-2 text-sm font-semibold">Table Details</h5>
 										<table className="min-w-full border-collapse text-xs">
@@ -1917,7 +1945,11 @@ export function GamReportWorkbench({
 													<tr key={`table-row-${rowIndex}`}>
 														{tableFields.map(field => (
 															<td key={`table-cell-${rowIndex}-${field.id}`} className="border p-2">
-																{formatFieldValue(row[field.id] ?? "", field.type, field.numberType)}
+																{formatFieldValue(
+																	row[field.id] ?? "",
+																	field.type,
+																	field.numberType
+																)}
 															</td>
 														))}
 													</tr>
