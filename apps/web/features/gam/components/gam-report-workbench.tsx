@@ -15,6 +15,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
+import { IirupPreview } from "@/features/gam/components/iirup-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { PropertyCardPreview } from "@/features/gam/components/property-card-preview"
@@ -221,6 +222,71 @@ function formatFieldValue(
 	return value
 }
 
+function getIirupFieldSections(fields: GamField[]) {
+	const sectionOrder = [
+		{
+			label: "General Information",
+			fieldIds: [
+				"asAt",
+				"entityName",
+				"fundCluster",
+				"nameOfAccountableOfficer",
+				"designation",
+				"station",
+			],
+		},
+		{
+			label: "INVENTORY",
+			fieldIds: [
+				"inventory",
+				"dateAcquired",
+				"particularsArticles",
+				"propertyNo",
+				"qty",
+				"unitCost",
+				"totalCost",
+				"accumulatedDepreciation",
+				"carryingAmount",
+				"remarks",
+			],
+		},
+		{
+			label: "INSPECTION and DISPOSAL",
+			fieldIds: ["appraisedValue"],
+		},
+		{
+			label: "DISPOSAL",
+			fieldIds: ["disposal", "sale", "transfer", "destruction", "othersSpecify", "total"],
+		},
+		{
+			label: "RECORD OF SALES",
+			fieldIds: ["recordOfSalesOrNo", "recordOfSalesAmount"],
+		},
+		{
+			label: "Signatories",
+			fieldIds: [
+				"accountableOfficerSignatory",
+				"authorizedOfficialSignatory",
+				"accountableOfficerDesignationFooter",
+				"authorizedOfficialDesignation",
+				"inspectionOfficerSignatory",
+				"witnessSignatory",
+				"witnessDispositionDay",
+				"witnessDispositionMonth",
+			],
+		},
+	]
+
+	return sectionOrder
+		.map(section => ({
+			label: section.label,
+			fields: section.fieldIds
+				.map(id => fields.find(field => field.id === id))
+				.filter((field): field is GamField => Boolean(field)),
+		}))
+		.filter(section => section.fields.length > 0)
+}
+
 function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: GamField[]) {
 	const map: Record<
 		string,
@@ -415,6 +481,120 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 						"issueTransferDisposalOfficeOfficer",
 						"balanceQty",
 						"amount",
+						"remarks",
+						"createdAt",
+						"updatedAt",
+					],
+				},
+			],
+		},
+		IIRUP: {
+			table: "iirup_reports",
+			columns: [
+				"id",
+				"iirupNo",
+				"asAt",
+				"entityName",
+				"fundCluster",
+				"nameOfAccountableOfficer",
+				"designation",
+				"station",
+				"disposal",
+				"sale",
+				"transfer",
+				"destruction",
+				"othersSpecify",
+				"total",
+				"appraisedValue",
+				"recordOfSalesOrNo",
+				"recordOfSalesAmount",
+				"accountableOfficerSignatory",
+				"authorizedOfficialSignatory",
+				"accountableOfficerDesignationFooter",
+				"authorizedOfficialDesignation",
+				"inspectionOfficerSignatory",
+				"witnessSignatory",
+				"witnessDispositionDay",
+				"witnessDispositionMonth",
+				"propertyNo",
+				"description",
+				"condition",
+				"recommendedDisposition",
+				"inspectionDate",
+				"committeeLead",
+				"status",
+				"createdById",
+				"approvedById",
+				"createdAt",
+				"updatedAt",
+				"lineNo",
+				"inventory",
+				"dateAcquired",
+				"particularsArticles",
+				"qty",
+				"unitCost",
+				"totalCost",
+				"accumulatedDepreciation",
+				"carryingAmount",
+				"remarks",
+			],
+			tables: [
+				{
+					name: "iirup_reports",
+					columns: [
+						"id",
+						"iirupNo",
+						"asAt",
+						"entityName",
+						"fundCluster",
+						"nameOfAccountableOfficer",
+						"designation",
+						"station",
+						"disposal",
+						"sale",
+						"transfer",
+						"destruction",
+						"othersSpecify",
+						"total",
+						"appraisedValue",
+						"recordOfSalesOrNo",
+						"recordOfSalesAmount",
+						"accountableOfficerSignatory",
+						"authorizedOfficialSignatory",
+						"accountableOfficerDesignationFooter",
+						"authorizedOfficialDesignation",
+						"inspectionOfficerSignatory",
+						"witnessSignatory",
+						"witnessDispositionDay",
+						"witnessDispositionMonth",
+						"propertyNo",
+						"description",
+						"condition",
+						"recommendedDisposition",
+						"inspectionDate",
+						"committeeLead",
+						"status",
+						"createdById",
+						"approvedById",
+						"createdAt",
+						"updatedAt",
+					],
+				},
+				{
+					name: "iirup_report_items",
+					columns: [
+						"id",
+						"iirupReportId",
+						"lineNo",
+						"inventory",
+						"dateAcquired",
+						"particularsArticles",
+						"propertyNo",
+						"qty",
+						"unitCost",
+						"totalCost",
+						"accumulatedDepreciation",
+						"carryingAmount",
 						"remarks",
 						"createdAt",
 						"updatedAt",
@@ -1116,18 +1296,18 @@ export function GamReportWorkbench({
 				</ModuleSection>
 
 				<ModuleSection>
-					<div className="rounded-lg border bg-white p-4">
+					<div className={`rounded-lg border p-4 ${reportCode === "IIRUP" ? "bg-card text-card-foreground" : "bg-white"}`}>
 						<ModuleSearchFilterRow>
 							<input
 								value={search}
 								onChange={event => setSearch(event.target.value)}
 								placeholder="Search records"
-								className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+								className={`rounded-md border px-3 py-2 text-sm md:col-span-2 ${reportCode === "IIRUP" ? "bg-background text-foreground" : "bg-white"}`}
 							/>
 							<select
 								value={statusFilter}
 								onChange={event => setStatusFilter(event.target.value as GamStatus | "All")}
-								className="rounded-md border px-3 py-2 text-sm"
+								className={`rounded-md border px-3 py-2 text-sm ${reportCode === "IIRUP" ? "bg-background text-foreground" : "bg-white"}`}
 							>
 								<option value="All">All Statuses</option>
 								<option value="Draft">Draft</option>
@@ -1342,6 +1522,31 @@ export function GamReportWorkbench({
 							onAddRow={() => setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])}
 							onRemoveRow={(index) => setTableRows(prev => prev.filter((_, i) => i !== index))}
 						/>
+					) : reportCode === "IIRUP" ? (
+						<div className="space-y-4">
+							{getIirupFieldSections(fields).map(section => (
+								<div key={section.label} className="space-y-3">
+									<div className="border-b border-emerald-500 pb-1">
+										<p className="text-xs font-semibold tracking-wide text-emerald-700">
+											{section.label}
+										</p>
+									</div>
+									<div className="space-y-3">
+										{section.fields.map(field => (
+											<div key={field.id}>
+												<label className="mb-1 block text-xs font-medium">
+													{field.label}
+													{field.required ? " *" : ""}
+												</label>
+												{renderFieldInput(field, form[field.id] ?? "", value =>
+													setForm(prev => ({ ...prev, [field.id]: value }))
+												)}
+											</div>
+										))}
+									</div>
+								</div>
+							))}
+						</div>
 					) : tableFields && tableFields.length > 0 ? (
 						<Tabs defaultValue="basic">
 							<TabsList className="grid w-full grid-cols-2">
@@ -1465,6 +1670,45 @@ export function GamReportWorkbench({
 								amount: row.amount ?? "",
 								remarks: row.remarks ?? "",
 							}))}
+						/>
+					) : reportCode === "IIRUP" ? (
+						<IirupPreview
+							entityName={form.entityName ?? ""}
+							nameOfAccountableOfficer={form.nameOfAccountableOfficer ?? ""}
+							designation={form.designation ?? ""}
+							station={form.station ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							asAt={form.asAt ?? ""}
+							iiruspNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+							requestedBy={form.accountableOfficerSignatory ?? ""}
+							approvedBy={form.authorizedOfficialSignatory ?? ""}
+							accountableOfficerDesignation={form.accountableOfficerDesignationFooter ?? ""}
+							authorizedOfficialDesignation={form.authorizedOfficialDesignation ?? ""}
+							inspectionOfficerSignatory={form.inspectionOfficerSignatory ?? ""}
+							witnessSignatory={form.witnessSignatory ?? ""}
+							witnessDispositionDay={form.witnessDispositionDay ?? ""}
+							witnessDispositionMonth={form.witnessDispositionMonth ?? ""}
+							entries={[
+								{
+									dateAcquired: form.dateAcquired ?? "",
+									particularsArticles: form.particularsArticles ?? "",
+									propertyNo: form.propertyNo ?? "",
+									qty: form.qty ?? "",
+									unitCost: form.unitCost ?? "",
+									totalCost: form.totalCost ?? "",
+									accumulatedDepreciation: form.accumulatedDepreciation ?? "",
+									carryingAmount: form.carryingAmount ?? "",
+									remarks: form.remarks ?? "",
+									sale: form.sale ?? "",
+									transfer: form.transfer ?? "",
+									destruction: form.destruction ?? "",
+									othersSpecify: form.othersSpecify ?? "",
+									total: form.total ?? "",
+									appraisedValue: form.appraisedValue ?? "",
+									recordOfSalesOrNo: form.recordOfSalesOrNo ?? "",
+									recordOfSalesAmount: form.recordOfSalesAmount ?? "",
+								},
+							]}
 						/>
 					) : reportCode === "RIS" ? (
 						<RISPreview

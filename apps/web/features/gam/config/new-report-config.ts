@@ -443,6 +443,18 @@ export const newReportConfigs = {
 				type: "text",
 				required: true,
 			},
+			{
+				id: "witnessDispositionDay",
+				label: "Witness Disposition Day",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "witnessDispositionMonth",
+				label: "Witness Disposition Month",
+				type: "text",
+				required: true,
+			},
 		],
 		initialRows: [],
 	},
