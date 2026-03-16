@@ -1,6 +1,6 @@
 "use client"
 
-import type { CSSProperties } from "react"
+import { useState, type CSSProperties } from "react"
 
 const FIXED_ROWS = 12
 
@@ -25,7 +25,10 @@ export type SplcPreviewProps = {
 	description: string
 	uacsObjectCode?: string
 	repairHistory?: string
-	entry: SplcEntryRow
+	entries: SplcEntryRow[]
+	onEditEntry?: (entryIndex: number) => void
+	onDeleteEntry?: (entryIndex: number) => void
+	activeEntryIndex?: number | null
 }
 
 function fmtDate(value: string) {
@@ -82,10 +85,14 @@ export function SplcPreview({
 	description,
 	uacsObjectCode,
 	repairHistory,
-	entry,
+	entries,
+	onEditEntry,
+	onDeleteEntry,
+	activeEntryIndex,
 }: SplcPreviewProps) {
+	const [hoveredEntryIndex, setHoveredEntryIndex] = useState<number | null>(null)
 	const rows: (SplcEntryRow | null)[] = Array.from({ length: FIXED_ROWS }, (_, index) =>
-		index === 0 ? entry : null,
+		entries[index] ?? null,
 	)
 
 	return (
@@ -177,9 +184,70 @@ export function SplcPreview({
 						</tr>
 					</thead>
 					<tbody>
-						{rows.map((row, index) => (
-							<tr key={index}>
-								<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtDate(row.entryDate) : ""}</td>
+						{rows.map((row, index) => {
+							const hasEntry = row !== null
+							const isHovered = hoveredEntryIndex === index
+							const isActive = activeEntryIndex === index
+
+							return (
+								<tr
+									key={index}
+									onMouseEnter={() => {
+										if (hasEntry) setHoveredEntryIndex(index)
+									}}
+									onMouseLeave={() => {
+										if (hoveredEntryIndex === index) setHoveredEntryIndex(null)
+									}}
+									style={isActive ? { backgroundColor: "#fff8e1" } : undefined}
+								>
+									<td style={{ ...tdBase, textAlign: "center", position: "relative" }}>
+										{row ? fmtDate(row.entryDate) : ""}
+										{hasEntry && isHovered ? (
+											<span
+												style={{
+													position: "absolute",
+													top: "1px",
+													right: "1px",
+													display: "flex",
+													gap: "2px",
+												}}
+											>
+												{onEditEntry ? (
+													<button
+														type="button"
+														onClick={() => onEditEntry(index)}
+														style={{
+															fontSize: "6.5pt",
+															lineHeight: 1,
+															padding: "2px 4px",
+															border: "1px solid #475569",
+															backgroundColor: "#f8fafc",
+															cursor: "pointer",
+														}}
+													>
+														Edit
+													</button>
+												) : null}
+												{onDeleteEntry ? (
+													<button
+														type="button"
+														onClick={() => onDeleteEntry(index)}
+														style={{
+															fontSize: "6.5pt",
+															lineHeight: 1,
+															padding: "2px 4px",
+															border: "1px solid #b91c1c",
+															backgroundColor: "#fef2f2",
+															color: "#b91c1c",
+															cursor: "pointer",
+														}}
+													>
+														Delete
+													</button>
+												) : null}
+											</span>
+										) : null}
+									</td>
 								<td style={tdBase}>{row?.reference ?? ""}</td>
 								<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtQty(row.receiptQty) : ""}</td>
 								<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.unitCost) : ""}</td>
@@ -192,7 +260,8 @@ export function SplcPreview({
 								<td style={tdBase}>{row?.natureOfRepair ?? ""}</td>
 								<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.amount) : ""}</td>
 							</tr>
-						))}
+							)
+						})}
 					</tbody>
 				</table>
 			</div>

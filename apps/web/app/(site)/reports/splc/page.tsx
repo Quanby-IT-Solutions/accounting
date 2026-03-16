@@ -35,7 +35,6 @@ export default function Page() {
 	const rows = useMemo<GamRow[]>(() => {
 		const reports = query.data ?? []
 		return reports.map(report => {
-			const firstEntry = report.entries?.[0]
 			return {
 				id: report.splcNo,
 				values: {
@@ -45,17 +44,19 @@ export default function Page() {
 					description: report.description ?? "",
 					uacsObjectCode: report.uacsObjectCode ?? "",
 					repairHistory: report.repairHistory ?? "",
-					entryDate: firstEntry?.entryDate ?? "",
-					reference: firstEntry?.reference ?? "",
-					receiptQty: firstEntry?.receiptQty ?? "",
-					unitCost: firstEntry?.unitCost ?? "",
-					totalCost: firstEntry?.totalCost ?? "",
-					issuesTransfersAdjustments: firstEntry?.issuesTransfersAdjustments ?? "",
-					accumulatedImpairmentLosses: firstEntry?.accumulatedImpairmentLosses ?? "",
-					adjustedCost: firstEntry?.adjustedCost ?? "",
-					natureOfRepair: firstEntry?.natureOfRepair ?? "",
-					amount: firstEntry?.amount ?? "",
 				},
+				tableRows: (report.entries ?? []).map(entry => ({
+					entryDate: entry.entryDate ?? "",
+					reference: entry.reference ?? "",
+					receiptQty: entry.receiptQty ?? "",
+					unitCost: entry.unitCost ?? "",
+					totalCost: entry.totalCost ?? "",
+					issuesTransfersAdjustments: entry.issuesTransfersAdjustments ?? "",
+					accumulatedImpairmentLosses: entry.accumulatedImpairmentLosses ?? "",
+					adjustedCost: entry.adjustedCost ?? "",
+					natureOfRepair: entry.natureOfRepair ?? "",
+					amount: entry.amount ?? "",
+				})),
 				status: toGamStatus(report.status),
 				updatedAt: report.updatedAt ?? report.createdAt ?? new Date().toISOString(),
 				updatedBy: "reports.user",
@@ -66,8 +67,21 @@ export default function Page() {
 	const handleCreate = async (data: {
 		values: Record<string, string>
 		tableRows?: Record<string, string>[]
+		status?: GamStatus
 	}): Promise<boolean> => {
 		const values = data.values
+		const entries = (data.tableRows ?? []).map(row => ({
+			entryDate: row.entryDate || undefined,
+			reference: row.reference || undefined,
+			receiptQty: row.receiptQty || undefined,
+			unitCost: row.unitCost || undefined,
+			totalCost: row.totalCost || undefined,
+			issuesTransfersAdjustments: row.issuesTransfersAdjustments || undefined,
+			accumulatedImpairmentLosses: row.accumulatedImpairmentLosses || undefined,
+			adjustedCost: row.adjustedCost || undefined,
+			natureOfRepair: row.natureOfRepair || undefined,
+			amount: row.amount || undefined,
+		}))
 		try {
 			await createMutation.mutateAsync({
 				entityName: values.entityName || undefined,
@@ -76,20 +90,8 @@ export default function Page() {
 				description: values.description || undefined,
 				uacsObjectCode: values.uacsObjectCode || undefined,
 				repairHistory: values.repairHistory || undefined,
-				entries: [
-					{
-						entryDate: values.entryDate || undefined,
-						reference: values.reference || undefined,
-						receiptQty: values.receiptQty || undefined,
-						unitCost: values.unitCost || undefined,
-						totalCost: values.totalCost || undefined,
-						issuesTransfersAdjustments: values.issuesTransfersAdjustments || undefined,
-						accumulatedImpairmentLosses: values.accumulatedImpairmentLosses || undefined,
-						adjustedCost: values.adjustedCost || undefined,
-						natureOfRepair: values.natureOfRepair || undefined,
-						amount: values.amount || undefined,
-					},
-				],
+				status: data.status,
+				entries,
 			})
 			return true
 		} catch {
@@ -99,9 +101,25 @@ export default function Page() {
 
 	const handleUpdate = async (
 		id: string,
-		data: { values: Record<string, string>; tableRows?: Record<string, string>[] }
+		data: {
+			values: Record<string, string>
+			tableRows?: Record<string, string>[]
+			status?: GamStatus
+		}
 	): Promise<boolean> => {
 		const values = data.values
+		const entries = (data.tableRows ?? []).map(row => ({
+			entryDate: row.entryDate || undefined,
+			reference: row.reference || undefined,
+			receiptQty: row.receiptQty || undefined,
+			unitCost: row.unitCost || undefined,
+			totalCost: row.totalCost || undefined,
+			issuesTransfersAdjustments: row.issuesTransfersAdjustments || undefined,
+			accumulatedImpairmentLosses: row.accumulatedImpairmentLosses || undefined,
+			adjustedCost: row.adjustedCost || undefined,
+			natureOfRepair: row.natureOfRepair || undefined,
+			amount: row.amount || undefined,
+		}))
 		try {
 			await updateMutation.mutateAsync({
 				id,
@@ -111,20 +129,8 @@ export default function Page() {
 				description: values.description || undefined,
 				uacsObjectCode: values.uacsObjectCode || undefined,
 				repairHistory: values.repairHistory || undefined,
-				entries: [
-					{
-						entryDate: values.entryDate || undefined,
-						reference: values.reference || undefined,
-						receiptQty: values.receiptQty || undefined,
-						unitCost: values.unitCost || undefined,
-						totalCost: values.totalCost || undefined,
-						issuesTransfersAdjustments: values.issuesTransfersAdjustments || undefined,
-						accumulatedImpairmentLosses: values.accumulatedImpairmentLosses || undefined,
-						adjustedCost: values.adjustedCost || undefined,
-						natureOfRepair: values.natureOfRepair || undefined,
-						amount: values.amount || undefined,
-					},
-				],
+				status: data.status,
+				entries,
 			})
 			return true
 		} catch {

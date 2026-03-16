@@ -53,6 +53,7 @@ export const CreateSplcReportSchema = z.object({
 	acquisitionCost: z.string().optional(),
 	accumulatedDepreciation: z.string().optional(),
 	bookValue: z.string().optional(),
+	status: z.string().optional(),
 	entries: z
 		.array(
 			z.object({

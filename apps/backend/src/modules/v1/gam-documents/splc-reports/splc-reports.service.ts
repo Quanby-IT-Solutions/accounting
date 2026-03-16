@@ -53,7 +53,7 @@ export class SplcReportsService {
 				acquisitionCost: input.acquisitionCost ?? "0",
 				accumulatedDepreciation: input.accumulatedDepreciation ?? "0",
 				bookValue: input.bookValue ?? "0",
-				status: "Draft",
+				status: input.status ?? "Draft",
 				createdAt: new Date(),
 				updatedAt: new Date(),
 			})
