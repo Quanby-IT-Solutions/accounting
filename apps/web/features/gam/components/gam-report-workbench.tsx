@@ -1424,11 +1424,11 @@ export function GamReportWorkbench({
 																: []),
 															{
 																label: "Export PDF",
-																onClick: () => logExport("PDF"),
+																onClick: (target: GamRow) => logExport("PDF", target.id),
 															},
 															{
 																label: "Export XLSX",
-																onClick: () => logExport("XLSX"),
+																onClick: (target: GamRow) => logExport("XLSX", target.id),
 															},
 														]}
 													/>
@@ -1495,6 +1495,12 @@ export function GamReportWorkbench({
 				}
 				actionReason={actionReason}
 				onActionReasonChange={setActionReason}
+				onExportPdf={
+					viewMode && editingRowId ? () => logExport("PDF", editingRowId) : undefined
+				}
+				onExportXlsx={
+					viewMode && editingRowId ? () => logExport("XLSX", editingRowId) : undefined
+				}
 				onApprove={
 					viewMode && editingRowId
 						? () => {

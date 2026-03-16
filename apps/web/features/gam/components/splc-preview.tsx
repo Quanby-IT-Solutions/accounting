@@ -114,40 +114,53 @@ export function SplcPreview({
 				</div>
 
 				<table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "4mm", tableLayout: "fixed" }}>
+					<colgroup>
+						<col style={{ width: "8%" }} />
+						<col style={{ width: "13%" }} />
+						<col style={{ width: "8%" }} />
+						<col style={{ width: "9%" }} />
+						<col style={{ width: "9%" }} />
+						<col style={{ width: "11%" }} />
+						<col style={{ width: "10%" }} />
+						<col style={{ width: "9%" }} />
+						<col style={{ width: "11%" }} />
+						<col style={{ width: "12%" }} />
+					</colgroup>
 					<tbody>
 						<tr>
-							<td style={{ width: "65%", borderBottom: BORDER, padding: "1mm 0" }}>
+							<td colSpan={7} style={{ borderBottom: BORDER, padding: "1mm 0" }}>
 								<span style={{ fontWeight: 700 }}>Entity Name : </span>
 								{entityName}
 							</td>
-							<td style={{ width: "35%", borderBottom: BORDER, padding: "1mm 0 1mm 6mm" }}>
+							<td colSpan={3} style={{ borderBottom: BORDER, padding: "1mm 0 1mm 6mm" }}>
 								<span style={{ fontWeight: 700 }}>Fund Cluster: </span>
 								{fundCluster}
 							</td>
 						</tr>
 						<tr>
-							<td style={{ borderBottom: BORDER, padding: "1mm 0" }}>
+							<td colSpan={7} style={{ borderBottom: BORDER, padding: "1mm 0" }}>
 								<span style={{ fontWeight: 700 }}>Semi-expendable Property : </span>
 								{semiExpendableProperty}
 							</td>
-							<td style={{ borderBottom: BORDER, padding: "1mm 0 1mm 6mm" }}>
+							<td colSpan={3} style={{ borderBottom: BORDER, padding: "1mm 0 1mm 6mm" }}>
 								<span style={{ fontWeight: 700 }}>Semi-expendable Property Number: </span>
 								{semiExpendablePropertyNumber ?? ""}
 							</td>
 						</tr>
 						<tr>
-							<td style={{ width: "46%", borderBottom: BORDER, padding: "1mm 0" }}>
+							<td colSpan={5} style={{ borderBottom: BORDER, padding: "1mm 0" }}>
 								<span style={{ fontWeight: 700 }}>Description : </span>
 								{description}
 							</td>
-							<td style={{ width: "27%", borderBottom: BORDER, padding: "1mm 0 1mm 6mm" }}>
+							<td colSpan={3} style={{ borderBottom: BORDER, padding: "1mm 0 1mm 6mm" }}>
 								<span style={{ fontWeight: 700 }}>UACS Object Code: </span>
 								{uacsObjectCode ?? ""}
 							</td>
-							<td style={{ width: "27%", borderBottom: BORDER, padding: "1mm 0 1mm 6mm" }}>
+							<td style={{ borderBottom: BORDER, padding: "1mm 0 1mm 6mm" }}>
 								<span style={{ fontWeight: 700 }}>Repair History: </span>
 								{repairHistory ?? ""}
 							</td>
+							<td style={{ borderBottom: BORDER, padding: "1mm 0" }} />
 						</tr>
 					</tbody>
 				</table>
