@@ -30,7 +30,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		departments: departmentsContract,
 		items: itemsContract,
 		propertyCards: propertyCardsContract,
-		propertyTransferReportsContract: propertyTransferReportsContract,
+		propertyTransferReports: propertyTransferReportsContract,
 		purchaseRequests: purchaseRequestsContract,
 		regSpiReports: regSpiReportsContract,
 		itrReports: itrReportsContract,

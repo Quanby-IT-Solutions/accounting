@@ -150,7 +150,7 @@ export function PurchaseRequestCreateForm({
 						>
 							<option value="">{itemsLoading ? "Loading items..." : "-- Select Item from Catalog --"}</option>
 							{catalogItems.map(item => (
-								<key={item.id} value={item.id}>
+								<option key={item.id} value={item.id}>
 									{item.stockNo} - {item.description} ({item.unit}) [{item.category}]
 								</option>
 							))}
