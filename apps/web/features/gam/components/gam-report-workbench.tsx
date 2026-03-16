@@ -15,11 +15,9 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
+import { IirupPreview } from "@/features/gam/components/iirup-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { PropertyCardPreview } from "@/features/gam/components/property-card-preview"
-import { RISForm } from "@/features/gam/components/ris-form"
-import { RISPreview } from "@/features/gam/components/ris-preview"
 import {
 	ModuleMetricCard,
 	ModulePagination,
@@ -27,7 +25,17 @@ import {
 	ModuleSection,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
+import { PPELCPreview } from "@/features/gam/components/ppelc-preview"
+import { PropertyCardPreview } from "@/features/gam/components/property-card-preview"
+import { RISForm } from "@/features/gam/components/ris-form"
+import { RISPreview } from "@/features/gam/components/ris-preview"
+import { SplcEntryForm } from "@/features/gam/components/splc-entry-form"
+import { SplcPreview } from "@/features/gam/components/splc-preview"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	getInitialTableRowsForReport,
+	useSplcEntryEditor,
+} from "@/features/gam/splc-reports/use-splc-entry-editor"
 
 export type GamFieldType = "text" | "number" | "date" | "textarea" | "select"
 
@@ -95,10 +103,15 @@ export type GamReportWorkbenchProps = {
 	onCreate?: (data: {
 		values: Record<string, string>
 		tableRows?: Record<string, string>[]
+		status?: GamStatus
 	}) => Promise<boolean> | boolean
 	onUpdate?: (
 		id: string,
-		data: { values: Record<string, string>; tableRows?: Record<string, string>[] }
+		data: {
+			values: Record<string, string>
+			tableRows?: Record<string, string>[]
+			status?: GamStatus
+		}
 	) => Promise<boolean> | boolean
 	onDelete?: (id: string) => Promise<void> | void
 	onStatusChange?: (id: string, status: GamStatus, note?: string) => Promise<void> | void
@@ -218,6 +231,71 @@ function formatFieldValue(
 	}
 
 	return value
+}
+
+function getIirupFieldSections(fields: GamField[]) {
+	const sectionOrder = [
+		{
+			label: "General Information",
+			fieldIds: [
+				"asAt",
+				"entityName",
+				"fundCluster",
+				"nameOfAccountableOfficer",
+				"designation",
+				"station",
+			],
+		},
+		{
+			label: "INVENTORY",
+			fieldIds: [
+				"inventory",
+				"dateAcquired",
+				"particularsArticles",
+				"propertyNo",
+				"qty",
+				"unitCost",
+				"totalCost",
+				"accumulatedDepreciation",
+				"carryingAmount",
+				"remarks",
+			],
+		},
+		{
+			label: "INSPECTION and DISPOSAL",
+			fieldIds: ["appraisedValue"],
+		},
+		{
+			label: "DISPOSAL",
+			fieldIds: ["disposal", "sale", "transfer", "destruction", "othersSpecify", "total"],
+		},
+		{
+			label: "RECORD OF SALES",
+			fieldIds: ["recordOfSalesOrNo", "recordOfSalesAmount"],
+		},
+		{
+			label: "Signatories",
+			fieldIds: [
+				"accountableOfficerSignatory",
+				"authorizedOfficialSignatory",
+				"accountableOfficerDesignationFooter",
+				"authorizedOfficialDesignation",
+				"inspectionOfficerSignatory",
+				"witnessSignatory",
+				"witnessDispositionDay",
+				"witnessDispositionMonth",
+			],
+		},
+	]
+
+	return sectionOrder
+		.map(section => ({
+			label: section.label,
+			fields: section.fieldIds
+				.map(id => fields.find(field => field.id === id))
+				.filter((field): field is GamField => Boolean(field)),
+		}))
+		.filter(section => section.fields.length > 0)
 }
 
 function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: GamField[]) {
@@ -414,6 +492,120 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 						"issueTransferDisposalOfficeOfficer",
 						"balanceQty",
 						"amount",
+						"remarks",
+						"createdAt",
+						"updatedAt",
+					],
+				},
+			],
+		},
+		IIRUP: {
+			table: "iirup_reports",
+			columns: [
+				"id",
+				"iirupNo",
+				"asAt",
+				"entityName",
+				"fundCluster",
+				"nameOfAccountableOfficer",
+				"designation",
+				"station",
+				"disposal",
+				"sale",
+				"transfer",
+				"destruction",
+				"othersSpecify",
+				"total",
+				"appraisedValue",
+				"recordOfSalesOrNo",
+				"recordOfSalesAmount",
+				"accountableOfficerSignatory",
+				"authorizedOfficialSignatory",
+				"accountableOfficerDesignationFooter",
+				"authorizedOfficialDesignation",
+				"inspectionOfficerSignatory",
+				"witnessSignatory",
+				"witnessDispositionDay",
+				"witnessDispositionMonth",
+				"propertyNo",
+				"description",
+				"condition",
+				"recommendedDisposition",
+				"inspectionDate",
+				"committeeLead",
+				"status",
+				"createdById",
+				"approvedById",
+				"createdAt",
+				"updatedAt",
+				"lineNo",
+				"inventory",
+				"dateAcquired",
+				"particularsArticles",
+				"qty",
+				"unitCost",
+				"totalCost",
+				"accumulatedDepreciation",
+				"carryingAmount",
+				"remarks",
+			],
+			tables: [
+				{
+					name: "iirup_reports",
+					columns: [
+						"id",
+						"iirupNo",
+						"asAt",
+						"entityName",
+						"fundCluster",
+						"nameOfAccountableOfficer",
+						"designation",
+						"station",
+						"disposal",
+						"sale",
+						"transfer",
+						"destruction",
+						"othersSpecify",
+						"total",
+						"appraisedValue",
+						"recordOfSalesOrNo",
+						"recordOfSalesAmount",
+						"accountableOfficerSignatory",
+						"authorizedOfficialSignatory",
+						"accountableOfficerDesignationFooter",
+						"authorizedOfficialDesignation",
+						"inspectionOfficerSignatory",
+						"witnessSignatory",
+						"witnessDispositionDay",
+						"witnessDispositionMonth",
+						"propertyNo",
+						"description",
+						"condition",
+						"recommendedDisposition",
+						"inspectionDate",
+						"committeeLead",
+						"status",
+						"createdById",
+						"approvedById",
+						"createdAt",
+						"updatedAt",
+					],
+				},
+				{
+					name: "iirup_report_items",
+					columns: [
+						"id",
+						"iirupReportId",
+						"lineNo",
+						"inventory",
+						"dateAcquired",
+						"particularsArticles",
+						"propertyNo",
+						"qty",
+						"unitCost",
+						"totalCost",
+						"accumulatedDepreciation",
+						"carryingAmount",
 						"remarks",
 						"createdAt",
 						"updatedAt",
@@ -765,7 +957,7 @@ export function GamReportWorkbench({
 	const schemaMetadata = resolveSchemaMetadata(reportCode, resolvedModuleKey, fields)
 	const initialRowState = useMemo(
 		() => buildInitialRows(reportCode, initialRows),
-		[reportCode, initialRows],
+		[reportCode, initialRows]
 	)
 	const initialExportLogs = useMemo<ExportLog[]>(() => [], [])
 
@@ -810,11 +1002,30 @@ export function GamReportWorkbench({
 
 	const [form, setForm] = useState<Record<string, string>>(() => buildInitialForm(fields))
 	const [tableRows, setTableRows] = useState<Record<string, string>[]>(() =>
-		tableFields && tableFields.length > 0 ? [buildInitialTableRow(tableFields)] : []
+		getInitialTableRowsForReport(reportCode, tableFields)
 	)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [editingRowId, setEditingRowId] = useState<string | null>(null)
 	const [viewMode, setViewMode] = useState(false)
+	const [formTab, setFormTab] = useState<"basic" | "details">("basic")
+	const {
+		isSplcReport,
+		activeTableRowIndex,
+		entryForm,
+		setEntryForm,
+		entryFormError,
+		resetEntryForm,
+		resetSplcEntryEditor,
+		addOrUpdateEntryFromForm,
+		editEntryFromPreview,
+		deleteEntryFromPreview,
+	} = useSplcEntryEditor({
+		reportCode,
+		tableFields,
+		tableRows,
+		setTableRows,
+		onOpenDetailsTab: () => setFormTab("details"),
+	})
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<GamStatus | "All">("All")
 	const [page, setPage] = useState(1)
@@ -856,7 +1067,9 @@ export function GamReportWorkbench({
 
 	function resetForm() {
 		setForm(buildInitialForm(fields))
-		setTableRows(tableFields && tableFields.length > 0 ? [buildInitialTableRow(tableFields)] : [])
+		setTableRows(getInitialTableRowsForReport(reportCode, tableFields))
+		setFormTab("basic")
+		resetSplcEntryEditor()
 		setEditingRowId(null)
 		setFormError(null)
 	}
@@ -865,7 +1078,9 @@ export function GamReportWorkbench({
 		setEditingRowId(null)
 		setViewMode(false)
 		setForm(buildInitialForm(fields))
-		setTableRows(tableFields && tableFields.length > 0 ? [buildInitialTableRow(tableFields)] : [])
+		setTableRows(getInitialTableRowsForReport(reportCode, tableFields))
+		setFormTab("basic")
+		resetSplcEntryEditor()
 		setFormError(null)
 		setActionError(null)
 		setActionReason("")
@@ -880,10 +1095,10 @@ export function GamReportWorkbench({
 		setTableRows(
 			existingTableRows.length > 0
 				? existingTableRows
-				: tableFields && tableFields.length > 0
-					? [buildInitialTableRow(tableFields)]
-					: []
+				: getInitialTableRowsForReport(reportCode, tableFields)
 		)
+		setFormTab("basic")
+		resetSplcEntryEditor()
 		setFormError(null)
 		setActionError(null)
 		setActionReason("")
@@ -896,6 +1111,8 @@ export function GamReportWorkbench({
 		setForm({ ...getRowValues(row) })
 		const existingTableRows = getTableRowValues(row)
 		setTableRows(existingTableRows.length > 0 ? existingTableRows : [])
+		setFormTab("basic")
+		resetSplcEntryEditor()
 		setFormError(null)
 		setActionError(null)
 		setActionReason("")
@@ -927,6 +1144,7 @@ export function GamReportWorkbench({
 		const data = {
 			values: { ...form },
 			tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
+			status: nextStatus,
 		}
 
 		if (editingRowId) {
@@ -1115,18 +1333,20 @@ export function GamReportWorkbench({
 				</ModuleSection>
 
 				<ModuleSection>
-					<div className="rounded-lg border bg-white p-4">
+					<div
+						className={`rounded-lg border p-4 ${reportCode === "IIRUP" ? "bg-card text-card-foreground" : "bg-white"}`}
+					>
 						<ModuleSearchFilterRow>
 							<input
 								value={search}
 								onChange={event => setSearch(event.target.value)}
 								placeholder="Search records"
-								className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+								className={`rounded-md border px-3 py-2 text-sm md:col-span-2 ${reportCode === "IIRUP" ? "bg-background text-foreground" : "bg-white"}`}
 							/>
 							<select
 								value={statusFilter}
 								onChange={event => setStatusFilter(event.target.value as GamStatus | "All")}
-								className="rounded-md border px-3 py-2 text-sm"
+								className={`rounded-md border px-3 py-2 text-sm ${reportCode === "IIRUP" ? "bg-background text-foreground" : "bg-white"}`}
 							>
 								<option value="All">All Statuses</option>
 								<option value="Draft">Draft</option>
@@ -1192,9 +1412,13 @@ export function GamReportWorkbench({
 														row={row}
 														onView={target => openViewModal(target)}
 														onEdit={target => openEditModal(target)}
-														onDelete={target =>
+														onDelete={target => {
+															if (onDelete) {
+																void onDelete(target.id)
+																return
+															}
 															setRows(prev => prev.filter(current => current.id !== target.id))
-														}
+														}}
 														customActions={[
 															...(row.status === "Draft"
 																? [
@@ -1207,11 +1431,11 @@ export function GamReportWorkbench({
 																: []),
 															{
 																label: "Export PDF",
-																onClick: () => logExport("PDF"),
+																onClick: (target: GamRow) => logExport("PDF", target.id),
 															},
 															{
 																label: "Export XLSX",
-																onClick: () => logExport("XLSX"),
+																onClick: (target: GamRow) => logExport("XLSX", target.id),
 															},
 														]}
 													/>
@@ -1278,6 +1502,8 @@ export function GamReportWorkbench({
 				}
 				actionReason={actionReason}
 				onActionReasonChange={setActionReason}
+				onExportPdf={viewMode && editingRowId ? () => logExport("PDF", editingRowId) : undefined}
+				onExportXlsx={viewMode && editingRowId ? () => logExport("XLSX", editingRowId) : undefined}
 				onApprove={
 					viewMode && editingRowId
 						? () => {
@@ -1335,13 +1561,42 @@ export function GamReportWorkbench({
 							setTableRows={setTableRows}
 							tableFields={tableFields}
 							onAddRow={() => setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])}
-							onRemoveRow={(index) => setTableRows(prev => prev.filter((_, i) => i !== index))}
+							onRemoveRow={index => setTableRows(prev => prev.filter((_, i) => i !== index))}
 						/>
+					) : reportCode === "IIRUP" ? (
+						<div className="space-y-4">
+							{getIirupFieldSections(fields).map(section => (
+								<div key={section.label} className="space-y-3">
+									<div className="border-b border-emerald-500 pb-1">
+										<p className="text-xs font-semibold tracking-wide text-emerald-700">
+											{section.label}
+										</p>
+									</div>
+									<div className="space-y-3">
+										{section.fields.map(field => (
+											<div key={field.id}>
+												<label className="mb-1 block text-xs font-medium">
+													{field.label}
+													{field.required ? " *" : ""}
+												</label>
+												{renderFieldInput(field, form[field.id] ?? "", value =>
+													setForm(prev => ({ ...prev, [field.id]: value }))
+												)}
+											</div>
+										))}
+									</div>
+								</div>
+							))}
+						</div>
 					) : tableFields && tableFields.length > 0 ? (
-						<Tabs defaultValue="basic">
+						<Tabs value={formTab} onValueChange={value => setFormTab(value as "basic" | "details")}>
 							<TabsList className="grid w-full grid-cols-2">
-								<TabsTrigger value="basic">Basic Info</TabsTrigger>
-								<TabsTrigger value="details">Details</TabsTrigger>
+								<TabsTrigger value="basic">
+									{reportCode === "SPLC" ? "Header" : "Basic Info"}
+								</TabsTrigger>
+								<TabsTrigger value="details">
+									{reportCode === "SPLC" ? "Entries" : "Details"}
+								</TabsTrigger>
 							</TabsList>
 
 							<TabsContent value="basic" className="mt-4 space-y-3">
@@ -1359,70 +1614,84 @@ export function GamReportWorkbench({
 							</TabsContent>
 
 							<TabsContent value="details" className="mt-4 space-y-3">
-								<div className="rounded-md border">
-									<div className="overflow-x-auto">
-										<table className="min-w-full border-collapse text-xs">
-											<thead className="bg-gray-50">
-												<tr>
-													{tableFields.map(field => (
-														<th key={`table-header-${field.id}`} className="border p-2 text-left">
-															{field.label}
-														</th>
-													))}
-													<th className="w-20 border p-2">Action</th>
-												</tr>
-											</thead>
-											<tbody>
-												{tableRows.length === 0 ? (
+								{reportCode === "SPLC" ? (
+									<SplcEntryForm
+										tableFields={tableFields}
+										entryForm={entryForm}
+										setEntryForm={setEntryForm}
+										entryFormError={entryFormError}
+										activeTableRowIndex={activeTableRowIndex}
+										tableRowsCount={tableRows.length}
+										renderFieldInput={renderFieldInput}
+										onAddOrSaveEntry={addOrUpdateEntryFromForm}
+										onResetEntryForm={resetEntryForm}
+									/>
+								) : (
+									<div className="rounded-md border">
+										<div className="overflow-x-auto">
+											<table className="min-w-full border-collapse text-xs">
+												<thead className="bg-gray-50">
 													<tr>
-														<td
-															colSpan={tableFields.length + 1}
-															className="text-muted-foreground border p-3 text-center"
-														>
-															No details added yet.
-														</td>
+														{tableFields.map(field => (
+															<th key={`table-header-${field.id}`} className="border p-2 text-left">
+																{field.label}
+															</th>
+														))}
+														<th className="w-20 border p-2">Action</th>
 													</tr>
-												) : (
-													tableRows.map((row, rowIndex) => (
-														<tr key={rowIndex}>
-															{tableFields.map(field => (
-																<td key={`${rowIndex}-${field.id}`} className="border p-1">
-																	{renderFieldInput(field, row[field.id] ?? "", value =>
-																		setTableRows(prev =>
-																			prev.map((r, i) =>
-																				i === rowIndex ? { ...r, [field.id]: value } : r
-																			)
-																		)
-																	)}
-																</td>
-															))}
-															<td className="border p-1 text-center">
-																<button
-																	onClick={() =>
-																		setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
-																	}
-																	className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-xs text-rose-600 hover:bg-rose-100"
-																>
-																	Remove
-																</button>
+												</thead>
+												<tbody>
+													{tableRows.length === 0 ? (
+														<tr>
+															<td
+																colSpan={tableFields.length + 1}
+																className="text-muted-foreground border p-3 text-center"
+															>
+																No details added yet.
 															</td>
 														</tr>
-													))
-												)}
-											</tbody>
-										</table>
+													) : (
+														tableRows.map((row, rowIndex) => (
+															<tr key={rowIndex}>
+																{tableFields.map(field => (
+																	<td key={`${rowIndex}-${field.id}`} className="border p-1">
+																		{renderFieldInput(field, row[field.id] ?? "", value =>
+																			setTableRows(prev =>
+																				prev.map((r, i) =>
+																					i === rowIndex ? { ...r, [field.id]: value } : r
+																				)
+																			)
+																		)}
+																	</td>
+																))}
+																<td className="border p-1 text-center">
+																	<button
+																		onClick={() =>
+																			setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
+																		}
+																		className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-xs text-rose-600 hover:bg-rose-100"
+																	>
+																		Remove
+																	</button>
+																</td>
+															</tr>
+														))
+													)}
+												</tbody>
+											</table>
+										</div>
+										<div className="border-t bg-gray-50 p-2">
+											<button
+												onClick={() =>
+													setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
+												}
+												className="bg-primary hover:bg-primary/90 rounded px-3 py-1.5 text-sm text-white"
+											>
+												+ Add Row
+											</button>
+										</div>
 									</div>
-									<div className="border-t bg-gray-50 p-2">
-										<button
-											onClick={() =>
-												setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
-											}
-											className="bg-primary hover:bg-primary/90 rounded px-3 py-1.5 text-sm text-white"
-										>
-											+ Add Row
-										</button>
-									</div>
-								</div>
+								)}
 							</TabsContent>
 						</Tabs>
 					) : (
@@ -1461,6 +1730,45 @@ export function GamReportWorkbench({
 								remarks: row.remarks ?? "",
 							}))}
 						/>
+					) : reportCode === "IIRUP" ? (
+						<IirupPreview
+							entityName={form.entityName ?? ""}
+							nameOfAccountableOfficer={form.nameOfAccountableOfficer ?? ""}
+							designation={form.designation ?? ""}
+							station={form.station ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							asAt={form.asAt ?? ""}
+							iiruspNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+							requestedBy={form.accountableOfficerSignatory ?? ""}
+							approvedBy={form.authorizedOfficialSignatory ?? ""}
+							accountableOfficerDesignation={form.accountableOfficerDesignationFooter ?? ""}
+							authorizedOfficialDesignation={form.authorizedOfficialDesignation ?? ""}
+							inspectionOfficerSignatory={form.inspectionOfficerSignatory ?? ""}
+							witnessSignatory={form.witnessSignatory ?? ""}
+							witnessDispositionDay={form.witnessDispositionDay ?? ""}
+							witnessDispositionMonth={form.witnessDispositionMonth ?? ""}
+							entries={[
+								{
+									dateAcquired: form.dateAcquired ?? "",
+									particularsArticles: form.particularsArticles ?? "",
+									propertyNo: form.propertyNo ?? "",
+									qty: form.qty ?? "",
+									unitCost: form.unitCost ?? "",
+									totalCost: form.totalCost ?? "",
+									accumulatedDepreciation: form.accumulatedDepreciation ?? "",
+									carryingAmount: form.carryingAmount ?? "",
+									remarks: form.remarks ?? "",
+									sale: form.sale ?? "",
+									transfer: form.transfer ?? "",
+									destruction: form.destruction ?? "",
+									othersSpecify: form.othersSpecify ?? "",
+									total: form.total ?? "",
+									appraisedValue: form.appraisedValue ?? "",
+									recordOfSalesOrNo: form.recordOfSalesOrNo ?? "",
+									recordOfSalesAmount: form.recordOfSalesAmount ?? "",
+								},
+							]}
+						/>
 					) : reportCode === "RIS" ? (
 						<RISPreview
 							data={{
@@ -1495,11 +1803,67 @@ export function GamReportWorkbench({
 								remarks: row.remarks ?? "",
 							}))}
 						/>
+					) : reportCode === "PPELC" ? (
+						<PPELCPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							propertyPlantEquipment={form.propertyPlantEquipment ?? ""}
+							description={form.description ?? ""}
+							objectAccountCode={form.objectAccountCode ?? ""}
+							estimatedUsefulLife={form.estimatedUsefulLife ?? ""}
+							rateOfDepreciation={form.rateOfDepreciation ?? ""}
+							entryDate={form.entryDate ?? ""}
+							reference={form.reference ?? ""}
+							qty={form.qty ?? ""}
+							receiptQty={form.receiptQty ?? ""}
+							unitCost={form.unitCost ?? ""}
+							totalCost={form.totalCost ?? ""}
+							accumulatedDepreciation={form.accumulatedDepreciation ?? ""}
+							accumulatedImpairmentLosses={form.accumulatedImpairmentLosses ?? ""}
+							adjustmentsIssuesTransfer={form.adjustmentsIssuesTransfer ?? ""}
+							adjustedCost={form.adjustedCost ?? ""}
+							repairHistory={form.repairHistory ?? ""}
+							natureOfRepair={form.natureOfRepair ?? ""}
+							amount={form.amount ?? ""}
+							ppelcNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+						/>
+					) : reportCode === "SPLC" ? (
+						<SplcPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							semiExpendableProperty={form.semiExpendableProperty ?? ""}
+							semiExpendablePropertyNumber={form.semiExpendablePropertyNumber ?? ""}
+							description={form.description ?? ""}
+							uacsObjectCode={form.uacsObjectCode ?? ""}
+							repairHistory={form.repairHistory ?? ""}
+							entries={tableRows.map(row => ({
+								entryDate: row.entryDate ?? "",
+								reference: row.reference ?? "",
+								receiptQty: row.receiptQty ?? "",
+								unitCost: row.unitCost ?? "",
+								totalCost: row.totalCost ?? "",
+								issuesTransfersAdjustments: row.issuesTransfersAdjustments ?? "",
+								accumulatedImpairmentLosses: row.accumulatedImpairmentLosses ?? "",
+								adjustedCost: row.adjustedCost ?? "",
+								natureOfRepair: row.natureOfRepair ?? "",
+								amount: row.amount ?? "",
+							}))}
+							onEditEntry={viewMode ? undefined : entryIndex => editEntryFromPreview(entryIndex)}
+							onDeleteEntry={
+								viewMode ? undefined : entryIndex => deleteEntryFromPreview(entryIndex)
+							}
+							activeEntryIndex={activeTableRowIndex}
+						/>
 					) : (
 						<div>
 							{!viewMode && (
 								<div className="mb-3 flex items-center justify-end">
-									<Button type="button" variant="outline" size="sm" onClick={() => logExport("PDF")}>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() => logExport("PDF")}
+									>
 										PDF Preview
 									</Button>
 								</div>
@@ -1540,8 +1904,8 @@ export function GamReportWorkbench({
 										</p>
 									)}
 								</div>
-	
-							<table className="mt-4 min-w-full border-collapse text-xs">
+
+								<table className="mt-4 min-w-full border-collapse text-xs">
 									<thead>
 										<tr>
 											<th className="border bg-slate-50 p-2 text-left">Field</th>
@@ -1559,8 +1923,8 @@ export function GamReportWorkbench({
 										))}
 									</tbody>
 								</table>
-	
-							{tableFields && tableFields.length > 0 && tableRows.length > 0 && (
+
+								{tableFields && tableFields.length > 0 && tableRows.length > 0 && (
 									<div className="mt-4">
 										<h5 className="mb-2 text-sm font-semibold">Table Details</h5>
 										<table className="min-w-full border-collapse text-xs">
@@ -1581,7 +1945,11 @@ export function GamReportWorkbench({
 													<tr key={`table-row-${rowIndex}`}>
 														{tableFields.map(field => (
 															<td key={`table-cell-${rowIndex}-${field.id}`} className="border p-2">
-																{formatFieldValue(row[field.id] ?? "", field.type, field.numberType)}
+																{formatFieldValue(
+																	row[field.id] ?? "",
+																	field.type,
+																	field.numberType
+																)}
 															</td>
 														))}
 													</tr>

@@ -66,8 +66,8 @@ export function CreateRecordModal({
 }: CreateRecordModalProps) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="psms-create-modal border-border/80 flex h-[min(94vh,980px)] w-[min(1520px,calc(100vw-2rem))]-fit w-[95vw] !max-w-none flex-col overflow-hidden rounded-2xl p-0 shadow-[0_32px_64px_-36px_rgba(20,26,78,0.5)] sm:!max-w-none">
-				<DialogHeader className="to-muted/30 bg-gradient-to-r from-background via-background px-6 pt-6 pb-3">
+			<DialogContent className="psms-create-modal border-border/80 w-[min(1520px,calc(100vw-2rem))]-fit flex h-[min(94vh,980px)] w-[95vw] !max-w-none flex-col overflow-hidden rounded-2xl p-0 shadow-[0_32px_64px_-36px_rgba(20,26,78,0.5)] sm:!max-w-none">
+				<DialogHeader className="to-muted/30 from-background via-background bg-gradient-to-r px-6 pt-6 pb-3">
 					<DialogTitle>{title}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>
 				</DialogHeader>
@@ -88,9 +88,7 @@ export function CreateRecordModal({
 							<div className="space-y-4 border-t bg-white p-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
 								{showActions && (
 									<div className="mx-auto max-w-2xl">
-										<p className="mb-2 text-center text-sm font-medium text-slate-600">
-											Actions
-										</p>
+										<p className="mb-2 text-center text-sm font-medium text-slate-600">Actions</p>
 										<div className="flex flex-wrap justify-center gap-2">
 											{onExportPdf && (
 												<Button
@@ -182,7 +180,9 @@ export function CreateRecordModal({
 												<span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" />
 												<span>Processing...</span>
 											</div>
-										) : createLabel}
+										) : (
+											createLabel
+										)}
 									</Button>
 								</div>
 							</div>
@@ -194,7 +194,12 @@ export function CreateRecordModal({
 								{error && <p className="mt-3 text-sm text-rose-600">{error}</p>}
 								<div className="mt-5 flex flex-wrap gap-2">
 									{onReset && (
-										<Button type="button" variant="outline" onClick={onReset} disabled={disabled || isLoading} disabled={loading}>
+										<Button
+											type="button"
+											variant="outline"
+											onClick={onReset}
+											disabled={disabled || isLoading || loading}
+										>
 											Reset
 										</Button>
 									)}
@@ -204,16 +209,15 @@ export function CreateRecordModal({
 											variant="secondary"
 											onClick={onSaveDraft}
 											className="shadow-sm"
-											disabled={disabled || isLoading}
-											disabled={loading}
+											disabled={disabled || isLoading || loading}
 										>
 											{isLoading ? "Saving..." : "Save as Draft"}
 										</Button>
 									)}
-									<Button 
-										type="button" 
-										onClick={onCreate} 
-										className="shadow-sm" 
+									<Button
+										type="button"
+										onClick={onCreate}
+										className="shadow-sm"
 										disabled={disabled || isLoading}
 									>
 										{isLoading ? (
@@ -221,7 +225,9 @@ export function CreateRecordModal({
 												<span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
 												<span>Processing...</span>
 											</div>
-										) : createLabel}
+										) : (
+											createLabel
+										)}
 									</Button>
 								</div>
 							</div>

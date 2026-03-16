@@ -80,12 +80,19 @@ export const twoFactors = createTable("two_factors", t => ({
 	id: t.serial("id").primaryKey(),
 	secret: t.text("secret").notNull(),
 	backupCodes: t.text("backup_codes").notNull(),
-	userId: t.text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	userId: t
+		.text("user_id")
+		.notNull()
+		.references(() => users.id, { onDelete: "cascade" }),
 }))
 
 export const userEsigns = createTable("user_esigns", t => ({
 	id: t.serial("id").primaryKey(),
-	userId: t.text("user_id").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
+	userId: t
+		.text("user_id")
+		.notNull()
+		.unique()
+		.references(() => users.id, { onDelete: "cascade" }),
 	esign: t.text("esign").notNull(),
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -94,7 +101,10 @@ export const userEsigns = createTable("user_esigns", t => ({
 export const sessions = createTable("sessions", t => ({
 	id: t.text("id").primaryKey(),
 	token: t.text("token").notNull().unique(),
-	userId: t.text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	userId: t
+		.text("user_id")
+		.notNull()
+		.references(() => users.id, { onDelete: "cascade" }),
 	expiresAt: t.timestamp("expires_at", { mode: "date" }).notNull(),
 	ipAddress: t.text("ip_address"),
 	userAgent: t.text("user_agent"),
@@ -108,7 +118,10 @@ export const accounts = createTable(
 		id: t.text("id"),
 		accountId: t.text("account_id").notNull(),
 		providerId: t.text("provider_id").notNull(),
-		userId: t.text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+		userId: t
+			.text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
 		accessToken: t.text("access_token"),
 		refreshToken: t.text("refresh_token"),
 		idToken: t.text("id_token"),
@@ -119,7 +132,10 @@ export const accounts = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [primaryKey({ columns: [t.providerId, t.accountId] }), index("account_user_id_idx").on(t.userId)],
+	t => [
+		primaryKey({ columns: [t.providerId, t.accountId] }),
+		index("account_user_id_idx").on(t.userId),
+	]
 )
 
 export const verifications = createTable(
@@ -132,14 +148,17 @@ export const verifications = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow(),
 	}),
-	t => [primaryKey({ columns: [t.identifier, t.value] })],
+	t => [primaryKey({ columns: [t.identifier, t.value] })]
 )
 
 export const todos = createTable("todos", t => ({
 	id: t.serial("id").primaryKey(),
 	title: t.text("title").notNull(),
 	completed: t.boolean("completed").notNull().default(false),
-	authorId: t.text("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	authorId: t
+		.text("author_id")
+		.notNull()
+		.references(() => users.id, { onDelete: "cascade" }),
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
@@ -153,7 +172,11 @@ export const gamPageCollections = createTable(
 	t => ({
 		moduleKey: t.text("module_key").notNull(),
 		collectionKey: t.text("collection_key").notNull(),
-		payload: t.jsonb("payload").$type<unknown>().notNull().default(sql`'[]'::jsonb`),
+		payload: t
+			.jsonb("payload")
+			.$type<unknown>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
 		updatedBy: t.text("updated_by").references(() => users.id, { onDelete: "set null" }),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -162,7 +185,7 @@ export const gamPageCollections = createTable(
 		primaryKey({ columns: [t.moduleKey, t.collectionKey] }),
 		index("gam_page_collections_module_idx").on(t.moduleKey),
 		index("gam_page_collections_updated_idx").on(t.updatedAt),
-	],
+	]
 )
 
 export const gamActivityLogs = createTable(
@@ -174,13 +197,17 @@ export const gamActivityLogs = createTable(
 		action: t.text("action").notNull(),
 		description: t.text("description"),
 		actorId: t.text("actor_id").references(() => users.id, { onDelete: "set null" }),
-		metadata: t.jsonb("metadata").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+		metadata: t
+			.jsonb("metadata")
+			.$type<Record<string, unknown>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
 		index("gam_activity_logs_module_idx").on(t.moduleKey, t.collectionKey),
 		index("gam_activity_logs_created_idx").on(t.createdAt),
-	],
+	]
 )
 
 export const gamFieldRegistry = createTable(
@@ -199,7 +226,7 @@ export const gamFieldRegistry = createTable(
 	t => [
 		index("gam_field_registry_module_idx").on(t.moduleKey, t.sectionKey),
 		index("gam_field_registry_field_idx").on(t.fieldKey),
-	],
+	]
 )
 
 export const approvalWorkflows = createTable(
@@ -217,14 +244,17 @@ export const approvalWorkflows = createTable(
 	t => [
 		index("approval_workflows_document_idx").on(t.documentType),
 		index("approval_workflows_active_idx").on(t.isActive),
-	],
+	]
 )
 
 export const approvalWorkflowSteps = createTable(
 	"approval_workflow_steps",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		workflowId: t.integer("workflow_id").notNull().references(() => approvalWorkflows.id, { onDelete: "cascade" }),
+		workflowId: t
+			.integer("workflow_id")
+			.notNull()
+			.references(() => approvalWorkflows.id, { onDelete: "cascade" }),
 		sequenceNo: t.integer("sequence_no").notNull(),
 		approverRole: userRoleEnum("approver_role"),
 		approverUserId: t.text("approver_user_id").references(() => users.id, { onDelete: "set null" }),
@@ -239,7 +269,7 @@ export const approvalWorkflowSteps = createTable(
 	t => [
 		index("approval_workflow_steps_workflow_idx").on(t.workflowId),
 		index("approval_workflow_steps_sequence_idx").on(t.workflowId, t.sequenceNo),
-	],
+	]
 )
 
 export const documentApprovals = createTable(
@@ -249,12 +279,16 @@ export const documentApprovals = createTable(
 		documentType: t.text("document_type").notNull(),
 		documentNo: t.text("document_no").notNull(),
 		documentPk: t.text("document_pk").notNull(),
-		workflowId: t.integer("workflow_id").references(() => approvalWorkflows.id, { onDelete: "set null" }),
+		workflowId: t
+			.integer("workflow_id")
+			.references(() => approvalWorkflows.id, { onDelete: "set null" }),
 		currentSequenceNo: t.integer("current_sequence_no").notNull().default(1),
 		status: t.text("status").notNull().default("Draft"), // Draft | Submitted | InReview | Approved | Returned | Rejected | Cancelled
 		submittedById: t.text("submitted_by_id").references(() => users.id, { onDelete: "set null" }),
 		submittedAt: t.timestamp("submitted_at", { mode: "date" }),
-		finalApprovedById: t.text("final_approved_by_id").references(() => users.id, { onDelete: "set null" }),
+		finalApprovedById: t
+			.text("final_approved_by_id")
+			.references(() => users.id, { onDelete: "set null" }),
 		finalApprovedAt: t.timestamp("final_approved_at", { mode: "date" }),
 		remarks: t.text("remarks"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
@@ -263,7 +297,7 @@ export const documentApprovals = createTable(
 	t => [
 		index("document_approvals_type_docno_idx").on(t.documentType, t.documentNo),
 		index("document_approvals_status_idx").on(t.status),
-	],
+	]
 )
 
 export const documentApprovalSteps = createTable(
@@ -286,7 +320,7 @@ export const documentApprovalSteps = createTable(
 	t => [
 		index("document_approval_steps_doc_idx").on(t.documentApprovalId),
 		index("document_approval_steps_sequence_idx").on(t.documentApprovalId, t.sequenceNo),
-	],
+	]
 )
 
 // ============================================================================
@@ -317,7 +351,10 @@ export const purchaseRequestItems = createTable(
 	"purchase_request_items",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		purchaseRequestId: t.integer("purchase_request_id").notNull().references(() => purchaseRequests.id, { onDelete: "cascade" }),
+		purchaseRequestId: t
+			.integer("purchase_request_id")
+			.notNull()
+			.references(() => purchaseRequests.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		stockNo: t.text("stock_no"),
 		unit: t.text("unit"),
@@ -329,7 +366,10 @@ export const purchaseRequestItems = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("purchase_request_items_pr_idx").on(t.purchaseRequestId), index("purchase_request_items_line_idx").on(t.purchaseRequestId, t.lineNo)],
+	t => [
+		index("purchase_request_items_pr_idx").on(t.purchaseRequestId),
+		index("purchase_request_items_line_idx").on(t.purchaseRequestId, t.lineNo),
+	]
 )
 
 export const requisitionAndIssueSlips = createTable("requisition_and_issue_slips", t => ({
@@ -375,9 +415,15 @@ export const requisitionAndIssueSlipItems = createTable(
 		stockNo: t.text("stock_no"),
 		unit: t.text("unit"),
 		description: t.text("description").notNull(),
-		quantityRequested: t.numeric("quantity_requested", { precision: 14, scale: 2 }).notNull().default("0"),
+		quantityRequested: t
+			.numeric("quantity_requested", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		stockAvailable: t.boolean("stock_available").notNull().default(false),
-		quantityIssued: t.numeric("quantity_issued", { precision: 14, scale: 2 }).notNull().default("0"),
+		quantityIssued: t
+			.numeric("quantity_issued", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		remarks: t.text("remarks"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -385,7 +431,7 @@ export const requisitionAndIssueSlipItems = createTable(
 	t => [
 		index("ris_items_slip_idx").on(t.requisitionAndIssueSlipId),
 		index("ris_items_line_idx").on(t.requisitionAndIssueSlipId, t.lineNo),
-	],
+	]
 )
 
 export const stockCards = createTable("stock_cards", t => ({
@@ -428,13 +474,18 @@ export const propertyCards = createTable("property_cards", t => ({
 export const propertyCardEntries = createTable(
 	"property_card_entries",
 	t => ({
-		id: t.serial("id").primaryKey(),
-		propertyCardId: t.integer("property_card_id").notNull().references(() => propertyCards.id, { onDelete: "cascade" }),
-		lineNo: t.integer("line_no").notNull().default(1),
+		propertyCardId: t
+			.integer("property_card_id")
+			.notNull()
+			.references(() => propertyCards.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull(),
 		entryDate: t.timestamp("entry_date", { mode: "date" }),
 		referenceParNo: t.text("reference_par_no"),
 		receiptQty: t.numeric("receipt_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-		issueTransferDisposalQty: t.numeric("issue_transfer_disposal_qty", { precision: 14, scale: 2 }).notNull().default("0"),
+		issueTransferDisposalQty: t
+			.numeric("issue_transfer_disposal_qty", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		issueTransferDisposalOfficeOfficer: t.text("issue_transfer_disposal_office_officer"),
 		balanceQty: t.numeric("balance_qty", { precision: 14, scale: 2 }).notNull().default("0"),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -442,25 +493,28 @@ export const propertyCardEntries = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("property_card_entries_pc_idx").on(t.propertyCardId), index("property_card_entries_line_idx").on(t.propertyCardId, t.lineNo)],
+	t => [primaryKey({ columns: [t.propertyCardId, t.lineNo] })]
 )
 
-export const inspectionAndAcceptanceReports = createTable("inspection_and_acceptance_reports", t => ({
-	id: t.serial("id").primaryKey(),
-	iarNo: t.text("iar_no").notNull().unique(),
-	poNo: t.text("po_no").notNull(),
-	supplier: t.text("supplier").notNull(),
-	deliveryDate: t.timestamp("delivery_date", { mode: "date" }),
-	itemName: t.text("item_name").notNull(),
-	acceptedQty: t.numeric("accepted_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-	rejectedQty: t.numeric("rejected_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-	inspectionRemarks: t.text("inspection_remarks"),
-	status: t.text("status").notNull().default("Draft"),
-	inspectedById: t.text("inspected_by_id").references(() => users.id, { onDelete: "set null" }),
-	approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
-	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-}))
+export const inspectionAndAcceptanceReports = createTable(
+	"inspection_and_acceptance_reports",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		iarNo: t.text("iar_no").notNull().unique(),
+		poNo: t.text("po_no").notNull(),
+		supplier: t.text("supplier").notNull(),
+		deliveryDate: t.timestamp("delivery_date", { mode: "date" }),
+		itemName: t.text("item_name").notNull(),
+		acceptedQty: t.numeric("accepted_qty", { precision: 14, scale: 2 }).notNull().default("0"),
+		rejectedQty: t.numeric("rejected_qty", { precision: 14, scale: 2 }).notNull().default("0"),
+		inspectionRemarks: t.text("inspection_remarks"),
+		status: t.text("status").notNull().default("Draft"),
+		inspectedById: t.text("inspected_by_id").references(() => users.id, { onDelete: "set null" }),
+		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	})
+)
 
 export const inventoryCustodianSlips = createTable("inventory_custodian_slips", t => ({
 	id: t.serial("id").primaryKey(),
@@ -489,33 +543,39 @@ export const inventoryCustodianSlips = createTable("inventory_custodian_slips", 
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
 
-export const propertyAcknowledgementReceipts = createTable("property_acknowledgement_receipts", t => ({
-	id: t.serial("id").primaryKey(),
-	parNo: t.text("par_no").notNull().unique(),
-	entityName: t.text("entity_name"),
-	fundCluster: t.text("fund_cluster"),
-	unit: t.text("unit"),
-	dateApproved: t.timestamp("date_approved", { mode: "date" }),
-	amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
-	propertyNo: t.text("property_no").notNull(),
-	description: t.text("description").notNull(),
-	accountableOfficer: t.text("accountable_officer").notNull(),
-	issuingOffice: t.text("issuing_office").notNull(),
-	quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
-	availableQty: t.numeric("available_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-	issuedDate: t.timestamp("issued_date", { mode: "date" }),
-	sourceDoc: t.text("source_doc"),
-	status: t.text("status").notNull().default("Draft"),
-	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
-	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-}))
+export const propertyAcknowledgementReceipts = createTable(
+	"property_acknowledgement_receipts",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		parNo: t.text("par_no").notNull().unique(),
+		entityName: t.text("entity_name"),
+		fundCluster: t.text("fund_cluster"),
+		unit: t.text("unit"),
+		dateApproved: t.timestamp("date_approved", { mode: "date" }),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		propertyNo: t.text("property_no").notNull(),
+		description: t.text("description").notNull(),
+		accountableOfficer: t.text("accountable_officer").notNull(),
+		issuingOffice: t.text("issuing_office").notNull(),
+		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
+		availableQty: t.numeric("available_qty", { precision: 14, scale: 2 }).notNull().default("0"),
+		issuedDate: t.timestamp("issued_date", { mode: "date" }),
+		sourceDoc: t.text("source_doc"),
+		status: t.text("status").notNull().default("Draft"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	})
+)
 
 export const propertyAcknowledgementReceiptItems = createTable(
 	"property_acknowledgement_receipt_items",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		parId: t.integer("par_id").notNull().references(() => propertyAcknowledgementReceipts.id, { onDelete: "cascade" }),
+		parId: t
+			.integer("par_id")
+			.notNull()
+			.references(() => propertyAcknowledgementReceipts.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
 		unit: t.text("unit"),
@@ -526,68 +586,95 @@ export const propertyAcknowledgementReceiptItems = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("par_items_par_idx").on(t.parId), index("par_items_line_idx").on(t.parId, t.lineNo)],
+	t => [index("par_items_par_idx").on(t.parId), index("par_items_line_idx").on(t.parId, t.lineNo)]
 )
 
-export const reportOfSuppliesAndMaterialsIssued = createTable("report_of_supplies_and_materials_issued", t => ({
-	id: t.serial("id").primaryKey(),
-	rsmiNo: t.text("rsmi_no").notNull().unique(),
-	entityName: t.text("entity_name"),
-	serialNo: t.text("serial_no"),
-	reportDate: t.timestamp("report_date", { mode: "date" }),
-	period: t.text("period").notNull(),
-	office: t.text("office").notNull(),
-	itemCategory: t.text("item_category").notNull(),
-	totalIssuedQty: t.numeric("total_issued_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-	totalIssuedValue: t.numeric("total_issued_value", { precision: 14, scale: 2 }).notNull().default("0"),
-	fundCluster: t.text("fund_cluster"),
-	status: t.text("status").notNull().default("Draft"),
-	supplyCustodianName: t.text("supply_custodian_name"),      
-	accountingStaffName: t.text("accounting_staff_name"),   
-	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
-	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-}))
+export const reportOfSuppliesAndMaterialsIssued = createTable(
+	"report_of_supplies_and_materials_issued",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		rsmiNo: t.text("rsmi_no").notNull().unique(),
+		entityName: t.text("entity_name"),
+		serialNo: t.text("serial_no"),
+		reportDate: t.timestamp("report_date", { mode: "date" }),
+		period: t.text("period").notNull(),
+		office: t.text("office").notNull(),
+		itemCategory: t.text("item_category").notNull(),
+		totalIssuedQty: t
+			.numeric("total_issued_qty", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		totalIssuedValue: t
+			.numeric("total_issued_value", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		fundCluster: t.text("fund_cluster"),
+		status: t.text("status").notNull().default("Draft"),
+		supplyCustodianName: t.text("supply_custodian_name"),
+		accountingStaffName: t.text("accounting_staff_name"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	})
+)
 
 export const rsmiLines = createTable(
 	"rsmi_lines",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rsmiId: t.integer("rsmi_id").notNull().references(() => reportOfSuppliesAndMaterialsIssued.id, { onDelete: "cascade" }),
+		rsmiId: t
+			.integer("rsmi_id")
+			.notNull()
+			.references(() => reportOfSuppliesAndMaterialsIssued.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		risNo: t.text("ris_no"),
 		responsibilityCenterCode: t.text("responsibility_center_code"),
 		stockNo: t.text("stock_no"),
 		item: t.text("item"),
 		unit: t.text("unit"),
-		quantityIssued: t.numeric("quantity_issued", { precision: 14, scale: 2 }).notNull().default("0"),
+		quantityIssued: t
+			.numeric("quantity_issued", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		unitCost: t.numeric("unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rsmi_lines_rsmi_idx").on(t.rsmiId), index("rsmi_lines_line_idx").on(t.rsmiId, t.lineNo)],
+	t => [
+		index("rsmi_lines_rsmi_idx").on(t.rsmiId),
+		index("rsmi_lines_line_idx").on(t.rsmiId, t.lineNo),
+	]
 )
 
 export const rsmiRecapitulationSupplyRows = createTable(
 	"rsmi_recapitulation_supply_rows",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rsmiId: t.integer("rsmi_id").notNull().references(() => reportOfSuppliesAndMaterialsIssued.id, { onDelete: "cascade" }),
+		rsmiId: t
+			.integer("rsmi_id")
+			.notNull()
+			.references(() => reportOfSuppliesAndMaterialsIssued.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		stockNo: t.text("stock_no"),
 		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rsmi_recap_supply_rsmi_idx").on(t.rsmiId), index("rsmi_recap_supply_line_idx").on(t.rsmiId, t.lineNo)],
+	t => [
+		index("rsmi_recap_supply_rsmi_idx").on(t.rsmiId),
+		index("rsmi_recap_supply_line_idx").on(t.rsmiId, t.lineNo),
+	]
 )
 
 export const rsmiRecapitulationAccountingRows = createTable(
 	"rsmi_recapitulation_accounting_rows",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rsmiId: t.integer("rsmi_id").notNull().references(() => reportOfSuppliesAndMaterialsIssued.id, { onDelete: "cascade" }),
+		rsmiId: t
+			.integer("rsmi_id")
+			.notNull()
+			.references(() => reportOfSuppliesAndMaterialsIssued.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		unitCost: t.numeric("unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
 		totalCost: t.numeric("total_cost", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -595,7 +682,10 @@ export const rsmiRecapitulationAccountingRows = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rsmi_recap_accounting_rsmi_idx").on(t.rsmiId), index("rsmi_recap_accounting_line_idx").on(t.rsmiId, t.lineNo)],
+	t => [
+		index("rsmi_recap_accounting_rsmi_idx").on(t.rsmiId),
+		index("rsmi_recap_accounting_line_idx").on(t.rsmiId, t.lineNo),
+	]
 )
 
 export const wasteMaterialReports = createTable("waste_material_reports", t => ({
@@ -619,7 +709,10 @@ export const wasteMaterialReportItems = createTable(
 	"waste_material_report_items",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		wasteMaterialReportId: t.integer("waste_material_report_id").notNull().references(() => wasteMaterialReports.id, { onDelete: "cascade" }),
+		wasteMaterialReportId: t
+			.integer("waste_material_report_id")
+			.notNull()
+			.references(() => wasteMaterialReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		item: t.text("item").notNull(),
 		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
@@ -631,7 +724,10 @@ export const wasteMaterialReportItems = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("wmr_items_report_idx").on(t.wasteMaterialReportId), index("wmr_items_line_idx").on(t.wasteMaterialReportId, t.lineNo)],
+	t => [
+		index("wmr_items_report_idx").on(t.wasteMaterialReportId),
+		index("wmr_items_line_idx").on(t.wasteMaterialReportId, t.lineNo),
+	]
 )
 
 export const rlsddpReports = createTable("rlsddp_reports", t => ({
@@ -662,7 +758,10 @@ export const rlsddpReports = createTable("rlsddp_reports", t => ({
 	propertyNo: t.text("property_no").notNull(),
 	propertyName: t.text("property_name").notNull(),
 	description: t.text("description"),
-	acquisitionCost: t.numeric("acquisition_cost", { precision: 16, scale: 2 }).notNull().default("0"),
+	acquisitionCost: t
+		.numeric("acquisition_cost", { precision: 16, scale: 2 })
+		.notNull()
+		.default("0"),
 	incidentDate: t.timestamp("incident_date", { mode: "date" }),
 	location: t.text("location").notNull(),
 	accountableOfficer: t.text("accountable_officer").notNull(),
@@ -678,14 +777,20 @@ export const rlsddpAttachments = createTable(
 	"rlsddp_attachments",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rlsddpReportId: t.integer("rlsddp_report_id").notNull().references(() => rlsddpReports.id, { onDelete: "cascade" }),
+		rlsddpReportId: t
+			.integer("rlsddp_report_id")
+			.notNull()
+			.references(() => rlsddpReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		fileName: t.text("file_name").notNull(),
 		fileUrl: t.text("file_url"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rlsddp_attachments_report_idx").on(t.rlsddpReportId), index("rlsddp_attachments_line_idx").on(t.rlsddpReportId, t.lineNo)],
+	t => [
+		index("rlsddp_attachments_report_idx").on(t.rlsddpReportId),
+		index("rlsddp_attachments_line_idx").on(t.rlsddpReportId, t.lineNo),
+	]
 )
 
 export const rlsddspReports = createTable("rlsddsp_reports", t => ({
@@ -705,7 +810,10 @@ export const rlsddspReports = createTable("rlsddsp_reports", t => ({
 	statusOfProperty: t.text("status_of_property"),
 	propertyNo: t.text("property_no"),
 	description: t.text("description"),
-	acquisitionCost: t.numeric("acquisition_cost", { precision: 16, scale: 2 }).notNull().default("0"),
+	acquisitionCost: t
+		.numeric("acquisition_cost", { precision: 16, scale: 2 })
+		.notNull()
+		.default("0"),
 	circumstances: t.text("circumstances"),
 	accountableOfficerSignature: t.text("accountable_officer_signature"),
 	accountableOfficerDate: t.timestamp("accountable_officer_date", { mode: "date" }),
@@ -737,14 +845,20 @@ export const rlsddspAttachments = createTable(
 	"rlsddsp_attachments",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rlsddspReportId: t.integer("rlsddsp_report_id").notNull().references(() => rlsddspReports.id, { onDelete: "cascade" }),
+		rlsddspReportId: t
+			.integer("rlsddsp_report_id")
+			.notNull()
+			.references(() => rlsddspReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		fileName: t.text("file_name").notNull(),
 		fileUrl: t.text("file_url"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rlsddsp_attachments_report_idx").on(t.rlsddspReportId), index("rlsddsp_attachments_line_idx").on(t.rlsddspReportId, t.lineNo)],
+	t => [
+		index("rlsddsp_attachments_report_idx").on(t.rlsddspReportId),
+		index("rlsddsp_attachments_line_idx").on(t.rlsddspReportId, t.lineNo),
+	]
 )
 
 export const propertyTransferReports = createTable("property_transfer_reports", t => ({
@@ -777,7 +891,10 @@ export const propertyTransferReportItems = createTable(
 	"property_transfer_report_items",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		ptrId: t.integer("ptr_id").notNull().references(() => propertyTransferReports.id, { onDelete: "cascade" }),
+		ptrId: t
+			.integer("ptr_id")
+			.notNull()
+			.references(() => propertyTransferReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		dateAcquired: t.timestamp("date_acquired", { mode: "date" }),
 		propertyNo: t.text("property_no"),
@@ -787,7 +904,7 @@ export const propertyTransferReportItems = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("ptr_items_ptr_idx").on(t.ptrId), index("ptr_items_line_idx").on(t.ptrId, t.lineNo)],
+	t => [index("ptr_items_ptr_idx").on(t.ptrId), index("ptr_items_line_idx").on(t.ptrId, t.lineNo)]
 )
 
 export const rpciReports = createTable("rpci_reports", t => ({
@@ -805,8 +922,14 @@ export const rpciReports = createTable("rpci_reports", t => ({
 	unitOfMeasure: t.text("unit_of_measure"),
 	balancePerCard: t.numeric("balance_per_card", { precision: 14, scale: 2 }).notNull().default("0"),
 	unitValue: t.numeric("unit_value", { precision: 14, scale: 2 }).notNull().default("0"),
-	onHandPerCount: t.numeric("on_hand_per_count", { precision: 14, scale: 2 }).notNull().default("0"),
-	shortageOverage: t.numeric("shortage_overage", { precision: 14, scale: 2 }).notNull().default("0"),
+	onHandPerCount: t
+		.numeric("on_hand_per_count", { precision: 14, scale: 2 })
+		.notNull()
+		.default("0"),
+	shortageOverage: t
+		.numeric("shortage_overage", { precision: 14, scale: 2 })
+		.notNull()
+		.default("0"),
 	remarks: t.text("remarks"),
 	period: t.text("period").notNull(),
 	fundCluster: t.text("fund_cluster").notNull(),
@@ -826,21 +949,36 @@ export const rpciReportLines = createTable(
 	"rpci_report_lines",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rpciReportId: t.integer("rpci_report_id").notNull().references(() => rpciReports.id, { onDelete: "cascade" }),
+		rpciReportId: t
+			.integer("rpci_report_id")
+			.notNull()
+			.references(() => rpciReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		article: t.text("article"),
 		description: t.text("description"),
 		stockNo: t.text("stock_no"),
 		unitOfMeasure: t.text("unit_of_measure"),
-		balancePerCard: t.numeric("balance_per_card", { precision: 14, scale: 2 }).notNull().default("0"),
+		balancePerCard: t
+			.numeric("balance_per_card", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		unitValue: t.numeric("unit_value", { precision: 14, scale: 2 }).notNull().default("0"),
-		onHandPerCount: t.numeric("on_hand_per_count", { precision: 14, scale: 2 }).notNull().default("0"),
-		shortageOverage: t.numeric("shortage_overage", { precision: 14, scale: 2 }).notNull().default("0"),
+		onHandPerCount: t
+			.numeric("on_hand_per_count", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		shortageOverage: t
+			.numeric("shortage_overage", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		remarks: t.text("remarks"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rpci_lines_report_idx").on(t.rpciReportId), index("rpci_lines_line_idx").on(t.rpciReportId, t.lineNo)],
+	t => [
+		index("rpci_lines_report_idx").on(t.rpciReportId),
+		index("rpci_lines_line_idx").on(t.rpciReportId, t.lineNo),
+	]
 )
 
 export const iirupReports = createTable("iirup_reports", t => ({
@@ -860,13 +998,18 @@ export const iirupReports = createTable("iirup_reports", t => ({
 	total: t.numeric("total", { precision: 16, scale: 2 }).notNull().default("0"),
 	appraisedValue: t.numeric("appraised_value", { precision: 16, scale: 2 }).notNull().default("0"),
 	recordOfSalesOrNo: t.text("record_of_sales_or_no"),
-	recordOfSalesAmount: t.numeric("record_of_sales_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+	recordOfSalesAmount: t
+		.numeric("record_of_sales_amount", { precision: 16, scale: 2 })
+		.notNull()
+		.default("0"),
 	accountableOfficerSignatory: t.text("accountable_officer_signatory"),
 	authorizedOfficialSignatory: t.text("authorized_official_signatory"),
 	accountableOfficerDesignationFooter: t.text("accountable_officer_designation_footer"),
 	authorizedOfficialDesignation: t.text("authorized_official_designation"),
 	inspectionOfficerSignatory: t.text("inspection_officer_signatory"),
 	witnessSignatory: t.text("witness_signatory"),
+	witnessDispositionDay: t.text("witness_disposition_day"),
+	witnessDispositionMonth: t.text("witness_disposition_month"),
 	propertyNo: t.text("property_no").notNull(),
 	description: t.text("description").notNull(),
 	condition: t.text("condition").notNull(),
@@ -884,7 +1027,10 @@ export const iirupReportItems = createTable(
 	"iirup_report_items",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		iirupReportId: t.integer("iirup_report_id").notNull().references(() => iirupReports.id, { onDelete: "cascade" }),
+		iirupReportId: t
+			.integer("iirup_report_id")
+			.notNull()
+			.references(() => iirupReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		inventory: t.text("inventory"),
 		dateAcquired: t.timestamp("date_acquired", { mode: "date" }),
@@ -893,13 +1039,22 @@ export const iirupReportItems = createTable(
 		qty: t.numeric("qty", { precision: 14, scale: 2 }).notNull().default("0"),
 		unitCost: t.numeric("unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
 		totalCost: t.numeric("total_cost", { precision: 16, scale: 2 }).notNull().default("0"),
-		accumulatedDepreciation: t.numeric("accumulated_depreciation", { precision: 16, scale: 2 }).notNull().default("0"),
-		carryingAmount: t.numeric("carrying_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		accumulatedDepreciation: t
+			.numeric("accumulated_depreciation", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		carryingAmount: t
+			.numeric("carrying_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		remarks: t.text("remarks"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("iirup_items_report_idx").on(t.iirupReportId), index("iirup_items_line_idx").on(t.iirupReportId, t.lineNo)],
+	t => [
+		index("iirup_items_report_idx").on(t.iirupReportId),
+		index("iirup_items_line_idx").on(t.iirupReportId, t.lineNo),
+	]
 )
 
 export const compileReports = createTable("compile_reports", t => ({
@@ -928,7 +1083,10 @@ export const ppelcReports = createTable("ppelc_reports", t => ({
 	rateOfDepreciation: t.text("rate_of_depreciation"),
 	period: t.text("period").notNull(),
 	assetClass: t.text("asset_class").notNull(),
-	beginningBalance: t.numeric("beginning_balance", { precision: 16, scale: 2 }).notNull().default("0"),
+	beginningBalance: t
+		.numeric("beginning_balance", { precision: 16, scale: 2 })
+		.notNull()
+		.default("0"),
 	additions: t.numeric("additions", { precision: 16, scale: 2 }).notNull().default("0"),
 	deductions: t.numeric("deductions", { precision: 16, scale: 2 }).notNull().default("0"),
 	endingBalance: t.numeric("ending_balance", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -943,7 +1101,10 @@ export const ppelcEntries = createTable(
 	"ppelc_entries",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		ppelcId: t.integer("ppelc_id").notNull().references(() => ppelcReports.id, { onDelete: "cascade" }),
+		ppelcId: t
+			.integer("ppelc_id")
+			.notNull()
+			.references(() => ppelcReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		entryDate: t.timestamp("entry_date", { mode: "date" }),
 		reference: t.text("reference"),
@@ -951,8 +1112,14 @@ export const ppelcEntries = createTable(
 		receiptQty: t.numeric("receipt_qty", { precision: 14, scale: 2 }).notNull().default("0"),
 		unitCost: t.numeric("unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
 		totalCost: t.numeric("total_cost", { precision: 16, scale: 2 }).notNull().default("0"),
-		accumulatedDepreciation: t.numeric("accumulated_depreciation", { precision: 16, scale: 2 }).notNull().default("0"),
-		accumulatedImpairmentLosses: t.numeric("accumulated_impairment_losses", { precision: 16, scale: 2 }).notNull().default("0"),
+		accumulatedDepreciation: t
+			.numeric("accumulated_depreciation", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		accumulatedImpairmentLosses: t
+			.numeric("accumulated_impairment_losses", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		adjustmentsIssuesTransfer: t.text("adjustments_issues_transfer"),
 		adjustedCost: t.numeric("adjusted_cost", { precision: 16, scale: 2 }).notNull().default("0"),
 		repairHistory: t.text("repair_history"),
@@ -961,7 +1128,10 @@ export const ppelcEntries = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("ppelc_entries_report_idx").on(t.ppelcId), index("ppelc_entries_line_idx").on(t.ppelcId, t.lineNo)],
+	t => [
+		index("ppelc_entries_report_idx").on(t.ppelcId),
+		index("ppelc_entries_line_idx").on(t.ppelcId, t.lineNo),
+	]
 )
 
 export const rpcppeReports = createTable("rpcppe_reports", t => ({
@@ -994,22 +1164,40 @@ export const rpcppeLines = createTable(
 	"rpcppe_lines",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rpcppeId: t.integer("rpcppe_id").notNull().references(() => rpcppeReports.id, { onDelete: "cascade" }),
+		rpcppeId: t
+			.integer("rpcppe_id")
+			.notNull()
+			.references(() => rpcppeReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		article: t.text("article"),
 		description: t.text("description"),
 		propertyNumber: t.text("property_number"),
 		unitOfMeasure: t.text("unit_of_measure"),
 		unitValue: t.numeric("unit_value", { precision: 14, scale: 2 }).notNull().default("0"),
-		quantityPerPropertyCard: t.numeric("quantity_per_property_card", { precision: 14, scale: 2 }).notNull().default("0"),
-		quantityPerPhysicalCount: t.numeric("quantity_per_physical_count", { precision: 14, scale: 2 }).notNull().default("0"),
-		shortageOverageQuantity: t.numeric("shortage_overage_quantity", { precision: 14, scale: 2 }).notNull().default("0"),
-		shortageOverageValue: t.numeric("shortage_overage_value", { precision: 14, scale: 2 }).notNull().default("0"),
+		quantityPerPropertyCard: t
+			.numeric("quantity_per_property_card", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		quantityPerPhysicalCount: t
+			.numeric("quantity_per_physical_count", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		shortageOverageQuantity: t
+			.numeric("shortage_overage_quantity", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		shortageOverageValue: t
+			.numeric("shortage_overage_value", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		remarks: t.text("remarks"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rpcppe_lines_report_idx").on(t.rpcppeId), index("rpcppe_lines_line_idx").on(t.rpcppeId, t.lineNo)],
+	t => [
+		index("rpcppe_lines_report_idx").on(t.rpcppeId),
+		index("rpcppe_lines_line_idx").on(t.rpcppeId, t.lineNo),
+	]
 )
 
 export const spcReports = createTable("spc_reports", t => ({
@@ -1037,15 +1225,27 @@ export const spcEntries = createTable(
 	"spc_entries",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		spcId: t.integer("spc_id").notNull().references(() => spcReports.id, { onDelete: "cascade" }),
+		spcId: t
+			.integer("spc_id")
+			.notNull()
+			.references(() => spcReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		entryDate: t.timestamp("entry_date", { mode: "date" }),
 		reference: t.text("reference"),
 		receiptQty: t.numeric("receipt_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-		receiptUnitCost: t.numeric("receipt_unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
-		receiptTotalCost: t.numeric("receipt_total_cost", { precision: 16, scale: 2 }).notNull().default("0"),
+		receiptUnitCost: t
+			.numeric("receipt_unit_cost", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		receiptTotalCost: t
+			.numeric("receipt_total_cost", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		itemNo: t.text("item_no"),
-		issueTransferDisposalQty: t.numeric("issue_transfer_disposal_qty", { precision: 14, scale: 2 }).notNull().default("0"),
+		issueTransferDisposalQty: t
+			.numeric("issue_transfer_disposal_qty", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		issueTransferDisposalOfficeOfficer: t.text("issue_transfer_disposal_office_officer"),
 		balanceQty: t.numeric("balance_qty", { precision: 14, scale: 2 }).notNull().default("0"),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -1053,7 +1253,10 @@ export const spcEntries = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("spc_entries_report_idx").on(t.spcId), index("spc_entries_line_idx").on(t.spcId, t.lineNo)],
+	t => [
+		index("spc_entries_report_idx").on(t.spcId),
+		index("spc_entries_line_idx").on(t.spcId, t.lineNo),
+	]
 )
 
 export const splcReports = createTable("splc_reports", t => ({
@@ -1068,8 +1271,14 @@ export const splcReports = createTable("splc_reports", t => ({
 	description: t.text("description").notNull(),
 	location: t.text("location").notNull(),
 	custodian: t.text("custodian").notNull(),
-	acquisitionCost: t.numeric("acquisition_cost", { precision: 16, scale: 2 }).notNull().default("0"),
-	accumulatedDepreciation: t.numeric("accumulated_depreciation", { precision: 16, scale: 2 }).notNull().default("0"),
+	acquisitionCost: t
+		.numeric("acquisition_cost", { precision: 16, scale: 2 })
+		.notNull()
+		.default("0"),
+	accumulatedDepreciation: t
+		.numeric("accumulated_depreciation", { precision: 16, scale: 2 })
+		.notNull()
+		.default("0"),
 	bookValue: t.numeric("book_value", { precision: 16, scale: 2 }).notNull().default("0"),
 	status: t.text("status").notNull().default("Draft"),
 	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
@@ -1081,7 +1290,10 @@ export const splcEntries = createTable(
 	"splc_entries",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		splcId: t.integer("splc_id").notNull().references(() => splcReports.id, { onDelete: "cascade" }),
+		splcId: t
+			.integer("splc_id")
+			.notNull()
+			.references(() => splcReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		entryDate: t.timestamp("entry_date", { mode: "date" }),
 		reference: t.text("reference"),
@@ -1089,14 +1301,20 @@ export const splcEntries = createTable(
 		unitCost: t.numeric("unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
 		totalCost: t.numeric("total_cost", { precision: 16, scale: 2 }).notNull().default("0"),
 		issuesTransfersAdjustments: t.text("issues_transfers_adjustments"),
-		accumulatedImpairmentLosses: t.numeric("accumulated_impairment_losses", { precision: 16, scale: 2 }).notNull().default("0"),
+		accumulatedImpairmentLosses: t
+			.numeric("accumulated_impairment_losses", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		adjustedCost: t.numeric("adjusted_cost", { precision: 16, scale: 2 }).notNull().default("0"),
 		natureOfRepair: t.text("nature_of_repair"),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("splc_entries_report_idx").on(t.splcId), index("splc_entries_line_idx").on(t.splcId, t.lineNo)],
+	t => [
+		index("splc_entries_report_idx").on(t.splcId),
+		index("splc_entries_line_idx").on(t.splcId, t.lineNo),
+	]
 )
 
 export const regSpiReports = createTable("reg_spi_reports", t => ({
@@ -1123,7 +1341,10 @@ export const regSpiEntries = createTable(
 	"reg_spi_entries",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		regSpiId: t.integer("reg_spi_id").notNull().references(() => regSpiReports.id, { onDelete: "cascade" }),
+		regSpiId: t
+			.integer("reg_spi_id")
+			.notNull()
+			.references(() => regSpiReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		entryDate: t.timestamp("entry_date", { mode: "date" }),
 		reference: t.text("reference"),
@@ -1144,7 +1365,10 @@ export const regSpiEntries = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("regspi_entries_report_idx").on(t.regSpiId), index("regspi_entries_line_idx").on(t.regSpiId, t.lineNo)],
+	t => [
+		index("regspi_entries_report_idx").on(t.regSpiId),
+		index("regspi_entries_line_idx").on(t.regSpiId, t.lineNo),
+	]
 )
 
 export const itrReports = createTable("itr_reports", t => ({
@@ -1173,7 +1397,10 @@ export const itrReportItems = createTable(
 	"itr_report_items",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		itrReportId: t.integer("itr_report_id").notNull().references(() => itrReports.id, { onDelete: "cascade" }),
+		itrReportId: t
+			.integer("itr_report_id")
+			.notNull()
+			.references(() => itrReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		dateAcquired: t.timestamp("date_acquired", { mode: "date" }),
 		itemNo: t.text("item_no"),
@@ -1185,7 +1412,10 @@ export const itrReportItems = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("itr_items_report_idx").on(t.itrReportId), index("itr_items_line_idx").on(t.itrReportId, t.lineNo)],
+	t => [
+		index("itr_items_report_idx").on(t.itrReportId),
+		index("itr_items_line_idx").on(t.itrReportId, t.lineNo),
+	]
 )
 
 export const rrspReports = createTable("rrsp_reports", t => ({
@@ -1214,7 +1444,10 @@ export const rrspReportItems = createTable(
 	"rrsp_report_items",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rrspReportId: t.integer("rrsp_report_id").notNull().references(() => rrspReports.id, { onDelete: "cascade" }),
+		rrspReportId: t
+			.integer("rrsp_report_id")
+			.notNull()
+			.references(() => rrspReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		itemDescription: t.text("item_description"),
 		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
@@ -1224,7 +1457,10 @@ export const rrspReportItems = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rrsp_items_report_idx").on(t.rrspReportId), index("rrsp_items_line_idx").on(t.rrspReportId, t.lineNo)],
+	t => [
+		index("rrsp_items_report_idx").on(t.rrspReportId),
+		index("rrsp_items_line_idx").on(t.rrspReportId, t.lineNo),
+	]
 )
 
 export const rspiReports = createTable("rspi_reports", t => ({
@@ -1254,20 +1490,29 @@ export const rspiLines = createTable(
 	"rspi_lines",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rspiId: t.integer("rspi_id").notNull().references(() => rspiReports.id, { onDelete: "cascade" }),
+		rspiId: t
+			.integer("rspi_id")
+			.notNull()
+			.references(() => rspiReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		icsNo: t.text("ics_no"),
 		responsibilityCenterCode: t.text("responsibility_center_code"),
 		semiExpendablePropertyNo: t.text("semi_expendable_property_no"),
 		itemDescription: t.text("item_description"),
 		unit: t.text("unit"),
-		quantityIssued: t.numeric("quantity_issued", { precision: 14, scale: 2 }).notNull().default("0"),
+		quantityIssued: t
+			.numeric("quantity_issued", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		unitCost: t.numeric("unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rspi_lines_report_idx").on(t.rspiId), index("rspi_lines_line_idx").on(t.rspiId, t.lineNo)],
+	t => [
+		index("rspi_lines_report_idx").on(t.rspiId),
+		index("rspi_lines_line_idx").on(t.rspiId, t.lineNo),
+	]
 )
 
 export const rpcspReports = createTable("rpcsp_reports", t => ({
@@ -1298,22 +1543,40 @@ export const rpcspLines = createTable(
 	"rpcsp_lines",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		rpcspId: t.integer("rpcsp_id").notNull().references(() => rpcspReports.id, { onDelete: "cascade" }),
+		rpcspId: t
+			.integer("rpcsp_id")
+			.notNull()
+			.references(() => rpcspReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		article: t.text("article"),
 		description: t.text("description"),
 		semiExpendablePropertyNo: t.text("semi_expendable_property_no"),
 		unitOfMeasure: t.text("unit_of_measure"),
 		unitValue: t.numeric("unit_value", { precision: 14, scale: 2 }).notNull().default("0"),
-		balancePerCardQty: t.numeric("balance_per_card_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-		onHandPerCardQty: t.numeric("on_hand_per_card_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-		shortageOverageQty: t.numeric("shortage_overage_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-		shortageOverageValue: t.numeric("shortage_overage_value", { precision: 14, scale: 2 }).notNull().default("0"),
+		balancePerCardQty: t
+			.numeric("balance_per_card_qty", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		onHandPerCardQty: t
+			.numeric("on_hand_per_card_qty", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		shortageOverageQty: t
+			.numeric("shortage_overage_qty", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		shortageOverageValue: t
+			.numeric("shortage_overage_value", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
 		remarks: t.text("remarks"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("rpcsp_lines_report_idx").on(t.rpcspId), index("rpcsp_lines_line_idx").on(t.rpcspId, t.lineNo)],
+	t => [
+		index("rpcsp_lines_report_idx").on(t.rpcspId),
+		index("rpcsp_lines_line_idx").on(t.rpcspId, t.lineNo),
+	]
 )
 
 export const iiruspReports = createTable("iirusp_reports", t => ({
@@ -1332,7 +1595,10 @@ export const iiruspReports = createTable("iirusp_reports", t => ({
 	total: t.numeric("total", { precision: 16, scale: 2 }).notNull().default("0"),
 	appraisedValue: t.numeric("appraised_value", { precision: 16, scale: 2 }).notNull().default("0"),
 	recordOfSalesOrNo: t.text("record_of_sales_or_no"),
-	recordOfSalesAmount: t.numeric("record_of_sales_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+	recordOfSalesAmount: t
+		.numeric("record_of_sales_amount", { precision: 16, scale: 2 })
+		.notNull()
+		.default("0"),
 	propertyNo: t.text("property_no").notNull(),
 	description: t.text("description").notNull(),
 	condition: t.text("condition").notNull(),
@@ -1350,7 +1616,10 @@ export const iiruspReportItems = createTable(
 	"iirusp_report_items",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		iiruspReportId: t.integer("iirusp_report_id").notNull().references(() => iiruspReports.id, { onDelete: "cascade" }),
+		iiruspReportId: t
+			.integer("iirusp_report_id")
+			.notNull()
+			.references(() => iiruspReports.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		inventory: t.text("inventory"),
 		dateAcquired: t.timestamp("date_acquired", { mode: "date" }),
@@ -1359,14 +1628,26 @@ export const iiruspReportItems = createTable(
 		qty: t.numeric("qty", { precision: 14, scale: 2 }).notNull().default("0"),
 		unitCost: t.numeric("unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
 		totalCost: t.numeric("total_cost", { precision: 16, scale: 2 }).notNull().default("0"),
-		accumulatedDepreciation: t.numeric("accumulated_depreciation", { precision: 16, scale: 2 }).notNull().default("0"),
-		accumulatedImpairmentLosses: t.numeric("accumulated_impairment_losses", { precision: 16, scale: 2 }).notNull().default("0"),
-		carryingAmount: t.numeric("carrying_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		accumulatedDepreciation: t
+			.numeric("accumulated_depreciation", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		accumulatedImpairmentLosses: t
+			.numeric("accumulated_impairment_losses", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		carryingAmount: t
+			.numeric("carrying_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		remarks: t.text("remarks"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("iirusp_items_report_idx").on(t.iiruspReportId), index("iirusp_items_line_idx").on(t.iiruspReportId, t.lineNo)],
+	t => [
+		index("iirusp_items_report_idx").on(t.iiruspReportId),
+		index("iirusp_items_line_idx").on(t.iiruspReportId, t.lineNo),
+	]
 )
 
 // ============================================================================
@@ -1430,7 +1711,7 @@ export const relations = defineRelations(
 		gamActivityLogs: {
 			actor: r.one.users({ from: r.gamActivityLogs.actorId, to: r.users.id }),
 		},
-	}),
+	})
 )
 
 // ============================================================================
@@ -1507,5 +1788,5 @@ export const schema = Object.assign(
 		iiruspReportItems,
 		gamFieldRegistry,
 	},
-	relations,
+	relations
 )
