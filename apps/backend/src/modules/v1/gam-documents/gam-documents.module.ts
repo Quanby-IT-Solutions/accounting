@@ -22,8 +22,9 @@ import { RrspReportsModule } from "./rrsp-reports/rrsp-reports.module"
 import { RspiReportsModule } from "./rspi-reports/rspi-reports.module"
 import { RpcspReportsModule } from "./rpcsp-reports/rpcsp-reports.module"
 import { IiruspReportsModule } from "./iirusp-reports/iirusp-reports.module"
+import { RlsddspReportsModule } from "./rlsddsp-reports/rlsddsp-reports.module"
 
 @Module({
-	imports: [PurchaseRequestsModule, RequisitionAndIssueSlipsModule, StockCardsModule, PropertyCardsModule, InspectionAndAcceptanceReportsModule, InventoryCustodianSlipsModule, PropertyAcknowledgementReceiptsModule, ReportOfSuppliesAndMaterialsIssuedModule, WasteMaterialReportsModule, RlsddpReportsModule, PropertyTransferReportsModule, IirupReportsModule, PpelcReportsModule, RpcppeReportsModule, SpcReportsModule, SplcReportsModule, RegSpiReportsModule, ItrReportsModule, RrspReportsModule, RspiReportsModule, RpcspReportsModule, IiruspReportsModule],
+	imports: [PurchaseRequestsModule, RequisitionAndIssueSlipsModule, StockCardsModule, PropertyCardsModule, InspectionAndAcceptanceReportsModule, InventoryCustodianSlipsModule, PropertyAcknowledgementReceiptsModule, ReportOfSuppliesAndMaterialsIssuedModule, WasteMaterialReportsModule, RlsddpReportsModule, PropertyTransferReportsModule, IirupReportsModule, PpelcReportsModule, RpcppeReportsModule, SpcReportsModule, SplcReportsModule, RegSpiReportsModule, ItrReportsModule, RrspReportsModule, RspiReportsModule, RpcspReportsModule, IiruspReportsModule, RlsddspReportsModule],
 })
 export class GamDocumentsModule {}
