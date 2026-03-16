@@ -4,6 +4,7 @@ import { departmentsContract } from "./departments/departments.contract.js"
 import { v1Example } from "./examples/v1.example.js"
 import { healthContract } from "./health/health.contract.js"
 import { propertyCardsContract } from "./property-cards/property-cards.contract.js"
+import { propertyTransferReportsContract } from "./property-transfer-reports/property-transfer-reports.contract.js"
 import { purchaseRequestsContract } from "./purchase-requests/purchase-requests.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
 import { regSpiReportsContract } from "./reg-spi-reports/reg-spi-reports.contract.js"
@@ -27,6 +28,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		users: usersContract,
 		departments: departmentsContract,
 		propertyCards: propertyCardsContract,
+		propertyTransferReports: propertyTransferReportsContract,
 		purchaseRequests: purchaseRequestsContract,
 		regSpiReports: regSpiReportsContract,
 		itrReports: itrReportsContract,

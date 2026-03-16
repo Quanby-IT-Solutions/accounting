@@ -18,6 +18,7 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { IirupPreview } from "@/features/gam/components/iirup-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { PtrPreview } from "@/features/gam/components/ptr-preview"
 import {
 	ModuleMetricCard,
 	ModulePagination,
@@ -892,6 +893,44 @@ function renderFieldInput(field: GamField, value: string, onChange: (value: stri
 	const isNumber = field.type === "number"
 	const step = isNumber ? (field.numberType === "int" ? "1" : "0.01") : undefined
 
+	// Special handling for Transfer Type field with radio buttons
+	if (field.id === "transferType") {
+		const transferTypes = ["Donation", "Reassignment", "Relocate", "Others"]
+		return (
+			<div className="space-y-2 rounded-md border p-3">
+				{transferTypes.map((type) => (
+					<div key={type} className="flex items-center gap-2">
+						<input
+							type="radio"
+							id={`transferType-${type}`}
+							name="transferType"
+							value={type}
+							checked={value === type}
+							onChange={(e) => onChange(e.target.value)}
+							className="h-4 w-4"
+						/>
+						<label htmlFor={`transferType-${type}`} className="text-sm">
+							{type}
+						</label>
+					</div>
+				))}
+			</div>
+		)
+	}
+
+	// Special handling for Others Specify field
+	if (field.id === "othersSpecify") {
+		return (
+			<input
+				type="text"
+				value={value}
+				onChange={event => onChange(event.target.value)}
+				className="w-full rounded-md border px-3 py-2 text-sm"
+				placeholder="Specify other transfer type..."
+			/>
+		)
+	}
+
 	if (field.type === "textarea") {
 		return (
 			<textarea
@@ -1599,8 +1638,253 @@ export function GamReportWorkbench({
 								</TabsTrigger>
 							</TabsList>
 
-							<TabsContent value="basic" className="mt-4 space-y-3">
-								{fields.map(field => (
+							<TabsContent value="basic" className="mt-6 space-y-8">
+    {reportCode === "PTR" ? (
+        <>
+            {/* Document Information Section */}
+            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+                    <h3 className="text-sm font-medium text-slate-900">Document Information</h3>
+                </div>
+                <div className="p-6">
+                    <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+                        {["entityName", "fundCluster", "fromAccountableOfficerAgencyFundCluster", "toAccountableOfficerAgencyFundCluster", "ptrDate"].map(id => {
+                            const field = fields.find(f => f.id === id);
+                            if (!field) return null;
+                            const isFullWidth = ["fromAccountableOfficerAgencyFundCluster", "toAccountableOfficerAgencyFundCluster"].includes(id);
+                            
+                            return (
+                                <div key={field.id} className={isFullWidth ? "md:col-span-2" : ""}>
+                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                                        {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
+                                    </label>
+                                    {renderFieldInput(field, form[field.id] ?? "", value =>
+                                        setForm(prev => ({ ...prev, [field.id]: value }))
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            </div>
+
+            {/* Transfer Details Section */}
+            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+                    <h3 className="text-sm font-medium text-slate-900">Transfer Details</h3>
+                </div>
+                <div className="p-6">
+                    <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+                        {/* Transfer Type */}
+                        {["transferType"].map(id => {
+                            const field = fields.find(f => f.id === id);
+                            if (!field) return null;
+                            return (
+                                <div key={field.id}>
+                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                                        {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
+                                    </label>
+                                    {renderFieldInput(field, form[field.id] ?? "", value =>
+                                        setForm(prev => ({ ...prev, [field.id]: value }))
+                                    )}
+                                </div>
+                            );
+                        })}
+
+                        {/* Others Specify (conditionally rendered next to Transfer Type) */}
+                        {form["transferType"] === "Others" ? (() => {
+                            const field = fields.find(f => f.id === "othersSpecify");
+                            if (!field) return null;
+                            return (
+                                <div key={field.id}>
+                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                                        {field.label}
+                                    </label>
+                                    {renderFieldInput(field, form[field.id] ?? "", value =>
+                                        setForm(prev => ({ ...prev, [field.id]: value }))
+                                    )}
+                                </div>
+                            );
+                        })() : (
+                            <div className="hidden md:block"></div> /* Empty grid cell to maintain alignment */
+                        )}
+
+                        {/* Reason For Transfer (Full Width) */}
+                        {["reasonForTransfer"].map(id => {
+                            const field = fields.find(f => f.id === id);
+                            if (!field) return null;
+                            return (
+                                <div key={field.id} className="md:col-span-2">
+                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                                        {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
+                                    </label>
+                                    {renderFieldInput(field, form[field.id] ?? "", value =>
+                                        setForm(prev => ({ ...prev, [field.id]: value }))
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            </div>
+
+            {/* Signatories Section */}
+            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+                    <h3 className="text-sm font-medium text-slate-900">Signatories</h3>
+                </div>
+                <div className="p-6">
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                        {[
+                            { label: "Approved By", ids: ["approvedBySig", "approvedByName", "approvedByDesignation", "approvedByDate"] },
+                            { label: "Released / Issued By", ids: ["releasedIssuedBySig", "releasedIssuedByName", "releasedIssuedByDesignation", "releasedIssuedByDate"] },
+                            { label: "Received By", ids: ["receivedBySig", "receivedByName", "receivedByDesignation", "receivedByDate"] },
+                        ].map(section => (
+                            <div key={section.label} className="flex flex-col rounded-lg border border-slate-200 bg-slate-50 p-5 shadow-sm">
+                                <h4 className="mb-5 text-xs font-bold uppercase tracking-wider text-slate-500">
+                                    {section.label}
+                                </h4>
+                                <div className="flex-1 space-y-4">
+                                    {section.ids.map(id => {
+                                        const field = fields.find(f => f.id === id);
+                                        if (!field) return null;
+                                        return (
+                                            <div key={field.id}>
+                                                <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                                                    {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
+                                                </label>
+                                                {renderFieldInput(field, form[field.id] ?? "", value =>
+                                                    setForm(prev => ({ ...prev, [field.id]: value }))
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+        </>
+    ) : (
+        /* Default Layout for non-PTR */
+        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+            <div className="p-6">
+                <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+                    {fields
+                        .filter(field => {
+                            if (field.id === "othersSpecify" && form["transferType"] !== "Others") return false;
+                            return true;
+                        })
+                        .map(field => {
+                            // Automatically expand known long fields or standard textareas if id implies it
+                            const isLongField = ["reasonForTransfer", "description", "remarks"].some(term => field.id.toLowerCase().includes(term));
+                            
+                            return (
+                                <div key={field.id} className={isLongField ? "md:col-span-2" : ""}>
+                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                                        {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
+                                    </label>
+                                    {renderFieldInput(field, form[field.id] ?? "", value =>
+                                        setForm(prev => ({ ...prev, [field.id]: value }))
+                                    )}
+                                </div>
+                            );
+                        })}
+                </div>
+            </div>
+        </div>
+    )}
+</TabsContent>
+
+<TabsContent value="details" className="mt-6 space-y-4">
+    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+                <thead className="bg-slate-50">
+                    <tr>
+                        {tableFields.map(field => (
+                            <th 
+                                key={`table-header-${field.id}`} 
+                                className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500"
+                            >
+                                {field.label}
+                            </th>
+                        ))}
+                        <th className="w-24 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
+                            Action
+                        </th>
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 bg-white">
+                    {tableRows.length === 0 ? (
+                        <tr>
+                            <td
+                                colSpan={tableFields.length + 1}
+                                className="px-4 py-12 text-center"
+                            >
+                                <span className="block text-sm font-medium text-slate-700">No items added</span>
+                                <span className="mt-1 block text-sm text-slate-500">Click "Add Row" below to input details.</span>
+                            </td>
+                        </tr>
+                    ) : (
+                        tableRows.map((row, rowIndex) => (
+                            <tr key={rowIndex} className="hover:bg-slate-50/50 transition-colors">
+                                {tableFields.map(field => (
+                                    <td key={`${rowIndex}-${field.id}`} className="px-4 py-3 align-top">
+                                        {renderFieldInput(field, row[field.id] ?? "", value =>
+                                            setTableRows(prev =>
+                                                prev.map((r, i) =>
+                                                    i === rowIndex ? { ...r, [field.id]: value } : r
+                                                )
+                                            )
+                                        )}
+                                    </td>
+                                ))}
+                                <td className="px-4 py-3 text-center align-top">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
+                                        }
+                                        className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-1"
+                                    >
+                                        Remove
+                                    </button>
+                                </td>
+                            </tr>
+                        ))
+                    )}
+                </tbody>
+            </table>
+        </div>
+        
+        {/* Footer Action Area */}
+        <div className="border-t border-slate-200 bg-slate-50 px-4 py-3">
+            <button
+                type="button"
+                onClick={() =>
+                    setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
+                }
+                className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-1 transition-colors"
+            >
+                + Add Row
+            </button>
+        </div>
+    </div>
+</TabsContent>
+						</Tabs>
+					) : (
+						<div className="space-y-3">
+							{fields
+								.filter(field => {
+									// Hide othersSpecify unless "Others" transfer type is selected
+									if (field.id === "othersSpecify" && form["transferType"] !== "Others") {
+										return false
+									}
+									return true
+								})
+								.map(field => (
 									<div key={field.id}>
 										<label className="mb-1 block text-xs font-medium">
 											{field.label}
@@ -1611,102 +1895,6 @@ export function GamReportWorkbench({
 										)}
 									</div>
 								))}
-							</TabsContent>
-
-							<TabsContent value="details" className="mt-4 space-y-3">
-								{reportCode === "SPLC" ? (
-									<SplcEntryForm
-										tableFields={tableFields}
-										entryForm={entryForm}
-										setEntryForm={setEntryForm}
-										entryFormError={entryFormError}
-										activeTableRowIndex={activeTableRowIndex}
-										tableRowsCount={tableRows.length}
-										renderFieldInput={renderFieldInput}
-										onAddOrSaveEntry={addOrUpdateEntryFromForm}
-										onResetEntryForm={resetEntryForm}
-									/>
-								) : (
-									<div className="rounded-md border">
-										<div className="overflow-x-auto">
-											<table className="min-w-full border-collapse text-xs">
-												<thead className="bg-gray-50">
-													<tr>
-														{tableFields.map(field => (
-															<th key={`table-header-${field.id}`} className="border p-2 text-left">
-																{field.label}
-															</th>
-														))}
-														<th className="w-20 border p-2">Action</th>
-													</tr>
-												</thead>
-												<tbody>
-													{tableRows.length === 0 ? (
-														<tr>
-															<td
-																colSpan={tableFields.length + 1}
-																className="text-muted-foreground border p-3 text-center"
-															>
-																No details added yet.
-															</td>
-														</tr>
-													) : (
-														tableRows.map((row, rowIndex) => (
-															<tr key={rowIndex}>
-																{tableFields.map(field => (
-																	<td key={`${rowIndex}-${field.id}`} className="border p-1">
-																		{renderFieldInput(field, row[field.id] ?? "", value =>
-																			setTableRows(prev =>
-																				prev.map((r, i) =>
-																					i === rowIndex ? { ...r, [field.id]: value } : r
-																				)
-																			)
-																		)}
-																	</td>
-																))}
-																<td className="border p-1 text-center">
-																	<button
-																		onClick={() =>
-																			setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
-																		}
-																		className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-xs text-rose-600 hover:bg-rose-100"
-																	>
-																		Remove
-																	</button>
-																</td>
-															</tr>
-														))
-													)}
-												</tbody>
-											</table>
-										</div>
-										<div className="border-t bg-gray-50 p-2">
-											<button
-												onClick={() =>
-													setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
-												}
-												className="bg-primary hover:bg-primary/90 rounded px-3 py-1.5 text-sm text-white"
-											>
-												+ Add Row
-											</button>
-										</div>
-									</div>
-								)}
-							</TabsContent>
-						</Tabs>
-					) : (
-						<div className="space-y-3">
-							{fields.map(field => (
-								<div key={field.id}>
-									<label className="mb-1 block text-xs font-medium">
-										{field.label}
-										{field.required ? " *" : ""}
-									</label>
-									{renderFieldInput(field, form[field.id] ?? "", value =>
-										setForm(prev => ({ ...prev, [field.id]: value }))
-									)}
-								</div>
-							))}
 						</div>
 					)
 				}
@@ -1801,6 +1989,43 @@ export function GamReportWorkbench({
 								stockNo_: row.stockNo_ ?? "",
 								issueQuantity: row.issueQuantity ?? "",
 								remarks: row.remarks ?? "",
+							}))}
+						/>
+					) : reportCode === "PTR" ? (
+						<PtrPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							fromAccountableOfficer={form.fromAccountableOfficerAgencyFundCluster ?? ""}
+							toAccountableOfficer={form.toAccountableOfficerAgencyFundCluster ?? ""}
+							ptrNo={buildRecordId(reportCode, rows.length + 1)}
+							date={form.ptrDate ?? ""}
+							transferType={form.transferType ?? ""}
+							othersSpecify={form.othersSpecify ?? ""}
+							reasonForTransfer={form.reasonForTransfer ?? ""}
+							approvedBy={{
+								sig: form.approvedBySig ?? "",
+								name: form.approvedByName ?? "",
+								designation: form.approvedByDesignation ?? "",
+								date: form.approvedByDate ?? "",
+							}}
+							releasedBy={{
+								sig: form.releasedIssuedBySig ?? "",
+								name: form.releasedIssuedByName ?? "",
+								designation: form.releasedIssuedByDesignation ?? "",
+								date: form.releasedIssuedByDate ?? "",
+							}}
+							receivedBy={{
+								sig: form.receivedBySig ?? "",
+								name: form.receivedByName ?? "",
+								designation: form.receivedByDesignation ?? "",
+								date: form.receivedByDate ?? "",
+							}}
+							lines={tableRows.map(row => ({
+								dateAcquired: row.dateAcquired ?? "",
+								propertyNo: row.propertyNo ?? "",
+								description: row.description ?? "",
+								amount: row.amount ?? "",
+								conditionOfPPE: row.conditionOfPpe ?? "",
 							}))}
 						/>
 					) : reportCode === "PPELC" ? (
