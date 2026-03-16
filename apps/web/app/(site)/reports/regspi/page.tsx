@@ -20,6 +20,7 @@ import {
 } from "@/features/gam/reg-spi-reports/api/use-reg-spi-reports"
 
 type RegSpiStatus = "Draft" | "Submitted" | "Approved"
+type ModalMode = "create" | "view" | "edit"
 
 type EntryRow = {
 	id: string
@@ -90,9 +91,13 @@ export default function Page() {
 
 	const records = query.data ?? []
 
+	type RecordItem = (typeof records)[number]
+
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<RegSpiStatus | "All">("All")
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
+	const [modalMode, setModalMode] = useState<ModalMode>("create")
+	const [selectedRecord, setSelectedRecord] = useState<RecordItem | null>(null)
 	const [activeTab, setActiveTab] = useState("basic")
 	const [page, setPage] = useState(1)
 	const [basicForm, setBasicForm] = useState({ ...EMPTY_BASIC_FORM })
@@ -133,6 +138,48 @@ export default function Page() {
 		setEntryDraft({ ...EMPTY_ENTRY_DRAFT })
 		setFormError(null)
 		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsCreateOpen(true)
+	}
+
+	function openViewModal(record: RecordItem) {
+		setSelectedRecord(record)
+		setModalMode("view")
+		setIsCreateOpen(true)
+	}
+
+	function openEditModal(record: RecordItem) {
+		setSelectedRecord(record)
+		setBasicForm({
+			entityName: record.entityName,
+			semiExpendableProperty: record.semiExpendableProperty ?? "",
+			fundCluster: record.fundCluster,
+			sheetNumber: record.sheetNumber ?? "",
+		})
+		setEntries(record.entries.map((e, i) => ({
+			id: `ENTRY-${String(i + 1).padStart(3, "0")}`,
+			entryDate: e.entryDate ?? "",
+			reference: e.reference ?? "",
+			iicRrspNo: e.iicRrspNo ?? "",
+			semiExpendablePropertyNo: e.semiExpendablePropertyNo ?? "",
+			itemDescription: e.itemDescription ?? "",
+			estimatedUsefulLife: e.estimatedUsefulLife ?? "",
+			issuedQty: e.issuedQty ?? "0",
+			issuedOfficeOfficer: e.issuedOfficeOfficer ?? "",
+			returnedQty: e.returnedQty ?? "0",
+			returnedOfficeOfficer: e.returnedOfficeOfficer ?? "",
+			reissuedQty: e.reissuedQty ?? "0",
+			reissuedOfficeOfficer: e.reissuedOfficeOfficer ?? "",
+			disposedQty: e.disposedQty ?? "0",
+			balance: e.balance ?? "0",
+			amount: e.amount ?? "0",
+			remarks: e.remarks ?? "",
+		})))
+		setEntryDraft({ ...EMPTY_ENTRY_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setModalMode("edit")
 		setIsCreateOpen(true)
 	}
 
@@ -208,6 +255,56 @@ export default function Page() {
 		}
 	}
 
+	async function updateRecord() {
+		if (!selectedRecord) return false
+		setFormError(null)
+		if (
+			basicForm.entityName.trim().length === 0 ||
+			basicForm.fundCluster.trim().length === 0
+		) {
+			setFormError("Entity Name and Fund Cluster are required.")
+			setActiveTab("basic")
+			return false
+		}
+		if (entries.length === 0) {
+			setFormError("Add at least one entry row before saving.")
+			setActiveTab("entries")
+			return false
+		}
+
+		try {
+			await updateMutation.mutateAsync({
+				id: selectedRecord.regSpiNo,
+				entityName: basicForm.entityName.trim() || undefined,
+				semiExpendableProperty: basicForm.semiExpendableProperty.trim() || undefined,
+				fundCluster: basicForm.fundCluster.trim() || undefined,
+				sheetNumber: basicForm.sheetNumber.trim() || undefined,
+				entries: entries.map(entry => ({
+					entryDate: entry.entryDate || undefined,
+					reference: entry.reference || undefined,
+					iicRrspNo: entry.iicRrspNo || undefined,
+					semiExpendablePropertyNo: entry.semiExpendablePropertyNo || undefined,
+					itemDescription: entry.itemDescription || undefined,
+					estimatedUsefulLife: entry.estimatedUsefulLife || undefined,
+					issuedQty: entry.issuedQty,
+					issuedOfficeOfficer: entry.issuedOfficeOfficer || undefined,
+					returnedQty: entry.returnedQty,
+					returnedOfficeOfficer: entry.returnedOfficeOfficer || undefined,
+					reissuedQty: entry.reissuedQty,
+					reissuedOfficeOfficer: entry.reissuedOfficeOfficer || undefined,
+					disposedQty: entry.disposedQty,
+					balance: entry.balance,
+					amount: entry.amount,
+					remarks: entry.remarks || undefined,
+				})),
+			})
+			return true
+		} catch {
+			setFormError("Failed to update. Please try again.")
+			return false
+		}
+	}
+
 	async function updateStatus(regSpiNo: string, status: RegSpiStatus) {
 		try {
 			await updateMutation.mutateAsync({ id: regSpiNo, status })
@@ -260,6 +357,214 @@ export default function Page() {
 			</PsmsModulePage>
 		)
 	}
+
+	const formPane = (
+		<Tabs value={activeTab} onValueChange={setActiveTab}>
+			<TabsList className="grid w-full grid-cols-2">
+				<TabsTrigger value="basic">Basic Info</TabsTrigger>
+				<TabsTrigger value="entries">Entries</TabsTrigger>
+			</TabsList>
+
+			{/* ── Basic Info Tab ── */}
+			<TabsContent value="basic" className="mt-4 space-y-3">
+				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-3">
+					<p className="text-xs font-medium text-muted-foreground">RegSPI Number</p>
+					<p className="text-sm italic text-slate-600">{modalMode === "edit" && selectedRecord ? selectedRecord.regSpiNo : "Auto-generated on save"}</p>
+				</div>
+
+				<div className="grid gap-2 md:grid-cols-2">
+					<input value={basicForm.entityName} onChange={e => setBasicForm(p => ({ ...p, entityName: e.target.value }))} placeholder="Entity Name *" className="w-full rounded-md border px-3 py-2 text-sm" />
+					<input value={basicForm.fundCluster} onChange={e => setBasicForm(p => ({ ...p, fundCluster: e.target.value }))} placeholder="Fund Cluster *" className="w-full rounded-md border px-3 py-2 text-sm" />
+				</div>
+				<div className="grid gap-2 md:grid-cols-2">
+					<input value={basicForm.semiExpendableProperty} onChange={e => setBasicForm(p => ({ ...p, semiExpendableProperty: e.target.value }))} placeholder="Semi-Expendable Property" className="w-full rounded-md border px-3 py-2 text-sm" />
+					<input value={basicForm.sheetNumber} onChange={e => setBasicForm(p => ({ ...p, sheetNumber: e.target.value }))} placeholder="Sheet Number" className="w-full rounded-md border px-3 py-2 text-sm" />
+				</div>
+			</TabsContent>
+
+			{/* ── Entries Tab ── */}
+			<TabsContent value="entries" className="mt-4 space-y-3">
+				<div className="overflow-x-auto rounded-md border">
+					<table className="min-w-full border-collapse text-xs">
+						<thead className="bg-gray-50">
+							<tr>
+								<th className="border p-1 text-left">Date</th>
+								<th className="border p-1 text-left">Reference</th>
+								<th className="border p-1 text-left">IIC/RRSP</th>
+								<th className="border p-1 text-left">Item Desc.</th>
+								<th className="border p-1 text-center">Issued</th>
+								<th className="border p-1 text-center">Returned</th>
+								<th className="border p-1 text-center">Reissued</th>
+								<th className="border p-1 text-center">Disposed</th>
+								<th className="border p-1 text-center">Balance</th>
+								<th className="border p-1 text-left">Action</th>
+							</tr>
+						</thead>
+						<tbody>
+							{entries.map(entry => (
+								<tr key={entry.id}>
+									<td className="border p-1">{entry.entryDate ? new Date(entry.entryDate).toLocaleDateString("en-PH") : ""}</td>
+									<td className="border p-1">{entry.reference}</td>
+									<td className="border p-1">{entry.iicRrspNo}</td>
+									<td className="border p-1">{entry.itemDescription}</td>
+									<td className="border p-1 text-center">{fmtQtyShort(entry.issuedQty)}</td>
+									<td className="border p-1 text-center">{fmtQtyShort(entry.returnedQty)}</td>
+									<td className="border p-1 text-center">{fmtQtyShort(entry.reissuedQty)}</td>
+									<td className="border p-1 text-center">{fmtQtyShort(entry.disposedQty)}</td>
+									<td className="border p-1 text-center">{fmtQtyShort(entry.balance)}</td>
+									<td className="border p-1">
+										<button onClick={() => removeEntry(entry.id)} className="rounded border px-2 py-0.5 text-xs">Remove</button>
+									</td>
+								</tr>
+							))}
+							{entries.length === 0 && (
+								<tr>
+									<td className="border p-3 text-center text-muted-foreground" colSpan={10}>No entries added yet.</td>
+								</tr>
+							)}
+						</tbody>
+					</table>
+				</div>
+
+				<div className="rounded-md border bg-slate-50 p-3 space-y-2">
+					<p className="text-xs font-semibold text-slate-700">Add Entry Row</p>
+					<div className="grid gap-2 md:grid-cols-3">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Date</label>
+							<input type="date" value={entryDraft.entryDate} onChange={e => setEntryDraft(p => ({ ...p, entryDate: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Reference</label>
+							<input value={entryDraft.reference} onChange={e => setEntryDraft(p => ({ ...p, reference: e.target.value }))} placeholder="Reference" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">IIC / RRSP No.</label>
+							<input value={entryDraft.iicRrspNo} onChange={e => setEntryDraft(p => ({ ...p, iicRrspNo: e.target.value }))} placeholder="IIC / RRSP No." className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<div className="grid gap-2 md:grid-cols-3">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Semi-Exp. Property No.</label>
+							<input value={entryDraft.semiExpendablePropertyNo} onChange={e => setEntryDraft(p => ({ ...p, semiExpendablePropertyNo: e.target.value }))} placeholder="Property No." className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Item Description</label>
+							<input value={entryDraft.itemDescription} onChange={e => setEntryDraft(p => ({ ...p, itemDescription: e.target.value }))} placeholder="Item Description" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Est. Useful Life</label>
+							<input value={entryDraft.estimatedUsefulLife} onChange={e => setEntryDraft(p => ({ ...p, estimatedUsefulLife: e.target.value }))} placeholder="e.g. 3 years" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<div className="grid gap-2 md:grid-cols-2">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Issued Qty.</label>
+							<input type="number" min={0} value={entryDraft.issuedQty} onChange={e => setEntryDraft(p => ({ ...p, issuedQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Issued Office / Officer</label>
+							<input value={entryDraft.issuedOfficeOfficer} onChange={e => setEntryDraft(p => ({ ...p, issuedOfficeOfficer: e.target.value }))} placeholder="Office / Officer" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<div className="grid gap-2 md:grid-cols-2">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Returned Qty.</label>
+							<input type="number" min={0} value={entryDraft.returnedQty} onChange={e => setEntryDraft(p => ({ ...p, returnedQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Returned Office / Officer</label>
+							<input value={entryDraft.returnedOfficeOfficer} onChange={e => setEntryDraft(p => ({ ...p, returnedOfficeOfficer: e.target.value }))} placeholder="Office / Officer" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<div className="grid gap-2 md:grid-cols-2">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Reissued Qty.</label>
+							<input type="number" min={0} value={entryDraft.reissuedQty} onChange={e => setEntryDraft(p => ({ ...p, reissuedQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Reissued Office / Officer</label>
+							<input value={entryDraft.reissuedOfficeOfficer} onChange={e => setEntryDraft(p => ({ ...p, reissuedOfficeOfficer: e.target.value }))} placeholder="Office / Officer" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<div className="grid gap-2 md:grid-cols-4">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Disposed (Qty.)</label>
+							<input type="number" min={0} value={entryDraft.disposedQty} onChange={e => setEntryDraft(p => ({ ...p, disposedQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Balance</label>
+							<input type="number" min={0} value={entryDraft.balance} onChange={e => setEntryDraft(p => ({ ...p, balance: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Amount</label>
+							<input type="number" min={0} value={entryDraft.amount} onChange={e => setEntryDraft(p => ({ ...p, amount: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Remarks</label>
+							<input value={entryDraft.remarks} onChange={e => setEntryDraft(p => ({ ...p, remarks: e.target.value }))} placeholder="Remarks" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<button onClick={addEntry} className="rounded-md bg-primary px-3 py-2 text-sm text-white">Add Entry</button>
+				</div>
+			</TabsContent>
+		</Tabs>
+	)
+
+	const previewForForm = (
+		<RegSpiPreview
+			entityName={basicForm.entityName}
+			semiExpendableProperty={basicForm.semiExpendableProperty}
+			fundCluster={basicForm.fundCluster}
+			sheetNumber={basicForm.sheetNumber}
+			regSpiNo={modalMode === "edit" && selectedRecord ? selectedRecord.regSpiNo : "Auto-generated"}
+			entries={[...entries, entryDraft].map(e => ({
+				entryDate: e.entryDate,
+				reference: e.reference,
+				iicRrspNo: e.iicRrspNo,
+				semiExpendablePropertyNo: e.semiExpendablePropertyNo,
+				itemDescription: e.itemDescription,
+				estimatedUsefulLife: e.estimatedUsefulLife,
+				issuedQty: e.issuedQty,
+				issuedOfficeOfficer: e.issuedOfficeOfficer,
+				returnedQty: e.returnedQty,
+				returnedOfficeOfficer: e.returnedOfficeOfficer,
+				reissuedQty: e.reissuedQty,
+				reissuedOfficeOfficer: e.reissuedOfficeOfficer,
+				disposedQty: e.disposedQty,
+				balance: e.balance,
+				amount: e.amount,
+				remarks: e.remarks,
+			}))}
+		/>
+	)
+
+	const previewForView = selectedRecord ? (
+		<RegSpiPreview
+			entityName={selectedRecord.entityName}
+			semiExpendableProperty={selectedRecord.semiExpendableProperty ?? ""}
+			fundCluster={selectedRecord.fundCluster}
+			sheetNumber={selectedRecord.sheetNumber ?? ""}
+			regSpiNo={selectedRecord.regSpiNo}
+			entries={selectedRecord.entries.map(e => ({
+				entryDate: e.entryDate ?? "",
+				reference: e.reference ?? "",
+				iicRrspNo: e.iicRrspNo ?? "",
+				semiExpendablePropertyNo: e.semiExpendablePropertyNo ?? "",
+				itemDescription: e.itemDescription ?? "",
+				estimatedUsefulLife: e.estimatedUsefulLife ?? "",
+				issuedQty: e.issuedQty ?? "0",
+				issuedOfficeOfficer: e.issuedOfficeOfficer ?? "",
+				returnedQty: e.returnedQty ?? "0",
+				returnedOfficeOfficer: e.returnedOfficeOfficer ?? "",
+				reissuedQty: e.reissuedQty ?? "0",
+				reissuedOfficeOfficer: e.reissuedOfficeOfficer ?? "",
+				disposedQty: e.disposedQty ?? "0",
+				balance: e.balance ?? "0",
+				amount: e.amount ?? "0",
+				remarks: e.remarks ?? "",
+			}))}
+		/>
+	) : null
 
 	return (
 		<PsmsModulePage
@@ -315,8 +620,8 @@ export default function Page() {
 										<td className="px-3 py-2">
 											<DataTableRowActions
 												row={record}
-												onView={target => setSearch(target.regSpiNo)}
-												onEdit={target => setSearch(target.regSpiNo)}
+												onView={target => openViewModal(target)}
+												onEdit={target => openEditModal(target)}
 												onDelete={target => { void deleteRecord(target.regSpiNo) }}
 												customActions={[
 													{ label: "Submit", onClick: target => { void updateStatus(target.regSpiNo, "Submitted") } },
@@ -341,194 +646,30 @@ export default function Page() {
 			<CreateRecordModal
 				open={isCreateOpen}
 				onOpenChange={setIsCreateOpen}
-				title="Add RegSPI Record"
-				description="Left is form input, right is live document preview."
-				createLabel="Create RegSPI"
-				onReset={resetCreateForm}
+				title={modalMode === "create" ? "Add RegSPI Record" : modalMode === "edit" ? "Edit RegSPI Record" : "View RegSPI Record"}
+				description={modalMode === "view" ? "View document details below." : "Left is form input, right is live document preview."}
+				createLabel={modalMode === "create" ? "Create RegSPI" : modalMode === "edit" ? "Update RegSPI" : "Close"}
+				onReset={modalMode !== "view" ? resetCreateForm : undefined}
 				error={formError}
-				loading={createMutation.isPending}
+				loading={modalMode === "edit" ? updateMutation.isPending : createMutation.isPending}
+				viewMode={modalMode === "view"}
+				showActions={modalMode === "view"}
+				onApprove={selectedRecord && modalMode === "view" ? () => { void updateStatus(selectedRecord.regSpiNo, "Approved") } : undefined}
 				onCreate={async () => {
+					if (modalMode === "view") {
+						setIsCreateOpen(false)
+						return
+					}
+					if (modalMode === "edit") {
+						const ok = await updateRecord()
+						if (ok) setIsCreateOpen(false)
+						return
+					}
 					const ok = await createRecord()
 					if (ok) setIsCreateOpen(false)
 				}}
-				form={
-					<Tabs value={activeTab} onValueChange={setActiveTab}>
-						<TabsList className="grid w-full grid-cols-2">
-							<TabsTrigger value="basic">Basic Info</TabsTrigger>
-							<TabsTrigger value="entries">Entries</TabsTrigger>
-						</TabsList>
-
-						{/* ── Basic Info Tab ── */}
-						<TabsContent value="basic" className="mt-4 space-y-3">
-							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-3">
-								<p className="text-xs font-medium text-muted-foreground">RegSPI Number</p>
-								<p className="text-sm italic text-slate-600">Auto-generated on save</p>
-							</div>
-
-							<div className="grid gap-2 md:grid-cols-2">
-								<input value={basicForm.entityName} onChange={e => setBasicForm(p => ({ ...p, entityName: e.target.value }))} placeholder="Entity Name *" className="w-full rounded-md border px-3 py-2 text-sm" />
-								<input value={basicForm.fundCluster} onChange={e => setBasicForm(p => ({ ...p, fundCluster: e.target.value }))} placeholder="Fund Cluster *" className="w-full rounded-md border px-3 py-2 text-sm" />
-							</div>
-							<div className="grid gap-2 md:grid-cols-2">
-								<input value={basicForm.semiExpendableProperty} onChange={e => setBasicForm(p => ({ ...p, semiExpendableProperty: e.target.value }))} placeholder="Semi-Expendable Property" className="w-full rounded-md border px-3 py-2 text-sm" />
-								<input value={basicForm.sheetNumber} onChange={e => setBasicForm(p => ({ ...p, sheetNumber: e.target.value }))} placeholder="Sheet Number" className="w-full rounded-md border px-3 py-2 text-sm" />
-							</div>
-						</TabsContent>
-
-						{/* ── Entries Tab ── */}
-						<TabsContent value="entries" className="mt-4 space-y-3">
-							<div className="overflow-x-auto rounded-md border">
-								<table className="min-w-full border-collapse text-xs">
-									<thead className="bg-gray-50">
-										<tr>
-											<th className="border p-1 text-left">Date</th>
-											<th className="border p-1 text-left">Reference</th>
-											<th className="border p-1 text-left">IIC/RRSP</th>
-											<th className="border p-1 text-left">Item Desc.</th>
-											<th className="border p-1 text-center">Issued</th>
-											<th className="border p-1 text-center">Returned</th>
-											<th className="border p-1 text-center">Reissued</th>
-											<th className="border p-1 text-center">Disposed</th>
-											<th className="border p-1 text-center">Balance</th>
-											<th className="border p-1 text-left">Action</th>
-										</tr>
-									</thead>
-									<tbody>
-										{entries.map(entry => (
-											<tr key={entry.id}>
-												<td className="border p-1">{entry.entryDate ? new Date(entry.entryDate).toLocaleDateString("en-PH") : ""}</td>
-												<td className="border p-1">{entry.reference}</td>
-												<td className="border p-1">{entry.iicRrspNo}</td>
-												<td className="border p-1">{entry.itemDescription}</td>
-												<td className="border p-1 text-center">{fmtQtyShort(entry.issuedQty)}</td>
-												<td className="border p-1 text-center">{fmtQtyShort(entry.returnedQty)}</td>
-												<td className="border p-1 text-center">{fmtQtyShort(entry.reissuedQty)}</td>
-												<td className="border p-1 text-center">{fmtQtyShort(entry.disposedQty)}</td>
-												<td className="border p-1 text-center">{fmtQtyShort(entry.balance)}</td>
-												<td className="border p-1">
-													<button onClick={() => removeEntry(entry.id)} className="rounded border px-2 py-0.5 text-xs">Remove</button>
-												</td>
-											</tr>
-										))}
-										{entries.length === 0 && (
-											<tr>
-												<td className="border p-3 text-center text-muted-foreground" colSpan={10}>No entries added yet.</td>
-											</tr>
-										)}
-									</tbody>
-								</table>
-							</div>
-
-							<div className="rounded-md border bg-slate-50 p-3 space-y-2">
-								<p className="text-xs font-semibold text-slate-700">Add Entry Row</p>
-								<div className="grid gap-2 md:grid-cols-3">
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Date</label>
-										<input type="date" value={entryDraft.entryDate} onChange={e => setEntryDraft(p => ({ ...p, entryDate: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Reference</label>
-										<input value={entryDraft.reference} onChange={e => setEntryDraft(p => ({ ...p, reference: e.target.value }))} placeholder="Reference" className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">IIC / RRSP No.</label>
-										<input value={entryDraft.iicRrspNo} onChange={e => setEntryDraft(p => ({ ...p, iicRrspNo: e.target.value }))} placeholder="IIC / RRSP No." className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-								</div>
-								<div className="grid gap-2 md:grid-cols-3">
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Semi-Exp. Property No.</label>
-										<input value={entryDraft.semiExpendablePropertyNo} onChange={e => setEntryDraft(p => ({ ...p, semiExpendablePropertyNo: e.target.value }))} placeholder="Property No." className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Item Description</label>
-										<input value={entryDraft.itemDescription} onChange={e => setEntryDraft(p => ({ ...p, itemDescription: e.target.value }))} placeholder="Item Description" className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Est. Useful Life</label>
-										<input value={entryDraft.estimatedUsefulLife} onChange={e => setEntryDraft(p => ({ ...p, estimatedUsefulLife: e.target.value }))} placeholder="e.g. 3 years" className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-								</div>
-								<div className="grid gap-2 md:grid-cols-2">
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Issued Qty.</label>
-										<input type="number" min={0} value={entryDraft.issuedQty} onChange={e => setEntryDraft(p => ({ ...p, issuedQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Issued Office / Officer</label>
-										<input value={entryDraft.issuedOfficeOfficer} onChange={e => setEntryDraft(p => ({ ...p, issuedOfficeOfficer: e.target.value }))} placeholder="Office / Officer" className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-								</div>
-								<div className="grid gap-2 md:grid-cols-2">
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Returned Qty.</label>
-										<input type="number" min={0} value={entryDraft.returnedQty} onChange={e => setEntryDraft(p => ({ ...p, returnedQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Returned Office / Officer</label>
-										<input value={entryDraft.returnedOfficeOfficer} onChange={e => setEntryDraft(p => ({ ...p, returnedOfficeOfficer: e.target.value }))} placeholder="Office / Officer" className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-								</div>
-								<div className="grid gap-2 md:grid-cols-2">
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Reissued Qty.</label>
-										<input type="number" min={0} value={entryDraft.reissuedQty} onChange={e => setEntryDraft(p => ({ ...p, reissuedQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Reissued Office / Officer</label>
-										<input value={entryDraft.reissuedOfficeOfficer} onChange={e => setEntryDraft(p => ({ ...p, reissuedOfficeOfficer: e.target.value }))} placeholder="Office / Officer" className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-								</div>
-								<div className="grid gap-2 md:grid-cols-4">
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Disposed (Qty.)</label>
-										<input type="number" min={0} value={entryDraft.disposedQty} onChange={e => setEntryDraft(p => ({ ...p, disposedQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Balance</label>
-										<input type="number" min={0} value={entryDraft.balance} onChange={e => setEntryDraft(p => ({ ...p, balance: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Amount</label>
-										<input type="number" min={0} value={entryDraft.amount} onChange={e => setEntryDraft(p => ({ ...p, amount: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-									<div>
-										<label className="mb-0.5 block text-xs text-muted-foreground">Remarks</label>
-										<input value={entryDraft.remarks} onChange={e => setEntryDraft(p => ({ ...p, remarks: e.target.value }))} placeholder="Remarks" className="w-full rounded-md border px-3 py-1.5 text-sm" />
-									</div>
-								</div>
-								<button onClick={addEntry} className="rounded-md bg-primary px-3 py-2 text-sm text-white">Add Entry</button>
-							</div>
-						</TabsContent>
-					</Tabs>
-				}
-				preview={
-					<RegSpiPreview
-						entityName={basicForm.entityName}
-						semiExpendableProperty={basicForm.semiExpendableProperty}
-						fundCluster={basicForm.fundCluster}
-						sheetNumber={basicForm.sheetNumber}
-						regSpiNo="Auto-generated"
-						entries={[...entries, entryDraft].map(e => ({
-							entryDate: e.entryDate,
-							reference: e.reference,
-							iicRrspNo: e.iicRrspNo,
-							semiExpendablePropertyNo: e.semiExpendablePropertyNo,
-							itemDescription: e.itemDescription,
-							estimatedUsefulLife: e.estimatedUsefulLife,
-							issuedQty: e.issuedQty,
-							issuedOfficeOfficer: e.issuedOfficeOfficer,
-							returnedQty: e.returnedQty,
-							returnedOfficeOfficer: e.returnedOfficeOfficer,
-							reissuedQty: e.reissuedQty,
-							reissuedOfficeOfficer: e.reissuedOfficeOfficer,
-							disposedQty: e.disposedQty,
-							balance: e.balance,
-							amount: e.amount,
-							remarks: e.remarks,
-						}))}
-					/>
-				}
+				form={formPane}
+				preview={modalMode === "view" ? previewForView : previewForForm}
 			/>
 		</PsmsModulePage>
 	)

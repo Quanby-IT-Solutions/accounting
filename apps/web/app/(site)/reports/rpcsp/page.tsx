@@ -1,6 +1,667 @@
-import { GamReportWorkbench } from "@/features/gam/components/gam-report-workbench"
-import { newReportConfigs } from "@/features/gam/config/new-report-config"
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
+import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
+import { RpcspPreview } from "@/features/gam/components/rpcsp-preview"
+import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import {
+	useCreateRpcspReportMutation,
+	useDeleteRpcspReportMutation,
+	useRpcspReportsQuery,
+	useUpdateRpcspReportMutation,
+} from "@/features/gam/rpcsp-reports/api/use-rpcsp-reports"
+
+type RpcspStatus = "Draft" | "Submitted" | "Approved"
+type ModalMode = "create" | "view" | "edit"
+
+type LineRow = {
+	id: string
+	article: string
+	description: string
+	semiExpendablePropertyNo: string
+	unitOfMeasure: string
+	unitValue: string
+	balancePerCardQty: string
+	onHandPerCardQty: string
+	shortageOverageQty: string
+	shortageOverageValue: string
+	remarks: string
+}
+
+const EMPTY_BASIC_FORM = {
+	fundCluster: "",
+	forWhich: "",
+	nameOfAccountableOfficer: "",
+	officialDesignation: "",
+	entityName: "",
+	dateOfAssumption: "",
+	certifiedCorrectBy: "",
+	approvedBy: "",
+	verifiedBy: "",
+}
+
+const EMPTY_LINE_DRAFT = {
+	article: "",
+	description: "",
+	semiExpendablePropertyNo: "",
+	unitOfMeasure: "",
+	unitValue: "0",
+	balancePerCardQty: "0",
+	onHandPerCardQty: "0",
+	shortageOverageQty: "0",
+	shortageOverageValue: "0",
+	remarks: "",
+}
+
+function formatDateTime(value: string) {
+	return new Date(value).toLocaleString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+	})
+}
 
 export default function Page() {
-	return <GamReportWorkbench {...newReportConfigs["rpcsp"]} />
+	const query = useRpcspReportsQuery()
+	const createMutation = useCreateRpcspReportMutation()
+	const updateMutation = useUpdateRpcspReportMutation()
+	const deleteMutation = useDeleteRpcspReportMutation()
+
+	const records = query.data ?? []
+
+	type RecordItem = (typeof records)[number]
+
+	const [search, setSearch] = useState("")
+	const [statusFilter, setStatusFilter] = useState<RpcspStatus | "All">("All")
+	const [isCreateOpen, setIsCreateOpen] = useState(false)
+	const [modalMode, setModalMode] = useState<ModalMode>("create")
+	const [selectedRecord, setSelectedRecord] = useState<RecordItem | null>(null)
+	const [activeTab, setActiveTab] = useState("basic")
+	const [page, setPage] = useState(1)
+	const [basicForm, setBasicForm] = useState({ ...EMPTY_BASIC_FORM })
+	const [lines, setLines] = useState<LineRow[]>([])
+	const [lineDraft, setLineDraft] = useState({ ...EMPTY_LINE_DRAFT })
+	const [formError, setFormError] = useState<string | null>(null)
+	const [pageSize, setPageSize] = useState(10)
+
+	const filteredRecords = useMemo(() => {
+		return records.filter(record => {
+			const matchedStatus = statusFilter === "All" || record.status === statusFilter
+			const text = `${record.rpcspNo} ${record.entityName} ${record.fundCluster} ${record.nameOfAccountableOfficer}`.toLowerCase()
+			const matchedSearch = search.trim().length === 0 || text.includes(search.toLowerCase())
+			return matchedStatus && matchedSearch
+		})
+	}, [records, search, statusFilter])
+
+	const metrics = useMemo(() => ({
+		total: records.length,
+		draft: records.filter(r => r.status === "Draft").length,
+		submitted: records.filter(r => r.status === "Submitted").length,
+		approved: records.filter(r => r.status === "Approved").length,
+	}), [records])
+
+	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
+	const paginatedRecords = useMemo(() => {
+		const start = (page - 1) * pageSize
+		return filteredRecords.slice(start, start + pageSize)
+	}, [filteredRecords, page, pageSize])
+
+	useEffect(() => {
+		if (page > totalPages) setPage(totalPages)
+	}, [page, totalPages])
+
+	function openCreateModal() {
+		setBasicForm({ ...EMPTY_BASIC_FORM })
+		setLines([])
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsCreateOpen(true)
+	}
+
+	function openViewModal(record: RecordItem) {
+		setSelectedRecord(record)
+		setModalMode("view")
+		setIsCreateOpen(true)
+	}
+
+	function openEditModal(record: RecordItem) {
+		setSelectedRecord(record)
+		setBasicForm({
+			fundCluster: record.fundCluster ?? "",
+			forWhich: record.forWhich ?? "",
+			nameOfAccountableOfficer: record.nameOfAccountableOfficer ?? "",
+			officialDesignation: record.officialDesignation ?? "",
+			entityName: record.entityName ?? "",
+			dateOfAssumption: record.dateOfAssumption ? record.dateOfAssumption.slice(0, 10) : "",
+			certifiedCorrectBy: record.certifiedCorrectBy ?? "",
+			approvedBy: record.approvedBy ?? "",
+			verifiedBy: record.verifiedBy ?? "",
+		})
+		setLines(record.lines.map((l, i) => ({
+			id: `LINE-${String(i + 1).padStart(3, "0")}`,
+			article: l.article ?? "",
+			description: l.description ?? "",
+			semiExpendablePropertyNo: l.semiExpendablePropertyNo ?? "",
+			unitOfMeasure: l.unitOfMeasure ?? "",
+			unitValue: l.unitValue ?? "0",
+			balancePerCardQty: l.balancePerCardQty ?? "0",
+			onHandPerCardQty: l.onHandPerCardQty ?? "0",
+			shortageOverageQty: l.shortageOverageQty ?? "0",
+			shortageOverageValue: l.shortageOverageValue ?? "0",
+			remarks: l.remarks ?? "",
+		})))
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setModalMode("edit")
+		setIsCreateOpen(true)
+	}
+
+	function resetCreateForm() {
+		setBasicForm({ ...EMPTY_BASIC_FORM })
+		setLines([])
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+	}
+
+	function addLine() {
+		setFormError(null)
+		setLines(prev => [
+			...prev,
+			{
+				id: `LINE-${String(prev.length + 1).padStart(3, "0")}`,
+				...lineDraft,
+			},
+		])
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+	}
+
+	function removeLine(id: string) {
+		setLines(prev => prev.filter(l => l.id !== id))
+	}
+
+	async function createRecord() {
+		setFormError(null)
+		if (basicForm.entityName.trim().length === 0 || basicForm.fundCluster.trim().length === 0) {
+			setFormError("Entity Name and Fund Cluster are required.")
+			setActiveTab("basic")
+			return false
+		}
+		if (lines.length === 0) {
+			setFormError("Add at least one line item before saving.")
+			setActiveTab("lines")
+			return false
+		}
+
+		try {
+			await createMutation.mutateAsync({
+				fundCluster: basicForm.fundCluster.trim() || undefined,
+				forWhich: basicForm.forWhich.trim() || undefined,
+				nameOfAccountableOfficer: basicForm.nameOfAccountableOfficer.trim() || undefined,
+				officialDesignation: basicForm.officialDesignation.trim() || undefined,
+				entityName: basicForm.entityName.trim() || undefined,
+				dateOfAssumption: basicForm.dateOfAssumption || undefined,
+				certifiedCorrectBy: basicForm.certifiedCorrectBy.trim() || undefined,
+				approvedBy: basicForm.approvedBy.trim() || undefined,
+				verifiedBy: basicForm.verifiedBy.trim() || undefined,
+				lines: lines.map(l => ({
+					article: l.article || undefined,
+					description: l.description || undefined,
+					semiExpendablePropertyNo: l.semiExpendablePropertyNo || undefined,
+					unitOfMeasure: l.unitOfMeasure || undefined,
+					unitValue: l.unitValue,
+					balancePerCardQty: l.balancePerCardQty,
+					onHandPerCardQty: l.onHandPerCardQty,
+					shortageOverageQty: l.shortageOverageQty,
+					shortageOverageValue: l.shortageOverageValue,
+					remarks: l.remarks || undefined,
+				})),
+			})
+			return true
+		} catch {
+			setFormError("Failed to save. Please try again.")
+			return false
+		}
+	}
+
+	async function updateRecord() {
+		if (!selectedRecord) return false
+		setFormError(null)
+		if (basicForm.entityName.trim().length === 0 || basicForm.fundCluster.trim().length === 0) {
+			setFormError("Entity Name and Fund Cluster are required.")
+			setActiveTab("basic")
+			return false
+		}
+		if (lines.length === 0) {
+			setFormError("Add at least one line item before saving.")
+			setActiveTab("lines")
+			return false
+		}
+
+		try {
+			await updateMutation.mutateAsync({
+				id: selectedRecord.rpcspNo,
+				fundCluster: basicForm.fundCluster.trim() || undefined,
+				forWhich: basicForm.forWhich.trim() || undefined,
+				nameOfAccountableOfficer: basicForm.nameOfAccountableOfficer.trim() || undefined,
+				officialDesignation: basicForm.officialDesignation.trim() || undefined,
+				entityName: basicForm.entityName.trim() || undefined,
+				dateOfAssumption: basicForm.dateOfAssumption || undefined,
+				certifiedCorrectBy: basicForm.certifiedCorrectBy.trim() || undefined,
+				approvedBy: basicForm.approvedBy.trim() || undefined,
+				verifiedBy: basicForm.verifiedBy.trim() || undefined,
+				lines: lines.map(l => ({
+					article: l.article || undefined,
+					description: l.description || undefined,
+					semiExpendablePropertyNo: l.semiExpendablePropertyNo || undefined,
+					unitOfMeasure: l.unitOfMeasure || undefined,
+					unitValue: l.unitValue,
+					balancePerCardQty: l.balancePerCardQty,
+					onHandPerCardQty: l.onHandPerCardQty,
+					shortageOverageQty: l.shortageOverageQty,
+					shortageOverageValue: l.shortageOverageValue,
+					remarks: l.remarks || undefined,
+				})),
+			})
+			return true
+		} catch {
+			setFormError("Failed to update. Please try again.")
+			return false
+		}
+	}
+
+	async function updateStatus(rpcspNo: string, status: RpcspStatus) {
+		try {
+			await updateMutation.mutateAsync({ id: rpcspNo, status })
+		} catch {
+			// silently fail
+		}
+	}
+
+	async function deleteRecord(rpcspNo: string) {
+		try {
+			await deleteMutation.mutateAsync({ id: rpcspNo })
+		} catch {
+			// silently fail
+		}
+	}
+
+	const headerContent = (
+		<ModuleHeaderActions
+			createLabel="Create RPCSP"
+			onCreate={openCreateModal}
+			storyTitle="Report on the Physical Count of Semi-Expendable Property"
+			story="As a Supply Officer, I want to report the physical count of semi-expendable property per accountable officer for inventory and audit purposes."
+			regulatoryBasis="COA GAM prescribed RPCSP report for semi-expendable property physical count."
+			schemaTables={[
+				{
+					name: "rpcsp_reports",
+					columns: ["id", "rpcspNo", "fundCluster", "forWhich", "nameOfAccountableOfficer", "officialDesignation", "entityName", "dateOfAssumption", "certifiedCorrectBy", "approvedBy", "verifiedBy", "status", "createdAt", "updatedAt"],
+				},
+				{
+					name: "rpcsp_lines",
+					columns: ["id", "rpcspId", "lineNo", "article", "description", "semiExpendablePropertyNo", "unitOfMeasure", "unitValue", "balancePerCardQty", "onHandPerCardQty", "shortageOverageQty", "shortageOverageValue", "remarks"],
+				},
+			]}
+			acceptanceChecks={[
+				"RPCSP captures all required header fields (entity, fund, accountable officer, designation).",
+				"Line items include all required property count and accounting fields.",
+				"Document preview matches official RPCSP form layout with signatory section.",
+				"Records are persisted to database on save.",
+			]}
+		/>
+	)
+
+	if (query.isLoading) {
+		return (
+			<PsmsModulePage
+				title="Report on the Physical Count of Semi-Expendable Property (RPCSP)"
+				description="Track and manage reports on the physical count of semi-expendable property."
+				headerChildren={headerContent}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	const formPane = (
+		<Tabs value={activeTab} onValueChange={setActiveTab}>
+			<TabsList className="grid w-full grid-cols-2">
+				<TabsTrigger value="basic">Basic Info</TabsTrigger>
+				<TabsTrigger value="lines">Line Items</TabsTrigger>
+			</TabsList>
+
+			{/* ── Basic Info Tab ── */}
+			<TabsContent value="basic" className="mt-4 space-y-3">
+				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-3">
+					<p className="text-xs font-medium text-muted-foreground">RPCSP Number</p>
+					<p className="text-sm italic text-slate-600">{modalMode === "edit" && selectedRecord ? selectedRecord.rpcspNo : "Auto-generated on save"}</p>
+				</div>
+
+				<div className="grid gap-2 md:grid-cols-2">
+					<input value={basicForm.entityName} onChange={e => setBasicForm(p => ({ ...p, entityName: e.target.value }))} placeholder="Entity Name *" className="w-full rounded-md border px-3 py-2 text-sm" />
+					<input value={basicForm.fundCluster} onChange={e => setBasicForm(p => ({ ...p, fundCluster: e.target.value }))} placeholder="Fund Cluster *" className="w-full rounded-md border px-3 py-2 text-sm" />
+				</div>
+				<div className="grid gap-2 md:grid-cols-2">
+					<div>
+						<label className="mb-0.5 block text-xs text-muted-foreground">For which</label>
+						<input value={basicForm.forWhich} onChange={e => setBasicForm(p => ({ ...p, forWhich: e.target.value }))} placeholder="For which" className="w-full rounded-md border px-3 py-2 text-sm" />
+					</div>
+					<div>
+						<label className="mb-0.5 block text-xs text-muted-foreground">Date of Assumption</label>
+						<input type="date" value={basicForm.dateOfAssumption} onChange={e => setBasicForm(p => ({ ...p, dateOfAssumption: e.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm" />
+					</div>
+				</div>
+				<div className="grid gap-2 md:grid-cols-2">
+					<div>
+						<label className="mb-0.5 block text-xs text-muted-foreground">Name of Accountable Officer</label>
+						<input value={basicForm.nameOfAccountableOfficer} onChange={e => setBasicForm(p => ({ ...p, nameOfAccountableOfficer: e.target.value }))} placeholder="Full name" className="w-full rounded-md border px-3 py-2 text-sm" />
+					</div>
+					<div>
+						<label className="mb-0.5 block text-xs text-muted-foreground">Official Designation</label>
+						<input value={basicForm.officialDesignation} onChange={e => setBasicForm(p => ({ ...p, officialDesignation: e.target.value }))} placeholder="Designation" className="w-full rounded-md border px-3 py-2 text-sm" />
+					</div>
+				</div>
+
+				<div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+					<p className="text-xs font-semibold text-slate-700">Signatories</p>
+					<div className="grid gap-2 md:grid-cols-3">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Certified Correct by</label>
+							<input value={basicForm.certifiedCorrectBy} onChange={e => setBasicForm(p => ({ ...p, certifiedCorrectBy: e.target.value }))} placeholder="Accountable Officer" className="w-full rounded-md border px-3 py-2 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Approved by</label>
+							<input value={basicForm.approvedBy} onChange={e => setBasicForm(p => ({ ...p, approvedBy: e.target.value }))} placeholder="Head of Agency" className="w-full rounded-md border px-3 py-2 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Verified by</label>
+							<input value={basicForm.verifiedBy} onChange={e => setBasicForm(p => ({ ...p, verifiedBy: e.target.value }))} placeholder="Auditor" className="w-full rounded-md border px-3 py-2 text-sm" />
+						</div>
+					</div>
+				</div>
+			</TabsContent>
+
+			{/* ── Line Items Tab ── */}
+			<TabsContent value="lines" className="mt-4 space-y-3">
+				<div className="overflow-x-auto rounded-md border">
+					<table className="min-w-full border-collapse text-xs">
+						<thead className="bg-gray-50">
+							<tr>
+								<th className="border p-1 text-left">Article</th>
+								<th className="border p-1 text-left">Description</th>
+								<th className="border p-1 text-left">SEP No.</th>
+								<th className="border p-1 text-center">Unit</th>
+								<th className="border p-1 text-right">Unit Value</th>
+								<th className="border p-1 text-right">Bal/Card Qty</th>
+								<th className="border p-1 text-right">On Hand Qty</th>
+								<th className="border p-1 text-right">S/O Qty</th>
+								<th className="border p-1 text-right">S/O Value</th>
+								<th className="border p-1 text-left">Remarks</th>
+								<th className="border p-1 text-left">Action</th>
+							</tr>
+						</thead>
+						<tbody>
+							{lines.map(line => (
+								<tr key={line.id}>
+									<td className="border p-1">{line.article}</td>
+									<td className="border p-1">{line.description}</td>
+									<td className="border p-1">{line.semiExpendablePropertyNo}</td>
+									<td className="border p-1 text-center">{line.unitOfMeasure}</td>
+									<td className="border p-1 text-right">{Number(line.unitValue).toLocaleString("en-PH", { minimumFractionDigits: 2 })}</td>
+									<td className="border p-1 text-right">{Number(line.balancePerCardQty).toLocaleString("en-PH", { minimumFractionDigits: 2 })}</td>
+									<td className="border p-1 text-right">{Number(line.onHandPerCardQty).toLocaleString("en-PH", { minimumFractionDigits: 2 })}</td>
+									<td className="border p-1 text-right">{Number(line.shortageOverageQty).toLocaleString("en-PH", { minimumFractionDigits: 2 })}</td>
+									<td className="border p-1 text-right">{Number(line.shortageOverageValue).toLocaleString("en-PH", { minimumFractionDigits: 2 })}</td>
+									<td className="border p-1">{line.remarks}</td>
+									<td className="border p-1">
+										<button onClick={() => removeLine(line.id)} className="rounded border px-2 py-0.5 text-xs">Remove</button>
+									</td>
+								</tr>
+							))}
+							{lines.length === 0 && (
+								<tr>
+									<td className="border p-3 text-center text-muted-foreground" colSpan={11}>No line items added yet.</td>
+								</tr>
+							)}
+						</tbody>
+					</table>
+				</div>
+
+				<div className="rounded-md border bg-slate-50 p-3 space-y-2">
+					<p className="text-xs font-semibold text-slate-700">Add Line Item</p>
+					<div className="grid gap-2 md:grid-cols-3">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Article</label>
+							<input value={lineDraft.article} onChange={e => setLineDraft(p => ({ ...p, article: e.target.value }))} placeholder="Article" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Description</label>
+							<input value={lineDraft.description} onChange={e => setLineDraft(p => ({ ...p, description: e.target.value }))} placeholder="Description" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Semi-expendable Property No.</label>
+							<input value={lineDraft.semiExpendablePropertyNo} onChange={e => setLineDraft(p => ({ ...p, semiExpendablePropertyNo: e.target.value }))} placeholder="SEP No." className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<div className="grid gap-2 md:grid-cols-2">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Unit of Measure</label>
+							<input value={lineDraft.unitOfMeasure} onChange={e => setLineDraft(p => ({ ...p, unitOfMeasure: e.target.value }))} placeholder="e.g. pc, set, unit" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Unit Value</label>
+							<input type="number" min={0} value={lineDraft.unitValue} onChange={e => setLineDraft(p => ({ ...p, unitValue: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<div className="grid gap-2 md:grid-cols-2">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Balance per Card Qty</label>
+							<input type="number" min={0} value={lineDraft.balancePerCardQty} onChange={e => setLineDraft(p => ({ ...p, balancePerCardQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">On Hand per Card Qty</label>
+							<input type="number" min={0} value={lineDraft.onHandPerCardQty} onChange={e => setLineDraft(p => ({ ...p, onHandPerCardQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<div className="grid gap-2 md:grid-cols-2">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Shortage/Overage Qty</label>
+							<input type="number" value={lineDraft.shortageOverageQty} onChange={e => setLineDraft(p => ({ ...p, shortageOverageQty: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Shortage/Overage Value</label>
+							<input type="number" value={lineDraft.shortageOverageValue} onChange={e => setLineDraft(p => ({ ...p, shortageOverageValue: e.target.value }))} className="w-full rounded-md border px-3 py-1.5 text-sm" />
+						</div>
+					</div>
+					<div>
+						<label className="mb-0.5 block text-xs text-muted-foreground">Remarks</label>
+						<input value={lineDraft.remarks} onChange={e => setLineDraft(p => ({ ...p, remarks: e.target.value }))} placeholder="Remarks" className="w-full rounded-md border px-3 py-1.5 text-sm" />
+					</div>
+					<button onClick={addLine} className="rounded-md bg-primary px-3 py-2 text-sm text-white">Add Line</button>
+				</div>
+			</TabsContent>
+		</Tabs>
+	)
+
+	const previewForForm = (
+		<RpcspPreview
+			fundCluster={basicForm.fundCluster}
+			forWhich={basicForm.forWhich}
+			nameOfAccountableOfficer={basicForm.nameOfAccountableOfficer}
+			officialDesignation={basicForm.officialDesignation}
+			entityName={basicForm.entityName}
+			dateOfAssumption={basicForm.dateOfAssumption}
+			certifiedCorrectBy={basicForm.certifiedCorrectBy}
+			approvedBy={basicForm.approvedBy}
+			verifiedBy={basicForm.verifiedBy}
+			rpcspNo={modalMode === "edit" && selectedRecord ? selectedRecord.rpcspNo : "Auto-generated"}
+			lines={[...lines, lineDraft].map(l => ({
+				article: l.article,
+				description: l.description,
+				semiExpendablePropertyNo: l.semiExpendablePropertyNo,
+				unitOfMeasure: l.unitOfMeasure,
+				unitValue: l.unitValue,
+				balancePerCardQty: l.balancePerCardQty,
+				onHandPerCardQty: l.onHandPerCardQty,
+				shortageOverageQty: l.shortageOverageQty,
+				shortageOverageValue: l.shortageOverageValue,
+				remarks: l.remarks,
+			}))}
+		/>
+	)
+
+	const previewForView = selectedRecord ? (
+		<RpcspPreview
+			fundCluster={selectedRecord.fundCluster ?? ""}
+			forWhich={selectedRecord.forWhich ?? ""}
+			nameOfAccountableOfficer={selectedRecord.nameOfAccountableOfficer ?? ""}
+			officialDesignation={selectedRecord.officialDesignation ?? ""}
+			entityName={selectedRecord.entityName ?? ""}
+			dateOfAssumption={selectedRecord.dateOfAssumption ?? ""}
+			certifiedCorrectBy={selectedRecord.certifiedCorrectBy ?? ""}
+			approvedBy={selectedRecord.approvedBy ?? ""}
+			verifiedBy={selectedRecord.verifiedBy ?? ""}
+			rpcspNo={selectedRecord.rpcspNo}
+			lines={selectedRecord.lines.map(l => ({
+				article: l.article ?? "",
+				description: l.description ?? "",
+				semiExpendablePropertyNo: l.semiExpendablePropertyNo ?? "",
+				unitOfMeasure: l.unitOfMeasure ?? "",
+				unitValue: l.unitValue ?? "0",
+				balancePerCardQty: l.balancePerCardQty ?? "0",
+				onHandPerCardQty: l.onHandPerCardQty ?? "0",
+				shortageOverageQty: l.shortageOverageQty ?? "0",
+				shortageOverageValue: l.shortageOverageValue ?? "0",
+				remarks: l.remarks ?? "",
+			}))}
+		/>
+	) : null
+
+	return (
+		<PsmsModulePage
+			title="Report on the Physical Count of Semi-Expendable Property (RPCSP)"
+			description="Track and manage reports on the physical count of semi-expendable property."
+			headerChildren={headerContent}
+		>
+			<div className="space-y-4">
+				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
+					<ModuleMetricCard label="Total" value={metrics.total} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} />
+					<ModuleMetricCard label="Draft" value={metrics.draft} icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />} />
+					<ModuleMetricCard label="Submitted" value={metrics.submitted} icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />} />
+					<ModuleMetricCard label="Approved" value={metrics.approved} icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />} />
+				</div>
+
+				<div className="rounded-lg border bg-white p-4">
+					<div className="grid gap-2 md:grid-cols-4">
+						<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search RPCSP No., entity, officer" className="rounded-md border px-3 py-2 text-sm md:col-span-2" />
+						<select value={statusFilter} onChange={e => setStatusFilter(e.target.value as RpcspStatus | "All")} className="rounded-md border px-3 py-2 text-sm">
+							<option value="All">All Status</option>
+							<option value="Draft">Draft</option>
+							<option value="Submitted">Submitted</option>
+							<option value="Approved">Approved</option>
+						</select>
+					</div>
+
+					<div className="mt-4 overflow-x-auto">
+						<table className="min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="bg-gray-50">
+								<tr>
+									<th className="px-3 py-2 text-left">RPCSP No.</th>
+									<th className="px-3 py-2 text-left">Entity / Fund</th>
+									<th className="px-3 py-2 text-left">Accountable Officer</th>
+									<th className="px-3 py-2 text-right">Lines</th>
+									<th className="px-3 py-2 text-left">Status</th>
+									<th className="px-3 py-2 text-left">Actions</th>
+								</tr>
+							</thead>
+							<tbody>
+								{paginatedRecords.map(record => (
+									<tr key={record.id} className="border-b align-top">
+										<td className="px-3 py-2 font-medium">
+											<p>{record.rpcspNo}</p>
+											<p className="text-xs text-muted-foreground">{formatDateTime(record.createdAt)}</p>
+										</td>
+										<td className="px-3 py-2 text-xs text-muted-foreground">
+											<p>{record.entityName}</p>
+											<p>{record.fundCluster}</p>
+										</td>
+										<td className="px-3 py-2 text-xs text-muted-foreground">
+											<p>{record.nameOfAccountableOfficer}</p>
+											<p>{record.officialDesignation}</p>
+										</td>
+										<td className="px-3 py-2 text-right">{record.lines.length}</td>
+										<td className="px-3 py-2">
+											<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{record.status}</span>
+										</td>
+										<td className="px-3 py-2">
+											<DataTableRowActions
+												row={record}
+												onView={target => openViewModal(target)}
+												onEdit={target => openEditModal(target)}
+												onDelete={target => { void deleteRecord(target.rpcspNo) }}
+												customActions={[
+													{ label: "Submit", onClick: target => { void updateStatus(target.rpcspNo, "Submitted") } },
+													{ label: "Approve", onClick: target => { void updateStatus(target.rpcspNo, "Approved") } },
+												]}
+											/>
+										</td>
+									</tr>
+								))}
+								{paginatedRecords.length === 0 && (
+									<tr>
+										<td className="px-3 py-6 text-center text-muted-foreground" colSpan={6}>No RPCSP records found.</td>
+									</tr>
+								)}
+							</tbody>
+						</table>
+					</div>
+					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
+				</div>
+			</div>
+
+			<CreateRecordModal
+				open={isCreateOpen}
+				onOpenChange={setIsCreateOpen}
+				title={modalMode === "create" ? "Add RPCSP Record" : modalMode === "edit" ? "Edit RPCSP Record" : "View RPCSP Record"}
+				description={modalMode === "view" ? "View document details below." : "Left is form input, right is live document preview."}
+				createLabel={modalMode === "create" ? "Create RPCSP" : modalMode === "edit" ? "Update RPCSP" : "Close"}
+				onReset={modalMode !== "view" ? resetCreateForm : undefined}
+				error={formError}
+				loading={modalMode === "edit" ? updateMutation.isPending : createMutation.isPending}
+				viewMode={modalMode === "view"}
+				showActions={modalMode === "view"}
+				onApprove={selectedRecord && modalMode === "view" ? () => { void updateStatus(selectedRecord.rpcspNo, "Approved") } : undefined}
+				onCreate={async () => {
+					if (modalMode === "view") {
+						setIsCreateOpen(false)
+						return
+					}
+					if (modalMode === "edit") {
+						const ok = await updateRecord()
+						if (ok) setIsCreateOpen(false)
+						return
+					}
+					const ok = await createRecord()
+					if (ok) setIsCreateOpen(false)
+				}}
+				form={formPane}
+				preview={modalMode === "view" ? previewForView : previewForForm}
+			/>
+		</PsmsModulePage>
+	)
 }

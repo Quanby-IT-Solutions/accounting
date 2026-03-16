@@ -1,33 +1,47 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post } from "@nestjs/common"
+import { Controller } from "@nestjs/common"
+import { Implement } from "@orpc/nest"
+import { implement } from "@orpc/server"
+
+import { v1 } from "@/config/api-versions.config"
 
 import { IiruspReportsService } from "./iirusp-reports.service"
 
-@Controller({ path: "iirusp-reports", version: "1" })
+@Controller()
 export class IiruspReportsController {
 	constructor(private readonly service: IiruspReportsService) {}
 
-	@Get()
-	list() {
-		return this.service.list()
+	@Implement(v1.iiruspReports.list)
+	async list() {
+		return implement(v1.iiruspReports.list).handler(async () => {
+			return this.service.list()
+		})
 	}
 
-	@Get(":id")
-	get(@Param("id", ParseIntPipe) id: number) {
-		return this.service.get(id)
+	@Implement(v1.iiruspReports.get)
+	async get() {
+		return implement(v1.iiruspReports.get).handler(async ({ input }) => {
+			return this.service.get(input.id)
+		})
 	}
 
-	@Post()
-	create(@Body() payload: Record<string, unknown>) {
-		return this.service.create(payload)
+	@Implement(v1.iiruspReports.create)
+	async create() {
+		return implement(v1.iiruspReports.create).handler(async ({ input }) => {
+			return this.service.createIirusp(input)
+		})
 	}
 
-	@Patch(":id")
-	update(@Param("id", ParseIntPipe) id: number, @Body() payload: Record<string, unknown>) {
-		return this.service.update(id, payload)
+	@Implement(v1.iiruspReports.update)
+	async update() {
+		return implement(v1.iiruspReports.update).handler(async ({ input }) => {
+			return this.service.updateIirusp(input)
+		})
 	}
 
-	@Delete(":id")
-	remove(@Param("id", ParseIntPipe) id: number) {
-		return this.service.remove(id)
+	@Implement(v1.iiruspReports.delete)
+	async remove() {
+		return implement(v1.iiruspReports.delete).handler(async ({ input }) => {
+			return this.service.removeIirusp(input.id)
+		})
 	}
 }

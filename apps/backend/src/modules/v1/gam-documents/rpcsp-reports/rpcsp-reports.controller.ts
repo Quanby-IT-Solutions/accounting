@@ -1,33 +1,47 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post } from "@nestjs/common"
+import { Controller } from "@nestjs/common"
+import { Implement } from "@orpc/nest"
+import { implement } from "@orpc/server"
+
+import { v1 } from "@/config/api-versions.config"
 
 import { RpcspReportsService } from "./rpcsp-reports.service"
 
-@Controller({ path: "rpcsp-reports", version: "1" })
+@Controller()
 export class RpcspReportsController {
 	constructor(private readonly service: RpcspReportsService) {}
 
-	@Get()
-	list() {
-		return this.service.list()
+	@Implement(v1.rpcspReports.list)
+	async list() {
+		return implement(v1.rpcspReports.list).handler(async () => {
+			return this.service.list()
+		})
 	}
 
-	@Get(":id")
-	get(@Param("id", ParseIntPipe) id: number) {
-		return this.service.get(id)
+	@Implement(v1.rpcspReports.get)
+	async get() {
+		return implement(v1.rpcspReports.get).handler(async ({ input }) => {
+			return this.service.get(input.id)
+		})
 	}
 
-	@Post()
-	create(@Body() payload: Record<string, unknown>) {
-		return this.service.create(payload)
+	@Implement(v1.rpcspReports.create)
+	async create() {
+		return implement(v1.rpcspReports.create).handler(async ({ input }) => {
+			return this.service.createRpcsp(input)
+		})
 	}
 
-	@Patch(":id")
-	update(@Param("id", ParseIntPipe) id: number, @Body() payload: Record<string, unknown>) {
-		return this.service.update(id, payload)
+	@Implement(v1.rpcspReports.update)
+	async update() {
+		return implement(v1.rpcspReports.update).handler(async ({ input }) => {
+			return this.service.updateRpcsp(input)
+		})
 	}
 
-	@Delete(":id")
-	remove(@Param("id", ParseIntPipe) id: number) {
-		return this.service.remove(id)
+	@Implement(v1.rpcspReports.delete)
+	async remove() {
+		return implement(v1.rpcspReports.delete).handler(async ({ input }) => {
+			return this.service.removeRpcsp(input.id)
+		})
 	}
 }
