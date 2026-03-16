@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/t
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { PropertyCardPreview } from "@/features/gam/components/property-card-preview"
 import { RISForm } from "@/features/gam/components/ris-form"
 import { RISPreview } from "@/features/gam/components/ris-preview"
 import {
@@ -1441,7 +1442,26 @@ export function GamReportWorkbench({
 					)
 				}
 				preview={
-					reportCode === "RIS" ? (
+					reportCode === "PC" ? (
+						<PropertyCardPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							propertyPlantEquipment={form.propertyPlantEquipment ?? ""}
+							description={form.description ?? ""}
+							propertyNumber={form.propertyNumber ?? ""}
+							propertyCardNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+							tableRows={tableRows.map(row => ({
+								entryDate: row.entryDate ?? "",
+								referenceParNo: row.referenceParNo ?? "",
+								receiptQty: row.receiptQty ?? "",
+								issueTransferDisposalQty: row.issueTransferDisposalQty ?? "",
+								issueTransferDisposalOfficeOfficer: row.issueTransferDisposalOfficeOfficer ?? "",
+								balanceQty: row.balanceQty ?? "",
+								amount: row.amount ?? "",
+								remarks: row.remarks ?? "",
+							}))}
+						/>
+					) : reportCode === "RIS" ? (
 						<RISPreview
 							data={{
 								entityName: form.entityName ?? "",
