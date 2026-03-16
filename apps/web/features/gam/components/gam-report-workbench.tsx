@@ -271,6 +271,8 @@ function getIirupFieldSections(fields: GamField[]) {
 				"authorizedOfficialDesignation",
 				"inspectionOfficerSignatory",
 				"witnessSignatory",
+				"witnessDispositionDay",
+				"witnessDispositionMonth",
 			],
 		},
 	]
@@ -512,6 +514,8 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 				"authorizedOfficialDesignation",
 				"inspectionOfficerSignatory",
 				"witnessSignatory",
+				"witnessDispositionDay",
+				"witnessDispositionMonth",
 				"propertyNo",
 				"description",
 				"condition",
@@ -561,6 +565,8 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 						"authorizedOfficialDesignation",
 						"inspectionOfficerSignatory",
 						"witnessSignatory",
+						"witnessDispositionDay",
+						"witnessDispositionMonth",
 						"propertyNo",
 						"description",
 						"condition",
@@ -1674,6 +1680,14 @@ export function GamReportWorkbench({
 							fundCluster={form.fundCluster ?? ""}
 							asAt={form.asAt ?? ""}
 							iiruspNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+							requestedBy={form.accountableOfficerSignatory ?? ""}
+							approvedBy={form.authorizedOfficialSignatory ?? ""}
+							accountableOfficerDesignation={form.accountableOfficerDesignationFooter ?? ""}
+							authorizedOfficialDesignation={form.authorizedOfficialDesignation ?? ""}
+							inspectionOfficerSignatory={form.inspectionOfficerSignatory ?? ""}
+							witnessSignatory={form.witnessSignatory ?? ""}
+							witnessDispositionDay={form.witnessDispositionDay ?? ""}
+							witnessDispositionMonth={form.witnessDispositionMonth ?? ""}
 							entries={[
 								{
 									dateAcquired: form.dateAcquired ?? "",

@@ -32,6 +32,14 @@ interface IirupPreviewProps {
 	fundCluster: string
 	asAt: string
 	iiruspNo: string
+	requestedBy?: string
+	approvedBy?: string
+	accountableOfficerDesignation?: string
+	authorizedOfficialDesignation?: string
+	inspectionOfficerSignatory?: string
+	witnessSignatory?: string
+	witnessDispositionDay?: string
+	witnessDispositionMonth?: string
 	entries: EntryRow[]
 }
 
@@ -131,6 +139,14 @@ export function IirupPreview({
 	fundCluster,
 	asAt,
 	iiruspNo,
+	requestedBy = "",
+	approvedBy = "",
+	accountableOfficerDesignation = "",
+	authorizedOfficialDesignation = "",
+	inspectionOfficerSignatory = "",
+	witnessSignatory = "",
+	witnessDispositionDay = "",
+	witnessDispositionMonth = "",
 	entries,
 }: IirupPreviewProps) {
 	const rows: (EntryRow | null)[] = Array.from({ length: FIXED_ROWS }, (_, i) => entries[i] ?? null)
@@ -366,6 +382,162 @@ export function IirupPreview({
 									</td>
 								</tr>
 							))}
+						</tbody>
+					</table>
+
+					<table
+						style={{
+							width: "100%",
+							borderCollapse: "collapse",
+							tableLayout: "fixed",
+							marginTop: "4mm",
+							fontSize: "6.5pt",
+						}}
+					>
+						<colgroup>
+							<col style={{ width: "50%" }} />
+							<col style={{ width: "25%" }} />
+							<col style={{ width: "25%" }} />
+						</colgroup>
+						<tbody>
+							<tr>
+								<td style={{ border: BORDER, verticalAlign: "top", padding: "3mm" }}>
+									<div style={{ marginBottom: "3mm", lineHeight: 1.35 }}>
+										<i>
+											I HEREBY request inspection and disposition, pursuant to Section 73 of PD
+											1445, of the property enumerated above.
+										</i>
+									</div>
+									<table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+										<tbody>
+											<tr>
+												<td style={{ width: "50%", verticalAlign: "top", paddingRight: "2mm" }}>
+													<div style={{ marginBottom: "4mm" }}>Requested by:</div>
+													<div
+														style={{
+															borderBottom: "1px solid #333",
+															minHeight: "6mm",
+															display: "flex",
+															alignItems: "end",
+															justifyContent: "center",
+															textAlign: "center",
+															padding: "0 2mm 1px",
+														}}
+													>
+														{requestedBy}
+													</div>
+													<div style={{ textAlign: "center", marginTop: "1mm", fontSize: "6pt" }}>
+														(Signature over Printed Name of Accountable Officer)
+													</div>
+													<div
+														style={{
+															borderBottom: "1px solid #333",
+															minHeight: "5mm",
+															display: "flex",
+															alignItems: "end",
+															justifyContent: "center",
+															textAlign: "center",
+															padding: "0 2mm 1px",
+															marginTop: "2mm",
+														}}
+													>
+														{accountableOfficerDesignation}
+													</div>
+													<div style={{ textAlign: "center", marginTop: "1mm", fontSize: "6pt" }}>
+														Designation of Accountable Officer
+													</div>
+												</td>
+												<td style={{ width: "50%", verticalAlign: "top", paddingLeft: "2mm" }}>
+													<div style={{ marginBottom: "4mm" }}>Approved by:</div>
+													<div
+														style={{
+															borderBottom: "1px solid #333",
+															minHeight: "6mm",
+															display: "flex",
+															alignItems: "end",
+															justifyContent: "center",
+															textAlign: "center",
+															padding: "0 2mm 1px",
+														}}
+													>
+														{approvedBy}
+													</div>
+													<div style={{ textAlign: "center", marginTop: "1mm", fontSize: "6pt" }}>
+														(Signature over Printed Name of Authorized Official)
+													</div>
+													<div
+														style={{
+															borderBottom: "1px solid #333",
+															minHeight: "5mm",
+															display: "flex",
+															alignItems: "end",
+															justifyContent: "center",
+															textAlign: "center",
+															padding: "0 2mm 1px",
+															marginTop: "2mm",
+														}}
+													>
+														{authorizedOfficialDesignation}
+													</div>
+													<div style={{ textAlign: "center", marginTop: "1mm", fontSize: "6pt" }}>
+														Designation of Authorized Official
+													</div>
+												</td>
+											</tr>
+										</tbody>
+									</table>
+								</td>
+								<td style={{ border: BORDER, verticalAlign: "top", padding: "3mm" }}>
+									<div style={{ marginBottom: "8mm", lineHeight: 1.35 }}>
+										<i>
+											I CERTIFY that I have inspected each and every article enumerated in this report,
+											and that the disposition made thereof was, in my judgment, the best for the public
+											interest.
+										</i>
+									</div>
+									<div
+										style={{
+											borderBottom: "1px solid #333",
+											minHeight: "6mm",
+											display: "flex",
+											alignItems: "end",
+											justifyContent: "center",
+											textAlign: "center",
+											padding: "0 2mm 1px",
+										}}
+									>
+										{inspectionOfficerSignatory}
+									</div>
+									<div style={{ textAlign: "center", marginTop: "1mm", fontSize: "6pt" }}>
+										(Signature over Printed Name of Inspection Officer)
+									</div>
+								</td>
+								<td style={{ border: BORDER, verticalAlign: "top", padding: "3mm" }}>
+									<div style={{ marginBottom: "8mm", lineHeight: 1.35 }}>
+										<i>
+											I CERTIFY that I have witnessed the disposition of the articles enumerated on this
+											report this {witnessDispositionDay || "____"} day of{" "}
+											{witnessDispositionMonth || "___________"}.
+										</i>
+									</div>
+									<div
+										style={{
+											borderBottom: "1px solid #333",
+											minHeight: "6mm",
+											display: "flex",
+											alignItems: "end",
+											justifyContent: "center",
+											textAlign: "center",
+											padding: "0 2mm 1px",
+										}}
+									>
+										{witnessSignatory}
+									</div>
+									<div style={{ textAlign: "center", marginTop: "1mm", fontSize: "6pt" }}>
+										(Signature over Printed Name of Witness)
+									</div>
+								</td>
+							</tr>
 						</tbody>
 					</table>
 				</div>
