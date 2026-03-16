@@ -11,6 +11,8 @@ import { rspiReportsContract } from "./rspi-reports/rspi-reports.contract.js"
 import { rpcspReportsContract } from "./rpcsp-reports/rpcsp-reports.contract.js"
 import { rlsddspReportsContract } from "./rlsddsp-reports/rlsddsp-reports.contract.js"
 import { iiruspReportsContract } from "./iirusp-reports/iirusp-reports.contract.js"
+import { rpciReportsContract } from "./rpci-reports/rpci-reports.contract.js"
+import { rpcppeReportsContract } from "./rpcppe-reports/rpcppe-reports.contract.js"
 import { usersContract } from "./users/users.contract.js"
 
 /**
@@ -31,6 +33,8 @@ export const v1Contract = oc.prefix("/v1").router(
 		rpcspReports: rpcspReportsContract,
 		rlsddspReports: rlsddspReportsContract,
 		iiruspReports: iiruspReportsContract,
+		rpciReports: rpciReportsContract,
+		rpcppeReports: rpcppeReportsContract,
 	})
 )
 
