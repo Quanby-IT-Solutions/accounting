@@ -1,12 +1,13 @@
 import type { GamReportWorkbenchProps } from "@/features/gam/components/gam-report-workbench"
 
 export const newReportConfigs = {
-	pr: {
+	"pr": {
 		title: "Purchase Request (PR)",
 		description: "Purchase Request (PR) preparation and approval workflow.",
 		reportCode: "PR",
 		regulatoryBasis: "GAM Volume II prescribed Purchase Request (PR) form.",
-		story: "As an End User, I want to create a Purchase Request so that procurement can process required items.",
+		story:
+			"As an End User, I want to create a Purchase Request so that procurement can process required items.",
 		acceptanceChecks: [
 			"Captures requesting office, purpose, item details, quantity, estimated cost, and request date.",
 			"Enforces unique document numbering and required field checks.",
@@ -22,12 +23,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	ris: {
+	"ris": {
 		title: "Requisition and Issue Slip (RIS)",
 		description: "Requisition and Issue Slip (RIS) issuance control page.",
 		reportCode: "RIS",
 		regulatoryBasis: "GAM Volume II prescribed Requisition and Issue Slip (RIS).",
-		story: "As a Supply Officer, I want to issue RIS from approved requests so that stock releases are controlled.",
+		story:
+			"As a Supply Officer, I want to issue RIS from approved requests so that stock releases are controlled.",
 		acceptanceChecks: [
 			"RIS references approved request and available stock.",
 			"Prevents quantity issuance beyond available balance.",
@@ -85,7 +87,8 @@ export const newReportConfigs = {
 		reportCode: "SC",
 		moduleKey: "reports-stock-card",
 		regulatoryBasis: "GAM Volume II prescribed Stock Card (SC).",
-		story: "As a Warehouse Custodian, I want Stock Card records so that item balances remain auditable.",
+		story:
+			"As a Warehouse Custodian, I want Stock Card records so that item balances remain auditable.",
 		acceptanceChecks: [
 			"Stores chronological receipt, issue, and balance records per item.",
 			"Each entry references source document (PR/PO/IAR/RIS/Adjustment).",
@@ -118,28 +121,112 @@ export const newReportConfigs = {
 		fields: [
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
-			{ id: "propertyPlantEquipment", label: "Property, Plant and Equipment", type: "text", required: true },
+			{
+				id: "propertyPlantEquipment",
+				label: "Property, Plant and Equipment",
+				type: "text",
+				required: true,
+			},
 			{ id: "description", label: "Description", type: "text", required: true },
 			{ id: "propertyNumber", label: "Property Number", type: "text", required: true },
 		],
 		tableFields: [
 			{ id: "entryDate", label: "Date", type: "date", required: true },
 			{ id: "referenceParNo", label: "Reference / PAR No.", type: "text", required: true },
-			{ id: "receiptQty", label: "Receipt (Qty)", type: "number", required: true },
-			{ id: "issueTransferDisposalQty", label: "Issue / Transfer / Disposal (Qty)", type: "number", required: true },
-			{ id: "issueTransferDisposalOfficeOfficer", label: "Issue / Transfer / Disposal (Office / Officer)", type: "text", required: true },
-			{ id: "balanceQty", label: "Balance (Qty)", type: "number", required: true },
-			{ id: "amount", label: "Amount", type: "number", required: true },
+			{
+				id: "receiptQty",
+				label: "Receipt (Qty)",
+				type: "number",
+				numberType: "int",
+				required: true,
+			},
+			{
+				id: "issueTransferDisposalQty",
+				label: "Issue / Transfer / Disposal (Qty)",
+				type: "number",
+				numberType: "int",
+				required: true,
+			},
+			{
+				id: "issueTransferDisposalOfficeOfficer",
+				label: "Issue / Transfer / Disposal (Office / Officer)",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "balanceQty",
+				label: "Balance (Qty)",
+				type: "number",
+				numberType: "int",
+				required: true,
+			},
+			{ id: "amount", label: "Amount", type: "number", numberType: "float", required: true },
 			{ id: "remarks", label: "Remarks", type: "textarea", required: true },
 		],
-		initialRows: [],
+		initialRows: [
+			{
+				values: {
+					entityName: "Department of Education",
+					fundCluster: "Regular Agency Fund",
+					propertyPlantEquipment: "Information Technology Equipment",
+					description: "Dell Laptop Inspiron 15",
+					propertyNumber: "IT-2024-001",
+				},
+				tableRows: [
+					{
+						entryDate: "2024-01-15",
+						referenceParNo: "PAR-2024-0001",
+						receiptQty: "1",
+						issueTransferDisposalQty: "0",
+						issueTransferDisposalOfficeOfficer: "-",
+						balanceQty: "1",
+						amount: "45000.00",
+						remarks: "Initial acquisition via PAR",
+					},
+					{
+						entryDate: "2024-06-20",
+						referenceParNo: "TRANS-2024-002",
+						receiptQty: "0",
+						issueTransferDisposalQty: "1",
+						issueTransferDisposalOfficeOfficer: "IT Unit - John Smith",
+						balanceQty: "0",
+						amount: "0",
+						remarks: "Transferred to IT Unit",
+					},
+				],
+				status: "Draft",
+			},
+			{
+				values: {
+					entityName: "Department of Education",
+					fundCluster: "Trust Fund",
+					propertyPlantEquipment: "Office Equipment",
+					description: "Canon Printer MF644CDW",
+					propertyNumber: "OE-2024-005",
+				},
+				tableRows: [
+					{
+						entryDate: "2024-03-10",
+						referenceParNo: "PAR-2024-0005",
+						receiptQty: "2",
+						issueTransferDisposalQty: "0",
+						issueTransferDisposalOfficeOfficer: "-",
+						balanceQty: "2",
+						amount: "36000.00",
+						remarks: "Initial acquisition",
+					},
+				],
+				status: "Submitted",
+			},
+		],
 	},
-	iar: {
+	"iar": {
 		title: "Inspection and Acceptance Report (IAR)",
 		description: "Inspection and Acceptance Report (IAR) processing for delivered items.",
 		reportCode: "IAR",
 		regulatoryBasis: "GAM Volume II prescribed Inspection and Acceptance Report (IAR).",
-		story: "As an Inspection Officer, I want IAR records so accepted and rejected deliveries are documented.",
+		story:
+			"As an Inspection Officer, I want IAR records so accepted and rejected deliveries are documented.",
 		acceptanceChecks: [
 			"References PO and delivery metadata with supplier details.",
 			"Captures accepted and rejected quantities per line item.",
@@ -157,7 +244,7 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	rsmi: {
+	"rsmi": {
 		title: "Report of Supplies and Materials Issued (RSMI)",
 		description: "Report of Supplies and Materials Issued (RSMI) generation by period.",
 		reportCode: "RSMI",
@@ -174,7 +261,12 @@ export const newReportConfigs = {
 			{ id: "serialNo", label: "Serial No.", type: "text", required: true },
 			{ id: "reportDate", label: "Date", type: "date", required: true },
 			{ id: "risNo", label: "RIS No.", type: "text", required: true },
-			{ id: "responsibilityCenterCode", label: "Responsibility Center Code", type: "text", required: true },
+			{
+				id: "responsibilityCenterCode",
+				label: "Responsibility Center Code",
+				type: "text",
+				required: true,
+			},
 			{ id: "stockNo", label: "Stock No.", type: "text", required: true },
 			{ id: "item", label: "Item", type: "text", required: true },
 			{ id: "unit", label: "Unit", type: "text", required: true },
@@ -189,7 +281,7 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	wmr: {
+	"wmr": {
 		title: "Waste Material Report (WMR)",
 		description: "Waste Material Report (WMR) for disposal and salvage documentation.",
 		reportCode: "WMR",
@@ -213,12 +305,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	ptr: {
+	"ptr": {
 		title: "Property Transfer Report (PTR)",
 		description: "Property Transfer Report (PTR) for accountability movement.",
 		reportCode: "PTR",
 		regulatoryBasis: "GAM Volume II prescribed Property Transfer Report (PTR).",
-		story: "As a Property Officer, I want PTR documents so accountability transfers are authorized and traceable.",
+		story:
+			"As a Property Officer, I want PTR documents so accountability transfers are authorized and traceable.",
 		acceptanceChecks: [
 			"Captures from/to accountable officers and transfer rationale.",
 			"Requires release and receiving confirmations.",
@@ -227,8 +320,18 @@ export const newReportConfigs = {
 		fields: [
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
-			{ id: "fromAccountableOfficerAgencyFundCluster", label: "From Accountable Officer/Agency/Fund Cluster", type: "text", required: true },
-			{ id: "toAccountableOfficerAgencyFundCluster", label: "To Accountable Officer/Agency/Fund Cluster", type: "text", required: true },
+			{
+				id: "fromAccountableOfficerAgencyFundCluster",
+				label: "From Accountable Officer/Agency/Fund Cluster",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "toAccountableOfficerAgencyFundCluster",
+				label: "To Accountable Officer/Agency/Fund Cluster",
+				type: "text",
+				required: true,
+			},
 			{ id: "ptrNo", label: "PTR No.", type: "text", required: true },
 			{ id: "ptrDate", label: "Date", type: "date", required: true },
 			{ id: "transferType", label: "Transfer Type", type: "text", required: true },
@@ -244,12 +347,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	iirup: {
+	"iirup": {
 		title: "Inventory and Inspection Report of Unserviceable Property (IIRUP)",
 		description: "Inventory and Inspection Report of Unserviceable Property (IIRUP).",
 		reportCode: "IIRUP",
 		regulatoryBasis: "GAM Volume II prescribed IIRUP form.",
-		story: "As an Inspection Committee member, I want IIRUP reports so unserviceable PPE disposal is properly justified.",
+		story:
+			"As an Inspection Committee member, I want IIRUP reports so unserviceable PPE disposal is properly justified.",
 		acceptanceChecks: [
 			"Captures condition findings and recommended disposition.",
 			"Stores committee details and inspection date.",
@@ -259,17 +363,32 @@ export const newReportConfigs = {
 			{ id: "asAt", label: "As At", type: "date", required: true },
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
-			{ id: "nameOfAccountableOfficer", label: "Name of Accountable Officer", type: "text", required: true },
+			{
+				id: "nameOfAccountableOfficer",
+				label: "Name of Accountable Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "designation", label: "Designation", type: "text", required: true },
 			{ id: "station", label: "Station", type: "text", required: true },
 			{ id: "inventory", label: "Inventory", type: "text", required: true },
 			{ id: "dateAcquired", label: "Date Acquired", type: "date", required: true },
-			{ id: "particularsArticles", label: "Particulars / Articles", type: "textarea", required: true },
+			{
+				id: "particularsArticles",
+				label: "Particulars / Articles",
+				type: "textarea",
+				required: true,
+			},
 			{ id: "propertyNo", label: "Property No.", type: "text", required: true },
 			{ id: "qty", label: "Qty", type: "number", required: true },
 			{ id: "unitCost", label: "Unit Cost", type: "number", required: true },
 			{ id: "totalCost", label: "Total Cost", type: "number", required: true },
-			{ id: "accumulatedDepreciation", label: "Accumulated Depreciation", type: "number", required: true },
+			{
+				id: "accumulatedDepreciation",
+				label: "Accumulated Depreciation",
+				type: "number",
+				required: true,
+			},
 			{ id: "carryingAmount", label: "Carrying Amount", type: "number", required: true },
 			{ id: "remarks", label: "Remarks", type: "textarea", required: true },
 			{ id: "disposal", label: "Disposal", type: "text", required: true },
@@ -280,22 +399,58 @@ export const newReportConfigs = {
 			{ id: "total", label: "Total", type: "number", required: true },
 			{ id: "appraisedValue", label: "Appraised Value", type: "number", required: true },
 			{ id: "recordOfSalesOrNo", label: "Record of Sales / OR No.", type: "text", required: true },
-			{ id: "recordOfSalesAmount", label: "Record of Sales Amount", type: "number", required: true },
-			{ id: "accountableOfficerSignatory", label: "Signature over Printed Name of Accountable Officer", type: "text", required: true },
-			{ id: "authorizedOfficialSignatory", label: "Signature over Printed Name of Authorized Official", type: "text", required: true },
-			{ id: "accountableOfficerDesignationFooter", label: "Designation of Accountable Officer", type: "text", required: true },
-			{ id: "authorizedOfficialDesignation", label: "Designation of Authorized Official", type: "text", required: true },
-			{ id: "inspectionOfficerSignatory", label: "Signature over Printed Name of Inspection Officer", type: "text", required: true },
-			{ id: "witnessSignatory", label: "Signature over Printed Name of Witness", type: "text", required: true },
+			{
+				id: "recordOfSalesAmount",
+				label: "Record of Sales Amount",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "accountableOfficerSignatory",
+				label: "Signature over Printed Name of Accountable Officer",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "authorizedOfficialSignatory",
+				label: "Signature over Printed Name of Authorized Official",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "accountableOfficerDesignationFooter",
+				label: "Designation of Accountable Officer",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "authorizedOfficialDesignation",
+				label: "Designation of Authorized Official",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "inspectionOfficerSignatory",
+				label: "Signature over Printed Name of Inspection Officer",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "witnessSignatory",
+				label: "Signature over Printed Name of Witness",
+				type: "text",
+				required: true,
+			},
 		],
 		initialRows: [],
 	},
-	ppelc: {
+	"ppelc": {
 		title: "Property, Plant and Equipment Ledger Card (PPELC)",
 		description: "Property, Plant and Equipment Ledger Card (PPELC) maintenance.",
 		reportCode: "PPELC",
 		regulatoryBasis: "GAM Volume II prescribed PPE Ledger Card (PPELC).",
-		story: "As an Accountant, I want PPELC records so cost and depreciation movement is reconciled.",
+		story:
+			"As an Accountant, I want PPELC records so cost and depreciation movement is reconciled.",
 		acceptanceChecks: [
 			"Stores beginning, additions, deductions, and ending balances.",
 			"Maintains period-level ledger references.",
@@ -304,7 +459,12 @@ export const newReportConfigs = {
 		fields: [
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
-			{ id: "propertyPlantEquipment", label: "Property Plant and Equipment", type: "text", required: true },
+			{
+				id: "propertyPlantEquipment",
+				label: "Property Plant and Equipment",
+				type: "text",
+				required: true,
+			},
 			{ id: "description", label: "Description", type: "text", required: true },
 			{ id: "objectAccountCode", label: "Object Account Code", type: "text", required: true },
 			{ id: "estimatedUsefulLife", label: "Estimated Useful Life", type: "text", required: true },
@@ -315,9 +475,24 @@ export const newReportConfigs = {
 			{ id: "receiptQty", label: "Receipt Qty", type: "number", required: true },
 			{ id: "unitCost", label: "Unit Cost", type: "number", required: true },
 			{ id: "totalCost", label: "Total Cost", type: "number", required: true },
-			{ id: "accumulatedDepreciation", label: "Accumulated Depreciation", type: "number", required: true },
-			{ id: "accumulatedImpairmentLosses", label: "Accumulated Impairment Losses", type: "number", required: true },
-			{ id: "adjustmentsIssuesTransfer", label: "Adjustment/s Issues/Transfer", type: "text", required: true },
+			{
+				id: "accumulatedDepreciation",
+				label: "Accumulated Depreciation",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "accumulatedImpairmentLosses",
+				label: "Accumulated Impairment Losses",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "adjustmentsIssuesTransfer",
+				label: "Adjustment/s Issues/Transfer",
+				type: "text",
+				required: true,
+			},
 			{ id: "adjustedCost", label: "Adjusted Cost", type: "number", required: true },
 			{ id: "repairHistory", label: "Repair History", type: "text", required: true },
 			{ id: "natureOfRepair", label: "Nature of Repair", type: "text", required: true },
@@ -325,12 +500,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	spc: {
+	"spc": {
 		title: "Semi-Expendable Property Card (SPC)",
 		description: "Semi-Expendable Property Card (SPC) management.",
 		reportCode: "SPC",
 		regulatoryBasis: "COA Circular No. 2022-004 prescribed Semi-Expendable Property Card (SPC).",
-		story: "As a Property Custodian, I want SPC records so semi-expendable accountability is tracked per item.",
+		story:
+			"As a Property Custodian, I want SPC records so semi-expendable accountability is tracked per item.",
 		acceptanceChecks: [
 			"Tracks issue and return movements with running balance.",
 			"Keeps custodian-level record for each semi-expendable item.",
@@ -339,8 +515,18 @@ export const newReportConfigs = {
 		fields: [
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
-			{ id: "semiExpendableProperty", label: "Semi-Expendable Property", type: "text", required: true },
-			{ id: "semiExpendablePropertyNumber", label: "Semi-Expendable Property Number", type: "text", required: true },
+			{
+				id: "semiExpendableProperty",
+				label: "Semi-Expendable Property",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "semiExpendablePropertyNumber",
+				label: "Semi-Expendable Property Number",
+				type: "text",
+				required: true,
+			},
 			{ id: "description", label: "Description", type: "textarea", required: true },
 			{ id: "entryDate", label: "Date", type: "date", required: true },
 			{ id: "reference", label: "Reference", type: "text", required: true },
@@ -348,20 +534,32 @@ export const newReportConfigs = {
 			{ id: "receiptUnitCost", label: "Receipt Unit Cost", type: "number", required: true },
 			{ id: "receiptTotalCost", label: "Receipt Total Cost", type: "number", required: true },
 			{ id: "itemNo", label: "Item No.", type: "text", required: true },
-			{ id: "issueTransferDisposalQty", label: "Issue / Transfer / Disposal Qty", type: "number", required: true },
-			{ id: "issueTransferDisposalOfficeOfficer", label: "Issue / Transfer / Disposal Office / Officer", type: "text", required: true },
+			{
+				id: "issueTransferDisposalQty",
+				label: "Issue / Transfer / Disposal Qty",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "issueTransferDisposalOfficeOfficer",
+				label: "Issue / Transfer / Disposal Office / Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "balanceQty", label: "Balance Qty", type: "number", required: true },
 			{ id: "amount", label: "Amount", type: "number", required: true },
 			{ id: "remarks", label: "Remarks", type: "textarea", required: true },
 		],
 		initialRows: [],
 	},
-	splc: {
+	"splc": {
 		title: "Semi-Expendable Property Ledger Card (SPLC)",
 		description: "Semi-Expendable Property Ledger Card (SPLC) accounting summary.",
 		reportCode: "SPLC",
-		regulatoryBasis: "COA Circular No. 2022-004 prescribed Semi-Expendable Property Ledger Card (SPLC).",
-		story: "As an Accountant, I want SPLC summaries so semi-expendable balances reconcile to property records.",
+		regulatoryBasis:
+			"COA Circular No. 2022-004 prescribed Semi-Expendable Property Ledger Card (SPLC).",
+		story:
+			"As an Accountant, I want SPLC summaries so semi-expendable balances reconcile to property records.",
 		acceptanceChecks: [
 			"Captures beginning balance, additions, issues, returns, and ending balance.",
 			"Supports period and fund-cluster controls.",
@@ -370,7 +568,12 @@ export const newReportConfigs = {
 		fields: [
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
-			{ id: "semiExpendableProperty", label: "Semi-Expendable Property", type: "text", required: true },
+			{
+				id: "semiExpendableProperty",
+				label: "Semi-Expendable Property",
+				type: "text",
+				required: true,
+			},
 			{ id: "description", label: "Description", type: "textarea", required: true },
 			{ id: "uacsObjectCode", label: "UACS Object Code", type: "text", required: true },
 			{ id: "repairHistory", label: "Repair History", type: "text", required: true },
@@ -379,20 +582,31 @@ export const newReportConfigs = {
 			{ id: "receiptQty", label: "Receipt Qty", type: "number", required: true },
 			{ id: "unitCost", label: "Unit Cost", type: "number", required: true },
 			{ id: "totalCost", label: "Total Cost", type: "number", required: true },
-			{ id: "issuesTransfersAdjustments", label: "Issues / Transfers / Adjustments", type: "text", required: true },
-			{ id: "accumulatedImpairmentLosses", label: "Accumulated Impairment Losses", type: "number", required: true },
+			{
+				id: "issuesTransfersAdjustments",
+				label: "Issues / Transfers / Adjustments",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "accumulatedImpairmentLosses",
+				label: "Accumulated Impairment Losses",
+				type: "number",
+				required: true,
+			},
 			{ id: "adjustedCost", label: "Adjusted Cost", type: "number", required: true },
 			{ id: "natureOfRepair", label: "Nature of Repair", type: "text", required: true },
 			{ id: "amount", label: "Amount", type: "number", required: true },
 		],
 		initialRows: [],
 	},
-	regspi: {
+	"regspi": {
 		title: "Registry of Semi-Expendable Property Issued (RegSPI)",
 		description: "Registry of Semi-Expendable Property Issued (RegSPI).",
 		reportCode: "REGSPI",
 		regulatoryBasis: "COA Circular No. 2022-004 prescribed RegSPI report.",
-		story: "As a Supply Officer, I want RegSPI so all semi-expendable issuances are centrally tracked.",
+		story:
+			"As a Supply Officer, I want RegSPI so all semi-expendable issuances are centrally tracked.",
 		acceptanceChecks: [
 			"Captures issue date, custodian, item, quantity, and value.",
 			"Links registry rows to issuance references.",
@@ -400,21 +614,41 @@ export const newReportConfigs = {
 		],
 		fields: [
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
-			{ id: "semiExpendableProperty", label: "Semi-Expendable Property", type: "text", required: true },
+			{
+				id: "semiExpendableProperty",
+				label: "Semi-Expendable Property",
+				type: "text",
+				required: true,
+			},
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
 			{ id: "sheetNumber", label: "Sheet Number", type: "text", required: true },
 			{ id: "entryDate", label: "Date", type: "date", required: true },
 			{ id: "reference", label: "Reference", type: "text", required: true },
 			{ id: "iicRrspNo", label: "IIC / RRSP No.", type: "text", required: true },
-			{ id: "semiExpendablePropertyNo", label: "Semi-Expendable Property No.", type: "text", required: true },
+			{
+				id: "semiExpendablePropertyNo",
+				label: "Semi-Expendable Property No.",
+				type: "text",
+				required: true,
+			},
 			{ id: "itemDescription", label: "Item Description", type: "textarea", required: true },
 			{ id: "estimatedUsefulLife", label: "Estimated Useful Life", type: "text", required: true },
 			{ id: "issuedQty", label: "Issued Qty", type: "number", required: true },
 			{ id: "issuedOfficeOfficer", label: "Issued Office / Officer", type: "text", required: true },
 			{ id: "returnedQty", label: "Returned Qty", type: "number", required: true },
-			{ id: "returnedOfficeOfficer", label: "Returned Office / Officer", type: "text", required: true },
+			{
+				id: "returnedOfficeOfficer",
+				label: "Returned Office / Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "reissuedQty", label: "Reissued Qty", type: "number", required: true },
-			{ id: "reissuedOfficeOfficer", label: "Reissued Office / Officer", type: "text", required: true },
+			{
+				id: "reissuedOfficeOfficer",
+				label: "Reissued Office / Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "disposedQty", label: "Disposed Qty", type: "number", required: true },
 			{ id: "balance", label: "Balance", type: "number", required: true },
 			{ id: "amount", label: "Amount", type: "number", required: true },
@@ -422,7 +656,7 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	itr: {
+	"itr": {
 		title: "Inventory Transfer Report (ITR)",
 		description: "Inventory Transfer Report (ITR) for inter-warehouse movement.",
 		reportCode: "ITR",
@@ -436,11 +670,27 @@ export const newReportConfigs = {
 		fields: [
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
-			{ id: "fromAccountableOfficerAgencyFundCluster", label: "From Accountable Officer / Agency / Fund Cluster", type: "text", required: true },
-			{ id: "toAccountableOfficerAgencyFundCluster", label: "To Accountable Officer / Agency / Fund Cluster", type: "text", required: true },
+			{
+				id: "fromAccountableOfficerAgencyFundCluster",
+				label: "From Accountable Officer / Agency / Fund Cluster",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "toAccountableOfficerAgencyFundCluster",
+				label: "To Accountable Officer / Agency / Fund Cluster",
+				type: "text",
+				required: true,
+			},
 			{ id: "itrNo", label: "ITR No.", type: "text", required: true },
 			{ id: "itrDate", label: "Date", type: "date", required: true },
-			{ id: "transferType", label: "Transfer Type", type: "select", required: true, options: ["Donation", "Reassignment", "Relocate", "Others"] },
+			{
+				id: "transferType",
+				label: "Transfer Type",
+				type: "select",
+				required: true,
+				options: ["Donation", "Reassignment", "Relocate", "Others"],
+			},
 			{ id: "dateAcquired", label: "Date Acquired", type: "date", required: true },
 			{ id: "itemNo", label: "Item No.", type: "text", required: true },
 			{ id: "icsNoDate", label: "ICS No. / Date", type: "text", required: true },
@@ -450,12 +700,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	rrsp: {
+	"rrsp": {
 		title: "Receipt of Returned Semi-Expendable Property (RRSP)",
 		description: "Receipt of Returned Semi-Expendable Property (RRSP).",
 		reportCode: "RRSP",
 		regulatoryBasis: "COA Circular No. 2022-004 prescribed RRSP form.",
-		story: "As a Property Custodian, I want RRSP records so returned semi-expendables are received and assessed.",
+		story:
+			"As a Property Custodian, I want RRSP records so returned semi-expendables are received and assessed.",
 		acceptanceChecks: [
 			"Captures return details, quantity, and condition.",
 			"Links return to prior issuance reference.",
@@ -472,17 +723,23 @@ export const newReportConfigs = {
 			{ id: "remarks", label: "Remarks", type: "textarea", required: true },
 			{ id: "returnedBy", label: "Returned By", type: "text", required: true },
 			{ id: "returnedDate", label: "Returned Date", type: "date", required: true },
-			{ id: "receivedBy", label: "Received By (Head, Property and/or Supply Division Unit)", type: "text", required: true },
+			{
+				id: "receivedBy",
+				label: "Received By (Head, Property and/or Supply Division Unit)",
+				type: "text",
+				required: true,
+			},
 			{ id: "receivedDate", label: "Received Date", type: "date", required: true },
 		],
 		initialRows: [],
 	},
-	rspi: {
+	"rspi": {
 		title: "Report of Semi-Expendable Property Issued (RSPI)",
 		description: "Report of Semi-Expendable Property Issued (RSPI) by period.",
 		reportCode: "RSPI",
 		regulatoryBasis: "COA Circular No. 2022-004 prescribed RSPI report.",
-		story: "As a Supply/Property Officer, I want RSPI reports so semi-expendable issuance is consolidated.",
+		story:
+			"As a Supply/Property Officer, I want RSPI reports so semi-expendable issuance is consolidated.",
 		acceptanceChecks: [
 			"Summarizes approved issuances for selected period.",
 			"Supports grouping by office and custodian.",
@@ -494,8 +751,18 @@ export const newReportConfigs = {
 			{ id: "serialNo", label: "Serial No.", type: "text", required: true },
 			{ id: "reportDate", label: "Date", type: "date", required: true },
 			{ id: "icsNo", label: "ICS No.", type: "text", required: true },
-			{ id: "responsibilityCenterCode", label: "Responsibility Center Code", type: "text", required: true },
-			{ id: "semiExpendablePropertyNo", label: "Semi-Expendable Property No.", type: "text", required: true },
+			{
+				id: "responsibilityCenterCode",
+				label: "Responsibility Center Code",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "semiExpendablePropertyNo",
+				label: "Semi-Expendable Property No.",
+				type: "text",
+				required: true,
+			},
 			{ id: "itemDescription", label: "Item Description", type: "textarea", required: true },
 			{ id: "unit", label: "Unit", type: "text", required: true },
 			{ id: "quantityIssued", label: "Quantity Issued", type: "number", required: true },
@@ -507,12 +774,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	rpcsp: {
+	"rpcsp": {
 		title: "Report on the Physical Count of Semi-Expendable Property (RPCSP)",
 		description: "Report on the Physical Count of Semi-Expendable Property (RPCSP).",
 		reportCode: "RPCSP",
 		regulatoryBasis: "COA Circular No. 2022-004 prescribed RPCSP report.",
-		story: "As an Inventory Committee member, I want RPCSP so semi-expendable physical counts are reconciled.",
+		story:
+			"As an Inventory Committee member, I want RPCSP so semi-expendable physical counts are reconciled.",
 		acceptanceChecks: [
 			"Stores record quantity vs. physical count for each item.",
 			"Requires variance explanations before final approval.",
@@ -521,19 +789,49 @@ export const newReportConfigs = {
 		fields: [
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
 			{ id: "forWhich", label: "For Which", type: "text", required: true },
-			{ id: "nameOfAccountableOfficer", label: "Name of Accountable Officer", type: "text", required: true },
+			{
+				id: "nameOfAccountableOfficer",
+				label: "Name of Accountable Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "officialDesignation", label: "Official Designation", type: "text", required: true },
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "dateOfAssumption", label: "Date of Assumption", type: "date", required: true },
 			{ id: "article", label: "Article", type: "text", required: true },
 			{ id: "description", label: "Description", type: "textarea", required: true },
-			{ id: "semiExpendablePropertyNo", label: "Semi-Expendable Property No.", type: "text", required: true },
+			{
+				id: "semiExpendablePropertyNo",
+				label: "Semi-Expendable Property No.",
+				type: "text",
+				required: true,
+			},
 			{ id: "unitOfMeasure", label: "Unit of Measure", type: "text", required: true },
 			{ id: "unitValue", label: "Unit Value", type: "number", required: true },
-			{ id: "balancePerCardQuantity", label: "Balance per Card Quantity", type: "number", required: true },
-			{ id: "onHandPerCardQuantity", label: "On Hand per Card Quantity", type: "number", required: true },
-			{ id: "shortageOverageQuantity", label: "Shortage/Overage Quantity", type: "number", required: true },
-			{ id: "shortageOverageValue", label: "Shortage/Overage Value", type: "number", required: true },
+			{
+				id: "balancePerCardQuantity",
+				label: "Balance per Card Quantity",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "onHandPerCardQuantity",
+				label: "On Hand per Card Quantity",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "shortageOverageQuantity",
+				label: "Shortage/Overage Quantity",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "shortageOverageValue",
+				label: "Shortage/Overage Value",
+				type: "number",
+				required: true,
+			},
 			{ id: "remarks", label: "Remarks", type: "textarea", required: true },
 			{ id: "certifiedCorrectBy", label: "Certified Correct By", type: "text", required: true },
 			{ id: "approvedBy", label: "Approved By", type: "text", required: true },
@@ -541,12 +839,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	rlsddsp: {
+	"rlsddsp": {
 		title: "Report of Lost, Stolen, Damaged or Destroyed Semi-Expendable Property (RLSDDSP)",
 		description: "Report of Lost, Stolen, Damaged or Destroyed Semi-Expendable Property (RLSDDSP).",
 		reportCode: "RLSDDSP",
 		regulatoryBasis: "COA Circular No. 2022-004 prescribed RLSDDSP report.",
-		story: "As an Accountable Officer, I want RLSDDSP records so semi-expendable incidents are auditable.",
+		story:
+			"As an Accountable Officer, I want RLSDDSP records so semi-expendable incidents are auditable.",
 		acceptanceChecks: [
 			"Captures incident type, accountable officer, and affected item/quantity.",
 			"Requires narrative and evidence references for filing.",
@@ -558,24 +857,46 @@ export const newReportConfigs = {
 			{ id: "departmentOffice", label: "Department/Office", type: "text", required: true },
 			{ id: "accountableOfficer", label: "Accountable Officer", type: "text", required: true },
 			{ id: "designation", label: "Designation", type: "text", required: true },
-			{ id: "policeNotified", label: "Police Notified", type: "select", required: true, options: ["Yes", "No"] },
+			{
+				id: "policeNotified",
+				label: "Police Notified",
+				type: "select",
+				required: true,
+				options: ["Yes", "No"],
+			},
 			{ id: "policeStation", label: "Police Station", type: "text", required: true },
 			{ id: "policeNotifiedDate", label: "Date", type: "date", required: true },
 			{ id: "rlsddspNo", label: "RLSDDSP No.", type: "text", required: true },
 			{ id: "rlsddspDate", label: "RLSDDSP Date", type: "date", required: true },
 			{ id: "icsNo", label: "ICS No.", type: "text", required: true },
 			{ id: "icsDate", label: "ICS Date", type: "date", required: true },
-			{ id: "statusOfProperty", label: "Status of Property", type: "select", required: true, options: ["Lost", "Stolen", "Damaged", "Destroyed"] },
+			{
+				id: "statusOfProperty",
+				label: "Status of Property",
+				type: "select",
+				required: true,
+				options: ["Lost", "Stolen", "Damaged", "Destroyed"],
+			},
 			{ id: "propertyNo", label: "Property No.", type: "text", required: true },
 			{ id: "description", label: "Description", type: "textarea", required: true },
 			{ id: "acquisitionCost", label: "Acquisition Cost", type: "number", required: true },
 			{ id: "circumstances", label: "Circumstances", type: "textarea", required: true },
-			{ id: "accountableOfficerSignature", label: "Signature Over Printed Name of Accountable Officer", type: "text", required: true },
+			{
+				id: "accountableOfficerSignature",
+				label: "Signature Over Printed Name of Accountable Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "accountableOfficerDate", label: "Date", type: "date", required: true },
 			{ id: "governmentIssuedId", label: "Government Issued ID", type: "text", required: true },
 			{ id: "idNo", label: "ID No.", type: "text", required: true },
 			{ id: "idDateIssued", label: "Date Issued", type: "date", required: true },
-			{ id: "immediateSupervisorSignature", label: "Signature Over Printed Name of Immediate Supervisor", type: "text", required: true },
+			{
+				id: "immediateSupervisorSignature",
+				label: "Signature Over Printed Name of Immediate Supervisor",
+				type: "text",
+				required: true,
+			},
 			{ id: "immediateSupervisorDate", label: "Date", type: "date", required: true },
 			{ id: "swornDate", label: "Sworn Date", type: "date", required: true },
 			{ id: "docNo", label: "Doc No.", type: "text", required: true },
@@ -586,12 +907,14 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	iirusp: {
+	"iirusp": {
 		title: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property (IIRUSP)",
-		description: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property (IIRUSP).",
+		description:
+			"Inventory and Inspection Report of Unserviceable Semi-Expendable Property (IIRUSP).",
 		reportCode: "IIRUSP",
 		regulatoryBasis: "COA Circular No. 2022-004 prescribed IIRUSP form.",
-		story: "As an Inspection Committee member, I want IIRUSP reports so disposal recommendations are documented.",
+		story:
+			"As an Inspection Committee member, I want IIRUSP reports so disposal recommendations are documented.",
 		acceptanceChecks: [
 			"Captures item condition and committee findings.",
 			"Records recommended disposition and committee lead.",
@@ -599,19 +922,39 @@ export const newReportConfigs = {
 		],
 		fields: [
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
-			{ id: "nameOfAccountableOfficer", label: "Name of Accountable Officer", type: "text", required: true },
+			{
+				id: "nameOfAccountableOfficer",
+				label: "Name of Accountable Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "designation", label: "Designation", type: "text", required: true },
 			{ id: "station", label: "Station", type: "text", required: true },
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
 			{ id: "inventory", label: "Inventory", type: "text", required: true },
 			{ id: "dateAcquired", label: "Date Acquired", type: "date", required: true },
-			{ id: "particularsArticles", label: "Particulars / Articles", type: "textarea", required: true },
+			{
+				id: "particularsArticles",
+				label: "Particulars / Articles",
+				type: "textarea",
+				required: true,
+			},
 			{ id: "propertyNo", label: "Property No.", type: "text", required: true },
 			{ id: "qty", label: "Qty", type: "number", required: true },
 			{ id: "unitCost", label: "Unit Cost", type: "number", required: true },
 			{ id: "totalCost", label: "Total Cost", type: "number", required: true },
-			{ id: "accumulatedDepreciation", label: "Accumulated Depreciation", type: "number", required: true },
-			{ id: "accumulatedImpairmentLosses", label: "Accumulated Impairment Losses", type: "number", required: true },
+			{
+				id: "accumulatedDepreciation",
+				label: "Accumulated Depreciation",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "accumulatedImpairmentLosses",
+				label: "Accumulated Impairment Losses",
+				type: "number",
+				required: true,
+			},
 			{ id: "carryingAmount", label: "Carrying Amount", type: "number", required: true },
 			{ id: "remarks", label: "Remarks", type: "textarea", required: true },
 			{ id: "disposal", label: "Disposal", type: "text", required: true },
@@ -626,12 +969,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	par: {
+	"par": {
 		title: "Property Acknowledgement Receipt (PAR)",
 		description: "Property Acknowledgement Receipt issuance and accountability workflow.",
 		reportCode: "PAR",
 		regulatoryBasis: "GAM Volume II prescribed Property Acknowledgement Receipt (PAR).",
-		story: "As a Property Custodian, I want PAR records so issued property accountability is documented.",
+		story:
+			"As a Property Custodian, I want PAR records so issued property accountability is documented.",
 		acceptanceChecks: [
 			"Captures PAR header details and item-level issuance values.",
 			"Supports draft and submitted workflow states.",
@@ -650,12 +994,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	ics: {
+	"ics": {
 		title: "Inventory Custodian Slip (ICS)",
 		description: "Inventory Custodian Slip (ICS) issuance form and table.",
 		reportCode: "ICS",
 		regulatoryBasis: "GAM Volume II prescribed Inventory Custodian Slip (ICS).",
-		story: "As a Supply Officer, I want ICS records so accountable issuance of inventory is controlled.",
+		story:
+			"As a Supply Officer, I want ICS records so accountable issuance of inventory is controlled.",
 		acceptanceChecks: [
 			"Captures ICS header and item details with cost amounts.",
 			"Supports draft and submitted workflow states.",
@@ -676,12 +1021,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	rlsddp: {
+	"rlsddp": {
 		title: "Report of Lost, Stolen, Damaged or Destroyed Property (RLSDDP)",
 		description: "RLSDDP filing and incident registry with complete signatory fields.",
 		reportCode: "RLSDDP",
 		regulatoryBasis: "GAM Volume II prescribed RLSDDP report.",
-		story: "As an Accountable Officer, I want RLSDDP entries so property incidents are fully documented.",
+		story:
+			"As an Accountable Officer, I want RLSDDP entries so property incidents are fully documented.",
 		acceptanceChecks: [
 			"Captures all RLSDDP header and table fields required by GAM.",
 			"Supports case lifecycle states through action buttons.",
@@ -693,7 +1039,13 @@ export const newReportConfigs = {
 			{ id: "departmentOffice", label: "Department/Office", type: "text", required: true },
 			{ id: "accountableOfficer", label: "Accountable Officer", type: "text", required: true },
 			{ id: "designation", label: "Designation", type: "text", required: true },
-			{ id: "policeNotified", label: "Police Notified", type: "select", required: true, options: ["Yes", "No"] },
+			{
+				id: "policeNotified",
+				label: "Police Notified",
+				type: "select",
+				required: true,
+				options: ["Yes", "No"],
+			},
 			{ id: "policeNotifiedDate", label: "Date", type: "date", required: true },
 			{ id: "rlsddpNo", label: "RLSDDP No.", type: "text", required: true },
 			{ id: "rlsddpDate", label: "RLSDDP Date", type: "date", required: true },
@@ -704,11 +1056,21 @@ export const newReportConfigs = {
 			{ id: "description", label: "Description", type: "textarea", required: true },
 			{ id: "acquisitionCost", label: "Acquisition Cost", type: "number", required: true },
 			{ id: "circumstance", label: "Circumstance", type: "textarea", required: true },
-			{ id: "accountableOfficerSignature", label: "Signature of Accountable Officer", type: "text", required: true },
+			{
+				id: "accountableOfficerSignature",
+				label: "Signature of Accountable Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "governmentIssuedId", label: "Government Issued ID", type: "text", required: true },
 			{ id: "idNo", label: "ID No.", type: "text", required: true },
 			{ id: "dateIssued", label: "Date Issued", type: "date", required: true },
-			{ id: "immediateSupervisorSignature", label: "Signature of Immediate Supervisor", type: "text", required: true },
+			{
+				id: "immediateSupervisorSignature",
+				label: "Signature of Immediate Supervisor",
+				type: "text",
+				required: true,
+			},
 			{ id: "immediateSupervisorDate", label: "Date", type: "date", required: true },
 			{ id: "docNo", label: "Doc. No.", type: "text", required: true },
 			{ id: "pageNo", label: "Page No.", type: "text", required: true },
@@ -717,12 +1079,13 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	rpci: {
+	"rpci": {
 		title: "Report on the Physical Count of Inventories (RPCI)",
 		description: "RPCI count and reconciliation report with GAM-required fields.",
 		reportCode: "RPCI",
 		regulatoryBasis: "GAM Volume II prescribed RPCI report.",
-		story: "As an Inventory Committee member, I want RPCI records so count variances are documented and signed.",
+		story:
+			"As an Inventory Committee member, I want RPCI records so count variances are documented and signed.",
 		acceptanceChecks: [
 			"Captures RPCI header fields and count table details.",
 			"Supports discrepancy tracking through shortage/overage values.",
@@ -733,7 +1096,12 @@ export const newReportConfigs = {
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
 			{ id: "nameOfSchool", label: "Name of School", type: "text", required: true },
 			{ id: "schoolIdNo", label: "School ID No.", type: "text", required: true },
-			{ id: "nameOfAccountableOfficer", label: "Name of Accountable Officer", type: "text", required: true },
+			{
+				id: "nameOfAccountableOfficer",
+				label: "Name of Accountable Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "officialDesignation", label: "Official Designation", type: "text", required: true },
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "uacsObjectCode", label: "UACS Object Code", type: "text", required: true },
@@ -750,21 +1118,32 @@ export const newReportConfigs = {
 		],
 		initialRows: [],
 	},
-	rpcppe: {
+	"rpcppe": {
 		title: "Report on the Physical Count of Property, Plant and Equipment (RPCPPE)",
 		description: "RPCPPE count and certification report with GAM-required fields.",
 		reportCode: "RPCPPE",
 		regulatoryBasis: "GAM Volume II prescribed RPCPPE report.",
-		story: "As an Inventory Committee member, I want RPCPPE entries so PPE count variances are documented and certified.",
+		story:
+			"As an Inventory Committee member, I want RPCPPE entries so PPE count variances are documented and certified.",
 		acceptanceChecks: [
 			"Captures RPCPPE header, table, and signature blocks.",
 			"Supports variance tracking with shortage/overage quantity and value.",
 			"Shows complete RPCPPE fields in create and table views.",
 		],
 		fields: [
-			{ id: "typeOfPropertyPlantEquipment", label: "Type of Property, Plant and Equipment", type: "text", required: true },
+			{
+				id: "typeOfPropertyPlantEquipment",
+				label: "Type of Property, Plant and Equipment",
+				type: "text",
+				required: true,
+			},
 			{ id: "fundCluster", label: "Fund Cluster", type: "text", required: true },
-			{ id: "nameOfAccountableOfficer", label: "Name of Accountable Officer", type: "text", required: true },
+			{
+				id: "nameOfAccountableOfficer",
+				label: "Name of Accountable Officer",
+				type: "text",
+				required: true,
+			},
 			{ id: "officialDesignation", label: "Official Designation", type: "text", required: true },
 			{ id: "entityName", label: "Entity Name", type: "text", required: true },
 			{ id: "dateOfAssumption", label: "Date of Assumption", type: "date", required: true },
@@ -773,14 +1152,49 @@ export const newReportConfigs = {
 			{ id: "propertyNumber", label: "Property Number", type: "text", required: true },
 			{ id: "unitOfMeasure", label: "Unit of Measure", type: "text", required: true },
 			{ id: "unitValue", label: "Unit Value", type: "number", required: true },
-			{ id: "quantityPerPropertyCard", label: "Quantity Per Property Card", type: "number", required: true },
-			{ id: "quantityPerPhysicalCount", label: "Quantity Per Physical Count", type: "number", required: true },
-			{ id: "shortageOverageQuantity", label: "Shortage/Overage Quantity", type: "number", required: true },
-			{ id: "shortageOverageValue", label: "Shortage/Overage Value", type: "number", required: true },
+			{
+				id: "quantityPerPropertyCard",
+				label: "Quantity Per Property Card",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "quantityPerPhysicalCount",
+				label: "Quantity Per Physical Count",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "shortageOverageQuantity",
+				label: "Shortage/Overage Quantity",
+				type: "number",
+				required: true,
+			},
+			{
+				id: "shortageOverageValue",
+				label: "Shortage/Overage Value",
+				type: "number",
+				required: true,
+			},
 			{ id: "remarks", label: "Remarks", type: "textarea", required: true },
-			{ id: "inventoryCommitteeSignature", label: "Signature of Inventory Committee", type: "text", required: true },
-			{ id: "headOfAgencySignature", label: "Signature of Head of Agency/Authorized Representative", type: "text", required: true },
-			{ id: "coaRepresentativeSignature", label: "Signature of COA Representative", type: "text", required: true },
+			{
+				id: "inventoryCommitteeSignature",
+				label: "Signature of Inventory Committee",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "headOfAgencySignature",
+				label: "Signature of Head of Agency/Authorized Representative",
+				type: "text",
+				required: true,
+			},
+			{
+				id: "coaRepresentativeSignature",
+				label: "Signature of COA Representative",
+				type: "text",
+				required: true,
+			},
 		],
 		initialRows: [],
 	},

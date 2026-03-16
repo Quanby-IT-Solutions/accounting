@@ -17,19 +17,20 @@ type CreateRecordModalProps = {
 	createLabel: string
 	form: ReactNode
 	preview: ReactNode
-	onCreate: () => void
-	onSaveDraft?: () => void
+	onCreate: () => void | Promise<void>
+	onSaveDraft?: () => void | Promise<void>
 	onReset?: () => void
 	error?: string | null
 	viewMode?: boolean
 	showActions?: boolean
 	actionReason?: string
 	onActionReasonChange?: (value: string) => void
-	onApprove?: () => void
-	onClose?: () => void
-	onReturn?: () => void
-	onCancel?: () => void
+	onApprove?: () => void | Promise<void>
+	onClose?: () => void | Promise<void>
+	onReturn?: () => void | Promise<void>
+	onCancel?: () => void | Promise<void>
 	actionError?: string | null
+	loading?: boolean
 }
 
 export function CreateRecordModal({
@@ -53,6 +54,7 @@ export function CreateRecordModal({
 	onReturn,
 	onCancel,
 	actionError,
+	loading,
 }: CreateRecordModalProps) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -154,7 +156,7 @@ export function CreateRecordModal({
 								{error && <p className="mt-3 text-sm text-rose-600">{error}</p>}
 								<div className="mt-5 flex flex-wrap gap-2">
 									{onReset && (
-										<Button type="button" variant="outline" onClick={onReset}>
+										<Button type="button" variant="outline" onClick={onReset} disabled={loading}>
 											Reset
 										</Button>
 									)}
@@ -164,12 +166,13 @@ export function CreateRecordModal({
 											variant="secondary"
 											onClick={onSaveDraft}
 											className="shadow-sm"
+											disabled={loading}
 										>
 											Save as Draft
 										</Button>
 									)}
-									<Button type="button" onClick={onCreate} className="shadow-sm">
-										{createLabel}
+									<Button type="button" onClick={onCreate} className="shadow-sm" disabled={loading}>
+										{loading ? "Saving..." : createLabel}
 									</Button>
 								</div>
 							</div>

@@ -76,7 +76,7 @@ export class UsersService {
 		await this.db.insert(accounts).values({
 			accountId: userId, // Better Auth convention for credential accounts
 			providerId: "credential", // credential provider for email/password auth
-			userId: userId,
+			userId,
 			password: hashedPassword,
 		})
 
