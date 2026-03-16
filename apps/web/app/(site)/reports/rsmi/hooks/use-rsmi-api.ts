@@ -4,6 +4,7 @@ import type { RsmiStatus } from "../components/rsmi-types"
 export type BackendRsmiRecord = {
 	id: number
 	rsmiNo: string
+	createdAt?: string | null
 	entityName?: string | null
 	fundCluster?: string | null
 	serialNo?: string | null

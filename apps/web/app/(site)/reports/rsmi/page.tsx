@@ -1,5 +1,8 @@
 "use client"
 
+import { useEffect } from "react"
+import { toast } from "sonner"
+
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -9,10 +12,16 @@ import { RsmiPreviewModal } from "./components/rsmi-preview-modal"
 import { RsmiRecordsPanel } from "./components/rsmi-records-panel"
 import { useRsmi } from "./hooks/use-rsmi"
 
+function getErrorMessage(error: unknown, fallback: string) {
+	if (error instanceof Error && error.message.trim()) return error.message
+	return fallback
+}
+
 export default function Page() {
 	const {
 		records,
 		isHydrating,
+		loadError,
 		search,
 		setSearch,
 		statusFilter,
@@ -59,6 +68,91 @@ export default function Page() {
 		editingLineId
 	} = useRsmi()
 
+	useEffect(() => {
+		if (!loadError) return
+		toast.error("Unable to load RSMI records", { description: loadError })
+	}, [loadError])
+
+	const handleCreateRsmiWithToast = async () => {
+		try {
+			await handleCreateRsmi()
+		} catch (error) {
+			toast.error("Failed to save RSMI", {
+				description: getErrorMessage(error, "Please try again."),
+			})
+		}
+	}
+
+	const handleViewWithToast = async (record: NonNullable<typeof selectedRecord>) => {
+		try {
+			await handleView(record)
+		} catch (error) {
+			toast.error("Could not load RSMI details", {
+				description: getErrorMessage(error, "Opening basic record data instead."),
+			})
+		}
+	}
+
+	const handleEditWithToast = async (record: NonNullable<typeof selectedRecord>) => {
+		try {
+			await handleEdit(record)
+		} catch (error) {
+			toast.error("Could not open edit form", {
+				description: getErrorMessage(error, "Please try again."),
+			})
+		}
+	}
+
+	const handleDeleteWithToast = async (record: NonNullable<typeof selectedRecord>) => {
+		try {
+			await handleDelete(record)
+		} catch (error) {
+			toast.error("Failed to delete RSMI", {
+				description: getErrorMessage(error, "Please try again."),
+			})
+		}
+	}
+
+	const handleSubmitWithToast = async (record: NonNullable<typeof selectedRecord>) => {
+		try {
+			await handleSubmit(record)
+		} catch (error) {
+			toast.error("Failed to submit RSMI", {
+				description: getErrorMessage(error, "Please try again."),
+			})
+		}
+	}
+
+	const handleApproveWithToast = async (record: NonNullable<typeof selectedRecord>) => {
+		try {
+			await handleApprove(record)
+		} catch (error) {
+			toast.error("Failed to approve RSMI", {
+				description: getErrorMessage(error, "Please try again."),
+			})
+		}
+	}
+
+	const handleExportWithToast = (record: NonNullable<typeof selectedRecord>) => {
+		try {
+			handleExport(record)
+		} catch (error) {
+			toast.error("Failed to export RSMI PDF", {
+				description: getErrorMessage(error, "Please try again."),
+			})
+		}
+	}
+
+	const handleExportXlsxWithToast = (record: NonNullable<typeof selectedRecord>) => {
+		try {
+			handleExportXlsx(record)
+		} catch (error) {
+			toast.error("Failed to export RSMI XLSX", {
+				description: getErrorMessage(error, "Please try again."),
+			})
+		}
+	}
+
 	if (isHydrating) return <ModuleLoadingSkeleton />
 
 	return (
@@ -87,13 +181,31 @@ export default function Page() {
 				search={search}
 				setSearch={setSearch}
 				paginatedRecords={paginatedRecords}
-				handleView={handleView}
-				handleEdit={handleEdit}
-				handleDelete={handleDelete}
-				handleSubmit={handleSubmit}
-				handleApprove={handleApprove}
-				handleExport={handleExport}
-				handleExportXlsx={handleExportXlsx}
+				handleView={record => {
+					void handleViewWithToast(record)
+				}}
+				handleEdit={record => {
+					void handleEditWithToast(record)
+				}}
+				handleDelete={record => {
+					void handleDeleteWithToast(record)
+				}}
+				handleSubmit={record => {
+					if (!record) return
+					void handleSubmitWithToast(record)
+				}}
+				handleApprove={record => {
+					if (!record) return
+					void handleApproveWithToast(record)
+				}}
+				handleExport={record => {
+					if (!record) return
+					handleExportWithToast(record)
+				}}
+				handleExportXlsx={record => {
+					if (!record) return
+					handleExportXlsxWithToast(record)
+				}}
 				page={page}
 				setPage={setPage}
 				pageSize={pageSize}
@@ -106,7 +218,9 @@ export default function Page() {
 				selectedRecord={selectedRecord}
 				setSelectedRecord={setSelectedRecord}
 				resetForm={resetForm}
-				handleCreateRsmi={handleCreateRsmi}
+				handleCreateRsmi={() => {
+					void handleCreateRsmiWithToast()
+				}}
 				activeTab={activeTab}
 				setActiveTab={setActiveTab}
 				rsmiNo={rsmiNo}
@@ -139,10 +253,21 @@ export default function Page() {
 					}
 				}}
 				selectedRecord={selectedRecord}
-				onExportPdf={handleExport}
-				onExportXlsx={handleExportXlsx}
-				onApprove={handleApprove}
-				onEdit={handleEdit}
+				onExportPdf={record => {
+					if (!record) return
+					handleExportWithToast(record)
+				}}
+				onExportXlsx={record => {
+					if (!record) return
+					handleExportXlsxWithToast(record)
+				}}
+				onApprove={record => {
+					if (!record) return
+					void handleApproveWithToast(record)
+				}}
+				onEdit={record => {
+					void handleEditWithToast(record)
+				}}
 			/>
 		</PsmsModulePage>
 	)

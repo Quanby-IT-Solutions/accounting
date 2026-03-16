@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
 import type { RsmiBasicForm, RsmiLine, RsmiRecapLine, RsmiRecord, RsmiStatus } from "../components/rsmi-types"
 export type { RsmiRecord, RsmiStatus }
@@ -28,7 +27,12 @@ totalIssuedValue: formatNumeric(totalIssuedValue),
 }
 }
 
-function buildBackendPayload(basicForm: RsmiBasicForm, lines: RsmiLine[], status: RsmiStatus) {
+type RsmiPayloadForm = Pick<
+	RsmiBasicForm,
+	"rsmiNo" | "entityName" | "fundCluster" | "serialNo" | "reportDate" | "supplyCustodianName" | "accountingStaffName"
+>
+
+function buildBackendPayload(basicForm: RsmiPayloadForm, lines: RsmiLine[], status: RsmiStatus) {
 const totals = computeTotals(lines)
 return {
 rsmiNo: basicForm.rsmiNo,
@@ -154,67 +158,56 @@ async function hydrateRecordChildren(record: RsmiRecord): Promise<RsmiRecord> {
 }
 
 export function useRsmi() {
-const { value: records, setValue: setRecords, isHydrating } = useGamCollectionState<RsmiRecord[]>({
-moduleKey: "reports-rsmi",
-collectionKey: "records",
-initialValue: INITIAL_RSMI_RECORDS,
-})
+	const [records, setRecords] = useState<RsmiRecord[]>(INITIAL_RSMI_RECORDS)
+	const [isHydrating, setIsHydrating] = useState(true)
+	const [loadError, setLoadError] = useState<string | null>(null)
 
-const hasLinkedBackendRef = useRef(false)
-const isSavingRef = useRef(false)
-const [isSubmitting, setIsSubmitting] = useState(false)
-const [search, setSearch] = useState("")
-const [statusFilter, setStatusFilter] = useState<RsmiStatus | "All">("All")
-const [isCreateOpen, setIsCreateOpen] = useState(false)
-const [isPreviewOpen, setIsPreviewOpen] = useState(false)
-const [selectedRecord, setSelectedRecord] = useState<RsmiRecord | null>(null)
-const [page, setPage] = useState(1)
+	const hasLinkedBackendRef = useRef(false)
+	const isSavingRef = useRef(false)
+	const [isSubmitting, setIsSubmitting] = useState(false)
+	const [search, setSearch] = useState("")
+	const [statusFilter, setStatusFilter] = useState<RsmiStatus | "All">("All")
+	const [isCreateOpen, setIsCreateOpen] = useState(false)
+	const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+	const [selectedRecord, setSelectedRecord] = useState<RsmiRecord | null>(null)
+	const [page, setPage] = useState(1)
 
-const form = useRsmiForm(generateRsmiNo(records.length + 1))
+	const form = useRsmiForm(generateRsmiNo(records.length + 1))
+	const resetForm = () => form.resetForm(generateRsmiNo(records.length + 1))
 
-useEffect(() => {
-if (isHydrating || hasLinkedBackendRef.current || records.length === 0) return
-hasLinkedBackendRef.current = true
+	useEffect(() => {
+		void (async () => {
+			try {
+				setLoadError(null)
+				const backendRows = await rsmiApi.list()
+				const hydratedRecords = backendRows.map(backend => ({
+					id: crypto.randomUUID(),
+					backendId: backend.id,
+					rsmiNo: backend.rsmiNo,
+					entityName: backend.entityName || "",
+					fundCluster: backend.fundCluster || "",
+					serialNo: backend.serialNo || "",
+					reportDate: backend.reportDate || "",
+					supplyCustodianName: backend.supplyCustodianName || "",
+					accountingStaffName: backend.accountingStaffName || "",
+					totalIssuedQty: backend.totalIssuedQty || "0",
+					totalIssuedValue: backend.totalIssuedValue || "0",
+					status: toStatus(backend.status),
+					createdAt: backend.createdAt || new Date().toISOString(),
+					lines: [],
+					recapitulation: [],
+				}))
+				setRecords(hydratedRecords)
+			} catch (error) {
+				console.error("Failed to load RSMI records from backend", error)
+				setLoadError("Unable to load RSMI records. Please refresh and try again.")
+			} finally {
+				setIsHydrating(false)
+			}
+		})()
+	}, [])
 
-void (async () => {
-try {
-const backendRows = await rsmiApi.list()
-if (backendRows.length === 0) return
-
-const byRsmiNo = new Map(backendRows.map(row => [row.rsmiNo, row]))
-let changed = false
-
-const nextRecords = records.map(record => {
-const backend = byRsmiNo.get(record.rsmiNo)
-if (!backend) return record
-
-const nextRecord: RsmiRecord = {
-...record,
-backendId: record.backendId ?? backend.id,
-supplyCustodianName: record.supplyCustodianName || backend.supplyCustodianName || record.supplyCustodian || "",
-accountingStaffName: record.accountingStaffName || backend.accountingStaffName || record.designatedAccountingStaff || "",
-status: record.status ?? toStatus(backend.status),
-}
-
-if (
-nextRecord.backendId !== record.backendId ||
-nextRecord.supplyCustodianName !== record.supplyCustodianName ||
-nextRecord.accountingStaffName !== record.accountingStaffName
-) {
-changed = true
-}
-
-return nextRecord
-})
-
-if (changed) setRecords(nextRecords)
-} catch (error) {
-console.error("Failed to link local RSMI records with backend ids", error)
-}
-})()
-}, [isHydrating, records, setRecords])
-
-const filteredRecords = useMemo(() => {
+	const filteredRecords = useMemo(() => {
 return records.filter(record => {
 const matchesSearch = record.rsmiNo.toLowerCase().includes(search.toLowerCase()) || record.entityName.toLowerCase().includes(search.toLowerCase())
 const matchesStatus = statusFilter === "All" || record.status === statusFilter
@@ -234,7 +227,7 @@ approved: records.filter(r => r.status === "Approved").length,
 }
 }, [records])
 
-const handleCreateRsmi = async () => {
+	const handleCreateRsmi = async () => {
 if (isSavingRef.current) return
 isSavingRef.current = true
 setIsSubmitting(true)
@@ -243,177 +236,152 @@ const targetStatus: RsmiStatus = "Submitted"
 const formWithNo: RsmiBasicForm = { ...form.basicForm, rsmiNo: form.rsmiNo || generateRsmiNo(records.length + 1) }
 const backendPayload = buildBackendPayload(formWithNo, form.lines, targetStatus)
 
-try {
-if (selectedRecord) {
-const saved = selectedRecord.backendId
-? await rsmiApi.update(selectedRecord.backendId, backendPayload)
-: await rsmiApi.create(backendPayload)
-await syncBackendChildren(saved.id, form.lines, form.recapitulation)
+		try {
+			if (selectedRecord) {
+				const saved = selectedRecord.backendId ? await rsmiApi.update(selectedRecord.backendId, backendPayload) : await rsmiApi.create(backendPayload)
+				await syncBackendChildren(saved.id, form.lines, form.recapitulation)
 
-const updatedRecords: RsmiRecord[] = records.map(r =>
-r.id === selectedRecord.id
-? {
-...r,
-...formWithNo,
-...computeTotals(form.lines),
-lines: form.lines,
-recapitulation: form.recapitulation,
-backendId: saved.id,
-status: targetStatus,
-}
-: r,
-)
-setRecords(updatedRecords)
-} else {
-const created = await rsmiApi.create(backendPayload)
-await syncBackendChildren(created.id, form.lines, form.recapitulation)
-const totals = computeTotals(form.lines)
+				const updatedRecords: RsmiRecord[] = records.map(r =>
+					r.id === selectedRecord.id
+						? {
+								...r,
+								...formWithNo,
+								...computeTotals(form.lines),
+								lines: form.lines,
+								recapitulation: form.recapitulation,
+								backendId: saved.id,
+								status: targetStatus,
+							}
+						: r,
+				)
+				setRecords(updatedRecords)
+			} else {
+				const created = await rsmiApi.create(backendPayload)
+				await syncBackendChildren(created.id, form.lines, form.recapitulation)
+				const totals = computeTotals(form.lines)
 
-const newRecord: RsmiRecord = {
-...formWithNo,
-...totals,
-id: crypto.randomUUID(),
-backendId: created.id,
-lines: form.lines,
-recapitulation: form.recapitulation,
-status: targetStatus,
-createdAt: new Date().toISOString(),
-}
-setRecords([...records, newRecord])
-}
-} catch (error) {
-console.error("Failed to save RSMI header to backend", error)
-if (selectedRecord) {
-const updatedRecords: RsmiRecord[] = records.map(r =>
-r.id === selectedRecord.id ? { ...r, ...formWithNo, lines: form.lines, recapitulation: form.recapitulation, status: targetStatus } : r,
-)
-setRecords(updatedRecords)
-} else {
-const newRecord: RsmiRecord = {
-...formWithNo,
-...computeTotals(form.lines),
-id: crypto.randomUUID(),
-lines: form.lines,
-recapitulation: form.recapitulation,
-status: targetStatus,
-createdAt: new Date().toISOString(),
-}
-setRecords([...records, newRecord])
-}
+				const newRecord: RsmiRecord = {
+					...formWithNo,
+					...totals,
+					id: crypto.randomUUID(),
+					backendId: created.id,
+					lines: form.lines,
+					recapitulation: form.recapitulation,
+					status: targetStatus,
+					createdAt: created.createdAt || new Date().toISOString(),
+				}
+				setRecords([...records, newRecord])
+			}
+			setIsCreateOpen(false)
+			resetForm()
+			setSelectedRecord(null)
+		} catch (error) {
+			console.error("Failed to save RSMI to backend", error)
+			throw error instanceof Error ? error : new Error("Failed to save RSMI.")
+		} finally {
+			isSavingRef.current = false
+			setIsSubmitting(false)
+		}
 }
 
-setIsCreateOpen(false)
-form.resetForm(generateRsmiNo(records.length + 1))
-setSelectedRecord(null)
-isSavingRef.current = false
-setIsSubmitting(false)
+	const handleView = async (record: RsmiRecord) => {
+		setIsPreviewOpen(true)
+		try {
+			const hydrated = await hydrateRecordChildren(record)
+			setSelectedRecord(hydrated)
+			setRecords(records.map(r => (r.id === hydrated.id ? hydrated : r)))
+		} catch (error) {
+			console.error("Failed to load RSMI child rows", error)
+			setSelectedRecord(record)
+			throw error instanceof Error ? error : new Error("Failed to load RSMI details.")
+		}
 }
 
-const handleView = (record: RsmiRecord) => {
-setIsPreviewOpen(true)
-void (async () => {
-try {
-const hydrated = await hydrateRecordChildren(record)
-setSelectedRecord(hydrated)
-setRecords(records.map(r => (r.id === hydrated.id ? hydrated : r)))
-} catch (error) {
-console.error("Failed to load RSMI child rows", error)
-setSelectedRecord(record)
-}
-})()
-}
-
-const handleEdit = (record: RsmiRecord) => {
-void (async () => {
-let editable = record
-try {
-editable = await hydrateRecordChildren(record)
-setRecords(records.map(r => (r.id === editable.id ? editable : r)))
-} catch (error) {
-console.error("Failed to load RSMI child rows for edit", error)
-}
-setSelectedRecord(editable)
-form.loadRecord(editable)
-setIsCreateOpen(true)
-})()
+	const handleEdit = async (record: RsmiRecord) => {
+		let editable = record
+		try {
+			editable = await hydrateRecordChildren(record)
+			setRecords(records.map(r => (r.id === editable.id ? editable : r)))
+		} catch (error) {
+			console.error("Failed to load RSMI child rows for edit", error)
+			throw error instanceof Error ? error : new Error("Failed to prepare RSMI record for editing.")
+		}
+		setSelectedRecord(editable)
+		form.loadRecord(editable)
+		setIsCreateOpen(true)
 }
 
 const handleDelete = async (record: RsmiRecord) => {
-try {
-if (record.backendId) {
-await rsmiApi.delete(record.backendId)
-}
-} catch (error) {
-console.error("Failed to delete backend RSMI header", error)
-}
-setRecords(records.filter(r => r.id !== record.id))
-}
-
-const handleApprove = async (record: RsmiRecord | null = null) => {
-const targetRecord = record || selectedRecord
-if (!targetRecord) return
-try {
-if (targetRecord.backendId) {
-await rsmiApi.update(
-targetRecord.backendId,
-buildBackendPayload(
-{
-rsmiNo: targetRecord.rsmiNo,
-entityName: targetRecord.entityName,
-fundCluster: targetRecord.fundCluster,
-serialNo: targetRecord.serialNo,
-reportDate: targetRecord.reportDate,
-supplyCustodianName: targetRecord.supplyCustodianName ?? targetRecord.supplyCustodian ?? "",
-accountingStaffName: targetRecord.accountingStaffName ?? targetRecord.designatedAccountingStaff ?? "",
-totalIssuedQty: targetRecord.totalIssuedQty,
-totalIssuedValue: targetRecord.totalIssuedValue,
-},
-targetRecord.lines,
-"Approved",
-),
-)
-}
-} catch (error) {
-console.error("Failed to approve backend RSMI header", error)
-}
-setRecords(records.map(r => (r.id === targetRecord.id ? { ...r, status: "Approved" } : r)))
-if (selectedRecord && selectedRecord.id === targetRecord.id) {
-setSelectedRecord({ ...selectedRecord, status: "Approved" })
-}
+		try {
+			if (record.backendId) {
+				await rsmiApi.delete(record.backendId)
+			}
+			setRecords(records.filter(r => r.id !== record.id))
+		} catch (error) {
+			console.error("Failed to delete backend RSMI header", error)
+			throw error instanceof Error ? error : new Error("Failed to delete RSMI.")
+		}
 }
 
-const handleSubmit = async (record: RsmiRecord | null = null) => {
-const targetRecord = record || selectedRecord
-if (!targetRecord) return
-try {
-if (targetRecord.backendId) {
-await rsmiApi.update(
-targetRecord.backendId,
-buildBackendPayload(
-{
-rsmiNo: targetRecord.rsmiNo,
-entityName: targetRecord.entityName,
-fundCluster: targetRecord.fundCluster,
-serialNo: targetRecord.serialNo,
-reportDate: targetRecord.reportDate,
-supplyCustodianName: targetRecord.supplyCustodianName ?? targetRecord.supplyCustodian ?? "",
-accountingStaffName: targetRecord.accountingStaffName ?? targetRecord.designatedAccountingStaff ?? "",
-totalIssuedQty: targetRecord.totalIssuedQty,
-totalIssuedValue: targetRecord.totalIssuedValue,
-},
-targetRecord.lines,
-"Submitted",
-),
-)
-}
-} catch (error) {
-console.error("Failed to submit backend RSMI header", error)
-}
-setRecords(records.map(r => (r.id === targetRecord.id ? { ...r, status: "Submitted" } : r)))
-if (selectedRecord && selectedRecord.id === targetRecord.id) {
-setSelectedRecord({ ...selectedRecord, status: "Submitted" })
-}
-}
+	const handleApprove = async (record: RsmiRecord | null = null) => {
+		const targetRecord = record || selectedRecord
+		if (!targetRecord || !targetRecord.backendId) return
+		try {
+			await rsmiApi.update(
+				targetRecord.backendId,
+				buildBackendPayload(
+					{
+						rsmiNo: targetRecord.rsmiNo,
+						entityName: targetRecord.entityName,
+						fundCluster: targetRecord.fundCluster,
+						serialNo: targetRecord.serialNo,
+						reportDate: targetRecord.reportDate,
+						supplyCustodianName: targetRecord.supplyCustodianName || "",
+						accountingStaffName: targetRecord.accountingStaffName || "",
+					},
+					targetRecord.lines,
+					"Approved",
+				),
+			)
+			setRecords(records.map(r => (r.id === targetRecord.id ? { ...r, status: "Approved" } : r)))
+			if (selectedRecord && selectedRecord.id === targetRecord.id) {
+				setSelectedRecord({ ...selectedRecord, status: "Approved" })
+			}
+		} catch (error) {
+			console.error("Failed to approve backend RSMI", error)
+			throw error instanceof Error ? error : new Error("Failed to approve RSMI.")
+		}
+	}
+
+	const handleSubmit = async (record: RsmiRecord | null = null) => {
+		const targetRecord = record || selectedRecord
+		if (!targetRecord || !targetRecord.backendId) return
+		try {
+			await rsmiApi.update(
+				targetRecord.backendId,
+				buildBackendPayload(
+					{
+						rsmiNo: targetRecord.rsmiNo,
+						entityName: targetRecord.entityName,
+						fundCluster: targetRecord.fundCluster,
+						serialNo: targetRecord.serialNo,
+						reportDate: targetRecord.reportDate,
+						supplyCustodianName: targetRecord.supplyCustodianName || "",
+						accountingStaffName: targetRecord.accountingStaffName || "",
+					},
+					targetRecord.lines,
+					"Submitted",
+				),
+			)
+			setRecords(records.map(r => (r.id === targetRecord.id ? { ...r, status: "Submitted" } : r)))
+			if (selectedRecord && selectedRecord.id === targetRecord.id) {
+				setSelectedRecord({ ...selectedRecord, status: "Submitted" })
+			}
+		} catch (error) {
+			console.error("Failed to submit backend RSMI", error)
+			throw error instanceof Error ? error : new Error("Failed to submit RSMI.")
+		}
+	}
 
 const handleExport = (record: RsmiRecord | null = null) => {
 const targetRecord = record || selectedRecord
@@ -430,6 +398,7 @@ exportRsmiXlsx(targetRecord)
 return {
 records,
 isHydrating,
+loadError,
 search,
 setSearch,
 statusFilter,
@@ -448,6 +417,7 @@ filteredRecords,
 pageSize,
 paginatedRecords,
 ...form,
+resetForm,
 handleCreateRsmi,
 handleView,
 handleEdit,
