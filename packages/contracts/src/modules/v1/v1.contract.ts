@@ -3,6 +3,7 @@ import { oc } from "@orpc/contract"
 import { departmentsContract } from "./departments/departments.contract.js"
 import { v1Example } from "./examples/v1.example.js"
 import { healthContract } from "./health/health.contract.js"
+import { itemsContract } from "./items/items.contract.js"
 import { propertyCardsContract } from "./property-cards/property-cards.contract.js"
 import { propertyTransferReportsContract } from "./property-transfer-reports/property-transfer-reports.contract.js"
 import { purchaseRequestsContract } from "./purchase-requests/purchase-requests.contract.js"
@@ -27,8 +28,9 @@ export const v1Contract = oc.prefix("/v1").router(
 		example: v1Example,
 		users: usersContract,
 		departments: departmentsContract,
+		items: itemsContract,
 		propertyCards: propertyCardsContract,
-		propertyTransferReports: propertyTransferReportsContract,
+		propertyTransferReportsContract: propertyTransferReportsContract,
 		purchaseRequests: purchaseRequestsContract,
 		regSpiReports: regSpiReportsContract,
 		itrReports: itrReportsContract,

@@ -2,6 +2,7 @@ export type PrStatus = "Draft" | "Submitted" | "Approved"
 
 export type PrItem = {
 	id: string
+	itemId?: number // If selected from catalog
 	stockNo: string
 	unit: string
 	description: string
@@ -43,6 +44,8 @@ export type PrBasicForm = {
 }
 
 export type PrItemDraft = {
+	useManualEntry: boolean // Toggle between catalog dropdown and manual entry
+	itemId: string // Selected item from catalog
 	stockNo: string
 	unit: string
 	description: string

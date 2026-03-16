@@ -1,6 +1,7 @@
 "use client"
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { useItemsQuery } from "@/features/gam/items/api/use-items"
 
 import { formatCurrency } from "./purchase-request-utils"
 import type { PrBasicForm, PrItem, PrItemDraft } from "./purchase-request-types"
@@ -32,6 +33,8 @@ export function PurchaseRequestCreateForm({
 	onAddItem,
 	onRemoveItem,
 }: PurchaseRequestCreateFormProps) {
+	const { data: catalogItems = [], isLoading: itemsLoading } = useItemsQuery()
+	
 	return (
 		<Tabs value={activeTab} onValueChange={onActiveTabChange}>
 			<TabsList className="grid w-full grid-cols-2">
@@ -125,13 +128,80 @@ export function PurchaseRequestCreateForm({
 					</table>
 				</div>
 
-				<div className="grid gap-2 md:grid-cols-5">
-					<input value={itemDraft.stockNo} onChange={event => onItemDraftFieldChange("stockNo", event.target.value)} placeholder="Stock/Property No." className="rounded-md border px-3 py-2 text-sm" />
-					<input value={itemDraft.unit} onChange={event => onItemDraftFieldChange("unit", event.target.value)} placeholder="Unit" className="rounded-md border px-3 py-2 text-sm" />
-					<input value={itemDraft.description} onChange={event => onItemDraftFieldChange("description", event.target.value)} placeholder="Description" className="rounded-md border px-3 py-2 text-sm" />
-					<input type="number" min={1} value={itemDraft.quantity} onChange={event => onItemDraftFieldChange("quantity", event.target.value)} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
-					<input type="number" min={0} value={itemDraft.unitCost} onChange={event => onItemDraftFieldChange("unitCost", event.target.value)} placeholder="Unit Cost" className="rounded-md border px-3 py-2 text-sm" />
+				<div className="mb-3 flex items-center gap-2">
+					<label className="flex items-center gap-2 text-sm">
+						<input
+							type="checkbox"
+							checked={itemDraft.useManualEntry}
+							onChange={e => onItemDraftFieldChange("useManualEntry", e.target.checked)}
+							className="h-4 w-4"
+						/>
+						<span className="font-medium text-muted-foreground">Manual Entry (Skip Catalog)</span>
+					</label>
 				</div>
+
+				{!itemDraft.useManualEntry ? (
+					<div className="grid gap-2 md:grid-cols-3">
+						<select
+							value={itemDraft.itemId}
+							onChange={event => onItemDraftFieldChange("itemId", event.target.value)}
+							className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+							disabled={itemsLoading}
+						>
+							<option value="">{itemsLoading ? "Loading items..." : "-- Select Item from Catalog --"}</option>
+							{catalogItems.map(item => (
+								<key={item.id} value={item.id}>
+									{item.stockNo} - {item.description} ({item.unit}) [{item.category}]
+								</option>
+							))}
+						</select>
+						<input
+							type="number"
+							min={1}
+							value={itemDraft.quantity}
+							onChange={event => onItemDraftFieldChange("quantity", event.target.value)}
+							placeholder="Qty"
+							className="rounded-md border px-3 py-2 text-sm"
+						/>
+					</div>
+				) : (
+					<div className="grid gap-2 md:grid-cols-5">
+						<input
+							value={itemDraft.stockNo}
+							onChange={event => onItemDraftFieldChange("stockNo", event.target.value)}
+							placeholder="Stock/Property No."
+							className="rounded-md border px-3 py-2 text-sm"
+						/>
+						<input
+							value={itemDraft.unit}
+							onChange={event => onItemDraftFieldChange("unit", event.target.value)}
+							placeholder="Unit"
+							className="rounded-md border px-3 py-2 text-sm"
+						/>
+						<input
+							value={itemDraft.description}
+							onChange={event => onItemDraftFieldChange("description", event.target.value)}
+							placeholder="Description"
+							className="rounded-md border px-3 py-2 text-sm"
+						/>
+						<input
+							type="number"
+							min={1}
+							value={itemDraft.quantity}
+							onChange={event => onItemDraftFieldChange("quantity", event.target.value)}
+							placeholder="Qty"
+							className="rounded-md border px-3 py-2 text-sm"
+						/>
+						<input
+							type="number"
+							min={0}
+							value={itemDraft.unitCost}
+							onChange={event => onItemDraftFieldChange("unitCost", event.target.value)}
+							placeholder="Unit Cost"
+							className="rounded-md border px-3 py-2 text-sm"
+						/>
+					</div>
+				)}
 				<button onClick={onAddItem} className="rounded-md bg-primary px-3 py-2 text-sm text-white">
 					Add Item
 				</button>

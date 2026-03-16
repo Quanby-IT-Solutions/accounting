@@ -11,6 +11,7 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { useItemsQuery } from "@/features/gam/items/api/use-items"
 import {
 	useCreatePurchaseRequestMutation,
 	useDeletePurchaseRequestMutation,
@@ -59,6 +60,7 @@ function formatDateTime(value: string) {
 
 export default function Page() {
 	const query = usePurchaseRequestsQuery()
+	const { data: catalogItems = [] } = useItemsQuery()
 	const createMutation = useCreatePurchaseRequestMutation()
 	const updateMutation = useUpdatePurchaseRequestMutation()
 	const deleteMutation = useDeletePurchaseRequestMutation()
@@ -73,6 +75,8 @@ export default function Page() {
 	const [basicForm, setBasicForm] = useState({ ...EMPTY_BASIC_FORM })
 	const [items, setItems] = useState<PrItem[]>([])
 	const [itemDraft, setItemDraft] = useState({
+		useManualEntry: false,
+		itemId: "",
 		stockNo: "",
 		unit: "",
 		description: "",
@@ -117,7 +121,7 @@ export default function Page() {
 	function openCreateModal() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })
 		setItems([])
-		setItemDraft({ stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+		setItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
 		setFormError(null)
 		setActiveTab("basic")
 		setIsCreateOpen(true)
@@ -126,38 +130,71 @@ export default function Page() {
 	function resetCreateForm() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })
 		setItems([])
-		setItemDraft({ stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+		setItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
 		setFormError(null)
 		setActiveTab("basic")
 	}
 
 	function addItem() {
 		setFormError(null)
-		if (itemDraft.description.trim().length === 0) {
-			setFormError("Item description is required.")
+		
+		// Validate catalog selection vs manual entry
+		if (!itemDraft.useManualEntry && !itemDraft.itemId) {
+			setFormError("Please select an item from the catalog or switch to manual entry.")
+			return
+		}
+		
+		if (itemDraft.useManualEntry && itemDraft.description.trim().length === 0) {
+			setFormError("Item description is required for manual entry.")
 			return
 		}
 
 		const quantity = Number(itemDraft.quantity)
-		const unitCost = Number(itemDraft.unitCost)
-		if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitCost) || unitCost < 0) {
-			setFormError("Item quantity must be greater than zero and unit cost must be non-negative.")
+		const unitCost = itemDraft.useManualEntry ? Number(itemDraft.unitCost) : 0
+		
+		if (!Number.isFinite(quantity) || quantity <= 0) {
+			setFormError("Item quantity must be greater than zero.")
+			return
+		}
+		
+		if (itemDraft.useManualEntry && (!Number.isFinite(unitCost) || unitCost < 0)) {
+			setFormError("Unit cost must be non-negative.")
 			return
 		}
 
-		setItems(prev => [
-			...prev,
-			{
-				id: `ITEM-${String(prev.length + 1).padStart(3, "0")}`,
+		let newItem
+
+		if (itemDraft.useManualEntry) {
+			// Manual entry mode
+			newItem = {
+				id: `ITEM-${String(items.length + 1).padStart(3, "0")}`,
 				stockNo: itemDraft.stockNo.trim(),
 				unit: itemDraft.unit.trim(),
 				description: itemDraft.description.trim(),
 				quantity: itemDraft.quantity,
 				unitCost: itemDraft.unitCost,
-			},
-		])
+			}
+		} else {
+			// Catalog selection mode
+			const selectedItem = catalogItems.find(item => item.id === Number(itemDraft.itemId))
+			if (!selectedItem) {
+				setFormError("Selected item not found in catalog.")
+				return
+			}
+			
+			newItem = {
+				id: `ITEM-${String(items.length + 1).padStart(3, "0")}`,
+				itemId: selectedItem.id,
+				stockNo: selectedItem.stockNo,
+				unit: selectedItem.unit,
+				description: selectedItem.description,
+				quantity: itemDraft.quantity,
+				unitCost: "0", // Will be filled from IAR
+			}
+		}
 
-		setItemDraft({ stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+		setItems(prev => [...prev, newItem])
+		setItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
 	}
 
 	function removeItem(id: string) {

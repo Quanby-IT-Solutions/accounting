@@ -404,9 +404,15 @@ export const purchaseRequestItems = createTable(
 			.notNull()
 			.references(() => purchaseRequests.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
+		
+		// Option 1: Select from Item Catalog (Dropdown)
+		itemId: t.integer("item_id").references(() => items.id, { onDelete: "set null" }),
+		
+		// Option 2: Manual Entry (If itemId is null, use these fields)
 		stockNo: t.text("stock_no"),
 		unit: t.text("unit"),
-		itemDescription: t.text("item_description").notNull(),
+		itemDescription: t.text("item_description"),
+		
 		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
 		unitCost: t.numeric("unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
 		totalCost: t.numeric("total_cost", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -417,6 +423,7 @@ export const purchaseRequestItems = createTable(
 	t => [
 		index("purchase_request_items_pr_idx").on(t.purchaseRequestId),
 		index("purchase_request_items_line_idx").on(t.purchaseRequestId, t.lineNo),
+		index("purchase_request_items_item_idx").on(t.itemId),
 	]
 )
 
