@@ -4,7 +4,6 @@ export type RlsddspPreviewProps = {
 	rlsddspNo?: string
 	entityName?: string
 	fundCluster?: string
-	// Section 1
 	departmentOffice?: string
 	accountableOfficer?: string
 	designation?: string
@@ -14,15 +13,11 @@ export type RlsddspPreviewProps = {
 	rlsddspDate?: string
 	icsNo?: string
 	icsDate?: string
-	// Section 2
 	statusOfProperty?: string
-	// Section 3
 	propertyNo?: string
 	description?: string
 	acquisitionCost?: string
-	// Section 4
 	circumstances?: string
-	// Section 5
 	accountableOfficerSignature?: string
 	accountableOfficerDate?: string
 	governmentIssuedId?: string
@@ -30,7 +25,6 @@ export type RlsddspPreviewProps = {
 	idDateIssued?: string
 	immediateSupervisorSignature?: string
 	immediateSupervisorDate?: string
-	// Section 6
 	swornDate?: string
 	docNo?: string
 	pageNo?: string
@@ -50,7 +44,27 @@ function fmtCost(value?: string) {
 	return Number.isNaN(n) ? (value ?? "") : n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-const PROPERTY_STATUSES = ["Lost", "Stolen", "Damaged", "Destroyed"] as const
+function Checkbox({ checked }: { checked: boolean }) {
+	return (
+		<span style={{
+			display: "inline-block",
+			width: "10px",
+			height: "10px",
+			border: "1px solid #000",
+			verticalAlign: "middle",
+			marginRight: "3px",
+			textAlign: "center",
+			lineHeight: "10px",
+			fontSize: "8pt",
+			backgroundColor: "transparent",
+		}}>
+			{checked ? "✓" : ""}
+		</span>
+	)
+}
+
+const PROPERTY_ROWS = 5
+const b = "1px solid #000"
 
 export function RlsddspPreview({
 	rlsddspNo = "Auto-generated",
@@ -68,7 +82,7 @@ export function RlsddspPreview({
 	statusOfProperty = "",
 	propertyNo = "",
 	description = "",
-	acquisitionCost = "0",
+	acquisitionCost = "",
 	circumstances = "",
 	accountableOfficerSignature = "",
 	accountableOfficerDate = "",
@@ -84,281 +98,287 @@ export function RlsddspPreview({
 	seriesOf = "",
 	notaryPublic = "",
 }: RlsddspPreviewProps) {
-	const row = "border-b border-gray-300 text-[7pt]"
-	const label = "font-semibold text-[6.5pt] text-gray-600 pr-1 whitespace-nowrap"
-	const val = "text-[7pt] pb-0.5"
+	const fs = "8pt"
+	const td: React.CSSProperties = { padding: "2px 5px", fontSize: fs, verticalAlign: "top" }
+
+	// Parse sworn date for display
+	let swornDay = ""
+	let swornMonthYear = ""
+	if (swornDate) {
+		const d = new Date(swornDate)
+		if (!isNaN(d.getTime())) {
+			swornDay = String(d.getDate())
+			swornMonthYear = d.toLocaleDateString("en-PH", { month: "long", year: "numeric" })
+		}
+	}
 
 	return (
-		<div
-			style={{
-				width: "210mm",
-				minHeight: "297mm",
-				padding: "10mm 12mm",
-				fontFamily: "Arial, sans-serif",
-				fontSize: "7.5pt",
-				backgroundColor: "#fff",
-				boxSizing: "border-box",
-			}}
-		>
-			{/* ── Title ── */}
-			<div style={{ textAlign: "center", marginBottom: "6px" }}>
-				<div style={{ fontSize: "9.5pt", fontWeight: "bold", letterSpacing: "0.4px", lineHeight: 1.3 }}>
-					REPORT OF LOST, STOLEN, DAMAGED OR DESTROYED
-				</div>
-				<div style={{ fontSize: "9.5pt", fontWeight: "bold", letterSpacing: "0.4px" }}>
-					SEMI-EXPENDABLE PROPERTY (RLSDDSP)
-				</div>
+		<div style={{
+			width: "210mm",
+			minHeight: "297mm",
+			padding: "14mm 16mm",
+			fontFamily: "Arial, sans-serif",
+			fontSize: fs,
+			backgroundColor: "#fff",
+			boxSizing: "border-box",
+			position: "relative",
+		}}>
+			{/* ── Appendix A.9 ── */}
+			<div style={{ position: "absolute", top: "8mm", right: "16mm", fontStyle: "italic", fontSize: "8.5pt" }}>
+				Appendix A.9
 			</div>
 
-			{/* ── Header: Entity / Fund / No ── */}
-			<table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "6px", border: "1px solid #888" }}>
+			{/* ── Title ── */}
+			<div style={{ textAlign: "center", fontWeight: "bold", fontSize: "11pt", lineHeight: 1.35, marginBottom: "10px", marginTop: "6px" }}>
+				REPORT OF LOST, STOLEN, DAMAGED OR DESTROYED SEMI-<br />EXPENDABLE PROPERTY
+			</div>
+
+			{/* ── Entity Name / Fund Cluster ── */}
+			<table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "3px" }}>
 				<tbody>
 					<tr>
-						<td style={{ width: "45%", padding: "2px 4px", borderRight: "1px solid #888" }}>
-							<span style={{ fontWeight: "bold", fontSize: "6.5pt" }}>Entity Name: </span>
-							<span style={{ fontSize: "7pt" }}>{entityName || "\u00a0"}</span>
+						<td style={{ width: "55%", ...td, paddingLeft: 0 }}>
+							<span style={{ fontWeight: "bold" }}>Entity Name : </span>
+							<span style={{ borderBottom: b, display: "inline-block", minWidth: "120px", paddingBottom: "1px" }}>
+								{entityName}
+							</span>
 						</td>
-						<td style={{ width: "25%", padding: "2px 4px", borderRight: "1px solid #888" }}>
-							<span style={{ fontWeight: "bold", fontSize: "6.5pt" }}>Fund Cluster: </span>
-							<span style={{ fontSize: "7pt" }}>{fundCluster || "\u00a0"}</span>
-						</td>
-						<td style={{ width: "30%", padding: "2px 4px" }}>
-							<span style={{ fontWeight: "bold", fontSize: "6.5pt" }}>RLSDDSP No.: </span>
-							<span style={{ fontSize: "7pt" }}>{rlsddspNo}</span>
+						<td style={{ width: "45%", ...td }}>
+							<span style={{ fontWeight: "bold" }}>Fund Cluster : </span>
+							<span style={{ borderBottom: b, display: "inline-block", minWidth: "80px", paddingBottom: "1px" }}>
+								{fundCluster}
+							</span>
 						</td>
 					</tr>
 				</tbody>
 			</table>
 
-			{/* ── Section 1 ── */}
-			<div style={{ border: "1px solid #888", marginBottom: "5px" }}>
-				<div style={{ backgroundColor: "#e8e8e8", padding: "2px 4px", fontWeight: "bold", fontSize: "6.5pt", borderBottom: "1px solid #888" }}>
-					SECTION 1 — Identification
-				</div>
-				<table style={{ width: "100%", borderCollapse: "collapse" }}>
-					<tbody>
-						<tr className={row}>
-							<td style={{ width: "25%", padding: "2px 4px", borderRight: "1px solid #ccc" }}>
-								<div className={label}>Department/Office</div>
-								<div className={val}>{departmentOffice || "\u00a0"}</div>
-							</td>
-							<td style={{ width: "30%", padding: "2px 4px", borderRight: "1px solid #ccc" }}>
-								<div className={label}>Accountable Officer</div>
-								<div className={val}>{accountableOfficer || "\u00a0"}</div>
-							</td>
-							<td style={{ width: "20%", padding: "2px 4px", borderRight: "1px solid #ccc" }}>
-								<div className={label}>Designation</div>
-								<div className={val}>{designation || "\u00a0"}</div>
-							</td>
-							<td style={{ width: "25%", padding: "2px 4px" }}>
-								<div className={label}>Police Notified</div>
-								<div style={{ display: "flex", gap: "8px", fontSize: "7pt" }}>
-									<span>
-										<span style={{ border: "1px solid #888", padding: "0 3px", marginRight: "2px", backgroundColor: policeNotified === "Yes" ? "#333" : "transparent", color: policeNotified === "Yes" ? "#fff" : "inherit" }}>✓</span>
-										Yes
-									</span>
-									<span>
-										<span style={{ border: "1px solid #888", padding: "0 3px", marginRight: "2px", backgroundColor: policeNotified === "No" ? "#333" : "transparent", color: policeNotified === "No" ? "#fff" : "inherit" }}>✓</span>
-										No
-									</span>
-								</div>
-							</td>
-						</tr>
-						<tr>
-							<td style={{ padding: "2px 4px", borderRight: "1px solid #ccc" }}>
-								<div className={label}>Police Station</div>
-								<div className={val}>{policeStation || "\u00a0"}</div>
-							</td>
-							<td style={{ padding: "2px 4px", borderRight: "1px solid #ccc" }}>
-								<div className={label}>Date Reported to Police</div>
-								<div className={val}>{fmtDate(policeNotifiedDate) || "\u00a0"}</div>
-							</td>
-							<td style={{ padding: "2px 4px", borderRight: "1px solid #ccc" }}>
-								<div className={label}>RLSDDSP Date</div>
-								<div className={val}>{fmtDate(rlsddspDate) || "\u00a0"}</div>
-							</td>
-							<td style={{ padding: "2px 4px" }}>
-								<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px" }}>
-									<div>
-										<div className={label}>ICS No.</div>
-										<div className={val}>{icsNo || "\u00a0"}</div>
-									</div>
-									<div>
-										<div className={label}>ICS Date</div>
-										<div className={val}>{fmtDate(icsDate) || "\u00a0"}</div>
-									</div>
-								</div>
-							</td>
-						</tr>
-					</tbody>
-				</table>
-			</div>
+			{/* ── Identification section ── */}
+			<table style={{ width: "100%", borderCollapse: "collapse", border: b }}>
+				<tbody>
+					{/* Row 1 */}
+					<tr>
+						<td style={{ width: "58%", borderRight: b, borderBottom: b, ...td }}>
+							<span style={{ fontWeight: "bold" }}>Department/Office : </span>{departmentOffice || "\u00a0"}
+						</td>
+						<td style={{ width: "42%", borderBottom: b, ...td }}>
+							<span style={{ fontWeight: "bold" }}>RLSDDSP No. : </span>{rlsddspNo}
+						</td>
+					</tr>
+					{/* Row 2 */}
+					<tr>
+						<td style={{ borderRight: b, borderBottom: b, ...td }}>
+							<span style={{ fontWeight: "bold" }}>Accountable Officer : </span>{accountableOfficer || "\u00a0"}
+						</td>
+						<td style={{ borderBottom: b, ...td }}>
+							<span style={{ fontWeight: "bold" }}>RLSDDSP Date : </span>{fmtDate(rlsddspDate) || "\u00a0"}
+						</td>
+					</tr>
+					{/* Row 3 */}
+					<tr>
+						<td style={{ borderRight: b, borderBottom: b, ...td }}>
+							<span style={{ fontWeight: "bold" }}>Designation : </span>{designation || "\u00a0"}
+						</td>
+						<td style={{ borderBottom: b, ...td }}>
+							<span style={{ fontWeight: "bold" }}>ICS No. : </span>{icsNo || "\u00a0"}
+						</td>
+					</tr>
+					{/* Row 4: Police Notified | ICS Date */}
+					<tr>
+						<td style={{ borderRight: b, ...td, paddingTop: "3px", paddingBottom: "3px" }}>
+							<div style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "0", lineHeight: 1.6 }}>
+								<span style={{ fontWeight: "bold", marginRight: "4px" }}>Police Notified :</span>
+								<span style={{ marginRight: "12px" }}>
+									Yes&nbsp;<Checkbox checked={policeNotified === "Yes"} />
+								</span>
+								<span>
+									<span style={{ fontWeight: "bold" }}>Police Station : </span>
+									<span style={{ borderBottom: b, display: "inline-block", minWidth: "80px" }}>{policeStation}</span>
+								</span>
+							</div>
+							<div style={{ paddingLeft: "106px", lineHeight: 1.6 }}>
+								<span style={{ fontWeight: "bold" }}>Date : </span>
+								<span style={{ borderBottom: b, display: "inline-block", minWidth: "70px" }}>{fmtDate(policeNotifiedDate)}</span>
+							</div>
+							<div style={{ lineHeight: 1.6 }}>
+								<span style={{ marginLeft: "68px" }}>
+									No&nbsp;<Checkbox checked={policeNotified === "No"} />
+								</span>
+							</div>
+						</td>
+						<td style={{ ...td }}>
+							<span style={{ fontWeight: "bold" }}>ICS Date : </span>{fmtDate(icsDate) || "\u00a0"}
+						</td>
+					</tr>
+				</tbody>
+			</table>
 
-			{/* ── Section 2 ── */}
-			<div style={{ border: "1px solid #888", marginBottom: "5px" }}>
-				<div style={{ backgroundColor: "#e8e8e8", padding: "2px 4px", fontWeight: "bold", fontSize: "6.5pt", borderBottom: "1px solid #888" }}>
-					SECTION 2 — Status of Property
-				</div>
-				<div style={{ padding: "4px 8px", display: "flex", gap: "24px" }}>
-					{PROPERTY_STATUSES.map(s => (
-						<span key={s} style={{ fontSize: "7pt", display: "flex", alignItems: "center", gap: "4px" }}>
-							<span style={{
-								display: "inline-block", width: "10px", height: "10px",
-								border: "1px solid #888", backgroundColor: statusOfProperty === s ? "#333" : "transparent",
-								textAlign: "center", lineHeight: "10px", color: "#fff", fontSize: "8pt",
-							}}>
-								{statusOfProperty === s ? "✓" : ""}
-							</span>
-							{s}
-						</span>
+			{/* ── Status of Property ── */}
+			<table style={{ width: "100%", borderCollapse: "collapse", border: b, borderTop: "none" }}>
+				<tbody>
+					<tr>
+						<td style={{ ...td, paddingTop: "4px", paddingBottom: "6px" }}>
+							<div style={{ marginBottom: "5px" }}>
+								<span style={{ fontWeight: "bold" }}>Status of Property : </span>
+								<span>(check applicable box)</span>
+							</div>
+							<table style={{ marginLeft: "20px", borderCollapse: "collapse" }}>
+								<tbody>
+									<tr>
+										<td style={{ paddingRight: "40px", paddingBottom: "3px", fontSize: fs }}>
+											<Checkbox checked={statusOfProperty === "Lost"} /> Lost
+										</td>
+										<td style={{ fontSize: fs, paddingBottom: "3px" }}>
+											<Checkbox checked={statusOfProperty === "Damaged"} /> Damaged
+										</td>
+									</tr>
+									<tr>
+										<td style={{ fontSize: fs }}>
+											<Checkbox checked={statusOfProperty === "Stolen"} /> Stolen
+										</td>
+										<td style={{ fontSize: fs }}>
+											<Checkbox checked={statusOfProperty === "Destroyed"} /> Destroyed
+										</td>
+									</tr>
+								</tbody>
+							</table>
+						</td>
+					</tr>
+				</tbody>
+			</table>
+
+			{/* ── Property Table ── */}
+			<table style={{ width: "100%", borderCollapse: "collapse", border: b, borderTop: "none" }}>
+				<thead>
+					<tr>
+						<th style={{ border: b, ...td, fontWeight: "bold", textAlign: "center", width: "25%", padding: "4px 5px" }}>Property No.</th>
+						<th style={{ border: b, ...td, fontWeight: "bold", textAlign: "center", width: "50%", padding: "4px 5px" }}>Description</th>
+						<th style={{ border: b, ...td, fontWeight: "bold", textAlign: "center", width: "25%", padding: "4px 5px" }}>Acquisition Cost</th>
+					</tr>
+				</thead>
+				<tbody>
+					{Array.from({ length: PROPERTY_ROWS }, (_, i) => (
+						<tr key={i} style={{ height: "20px" }}>
+							<td style={{ border: b, ...td }}>{i === 0 ? (propertyNo || "\u00a0") : "\u00a0"}</td>
+							<td style={{ border: b, ...td }}>{i === 0 ? (description || "\u00a0") : "\u00a0"}</td>
+							<td style={{ border: b, ...td, textAlign: "right" }}>{i === 0 && acquisitionCost ? fmtCost(acquisitionCost) : "\u00a0"}</td>
+						</tr>
 					))}
-				</div>
-			</div>
+				</tbody>
+			</table>
 
-			{/* ── Section 3 ── */}
-			<div style={{ border: "1px solid #888", marginBottom: "5px" }}>
-				<div style={{ backgroundColor: "#e8e8e8", padding: "2px 4px", fontWeight: "bold", fontSize: "6.5pt", borderBottom: "1px solid #888" }}>
-					SECTION 3 — Property Details
-				</div>
-				<table style={{ width: "100%", borderCollapse: "collapse" }}>
-					<tbody>
-						<tr>
-							<td style={{ width: "30%", padding: "3px 6px", borderRight: "1px solid #ccc" }}>
-								<div className={label}>Property No.</div>
-								<div className={val}>{propertyNo || "\u00a0"}</div>
-							</td>
-							<td style={{ width: "45%", padding: "3px 6px", borderRight: "1px solid #ccc" }}>
-								<div className={label}>Description</div>
-								<div className={val}>{description || "\u00a0"}</div>
-							</td>
-							<td style={{ width: "25%", padding: "3px 6px" }}>
-								<div className={label}>Acquisition Cost</div>
-								<div style={{ fontSize: "7pt", textAlign: "right" }}>{fmtCost(acquisitionCost)}</div>
-							</td>
-						</tr>
-					</tbody>
-				</table>
-			</div>
+			{/* ── Circumstances ── */}
+			<table style={{ width: "100%", borderCollapse: "collapse", border: b, borderTop: "none" }}>
+				<tbody>
+					<tr>
+						<td style={{ ...td, paddingTop: "4px", verticalAlign: "top" }}>
+							<div style={{ fontWeight: "bold", marginBottom: "4px" }}>Circumstances:</div>
+							<div style={{ minHeight: "55px", fontSize: fs, whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+								{circumstances || "\u00a0"}
+							</div>
+						</td>
+					</tr>
+				</tbody>
+			</table>
 
-			{/* ── Section 4 ── */}
-			<div style={{ border: "1px solid #888", marginBottom: "5px" }}>
-				<div style={{ backgroundColor: "#e8e8e8", padding: "2px 4px", fontWeight: "bold", fontSize: "6.5pt", borderBottom: "1px solid #888" }}>
-					SECTION 4 — Circumstances
-				</div>
-				<div style={{ padding: "4px 6px", minHeight: "36px", fontSize: "7pt", whiteSpace: "pre-wrap" }}>
-					{circumstances || "\u00a0"}
-				</div>
-			</div>
-
-			{/* ── Section 5 ── */}
-			<div style={{ border: "1px solid #888", marginBottom: "5px" }}>
-				<div style={{ backgroundColor: "#e8e8e8", padding: "2px 4px", fontWeight: "bold", fontSize: "6.5pt", borderBottom: "1px solid #888" }}>
-					SECTION 5 — Certification
-				</div>
-				<table style={{ width: "100%", borderCollapse: "collapse" }}>
-					<tbody>
-						<tr>
-							<td style={{ width: "60%", padding: "4px 6px", borderRight: "1px solid #ccc", verticalAlign: "top" }}>
-								<div style={{ fontWeight: "bold", fontSize: "6.5pt", marginBottom: "2px" }}>Certified by (Accountable Officer):</div>
-								<table style={{ width: "100%", borderCollapse: "collapse" }}>
-									<tbody>
-										<tr>
-											<td style={{ paddingBottom: "6px", borderBottom: "1px solid #888", width: "50%" }}>
-												<div className={val}>{accountableOfficerSignature || "\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0"}</div>
-											</td>
-											<td style={{ padding: "0 0 6px 8px", borderBottom: "1px solid #888" }}>
-												<div className={val}>{fmtDate(accountableOfficerDate) || "\u00a0PH\u00a0"}</div>
-											</td>
-										</tr>
-										<tr>
-											<td style={{ paddingTop: "1px", fontSize: "6pt", color: "#555" }}>Signature Over Printed Name</td>
-											<td style={{ paddingTop: "1px", paddingLeft: "8px", fontSize: "6pt", color: "#555" }}>Date</td>
-										</tr>
-									</tbody>
-								</table>
-								<div style={{ marginTop: "4px" }}>
-									<table style={{ width: "100%", borderCollapse: "collapse" }}>
-										<tbody>
-											<tr>
-												<td style={{ width: "33%", paddingRight: "4px", borderBottom: "1px solid #888", fontSize: "7pt" }}>
-													{governmentIssuedId || "\u00a0"}
-												</td>
-												<td style={{ width: "33%", paddingRight: "4px", borderBottom: "1px solid #888", fontSize: "7pt", textAlign: "center" }}>
-													{idNo || "\u00a0"}
-												</td>
-												<td style={{ width: "33%", borderBottom: "1px solid #888", fontSize: "7pt", textAlign: "center" }}>
-													{fmtDate(idDateIssued) || "\u00a0"}
-												</td>
-											</tr>
-											<tr>
-												<td style={{ fontSize: "5.5pt", color: "#555" }}>Government Issued ID</td>
-												<td style={{ fontSize: "5.5pt", color: "#555", textAlign: "center" }}>ID No.</td>
-												<td style={{ fontSize: "5.5pt", color: "#555", textAlign: "center" }}>Date Issued</td>
-											</tr>
-										</tbody>
-									</table>
+			{/* ── Certification ── */}
+			<table style={{ width: "100%", borderCollapse: "collapse", border: b, borderTop: "none" }}>
+				<tbody>
+					<tr>
+						{/* Left: Certify + AO */}
+						<td style={{ width: "55%", borderRight: b, ...td, paddingTop: "6px", paddingBottom: "6px", verticalAlign: "top" }}>
+							<div style={{ fontSize: "7.5pt", marginBottom: "16px", lineHeight: 1.4 }}>
+								I hereby certify that the item/s and circumstances stated above are true and correct.
+							</div>
+							{/* AO signature line */}
+							<div style={{ borderBottom: b, minHeight: "20px", marginBottom: "2px" }}>
+								<span style={{ fontSize: fs }}>{accountableOfficerSignature || ""}</span>
+							</div>
+							<div style={{ fontSize: "7pt", textAlign: "center", marginBottom: "12px" }}>
+								Signature over Printed Name of the Accountable Officer
+							</div>
+							{/* AO Date */}
+							<div>
+								<span style={{ borderBottom: b, display: "inline-block", minWidth: "90px", minHeight: "16px", fontSize: fs }}>
+									{fmtDate(accountableOfficerDate)}
+								</span>
+							</div>
+							<div style={{ fontSize: "7pt", marginBottom: "12px" }}>Date</div>
+							{/* Gov ID fields */}
+							<div style={{ fontSize: fs, lineHeight: 1.9 }}>
+								<div>
+									<span style={{ fontWeight: "bold" }}>Government Issued ID : </span>
+									<span style={{ borderBottom: b, display: "inline-block", minWidth: "100px" }}>{governmentIssuedId}</span>
 								</div>
-							</td>
-							<td style={{ width: "40%", padding: "4px 6px", verticalAlign: "top" }}>
-								<div style={{ fontWeight: "bold", fontSize: "6.5pt", marginBottom: "2px" }}>Noted by (Immediate Supervisor):</div>
-								<table style={{ width: "100%", borderCollapse: "collapse" }}>
-									<tbody>
-										<tr>
-											<td style={{ paddingBottom: "6px", borderBottom: "1px solid #888", width: "60%" }}>
-												<div className={val}>{immediateSupervisorSignature || "\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0"}</div>
-											</td>
-											<td style={{ padding: "0 0 6px 8px", borderBottom: "1px solid #888" }}>
-												<div className={val}>{fmtDate(immediateSupervisorDate) || "\u00a0"}</div>
-											</td>
-										</tr>
-										<tr>
-											<td style={{ paddingTop: "1px", fontSize: "6pt", color: "#555" }}>Signature Over Printed Name</td>
-											<td style={{ paddingTop: "1px", paddingLeft: "8px", fontSize: "6pt", color: "#555" }}>Date</td>
-										</tr>
-									</tbody>
-								</table>
-							</td>
-						</tr>
-					</tbody>
-				</table>
-			</div>
+								<div>
+									<span style={{ fontWeight: "bold" }}>ID No. : </span>
+									<span style={{ borderBottom: b, display: "inline-block", minWidth: "130px" }}>{idNo}</span>
+								</div>
+								<div>
+									<span style={{ fontWeight: "bold" }}>Date Issued : </span>
+									<span style={{ borderBottom: b, display: "inline-block", minWidth: "100px" }}>{fmtDate(idDateIssued)}</span>
+								</div>
+							</div>
+						</td>
+						{/* Right: Noted by + Supervisor */}
+						<td style={{ width: "45%", ...td, paddingTop: "6px", paddingBottom: "6px", verticalAlign: "top" }}>
+							<div style={{ fontSize: fs, marginBottom: "20px" }}>Noted by:</div>
+							{/* Supervisor signature line */}
+							<div style={{ borderBottom: b, minHeight: "20px", marginTop: "16px", marginBottom: "2px" }}>
+								<span style={{ fontSize: fs }}>{immediateSupervisorSignature || ""}</span>
+							</div>
+							<div style={{ fontSize: "7pt", textAlign: "center", marginBottom: "12px" }}>
+								Signature over Printed Name of the Immediate Supervisor
+							</div>
+							{/* Supervisor Date */}
+							<div>
+								<span style={{ borderBottom: b, display: "inline-block", minWidth: "90px", minHeight: "16px", fontSize: fs }}>
+									{fmtDate(immediateSupervisorDate)}
+								</span>
+							</div>
+							<div style={{ fontSize: "7pt" }}>Date</div>
+						</td>
+					</tr>
+				</tbody>
+			</table>
 
-			{/* ── Section 6 ── */}
-			<div style={{ border: "1px solid #888" }}>
-				<div style={{ backgroundColor: "#e8e8e8", padding: "2px 4px", fontWeight: "bold", fontSize: "6.5pt", borderBottom: "1px solid #888" }}>
-					SECTION 6 — Notarial Details
-				</div>
-				<table style={{ width: "100%", borderCollapse: "collapse" }}>
-					<tbody>
-						<tr>
-							<td style={{ padding: "3px 6px", borderRight: "1px solid #ccc", width: "20%" }}>
-								<div className={label}>Sworn Date</div>
-								<div className={val}>{fmtDate(swornDate) || "\u00a0"}</div>
-							</td>
-							<td style={{ padding: "3px 6px", borderRight: "1px solid #ccc", width: "15%" }}>
-								<div className={label}>Doc No.</div>
-								<div className={val}>{docNo || "\u00a0"}</div>
-							</td>
-							<td style={{ padding: "3px 6px", borderRight: "1px solid #ccc", width: "15%" }}>
-								<div className={label}>Page No.</div>
-								<div className={val}>{pageNo || "\u00a0"}</div>
-							</td>
-							<td style={{ padding: "3px 6px", borderRight: "1px solid #ccc", width: "15%" }}>
-								<div className={label}>Book No.</div>
-								<div className={val}>{bookNo || "\u00a0"}</div>
-							</td>
-							<td style={{ padding: "3px 6px", borderRight: "1px solid #ccc", width: "15%" }}>
-								<div className={label}>Series of</div>
-								<div className={val}>{seriesOf || "\u00a0"}</div>
-							</td>
-							<td style={{ padding: "3px 6px", width: "20%" }}>
-								<div className={label}>Notary Public</div>
-								<div className={val}>{notaryPublic || "\u00a0"}</div>
-							</td>
-						</tr>
-					</tbody>
-				</table>
-			</div>
+			{/* ── Subscribed and Sworn ── */}
+			<table style={{ width: "100%", borderCollapse: "collapse", border: b, borderTop: "none" }}>
+				<tbody>
+					<tr>
+						<td style={{ ...td, paddingTop: "6px", paddingBottom: "6px" }}>
+							<div style={{ fontSize: fs, marginBottom: "10px", lineHeight: 1.5 }}>
+								<span style={{ fontWeight: "bold" }}>SUBSCRIBED AND SWORN </span>
+								to before me this{" "}
+								<span style={{ borderBottom: b, display: "inline-block", minWidth: "30px", textAlign: "center" }}>{swornDay}</span>
+								{" "}day of{" "}
+								<span style={{ borderBottom: b, display: "inline-block", minWidth: "100px", textAlign: "center" }}>{swornMonthYear}</span>
+								, affiant exhibiting the above government issued identification card.
+							</div>
+							<table style={{ width: "100%", borderCollapse: "collapse" }}>
+								<tbody>
+									<tr>
+										<td style={{ width: "50%", verticalAlign: "bottom", fontSize: fs }}>
+											<div style={{ lineHeight: 2.0 }}>
+												<div>Doc. No.&nbsp;&nbsp;<span style={{ borderBottom: b, display: "inline-block", minWidth: "60px" }}>{docNo}</span></div>
+												<div>Page No.&nbsp;&nbsp;<span style={{ borderBottom: b, display: "inline-block", minWidth: "60px" }}>{pageNo}</span></div>
+												<div>Book No.&nbsp;&nbsp;<span style={{ borderBottom: b, display: "inline-block", minWidth: "60px" }}>{bookNo}</span></div>
+												<div>Series of&nbsp;&nbsp;<span style={{ borderBottom: b, display: "inline-block", minWidth: "60px" }}>{seriesOf}</span></div>
+											</div>
+										</td>
+										<td style={{ width: "50%", verticalAlign: "bottom", textAlign: "center", fontSize: fs }}>
+											<div style={{ borderBottom: b, minHeight: "20px", marginBottom: "2px", marginLeft: "20px", marginRight: "20px" }}>
+												{notaryPublic}
+											</div>
+											<div>Notary Public</div>
+										</td>
+									</tr>
+								</tbody>
+							</table>
+						</td>
+					</tr>
+				</tbody>
+			</table>
 		</div>
 	)
 }

@@ -1,33 +1,47 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post } from "@nestjs/common"
+import { Controller } from "@nestjs/common"
+import { Implement } from "@orpc/nest"
+import { implement } from "@orpc/server"
+
+import { v1 } from "@/config/api-versions.config"
 
 import { RpcppeReportsService } from "./rpcppe-reports.service"
 
-@Controller({ path: "rpcppe-reports", version: "1" })
+@Controller()
 export class RpcppeReportsController {
 	constructor(private readonly service: RpcppeReportsService) {}
 
-	@Get()
-	list() {
-		return this.service.list()
+	@Implement(v1.rpcppeReports.list)
+	async list() {
+		return implement(v1.rpcppeReports.list).handler(async () => {
+			return this.service.list()
+		})
 	}
 
-	@Get(":id")
-	get(@Param("id", ParseIntPipe) id: number) {
-		return this.service.get(id)
+	@Implement(v1.rpcppeReports.get)
+	async get() {
+		return implement(v1.rpcppeReports.get).handler(async ({ input }) => {
+			return this.service.get(input.id)
+		})
 	}
 
-	@Post()
-	create(@Body() payload: Record<string, unknown>) {
-		return this.service.create(payload)
+	@Implement(v1.rpcppeReports.create)
+	async create() {
+		return implement(v1.rpcppeReports.create).handler(async ({ input }) => {
+			return this.service.createRpcppe(input)
+		})
 	}
 
-	@Patch(":id")
-	update(@Param("id", ParseIntPipe) id: number, @Body() payload: Record<string, unknown>) {
-		return this.service.update(id, payload)
+	@Implement(v1.rpcppeReports.update)
+	async update() {
+		return implement(v1.rpcppeReports.update).handler(async ({ input }) => {
+			return this.service.updateRpcppe(input)
+		})
 	}
 
-	@Delete(":id")
-	remove(@Param("id", ParseIntPipe) id: number) {
-		return this.service.remove(id)
+	@Implement(v1.rpcppeReports.delete)
+	async remove() {
+		return implement(v1.rpcppeReports.delete).handler(async ({ input }) => {
+			return this.service.removeRpcppe(input.id)
+		})
 	}
 }
