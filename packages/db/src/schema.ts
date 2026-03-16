@@ -867,6 +867,8 @@ export const iirupReports = createTable("iirup_reports", t => ({
 	authorizedOfficialDesignation: t.text("authorized_official_designation"),
 	inspectionOfficerSignatory: t.text("inspection_officer_signatory"),
 	witnessSignatory: t.text("witness_signatory"),
+	witnessDispositionDay: t.text("witness_disposition_day"),
+	witnessDispositionMonth: t.text("witness_disposition_month"),
 	propertyNo: t.text("property_no").notNull(),
 	description: t.text("description").notNull(),
 	condition: t.text("condition").notNull(),
