@@ -1,33 +1,47 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post } from "@nestjs/common"
+import { Controller } from "@nestjs/common"
+import { Implement } from "@orpc/nest"
+import { implement } from "@orpc/server"
+
+import { v1 } from "@/config/api-versions.config"
 
 import { PropertyTransferReportsService } from "./property-transfer-reports.service"
 
-@Controller({ path: "property-transfer-reports", version: "1" })
+@Controller()
 export class PropertyTransferReportsController {
 	constructor(private readonly service: PropertyTransferReportsService) {}
 
-	@Get()
-	list() {
-		return this.service.list()
+	@Implement(v1.propertyTransferReports.list)
+	async list() {
+		return implement(v1.propertyTransferReports.list).handler(async () => {
+			return this.service.list()
+		})
 	}
 
-	@Get(":id")
-	get(@Param("id", ParseIntPipe) id: number) {
-		return this.service.get(id)
+	@Implement(v1.propertyTransferReports.get)
+	async get() {
+		return implement(v1.propertyTransferReports.get).handler(async ({ input }) => {
+			return this.service.get(Number(input.id))
+		})
 	}
 
-	@Post()
-	create(@Body() payload: Record<string, unknown>) {
-		return this.service.create(payload)
+	@Implement(v1.propertyTransferReports.create)
+	async create() {
+		return implement(v1.propertyTransferReports.create).handler(async ({ input }) => {
+			return this.service.create(input)
+		})
 	}
 
-	@Patch(":id")
-	update(@Param("id", ParseIntPipe) id: number, @Body() payload: Record<string, unknown>) {
-		return this.service.update(id, payload)
+	@Implement(v1.propertyTransferReports.update)
+	async update() {
+		return implement(v1.propertyTransferReports.update).handler(async ({ input }) => {
+			return this.service.update(input)
+		})
 	}
 
-	@Delete(":id")
-	remove(@Param("id", ParseIntPipe) id: number) {
-		return this.service.remove(id)
+	@Implement(v1.propertyTransferReports.delete)
+	async remove() {
+		return implement(v1.propertyTransferReports.delete).handler(async ({ input }) => {
+			return this.service.remove(Number(input.id))
+		})
 	}
 }
