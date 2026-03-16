@@ -54,6 +54,7 @@ export default function Page() {
 		pageSize,
 		paginatedRecords,
 		handleCreateRsmi,
+		handleSaveDraftRsmi,
 		resetForm,
 		handleAddLine,
 		handleAddRecap,
@@ -78,6 +79,16 @@ export default function Page() {
 			await handleCreateRsmi()
 		} catch (error) {
 			toast.error("Failed to save RSMI", {
+				description: getErrorMessage(error, "Please try again."),
+			})
+		}
+	}
+
+	const handleSaveDraftRsmiWithToast = async () => {
+		try {
+			await handleSaveDraftRsmi()
+		} catch (error) {
+			toast.error("Failed to save draft", {
 				description: getErrorMessage(error, "Please try again."),
 			})
 		}
@@ -153,6 +164,12 @@ export default function Page() {
 		}
 	}
 
+	const handleOpenCreate = () => {
+		setSelectedRecord(null)
+		resetForm()
+		setIsCreateOpen(true)
+	}
+
 	if (isHydrating) return <ModuleLoadingSkeleton />
 
 	return (
@@ -162,7 +179,7 @@ export default function Page() {
 			headerChildren={
 				<ModuleHeaderActions
 					createLabel="Create RSMI"
-					onCreate={() => setIsCreateOpen(true)}
+					onCreate={handleOpenCreate}
 					storyTitle="RSMI User Stories"
 					story="As a Supply Officer, I want to produce RSMI so issued materials are reported properly."
 					regulatoryBasis="GAM Volume II prescribed Report of Supplies and Materials Issued (RSMI)."
@@ -220,6 +237,9 @@ export default function Page() {
 				resetForm={resetForm}
 				handleCreateRsmi={() => {
 					void handleCreateRsmiWithToast()
+				}}
+				handleSaveDraftRsmi={() => {
+					void handleSaveDraftRsmiWithToast()
 				}}
 				activeTab={activeTab}
 				setActiveTab={setActiveTab}

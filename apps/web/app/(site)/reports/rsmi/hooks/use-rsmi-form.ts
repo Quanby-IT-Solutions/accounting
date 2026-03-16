@@ -185,6 +185,11 @@ export function useRsmiForm(initialRsmiNo: string) {
 	}
 
 	const loadRecord = (record: RsmiRecord) => {
+		setActiveTab("basic")
+		setEditingLineId(null)
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setRecapDraft({ ...EMPTY_RECAP_DRAFT })
+
 		setBasicForm({
 			rsmiNo: record.rsmiNo,
 			entityName: record.entityName,

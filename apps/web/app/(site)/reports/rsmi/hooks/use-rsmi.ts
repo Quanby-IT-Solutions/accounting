@@ -227,12 +227,11 @@ approved: records.filter(r => r.status === "Approved").length,
 }
 }, [records])
 
-	const handleCreateRsmi = async () => {
+	const persistRsmi = async (targetStatus: RsmiStatus) => {
 if (isSavingRef.current) return
 isSavingRef.current = true
 setIsSubmitting(true)
 
-const targetStatus: RsmiStatus = "Submitted"
 const formWithNo: RsmiBasicForm = { ...form.basicForm, rsmiNo: form.rsmiNo || generateRsmiNo(records.length + 1) }
 const backendPayload = buildBackendPayload(formWithNo, form.lines, targetStatus)
 
@@ -283,6 +282,14 @@ const backendPayload = buildBackendPayload(formWithNo, form.lines, targetStatus)
 			setIsSubmitting(false)
 		}
 }
+
+	const handleCreateRsmi = async () => {
+		await persistRsmi("Submitted")
+	}
+
+	const handleSaveDraftRsmi = async () => {
+		await persistRsmi("Draft")
+	}
 
 	const handleView = async (record: RsmiRecord) => {
 		setIsPreviewOpen(true)
@@ -419,6 +426,7 @@ paginatedRecords,
 ...form,
 resetForm,
 handleCreateRsmi,
+handleSaveDraftRsmi,
 handleView,
 handleEdit,
 handleDelete,
