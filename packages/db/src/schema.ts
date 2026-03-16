@@ -17,6 +17,12 @@ export const userRoleEnum = pgEnum("user_role", [
 	"enduser",
 ])
 
+export const itemCategoryEnum = pgEnum("item_category", [
+	"Supplies",
+	"Semi-Expendable",
+	"PPE",
+])
+
 // ============================================================================
 // CORE REFERENCE TABLES
 // ============================================================================
@@ -41,6 +47,48 @@ export const offices = createTable("offices", t => ({
 	buildingId: t.text("building_id").references(() => buildings.id),
 	name: t.text("name").notNull(),
 	roomNumber: t.text("roomNumber"),
+}))
+
+// ============================================================================
+// CENTRALIZED ITEM CATALOG & INVENTORY TRACKING
+// ============================================================================
+
+export const items = createTable("items", t => ({
+	id: t.serial("id").primaryKey(),
+	stockNo: t.text("stock_no").notNull().unique(),
+	description: t.text("description").notNull(),
+	unit: t.text("unit").notNull(),
+	category: itemCategoryEnum("category").notNull(),
+	estimatedUsefulLifeMonths: t.integer("estimated_useful_life_months"),
+	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+}))
+
+export const inventoryBatches = createTable("inventory_batches", t => ({
+	id: t.serial("id").primaryKey(),
+	itemId: t.integer("item_id").notNull().references(() => items.id, { onDelete: "cascade" }),
+	iarId: t.integer("iar_id"),
+	
+	// Requirement 2.8: Batch & Expiry Monitoring
+	batchNo: t.text("batch_no"),
+	manufacturingDate: t.timestamp("manufacturing_date", { mode: "date" }),
+	expiryDate: t.timestamp("expiry_date", { mode: "date" }),
+	
+	// Requirement 2.9: Picking Quantities (FIFO, LIFO, FEFO)
+	initialQty: t.numeric("initial_qty", { precision: 14, scale: 2 }).notNull().default("0"),
+	availableQty: t.numeric("available_qty", { precision: 14, scale: 2 }).notNull().default("0"),
+	
+	// Requirement 2.10: Financials & Automated Depreciation
+	unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
+	acquisitionDate: t.timestamp("acquisition_date", { mode: "date" }),
+	accumulatedDepreciation: t.numeric("accumulated_depreciation", { precision: 16, scale: 2 }).notNull().default("0"),
+	bookValue: t.numeric("book_value", { precision: 16, scale: 2 }).notNull().default("0"),
+	
+	warehouseLocation: t.text("warehouse_location"),
+	status: t.text("status").notNull().default("Available"),
+	
+	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
 
 // ============================================================================
@@ -501,6 +549,7 @@ export const inspectionAndAcceptanceReports = createTable(
 	t => ({
 		id: t.serial("id").primaryKey(),
 		iarNo: t.text("iar_no").notNull().unique(),
+		purchaseRequestId: t.integer("purchase_request_id").references(() => purchaseRequests.id, { onDelete: "set null" }),
 		poNo: t.text("po_no").notNull(),
 		supplier: t.text("supplier").notNull(),
 		deliveryDate: t.timestamp("delivery_date", { mode: "date" }),
