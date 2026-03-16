@@ -14,6 +14,7 @@ type RsmiCreateFormProps = {
 	lineDraft: RsmiLineDraft
 	onLineDraftChange: <K extends keyof RsmiLineDraft>(field: K, value: RsmiLineDraft[K]) => void
 	onAddLine: () => void
+	editingLineId?: string | null
 	recapItems: RsmiRecapLine[]
 	onRemoveRecap: (id: string) => void
 	recapDraft: RsmiRecapLineDraft
@@ -31,6 +32,7 @@ export function RsmiCreateForm({
 	lineDraft,
 	onLineDraftChange,
 	onAddLine,
+	editingLineId,
 	recapItems,
 	onRemoveRecap,
 	recapDraft,
@@ -72,6 +74,11 @@ export function RsmiCreateForm({
 				<div className="rounded-md border p-4 bg-muted/20 space-y-4 shadow-sm">
 					<div className="flex items-center justify-between border-b pb-2">
 						<p className="text-sm font-semibold uppercase tracking-wider text-slate-700">Line Columns</p>
+						{editingLineId && (
+							<span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">
+								EDITING ROW
+							</span>
+						)}
 					</div>
 					<div className="grid gap-3 md:grid-cols-4">
 						<div className="space-y-1">
@@ -111,13 +118,18 @@ export function RsmiCreateForm({
 					</div>
 					<div className="flex justify-end">
 						<button onClick={onAddLine} className="rounded-md bg-slate-800 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-700">
-							Add Line
+							{editingLineId ? "Update Line" : "Add Line"}
 						</button>
 					</div>
 
 					<div className="mt-6 pt-4 border-t space-y-4">
 						<div className="flex items-center justify-between border-b pb-2">
 							<p className="text-sm font-semibold uppercase tracking-wider text-slate-700">Recapitulation Columns</p>
+							{editingLineId && recapItems.find(r => r.lineId === editingLineId) && (
+								<span className="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-bold">
+									UPDATING LINKED RECAP
+								</span>
+							)}
 						</div>
 						<div className="grid gap-3 md:grid-cols-5">
 							<div className="space-y-1">
@@ -143,7 +155,7 @@ export function RsmiCreateForm({
 						</div>
 						<div className="flex justify-end">
 							<button onClick={onAddRecap} className="rounded-md bg-slate-800 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-700">
-								Add Recapitulation
+								{editingLineId && recapItems.find(r => r.lineId === editingLineId) ? "Update Recapitulation" : "Add Recapitulation"}
 							</button>
 						</div>
 

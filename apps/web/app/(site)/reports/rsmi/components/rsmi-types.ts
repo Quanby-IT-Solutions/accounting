@@ -20,6 +20,7 @@ export type RsmiLine = {
 	quantityIssued: string
 	unitCost: string
 	amount: string
+	recapitulationId?: string
 }
 
 export type RsmiRecapLine = {
@@ -29,6 +30,7 @@ export type RsmiRecapLine = {
 	uacsCode: string
 	unitCost: string
 	totalCost: string
+	lineId?: string
 }
 
 export type RsmiStatus = "Draft" | "Submitted" | "Approved"

@@ -75,7 +75,7 @@ export function RsmiDocumentBody({
 					</thead>
 					<tbody>
 						{lines.map((line, idx) => {
-							const recap = recapitulation[idx]
+							const recap = recapitulation.find(r => r.lineId === line.id) || recapitulation[idx]
 							return (
 								<tr key={line.id} className="group border-b border-slate-300 transition-colors hover:bg-slate-50">
 									<td className={`border-r border-slate-300 p-1 ${isEditable ? "relative pr-16" : ""}`}>

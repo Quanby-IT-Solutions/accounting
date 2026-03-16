@@ -19,6 +19,7 @@ type RsmiCreateModalProps = {
 	setSelectedRecord: (record: RsmiRecord | null) => void
 	resetForm: () => void
 	handleCreateRsmi: () => void
+	handleSaveDraftRsmi: () => void
 	activeTab: string
 	setActiveTab: (tab: string) => void
 	rsmiNo: string
@@ -37,6 +38,7 @@ type RsmiCreateModalProps = {
 	handleAddLine: () => void
 	handleAddRecap: () => void
 	handleEditLine: (id: string, index: number) => void
+	editingLineId?: string | null
 	isSubmitting?: boolean
 }
 
@@ -47,6 +49,7 @@ export function RsmiCreateModal({
 	setSelectedRecord,
 	resetForm,
 	handleCreateRsmi,
+	handleSaveDraftRsmi,
 	activeTab,
 	setActiveTab,
 	rsmiNo,
@@ -65,6 +68,7 @@ export function RsmiCreateModal({
 	handleAddLine,
 	handleAddRecap,
 	handleEditLine,
+	editingLineId,
 	isSubmitting,
 }: RsmiCreateModalProps) {
 	return (
@@ -73,13 +77,14 @@ export function RsmiCreateModal({
 			onOpenChange={nextOpen => {
 				onOpenChange(nextOpen)
 				if (!nextOpen) {
+					setSelectedRecord(null)
 					resetForm()
 				}
 			}}
 			title={selectedRecord ? "Edit Report of Supplies and Materials Issued" : "Add Report of Supplies and Materials Issued"}
 			description="Left is form input, right is live document preview."
 			createLabel={selectedRecord ? "Update RSMI" : "Create RSMI"}
-			onSaveDraft={handleCreateRsmi}
+			onSaveDraft={handleSaveDraftRsmi}
 			onReset={resetForm}
 			onCreate={handleCreateRsmi}
 			isLoading={isSubmitting}
@@ -97,6 +102,7 @@ export function RsmiCreateModal({
 					lineDraft={lineDraft}
 					onLineDraftChange={(field, value) => setLineDraft(prev => ({ ...prev, [field]: value }))}
 					onAddLine={handleAddLine}
+					editingLineId={editingLineId}
 					recapDraft={recapDraft}
 					onRecapDraftChange={(field, value) => setRecapDraft(prev => ({ ...prev, [field]: value }))}
 					onAddRecap={handleAddRecap}

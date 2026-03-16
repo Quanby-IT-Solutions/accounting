@@ -13,6 +13,32 @@ function asStringOrEmpty(value: unknown) {
 	return typeof value === "string" ? value : ""
 }
 
+function asTrimmedString(value: unknown) {
+	if (typeof value !== "string") return ""
+	return value.trim()
+}
+
+function firstDefined(source: Record<string, unknown>, keys: string[]) {
+	for (const key of keys) {
+		if (Object.prototype.hasOwnProperty.call(source, key) && source[key] !== undefined) {
+			return source[key]
+		}
+	}
+	return undefined
+}
+
+function resolveHeaderSource(payload: Record<string, unknown>) {
+	const header = payload.header
+	if (header && typeof header === "object" && !Array.isArray(header)) {
+		return {
+			...payload,
+			...(header as Record<string, unknown>),
+		}
+	}
+
+	return payload
+}
+
 function derivePeriodFromReportDate(value: unknown) {
 	if (!value) return ""
 	const parsed = new Date(value as string)
@@ -27,25 +53,55 @@ export class ReportOfSuppliesAndMaterialsIssuedService {
 	private readonly db = createDBClient()
 
 	private normalizeHeaderPayload(payload: Record<string, unknown>, fallback?: Record<string, unknown>) {
-		const source = payload as Record<string, unknown>
+		const source = resolveHeaderSource(payload)
 		const fallbackSource = fallback ?? {}
 
-		const incomingPeriod = asStringOrEmpty(source.period)
+		const rsmiNo = asTrimmedString(firstDefined(source, ["rsmiNo", "rsmi_no"]) ?? fallbackSource.rsmiNo)
+		const entityName = asTrimmedString(firstDefined(source, ["entityName", "entity_name"]) ?? fallbackSource.entityName)
+		const serialNo = asTrimmedString(firstDefined(source, ["serialNo", "serial_no"]) ?? fallbackSource.serialNo)
+		const reportDate = firstDefined(source, ["reportDate", "report_date"]) ?? fallbackSource.reportDate
+
+		const fundCluster = asTrimmedString(firstDefined(source, ["fundCluster", "fund_cluster"]) ?? fallbackSource.fundCluster)
+		const status = asTrimmedString(firstDefined(source, ["status"]) ?? fallbackSource.status)
+
+		const supplyCustodianName = asTrimmedString(
+			firstDefined(source, ["supplyCustodianName", "supply_custodian_name", "supplyCustodian"]) ?? fallbackSource.supplyCustodianName,
+		)
+		const accountingStaffName = asTrimmedString(
+			firstDefined(source, ["accountingStaffName", "accounting_staff_name", "designatedAccountingStaff"]) ?? fallbackSource.accountingStaffName,
+		)
+
+		const totalIssuedQty =
+			firstDefined(source, ["totalIssuedQty", "total_issued_qty"]) ?? fallbackSource.totalIssuedQty ?? "0"
+		const totalIssuedValue =
+			firstDefined(source, ["totalIssuedValue", "total_issued_value"]) ?? fallbackSource.totalIssuedValue ?? "0"
+
+		const incomingPeriod = asTrimmedString(firstDefined(source, ["period", "periodCovered", "period_covered"]))
 		const fallbackPeriod = asStringOrEmpty(fallbackSource.period)
-		const periodFromReportDate = derivePeriodFromReportDate(source.reportDate ?? fallbackSource.reportDate)
+		const periodFromReportDate = derivePeriodFromReportDate(reportDate)
 
-		const incomingOffice = asStringOrEmpty(source.office)
+		const incomingOffice = asTrimmedString(firstDefined(source, ["office", "officeName", "office_name"]))
 		const fallbackOffice = asStringOrEmpty(fallbackSource.office)
-		const officeFromEntity = asStringOrEmpty(source.entityName ?? fallbackSource.entityName)
+		const officeFromEntity = entityName || asStringOrEmpty(fallbackSource.entityName)
 
-		const incomingItemCategory = asStringOrEmpty(source.itemCategory)
+		const incomingItemCategory = asTrimmedString(firstDefined(source, ["itemCategory", "item_category", "category"]))
 		const fallbackItemCategory = asStringOrEmpty(fallbackSource.itemCategory)
 
 		return {
-			...source,
+			rsmiNo,
+			entityName: entityName || null,
+			serialNo: serialNo || null,
+			reportDate: reportDate ?? null,
 			period: incomingPeriod || fallbackPeriod || periodFromReportDate || "N/A",
 			office: incomingOffice || fallbackOffice || officeFromEntity || "N/A",
 			itemCategory: incomingItemCategory || fallbackItemCategory || "General",
+			totalIssuedQty,
+			totalIssuedValue,
+			fundCluster: fundCluster || null,
+			status: status || "Draft",
+			supplyCustodianName: supplyCustodianName || null,
+			accountingStaffName: accountingStaffName || null,
+			createdById: firstDefined(source, ["createdById", "created_by_id"]) ?? fallbackSource.createdById ?? null,
 		}
 	}
 
@@ -70,11 +126,16 @@ export class ReportOfSuppliesAndMaterialsIssuedService {
 				.limit(1)
 
 			if (existing) {
-				// If it already exists, we might want to return the existing one or throw an error.
-				// Based on the frontend logic, it seems it expects a new creation.
-				// Let's throw a conflict error if it's already there to prevent duplicates via API.
-				// But to be safe and "auto-fix" for the user who might have hit submit twice:
-				return existing
+				const [updatedExisting] = await this.db
+					.update(reportOfSuppliesAndMaterialsIssued)
+					.set({
+						...(normalized as any),
+						updatedAt: new Date(),
+					})
+					.where(eq(reportOfSuppliesAndMaterialsIssued.id, existing.id))
+					.returning()
+
+				return updatedExisting
 			}
 		}
 
