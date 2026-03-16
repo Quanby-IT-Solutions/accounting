@@ -20,6 +20,7 @@ import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-
 import { PropertyCardPreview } from "@/features/gam/components/property-card-preview"
 import { RISForm } from "@/features/gam/components/ris-form"
 import { RISPreview } from "@/features/gam/components/ris-preview"
+import { SplcPreview } from "@/features/gam/components/splc-preview"
 import {
 	ModuleMetricCard,
 	ModulePagination,
@@ -1192,9 +1193,13 @@ export function GamReportWorkbench({
 														row={row}
 														onView={target => openViewModal(target)}
 														onEdit={target => openEditModal(target)}
-														onDelete={target =>
-															setRows(prev => prev.filter(current => current.id !== target.id))
-														}
+																		onDelete={target => {
+																			if (onDelete) {
+																				void onDelete(target.id)
+																				return
+																			}
+																			setRows(prev => prev.filter(current => current.id !== target.id))
+																		}}
 														customActions={[
 															...(row.status === "Draft"
 																? [
@@ -1494,6 +1499,28 @@ export function GamReportWorkbench({
 								issueQuantity: row.issueQuantity ?? "",
 								remarks: row.remarks ?? "",
 							}))}
+						/>
+					) : reportCode === "SPLC" ? (
+						<SplcPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							semiExpendableProperty={form.semiExpendableProperty ?? ""}
+							semiExpendablePropertyNumber={form.semiExpendablePropertyNumber ?? ""}
+							description={form.description ?? ""}
+							uacsObjectCode={form.uacsObjectCode ?? ""}
+							repairHistory={form.repairHistory ?? ""}
+							entry={{
+								entryDate: form.entryDate ?? "",
+								reference: form.reference ?? "",
+								receiptQty: form.receiptQty ?? "",
+								unitCost: form.unitCost ?? "",
+								totalCost: form.totalCost ?? "",
+								issuesTransfersAdjustments: form.issuesTransfersAdjustments ?? "",
+								accumulatedImpairmentLosses: form.accumulatedImpairmentLosses ?? "",
+								adjustedCost: form.adjustedCost ?? "",
+								natureOfRepair: form.natureOfRepair ?? "",
+								amount: form.amount ?? "",
+							}}
 						/>
 					) : (
 						<div>
