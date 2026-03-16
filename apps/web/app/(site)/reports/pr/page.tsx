@@ -6,13 +6,17 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
-import { Button } from "@/core/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
-import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	useCreatePurchaseRequestMutation,
+	useDeletePurchaseRequestMutation,
+	usePurchaseRequestsQuery,
+	useUpdatePurchaseRequestMutation,
+} from "@/features/gam/purchase-request/api/use-purchase-request"
 
 type PrStatus = "Draft" | "Submitted" | "Approved"
 
@@ -21,31 +25,22 @@ type PrItem = {
 	stockNo: string
 	unit: string
 	description: string
-	quantity: number
-	unitCost: number
+	quantity: string
+	unitCost: string
 }
 
-type PrRecord = {
-	id: string
-	prNo: string
-	projectTitle: string
-	purpose: string
-	entityName: string
-	fundCluster: string
-	fundSource: string
-	fundType: string
-	officeSection: string
-	responsibilityCenterCode: string
-	requestedBy: string
-	designation: string
-	approvedBy: string
-	items: PrItem[]
-	status: PrStatus
-	createdAt: string
-}
-
-function generatePrNo(index: number) {
-	return `PR-2026-03-${String(index).padStart(3, "0")}`
+const EMPTY_BASIC_FORM = {
+	projectTitle: "",
+	purpose: "",
+	entityName: "",
+	fundCluster: "",
+	fundSource: "",
+	fundType: "",
+	officeSection: "General Services",
+	responsibilityCenterCode: "",
+	requestedBy: "END USER",
+	designation: "Admin Aide II",
+	approvedBy: "",
 }
 
 function formatCurrency(value: number) {
@@ -62,34 +57,19 @@ function formatDateTime(value: string) {
 	})
 }
 
-const INITIAL_RECORDS: PrRecord[] = []
-
-const EMPTY_BASIC_FORM = {
-	projectTitle: "",
-	purpose: "",
-	entityName: "",
-	fundCluster: "",
-	fundSource: "",
-	fundType: "",
-	officeSection: "General Services",
-	responsibilityCenterCode: "",
-	requestedBy: "END USER",
-	designation: "Admin Aide II",
-	approvedBy: "",
-}
-
 export default function Page() {
-	const { value: records, setValue: setRecords, isHydrating } = useGamCollectionState<PrRecord[]>({
-		moduleKey: "reports-pr",
-		collectionKey: "records",
-		initialValue: INITIAL_RECORDS,
-	})
+	const query = usePurchaseRequestsQuery()
+	const createMutation = useCreatePurchaseRequestMutation()
+	const updateMutation = useUpdatePurchaseRequestMutation()
+	const deleteMutation = useDeletePurchaseRequestMutation()
+
+	const records = query.data ?? []
+
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<PrStatus | "All">("All")
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [activeTab, setActiveTab] = useState("basic")
 	const [page, setPage] = useState(1)
-	const [prNo, setPrNo] = useState(generatePrNo(INITIAL_RECORDS.length + 1))
 	const [basicForm, setBasicForm] = useState({ ...EMPTY_BASIC_FORM })
 	const [items, setItems] = useState<PrItem[]>([])
 	const [itemDraft, setItemDraft] = useState({
@@ -113,27 +93,28 @@ export default function Page() {
 	const metrics = useMemo(() => {
 		return {
 			total: records.length,
-			draft: records.filter(record => record.status === "Draft").length,
-			submitted: records.filter(record => record.status === "Submitted").length,
-			approved: records.filter(record => record.status === "Approved").length,
+			draft: records.filter(r => r.status === "Draft").length,
+			submitted: records.filter(r => r.status === "Submitted").length,
+			approved: records.filter(r => r.status === "Approved").length,
 		}
 	}, [records])
+
 	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
 	const paginatedRecords = useMemo(() => {
 		const start = (page - 1) * pageSize
 		return filteredRecords.slice(start, start + pageSize)
-	}, [filteredRecords, page])
+	}, [filteredRecords, page, pageSize])
+
 	useEffect(() => {
 		if (page > totalPages) setPage(totalPages)
 	}, [page, totalPages])
 
 	const totalCost = useMemo(() => {
-		return items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0)
+		return items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitCost), 0)
 	}, [items])
 
 	function openCreateModal() {
-		setPrNo(generatePrNo(records.length + 1))
 		setBasicForm({ ...EMPTY_BASIC_FORM })
 		setItems([])
 		setItemDraft({ stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
@@ -150,26 +131,17 @@ export default function Page() {
 		setActiveTab("basic")
 	}
 
-	function refreshPrNo() {
-		const random = Math.floor(Math.random() * 900) + 100
-		setPrNo(`PR-2026-03-${random}`)
-	}
-
 	function addItem() {
 		setFormError(null)
-		if (
-			itemDraft.stockNo.trim().length === 0 ||
-			itemDraft.unit.trim().length === 0 ||
-			itemDraft.description.trim().length === 0
-		) {
-			setFormError("Complete item fields before adding.")
+		if (itemDraft.description.trim().length === 0) {
+			setFormError("Item description is required.")
 			return
 		}
 
 		const quantity = Number(itemDraft.quantity)
 		const unitCost = Number(itemDraft.unitCost)
-		if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitCost) || unitCost <= 0) {
-			setFormError("Item quantity and unit cost must be greater than zero.")
+		if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitCost) || unitCost < 0) {
+			setFormError("Item quantity must be greater than zero and unit cost must be non-negative.")
 			return
 		}
 
@@ -180,8 +152,8 @@ export default function Page() {
 				stockNo: itemDraft.stockNo.trim(),
 				unit: itemDraft.unit.trim(),
 				description: itemDraft.description.trim(),
-				quantity,
-				unitCost,
+				quantity: itemDraft.quantity,
+				unitCost: itemDraft.unitCost,
 			},
 		])
 
@@ -192,7 +164,7 @@ export default function Page() {
 		setItems(prev => prev.filter(item => item.id !== id))
 	}
 
-	function createPurchaseRequest() {
+	async function createPurchaseRequest() {
 		setFormError(null)
 		if (
 			basicForm.projectTitle.trim().length === 0 ||
@@ -201,8 +173,7 @@ export default function Page() {
 			basicForm.fundCluster.trim().length === 0 ||
 			basicForm.fundSource.trim().length === 0 ||
 			basicForm.fundType.trim().length === 0 ||
-			basicForm.officeSection.trim().length === 0 ||
-			basicForm.responsibilityCenterCode.trim().length === 0
+			basicForm.officeSection.trim().length === 0
 		) {
 			setFormError("Complete all required basic information fields.")
 			setActiveTab("basic")
@@ -214,10 +185,8 @@ export default function Page() {
 			return false
 		}
 
-		setRecords(prev => [
-			{
-				id: String(prev.length + 1),
-				prNo,
+		try {
+			await createMutation.mutateAsync({
 				projectTitle: basicForm.projectTitle.trim(),
 				purpose: basicForm.purpose.trim(),
 				entityName: basicForm.entityName.trim(),
@@ -225,57 +194,72 @@ export default function Page() {
 				fundSource: basicForm.fundSource.trim(),
 				fundType: basicForm.fundType.trim(),
 				officeSection: basicForm.officeSection.trim(),
-				responsibilityCenterCode: basicForm.responsibilityCenterCode.trim(),
-				requestedBy: basicForm.requestedBy.trim() || "END USER",
-				designation: basicForm.designation.trim() || "Admin Aide II",
-				approvedBy: basicForm.approvedBy.trim(),
-				items,
-				status: "Draft",
-				createdAt: new Date().toISOString(),
-			},
-			...prev,
-		])
-
-		return true
+				responsibilityCenterCode: basicForm.responsibilityCenterCode.trim() || undefined,
+				requestedBy: basicForm.requestedBy.trim() || undefined,
+				designation: basicForm.designation.trim() || undefined,
+				approvedBy: basicForm.approvedBy.trim() || undefined,
+				items: items.map(item => ({
+					stockNo: item.stockNo || undefined,
+					unit: item.unit || undefined,
+					description: item.description,
+					quantity: item.quantity,
+					unitCost: item.unitCost,
+				})),
+			})
+			return true
+		} catch {
+			setFormError("Failed to save purchase request. Please try again.")
+			return false
+		}
 	}
 
-	function updateStatus(id: string, status: PrStatus) {
-		setRecords(prev => prev.map(record => (record.id === id ? { ...record, status } : record)))
+	async function updateStatus(prNo: string, status: PrStatus) {
+		try {
+			await updateMutation.mutateAsync({ id: prNo, status })
+		} catch {
+			// silently fail — could add a toast here
+		}
 	}
 
-	function deleteRecord(id: string) {
-		setRecords(prev => prev.filter(record => record.id !== id))
+	async function deleteRecord(prNo: string) {
+		try {
+			await deleteMutation.mutateAsync({ id: prNo })
+		} catch {
+			// silently fail
+		}
 	}
 
-	if (isHydrating) {
+	const headerContent = (
+		<ModuleHeaderActions
+			createLabel="Create Purchase Request"
+			onCreate={openCreateModal}
+			storyTitle="Purchase Request User Stories"
+			story="As an End User, I want to create and track Purchase Requests so procurement can process needed items with complete controls and approvals."
+			regulatoryBasis="GAM Volume II prescribed Purchase Request (PR) form."
+			schemaTables={[
+				{
+					name: "purchase_requests",
+					columns: ["id", "prNo", "projectTitle", "purpose", "entityName", "fundCluster", "fundSource", "fundType", "officeSection", "responsibilityCenterCode", "status", "requestedById", "approvedById", "officeId", "remarks", "createdAt", "updatedAt"],
+				},
+				{
+					name: "purchase_request_items",
+					columns: ["id", "purchaseRequestId", "lineNo", "stockNo", "unit", "itemDescription", "quantity", "unitCost", "totalCost", "remarks", "createdAt", "updatedAt"],
+				},
+			]}
+			acceptanceChecks={[
+				"Search and status filter are positioned above the PR table.",
+				"PR records are listed with item totals and workflow status.",
+				"Create action is available in the header and opens modal with document preview.",
+			]}
+		/>
+	)
+
+	if (query.isLoading) {
 		return (
 			<PsmsModulePage
 				title="Purchase Request (PR)"
 				description="Purchase Request (PR) management with modal creation workflow and live document preview."
-				headerChildren={
-					<ModuleHeaderActions
-						createLabel="Create Purchase Request"
-						onCreate={openCreateModal}
-						storyTitle="Purchase Request User Stories"
-						story="As an End User, I want to create and track Purchase Requests so procurement can process needed items with complete controls and approvals."
-						regulatoryBasis="GAM Volume II prescribed Purchase Request (PR) form."
-						schemaTables={[
-							{
-								name: "purchase_requests",
-								columns: ["id", "prNo", "projectTitle", "purpose", "entityName", "fundCluster", "fundSource", "fundType", "officeSection", "responsibilityCenterCode", "status", "requestedById", "approvedById", "officeId", "remarks", "createdAt", "updatedAt"],
-							},
-							{
-								name: "purchase_request_items",
-								columns: ["id", "purchaseRequestId", "lineNo", "stockNo", "unit", "itemDescription", "quantity", "unitCost", "totalCost", "remarks", "createdAt", "updatedAt"],
-							},
-						]}
-						acceptanceChecks={[
-							"Search and status filter are positioned above the PR table.",
-							"PR records are listed with item totals and workflow status.",
-							"Create action is available in the header and opens modal with document preview.",
-						]}
-					/>
-				}
+				headerChildren={headerContent}
 			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
@@ -286,30 +270,7 @@ export default function Page() {
 		<PsmsModulePage
 			title="Purchase Request (PR)"
 			description="Purchase Request (PR) management with modal creation workflow and live document preview."
-			headerChildren={
-				<ModuleHeaderActions
-					createLabel="Create Purchase Request"
-					onCreate={openCreateModal}
-					storyTitle="Purchase Request User Stories"
-					story="As an End User, I want to create and track Purchase Requests so procurement can process needed items with complete controls and approvals."
-					regulatoryBasis="GAM Volume II prescribed Purchase Request (PR) form."
-					schemaTables={[
-						{
-							name: "purchase_requests",
-							columns: ["id", "prNo", "projectTitle", "purpose", "entityName", "fundCluster", "fundSource", "fundType", "officeSection", "responsibilityCenterCode", "status", "requestedById", "approvedById", "officeId", "remarks", "createdAt", "updatedAt"],
-						},
-						{
-							name: "purchase_request_items",
-							columns: ["id", "purchaseRequestId", "lineNo", "stockNo", "unit", "itemDescription", "quantity", "unitCost", "totalCost", "remarks", "createdAt", "updatedAt"],
-						},
-					]}
-					acceptanceChecks={[
-						"Search and status filter are positioned above the PR table.",
-						"PR records are listed with item totals and workflow status.",
-						"Create action is available in the header and opens modal with document preview.",
-					]}
-				/>
-			}
+			headerChildren={headerContent}
 		>
 			<div className="space-y-4">
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
@@ -376,7 +337,7 @@ export default function Page() {
 										</td>
 										<td className="px-3 py-2 text-right">{record.items.length}</td>
 										<td className="px-3 py-2 text-right">
-											{formatCurrency(record.items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0))}
+											{formatCurrency(record.items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitCost), 0))}
 										</td>
 										<td className="px-3 py-2">
 											<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{record.status}</span>
@@ -386,21 +347,25 @@ export default function Page() {
 												row={record}
 												onView={target => setSearch(target.prNo)}
 												onEdit={target => setSearch(target.prNo)}
-												onDelete={target => deleteRecord(target.id)}
+												onDelete={target => { void deleteRecord(target.prNo) }}
 												customActions={[
-													{ label: "Submit", onClick: target => updateStatus(target.id, "Submitted") },
-													{ label: "Approve", onClick: target => updateStatus(target.id, "Approved") },
+													{ label: "Submit", onClick: target => { void updateStatus(target.prNo, "Submitted") } },
+													{ label: "Approve", onClick: target => { void updateStatus(target.prNo, "Approved") } },
 												]}
 											/>
 										</td>
 									</tr>
 								))}
+								{paginatedRecords.length === 0 && (
+									<tr>
+										<td className="px-3 py-6 text-center text-muted-foreground" colSpan={7}>No purchase requests found.</td>
+									</tr>
+								)}
 							</tbody>
 						</table>
 					</div>
 					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 				</div>
-
 			</div>
 
 			<CreateRecordModal
@@ -411,10 +376,10 @@ export default function Page() {
 				createLabel="Create Purchase Request"
 				onReset={resetCreateForm}
 				error={formError}
-				onCreate={() => {
-					if (createPurchaseRequest()) {
-						setIsCreateOpen(false)
-					}
+				loading={createMutation.isPending}
+				onCreate={async () => {
+					const ok = await createPurchaseRequest()
+					if (ok) setIsCreateOpen(false)
 				}}
 				form={
 					<Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -425,18 +390,13 @@ export default function Page() {
 
 						<TabsContent value="basic" className="mt-4 space-y-3">
 							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
-								<div className="flex items-center justify-between">
-									<div>
-										<p className="text-xs font-medium text-muted-foreground">Auto-Generated PR Number</p>
-										<p className="text-3xl font-semibold text-slate-700">{prNo}</p>
-									</div>
-									<button onClick={refreshPrNo} className="rounded-md border bg-white px-3 py-1 text-xs">Refresh</button>
-								</div>
+								<p className="text-xs font-medium text-muted-foreground">PR Number</p>
+								<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
 							</div>
 
-							<input value={basicForm.projectTitle} onChange={event => setBasicForm(prev => ({ ...prev, projectTitle: event.target.value }))} placeholder="Project Title" className="w-full rounded-md border px-3 py-2 text-sm" />
-							<textarea value={basicForm.purpose} onChange={event => setBasicForm(prev => ({ ...prev, purpose: event.target.value }))} placeholder="Purpose" className="w-full rounded-md border px-3 py-2 text-sm" rows={3} />
-							<input value={basicForm.entityName} onChange={event => setBasicForm(prev => ({ ...prev, entityName: event.target.value }))} placeholder="Entity Name" className="w-full rounded-md border px-3 py-2 text-sm" />
+							<input value={basicForm.projectTitle} onChange={event => setBasicForm(prev => ({ ...prev, projectTitle: event.target.value }))} placeholder="Project Title *" className="w-full rounded-md border px-3 py-2 text-sm" />
+							<textarea value={basicForm.purpose} onChange={event => setBasicForm(prev => ({ ...prev, purpose: event.target.value }))} placeholder="Purpose *" className="w-full rounded-md border px-3 py-2 text-sm" rows={3} />
+							<input value={basicForm.entityName} onChange={event => setBasicForm(prev => ({ ...prev, entityName: event.target.value }))} placeholder="Entity Name *" className="w-full rounded-md border px-3 py-2 text-sm" />
 							<select value={basicForm.fundCluster} onChange={event => setBasicForm(prev => ({ ...prev, fundCluster: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
 								<option value="">Select fund cluster (required)</option>
 								<option>Regular Agency Fund</option>
@@ -456,7 +416,7 @@ export default function Page() {
 								</select>
 							</div>
 							<div className="grid gap-2 md:grid-cols-2">
-								<input value={basicForm.officeSection} onChange={event => setBasicForm(prev => ({ ...prev, officeSection: event.target.value }))} placeholder="Office/Section" className="w-full rounded-md border px-3 py-2 text-sm" />
+								<input value={basicForm.officeSection} onChange={event => setBasicForm(prev => ({ ...prev, officeSection: event.target.value }))} placeholder="Office/Section *" className="w-full rounded-md border px-3 py-2 text-sm" />
 								<input value={basicForm.responsibilityCenterCode} onChange={event => setBasicForm(prev => ({ ...prev, responsibilityCenterCode: event.target.value }))} placeholder="Responsibility Center Code" className="w-full rounded-md border px-3 py-2 text-sm" />
 							</div>
 							<div className="grid gap-2 md:grid-cols-2">
@@ -487,8 +447,8 @@ export default function Page() {
 												<td className="border p-2">{item.unit}</td>
 												<td className="border p-2">{item.description}</td>
 												<td className="border p-2 text-right">{item.quantity}</td>
-												<td className="border p-2 text-right">{formatCurrency(item.unitCost)}</td>
-												<td className="border p-2 text-right">{formatCurrency(item.quantity * item.unitCost)}</td>
+												<td className="border p-2 text-right">{formatCurrency(Number(item.unitCost))}</td>
+												<td className="border p-2 text-right">{formatCurrency(Number(item.quantity) * Number(item.unitCost))}</td>
 												<td className="border p-2"><button onClick={() => removeItem(item.id)} className="rounded border px-2 py-1 text-xs">Remove</button></td>
 											</tr>
 										))}
@@ -504,7 +464,7 @@ export default function Page() {
 							<div className="grid gap-2 md:grid-cols-5">
 								<input value={itemDraft.stockNo} onChange={event => setItemDraft(prev => ({ ...prev, stockNo: event.target.value }))} placeholder="Stock/Property No." className="rounded-md border px-3 py-2 text-sm" />
 								<input value={itemDraft.unit} onChange={event => setItemDraft(prev => ({ ...prev, unit: event.target.value }))} placeholder="Unit" className="rounded-md border px-3 py-2 text-sm" />
-								<input value={itemDraft.description} onChange={event => setItemDraft(prev => ({ ...prev, description: event.target.value }))} placeholder="Description" className="rounded-md border px-3 py-2 text-sm" />
+								<input value={itemDraft.description} onChange={event => setItemDraft(prev => ({ ...prev, description: event.target.value }))} placeholder="Description *" className="rounded-md border px-3 py-2 text-sm" />
 								<input type="number" min={1} value={itemDraft.quantity} onChange={event => setItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
 								<input type="number" min={0} value={itemDraft.unitCost} onChange={event => setItemDraft(prev => ({ ...prev, unitCost: event.target.value }))} placeholder="Unit Cost" className="rounded-md border px-3 py-2 text-sm" />
 							</div>
@@ -523,7 +483,7 @@ export default function Page() {
 							<tbody>
 								<tr>
 									<td className="border p-2">Office/Section: {basicForm.officeSection || "-"}</td>
-									<td className="border p-2">PR No.: {prNo}</td>
+									<td className="border p-2">PR No.: Auto-generated</td>
 									<td className="border p-2">Date: {new Date().toLocaleDateString("en-PH")}</td>
 								</tr>
 								<tr>
@@ -551,8 +511,8 @@ export default function Page() {
 										<td className="border p-2">{item.unit}</td>
 										<td className="border p-2">{item.description}</td>
 										<td className="border p-2 text-right">{item.quantity}</td>
-										<td className="border p-2 text-right">{formatCurrency(item.unitCost)}</td>
-										<td className="border p-2 text-right">{formatCurrency(item.quantity * item.unitCost)}</td>
+										<td className="border p-2 text-right">{formatCurrency(Number(item.unitCost))}</td>
+										<td className="border p-2 text-right">{formatCurrency(Number(item.quantity) * Number(item.unitCost))}</td>
 									</tr>
 								))}
 								<tr>

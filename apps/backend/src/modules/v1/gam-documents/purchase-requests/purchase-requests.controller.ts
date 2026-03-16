@@ -1,33 +1,47 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post } from "@nestjs/common"
+import { Controller } from "@nestjs/common"
+import { Implement } from "@orpc/nest"
+import { implement } from "@orpc/server"
+
+import { v1 } from "@/config/api-versions.config"
 
 import { PurchaseRequestsService } from "./purchase-requests.service"
 
-@Controller({ path: "purchase-requests", version: "1" })
+@Controller()
 export class PurchaseRequestsController {
 	constructor(private readonly service: PurchaseRequestsService) {}
 
-	@Get()
-	list() {
-		return this.service.list()
+	@Implement(v1.purchaseRequests.list)
+	async list() {
+		return implement(v1.purchaseRequests.list).handler(async () => {
+			return this.service.list()
+		})
 	}
 
-	@Get(":id")
-	get(@Param("id", ParseIntPipe) id: number) {
-		return this.service.get(id)
+	@Implement(v1.purchaseRequests.get)
+	async get() {
+		return implement(v1.purchaseRequests.get).handler(async ({ input }) => {
+			return this.service.get(input.id)
+		})
 	}
 
-	@Post()
-	create(@Body() payload: Record<string, unknown>) {
-		return this.service.create(payload)
+	@Implement(v1.purchaseRequests.create)
+	async create() {
+		return implement(v1.purchaseRequests.create).handler(async ({ input }) => {
+			return this.service.createPR(input)
+		})
 	}
 
-	@Patch(":id")
-	update(@Param("id", ParseIntPipe) id: number, @Body() payload: Record<string, unknown>) {
-		return this.service.update(id, payload)
+	@Implement(v1.purchaseRequests.update)
+	async update() {
+		return implement(v1.purchaseRequests.update).handler(async ({ input }) => {
+			return this.service.updatePR(input)
+		})
 	}
 
-	@Delete(":id")
-	remove(@Param("id", ParseIntPipe) id: number) {
-		return this.service.remove(id)
+	@Implement(v1.purchaseRequests.delete)
+	async remove() {
+		return implement(v1.purchaseRequests.delete).handler(async ({ input }) => {
+			return this.service.removePR(input.id)
+		})
 	}
 }
