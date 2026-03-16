@@ -45,14 +45,14 @@ export function EditModal<TData>({
 				<div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
 					<div className="grid gap-4">{children}</div>
 				</div>
-				<DialogFooter className="mt-0">
+				<div className="flex justify-end gap-2 border-t bg-white px-6 py-4">
 					<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
 						Cancel
 					</Button>
 					<Button type="submit" onClick={onSubmit} disabled={isLoading}>
 						{isLoading ? "Saving..." : submitLabel}
 					</Button>
-				</DialogFooter>
+				</div>
 			</DialogContent>
 		</Dialog>
 	)
