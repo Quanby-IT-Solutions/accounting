@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { orpc } from "@/lib/orpc"
+import { orpc } from "@/services/orpc/client"
 
 export function useRpcppeReportsQuery() {
 	return useQuery(orpc.rpcppeReports.list.queryOptions())
@@ -35,3 +35,4 @@ export function useDeleteRpcppeReportMutation() {
 		},
 	})
 }
+
