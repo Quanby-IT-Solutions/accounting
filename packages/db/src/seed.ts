@@ -27,7 +27,9 @@ import {
 	iiruspReportItems,
 	iiruspReports,
 	inspectionAndAcceptanceReports,
+	inventoryBatches,
 	inventoryCustodianSlips,
+	items,
 	itrReportItems,
 	itrReports,
 	offices,
@@ -105,6 +107,19 @@ const officeRows = Array.from({ length: 5 }, (_, i) => ({
 	buildingId: buildingRows[i]?.id ?? null,
 	name: `Seed Office ${i + 1}`,
 	roomNumber: `R-${100 + i}`,
+}))
+
+const itemRows = Array.from({ length: 5 }, (_, i) => ({
+	stockNo: `SEED-STK-${String(i + 1).padStart(4, "0")}`,
+	description: `Seed Catalog Item ${i + 1}`,
+	unit: "pcs",
+	category: (i % 3 === 0 ? "Supplies" : i % 3 === 1 ? "Semi-Expendable" : "PPE") as
+		| "Supplies"
+		| "Semi-Expendable"
+		| "PPE",
+	estimatedUsefulLifeMonths: i % 3 === 0 ? null : 36 + i * 6,
+	createdAt: plusDays(-(20 + i)),
+	updatedAt: plusDays(-(10 + i)),
 }))
 
 const userRows = [
@@ -981,15 +996,15 @@ const gamCollectionRows = [
 			requestedBy: userRows[3]?.name ?? "Seed End User",
 			designation: "Admin Aide II",
 			approvedBy: userRows[1]?.name ?? "Seed Supply Officer",
-			items: [
-				{
-					id: `ITEM-${i + 1}-1`,
-					stockNo: `STK-${i + 1}-1`,
-					unit: "pcs",
-					description: `Seed Item ${i + 1}`,
-					quantity: i + 1,
-					unitCost: 100 * (i + 1),
-				},
+					items: [
+						{
+							id: `ITEM-${i + 1}-1`,
+							stockNo: itemRows[i]?.stockNo ?? `SEED-STK-${String(i + 1).padStart(4, "0")}`,
+							unit: "pcs",
+							description: `Seed Item ${i + 1}`,
+							quantity: i + 1,
+							unitCost: 100 * (i + 1),
+						},
 			],
 			status: row.status === "Submitted" ? "Submitted" : "Draft",
 			createdAt: row.createdAt.toISOString(),
@@ -1347,6 +1362,7 @@ async function cleanup() {
 	await db.delete(documentApprovalSteps).where(like(documentApprovalSteps.actionRemarks, "Seed%"))
 	await db.delete(documentApprovals).where(like(documentApprovals.documentNo, "SEED-%"))
 	await db.delete(approvalWorkflows).where(like(approvalWorkflows.name, "Seed Workflow%"))
+	await db.delete(inventoryBatches).where(like(inventoryBatches.batchNo, "SEED-%"))
 	await db.delete(compileReports).where(like(compileReports.compileNo, "SEED-%"))
 	await db.delete(iiruspReports).where(like(iiruspReports.iiruspNo, "SEED-%"))
 	await db.delete(rpcspReports).where(like(rpcspReports.rpcspNo, "SEED-%"))
@@ -1368,6 +1384,7 @@ async function cleanup() {
 	await db.delete(propertyAcknowledgementReceipts).where(like(propertyAcknowledgementReceipts.parNo, "SEED-%"))
 	await db.delete(inventoryCustodianSlips).where(like(inventoryCustodianSlips.icsNo, "SEED-%"))
 	await db.delete(inspectionAndAcceptanceReports).where(like(inspectionAndAcceptanceReports.iarNo, "SEED-%"))
+	await db.delete(items).where(like(items.stockNo, "SEED-STK-%"))
 	await db.delete(propertyCards).where(like(propertyCards.propertyCardNo, "SEED-%"))
 	await db.delete(stockCards).where(like(stockCards.stockCardNo, "SEED-%"))
 	await db.delete(requisitionAndIssueSlips).where(like(requisitionAndIssueSlips.risNo, "SEED-%"))
@@ -1402,6 +1419,11 @@ async function seed() {
 	await db.insert(departments).values(departmentRows)
 	await db.insert(buildings).values(buildingRows)
 	await db.insert(offices).values(officeRows)
+	const insertedItems = await db
+		.insert(items)
+		.values(itemRows)
+		.returning({ id: items.id, stockNo: items.stockNo })
+	const insertedItemByStockNo = new Map(insertedItems.map(item => [item.stockNo, item.id]))
 
 	const hashedPassword = await hashPasswordForBetterAuth(PASSWORD)
 
@@ -1499,7 +1521,7 @@ async function seed() {
 		insertedPurchaseRequests.map((row, i) => ({
 			purchaseRequestId: row.id,
 			lineNo: 1,
-			stockNo: `STK-${i + 1}-1`,
+			stockNo: itemRows[i]?.stockNo ?? `SEED-STK-${String(i + 1).padStart(4, "0")}`,
 			unit: "pcs",
 			itemDescription: `Seed Item ${i + 1}`,
 			quantity: String(i + 1),
@@ -1532,7 +1554,44 @@ async function seed() {
 			updatedAt: plusDays(-(i + 1)),
 		})),
 	)
-	await db.insert(inspectionAndAcceptanceReports).values(iarRows)
+	const insertedIars = await db
+		.insert(inspectionAndAcceptanceReports)
+		.values(
+			iarRows.map((row, i) => ({
+				...row,
+				purchaseRequestId: insertedPurchaseRequests[i]?.id ?? null,
+			})),
+		)
+		.returning({ id: inspectionAndAcceptanceReports.id, purchaseRequestId: inspectionAndAcceptanceReports.purchaseRequestId })
+	await db.insert(inventoryBatches).values(
+		insertedIars.flatMap((iar, i) => {
+			const stockNo = itemRows[i]?.stockNo
+			if (!stockNo) return []
+			const itemId = insertedItemByStockNo.get(stockNo)
+			if (!itemId) return []
+			const qty = Number(i + 1)
+			const unitCost = Number(100 * (i + 1))
+			return [
+				{
+					itemId,
+					iarId: iar.id,
+					batchNo: `SEED-BATCH-${String(i + 1).padStart(4, "0")}`,
+					manufacturingDate: plusDays(-(30 + i)),
+					expiryDate: plusDays(120 + i * 10),
+					initialQty: qty.toString(),
+					availableQty: qty.toString(),
+					unitCost: unitCost.toString(),
+					acquisitionDate: iarRows[i]?.deliveryDate ?? null,
+					accumulatedDepreciation: "0",
+					bookValue: String(qty * unitCost),
+					warehouseLocation: `WH-${i + 1}`,
+					status: "Available",
+					createdAt: plusDays(-(i + 1)),
+					updatedAt: plusDays(-(i + 1)),
+				},
+			]
+		}),
+	)
 	await db.insert(inventoryCustodianSlips).values(icsRows)
 	const insertedParRows = await db
 		.insert(propertyAcknowledgementReceipts)
@@ -2078,6 +2137,8 @@ async function seed() {
 	console.log("- departments")
 	console.log("- buildings")
 	console.log("- offices")
+	console.log("- items")
+	console.log("- inventory_batches")
 	console.log("- users")
 	console.log("- accounts")
 	console.log("- sessions")

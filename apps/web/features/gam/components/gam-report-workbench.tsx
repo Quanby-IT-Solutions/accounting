@@ -18,7 +18,6 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { IirupPreview } from "@/features/gam/components/iirup-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { PtrPreview } from "@/features/gam/components/ptr-preview"
 import {
 	ModuleMetricCard,
 	ModulePagination,
@@ -28,6 +27,7 @@ import {
 } from "@/features/gam/components/module-primitives"
 import { PPELCPreview } from "@/features/gam/components/ppelc-preview"
 import { PropertyCardPreview } from "@/features/gam/components/property-card-preview"
+import { PtrPreview } from "@/features/gam/components/ptr-preview"
 import { RISForm } from "@/features/gam/components/ris-form"
 import { RISPreview } from "@/features/gam/components/ris-preview"
 import { SplcEntryForm } from "@/features/gam/components/splc-entry-form"
@@ -132,6 +132,10 @@ function buildRecordId(reportCode: string, index: number) {
 function buildInitialForm(fields: GamField[]) {
 	return fields.reduce<Record<string, string>>((acc, field) => {
 		if (field.type === "select" && field.options && field.options.length > 0) {
+			if (field.placeholder) {
+				acc[field.id] = ""
+				return acc
+			}
 			const firstOption = field.options[0]
 			acc[field.id] = firstOption ?? ""
 			return acc
@@ -167,9 +171,51 @@ function getTableRowValues(row: Partial<GamRow> | null | undefined): Record<stri
 	return row.tableRows
 }
 
+function normalizeGamStatus(value: unknown): GamStatus {
+	if (value === "Submitted") return "Submitted"
+	if (value === "Approved") return "Approved"
+	if (value === "Closed") return "Closed"
+	if (value === "Returned") return "Returned"
+	if (value === "Cancelled") return "Cancelled"
+	return "Draft"
+}
+
+function normalizeGamRow(
+	row: Partial<GamRow> | null | undefined,
+	index: number,
+	reportCode: string
+): GamRow {
+	const safeId =
+		typeof row?.id === "string" && row.id.trim().length > 0
+			? row.id
+			: buildRecordId(reportCode, index + 1)
+	const safeUpdatedAt =
+		typeof row?.updatedAt === "string" && row.updatedAt.trim().length > 0
+			? row.updatedAt
+			: new Date().toISOString()
+	const safeUpdatedBy =
+		typeof row?.updatedBy === "string" && row.updatedBy.trim().length > 0
+			? row.updatedBy
+			: "reports.user"
+
+	return {
+		id: safeId,
+		values: getRowValues(row),
+		tableRows: getTableRowValues(row),
+		status: normalizeGamStatus(row?.status),
+		note: typeof row?.note === "string" ? row.note : undefined,
+		updatedAt: safeUpdatedAt,
+		updatedBy: safeUpdatedBy,
+	}
+}
+
 function buildInitialTableRow(tableFields: GamTableField[]) {
 	return tableFields.reduce<Record<string, string>>((acc, field) => {
 		if (field.type === "select" && field.options && field.options.length > 0) {
+			if (field.placeholder) {
+				acc[field.id] = ""
+				return acc
+			}
 			const firstOption = field.options[0]
 			acc[field.id] = firstOption ?? ""
 			return acc
@@ -372,6 +418,8 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 			columns: [
 				"id",
 				"parNo",
+				"purchaseRequestRef",
+				"pickingStrategy",
 				"entityName",
 				"fundCluster",
 				"propertyNo",
@@ -391,6 +439,8 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 					columns: [
 						"id",
 						"parNo",
+						"purchaseRequestRef",
+						"pickingStrategy",
 						"entityName",
 						"fundCluster",
 						"propertyNo",
@@ -428,6 +478,8 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 			columns: [
 				"id",
 				"icsNo",
+				"purchaseRequestRef",
+				"pickingStrategy",
 				"entityName",
 				"fundCluster",
 				"quantity",
@@ -633,12 +685,14 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 			table: "requisition_and_issue_slips",
 			columns: [
 				"risNo",
-				"requestRef",
-				"itemName",
-				"stockOnHand",
-				"quantityIssued",
-				"requisitioner",
-				"approver",
+				"purchaseRequestRef",
+				"pickingStrategy",
+				"entityName",
+				"fundCluster",
+				"division",
+				"officeName",
+				"responsibilityCenterCode",
+				"purpose",
 				"issueDate",
 				"status",
 			],
@@ -647,6 +701,7 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 			table: "inspection_and_acceptance_reports",
 			columns: [
 				"iarNo",
+				"purchaseRequestId",
 				"poNo",
 				"supplier",
 				"deliveryDate",
@@ -655,6 +710,49 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 				"rejectedQty",
 				"inspectionRemarks",
 				"status",
+			],
+			tables: [
+				{
+					name: "inspection_and_acceptance_reports",
+					columns: [
+						"id",
+						"iarNo",
+						"purchaseRequestId",
+						"poNo",
+						"supplier",
+						"deliveryDate",
+						"itemName",
+						"acceptedQty",
+						"rejectedQty",
+						"inspectionRemarks",
+						"status",
+						"inspectedById",
+						"approvedById",
+						"createdAt",
+						"updatedAt",
+					],
+				},
+				{
+					name: "inventory_batches",
+					columns: [
+						"id",
+						"itemId",
+						"iarId",
+						"batchNo",
+						"manufacturingDate",
+						"expiryDate",
+						"initialQty",
+						"availableQty",
+						"unitCost",
+						"acquisitionDate",
+						"accumulatedDepreciation",
+						"bookValue",
+						"warehouseLocation",
+						"status",
+						"createdAt",
+						"updatedAt",
+					],
+				},
 			],
 		},
 		RSMI: {
@@ -898,7 +996,7 @@ function renderFieldInput(field: GamField, value: string, onChange: (value: stri
 		const transferTypes = ["Donation", "Reassignment", "Relocate", "Others"]
 		return (
 			<div className="space-y-2 rounded-md border p-3">
-				{transferTypes.map((type) => (
+				{transferTypes.map(type => (
 					<div key={type} className="flex items-center gap-2">
 						<input
 							type="radio"
@@ -906,7 +1004,7 @@ function renderFieldInput(field: GamField, value: string, onChange: (value: stri
 							name="transferType"
 							value={type}
 							checked={value === type}
-							onChange={(e) => onChange(e.target.value)}
+							onChange={e => onChange(e.target.value)}
 							className="h-4 w-4"
 						/>
 						<label htmlFor={`transferType-${type}`} className="text-sm">
@@ -950,6 +1048,7 @@ function renderFieldInput(field: GamField, value: string, onChange: (value: stri
 				onChange={event => onChange(event.target.value)}
 				className="w-full rounded-md border px-3 py-2 text-sm"
 			>
+				{field.placeholder && <option value="">{field.placeholder}</option>}
 				{(field.options ?? []).map(option => (
 					<option key={option} value={option}>
 						{option}
@@ -1025,7 +1124,11 @@ export function GamReportWorkbench({
 		}
 	}, [internalRowsState.isHydrating, internalRowsState.value])
 
-	const rows = (useExternalData ? externalRows : localRows) ?? builtInitialRows
+	const rows = useMemo<GamRow[]>(() => {
+		const sourceRows = (useExternalData ? externalRows : localRows) ?? builtInitialRows
+		if (!Array.isArray(sourceRows)) return []
+		return sourceRows.map((row, index) => normalizeGamRow(row, index, reportCode))
+	}, [useExternalData, externalRows, localRows, builtInitialRows, reportCode])
 	const setRows = useExternalData
 		? (((_val: React.SetStateAction<GamRow[]>) => {}) as React.Dispatch<
 				React.SetStateAction<GamRow[]>
@@ -1639,240 +1742,293 @@ export function GamReportWorkbench({
 							</TabsList>
 
 							<TabsContent value="basic" className="mt-6 space-y-8">
-    {reportCode === "PTR" ? (
-        <>
-            {/* Document Information Section */}
-            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-                <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
-                    <h3 className="text-sm font-medium text-slate-900">Document Information</h3>
-                </div>
-                <div className="p-6">
-                    <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
-                        {["entityName", "fundCluster", "fromAccountableOfficerAgencyFundCluster", "toAccountableOfficerAgencyFundCluster", "ptrDate"].map(id => {
-                            const field = fields.find(f => f.id === id);
-                            if (!field) return null;
-                            const isFullWidth = ["fromAccountableOfficerAgencyFundCluster", "toAccountableOfficerAgencyFundCluster"].includes(id);
-                            
-                            return (
-                                <div key={field.id} className={isFullWidth ? "md:col-span-2" : ""}>
-                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                                        {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
-                                    </label>
-                                    {renderFieldInput(field, form[field.id] ?? "", value =>
-                                        setForm(prev => ({ ...prev, [field.id]: value }))
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-            </div>
+								{reportCode === "PTR" ? (
+									<>
+										{/* Document Information Section */}
+										<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+											<div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+												<h3 className="text-sm font-medium text-slate-900">Document Information</h3>
+											</div>
+											<div className="p-6">
+												<div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+													{[
+														"entityName",
+														"fundCluster",
+														"fromAccountableOfficerAgencyFundCluster",
+														"toAccountableOfficerAgencyFundCluster",
+														"ptrDate",
+													].map(id => {
+														const field = fields.find(f => f.id === id)
+														if (!field) return null
+														const isFullWidth = [
+															"fromAccountableOfficerAgencyFundCluster",
+															"toAccountableOfficerAgencyFundCluster",
+														].includes(id)
 
-            {/* Transfer Details Section */}
-            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-                <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
-                    <h3 className="text-sm font-medium text-slate-900">Transfer Details</h3>
-                </div>
-                <div className="p-6">
-                    <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
-                        {/* Transfer Type */}
-                        {["transferType"].map(id => {
-                            const field = fields.find(f => f.id === id);
-                            if (!field) return null;
-                            return (
-                                <div key={field.id}>
-                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                                        {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
-                                    </label>
-                                    {renderFieldInput(field, form[field.id] ?? "", value =>
-                                        setForm(prev => ({ ...prev, [field.id]: value }))
-                                    )}
-                                </div>
-                            );
-                        })}
+														return (
+															<div key={field.id} className={isFullWidth ? "md:col-span-2" : ""}>
+																<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																	{field.label}
+																	{field.required ? <span className="text-slate-500"> *</span> : ""}
+																</label>
+																{renderFieldInput(field, form[field.id] ?? "", value =>
+																	setForm(prev => ({ ...prev, [field.id]: value }))
+																)}
+															</div>
+														)
+													})}
+												</div>
+											</div>
+										</div>
 
-                        {/* Others Specify (conditionally rendered next to Transfer Type) */}
-                        {form["transferType"] === "Others" ? (() => {
-                            const field = fields.find(f => f.id === "othersSpecify");
-                            if (!field) return null;
-                            return (
-                                <div key={field.id}>
-                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                                        {field.label}
-                                    </label>
-                                    {renderFieldInput(field, form[field.id] ?? "", value =>
-                                        setForm(prev => ({ ...prev, [field.id]: value }))
-                                    )}
-                                </div>
-                            );
-                        })() : (
-                            <div className="hidden md:block"></div> /* Empty grid cell to maintain alignment */
-                        )}
+										{/* Transfer Details Section */}
+										<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+											<div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+												<h3 className="text-sm font-medium text-slate-900">Transfer Details</h3>
+											</div>
+											<div className="p-6">
+												<div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+													{/* Transfer Type */}
+													{["transferType"].map(id => {
+														const field = fields.find(f => f.id === id)
+														if (!field) return null
+														return (
+															<div key={field.id}>
+																<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																	{field.label}
+																	{field.required ? <span className="text-slate-500"> *</span> : ""}
+																</label>
+																{renderFieldInput(field, form[field.id] ?? "", value =>
+																	setForm(prev => ({ ...prev, [field.id]: value }))
+																)}
+															</div>
+														)
+													})}
 
-                        {/* Reason For Transfer (Full Width) */}
-                        {["reasonForTransfer"].map(id => {
-                            const field = fields.find(f => f.id === id);
-                            if (!field) return null;
-                            return (
-                                <div key={field.id} className="md:col-span-2">
-                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                                        {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
-                                    </label>
-                                    {renderFieldInput(field, form[field.id] ?? "", value =>
-                                        setForm(prev => ({ ...prev, [field.id]: value }))
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-            </div>
+													{/* Others Specify (conditionally rendered next to Transfer Type) */}
+													{form["transferType"] === "Others" ? (
+														(() => {
+															const field = fields.find(f => f.id === "othersSpecify")
+															if (!field) return null
+															return (
+																<div key={field.id}>
+																	<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																		{field.label}
+																	</label>
+																	{renderFieldInput(field, form[field.id] ?? "", value =>
+																		setForm(prev => ({ ...prev, [field.id]: value }))
+																	)}
+																</div>
+															)
+														})()
+													) : (
+														<div className="hidden md:block"></div> /* Empty grid cell to maintain alignment */
+													)}
 
-            {/* Signatories Section */}
-            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-                <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
-                    <h3 className="text-sm font-medium text-slate-900">Signatories</h3>
-                </div>
-                <div className="p-6">
-                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                        {[
-                            { label: "Approved By", ids: ["approvedBySig", "approvedByName", "approvedByDesignation", "approvedByDate"] },
-                            { label: "Released / Issued By", ids: ["releasedIssuedBySig", "releasedIssuedByName", "releasedIssuedByDesignation", "releasedIssuedByDate"] },
-                            { label: "Received By", ids: ["receivedBySig", "receivedByName", "receivedByDesignation", "receivedByDate"] },
-                        ].map(section => (
-                            <div key={section.label} className="flex flex-col rounded-lg border border-slate-200 bg-slate-50 p-5 shadow-sm">
-                                <h4 className="mb-5 text-xs font-bold uppercase tracking-wider text-slate-500">
-                                    {section.label}
-                                </h4>
-                                <div className="flex-1 space-y-4">
-                                    {section.ids.map(id => {
-                                        const field = fields.find(f => f.id === id);
-                                        if (!field) return null;
-                                        return (
-                                            <div key={field.id}>
-                                                <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                                                    {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
-                                                </label>
-                                                {renderFieldInput(field, form[field.id] ?? "", value =>
-                                                    setForm(prev => ({ ...prev, [field.id]: value }))
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            </div>
-        </>
-    ) : (
-        /* Default Layout for non-PTR */
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-            <div className="p-6">
-                <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
-                    {fields
-                        .filter(field => {
-                            if (field.id === "othersSpecify" && form["transferType"] !== "Others") return false;
-                            return true;
-                        })
-                        .map(field => {
-                            // Automatically expand known long fields or standard textareas if id implies it
-                            const isLongField = ["reasonForTransfer", "description", "remarks"].some(term => field.id.toLowerCase().includes(term));
-                            
-                            return (
-                                <div key={field.id} className={isLongField ? "md:col-span-2" : ""}>
-                                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                                        {field.label}{field.required ? <span className="text-slate-500"> *</span> : ""}
-                                    </label>
-                                    {renderFieldInput(field, form[field.id] ?? "", value =>
-                                        setForm(prev => ({ ...prev, [field.id]: value }))
-                                    )}
-                                </div>
-                            );
-                        })}
-                </div>
-            </div>
-        </div>
-    )}
-</TabsContent>
+													{/* Reason For Transfer (Full Width) */}
+													{["reasonForTransfer"].map(id => {
+														const field = fields.find(f => f.id === id)
+														if (!field) return null
+														return (
+															<div key={field.id} className="md:col-span-2">
+																<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																	{field.label}
+																	{field.required ? <span className="text-slate-500"> *</span> : ""}
+																</label>
+																{renderFieldInput(field, form[field.id] ?? "", value =>
+																	setForm(prev => ({ ...prev, [field.id]: value }))
+																)}
+															</div>
+														)
+													})}
+												</div>
+											</div>
+										</div>
 
-<TabsContent value="details" className="mt-6 space-y-4">
-    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
-                <thead className="bg-slate-50">
-                    <tr>
-                        {tableFields.map(field => (
-                            <th 
-                                key={`table-header-${field.id}`} 
-                                className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500"
-                            >
-                                {field.label}
-                            </th>
-                        ))}
-                        <th className="w-24 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
-                            Action
-                        </th>
-                    </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 bg-white">
-                    {tableRows.length === 0 ? (
-                        <tr>
-                            <td
-                                colSpan={tableFields.length + 1}
-                                className="px-4 py-12 text-center"
-                            >
-                                <span className="block text-sm font-medium text-slate-700">No items added</span>
-                                <span className="mt-1 block text-sm text-slate-500">Click "Add Row" below to input details.</span>
-                            </td>
-                        </tr>
-                    ) : (
-                        tableRows.map((row, rowIndex) => (
-                            <tr key={rowIndex} className="hover:bg-slate-50/50 transition-colors">
-                                {tableFields.map(field => (
-                                    <td key={`${rowIndex}-${field.id}`} className="px-4 py-3 align-top">
-                                        {renderFieldInput(field, row[field.id] ?? "", value =>
-                                            setTableRows(prev =>
-                                                prev.map((r, i) =>
-                                                    i === rowIndex ? { ...r, [field.id]: value } : r
-                                                )
-                                            )
-                                        )}
-                                    </td>
-                                ))}
-                                <td className="px-4 py-3 text-center align-top">
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
-                                        }
-                                        className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-1"
-                                    >
-                                        Remove
-                                    </button>
-                                </td>
-                            </tr>
-                        ))
-                    )}
-                </tbody>
-            </table>
-        </div>
-        
-        {/* Footer Action Area */}
-        <div className="border-t border-slate-200 bg-slate-50 px-4 py-3">
-            <button
-                type="button"
-                onClick={() =>
-                    setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
-                }
-                className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-1 transition-colors"
-            >
-                + Add Row
-            </button>
-        </div>
-    </div>
-</TabsContent>
+										{/* Signatories Section */}
+										<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+											<div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+												<h3 className="text-sm font-medium text-slate-900">Signatories</h3>
+											</div>
+											<div className="p-6">
+												<div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+													{[
+														{
+															label: "Approved By",
+															ids: [
+																"approvedBySig",
+																"approvedByName",
+																"approvedByDesignation",
+																"approvedByDate",
+															],
+														},
+														{
+															label: "Released / Issued By",
+															ids: [
+																"releasedIssuedBySig",
+																"releasedIssuedByName",
+																"releasedIssuedByDesignation",
+																"releasedIssuedByDate",
+															],
+														},
+														{
+															label: "Received By",
+															ids: [
+																"receivedBySig",
+																"receivedByName",
+																"receivedByDesignation",
+																"receivedByDate",
+															],
+														},
+													].map(section => (
+														<div
+															key={section.label}
+															className="flex flex-col rounded-lg border border-slate-200 bg-slate-50 p-5 shadow-sm"
+														>
+															<h4 className="mb-5 text-xs font-bold tracking-wider text-slate-500 uppercase">
+																{section.label}
+															</h4>
+															<div className="flex-1 space-y-4">
+																{section.ids.map(id => {
+																	const field = fields.find(f => f.id === id)
+																	if (!field) return null
+																	return (
+																		<div key={field.id}>
+																			<label className="mb-1.5 block text-xs font-medium text-slate-700">
+																				{field.label}
+																				{field.required ? (
+																					<span className="text-slate-500"> *</span>
+																				) : (
+																					""
+																				)}
+																			</label>
+																			{renderFieldInput(field, form[field.id] ?? "", value =>
+																				setForm(prev => ({ ...prev, [field.id]: value }))
+																			)}
+																		</div>
+																	)
+																})}
+															</div>
+														</div>
+													))}
+												</div>
+											</div>
+										</div>
+									</>
+								) : (
+									/* Default Layout for non-PTR */
+									<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+										<div className="p-6">
+											<div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+												{fields
+													.filter(field => {
+														if (field.id === "othersSpecify" && form["transferType"] !== "Others")
+															return false
+														return true
+													})
+													.map(field => {
+														// Automatically expand known long fields or standard textareas if id implies it
+														const isLongField = [
+															"reasonForTransfer",
+															"description",
+															"remarks",
+														].some(term => field.id.toLowerCase().includes(term))
+
+														return (
+															<div key={field.id} className={isLongField ? "md:col-span-2" : ""}>
+																<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																	{field.label}
+																	{field.required ? <span className="text-slate-500"> *</span> : ""}
+																</label>
+																{renderFieldInput(field, form[field.id] ?? "", value =>
+																	setForm(prev => ({ ...prev, [field.id]: value }))
+																)}
+															</div>
+														)
+													})}
+											</div>
+										</div>
+									</div>
+								)}
+							</TabsContent>
+
+							<TabsContent value="details" className="mt-6 space-y-4">
+								<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+									<div className="overflow-x-auto">
+										<table className="min-w-full divide-y divide-slate-200 text-sm">
+											<thead className="bg-slate-50">
+												<tr>
+													{tableFields.map(field => (
+														<th
+															key={`table-header-${field.id}`}
+															className="px-4 py-3 text-left text-xs font-semibold tracking-wider text-slate-500 uppercase"
+														>
+															{field.label}
+														</th>
+													))}
+													<th className="w-24 px-4 py-3 text-center text-xs font-semibold tracking-wider text-slate-500 uppercase">
+														Action
+													</th>
+												</tr>
+											</thead>
+											<tbody className="divide-y divide-slate-200 bg-white">
+												{tableRows.length === 0 ? (
+													<tr>
+														<td colSpan={tableFields.length + 1} className="px-4 py-12 text-center">
+															<span className="block text-sm font-medium text-slate-700">
+																No items added
+															</span>
+															<span className="mt-1 block text-sm text-slate-500">
+																Click "Add Row" below to input details.
+															</span>
+														</td>
+													</tr>
+												) : (
+													tableRows.map((row, rowIndex) => (
+														<tr key={rowIndex} className="transition-colors hover:bg-slate-50/50">
+															{tableFields.map(field => (
+																<td key={`${rowIndex}-${field.id}`} className="px-4 py-3 align-top">
+																	{renderFieldInput(field, row[field.id] ?? "", value =>
+																		setTableRows(prev =>
+																			prev.map((r, i) =>
+																				i === rowIndex ? { ...r, [field.id]: value } : r
+																			)
+																		)
+																	)}
+																</td>
+															))}
+															<td className="px-4 py-3 text-center align-top">
+																<button
+																	type="button"
+																	onClick={() =>
+																		setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
+																	}
+																	className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:ring-2 focus:ring-rose-500 focus:ring-offset-1 focus:outline-none"
+																>
+																	Remove
+																</button>
+															</td>
+														</tr>
+													))
+												)}
+											</tbody>
+										</table>
+									</div>
+
+									{/* Footer Action Area */}
+									<div className="border-t border-slate-200 bg-slate-50 px-4 py-3">
+										<button
+											type="button"
+											onClick={() =>
+												setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
+											}
+											className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 focus:ring-2 focus:ring-slate-900 focus:ring-offset-1 focus:outline-none"
+										>
+											+ Add Row
+										</button>
+									</div>
+								</div>
+							</TabsContent>
 						</Tabs>
 					) : (
 						<div className="space-y-3">
