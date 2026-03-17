@@ -17,11 +17,7 @@ export const userRoleEnum = pgEnum("user_role", [
 	"enduser",
 ])
 
-export const itemCategoryEnum = pgEnum("item_category", [
-	"Supplies",
-	"Semi-Expendable",
-	"PPE",
-])
+export const itemCategoryEnum = pgEnum("item_category", ["Supplies", "Semi-Expendable", "PPE"])
 
 // ============================================================================
 // CORE REFERENCE TABLES
@@ -66,27 +62,33 @@ export const items = createTable("items", t => ({
 
 export const inventoryBatches = createTable("inventory_batches", t => ({
 	id: t.serial("id").primaryKey(),
-	itemId: t.integer("item_id").notNull().references(() => items.id, { onDelete: "cascade" }),
+	itemId: t
+		.integer("item_id")
+		.notNull()
+		.references(() => items.id, { onDelete: "cascade" }),
 	iarId: t.integer("iar_id"),
-	
+
 	// Requirement 2.8: Batch & Expiry Monitoring
 	batchNo: t.text("batch_no"),
 	manufacturingDate: t.timestamp("manufacturing_date", { mode: "date" }),
 	expiryDate: t.timestamp("expiry_date", { mode: "date" }),
-	
+
 	// Requirement 2.9: Picking Quantities (FIFO, LIFO, FEFO)
 	initialQty: t.numeric("initial_qty", { precision: 14, scale: 2 }).notNull().default("0"),
 	availableQty: t.numeric("available_qty", { precision: 14, scale: 2 }).notNull().default("0"),
-	
+
 	// Requirement 2.10: Financials & Automated Depreciation
 	unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
 	acquisitionDate: t.timestamp("acquisition_date", { mode: "date" }),
-	accumulatedDepreciation: t.numeric("accumulated_depreciation", { precision: 16, scale: 2 }).notNull().default("0"),
+	accumulatedDepreciation: t
+		.numeric("accumulated_depreciation", { precision: 16, scale: 2 })
+		.notNull()
+		.default("0"),
 	bookValue: t.numeric("book_value", { precision: 16, scale: 2 }).notNull().default("0"),
-	
+
 	warehouseLocation: t.text("warehouse_location"),
 	status: t.text("status").notNull().default("Available"),
-	
+
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
@@ -404,15 +406,15 @@ export const purchaseRequestItems = createTable(
 			.notNull()
 			.references(() => purchaseRequests.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
-		
+
 		// Option 1: Select from Item Catalog (Dropdown)
 		itemId: t.integer("item_id").references(() => items.id, { onDelete: "set null" }),
-		
+
 		// Option 2: Manual Entry (If itemId is null, use these fields)
 		stockNo: t.text("stock_no"),
 		unit: t.text("unit"),
 		itemDescription: t.text("item_description"),
-		
+
 		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
 		unitCost: t.numeric("unit_cost", { precision: 14, scale: 2 }).notNull().default("0"),
 		totalCost: t.numeric("total_cost", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -558,7 +560,9 @@ export const inspectionAndAcceptanceReports = createTable(
 	t => ({
 		id: t.serial("id").primaryKey(),
 		iarNo: t.text("iar_no").notNull().unique(),
-		purchaseRequestId: t.integer("purchase_request_id").references(() => purchaseRequests.id, { onDelete: "set null" }),
+		purchaseRequestId: t
+			.integer("purchase_request_id")
+			.references(() => purchaseRequests.id, { onDelete: "set null" }),
 		poNo: t.text("po_no").notNull(),
 		supplier: t.text("supplier").notNull(),
 		deliveryDate: t.timestamp("delivery_date", { mode: "date" }),
@@ -572,6 +576,31 @@ export const inspectionAndAcceptanceReports = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	})
+)
+
+export const inspectionAndAcceptanceReportItems = createTable(
+	"inspection_and_acceptance_report_items",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		inspectionAndAcceptanceReportId: t
+			.integer("inspection_and_acceptance_report_id")
+			.notNull()
+			.references(() => inspectionAndAcceptanceReports.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		stockNo: t.text("stock_no"),
+		description: t.text("description").notNull(),
+		unit: t.text("unit"),
+		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
+		unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("iar_items_iar_idx").on(t.inspectionAndAcceptanceReportId),
+		index("iar_items_line_idx").on(t.inspectionAndAcceptanceReportId, t.lineNo),
+	]
 )
 
 export const inventoryCustodianSlips = createTable("inventory_custodian_slips", t => ({
@@ -889,11 +918,6 @@ export const rlsddspReports = createTable("rlsddsp_reports", t => ({
 	pageNo: t.text("page_no"),
 	bookNo: t.text("book_no"),
 
-
-
-
-
-	
 	seriesOf: t.text("series_of"),
 	notaryPublic: t.text("notary_public"),
 	incidentType: t.text("incident_type").notNull(),
@@ -1821,6 +1845,7 @@ export const schema = Object.assign(
 		propertyCards,
 		propertyCardEntries,
 		inspectionAndAcceptanceReports,
+		inspectionAndAcceptanceReportItems,
 		inventoryCustodianSlips,
 		propertyAcknowledgementReceipts,
 		propertyAcknowledgementReceiptItems,

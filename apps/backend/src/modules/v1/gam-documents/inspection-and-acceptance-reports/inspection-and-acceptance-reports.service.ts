@@ -3,6 +3,7 @@ import { desc, eq, inArray } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	inspectionAndAcceptanceReportItems,
 	inspectionAndAcceptanceReports,
 	inventoryBatches,
 	items,
@@ -51,6 +52,16 @@ type PurchaseRequestPostingLine = {
 	totalCost: number
 }
 
+type IarItemPayload = {
+	stockNo: string
+	description: string
+	unit: string
+	quantity: string
+	unitCost: string
+	totalAmount: string
+	remarks: string
+}
+
 @Injectable()
 export class InspectionAndAcceptanceReportsService {
 	private readonly db = createDBClient()
@@ -92,7 +103,7 @@ export class InspectionAndAcceptanceReportsService {
 			iarNo: this.asString(payload.iarNo, current?.iarNo ?? ""),
 			purchaseRequestRef: this.asString(
 				payload.purchaseRequestRef ?? payload.purchaseRequestNo ?? payload.requestRef,
-				"",
+				""
 			),
 			poNo: this.asString(payload.poNo, current?.poNo ?? ""),
 			supplier: this.asString(payload.supplier, current?.supplier ?? ""),
@@ -102,17 +113,41 @@ export class InspectionAndAcceptanceReportsService {
 			rejectedQty: this.asNumericString(payload.rejectedQty, current?.rejectedQty ?? "0"),
 			inspectionRemarks: this.asString(
 				payload.inspectionRemarks ?? payload.remarks,
-				current?.inspectionRemarks ?? "",
+				current?.inspectionRemarks ?? ""
 			),
 			status: this.asString(payload.status, current?.status ?? "Draft"),
 			inspectedById: this.asOptionalString(payload.inspectedById) ?? current?.inspectedById ?? null,
 			approvedById: this.asOptionalString(payload.approvedById) ?? current?.approvedById ?? null,
 			batchNo: this.asString(payload.batchNo, ""),
-			manufacturingDate:
-				this.asDate(payload.manufacturingDate ?? payload.mfgDate) ?? null,
+			manufacturingDate: this.asDate(payload.manufacturingDate ?? payload.mfgDate) ?? null,
 			expiryDate: this.asDate(payload.expiryDate) ?? null,
 			warehouseLocation: this.asString(payload.warehouseLocation, ""),
 		}
+	}
+
+	private normalizeItems(payload: Record<string, unknown>): IarItemPayload[] {
+		const rawItems = payload.items
+		if (!Array.isArray(rawItems)) return []
+		return rawItems
+			.map(item => {
+				if (!item || typeof item !== "object") return null
+				const data = item as Record<string, unknown>
+				const description = this.asString(data.description, "")
+				if (!description) return null
+				const quantity = this.asNumericString(data.quantity, "0")
+				const unitCost = this.asNumericString(data.unitCost, "0")
+				const fallbackTotal = (this.asNumber(quantity) * this.asNumber(unitCost)).toString()
+				return {
+					stockNo: this.asString(data.stockNo, ""),
+					description,
+					unit: this.asString(data.unit, ""),
+					quantity,
+					unitCost,
+					totalAmount: this.asNumericString(data.totalAmount, fallbackTotal),
+					remarks: this.asString(data.remarks, ""),
+				} satisfies IarItemPayload
+			})
+			.filter((item): item is IarItemPayload => item !== null)
 	}
 
 	private async resolvePurchaseRequestId(reference: string): Promise<number | null> {
@@ -133,7 +168,7 @@ export class InspectionAndAcceptanceReportsService {
 		if (rows.length === 0) return []
 
 		const purchaseRequestIds = Array.from(
-			new Set(rows.map(row => row.purchaseRequestId).filter((id): id is number => id !== null)),
+			new Set(rows.map(row => row.purchaseRequestId).filter((id): id is number => id !== null))
 		)
 		const iarIds = rows.map(row => row.id)
 
@@ -150,7 +185,12 @@ export class InspectionAndAcceptanceReportsService {
 
 		const batchByIarId = new Map<
 			number,
-			{ batchNo: string; manufacturingDate: Date | null; expiryDate: Date | null; warehouseLocation: string }
+			{
+				batchNo: string
+				manufacturingDate: Date | null
+				expiryDate: Date | null
+				warehouseLocation: string
+			}
 		>()
 		const batches = await this.db
 			.select({
@@ -175,6 +215,37 @@ export class InspectionAndAcceptanceReportsService {
 			})
 		}
 
+		const itemRows = await this.db
+			.select({
+				iarId: inspectionAndAcceptanceReportItems.inspectionAndAcceptanceReportId,
+				lineNo: inspectionAndAcceptanceReportItems.lineNo,
+				stockNo: inspectionAndAcceptanceReportItems.stockNo,
+				description: inspectionAndAcceptanceReportItems.description,
+				unit: inspectionAndAcceptanceReportItems.unit,
+				quantity: inspectionAndAcceptanceReportItems.quantity,
+				unitCost: inspectionAndAcceptanceReportItems.unitCost,
+				totalAmount: inspectionAndAcceptanceReportItems.totalAmount,
+				remarks: inspectionAndAcceptanceReportItems.remarks,
+			})
+			.from(inspectionAndAcceptanceReportItems)
+			.where(inArray(inspectionAndAcceptanceReportItems.inspectionAndAcceptanceReportId, iarIds))
+			.orderBy(inspectionAndAcceptanceReportItems.lineNo)
+
+		const itemsByIarId = new Map<number, IarItemPayload[]>()
+		for (const item of itemRows) {
+			const list = itemsByIarId.get(item.iarId) ?? []
+			list.push({
+				stockNo: item.stockNo ?? "",
+				description: item.description ?? "",
+				unit: item.unit ?? "",
+				quantity: item.quantity ?? "0",
+				unitCost: item.unitCost ?? "0",
+				totalAmount: item.totalAmount ?? "0",
+				remarks: item.remarks ?? "",
+			})
+			itemsByIarId.set(item.iarId, list)
+		}
+
 		return rows.map(row => {
 			const purchaseRequestRef =
 				row.purchaseRequestId !== null
@@ -188,9 +259,10 @@ export class InspectionAndAcceptanceReportsService {
 				manufacturingDate: batch?.manufacturingDate ?? null,
 				expiryDate: batch?.expiryDate ?? null,
 				warehouseLocation: batch?.warehouseLocation ?? "",
+				items: itemsByIarId.get(row.id) ?? [],
 			}
-			})
-		}
+		})
+	}
 
 	private asNumber(value: unknown): number {
 		const parsed = Number(value ?? 0)
@@ -223,7 +295,9 @@ export class InspectionAndAcceptanceReportsService {
 		return "Supplies"
 	}
 
-	private async resolvePostingLines(purchaseRequestId: number): Promise<PurchaseRequestPostingLine[]> {
+	private async resolvePostingLines(
+		purchaseRequestId: number
+	): Promise<PurchaseRequestPostingLine[]> {
 		const requestLines = await this.db
 			.select({
 				itemId: purchaseRequestItems.itemId,
@@ -241,15 +315,21 @@ export class InspectionAndAcceptanceReportsService {
 			new Set(
 				requestLines
 					.map(line => line.stockNo?.trim())
-					.filter((stockNo): stockNo is string => Boolean(stockNo)),
-			),
+					.filter((stockNo): stockNo is string => Boolean(stockNo))
+			)
 		)
 		const itemIds = Array.from(
-			new Set(requestLines.map(line => line.itemId).filter((id): id is number => id !== null)),
+			new Set(requestLines.map(line => line.itemId).filter((id): id is number => id !== null))
 		)
 
-		const catalogById = new Map<number, { id: number; stockNo: string; description: string; category: string }>()
-		const catalogByStockNo = new Map<string, { id: number; stockNo: string; description: string; category: string }>()
+		const catalogById = new Map<
+			number,
+			{ id: number; stockNo: string; description: string; category: string }
+		>()
+		const catalogByStockNo = new Map<
+			string,
+			{ id: number; stockNo: string; description: string; category: string }
+		>()
 		if (itemIds.length > 0 || stockNos.length > 0) {
 			const catalogRows = await this.db
 				.select({
@@ -297,8 +377,10 @@ export class InspectionAndAcceptanceReportsService {
 
 	private async upsertStockCardFromIar(
 		payload: IarWritePayload,
-		prContext: { entityName: string | null; fundCluster: string | null; officeSection: string | null } | undefined,
-		line: PurchaseRequestPostingLine,
+		prContext:
+			| { entityName: string | null; fundCluster: string | null; officeSection: string | null }
+			| undefined,
+		line: PurchaseRequestPostingLine
 	) {
 		const stockToken = this.buildToken(line.stockNo, "SUP")
 		const stockCardNo = `SC-${this.buildToken(payload.iarNo, "IAR")}-${stockToken}`.slice(0, 80)
@@ -338,8 +420,10 @@ export class InspectionAndAcceptanceReportsService {
 
 	private async upsertSemiExpendableLedgersFromIar(
 		payload: IarWritePayload,
-		prContext: { entityName: string | null; fundCluster: string | null; officeSection: string | null } | undefined,
-		line: PurchaseRequestPostingLine,
+		prContext:
+			| { entityName: string | null; fundCluster: string | null; officeSection: string | null }
+			| undefined,
+		line: PurchaseRequestPostingLine
 	) {
 		const now = new Date()
 		const status = payload.status === "Approved" ? "Approved" : "Submitted"
@@ -470,8 +554,10 @@ export class InspectionAndAcceptanceReportsService {
 
 	private async upsertPpeLedgersFromIar(
 		payload: IarWritePayload,
-		prContext: { entityName: string | null; fundCluster: string | null; officeSection: string | null } | undefined,
-		line: PurchaseRequestPostingLine,
+		prContext:
+			| { entityName: string | null; fundCluster: string | null; officeSection: string | null }
+			| undefined,
+		line: PurchaseRequestPostingLine
 	) {
 		const now = new Date()
 		const status = payload.status === "Approved" ? "Approved" : "Submitted"
@@ -519,9 +605,14 @@ export class InspectionAndAcceptanceReportsService {
 				)[0]?.id
 		if (!propertyCardId) throw new BadRequestException("Failed to post Property Card row.")
 		if (existingPropertyCard) {
-			await this.db.update(propertyCards).set(propertyCardValues).where(eq(propertyCards.id, propertyCardId))
+			await this.db
+				.update(propertyCards)
+				.set(propertyCardValues)
+				.where(eq(propertyCards.id, propertyCardId))
 		}
-		await this.db.delete(propertyCardEntries).where(eq(propertyCardEntries.propertyCardId, propertyCardId))
+		await this.db
+			.delete(propertyCardEntries)
+			.where(eq(propertyCardEntries.propertyCardId, propertyCardId))
 		await this.db.insert(propertyCardEntries).values({
 			propertyCardId,
 			lineNo: 1,
@@ -600,7 +691,53 @@ export class InspectionAndAcceptanceReportsService {
 		})
 	}
 
-	private async syncInventoryBatches(iarId: number, payload: IarWritePayload, purchaseRequestId: number | null) {
+	private async syncIarItems(
+		iarId: number,
+		payload: Record<string, unknown>,
+		purchaseRequestId: number | null
+	) {
+		await this.db
+			.delete(inspectionAndAcceptanceReportItems)
+			.where(eq(inspectionAndAcceptanceReportItems.inspectionAndAcceptanceReportId, iarId))
+
+		let items = this.normalizeItems(payload)
+		if (items.length === 0 && purchaseRequestId) {
+			const postingLines = await this.resolvePostingLines(purchaseRequestId)
+			items = postingLines.map(line => ({
+				stockNo: line.stockNo,
+				description: line.description,
+				unit: line.unit,
+				quantity: this.asAmount(line.quantity),
+				unitCost: this.asAmount(line.unitCost),
+				totalAmount: this.asAmount(line.totalCost),
+				remarks: "",
+			}))
+		}
+		if (items.length === 0) return
+
+		const now = new Date()
+		await this.db.insert(inspectionAndAcceptanceReportItems).values(
+			items.map((item, index) => ({
+				inspectionAndAcceptanceReportId: iarId,
+				lineNo: index + 1,
+				stockNo: item.stockNo || null,
+				description: item.description,
+				unit: item.unit || null,
+				quantity: item.quantity,
+				unitCost: item.unitCost,
+				totalAmount: item.totalAmount,
+				remarks: item.remarks || null,
+				createdAt: now,
+				updatedAt: now,
+			}))
+		)
+	}
+
+	private async syncInventoryBatches(
+		iarId: number,
+		payload: IarWritePayload,
+		purchaseRequestId: number | null
+	) {
 		await this.db.delete(inventoryBatches).where(eq(inventoryBatches.iarId, iarId))
 		if (!purchaseRequestId) return
 		if (payload.status !== "Approved") return
@@ -711,6 +848,7 @@ export class InspectionAndAcceptanceReportsService {
 			throw new BadRequestException("Failed to create Inspection and Acceptance Report.")
 		}
 
+		await this.syncIarItems(created.id, payload, purchaseRequestId)
 		await this.syncInventoryBatches(created.id, normalized, purchaseRequestId)
 		const [enriched] = await this.withPurchaseRequestAndBatch([created])
 		return enriched
@@ -721,7 +859,7 @@ export class InspectionAndAcceptanceReportsService {
 		const normalized = this.normalizePayload(payload, current)
 
 		const incomingReference = this.asOptionalString(
-			payload.purchaseRequestRef ?? payload.purchaseRequestNo ?? payload.requestRef,
+			payload.purchaseRequestRef ?? payload.purchaseRequestNo ?? payload.requestRef
 		)
 		const purchaseRequestId =
 			incomingReference !== undefined
@@ -751,6 +889,7 @@ export class InspectionAndAcceptanceReportsService {
 			throw new NotFoundException("InspectionAndAcceptanceReports record not found")
 		}
 
+		await this.syncIarItems(id, payload, purchaseRequestId)
 		await this.syncInventoryBatches(id, normalized, purchaseRequestId)
 		const [enriched] = await this.withPurchaseRequestAndBatch([updated])
 		return enriched
@@ -759,7 +898,12 @@ export class InspectionAndAcceptanceReportsService {
 	async remove(id: number) {
 		await this.getRow(id)
 		await this.db.delete(inventoryBatches).where(eq(inventoryBatches.iarId, id))
-		await this.db.delete(inspectionAndAcceptanceReports).where(eq(inspectionAndAcceptanceReports.id, id))
+		await this.db
+			.delete(inspectionAndAcceptanceReportItems)
+			.where(eq(inspectionAndAcceptanceReportItems.inspectionAndAcceptanceReportId, id))
+		await this.db
+			.delete(inspectionAndAcceptanceReports)
+			.where(eq(inspectionAndAcceptanceReports.id, id))
 		return { ok: true, id }
 	}
 }
