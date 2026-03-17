@@ -26,6 +26,7 @@ import {
 	iirupReports,
 	iiruspReportItems,
 	iiruspReports,
+	inspectionAndAcceptanceReportItems,
 	inspectionAndAcceptanceReports,
 	inventoryBatches,
 	inventoryCustodianSlips,
@@ -109,15 +110,16 @@ const officeRows = Array.from({ length: 5 }, (_, i) => ({
 	roomNumber: `R-${100 + i}`,
 }))
 
-const itemRows = Array.from({ length: 5 }, (_, i) => ({
-	stockNo: `SEED-STK-${String(i + 1).padStart(4, "0")}`,
-	description: `Seed Catalog Item ${i + 1}`,
-	unit: "pcs",
-	category: (i % 3 === 0 ? "Supplies" : i % 3 === 1 ? "Semi-Expendable" : "PPE") as
-		| "Supplies"
-		| "Semi-Expendable"
-		| "PPE",
-	estimatedUsefulLifeMonths: i % 3 === 0 ? null : 36 + i * 6,
+const catalogItems = [
+	{ stockNo: "SEED-STK-0001", description: "Bond Paper, A4, 80gsm", unit: "ream", category: "Supplies" as const, estimatedUsefulLifeMonths: null },
+	{ stockNo: "SEED-STK-0002", description: "Printer Ink Cartridge, HP 680 Black", unit: "ctg", category: "Supplies" as const, estimatedUsefulLifeMonths: null },
+	{ stockNo: "SEED-STK-0003", description: "Ballpen, BIC Cristal, Blue", unit: "pcs", category: "Supplies" as const, estimatedUsefulLifeMonths: null },
+	{ stockNo: "SEED-STK-0004", description: "Laptop Computer, HP ProBook 450 G9", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 60 },
+	{ stockNo: "SEED-STK-0005", description: "Office Chair, Ergonomic Mesh, Black", unit: "unit", category: "PPE" as const, estimatedUsefulLifeMonths: 84 },
+]
+
+const itemRows = catalogItems.map((item, i) => ({
+	...item,
 	createdAt: plusDays(-(20 + i)),
 	updatedAt: plusDays(-(10 + i)),
 }))
@@ -512,21 +514,29 @@ const seedOfficeName = officeRows[0]?.name ?? "Seed Office 1"
 const seedApproverId = userRows[1]?.id ?? firstSeedUserId
 const seedPreparerId = userRows[4]?.id ?? firstSeedUserId
 
-const purchaseRequestRows = Array.from({ length: 5 }, (_, i) => ({
-	prNo: `SEED-PR-2026-${String(i + 1).padStart(4, "0")}`,
-	projectTitle: `Seed Procurement Project ${i + 1}`,
-	purpose: `Seed purpose ${i + 1}`,
-	entityName: "PCIC Asset",
-	fundCluster: `FC-${i + 1}`,
+const purchaseRequestData = [
+	{ prNo: "SEED-PR-2026-0001", projectTitle: "Office Supplies Procurement Q1", purpose: "Replenishment of office supplies for all departments" },
+	{ prNo: "SEED-PR-2026-0002", projectTitle: "Bond Paper & Ink Restocking", purpose: "Reorder of paper and ink for printing operations" },
+	{ prNo: "SEED-PR-2026-0003", projectTitle: "IT Equipment Procurement", purpose: "Procurement of laptops and office chairs for staff" },
+	{ prNo: "SEED-PR-2026-0004", projectTitle: "Writing Materials Procurement", purpose: "Bulk purchase of ballpens for all offices" },
+	{ prNo: "SEED-PR-2026-0005", projectTitle: "Office Supplies Procurement Q2", purpose: "Quarterly replenishment of consumable supplies" },
+]
+
+const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
+	prNo: pr.prNo,
+	projectTitle: pr.projectTitle,
+	purpose: pr.purpose,
+	entityName: "PCIC Asset Management Division",
+	fundCluster: `101-${i + 1}`,
 	fundSource: "General Fund",
 	fundType: "MOOE",
 	officeSection: seedOfficeName,
-	responsibilityCenterCode: `RCC-${i + 1}`,
+	responsibilityCenterCode: `RCC-2026-${String(i + 1).padStart(2, "0")}`,
 	status: i % 2 === 0 ? "Submitted" : "Draft",
 	requestedById: userRows[3]?.id ?? firstSeedUserId,
 	approvedById: seedApproverId,
 	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
-	remarks: "Seed PR row",
+	remarks: `Approved for procurement`,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
@@ -579,15 +589,31 @@ const propertyCardRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
-const iarRows = Array.from({ length: 5 }, (_, i) => ({
-	iarNo: `SEED-IAR-2026-${String(i + 1).padStart(4, "0")}`,
-	poNo: `SEED-PO-2026-${String(i + 1).padStart(4, "0")}`,
-	supplier: `Seed Supplier ${i + 1}`,
+const iarSuppliers = [
+	"ABC Office Supplies, Inc.",
+	"Metro Office Depot Corporation",
+	"TechPro Solutions, Inc.",
+	"National Office Traders",
+	"Prime Supplies Management Corp.",
+]
+
+const iarData = [
+	{ iarNo: "SEED-IAR-2026-0001", poNo: "SEED-PO-2026-0001", supplier: iarSuppliers[0]!, itemName: "Bond Paper, A4; Printer Ink HP 680; Ballpen BIC Blue", acceptedQty: "260", rejectedQty: "0" },
+	{ iarNo: "SEED-IAR-2026-0002", poNo: "SEED-PO-2026-0002", supplier: iarSuppliers[1]!, itemName: "Bond Paper, A4; Printer Ink HP 680", acceptedQty: "120", rejectedQty: "2" },
+	{ iarNo: "SEED-IAR-2026-0003", poNo: "SEED-PO-2026-0003", supplier: iarSuppliers[2]!, itemName: "Laptop HP ProBook 450 G9; Office Chair Ergonomic Mesh", acceptedQty: "6", rejectedQty: "0" },
+	{ iarNo: "SEED-IAR-2026-0004", poNo: "SEED-PO-2026-0004", supplier: iarSuppliers[3]!, itemName: "Ballpen, BIC Cristal, Blue", acceptedQty: "500", rejectedQty: "0" },
+	{ iarNo: "SEED-IAR-2026-0005", poNo: "SEED-PO-2026-0005", supplier: iarSuppliers[4]!, itemName: "Printer Ink HP 680; Bond Paper, A4", acceptedQty: "45", rejectedQty: "0" },
+]
+
+const iarRows = iarData.map((iar, i) => ({
+	iarNo: iar.iarNo,
+	poNo: iar.poNo,
+	supplier: iar.supplier,
 	deliveryDate: plusDays(-(i + 1)),
-	itemName: `Seed Delivery Item ${i + 1}`,
-	acceptedQty: String(10 + i),
-	rejectedQty: String(i % 2),
-	inspectionRemarks: "Seed inspection remarks",
+	itemName: iar.itemName,
+	acceptedQty: iar.acceptedQty,
+	rejectedQty: iar.rejectedQty,
+	inspectionRemarks: "Inspected and accepted. Items conform to specifications.",
 	status: "Approved",
 	inspectedById: userRows[2]?.id ?? firstSeedUserId,
 	approvedById: userRows[1]?.id ?? firstSeedUserId,
@@ -996,16 +1022,28 @@ const gamCollectionRows = [
 			requestedBy: userRows[3]?.name ?? "Seed End User",
 			designation: "Admin Aide II",
 			approvedBy: userRows[1]?.name ?? "Seed Supply Officer",
-					items: [
-						{
-							id: `ITEM-${i + 1}-1`,
-							stockNo: itemRows[i]?.stockNo ?? `SEED-STK-${String(i + 1).padStart(4, "0")}`,
-							unit: "pcs",
-							description: `Seed Item ${i + 1}`,
-							quantity: i + 1,
-							unitCost: 100 * (i + 1),
-						},
-			],
+			items: ([
+				[
+					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0001", unit: "ream", description: "Bond Paper, A4, 80gsm", quantity: 50, unitCost: 280, totalCost: 14000 },
+					{ id: `ITEM-${i+1}-2`, stockNo: "SEED-STK-0002", unit: "ctg", description: "Printer Ink Cartridge, HP 680 Black", quantity: 10, unitCost: 850, totalCost: 8500 },
+					{ id: `ITEM-${i+1}-3`, stockNo: "SEED-STK-0003", unit: "pcs", description: "Ballpen, BIC Cristal, Blue", quantity: 200, unitCost: 15, totalCost: 3000 },
+				],
+				[
+					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0001", unit: "ream", description: "Bond Paper, A4, 80gsm", quantity: 100, unitCost: 280, totalCost: 28000 },
+					{ id: `ITEM-${i+1}-2`, stockNo: "SEED-STK-0002", unit: "ctg", description: "Printer Ink Cartridge, HP 680 Black", quantity: 20, unitCost: 850, totalCost: 17000 },
+				],
+				[
+					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0004", unit: "unit", description: "Laptop Computer, HP ProBook 450 G9", quantity: 3, unitCost: 58000, totalCost: 174000 },
+					{ id: `ITEM-${i+1}-2`, stockNo: "SEED-STK-0005", unit: "unit", description: "Office Chair, Ergonomic Mesh, Black", quantity: 3, unitCost: 8500, totalCost: 25500 },
+				],
+				[
+					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0003", unit: "pcs", description: "Ballpen, BIC Cristal, Blue", quantity: 500, unitCost: 15, totalCost: 7500 },
+				],
+				[
+					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0002", unit: "ctg", description: "Printer Ink Cartridge, HP 680 Black", quantity: 15, unitCost: 850, totalCost: 12750 },
+					{ id: `ITEM-${i+1}-2`, stockNo: "SEED-STK-0001", unit: "ream", description: "Bond Paper, A4, 80gsm", quantity: 30, unitCost: 280, totalCost: 8400 },
+				],
+			] as Array<Array<{ id: string; stockNo: string; unit: string; description: string; quantity: number; unitCost: number; totalCost: number }>>)[i] ?? [],
 			status: row.status === "Submitted" ? "Submitted" : "Draft",
 			createdAt: row.createdAt.toISOString(),
 		})),
@@ -1150,39 +1188,340 @@ const gamCollectionRows = [
 	},
 	{
 		moduleKey: "supply-inventory-item",
-		collectionKey: "items",
-		payload: stockCardRows.map((row, i) => ({
-			id: `INV-${i + 1}`,
-			itemCode: row.itemCode,
-			product: row.itemName,
-			category: "Office Supplies",
-			uom: "pcs",
-			warehouse: row.warehouse,
-			quantity: Number(row.balanceQty),
-			minStock: 10,
-			status: Number(row.balanceQty) <= 0 ? "Out of Stock" : Number(row.balanceQty) <= 10 ? "Low Stock" : "In Stock",
-			updatedAt: row.updatedAt.toISOString(),
-		})),
+		collectionKey: "items-v3",
+		payload: [
+			{
+				id: "ITEM-0001",
+				itemCode: "SEED-STK-0001",
+				description: "Bond Paper, A4, 80gsm",
+				category: "Supplies/Materials",
+				uom: "ream",
+				fundCluster: "101-1",
+				officeWarehouse: "Supply Warehouse A",
+				unitCost: 280,
+				quantity: 150,
+				minStock: 20,
+				stockStatus: "In Stock",
+				lifecycleStatus: "Active",
+				createdAt: plusDays(-5).toISOString().slice(0, 10),
+				updatedAt: plusDays(-1).toISOString().slice(0, 10),
+			},
+			{
+				id: "ITEM-0002",
+				itemCode: "SEED-STK-0002",
+				description: "Printer Ink Cartridge, HP 680 Black",
+				category: "Supplies/Materials",
+				uom: "ctg",
+				fundCluster: "101-2",
+				officeWarehouse: "Supply Warehouse A",
+				unitCost: 850,
+				quantity: 30,
+				minStock: 5,
+				stockStatus: "In Stock",
+				lifecycleStatus: "Active",
+				createdAt: plusDays(-5).toISOString().slice(0, 10),
+				updatedAt: plusDays(-1).toISOString().slice(0, 10),
+			},
+			{
+				id: "ITEM-0003",
+				itemCode: "SEED-STK-0003",
+				description: "Ballpen, BIC Cristal, Blue",
+				category: "Supplies/Materials",
+				uom: "pcs",
+				fundCluster: "101-3",
+				officeWarehouse: "Supply Warehouse A",
+				unitCost: 15,
+				quantity: 500,
+				minStock: 50,
+				stockStatus: "In Stock",
+				lifecycleStatus: "Active",
+				createdAt: plusDays(-5).toISOString().slice(0, 10),
+				updatedAt: plusDays(-1).toISOString().slice(0, 10),
+			},
+			{
+				id: "ITEM-0004",
+				itemCode: "SEED-STK-0004",
+				description: "Laptop Computer, HP ProBook 450 G9",
+				category: "Semi-Expendable",
+				uom: "unit",
+				fundCluster: "101-4",
+				officeWarehouse: "IT Equipment Storage",
+				unitCost: 58000,
+				quantity: 3,
+				minStock: 1,
+				stockStatus: "In Stock",
+				lifecycleStatus: "Active",
+				createdAt: plusDays(-3).toISOString().slice(0, 10),
+				updatedAt: plusDays(-1).toISOString().slice(0, 10),
+			},
+			{
+				id: "ITEM-0005",
+				itemCode: "SEED-STK-0005",
+				description: "Office Chair, Ergonomic Mesh, Black",
+				category: "PPE",
+				uom: "unit",
+				fundCluster: "101-5",
+				officeWarehouse: "Property Storage Room",
+				unitCost: 8500,
+				quantity: 3,
+				minStock: 1,
+				stockStatus: "In Stock",
+				lifecycleStatus: "Active",
+				createdAt: plusDays(-3).toISOString().slice(0, 10),
+				updatedAt: plusDays(-1).toISOString().slice(0, 10),
+			},
+		],
 		updatedBy: userRows[1]?.id ?? null,
-		createdAt: plusDays(-8),
-		updatedAt: plusDays(-8),
+		createdAt: plusDays(-5),
+		updatedAt: plusDays(-1),
 	},
 	{
 		moduleKey: "supply-inventory-item",
-		collectionKey: "transactions",
-		payload: requisitionAndIssueSlipRows.map((row, i) => ({
-			id: `TXN-${String(i + 1).padStart(4, "0")}`,
-			date: row.issueDate?.toISOString().slice(0, 10) ?? "",
-			itemCode: stockCardRows[i]?.itemCode ?? `SEED-ITM-${i + 1}`,
-			transactionType: "Issue",
-			quantity: Number(row.quantityIssued),
-			referenceDoc: row.risNo,
-			enteredBy: "warehouse.staff",
-			resultingQty: Number(stockCardRows[i]?.balanceQty ?? "0"),
-		})),
+		collectionKey: "movements-v3",
+		payload: [
+			// IAR-0001 receipts: Bond Paper 50 reams, Printer Ink 10 ctg, Ballpen 200 pcs
+			{
+				id: "MOV-IAR-2026-0001-1",
+				date: plusDays(-5).toISOString().slice(0, 10),
+				itemId: "ITEM-0001",
+				itemCode: "SEED-STK-0001",
+				description: "Bond Paper, A4, 80gsm",
+				documentType: "IAR",
+				quantity: 50,
+				referenceDoc: "SEED-IAR-2026-0001",
+				enteredBy: "inspection.officer",
+				qtyBefore: 0,
+				qtyAfter: 50,
+				remarks: "Initial stock from SEED-IAR-2026-0001",
+			},
+			{
+				id: "MOV-IAR-2026-0001-2",
+				date: plusDays(-5).toISOString().slice(0, 10),
+				itemId: "ITEM-0002",
+				itemCode: "SEED-STK-0002",
+				description: "Printer Ink Cartridge, HP 680 Black",
+				documentType: "IAR",
+				quantity: 10,
+				referenceDoc: "SEED-IAR-2026-0001",
+				enteredBy: "inspection.officer",
+				qtyBefore: 0,
+				qtyAfter: 10,
+				remarks: "Initial stock from SEED-IAR-2026-0001",
+			},
+			{
+				id: "MOV-IAR-2026-0001-3",
+				date: plusDays(-5).toISOString().slice(0, 10),
+				itemId: "ITEM-0003",
+				itemCode: "SEED-STK-0003",
+				description: "Ballpen, BIC Cristal, Blue",
+				documentType: "IAR",
+				quantity: 200,
+				referenceDoc: "SEED-IAR-2026-0001",
+				enteredBy: "inspection.officer",
+				qtyBefore: 0,
+				qtyAfter: 200,
+				remarks: "Initial stock from SEED-IAR-2026-0001",
+			},
+			// IAR-0002 receipts: Bond Paper 100 reams, Printer Ink 20 ctg
+			{
+				id: "MOV-IAR-2026-0002-1",
+				date: plusDays(-4).toISOString().slice(0, 10),
+				itemId: "ITEM-0001",
+				itemCode: "SEED-STK-0001",
+				description: "Bond Paper, A4, 80gsm",
+				documentType: "IAR",
+				quantity: 100,
+				referenceDoc: "SEED-IAR-2026-0002",
+				enteredBy: "inspection.officer",
+				qtyBefore: 50,
+				qtyAfter: 150,
+				remarks: "Restocked from SEED-IAR-2026-0002",
+			},
+			{
+				id: "MOV-IAR-2026-0002-2",
+				date: plusDays(-4).toISOString().slice(0, 10),
+				itemId: "ITEM-0002",
+				itemCode: "SEED-STK-0002",
+				description: "Printer Ink Cartridge, HP 680 Black",
+				documentType: "IAR",
+				quantity: 20,
+				referenceDoc: "SEED-IAR-2026-0002",
+				enteredBy: "inspection.officer",
+				qtyBefore: 10,
+				qtyAfter: 30,
+				remarks: "Restocked from SEED-IAR-2026-0002",
+			},
+			// IAR-0003 receipts: Laptop 3 units, Office Chair 3 units
+			{
+				id: "MOV-IAR-2026-0003-1",
+				date: plusDays(-3).toISOString().slice(0, 10),
+				itemId: "ITEM-0004",
+				itemCode: "SEED-STK-0004",
+				description: "Laptop Computer, HP ProBook 450 G9",
+				documentType: "IAR",
+				quantity: 3,
+				referenceDoc: "SEED-IAR-2026-0003",
+				enteredBy: "inspection.officer",
+				qtyBefore: 0,
+				qtyAfter: 3,
+				remarks: "Initial stock from SEED-IAR-2026-0003",
+			},
+			{
+				id: "MOV-IAR-2026-0003-2",
+				date: plusDays(-3).toISOString().slice(0, 10),
+				itemId: "ITEM-0005",
+				itemCode: "SEED-STK-0005",
+				description: "Office Chair, Ergonomic Mesh, Black",
+				documentType: "IAR",
+				quantity: 3,
+				referenceDoc: "SEED-IAR-2026-0003",
+				enteredBy: "inspection.officer",
+				qtyBefore: 0,
+				qtyAfter: 3,
+				remarks: "Initial stock from SEED-IAR-2026-0003",
+			},
+			// IAR-0004 receipts: Ballpen 500 pcs
+			{
+				id: "MOV-IAR-2026-0004-1",
+				date: plusDays(-2).toISOString().slice(0, 10),
+				itemId: "ITEM-0003",
+				itemCode: "SEED-STK-0003",
+				description: "Ballpen, BIC Cristal, Blue",
+				documentType: "IAR",
+				quantity: 500,
+				referenceDoc: "SEED-IAR-2026-0004",
+				enteredBy: "inspection.officer",
+				qtyBefore: 200,
+				qtyAfter: 700,
+				remarks: "Restocked from SEED-IAR-2026-0004",
+			},
+			// IAR-0005 receipts: Printer Ink 15 ctg, Bond Paper 30 reams (not yet posted — IAR-0005 shows as not posted)
+			// RIS issues
+			{
+				id: "MOV-RIS-2026-0001-1",
+				date: plusDays(-2).toISOString().slice(0, 10),
+				itemId: "ITEM-0001",
+				itemCode: "SEED-STK-0001",
+				description: "Bond Paper, A4, 80gsm",
+				documentType: "RIS",
+				quantity: 30,
+				referenceDoc: "SEED-RIS-2026-0001",
+				enteredBy: "supply.officer",
+				qtyBefore: 150,
+				qtyAfter: 120,
+				remarks: "Issued to Admin Department",
+			},
+			{
+				id: "MOV-RIS-2026-0002-1",
+				date: plusDays(-1).toISOString().slice(0, 10),
+				itemId: "ITEM-0002",
+				itemCode: "SEED-STK-0002",
+				description: "Printer Ink Cartridge, HP 680 Black",
+				documentType: "RIS",
+				quantity: 5,
+				referenceDoc: "SEED-RIS-2026-0002",
+				enteredBy: "supply.officer",
+				qtyBefore: 30,
+				qtyAfter: 25,
+				remarks: "Issued to Finance Office",
+			},
+			{
+				id: "MOV-RIS-2026-0003-1",
+				date: plusDays(-1).toISOString().slice(0, 10),
+				itemId: "ITEM-0003",
+				itemCode: "SEED-STK-0003",
+				description: "Ballpen, BIC Cristal, Blue",
+				documentType: "RIS",
+				quantity: 200,
+				referenceDoc: "SEED-RIS-2026-0003",
+				enteredBy: "supply.officer",
+				qtyBefore: 700,
+				qtyAfter: 500,
+				remarks: "Issued to all departments",
+			},
+		],
 		updatedBy: userRows[1]?.id ?? null,
-		createdAt: plusDays(-8),
-		updatedAt: plusDays(-8),
+		createdAt: plusDays(-5),
+		updatedAt: plusDays(-1),
+	},
+	{
+		moduleKey: "supply-inventory-item",
+		collectionKey: "phys-counts-v3",
+		payload: [
+			{
+				id: "CNT-0001",
+				itemId: "ITEM-0001",
+				itemCode: "SEED-STK-0001",
+				description: "Bond Paper, A4, 80gsm",
+				uom: "ream",
+				bookQty: 150,
+				physicalQty: 148,
+				variance: -2,
+				countDate: plusDays(-1).toISOString().slice(0, 10),
+				countedBy: "supply.officer",
+				remarks: "2 reams found damaged during physical count",
+				reconciled: false,
+			},
+			{
+				id: "CNT-0002",
+				itemId: "ITEM-0002",
+				itemCode: "SEED-STK-0002",
+				description: "Printer Ink Cartridge, HP 680 Black",
+				uom: "ctg",
+				bookQty: 30,
+				physicalQty: 30,
+				variance: 0,
+				countDate: plusDays(-1).toISOString().slice(0, 10),
+				countedBy: "supply.officer",
+				remarks: "No variance",
+				reconciled: true,
+			},
+			{
+				id: "CNT-0003",
+				itemId: "ITEM-0003",
+				itemCode: "SEED-STK-0003",
+				description: "Ballpen, BIC Cristal, Blue",
+				uom: "pcs",
+				bookQty: 500,
+				physicalQty: 498,
+				variance: -2,
+				countDate: plusDays(-1).toISOString().slice(0, 10),
+				countedBy: "supply.officer",
+				remarks: "2 pcs missing from last count",
+				reconciled: false,
+			},
+			{
+				id: "CNT-0004",
+				itemId: "ITEM-0004",
+				itemCode: "SEED-STK-0004",
+				description: "Laptop Computer, HP ProBook 450 G9",
+				uom: "unit",
+				bookQty: 3,
+				physicalQty: 3,
+				variance: 0,
+				countDate: plusDays(-1).toISOString().slice(0, 10),
+				countedBy: "supply.officer",
+				remarks: "All units accounted for",
+				reconciled: true,
+			},
+			{
+				id: "CNT-0005",
+				itemId: "ITEM-0005",
+				itemCode: "SEED-STK-0005",
+				description: "Office Chair, Ergonomic Mesh, Black",
+				uom: "unit",
+				bookQty: 3,
+				physicalQty: 3,
+				variance: 0,
+				countDate: plusDays(-1).toISOString().slice(0, 10),
+				countedBy: "supply.officer",
+				remarks: "All chairs present and in good condition",
+				reconciled: true,
+			},
+		],
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-1),
+		updatedAt: plusDays(-1),
 	},
 	{
 		moduleKey: "supply-batch-expiry-monitoring",
@@ -1383,6 +1722,21 @@ async function cleanup() {
 	await db.delete(reportOfSuppliesAndMaterialsIssued).where(like(reportOfSuppliesAndMaterialsIssued.rsmiNo, "SEED-%"))
 	await db.delete(propertyAcknowledgementReceipts).where(like(propertyAcknowledgementReceipts.parNo, "SEED-%"))
 	await db.delete(inventoryCustodianSlips).where(like(inventoryCustodianSlips.icsNo, "SEED-%"))
+	await db.delete(inspectionAndAcceptanceReportItems).where(
+		like(inspectionAndAcceptanceReportItems.description, "%Bond Paper%"),
+	)
+	await db.delete(inspectionAndAcceptanceReportItems).where(
+		like(inspectionAndAcceptanceReportItems.description, "%Printer Ink%"),
+	)
+	await db.delete(inspectionAndAcceptanceReportItems).where(
+		like(inspectionAndAcceptanceReportItems.description, "%Ballpen%"),
+	)
+	await db.delete(inspectionAndAcceptanceReportItems).where(
+		like(inspectionAndAcceptanceReportItems.description, "%Laptop%"),
+	)
+	await db.delete(inspectionAndAcceptanceReportItems).where(
+		like(inspectionAndAcceptanceReportItems.description, "%Office Chair%"),
+	)
 	await db.delete(inspectionAndAcceptanceReports).where(like(inspectionAndAcceptanceReports.iarNo, "SEED-%"))
 	await db.delete(items).where(like(items.stockNo, "SEED-STK-%"))
 	await db.delete(propertyCards).where(like(propertyCards.propertyCardNo, "SEED-%"))
@@ -1518,19 +1872,50 @@ async function seed() {
 		.values(purchaseRequestRows)
 		.returning({ id: purchaseRequests.id })
 	await db.insert(purchaseRequestItems).values(
-		insertedPurchaseRequests.map((row, i) => ({
-			purchaseRequestId: row.id,
-			lineNo: 1,
-			stockNo: itemRows[i]?.stockNo ?? `SEED-STK-${String(i + 1).padStart(4, "0")}`,
-			unit: "pcs",
-			itemDescription: `Seed Item ${i + 1}`,
-			quantity: String(i + 1),
-			unitCost: String(100 * (i + 1)),
-			totalCost: String((i + 1) * (100 * (i + 1))),
-			remarks: "Seed PR item row",
-			createdAt: plusDays(-(i + 1)),
-			updatedAt: plusDays(-(i + 1)),
-		})),
+		insertedPurchaseRequests.flatMap((row, i) => {
+			// Each PR has specific items matching what it procures
+			const prItemTemplates: Array<Array<{ stockNo: string; unit: string; desc: string; qty: number; unitCost: number }>> = [
+				// PR-0001: Office Supplies Q1
+				[
+					{ stockNo: "SEED-STK-0001", unit: "ream", desc: "Bond Paper, A4, 80gsm", qty: 50, unitCost: 280 },
+					{ stockNo: "SEED-STK-0002", unit: "ctg", desc: "Printer Ink Cartridge, HP 680 Black", qty: 10, unitCost: 850 },
+					{ stockNo: "SEED-STK-0003", unit: "pcs", desc: "Ballpen, BIC Cristal, Blue", qty: 200, unitCost: 15 },
+				],
+				// PR-0002: Bond Paper & Ink Restocking
+				[
+					{ stockNo: "SEED-STK-0001", unit: "ream", desc: "Bond Paper, A4, 80gsm", qty: 100, unitCost: 280 },
+					{ stockNo: "SEED-STK-0002", unit: "ctg", desc: "Printer Ink Cartridge, HP 680 Black", qty: 20, unitCost: 850 },
+				],
+				// PR-0003: IT Equipment
+				[
+					{ stockNo: "SEED-STK-0004", unit: "unit", desc: "Laptop Computer, HP ProBook 450 G9", qty: 3, unitCost: 58000 },
+					{ stockNo: "SEED-STK-0005", unit: "unit", desc: "Office Chair, Ergonomic Mesh, Black", qty: 3, unitCost: 8500 },
+				],
+				// PR-0004: Writing Materials
+				[
+					{ stockNo: "SEED-STK-0003", unit: "pcs", desc: "Ballpen, BIC Cristal, Blue", qty: 500, unitCost: 15 },
+				],
+				// PR-0005: Office Supplies Q2
+				[
+					{ stockNo: "SEED-STK-0002", unit: "ctg", desc: "Printer Ink Cartridge, HP 680 Black", qty: 15, unitCost: 850 },
+					{ stockNo: "SEED-STK-0001", unit: "ream", desc: "Bond Paper, A4, 80gsm", qty: 30, unitCost: 280 },
+				],
+			]
+			const items = prItemTemplates[i] ?? [{ stockNo: `SEED-STK-${String(i + 1).padStart(4, "0")}`, unit: "pcs", desc: `Item ${i + 1}`, qty: i + 1, unitCost: 100 }]
+			return items.map((item, lineIdx) => ({
+				purchaseRequestId: row.id,
+				lineNo: lineIdx + 1,
+				stockNo: item.stockNo,
+				unit: item.unit,
+				itemDescription: item.desc,
+				quantity: String(item.qty),
+				unitCost: String(item.unitCost),
+				totalCost: String(item.qty * item.unitCost),
+				remarks: "As per approved PR",
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}))
+		}),
 	)
 	await db.insert(requisitionAndIssueSlips).values(requisitionAndIssueSlipRows)
 	await db.insert(stockCards).values(stockCardRows)
@@ -1563,6 +1948,46 @@ async function seed() {
 			})),
 		)
 		.returning({ id: inspectionAndAcceptanceReports.id, purchaseRequestId: inspectionAndAcceptanceReports.purchaseRequestId })
+
+	// IAR line items — enables IAR page to show per-item table rows
+	const iarItemsData: Array<{ iarIndex: number; lineNo: number; stockNo: string; description: string; unit: string; quantity: string; unitCost: string; totalAmount: string; remarks: string }> = [
+		// IAR-0001: Bond Paper 50 reams @ 280, Printer Ink 10 ctg @ 850, Ballpen 200 pcs @ 15
+		{ iarIndex: 0, lineNo: 1, stockNo: "SEED-STK-0001", description: "Bond Paper, A4, 80gsm", unit: "ream", quantity: "50", unitCost: "280", totalAmount: "14000", remarks: "Conforms to specs" },
+		{ iarIndex: 0, lineNo: 2, stockNo: "SEED-STK-0002", description: "Printer Ink Cartridge, HP 680 Black", unit: "ctg", quantity: "10", unitCost: "850", totalAmount: "8500", remarks: "Conforms to specs" },
+		{ iarIndex: 0, lineNo: 3, stockNo: "SEED-STK-0003", description: "Ballpen, BIC Cristal, Blue", unit: "pcs", quantity: "200", unitCost: "15", totalAmount: "3000", remarks: "Conforms to specs" },
+		// IAR-0002: Bond Paper 100 reams, Printer Ink 20 ctg (2 rejected from Bond Paper)
+		{ iarIndex: 1, lineNo: 1, stockNo: "SEED-STK-0001", description: "Bond Paper, A4, 80gsm", unit: "ream", quantity: "100", unitCost: "280", totalAmount: "28000", remarks: "2 reams rejected — damaged packaging" },
+		{ iarIndex: 1, lineNo: 2, stockNo: "SEED-STK-0002", description: "Printer Ink Cartridge, HP 680 Black", unit: "ctg", quantity: "20", unitCost: "850", totalAmount: "17000", remarks: "Conforms to specs" },
+		// IAR-0003: Laptop 3 units @ 58000, Office Chair 3 units @ 8500
+		{ iarIndex: 2, lineNo: 1, stockNo: "SEED-STK-0004", description: "Laptop Computer, HP ProBook 450 G9", unit: "unit", quantity: "3", unitCost: "58000", totalAmount: "174000", remarks: "All units tested and functional" },
+		{ iarIndex: 2, lineNo: 2, stockNo: "SEED-STK-0005", description: "Office Chair, Ergonomic Mesh, Black", unit: "unit", quantity: "3", unitCost: "8500", totalAmount: "25500", remarks: "Assembled and inspected" },
+		// IAR-0004: Ballpen 500 pcs @ 15
+		{ iarIndex: 3, lineNo: 1, stockNo: "SEED-STK-0003", description: "Ballpen, BIC Cristal, Blue", unit: "pcs", quantity: "500", unitCost: "15", totalAmount: "7500", remarks: "Conforms to specs" },
+		// IAR-0005: Printer Ink 15 ctg @ 850, Bond Paper 30 reams @ 280 (NOT yet posted to inventory)
+		{ iarIndex: 4, lineNo: 1, stockNo: "SEED-STK-0002", description: "Printer Ink Cartridge, HP 680 Black", unit: "ctg", quantity: "15", unitCost: "850", totalAmount: "12750", remarks: "Conforms to specs" },
+		{ iarIndex: 4, lineNo: 2, stockNo: "SEED-STK-0001", description: "Bond Paper, A4, 80gsm", unit: "ream", quantity: "30", unitCost: "280", totalAmount: "8400", remarks: "Conforms to specs" },
+	]
+
+	await db.insert(inspectionAndAcceptanceReportItems).values(
+		iarItemsData.map(item => {
+			const iar = insertedIars[item.iarIndex]
+			if (!iar) throw new Error(`IAR at index ${item.iarIndex} not found`)
+			return {
+				inspectionAndAcceptanceReportId: iar.id,
+				lineNo: item.lineNo,
+				stockNo: item.stockNo,
+				description: item.description,
+				unit: item.unit,
+				quantity: item.quantity,
+				unitCost: item.unitCost,
+				totalAmount: item.totalAmount,
+				remarks: item.remarks,
+				createdAt: iarRows[item.iarIndex]?.deliveryDate ?? new Date(),
+				updatedAt: iarRows[item.iarIndex]?.deliveryDate ?? new Date(),
+			}
+		}),
+	)
+
 	await db.insert(inventoryBatches).values(
 		insertedIars.flatMap((iar, i) => {
 			const stockNo = itemRows[i]?.stockNo

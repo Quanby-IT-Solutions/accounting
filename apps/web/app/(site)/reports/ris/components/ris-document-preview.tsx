@@ -66,11 +66,19 @@ export function RisDocumentPreview({ basicForm, risNo, items }: RisDocumentPrevi
 							<td className="border p-1">{item.remarks}</td>
 						</tr>
 					))}
-					{items.length === 0 && (
-						<tr>
-							<td className="border p-2 text-center text-muted-foreground" colSpan={9}>No items added</td>
+					{Array.from({ length: Math.max(0, 8 - items.length) }, (_, i) => (
+						<tr key={`empty-${i}`}>
+							<td className="border p-1">&nbsp;</td>
+							<td className="border p-1">&nbsp;</td>
+							<td className="border p-1">&nbsp;</td>
+							<td className="border p-1">&nbsp;</td>
+							<td className="border p-1">&nbsp;</td>
+							<td className="border p-1">&nbsp;</td>
+							<td className="border p-1">&nbsp;</td>
+							<td className="border p-1">&nbsp;</td>
+							<td className="border p-1">&nbsp;</td>
 						</tr>
-					)}
+					))}
 				</tbody>
 			</table>
 

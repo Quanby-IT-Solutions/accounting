@@ -19,9 +19,199 @@ import { RisDocumentPreview } from "./components/ris-document-preview"
 import type { RisItem, RisRecord, RisStatus } from "./types"
 import { EMPTY_BASIC_FORM, EMPTY_ITEM_DRAFT, formatDateTime, generateRisNo } from "./components/ris-utils"
 import { RisViewModal } from "./components/ris-view-modal"
+import { authClient } from "@/services/better-auth/auth-client"
 
 import html2canvas from "html2canvas"
 import jsPDF from "jspdf"
+
+// ─── Picking / Inventory types ────────────────────────────────────────────────
+
+type PickingPolicy = "FIFO" | "LIFO" | "FEFO"
+
+type RuleRow = {
+	id: string
+	category: string
+	warehouse: string
+	policy: PickingPolicy
+	effectiveDate: string
+	version: number
+	updatedBy: string
+	updatedAt: string
+}
+
+type LotRow = {
+	id: string
+	itemCode: string
+	itemName: string
+	category: string
+	warehouse: string
+	batchNo: string
+	mfgDate: string
+	expiryDate: string
+	onHand: number
+	status: string
+}
+
+type InventoryItem = {
+	id: string
+	itemCode: string
+	description: string
+	category: string
+	uom: string
+	fundCluster: string
+	officeWarehouse: string
+	unitCost: number
+	quantity: number
+	minStock: number
+	stockStatus: string
+	lifecycleStatus: string
+	createdAt: string
+	updatedAt: string
+}
+
+type StockMovement = {
+	id: string
+	date: string
+	itemId: string
+	itemCode: string
+	description: string
+	documentType: string
+	quantity: number
+	referenceDoc: string
+	enteredBy: string
+	qtyBefore: number
+	qtyAfter: number
+	remarks?: string
+}
+
+type BatchAllocation = {
+	batchNo: string
+	qty: number
+	expiryDate?: string
+}
+
+// ─── Picking plan utility ─────────────────────────────────────────────────────
+
+function pickingPolicyLabel(policy: PickingPolicy) {
+	if (policy === "FIFO") return "FIFO — First In, First Out (oldest received first)"
+	if (policy === "LIFO") return "LIFO — Last In, First Out (newest received first)"
+	return "FEFO — First to Expire, First Out (earliest expiry first)"
+}
+
+function sortLotsByPolicy(lots: LotRow[], policy: PickingPolicy): LotRow[] {
+	if (policy === "FIFO") return [...lots].sort((a, b) => new Date(a.mfgDate).getTime() - new Date(b.mfgDate).getTime())
+	if (policy === "LIFO") return [...lots].sort((a, b) => new Date(b.mfgDate).getTime() - new Date(a.mfgDate).getTime())
+	return [...lots].sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
+}
+
+function computePickingPlan(
+	itemCode: string,
+	issuedQty: number,
+	lots: LotRow[],
+	rules: RuleRow[],
+	inventoryItems: InventoryItem[],
+): { allocations: BatchAllocation[]; policy: PickingPolicy | null; available: number } {
+	const invItem = inventoryItems.find(item => item.itemCode === itemCode)
+	const category = invItem?.category ?? ""
+	const warehouse = invItem?.officeWarehouse ?? ""
+
+	const available = invItem?.quantity ?? 0
+
+	// Find applicable rule (highest version for matching category + warehouse)
+	const candidates = rules
+		.filter(r => r.category === category && r.warehouse === warehouse)
+		.sort((a, b) => b.version - a.version)
+	const rule = candidates[0] ?? null
+
+	const itemLots = lots
+		.filter(lot => lot.itemCode === itemCode && lot.onHand > 0)
+
+	const policy: PickingPolicy | null = rule?.policy ?? null
+	const sorted = policy ? sortLotsByPolicy(itemLots, policy) : itemLots
+
+	const allocations: BatchAllocation[] = []
+	let remaining = issuedQty
+
+	for (const lot of sorted) {
+		if (remaining <= 0) break
+		const take = Math.min(lot.onHand, remaining)
+		allocations.push({ batchNo: lot.batchNo, qty: take, expiryDate: lot.expiryDate })
+		remaining -= take
+	}
+
+	return { allocations, policy, available }
+}
+
+// ─── Picking Plan Panel ───────────────────────────────────────────────────────
+
+function PickingPlanPanel({
+	items,
+	lots,
+	rules,
+	inventoryItems,
+}: {
+	items: RisItem[]
+	lots: LotRow[]
+	rules: RuleRow[]
+	inventoryItems: InventoryItem[]
+}) {
+	const plans = items
+		.filter(item => item.issuedQty > 0 && item.stockNo.trim().length > 0)
+		.map(item => ({
+			item,
+			...computePickingPlan(item.stockNo, item.issuedQty, lots, rules, inventoryItems),
+		}))
+
+	if (plans.length === 0) return null
+
+	return (
+		<div className="mt-4 rounded-lg border border-violet-200 bg-violet-50 p-4 text-sm">
+			<p className="mb-2 font-semibold text-violet-900">Picking Plan</p>
+			<p className="mb-3 text-xs text-violet-700">
+				Batch allocations are computed from configured FIFO/FEFO/LIFO rules. This plan is applied when the RIS is Approved.
+			</p>
+			<div className="space-y-3">
+				{plans.map(({ item, allocations, policy, available }) => (
+					<div key={item.id} className="rounded-md border border-violet-200 bg-white p-3">
+						<div className="flex items-start justify-between gap-2">
+							<div>
+								<p className="font-medium text-slate-800">
+									{item.description || item.stockNo}
+								</p>
+								<p className="text-xs text-slate-500">
+									Stock No: <span className="font-mono">{item.stockNo}</span>
+									{" · "}Issued: <strong>{item.issuedQty}</strong>
+									{" · "}In stock: <strong className={available < item.issuedQty ? "text-rose-600" : "text-green-700"}>{available}</strong>
+								</p>
+							</div>
+							<span className={`flex-shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${policy ? "bg-violet-100 text-violet-800" : "bg-slate-100 text-slate-600"}`}>
+								{policy ?? "No rule"}
+							</span>
+						</div>
+						{policy && (
+							<p className="mt-1 text-xs text-slate-400">{pickingPolicyLabel(policy)}</p>
+						)}
+						{allocations.length > 0 ? (
+							<div className="mt-2 space-y-1">
+								{allocations.map((alloc, idx) => (
+									<div key={idx} className="flex items-center gap-2 text-xs">
+										<span className="rounded bg-violet-100 px-1.5 py-0.5 font-mono text-violet-800">{alloc.batchNo}</span>
+										<span className="text-slate-600">× {alloc.qty}</span>
+										{alloc.expiryDate && (
+											<span className="text-slate-400">exp {alloc.expiryDate}</span>
+										)}
+									</div>
+								))}
+							</div>
+						) : (
+							<p className="mt-2 text-xs text-rose-500">No batches available — stock insufficient or no lots found.</p>
+						)}
+					</div>
+				))}
+			</div>
+		</div>
+	)
+}
 
 const INITIAL_RECORDS: RisRecord[] = [
 	{
@@ -121,6 +311,29 @@ export default function Page() {
 		collectionKey: "records",
 		initialValue: INITIAL_RECORDS,
 	})
+
+	// Shared inventory state — same keys as IAR and inventory-item pages
+	const { value: pickingRules } = useGamCollectionState<RuleRow[]>({
+		moduleKey: "supply-picking-criteria",
+		collectionKey: "rules",
+		initialValue: [],
+	})
+	const { value: batchLots, setValue: setBatchLots } = useGamCollectionState<LotRow[]>({
+		moduleKey: "supply-batch-expiry-monitoring",
+		collectionKey: "batches",
+		initialValue: [],
+	})
+	const { value: inventoryItems, setValue: setInventoryItems } = useGamCollectionState<InventoryItem[]>({
+		moduleKey: "supply-inventory-item",
+		collectionKey: "items-v3",
+		initialValue: [],
+	})
+	const { value: inventoryMovements, setValue: setInventoryMovements } = useGamCollectionState<StockMovement[]>({
+		moduleKey: "supply-inventory-item",
+		collectionKey: "movements-v3",
+		initialValue: [],
+	})
+
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<RisStatus | "All">("All")
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
@@ -142,6 +355,10 @@ export default function Page() {
 	const [editItemDraft, setEditItemDraft] = useState({ ...EMPTY_ITEM_DRAFT })
 	const [editActiveTab, setEditActiveTab] = useState("basic")
 	const [editError, setEditError] = useState<string | null>(null)
+
+	const { data: session } = authClient.useSession()
+	const userRole = ((session?.user as any)?.role as string) ?? "supply"
+	const isEnduser = userRole === "enduser"
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
@@ -410,7 +627,7 @@ const previewContent = (
 				receivedByDesignation: basicForm.receivedByDesignation.trim(),
 				receivedByDate: basicForm.receivedByDate,
 				items,
-				status: "Draft",
+				status: isEnduser ? "Submitted" : "Draft",
 				createdAt: new Date().toISOString(),
 			},
 			...prev,
@@ -420,6 +637,61 @@ const previewContent = (
 	}
 
 	function updateStatus(id: string, status: RisStatus) {
+		const record = records.find(r => r.id === id)
+
+		if (status === "Approved" && record) {
+			const today = new Date().toISOString().slice(0, 10)
+			const ts = Date.now()
+
+			// Compute picking plans for each item and apply deductions
+			let updatedItems = [...inventoryItems]
+			let updatedLots = [...batchLots]
+			const newMovements: StockMovement[] = []
+
+			record.items.forEach((item, idx) => {
+				if (item.issuedQty <= 0 || item.stockNo.trim().length === 0) return
+
+				const { allocations } = computePickingPlan(item.stockNo, item.issuedQty, updatedLots, pickingRules, updatedItems)
+				if (allocations.length === 0) return
+
+				// Deduct from batch lots
+				allocations.forEach(alloc => {
+					updatedLots = updatedLots.map(lot => {
+						if (lot.batchNo !== alloc.batchNo || lot.itemCode !== item.stockNo) return lot
+						const newOnHand = Math.max(0, lot.onHand - alloc.qty)
+						return { ...lot, onHand: newOnHand, status: newOnHand === 0 ? "Depleted" : lot.status }
+					})
+				})
+
+				// Deduct from inventory item quantity and create movement
+				updatedItems = updatedItems.map(inv => {
+					if (inv.itemCode !== item.stockNo) return inv
+					const newQty = Math.max(0, inv.quantity - item.issuedQty)
+					const stockStatus =
+						newQty <= 0 ? "Out of Stock" : newQty <= inv.minStock ? "Low Stock" : "In Stock"
+					newMovements.push({
+						id: `MOV-RIS-${ts}-${idx}`,
+						date: today,
+						itemId: inv.id,
+						itemCode: inv.itemCode,
+						description: inv.description,
+						documentType: "RIS",
+						quantity: item.issuedQty,
+						referenceDoc: record.risNo,
+						enteredBy: record.issuedByName || "supply.officer",
+						qtyBefore: inv.quantity,
+						qtyAfter: newQty,
+						remarks: `Issued via ${record.risNo} — ${item.description}`,
+					})
+					return { ...inv, quantity: newQty, stockStatus, updatedAt: today }
+				})
+			})
+
+			setInventoryItems(updatedItems)
+			setBatchLots(updatedLots)
+			setInventoryMovements(prev => [...prev, ...newMovements])
+		}
+
 		setRecords(prev => prev.map(record => (record.id === id ? { ...record, status } : record)))
 	}
 
@@ -429,10 +701,10 @@ const previewContent = (
 
 	const headerActions = (
 		<ModuleHeaderActions
-			createLabel="Create RIS"
+			createLabel={isEnduser ? "Submit Request" : "Create RIS"}
 			onCreate={openCreateModal}
 			storyTitle="Requisition and Issue Slip User Stories"
-			story="As a Supply Officer, I want to create and track Requisition and Issue Slips so that stock releases are controlled with proper approvals and issuance records."
+			story={isEnduser ? "As an End User, I want to submit requisition requests so that supply officers can process and issue the items I need." : "As a Supply Officer, I want to create and track Requisition and Issue Slips so that stock releases are controlled with proper approvals and issuance records."}
 			regulatoryBasis="GAM Volume II prescribed Requisition and Issue Slip (RIS) form — Appendix 63."
 			schemaTables={[
 				{
@@ -560,9 +832,9 @@ const previewContent = (
 											<DataTableRowActions
 												row={record}
 												onView={openViewModal}
-												onEdit={openEditModal}
+												onEdit={isEnduser ? undefined : openEditModal}
 												onDelete={target => deleteRecord(target.id)}
-												customActions={[
+												customActions={isEnduser ? [] : [
 													{ label: "Submit", onClick: target => updateStatus(target.id, "Submitted") },
 													{ label: "Approve", onClick: target => updateStatus(target.id, "Approved") },
 												]}
@@ -580,9 +852,9 @@ const previewContent = (
 			<CreateRecordModal
 				open={isCreateOpen}
 				onOpenChange={setIsCreateOpen}
-				title="Add Requisition and Issue Slip"
-				description="Left is form input, right is live document preview."
-				createLabel="Create RIS"
+				title={isEnduser ? "Submit Requisition Request" : "Add Requisition and Issue Slip"}
+				description={isEnduser ? "Fill in the request details and add items you need." : "Left is form input, right is live document preview."}
+				createLabel={isEnduser ? "Submit Request" : "Create RIS"}
 				onReset={resetCreateForm}
 				error={formError}
 				onCreate={() => {
@@ -603,6 +875,9 @@ const previewContent = (
 						onItemDraftFieldChange={(field, value) => setItemDraft(prev => ({ ...prev, [field]: value }))}
 						onAddItem={addItem}
 						onRemoveItem={removeItem}
+						inventoryItems={inventoryItems}
+						pickingPlanPanel={<PickingPlanPanel items={items} lots={batchLots} rules={pickingRules} inventoryItems={inventoryItems} />}
+						role={userRole as "enduser" | "supply" | "superadmin"}
 					/>
 				}
 				preview={
@@ -672,8 +947,11 @@ const previewContent = (
 						setEditItemDraft({ ...EMPTY_ITEM_DRAFT })
 					}}
 					onRemoveItem={id => setEditItems(prev => prev.filter(item => item.id !== id).map((item, index) => ({ ...item, lineNo: index + 1 })))}
+					inventoryItems={inventoryItems}
+					pickingPlanPanel={<PickingPlanPanel items={editItems} lots={batchLots} rules={pickingRules} inventoryItems={inventoryItems} />}
+					role="supply"
 				/>
-				{editError && <p className="mt-3 text-sm text-rose-600">{editError}</p>}
+			{editError && <p className="mt-3 text-sm text-rose-600">{editError}</p>}
 				<div className="mt-4 rounded-md border bg-muted/30 p-3">
 					<p className="text-xs font-medium text-muted-foreground">Preview</p>
 					<RisDocumentPreview
