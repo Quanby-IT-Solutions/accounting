@@ -2271,19 +2271,19 @@ export function GamReportWorkbench({
 							objectAccountCode={form.objectAccountCode ?? ""}
 							estimatedUsefulLife={form.estimatedUsefulLife ?? ""}
 							rateOfDepreciation={form.rateOfDepreciation ?? ""}
-							entryDate={form.entryDate ?? ""}
-							reference={form.reference ?? ""}
-							qty={form.qty ?? ""}
-							receiptQty={form.receiptQty ?? ""}
-							unitCost={form.unitCost ?? ""}
-							totalCost={form.totalCost ?? ""}
-							accumulatedDepreciation={form.accumulatedDepreciation ?? ""}
-							accumulatedImpairmentLosses={form.accumulatedImpairmentLosses ?? ""}
-							adjustmentsIssuesTransfer={form.adjustmentsIssuesTransfer ?? ""}
-							adjustedCost={form.adjustedCost ?? ""}
-							repairHistory={form.repairHistory ?? ""}
-							natureOfRepair={form.natureOfRepair ?? ""}
-							amount={form.amount ?? ""}
+							entryDate={tableRows[0]?.entryDate ?? ""}
+							reference={tableRows[0]?.reference ?? ""}
+							qty={tableRows[0]?.qty ?? ""}
+							receiptQty={tableRows[0]?.receiptQty ?? ""}
+							unitCost={tableRows[0]?.unitCost ?? ""}
+							totalCost={tableRows[0]?.totalCost ?? ""}
+							accumulatedDepreciation={tableRows[0]?.accumulatedDepreciation ?? ""}
+							accumulatedImpairmentLosses={tableRows[0]?.accumulatedImpairmentLosses ?? ""}
+							adjustmentsIssuesTransfer={tableRows[0]?.adjustmentsIssuesTransfer ?? ""}
+							adjustedCost={tableRows[0]?.adjustedCost ?? ""}
+							repairHistory={tableRows[0]?.repairHistory ?? ""}
+							natureOfRepair={tableRows[0]?.natureOfRepair ?? ""}
+							amount={tableRows[0]?.amount ?? ""}
 							ppelcNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
 						/>
 					) : reportCode === "SPLC" ? (

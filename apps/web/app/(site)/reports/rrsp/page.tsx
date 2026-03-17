@@ -1,6 +1,752 @@
-import { GamReportWorkbench } from "@/features/gam/components/gam-report-workbench"
-import { newReportConfigs } from "@/features/gam/config/new-report-config"
+"use client"
+
+import { useMemo, useState } from "react"
+import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
+import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { RrspPreview } from "@/app/(site)/reports/rrsp/components/rrsp-preview"
+import {
+	useCreateRrspReportMutation,
+	useDeleteRrspReportMutation,
+	useRrspReportsQuery,
+	useUpdateRrspReportMutation,
+} from "@/features/gam/rrsp-reports/use-rrsp-reports"
+import type { CreateRrspReportInput, UpdateRrspReportInput } from "@repo/contracts/src/modules/v1/rrsp-reports/rrsp-reports.schema"
+
+type RrspStatus = "Draft" | "Submitted" | "Approved"
+type ModalMode = "create" | "view" | "edit"
+
+type ItemRow = {
+	id: string
+	itemDescription: string
+	quantity: string
+	icsNo: string
+	endUser: string
+	remarks: string
+}
+
+const EMPTY_BASIC_FORM = {
+	entityName: "",
+	reportDate: "",
+	rrspNo: "",
+	returnedBy: "",
+	returnedDate: "",
+	receivedBy: "",
+	receivedDate: "",
+}
+
+const EMPTY_ITEM_DRAFT: Omit<ItemRow, "id"> = {
+	itemDescription: "",
+	quantity: "0",
+	icsNo: "",
+	endUser: "",
+	remarks: "",
+}
+
+function formatDateTime(value: string) {
+	return new Date(value).toLocaleString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+	})
+}
+
+function fmtDate(value: string | null | undefined) {
+	if (!value) return "—"
+	return new Date(value).toLocaleDateString("en-PH")
+}
+
+function sliceDate(value: unknown): string {
+	if (!value) return ""
+	return String(value).slice(0, 10)
+}
+
+function toSchemaItems(rows: ItemRow[]) {
+	return rows.map(r => ({
+		itemDescription: r.itemDescription || undefined,
+		quantity: r.quantity,
+		icsNo: r.icsNo || undefined,
+		endUser: r.endUser || undefined,
+		remarks: r.remarks || undefined,
+	}))
+}
 
 export default function Page() {
-	return <GamReportWorkbench {...newReportConfigs["rrsp"]} />
+	const query = useRrspReportsQuery()
+	const createMutation = useCreateRrspReportMutation()
+	const updateMutation = useUpdateRrspReportMutation()
+	const deleteMutation = useDeleteRrspReportMutation()
+
+	const records = query.data ?? []
+	type RecordItem = (typeof records)[number]
+
+	const [search, setSearch] = useState("")
+	const [statusFilter, setStatusFilter] = useState<RrspStatus | "All">("All")
+	const [isCreateOpen, setIsCreateOpen] = useState(false)
+	const [modalMode, setModalMode] = useState<ModalMode>("create")
+	const [selectedRecord, setSelectedRecord] = useState<RecordItem | null>(null)
+	const [activeTab, setActiveTab] = useState("basic")
+	const [page, setPage] = useState(1)
+	const [basicForm, setBasicForm] = useState({ ...EMPTY_BASIC_FORM })
+	const [items, setItems] = useState<ItemRow[]>([])
+	const [itemDraft, setItemDraft] = useState({ ...EMPTY_ITEM_DRAFT })
+	const [formError, setFormError] = useState<string | null>(null)
+	const [pageSize, setPageSize] = useState(10)
+
+	const filteredRecords = useMemo(() => {
+		return records.filter(record => {
+			const matchedStatus = statusFilter === "All" || record.status === statusFilter
+			const text = `${record.rrspNo} ${record.entityName ?? ""}`.toLowerCase()
+			const matchedSearch = search.trim().length === 0 || text.includes(search.toLowerCase())
+			return matchedStatus && matchedSearch
+		})
+	}, [records, search, statusFilter])
+
+	const metrics = useMemo(
+		() => ({
+			total: records.length,
+			draft: records.filter(r => r.status === "Draft").length,
+			submitted: records.filter(r => r.status === "Submitted").length,
+			approved: records.filter(r => r.status === "Approved").length,
+		}),
+		[records],
+	)
+
+	// ── Pagination — no useEffect setState, clamp page inline ─────────────────
+	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
+	const safePage = Math.min(page, totalPages)
+	const paginatedRecords = useMemo(() => {
+		const start = (safePage - 1) * pageSize
+		return filteredRecords.slice(start, start + pageSize)
+	}, [filteredRecords, safePage, pageSize])
+
+	function openCreateModal() {
+		setBasicForm({ ...EMPTY_BASIC_FORM })
+		setItems([])
+		setItemDraft({ ...EMPTY_ITEM_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsCreateOpen(true)
+	}
+
+	function openViewModal(record: RecordItem) {
+		setSelectedRecord(record)
+		setModalMode("view")
+		setIsCreateOpen(true)
+	}
+
+	function openEditModal(record: RecordItem) {
+		setSelectedRecord(record)
+		setBasicForm({
+			entityName: record.entityName ?? "",
+			reportDate: sliceDate(record.reportDate),
+			rrspNo: record.rrspNo,
+			returnedBy: record.returnedBy ?? "",
+			returnedDate: sliceDate(record.returnedDate),
+			receivedBy: record.receivedBy ?? "",
+			receivedDate: sliceDate(record.receivedDate),
+		})
+		const sourceItems: ItemRow[] =
+			record.items && record.items.length > 0
+				? record.items.map((item, i) => ({
+						id: `ITEM-${String(i + 1).padStart(3, "0")}`,
+						itemDescription: item.itemDescription ?? "",
+						quantity: item.quantity ?? "0",
+						icsNo: item.icsNo ?? "",
+						endUser: item.endUser ?? "",
+						remarks: item.remarks ?? "",
+					}))
+				: [
+						{
+							id: "ITEM-001",
+							itemDescription: record.itemName ?? record.itemCode,
+							quantity: record.quantity ?? "0",
+							icsNo: record.icsNo ?? "",
+							endUser: record.endUser ?? "",
+							remarks: record.remarks ?? "",
+						},
+					]
+		setItems(sourceItems)
+		setItemDraft({ ...EMPTY_ITEM_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setModalMode("edit")
+		setIsCreateOpen(true)
+	}
+
+	function resetCreateForm() {
+		setBasicForm({ ...EMPTY_BASIC_FORM })
+		setItems([])
+		setItemDraft({ ...EMPTY_ITEM_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+	}
+
+	function addItem() {
+		setFormError(null)
+		setItems(prev => [
+			...prev,
+			{ id: `ITEM-${String(prev.length + 1).padStart(3, "0")}`, ...itemDraft },
+		])
+		setItemDraft({ ...EMPTY_ITEM_DRAFT })
+	}
+
+	function removeItem(id: string) {
+		setItems(prev => prev.filter(i => i.id !== id))
+	}
+
+	async function createRecord(): Promise<boolean> {
+		setFormError(null)
+		if (!basicForm.entityName.trim()) {
+			setFormError("Entity Name is required.")
+			setActiveTab("basic")
+			return false
+		}
+		if (items.length === 0) {
+			setFormError("Add at least one item before saving.")
+			setActiveTab("items")
+			return false
+		}
+		const first = items[0]!
+		const itemCode = first.itemDescription.trim() || "N/A"
+		const payload: CreateRrspReportInput = {
+			entityName: basicForm.entityName.trim() || undefined,
+			reportDate: basicForm.reportDate || undefined,
+			rrspNo: basicForm.rrspNo.trim() || undefined,
+			returnedBy: basicForm.returnedBy.trim() || undefined,
+			returnedDate: basicForm.returnedDate || undefined,
+			receivedBy: basicForm.receivedBy.trim() || undefined,
+			receivedDate: basicForm.receivedDate || undefined,
+			itemCode,
+			itemName: itemCode,
+			itemDescription: first.itemDescription || undefined,
+			quantity: first.quantity,
+			icsNo: first.icsNo || undefined,
+			endUser: first.endUser || undefined,
+			remarks: first.remarks || undefined,
+			items: toSchemaItems(items),
+		}
+		try {
+			await createMutation.mutateAsync(payload)
+			return true
+		} catch {
+			setFormError("Failed to save. Please try again.")
+			return false
+		}
+	}
+
+	async function updateRecord(): Promise<boolean> {
+		if (!selectedRecord) return false
+		setFormError(null)
+		if (!basicForm.entityName.trim()) {
+			setFormError("Entity Name is required.")
+			setActiveTab("basic")
+			return false
+		}
+		if (items.length === 0) {
+			setFormError("Add at least one item before saving.")
+			setActiveTab("items")
+			return false
+		}
+		const first = items[0]!
+		const itemCode = first.itemDescription.trim() || selectedRecord.itemCode
+		const payload: UpdateRrspReportInput = {
+			id: selectedRecord.id,
+			entityName: basicForm.entityName.trim() || undefined,
+			reportDate: basicForm.reportDate || undefined,
+			rrspNo: basicForm.rrspNo.trim() || undefined,
+			returnedBy: basicForm.returnedBy.trim() || undefined,
+			returnedDate: basicForm.returnedDate || undefined,
+			receivedBy: basicForm.receivedBy.trim() || undefined,
+			receivedDate: basicForm.receivedDate || undefined,
+			itemCode,
+			itemName: itemCode,
+			itemDescription: first.itemDescription || undefined,
+			quantity: first.quantity,
+			icsNo: first.icsNo || undefined,
+			endUser: first.endUser || undefined,
+			remarks: first.remarks || undefined,
+			items: toSchemaItems(items),
+		}
+		try {
+			await updateMutation.mutateAsync(payload)
+			return true
+		} catch {
+			setFormError("Failed to update. Please try again.")
+			return false
+		}
+	}
+
+	async function updateStatus(id: number, status: RrspStatus) {
+		try {
+			await updateMutation.mutateAsync({ id, status })
+		} catch {
+			// silently fail
+		}
+	}
+
+	async function deleteRecord(id: number) {
+		try {
+			await deleteMutation.mutateAsync({ id })
+		} catch {
+			// silently fail
+		}
+	}
+
+	const headerContent = (
+		<ModuleHeaderActions
+			createLabel="Create RRSP"
+			onCreate={openCreateModal}
+			storyTitle="Receipt of Returned Semi-Expendable Property"
+			story="As a Property Officer, I want RRSP records so returned semi-expendable items are properly documented and acknowledged."
+			regulatoryBasis="Return acknowledgement requirement under GAM/COA semi-expendable property controls."
+			schemaTables={[
+				{
+					name: "rrsp_reports",
+					columns: [
+						"id", "rrspNo", "entityName", "reportDate",
+						"returnedBy", "returnedDate", "receivedBy", "receivedDate",
+						"itemCode", "itemName", "itemDescription",
+						"quantity", "icsNo", "endUser", "remarks",
+						"status", "createdAt", "updatedAt",
+					],
+				},
+				{
+					name: "rrsp_report_items",
+					columns: ["id", "rrspReportId", "lineNo", "itemDescription", "quantity", "icsNo", "endUser", "remarks"],
+				},
+			]}
+			acceptanceChecks={[
+				"RRSP captures entity, date, RRSP No., items, and returned/received parties.",
+				"Document preview matches official RRSP form layout.",
+				"Records are persisted to database on save.",
+			]}
+		/>
+	)
+
+	if (query.isLoading) {
+		return (
+			<PsmsModulePage
+				title="Receipt of Returned Semi-Expendable Property (RRSP)"
+				description="Track and manage receipts for returned semi-expendable property items."
+				headerChildren={headerContent}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	const formPane = (
+		<Tabs value={activeTab} onValueChange={setActiveTab}>
+			<TabsList className="grid w-full grid-cols-2">
+				<TabsTrigger value="basic">Basic Info</TabsTrigger>
+				<TabsTrigger value="items">Items</TabsTrigger>
+			</TabsList>
+
+			<TabsContent value="basic" className="mt-4 space-y-3">
+				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-3">
+					<p className="text-xs font-medium text-muted-foreground">RRSP Number</p>
+					<p className="text-sm italic text-slate-600">
+						{modalMode === "edit" && selectedRecord
+							? selectedRecord.rrspNo
+							: basicForm.rrspNo || "Auto-generated on save"}
+					</p>
+				</div>
+
+				<div className="grid gap-2 md:grid-cols-2">
+					<div>
+						<label className="mb-0.5 block text-xs text-muted-foreground">Entity Name *</label>
+						<input
+							value={basicForm.entityName}
+							onChange={e => setBasicForm(p => ({ ...p, entityName: e.target.value }))}
+							placeholder="e.g. Department of Education"
+							className="w-full rounded-md border px-3 py-2 text-sm"
+						/>
+					</div>
+					<div>
+						<label className="mb-0.5 block text-xs text-muted-foreground">Report Date</label>
+						<input
+							type="date"
+							value={basicForm.reportDate}
+							onChange={e => setBasicForm(p => ({ ...p, reportDate: e.target.value }))}
+							className="w-full rounded-md border px-3 py-2 text-sm"
+						/>
+					</div>
+				</div>
+
+				<div>
+					<label className="mb-0.5 block text-xs text-muted-foreground">
+						RRSP No. (leave blank to auto-generate)
+					</label>
+					<input
+						value={basicForm.rrspNo}
+						onChange={e => setBasicForm(p => ({ ...p, rrspNo: e.target.value }))}
+						placeholder="e.g. RRSP-2024-001"
+						className="w-full rounded-md border px-3 py-2 text-sm"
+					/>
+				</div>
+
+				<div className="rounded-md border bg-slate-50 p-3 space-y-2">
+					<p className="text-xs font-semibold text-slate-700">Returned By (End User)</p>
+					<div className="grid gap-2 md:grid-cols-2">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Name</label>
+							<input
+								value={basicForm.returnedBy}
+								onChange={e => setBasicForm(p => ({ ...p, returnedBy: e.target.value }))}
+								placeholder="Full name of end user"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Date Returned</label>
+							<input
+								type="date"
+								value={basicForm.returnedDate}
+								onChange={e => setBasicForm(p => ({ ...p, returnedDate: e.target.value }))}
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
+						</div>
+					</div>
+				</div>
+
+				<div className="rounded-md border bg-slate-50 p-3 space-y-2">
+					<p className="text-xs font-semibold text-slate-700">
+						Received By (Head, Property / Supply Division/Unit)
+					</p>
+					<div className="grid gap-2 md:grid-cols-2">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Name</label>
+							<input
+								value={basicForm.receivedBy}
+								onChange={e => setBasicForm(p => ({ ...p, receivedBy: e.target.value }))}
+								placeholder="Full name of receiving officer"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Date Received</label>
+							<input
+								type="date"
+								value={basicForm.receivedDate}
+								onChange={e => setBasicForm(p => ({ ...p, receivedDate: e.target.value }))}
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
+						</div>
+					</div>
+				</div>
+			</TabsContent>
+
+			<TabsContent value="items" className="mt-4 space-y-3">
+				<div className="overflow-x-auto rounded-md border">
+					<table className="min-w-full border-collapse text-xs">
+						<thead className="bg-gray-50">
+							<tr>
+								<th className="border p-1 text-left">Item Description</th>
+								<th className="border p-1 text-right">Quantity</th>
+								<th className="border p-1 text-left">ICS No.</th>
+								<th className="border p-1 text-left">End User</th>
+								<th className="border p-1 text-left">Remarks</th>
+								<th className="border p-1 text-left">Action</th>
+							</tr>
+						</thead>
+						<tbody>
+							{items.map(item => (
+								<tr key={item.id}>
+									<td className="border p-1">{item.itemDescription}</td>
+									<td className="border p-1 text-right">
+										{Number(item.quantity).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+									</td>
+									<td className="border p-1">{item.icsNo}</td>
+									<td className="border p-1">{item.endUser}</td>
+									<td className="border p-1">{item.remarks}</td>
+									<td className="border p-1">
+										<button
+											onClick={() => removeItem(item.id)}
+											className="rounded border px-2 py-0.5 text-xs"
+										>
+											Remove
+										</button>
+									</td>
+								</tr>
+							))}
+							{items.length === 0 && (
+								<tr>
+									<td className="border p-3 text-center text-muted-foreground" colSpan={6}>
+										No items added yet.
+									</td>
+								</tr>
+							)}
+						</tbody>
+					</table>
+				</div>
+
+				<div className="rounded-md border bg-slate-50 p-3 space-y-2">
+					<p className="text-xs font-semibold text-slate-700">Add Item Row</p>
+					<div>
+						<label className="mb-0.5 block text-xs text-muted-foreground">Item Description</label>
+						<input
+							value={itemDraft.itemDescription}
+							onChange={e => setItemDraft(p => ({ ...p, itemDescription: e.target.value }))}
+							placeholder="Item Description"
+							className="w-full rounded-md border px-3 py-1.5 text-sm"
+						/>
+					</div>
+					<div className="grid gap-2 md:grid-cols-3">
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">Quantity</label>
+							<input
+								type="number"
+								min={0}
+								value={itemDraft.quantity}
+								onChange={e => setItemDraft(p => ({ ...p, quantity: e.target.value }))}
+								className="w-full rounded-md border px-3 py-1.5 text-sm"
+							/>
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">ICS No.</label>
+							<input
+								value={itemDraft.icsNo}
+								onChange={e => setItemDraft(p => ({ ...p, icsNo: e.target.value }))}
+								placeholder="ICS No."
+								className="w-full rounded-md border px-3 py-1.5 text-sm"
+							/>
+						</div>
+						<div>
+							<label className="mb-0.5 block text-xs text-muted-foreground">End User</label>
+							<input
+								value={itemDraft.endUser}
+								onChange={e => setItemDraft(p => ({ ...p, endUser: e.target.value }))}
+								placeholder="End User"
+								className="w-full rounded-md border px-3 py-1.5 text-sm"
+							/>
+						</div>
+					</div>
+					<div>
+						<label className="mb-0.5 block text-xs text-muted-foreground">Remarks</label>
+						<input
+							value={itemDraft.remarks}
+							onChange={e => setItemDraft(p => ({ ...p, remarks: e.target.value }))}
+							placeholder="Remarks (optional)"
+							className="w-full rounded-md border px-3 py-1.5 text-sm"
+						/>
+					</div>
+					<button onClick={addItem} className="rounded-md bg-primary px-3 py-2 text-sm text-white">
+						Add Item
+					</button>
+				</div>
+			</TabsContent>
+		</Tabs>
+	)
+
+	function buildPreviewItems(rows: ItemRow[], includeDraft = false) {
+		const all = includeDraft ? [...rows, { id: "draft", ...itemDraft }] : rows
+		return all.map(r => ({
+			itemDescription: r.itemDescription,
+			quantity: r.quantity,
+			icsNo: r.icsNo,
+			endUser: r.endUser,
+			remarks: r.remarks,
+		}))
+	}
+
+	function recordToPreviewItems(record: RecordItem) {
+		if (record.items && record.items.length > 0) {
+			return record.items.map(i => ({
+				itemDescription: i.itemDescription ?? "",
+				quantity: i.quantity ?? "0",
+				icsNo: i.icsNo ?? "",
+				endUser: i.endUser ?? "",
+				remarks: i.remarks ?? "",
+			}))
+		}
+		return [
+			{
+				itemDescription: record.itemName ?? record.itemCode,
+				quantity: record.quantity ?? "0",
+				icsNo: record.icsNo ?? "",
+				endUser: record.endUser ?? "",
+				remarks: record.remarks ?? "",
+			},
+		]
+	}
+
+	const previewForForm = (
+		<RrspPreview
+			entityName={basicForm.entityName}
+			reportDate={basicForm.reportDate}
+			rrspNo={modalMode === "edit" && selectedRecord ? selectedRecord.rrspNo : "Auto-generated"}
+			returnedBy={basicForm.returnedBy}
+			returnedDate={basicForm.returnedDate}
+			receivedBy={basicForm.receivedBy}
+			receivedDate={basicForm.receivedDate}
+			items={buildPreviewItems(items, true)}
+		/>
+	)
+
+	const previewForView = selectedRecord ? (
+		<RrspPreview
+			entityName={selectedRecord.entityName ?? ""}
+			reportDate={sliceDate(selectedRecord.reportDate)}
+			rrspNo={selectedRecord.rrspNo}
+			returnedBy={selectedRecord.returnedBy ?? ""}
+			returnedDate={sliceDate(selectedRecord.returnedDate)}
+			receivedBy={selectedRecord.receivedBy ?? ""}
+			receivedDate={sliceDate(selectedRecord.receivedDate)}
+			items={recordToPreviewItems(selectedRecord)}
+		/>
+	) : null
+
+	return (
+		<PsmsModulePage
+			title="Receipt of Returned Semi-Expendable Property (RRSP)"
+			description="Track and manage receipts for returned semi-expendable property items."
+			headerChildren={headerContent}
+		>
+			<div className="space-y-4">
+				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
+					<ModuleMetricCard label="Total" value={metrics.total} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} />
+					<ModuleMetricCard label="Draft" value={metrics.draft} icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />} />
+					<ModuleMetricCard label="Submitted" value={metrics.submitted} icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />} />
+					<ModuleMetricCard label="Approved" value={metrics.approved} icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />} />
+				</div>
+
+				<div className="rounded-lg border bg-white p-4">
+					<div className="grid gap-2 md:grid-cols-4">
+						<input
+							value={search}
+							onChange={e => setSearch(e.target.value)}
+							placeholder="Search RRSP No., entity..."
+							className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+						/>
+						<select
+							value={statusFilter}
+							onChange={e => setStatusFilter(e.target.value as RrspStatus | "All")}
+							className="rounded-md border px-3 py-2 text-sm"
+						>
+							<option value="All">All Status</option>
+							<option value="Draft">Draft</option>
+							<option value="Submitted">Submitted</option>
+							<option value="Approved">Approved</option>
+						</select>
+					</div>
+
+					<div className="mt-4 overflow-x-auto">
+						<table className="min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="bg-gray-50">
+								<tr>
+									<th className="px-3 py-2 text-left">RRSP No.</th>
+									<th className="px-3 py-2 text-left">Entity Name</th>
+									<th className="px-3 py-2 text-left">Report Date</th>
+									<th className="px-3 py-2 text-left">Returned By</th>
+									<th className="px-3 py-2 text-left">Received By</th>
+									<th className="px-3 py-2 text-left">Status</th>
+									<th className="px-3 py-2 text-left">Actions</th>
+								</tr>
+							</thead>
+							<tbody>
+								{paginatedRecords.map(record => (
+									<tr key={record.id} className="border-b align-top">
+										<td className="px-3 py-2 font-medium">
+											<p>{record.rrspNo}</p>
+											<p className="text-xs text-muted-foreground">{formatDateTime(record.createdAt)}</p>
+										</td>
+										<td className="px-3 py-2 text-xs text-muted-foreground">{record.entityName ?? "—"}</td>
+										<td className="px-3 py-2 text-xs text-muted-foreground">{fmtDate(record.reportDate)}</td>
+										<td className="px-3 py-2 text-xs text-muted-foreground">{record.returnedBy ?? "—"}</td>
+										<td className="px-3 py-2 text-xs text-muted-foreground">{record.receivedBy ?? "—"}</td>
+										<td className="px-3 py-2">
+											<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+												{record.status}
+											</span>
+										</td>
+										<td className="px-3 py-2">
+											<DataTableRowActions
+												row={record}
+												onView={target => openViewModal(target)}
+												onEdit={target => openEditModal(target)}
+												onDelete={target => { void deleteRecord(target.id) }}
+												customActions={[
+													{ label: "Submit", onClick: target => { void updateStatus(target.id, "Submitted") } },
+													{ label: "Approve", onClick: target => { void updateStatus(target.id, "Approved") } },
+												]}
+											/>
+										</td>
+									</tr>
+								))}
+								{paginatedRecords.length === 0 && (
+									<tr>
+										<td className="px-3 py-6 text-center text-muted-foreground" colSpan={7}>
+											No RRSP records found.
+										</td>
+									</tr>
+								)}
+							</tbody>
+						</table>
+					</div>
+
+					<ModulePagination
+						page={safePage}
+						totalPages={totalPages}
+						onPageChange={setPage}
+						pageSize={pageSize}
+						onPageSizeChange={size => { setPageSize(size); setPage(1) }}
+					/>
+				</div>
+			</div>
+
+			<CreateRecordModal
+				open={isCreateOpen}
+				onOpenChange={setIsCreateOpen}
+				title={
+					modalMode === "create" ? "Add RRSP Record"
+					: modalMode === "edit" ? "Edit RRSP Record"
+					: "View RRSP Record"
+				}
+				description={
+					modalMode === "view"
+						? "View document details below."
+						: "Left is form input, right is live document preview."
+				}
+				createLabel={
+					modalMode === "create" ? "Create RRSP"
+					: modalMode === "edit" ? "Update RRSP"
+					: "Close"
+				}
+				onReset={modalMode !== "view" ? resetCreateForm : undefined}
+				error={formError}
+				loading={modalMode === "edit" ? updateMutation.isPending : createMutation.isPending}
+				viewMode={modalMode === "view"}
+				showActions={modalMode === "view"}
+				onApprove={
+					selectedRecord && modalMode === "view"
+						? () => { void updateStatus(selectedRecord.id, "Approved") }
+						: undefined
+				}
+				onCreate={async () => {
+					if (modalMode === "view") { setIsCreateOpen(false); return }
+					if (modalMode === "edit") {
+						const ok = await updateRecord()
+						if (ok) setIsCreateOpen(false)
+						return
+					}
+					const ok = await createRecord()
+					if (ok) setIsCreateOpen(false)
+				}}
+				form={formPane}
+				preview={modalMode === "view" ? previewForView : previewForForm}
+			/>
+		</PsmsModulePage>
+	)
 }
