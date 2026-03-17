@@ -633,6 +633,8 @@ export const newReportConfigs = {
 			{ id: "objectAccountCode", label: "Object Account Code", type: "text", required: true },
 			{ id: "estimatedUsefulLife", label: "Estimated Useful Life", type: "text", required: true },
 			{ id: "rateOfDepreciation", label: "Rate of Depreciation", type: "text", required: true },
+		],
+		tableFields: [
 			{ id: "entryDate", label: "Date", type: "date", required: true },
 			{ id: "reference", label: "Reference", type: "text", required: true },
 			{ id: "qty", label: "Qty", type: "number", required: true },
@@ -653,7 +655,7 @@ export const newReportConfigs = {
 			},
 			{
 				id: "adjustmentsIssuesTransfer",
-				label: "Adjustment/s Issues/Transfer",
+				label: "Adjustments Issues Transfer",
 				type: "text",
 				required: true,
 			},
