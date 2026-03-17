@@ -19,6 +19,15 @@ export type InspectionAndAcceptanceReportRecord = {
 	manufacturingDate?: string | null
 	expiryDate?: string | null
 	warehouseLocation?: string
+	items?: Array<{
+		stockNo: string
+		description: string
+		unit: string
+		quantity: string
+		unitCost: string
+		totalAmount: string
+		remarks?: string
+	}>
 	createdAt: string
 	updatedAt: string
 }
@@ -38,6 +47,15 @@ export type InspectionAndAcceptanceReportPayload = {
 	manufacturingDate?: string
 	expiryDate?: string
 	warehouseLocation?: string
+	items?: Array<{
+		stockNo?: string
+		description: string
+		unit?: string
+		quantity?: string
+		unitCost?: string
+		totalAmount?: string
+		remarks?: string
+	}>
 }
 
 const iarKeys = {

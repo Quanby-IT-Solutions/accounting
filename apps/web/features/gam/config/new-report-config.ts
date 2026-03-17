@@ -357,6 +357,15 @@ export const newReportConfigs = {
 			{ id: "warehouseLocation", label: "Warehouse Location", type: "text", required: false },
 			{ id: "inspectionRemarks", label: "Remarks", type: "textarea", required: true },
 		],
+		tableFields: [
+			{ id: "stockNo", label: "Stock/Property", type: "text", required: false },
+			{ id: "description", label: "Description", type: "text", required: true },
+			{ id: "unit", label: "Unit", type: "text", required: false },
+			{ id: "quantity", label: "Quantity", type: "number", required: true },
+			{ id: "unitCost", label: "Cost", type: "number", required: false },
+			{ id: "totalAmount", label: "Total Amount", type: "number", required: false },
+			{ id: "remarks", label: "Remarks", type: "textarea", required: false },
+		],
 		initialRows: [],
 	},
 	"rsmi": {

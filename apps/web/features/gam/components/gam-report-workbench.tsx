@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
 	CheckmarkCircle02Icon,
 	File01Icon,
@@ -123,6 +123,25 @@ export type GamReportWorkbenchProps = {
 		tableFields?: GamTableField[]
 	) => Promise<void> | void
 	onGenerateId?: (index: number) => string
+	onFieldChange?: (context: {
+		fieldId: string
+		value: string
+		form: Record<string, string>
+		tableRows: Record<string, string>[]
+	}) =>
+		| Partial<Record<string, string>>
+		| {
+				formPatch?: Partial<Record<string, string>>
+				tableRows?: Record<string, string>[]
+		  }
+		| void
+	renderPreview?: (context: {
+		form: Record<string, string>
+		tableRows: Record<string, string>[]
+		reportCode: string
+		editingRowId: string | null
+		rowCount: number
+	}) => ReactNode
 }
 
 function buildRecordId(reportCode: string, index: number) {
@@ -165,10 +184,27 @@ function getRowValues(row: Partial<GamRow> | null | undefined): Record<string, s
 }
 
 function getTableRowValues(row: Partial<GamRow> | null | undefined): Record<string, string>[] {
-	if (!row || typeof row !== "object" || !row.tableRows || !Array.isArray(row.tableRows)) {
-		return []
+	if (!row || typeof row !== "object") return []
+	if (row.tableRows && Array.isArray(row.tableRows)) {
+		return row.tableRows
 	}
-	return row.tableRows
+	const candidate = (row as { items?: unknown }).items
+	if (!Array.isArray(candidate)) return []
+	return candidate
+		.filter(
+			(item): item is Record<string, unknown> =>
+				Boolean(item) && typeof item === "object" && !Array.isArray(item)
+		)
+		.map(item =>
+			Object.entries(item).reduce<Record<string, string>>((acc, [key, value]) => {
+				if (value === null || value === undefined) {
+					acc[key] = ""
+					return acc
+				}
+				acc[key] = typeof value === "string" ? value : String(value)
+				return acc
+			}, {})
+		)
 }
 
 function normalizeGamStatus(value: unknown): GamStatus {
@@ -1090,6 +1126,8 @@ export function GamReportWorkbench({
 	onStatusChange,
 	onExport,
 	onGenerateId,
+	onFieldChange,
+	renderPreview,
 }: GamReportWorkbenchProps) {
 	const resolvedModuleKey = moduleKey ?? `reports-${reportCode.toLowerCase()}`
 	const schemaMetadata = resolveSchemaMetadata(reportCode, resolvedModuleKey, fields)
@@ -1175,6 +1213,38 @@ export function GamReportWorkbench({
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [isSubmitting, setIsSubmitting] = useState(false)
+
+	const updateFormField = (fieldId: string, value: string) => {
+		setForm(prev => {
+			const nextForm = { ...prev, [fieldId]: value }
+			const patchResult = onFieldChange?.({
+				fieldId,
+				value,
+				form: nextForm,
+				tableRows,
+			})
+			if (!patchResult) return nextForm
+			if ("formPatch" in patchResult || "tableRows" in patchResult) {
+				const structuredPatch = patchResult as {
+					formPatch?: Partial<Record<string, string>>
+					tableRows?: Record<string, string>[]
+				}
+				if (Array.isArray(structuredPatch.tableRows)) {
+					setTableRows(structuredPatch.tableRows)
+				}
+				const patch = structuredPatch.formPatch
+				if (!patch) return nextForm
+				const sanitizedPatch = Object.fromEntries(
+					Object.entries(patch).filter(([, patchValue]) => patchValue !== undefined)
+				) as Record<string, string>
+				return { ...nextForm, ...sanitizedPatch }
+			}
+			const sanitizedPatch = Object.fromEntries(
+				Object.entries(patchResult).filter(([, patchValue]) => patchValue !== undefined)
+			) as Record<string, string>
+			return { ...nextForm, ...sanitizedPatch }
+		})
+	}
 
 	const filteredRows = useMemo(() => {
 		return rows.filter(row => {
@@ -1722,7 +1792,7 @@ export function GamReportWorkbench({
 													{field.required ? " *" : ""}
 												</label>
 												{renderFieldInput(field, form[field.id] ?? "", value =>
-													setForm(prev => ({ ...prev, [field.id]: value }))
+													updateFormField(field.id, value)
 												)}
 											</div>
 										))}
@@ -1772,7 +1842,7 @@ export function GamReportWorkbench({
 																	{field.required ? <span className="text-slate-500"> *</span> : ""}
 																</label>
 																{renderFieldInput(field, form[field.id] ?? "", value =>
-																	setForm(prev => ({ ...prev, [field.id]: value }))
+																	updateFormField(field.id, value)
 																)}
 															</div>
 														)
@@ -1799,7 +1869,7 @@ export function GamReportWorkbench({
 																	{field.required ? <span className="text-slate-500"> *</span> : ""}
 																</label>
 																{renderFieldInput(field, form[field.id] ?? "", value =>
-																	setForm(prev => ({ ...prev, [field.id]: value }))
+																	updateFormField(field.id, value)
 																)}
 															</div>
 														)
@@ -1816,7 +1886,7 @@ export function GamReportWorkbench({
 																		{field.label}
 																	</label>
 																	{renderFieldInput(field, form[field.id] ?? "", value =>
-																		setForm(prev => ({ ...prev, [field.id]: value }))
+																		updateFormField(field.id, value)
 																	)}
 																</div>
 															)
@@ -1836,7 +1906,7 @@ export function GamReportWorkbench({
 																	{field.required ? <span className="text-slate-500"> *</span> : ""}
 																</label>
 																{renderFieldInput(field, form[field.id] ?? "", value =>
-																	setForm(prev => ({ ...prev, [field.id]: value }))
+																	updateFormField(field.id, value)
 																)}
 															</div>
 														)
@@ -1903,7 +1973,7 @@ export function GamReportWorkbench({
 																				)}
 																			</label>
 																			{renderFieldInput(field, form[field.id] ?? "", value =>
-																				setForm(prev => ({ ...prev, [field.id]: value }))
+																				updateFormField(field.id, value)
 																			)}
 																		</div>
 																	)
@@ -1941,7 +2011,7 @@ export function GamReportWorkbench({
 																	{field.required ? <span className="text-slate-500"> *</span> : ""}
 																</label>
 																{renderFieldInput(field, form[field.id] ?? "", value =>
-																	setForm(prev => ({ ...prev, [field.id]: value }))
+																	updateFormField(field.id, value)
 																)}
 															</div>
 														)
@@ -2047,7 +2117,7 @@ export function GamReportWorkbench({
 											{field.required ? " *" : ""}
 										</label>
 										{renderFieldInput(field, form[field.id] ?? "", value =>
-											setForm(prev => ({ ...prev, [field.id]: value }))
+											updateFormField(field.id, value)
 										)}
 									</div>
 								))}
@@ -2055,7 +2125,15 @@ export function GamReportWorkbench({
 					)
 				}
 				preview={
-					reportCode === "PC" ? (
+					renderPreview ? (
+						renderPreview({
+							form,
+							tableRows,
+							reportCode,
+							editingRowId,
+							rowCount: rows.length,
+						})
+					) : reportCode === "PC" ? (
 						<PropertyCardPreview
 							entityName={form.entityName ?? ""}
 							fundCluster={form.fundCluster ?? ""}
