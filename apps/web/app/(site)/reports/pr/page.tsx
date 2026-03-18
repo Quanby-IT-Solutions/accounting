@@ -18,6 +18,9 @@ import {
 	usePurchaseRequestsQuery,
 	useUpdatePurchaseRequestMutation,
 } from "@/features/gam/purchase-request/api/use-purchase-request"
+import { PrViewModal } from "./components/pr-view-modal"
+import { PrDocumentPreview } from "./components/pr-document-preview"
+import type { PrRecord } from "./components/purchase-request-types"
 
 type PrStatus = "Draft" | "Submitted" | "Approved"
 
@@ -84,6 +87,15 @@ export default function Page() {
 		unitCost: "0",
 	})
 	const [formError, setFormError] = useState<string | null>(null)
+	const [viewRecord, setViewRecord] = useState<PrRecord | null>(null)
+	const [isViewOpen, setIsViewOpen] = useState(false)
+	const [isEditOpen, setIsEditOpen] = useState(false)
+	const [editRecordId, setEditRecordId] = useState<string | null>(null)
+	const [editBasicForm, setEditBasicForm] = useState({ ...EMPTY_BASIC_FORM })
+	const [editItems, setEditItems] = useState<PrItem[]>([])
+	const [editItemDraft, setEditItemDraft] = useState({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+	const [editActiveTab, setEditActiveTab] = useState("basic")
+	const [editError, setEditError] = useState<string | null>(null)
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
@@ -117,6 +129,10 @@ export default function Page() {
 	const totalCost = useMemo(() => {
 		return items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitCost), 0)
 	}, [items])
+
+	const editTotalCost = useMemo(() => {
+		return editItems.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitCost), 0)
+	}, [editItems])
 
 	function openCreateModal() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })
@@ -266,6 +282,121 @@ export default function Page() {
 		}
 	}
 
+	function openEditModal(record: PrRecord) {
+		setEditRecordId(record.prNo)
+		setEditBasicForm({
+			projectTitle: record.projectTitle,
+			purpose: record.purpose,
+			entityName: record.entityName,
+			fundCluster: record.fundCluster,
+			fundSource: record.fundSource,
+			fundType: record.fundType,
+			officeSection: record.officeSection,
+			responsibilityCenterCode: record.responsibilityCenterCode,
+			requestedBy: record.requestedBy,
+			designation: record.designation,
+			approvedBy: record.approvedBy,
+		})
+		setEditItems(record.items as PrItem[])
+		setEditItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+		setEditActiveTab("basic")
+		setEditError(null)
+		setIsEditOpen(true)
+	}
+
+	function addEditItem() {
+		setEditError(null)
+		if (!editItemDraft.useManualEntry && !editItemDraft.itemId) {
+			setEditError("Please select an item from the catalog or switch to manual entry.")
+			return
+		}
+		if (editItemDraft.useManualEntry && editItemDraft.description.trim().length === 0) {
+			setEditError("Item description is required for manual entry.")
+			return
+		}
+		const quantity = Number(editItemDraft.quantity)
+		if (!Number.isFinite(quantity) || quantity <= 0) {
+			setEditError("Item quantity must be greater than zero.")
+			return
+		}
+		const unitCost = editItemDraft.useManualEntry ? Number(editItemDraft.unitCost) : 0
+		if (editItemDraft.useManualEntry && (!Number.isFinite(unitCost) || unitCost < 0)) {
+			setEditError("Unit cost must be non-negative.")
+			return
+		}
+		let newItem: PrItem
+		if (editItemDraft.useManualEntry) {
+			newItem = {
+				id: `ITEM-${String(editItems.length + 1).padStart(3, "0")}`,
+				stockNo: editItemDraft.stockNo.trim(),
+				unit: editItemDraft.unit.trim(),
+				description: editItemDraft.description.trim(),
+				quantity: editItemDraft.quantity,
+				unitCost: editItemDraft.unitCost,
+			}
+		} else {
+			const selected = catalogItems.find(item => item.id === Number(editItemDraft.itemId))
+			if (!selected) { setEditError("Selected item not found in catalog."); return }
+			newItem = {
+				id: `ITEM-${String(editItems.length + 1).padStart(3, "0")}`,
+				stockNo: selected.stockNo,
+				unit: selected.unit,
+				description: selected.description,
+				quantity: editItemDraft.quantity,
+				unitCost: "0",
+			}
+		}
+		setEditItems(prev => [...prev, newItem])
+		setEditItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+	}
+
+	async function saveEditedPr() {
+		if (!editRecordId) return
+		setEditError(null)
+		if (
+			editBasicForm.projectTitle.trim().length === 0 ||
+			editBasicForm.purpose.trim().length === 0 ||
+			editBasicForm.entityName.trim().length === 0 ||
+			editBasicForm.fundCluster.trim().length === 0 ||
+			editBasicForm.officeSection.trim().length === 0
+		) {
+			setEditError("Complete all required basic information fields.")
+			setEditActiveTab("basic")
+			return
+		}
+		if (editItems.length === 0) {
+			setEditError("Add at least one item.")
+			setEditActiveTab("items")
+			return
+		}
+		try {
+			await updateMutation.mutateAsync({
+				id: editRecordId,
+				projectTitle: editBasicForm.projectTitle.trim(),
+				purpose: editBasicForm.purpose.trim(),
+				entityName: editBasicForm.entityName.trim(),
+				fundCluster: editBasicForm.fundCluster.trim(),
+				fundSource: editBasicForm.fundSource.trim() || undefined,
+				fundType: editBasicForm.fundType.trim() || undefined,
+				officeSection: editBasicForm.officeSection.trim(),
+				responsibilityCenterCode: editBasicForm.responsibilityCenterCode.trim() || undefined,
+				requestedBy: editBasicForm.requestedBy.trim() || undefined,
+				designation: editBasicForm.designation.trim() || undefined,
+				approvedBy: editBasicForm.approvedBy.trim() || undefined,
+				items: editItems.map(item => ({
+					stockNo: item.stockNo || undefined,
+					unit: item.unit || undefined,
+					description: item.description,
+					quantity: item.quantity,
+					unitCost: item.unitCost,
+				})),
+			})
+			setIsEditOpen(false)
+		} catch {
+			setEditError("Failed to save changes. Please try again.")
+		}
+	}
+
 	const headerContent = (
 		<ModuleHeaderActions
 			createLabel="Create Purchase Request"
@@ -382,8 +513,8 @@ export default function Page() {
 										<td className="px-3 py-2">
 											<DataTableRowActions
 												row={record}
-												onView={target => setSearch(target.prNo)}
-												onEdit={target => setSearch(target.prNo)}
+												onView={target => { setViewRecord(target as PrRecord); setIsViewOpen(true) }}
+												onEdit={target => openEditModal(target as PrRecord)}
 												onDelete={target => { void deleteRecord(target.prNo) }}
 												customActions={[
 													{ label: "Submit", onClick: target => { void updateStatus(target.prNo, "Submitted") } },
@@ -583,6 +714,127 @@ export default function Page() {
 							</tbody>
 						</table>
 					</div>
+				}
+			/>
+			<PrViewModal record={viewRecord} open={isViewOpen} onOpenChange={setIsViewOpen} />
+			<CreateRecordModal
+				open={isEditOpen}
+				onOpenChange={setIsEditOpen}
+				title="Edit Purchase Request"
+				description="Left is form input, right is live document preview."
+				createLabel="Save Changes"
+				onReset={() => {
+					setEditBasicForm({ ...EMPTY_BASIC_FORM })
+					setEditItems([])
+					setEditItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+					setEditActiveTab("basic")
+					setEditError(null)
+				}}
+				error={editError}
+				loading={updateMutation.isPending}
+				onCreate={async () => { await saveEditedPr() }}
+				form={
+					<Tabs value={editActiveTab} onValueChange={setEditActiveTab}>
+						<TabsList className="grid w-full grid-cols-2">
+							<TabsTrigger value="basic">Basic Info</TabsTrigger>
+							<TabsTrigger value="items">Items</TabsTrigger>
+						</TabsList>
+
+						<TabsContent value="basic" className="mt-4 space-y-3">
+							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+								<p className="text-xs font-medium text-muted-foreground">PR Number</p>
+								<p className="text-sm font-semibold">{editRecordId ?? ""}</p>
+							</div>
+
+							<input value={editBasicForm.projectTitle} onChange={event => setEditBasicForm(prev => ({ ...prev, projectTitle: event.target.value }))} placeholder="Project Title *" className="w-full rounded-md border px-3 py-2 text-sm" />
+							<textarea value={editBasicForm.purpose} onChange={event => setEditBasicForm(prev => ({ ...prev, purpose: event.target.value }))} placeholder="Purpose *" className="w-full rounded-md border px-3 py-2 text-sm" rows={3} />
+							<input value={editBasicForm.entityName} onChange={event => setEditBasicForm(prev => ({ ...prev, entityName: event.target.value }))} placeholder="Entity Name *" className="w-full rounded-md border px-3 py-2 text-sm" />
+							<select value={editBasicForm.fundCluster} onChange={event => setEditBasicForm(prev => ({ ...prev, fundCluster: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
+								<option value="">Select fund cluster (required)</option>
+								<option>Regular Agency Fund</option>
+								<option>Trust Fund</option>
+								<option>Special Account</option>
+							</select>
+							<div className="grid gap-2 md:grid-cols-2">
+								<select value={editBasicForm.fundSource} onChange={event => setEditBasicForm(prev => ({ ...prev, fundSource: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
+									<option value="">Select fund source (required)</option>
+									<option>MOOE</option>
+									<option>Capital Outlay</option>
+								</select>
+								<select value={editBasicForm.fundType} onChange={event => setEditBasicForm(prev => ({ ...prev, fundType: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
+									<option value="">Select fund type (required)</option>
+									<option>General Fund</option>
+									<option>Special Purpose Fund</option>
+								</select>
+							</div>
+							<div className="grid gap-2 md:grid-cols-2">
+								<input value={editBasicForm.officeSection} onChange={event => setEditBasicForm(prev => ({ ...prev, officeSection: event.target.value }))} placeholder="Office/Section *" className="w-full rounded-md border px-3 py-2 text-sm" />
+								<input value={editBasicForm.responsibilityCenterCode} onChange={event => setEditBasicForm(prev => ({ ...prev, responsibilityCenterCode: event.target.value }))} placeholder="Responsibility Center Code" className="w-full rounded-md border px-3 py-2 text-sm" />
+							</div>
+							<div className="grid gap-2 md:grid-cols-2">
+								<input value={editBasicForm.requestedBy} onChange={event => setEditBasicForm(prev => ({ ...prev, requestedBy: event.target.value }))} placeholder="Requested By" className="w-full rounded-md border px-3 py-2 text-sm" />
+								<input value={editBasicForm.designation} onChange={event => setEditBasicForm(prev => ({ ...prev, designation: event.target.value }))} placeholder="Designation" className="w-full rounded-md border px-3 py-2 text-sm" />
+							</div>
+							<input value={editBasicForm.approvedBy} onChange={event => setEditBasicForm(prev => ({ ...prev, approvedBy: event.target.value }))} placeholder="Approved By" className="w-full rounded-md border px-3 py-2 text-sm" />
+						</TabsContent>
+
+						<TabsContent value="items" className="mt-4 space-y-3">
+							<div className="overflow-x-auto rounded-md border">
+								<table className="min-w-full border-collapse text-xs">
+									<thead className="bg-gray-50">
+										<tr>
+											<th className="border p-2 text-left">Stock/Property No.</th>
+											<th className="border p-2 text-left">Unit</th>
+											<th className="border p-2 text-left">Description</th>
+											<th className="border p-2 text-right">Qty</th>
+											<th className="border p-2 text-right">Unit Cost</th>
+											<th className="border p-2 text-right">Total</th>
+											<th className="border p-2 text-left">Action</th>
+										</tr>
+									</thead>
+									<tbody>
+										{editItems.map(item => (
+											<tr key={item.id}>
+												<td className="border p-2">{item.stockNo}</td>
+												<td className="border p-2">{item.unit}</td>
+												<td className="border p-2">{item.description}</td>
+												<td className="border p-2 text-right">{item.quantity}</td>
+												<td className="border p-2 text-right">{formatCurrency(Number(item.unitCost))}</td>
+												<td className="border p-2 text-right">{formatCurrency(Number(item.quantity) * Number(item.unitCost))}</td>
+												<td className="border p-2"><button onClick={() => setEditItems(prev => prev.filter(i => i.id !== item.id))} className="rounded border px-2 py-1 text-xs">Remove</button></td>
+											</tr>
+										))}
+										{editItems.length === 0 && (
+											<tr>
+												<td className="border p-3 text-center text-muted-foreground" colSpan={7}>No items added yet.</td>
+											</tr>
+										)}
+									</tbody>
+								</table>
+							</div>
+
+							<div className="grid gap-2 md:grid-cols-5">
+								<input value={editItemDraft.stockNo} onChange={event => setEditItemDraft(prev => ({ ...prev, stockNo: event.target.value }))} placeholder="Stock/Property No." className="rounded-md border px-3 py-2 text-sm" />
+								<input value={editItemDraft.unit} onChange={event => setEditItemDraft(prev => ({ ...prev, unit: event.target.value }))} placeholder="Unit" className="rounded-md border px-3 py-2 text-sm" />
+								<input value={editItemDraft.description} onChange={event => setEditItemDraft(prev => ({ ...prev, description: event.target.value }))} placeholder="Description *" className="rounded-md border px-3 py-2 text-sm" />
+								<input type="number" min={1} value={editItemDraft.quantity} onChange={event => setEditItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
+								<input type="number" min={0} value={editItemDraft.unitCost} onChange={event => setEditItemDraft(prev => ({ ...prev, unitCost: event.target.value }))} placeholder="Unit Cost" className="rounded-md border px-3 py-2 text-sm" />
+							</div>
+							<button onClick={addEditItem} className="rounded-md bg-primary px-3 py-2 text-sm text-white">Add Item</button>
+						</TabsContent>
+					</Tabs>
+				}
+				preview={
+					<PrDocumentPreview
+						record={{
+							id: editRecordId ?? "",
+							prNo: editRecordId ?? "",
+							...editBasicForm,
+							items: editItems,
+							status: "Draft",
+							createdAt: new Date().toISOString(),
+						}}
+					/>
 				}
 			/>
 		</PsmsModulePage>
