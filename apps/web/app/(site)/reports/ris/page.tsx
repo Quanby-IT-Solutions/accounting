@@ -168,15 +168,36 @@ function PickingPlanPanel({
 
 	return (
 		<div className="mt-4 rounded-lg border border-violet-200 bg-violet-50 p-4 text-sm">
-			<p className="mb-2 font-semibold text-violet-900">Picking Plan</p>
-			<p className="mb-3 text-xs text-violet-700">
-				Batch allocations are computed from configured FIFO/FEFO/LIFO rules. This plan is applied when the RIS is Approved.
-			</p>
+			<div className="mb-3 flex items-start justify-between gap-3">
+				<div>
+					<p className="mb-1 font-semibold text-violet-900">📦 Automated Picking Plan</p>
+					<p className="text-xs text-violet-700">
+						Batches are automatically allocated based on picking criteria (FIFO/LIFO/FEFO). This plan will be applied when RIS is approved.
+					</p>
+				</div>
+				<span className="rounded-lg bg-violet-100 px-2.5 py-1 text-[10px] font-bold text-violet-700">
+					{plans.length} item{plans.length !== 1 ? 's' : ''}
+				</span>
+			</div>
+			<div className="mb-3 grid gap-2 rounded-md border border-violet-300 bg-white p-2.5 text-[10px] sm:grid-cols-3">
+				<div>
+					<span className="font-semibold text-violet-800">FIFO:</span>
+					<span className="ml-1 text-slate-600">Oldest batch first</span>
+				</div>
+				<div>
+					<span className="font-semibold text-violet-800">LIFO:</span>
+					<span className="ml-1 text-slate-600">Newest batch first</span>
+				</div>
+				<div>
+					<span className="font-semibold text-violet-800">FEFO:</span>
+					<span className="ml-1 text-slate-600">Expires soonest first</span>
+				</div>
+			</div>
 			<div className="space-y-3">
 				{plans.map(({ item, allocations, policy, available }) => (
 					<div key={item.id} className="rounded-md border border-violet-200 bg-white p-3">
 						<div className="flex items-start justify-between gap-2">
-							<div>
+							<div className="flex-1">
 								<p className="font-medium text-slate-800">
 									{item.description || item.stockNo}
 								</p>
@@ -185,6 +206,11 @@ function PickingPlanPanel({
 									{" · "}Issued: <strong>{item.issuedQty}</strong>
 									{" · "}In stock: <strong className={available < item.issuedQty ? "text-rose-600" : "text-green-700"}>{available}</strong>
 								</p>
+								{item.pickingCriteria && (
+									<p className="mt-0.5 text-[10px] text-blue-600">
+										🎯 Item override: {item.pickingCriteria}
+									</p>
+								)}
 							</div>
 							<span className={`flex-shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${policy ? "bg-violet-100 text-violet-800" : "bg-slate-100 text-slate-600"}`}>
 								{policy ?? "No rule"}

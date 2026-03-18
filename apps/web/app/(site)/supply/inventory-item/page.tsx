@@ -56,6 +56,7 @@ type BatchRow = {
 	id: string
 	itemCode: string
 	itemName: string
+	category: string
 	batchNo: string
 	mfgDate: string
 	expiryDate: string
@@ -802,6 +803,7 @@ export default function Page() {
 					id: `B-${Date.now()}-${i}`,
 					itemCode: newItem.itemCode,
 					itemName: newItem.description,
+					category: newItem.category,
 					batchNo: b.batchNo,
 					mfgDate: b.mfgDate,
 					expiryDate: b.expiryDate,
@@ -1081,13 +1083,25 @@ export default function Page() {
 						<input type="number" min={0} value={itemForm.minStock} onChange={e => setItemForm(p => ({ ...p, minStock: e.target.value }))} className={inputCls} />
 					</div>
 					<div>
-						<label className={labelCls}>Picking Criteria</label>
+						<label className={labelCls}>
+							Picking Criteria
+							<span className="ml-1.5 text-[10px] text-blue-600">(for RIS batch allocation)</span>
+						</label>
 						<select value={itemForm.pickingCriteria} onChange={e => setItemForm(p => ({ ...p, pickingCriteria: e.target.value }))} className={inputCls}>
-							<option value="">Auto (use global rule)</option>
-							<option value="FIFO">FIFO — First In, First Out</option>
-							<option value="LIFO">LIFO — Last In, First Out</option>
-							<option value="FEFO">FEFO — First to Expire, First Out</option>
+							<option value="">Auto (use warehouse rule)</option>
+							<option value="FIFO">FIFO — First In, First Out (oldest first)</option>
+							<option value="LIFO">LIFO — Last In, First Out (newest first)</option>
+							<option value="FEFO">FEFO — First to Expire, First Out (expires soonest)</option>
 						</select>
+						{itemForm.pickingCriteria ? (
+							<p className="mt-1 text-[10px] text-blue-600">
+								✓ Item-level override: <strong>{itemForm.pickingCriteria}</strong> will be used for RIS issuance
+							</p>
+						) : (
+							<p className="mt-1 text-[10px] text-slate-500">
+								Will use picking rule based on category + warehouse (configure in Picking Criteria page)
+							</p>
+						)}
 					</div>
 					{itemModalMode === "create" && (
 						<div>
@@ -1163,9 +1177,17 @@ export default function Page() {
 			)}
 			{/* Batch / Lot Tracking */}
 			<div className="space-y-3">
-				<div className="flex items-center gap-2">
-					<p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Batch / Lot Tracking</p>
-					<span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-500">Required</span>
+				<div className="flex items-center justify-between">
+					<div className="flex items-center gap-2">
+						<p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Batch / Lot Tracking</p>
+						<span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-500">Required</span>
+					</div>
+					<p className="text-[10px] text-blue-600">Used for {itemForm.pickingCriteria || "FIFO/LIFO/FEFO"} picking</p>
+				</div>
+				<div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2">
+					<p className="text-[10px] leading-relaxed text-blue-800">
+						💡 <strong>Batches enable smart picking:</strong> When issuing via RIS, the system will automatically select batches based on <strong className="underline">{itemForm.pickingCriteria || "your picking criteria"}</strong> policy. Each batch must have manufacturing and expiry dates.
+					</p>
 				</div>
 				{itemModalMode === "create" ? (
 					<>

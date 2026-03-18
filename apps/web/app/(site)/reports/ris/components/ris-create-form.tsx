@@ -257,8 +257,10 @@ export function RisCreateForm({
 				</div>
 
 				<div className="space-y-3 rounded-lg border border-dashed p-4">
-					<p className="text-xs font-medium text-muted-foreground">Add New Item</p>
-
+						<div className="flex items-center justify-between">
+							<p className="text-xs font-medium text-muted-foreground">Add New Item</p>
+							<p className="text-[10px] text-blue-600">💡 Items with batches will use picking criteria</p>
+						</div>
 					<div className="space-y-1">
 						<Label className="text-xs text-muted-foreground">
 							{hasInventory ? "Select Item from Inventory" : "Stock No."}
@@ -348,18 +350,24 @@ export function RisCreateForm({
 								<Input id="ris-remarks" value={itemDraft.remarks} onChange={event => onItemDraftFieldChange("remarks", event.target.value)} placeholder="Optional" />
 							</div>
 						<div className="space-y-1">
-							<Label htmlFor="ris-picking" className="text-xs text-muted-foreground">Picking Criteria</Label>
+							<Label htmlFor="ris-picking" className="text-xs text-muted-foreground">
+								Picking Criteria
+								<span className="ml-1 text-[10px] text-blue-600">(batch allocation)</span>
+							</Label>
 								<select
 									id="ris-picking"
 									value={itemDraft.pickingCriteria}
 									onChange={event => onItemDraftFieldChange("pickingCriteria", event.target.value)}
 									className="w-full rounded-md border px-3 py-2 text-sm"
 								>
-									<option value="">Auto (use global rule)</option>
-									<option value="FIFO">FIFO — First In, First Out</option>
-									<option value="LIFO">LIFO — Last In, First Out</option>
-									<option value="FEFO">FEFO — First to Expire, First Out</option>
+									<option value="">Auto (item/rule-based)</option>
+									<option value="FIFO">FIFO — Oldest first</option>
+									<option value="LIFO">LIFO — Newest first</option>
+									<option value="FEFO">FEFO — Expires soonest</option>
 								</select>
+								<p className="mt-0.5 text-[9px] text-slate-500">
+									{itemDraft.pickingCriteria ? "Override: uses selected policy" : "Auto: uses item or warehouse rule"}
+								</p>
 						</div>
 						</div>
 					)}
