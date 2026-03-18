@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
 	AlertCircleIcon,
@@ -17,6 +17,9 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import { QRCodeSVG } from "qrcode.react"
+import Barcode from "react-barcode"
+import { useInspectionAndAcceptanceReportsQuery } from "@/features/gam/inspection-and-acceptance-reports/api/use-inspection-and-acceptance-reports"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -40,12 +43,28 @@ type InventoryItem = {
 	accountableOfficer?: string
 	officeAssignment?: string
 	propertyDocRef?: string
+	pickingCriteria?: "FIFO" | "LIFO" | "FEFO"
 	createdAt: string
 	updatedAt: string
 }
 
 type DocumentType = "IAR" | "RIS" | "ICS" | "PAR" | "Adjustment" | "Return" | "Transfer" | "PhysicalCount"
 type AdjustmentMode = "Increase" | "Decrease"
+
+type BatchStatus = "Healthy" | "Near Expiry" | "Expired"
+type BatchRow = {
+	id: string
+	itemCode: string
+	itemName: string
+	batchNo: string
+	mfgDate: string
+	expiryDate: string
+	onHand: number
+	warehouse: string
+	status: BatchStatus
+}
+type BatchDraft = { batchNo: string; mfgDate: string; expiryDate: string; qty: string }
+const EMPTY_BATCH_DRAFT: BatchDraft = { batchNo: "", mfgDate: "", expiryDate: "", qty: "" }
 
 type StockMovement = {
 	id: string
@@ -434,6 +453,7 @@ const EMPTY_ITEM_FORM = {
 	accountableOfficer: "",
 	officeAssignment: "",
 	propertyDocRef: "",
+	pickingCriteria: "",
 }
 
 const EMPTY_MOVEMENT_FORM = {
@@ -456,12 +476,53 @@ const EMPTY_COUNT_FORM = {
 	remarks: "",
 }
 
+// ─── Row Actions Dropdown ────────────────────────────────────────────────────
+
+function RowActions({ actions }: { actions: { label: string; onClick: () => void; danger?: boolean }[] }) {
+	const [open, setOpen] = useState(false)
+	return (
+		<div
+			className="relative inline-block"
+			onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false) }}
+		>
+			<button
+				onClick={() => setOpen(v => !v)}
+				className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+				tabIndex={0}
+			>
+				<span className="text-base font-bold tracking-widest">⋯</span>
+			</button>
+			{open && (
+				<div className="absolute right-0 top-8 z-30 min-w-[148px] overflow-hidden rounded-lg border bg-white shadow-lg">
+					{actions.map(a => (
+						<button
+							key={a.label}
+							tabIndex={0}
+							onClick={() => { a.onClick(); setOpen(false) }}
+							className={`block w-full px-3 py-2 text-left text-sm hover:bg-muted/60 ${a.danger ? "text-rose-600" : ""}`}
+						>
+							{a.label}
+						</button>
+					))}
+				</div>
+			)}
+		</div>
+	)
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function computeStockStatus(qty: number, minStock: number): StockStatus {
 	if (qty <= 0) return "Out of Stock"
 	if (qty <= minStock) return "Low Stock"
 	return "In Stock"
+}
+
+function computeBatchStatus(expiryDate: string): BatchStatus {
+	const days = Math.floor((new Date(expiryDate).getTime() - Date.now()) / 86400000)
+	if (days < 0) return "Expired"
+	if (days <= 30) return "Near Expiry"
+	return "Healthy"
 }
 
 function stockStatusCls(status: StockStatus) {
@@ -504,6 +565,12 @@ export default function Page() {
 		collectionKey: "phys-counts-v3",
 		initialValue: SEED_COUNTS,
 	})
+	const { value: batchLots, setValue: setBatchLots } = useGamCollectionState<BatchRow[]>({
+		moduleKey: "supply-batch-expiry-monitoring",
+		collectionKey: "batches",
+		initialValue: [],
+	})
+	const { data: iarRecords = [] } = useInspectionAndAcceptanceReportsQuery()
 
 	const [activeTab, setActiveTab] = useState("items")
 
@@ -513,6 +580,9 @@ export default function Page() {
 	const [editingItemId, setEditingItemId] = useState<string | null>(null)
 	const [itemForm, setItemForm] = useState({ ...EMPTY_ITEM_FORM })
 	const [itemError, setItemError] = useState<string | null>(null)
+	const [itemSaving, setItemSaving] = useState(false)
+	const [pendingBatches, setPendingBatches] = useState<BatchDraft[]>([])
+	const [batchDraftForm, setBatchDraftForm] = useState<BatchDraft>({ ...EMPTY_BATCH_DRAFT })
 
 	// Movement modal
 	const [movModalOpen, setMovModalOpen] = useState(false)
@@ -528,6 +598,14 @@ export default function Page() {
 	const [lifecycleItem, setLifecycleItem] = useState<InventoryItem | null>(null)
 	const [lifecycleStatus, setLifecycleStatus] = useState<LifecycleStatus>("Active")
 	const [lifecycleModalOpen, setLifecycleModalOpen] = useState(false)
+
+	// Barcode / QR label
+	const [labelItem, setLabelItem] = useState<InventoryItem | null>(null)
+	const labelRef = useRef<HTMLDivElement>(null)
+
+	// IAR import source
+	const [iarSource, setIarSource] = useState(false)
+	const [iarItemKey, setIarItemKey] = useState("")
 
 	// Filters / pagination
 	const [search, setSearch] = useState("")
@@ -621,11 +699,32 @@ export default function Page() {
 		return result
 	}, [items, physCounts])
 
+	const iarItemOptions = useMemo(() => {
+		const opts: Array<{ key: string; stockNo: string; description: string; unit: string; unitCost: string; quantity: string }> = []
+		for (const iar of iarRecords) {
+			for (const item of (iar.items ?? [])) {
+				if ((item.description ?? "").trim()) {
+					opts.push({
+						key: `${iar.iarNo}__${item.stockNo ?? item.description}`,
+						stockNo: item.stockNo ?? "",
+						description: item.description ?? "",
+						unit: item.unit ?? "",
+						unitCost: item.unitCost ?? "0",
+						quantity: item.quantity ?? "0",
+					})
+				}
+			}
+		}
+		return opts
+	}, [iarRecords])
+
 	// ── Item CRUD ──
 	function openCreateItem() {
 		setItemForm({ ...EMPTY_ITEM_FORM })
 		setItemError(null)
 		setEditingItemId(null)
+		setPendingBatches([])
+		setBatchDraftForm({ ...EMPTY_BATCH_DRAFT })
 		setItemModalMode("create")
 		setItemModalOpen(true)
 	}
@@ -643,11 +742,17 @@ export default function Page() {
 			accountableOfficer: item.accountableOfficer ?? "",
 			officeAssignment: item.officeAssignment ?? "",
 			propertyDocRef: item.propertyDocRef ?? "",
+			pickingCriteria: item.pickingCriteria ?? "",
 		})
 		setItemError(null)
 		setEditingItemId(item.id)
 		setItemModalMode("edit")
 		setItemModalOpen(true)
+	}
+
+	// ── Delete item ──
+	function deleteItem(itemId: string) {
+		setItems(prev => prev.filter(i => i.id !== itemId))
 	}
 
 	function saveItem() {
@@ -657,8 +762,10 @@ export default function Page() {
 		if (!itemForm.uom.trim()) { setItemError("Unit of Measure is required."); return false }
 		if (!itemForm.fundCluster.trim()) { setItemError("Fund Cluster is required."); return false }
 		if (!itemForm.officeWarehouse.trim()) { setItemError("Office/Warehouse is required."); return false }
+		if (itemModalMode === "create" && pendingBatches.length === 0) { setItemError("At least one batch / lot entry is required."); return false }
 		const unitCost = Number(itemForm.unitCost)
 		const minStock = Number(itemForm.minStock)
+		const initialQty = Math.max(0, Number(itemForm.quantity) || 0)
 		if (!Number.isFinite(unitCost) || unitCost < 0) { setItemError("Unit Cost must be a valid number."); return false }
 
 		if (itemModalMode === "create") {
@@ -673,17 +780,34 @@ export default function Page() {
 				fundCluster: itemForm.fundCluster.trim(),
 				officeWarehouse: itemForm.officeWarehouse.trim(),
 				unitCost,
-				quantity: 0,
+				quantity: initialQty,
 				minStock,
-				stockStatus: "Out of Stock",
+				stockStatus: computeStockStatus(initialQty, minStock),
 				lifecycleStatus: "Active",
 				accountableOfficer: itemForm.accountableOfficer.trim() || undefined,
 				officeAssignment: itemForm.officeAssignment.trim() || undefined,
 				propertyDocRef: itemForm.propertyDocRef.trim() || undefined,
+				pickingCriteria: (itemForm.pickingCriteria as "FIFO" | "LIFO" | "FEFO") || undefined,
 				createdAt: new Date().toISOString(),
 				updatedAt: new Date().toISOString(),
 			}
 			setItems(prev => [newItem, ...prev])
+			// Save pending batches to supply-batch-expiry-monitoring
+			if (pendingBatches.length > 0) {
+				const newBatches: BatchRow[] = pendingBatches.map((b, i) => ({
+					id: `B-${Date.now()}-${i}`,
+					itemCode: newItem.itemCode,
+					itemName: newItem.description,
+					batchNo: b.batchNo,
+					mfgDate: b.mfgDate,
+					expiryDate: b.expiryDate,
+					onHand: Math.max(0, Number(b.qty) || 0),
+					warehouse: newItem.officeWarehouse,
+					status: computeBatchStatus(b.expiryDate),
+				}))
+				setBatchLots(prev => [...newBatches, ...prev])
+				setPendingBatches([])
+			}
 		} else {
 			if (!editingItemId) return false
 			setItems(prev =>
@@ -702,6 +826,7 @@ export default function Page() {
 						accountableOfficer: itemForm.accountableOfficer.trim() || undefined,
 						officeAssignment: itemForm.officeAssignment.trim() || undefined,
 						propertyDocRef: itemForm.propertyDocRef.trim() || undefined,
+					pickingCriteria: (itemForm.pickingCriteria as "FIFO" | "LIFO" | "FEFO") || undefined,
 						updatedAt: new Date().toISOString(),
 					}
 				}),
@@ -875,87 +1000,250 @@ export default function Page() {
 	}
 
 	// ── Form panes ──
-	const inputCls = "w-full rounded-md border px-3 py-2 text-sm"
-	const inputSmCls = "w-full rounded-md border px-3 py-1.5 text-sm"
-	const labelCls = "mb-0.5 block text-xs text-muted-foreground"
+	const inputCls = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+	const inputSmCls = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+	const labelCls = "mb-1 block text-xs font-medium text-slate-600"
 	const needsAccountability = itemForm.category === "Semi-Expendable" || itemForm.category === "PPE"
 
 	const itemFormPane = (
-		<div className="space-y-3">
-			<div className="grid gap-2 md:grid-cols-2">
-				<div>
-					<label className={labelCls}>Item Code *</label>
-					<input
-						value={itemForm.itemCode}
-						onChange={e => setItemForm(p => ({ ...p, itemCode: e.target.value }))}
-						placeholder="e.g. SUP-BP-A4"
-						className={inputCls}
-						disabled={itemModalMode === "edit"}
-					/>
+		<div className="space-y-6">
+
+			{/* IAR Import */}
+			{itemModalMode === "create" && (
+				<div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+					<div className="flex items-center gap-2.5">
+						<input type="checkbox" id="from-iar" checked={iarSource}
+							onChange={e => { setIarSource(e.target.checked); setIarItemKey(""); if (!e.target.checked) setItemForm(p => ({ ...p, itemCode: "", description: "", uom: "", unitCost: "0" })) }}
+							className="h-4 w-4 accent-primary"
+						/>
+						<label htmlFor="from-iar" className="text-sm font-semibold text-blue-800">
+							Import from Inspection &amp; Acceptance Report
+						</label>
+					</div>
+					{iarSource && (
+						<select value={iarItemKey}
+							onChange={e => {
+								const key = e.target.value; setIarItemKey(key)
+								const found = iarItemOptions.find(o => o.key === key)
+								if (found) setItemForm(p => ({ ...p, itemCode: found.stockNo || p.itemCode, description: found.description, uom: found.unit, unitCost: found.unitCost, quantity: found.quantity }))
+							}}
+							className="mt-3 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm shadow-sm">
+							<option value="">— Select IAR item to auto-fill —</option>
+							{iarItemOptions.map(opt => (
+								<option key={opt.key} value={opt.key}>{opt.stockNo ? `[${opt.stockNo}] ` : ""}{opt.description} — {opt.unit}</option>
+							))}
+						</select>
+					)}
+				</div>
+			)}
+
+			{/* Item Identity */}
+			<div className="space-y-3">
+				<p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Item Identity</p>
+				<div className="grid gap-3 sm:grid-cols-2">
+					<div>
+						<label className={labelCls}>Item Code *</label>
+						<input value={itemForm.itemCode} onChange={e => setItemForm(p => ({ ...p, itemCode: e.target.value }))} placeholder="e.g. SUP-BP-A4" className={inputCls} disabled={itemModalMode === "edit"} />
+					</div>
+					<div>
+						<label className={labelCls}>Category *</label>
+						<select value={itemForm.category} onChange={e => setItemForm(p => ({ ...p, category: e.target.value as ItemCategory }))} className={inputCls}>
+							<option value="Supplies/Materials">Supplies / Materials</option>
+							<option value="Semi-Expendable">Semi-Expendable Property</option>
+							<option value="PPE">Property, Plant &amp; Equipment (PPE)</option>
+						</select>
+					</div>
 				</div>
 				<div>
-					<label className={labelCls}>Category *</label>
-					<select
-						value={itemForm.category}
-						onChange={e => setItemForm(p => ({ ...p, category: e.target.value as ItemCategory }))}
-						className={inputCls}
-					>
-						<option value="Supplies/Materials">Supplies / Materials</option>
-						<option value="Semi-Expendable">Semi-Expendable Property</option>
-						<option value="PPE">Property, Plant & Equipment (PPE)</option>
-					</select>
+					<label className={labelCls}>Description *</label>
+					<input value={itemForm.description} onChange={e => setItemForm(p => ({ ...p, description: e.target.value }))} placeholder="Full item description" className={inputCls} />
 				</div>
 			</div>
-			<div>
-				<label className={labelCls}>Description *</label>
-				<input value={itemForm.description} onChange={e => setItemForm(p => ({ ...p, description: e.target.value }))} placeholder="Full item description" className={inputCls} />
+
+			{/* Stock Details */}
+			<div className="space-y-3">
+				<p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Stock Details</p>
+				<div className="grid gap-3 sm:grid-cols-2">
+					<div>
+						<label className={labelCls}>Unit of Measure *</label>
+						<input value={itemForm.uom} onChange={e => setItemForm(p => ({ ...p, uom: e.target.value }))} placeholder="pc, box, ream…" className={inputCls} />
+					</div>
+					<div>
+						<label className={labelCls}>Unit Cost (₱)</label>
+						<input type="number" min={0} step="0.01" value={itemForm.unitCost} onChange={e => setItemForm(p => ({ ...p, unitCost: e.target.value }))} className={inputCls} />
+					</div>
+					<div>
+						<label className={labelCls}>Min Stock Level</label>
+						<input type="number" min={0} value={itemForm.minStock} onChange={e => setItemForm(p => ({ ...p, minStock: e.target.value }))} className={inputCls} />
+					</div>
+					<div>
+						<label className={labelCls}>Picking Criteria</label>
+						<select value={itemForm.pickingCriteria} onChange={e => setItemForm(p => ({ ...p, pickingCriteria: e.target.value }))} className={inputCls}>
+							<option value="">Auto (use global rule)</option>
+							<option value="FIFO">FIFO — First In, First Out</option>
+							<option value="LIFO">LIFO — Last In, First Out</option>
+							<option value="FEFO">FEFO — First to Expire, First Out</option>
+						</select>
+					</div>
+					{itemModalMode === "create" && (
+						<div>
+							<label className={labelCls}>
+								Initial Quantity
+								{iarSource && <span className="ml-1.5 text-[10px] text-blue-600">(from IAR — read-only)</span>}
+							</label>
+							<input type="number" min={0} step="1" value={itemForm.quantity} onChange={e => setItemForm(p => ({ ...p, quantity: e.target.value }))} placeholder="0" disabled={iarSource} className={`${inputCls}${iarSource ? " !bg-slate-50 !text-slate-400" : ""}`} />
+						</div>
+					)}
+				</div>
 			</div>
-			<div className="grid gap-2 md:grid-cols-3">
-				<div>
-					<label className={labelCls}>Unit of Measure *</label>
-					<input value={itemForm.uom} onChange={e => setItemForm(p => ({ ...p, uom: e.target.value }))} placeholder="pc, box, ream..." className={inputSmCls} />
-				</div>
-				<div>
-					<label className={labelCls}>Unit Cost (₱)</label>
-					<input type="number" min={0} step="0.01" value={itemForm.unitCost} onChange={e => setItemForm(p => ({ ...p, unitCost: e.target.value }))} className={inputSmCls} />
-				</div>
-				<div>
-					<label className={labelCls}>Min Stock Level</label>
-					<input type="number" min={0} value={itemForm.minStock} onChange={e => setItemForm(p => ({ ...p, minStock: e.target.value }))} className={inputSmCls} />
+
+			{/* Location */}
+			<div className="space-y-3">
+				<p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Location</p>
+				<div className="grid gap-3 sm:grid-cols-2">
+					<div>
+						<label className={labelCls}>Fund Cluster *</label>
+						<select value={itemForm.fundCluster} onChange={e => setItemForm(p => ({ ...p, fundCluster: e.target.value }))} className={inputCls}>
+							<option value="">Select fund cluster…</option>
+							<option value="01">01 — Regular Agency Fund</option>
+							<option value="02">02 — Foreign Assisted Projects Fund</option>
+							<option value="03">03 — Special Account in the General Fund</option>
+							<option value="04">04 — Locally Funded / Foreign Assisted Project</option>
+							<option value="05">05 — Business Related Fund</option>
+							<option value="06">06 — Off-Budget Fund</option>
+							<option value="101">101 — General Fund</option>
+						</select>
+					</div>
+					<div>
+						<label className={labelCls}>Office / Warehouse *</label>
+						<select value={itemForm.officeWarehouse} onChange={e => setItemForm(p => ({ ...p, officeWarehouse: e.target.value }))} className={inputCls}>
+							<option value="">Select office / warehouse…</option>
+							<option>Supply Office</option>
+							<option>Supply Warehouse A</option>
+							<option>Supply Warehouse B</option>
+							<option>General Services</option>
+							<option>IT Section</option>
+							<option>IT Equipment Storage</option>
+							<option>Finance Office</option>
+							<option>Administrative Office</option>
+							<option>Property Storage Room</option>
+							<option>Main Warehouse</option>
+							<option>Annex Warehouse</option>
+						</select>
+					</div>
 				</div>
 			</div>
-			<div className="grid gap-2 md:grid-cols-2">
-				<div>
-					<label className={labelCls}>Fund Cluster *</label>
-					<input value={itemForm.fundCluster} onChange={e => setItemForm(p => ({ ...p, fundCluster: e.target.value }))} placeholder="e.g. 101" className={inputSmCls} />
-				</div>
-				<div>
-					<label className={labelCls}>Office / Warehouse *</label>
-					<input value={itemForm.officeWarehouse} onChange={e => setItemForm(p => ({ ...p, officeWarehouse: e.target.value }))} placeholder="Supply Office / WH-A" className={inputSmCls} />
-				</div>
-			</div>
+
+			{/* Property Accountability */}
 			{needsAccountability && (
-				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-3 space-y-2">
-					<p className="text-xs font-semibold text-indigo-800">Property Accountability — required for {itemForm.category}</p>
-					<div className="grid gap-2 md:grid-cols-3">
+				<div className="space-y-3">
+					<div className="flex items-center gap-2">
+						<p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Property Accountability</p>
+						<span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-medium text-indigo-700">Required for {itemForm.category}</span>
+					</div>
+					<div className="grid gap-3 sm:grid-cols-3">
 						<div>
 							<label className={labelCls}>Accountable Officer</label>
-							<input value={itemForm.accountableOfficer} onChange={e => setItemForm(p => ({ ...p, accountableOfficer: e.target.value }))} placeholder="Full name" className={inputSmCls} />
+							<input value={itemForm.accountableOfficer} onChange={e => setItemForm(p => ({ ...p, accountableOfficer: e.target.value }))} placeholder="Full name" className={inputCls} />
 						</div>
 						<div>
 							<label className={labelCls}>Office Assignment</label>
-							<input value={itemForm.officeAssignment} onChange={e => setItemForm(p => ({ ...p, officeAssignment: e.target.value }))} placeholder="Department / Section" className={inputSmCls} />
+							<input value={itemForm.officeAssignment} onChange={e => setItemForm(p => ({ ...p, officeAssignment: e.target.value }))} placeholder="Department / Section" className={inputCls} />
 						</div>
 						<div>
 							<label className={labelCls}>ICS / PAR Reference</label>
-							<input value={itemForm.propertyDocRef} onChange={e => setItemForm(p => ({ ...p, propertyDocRef: e.target.value }))} placeholder="ICS-0001 / PAR-0001" className={inputSmCls} />
+							<input value={itemForm.propertyDocRef} onChange={e => setItemForm(p => ({ ...p, propertyDocRef: e.target.value }))} placeholder="ICS-0001 / PAR-0001" className={inputCls} />
 						</div>
 					</div>
 				</div>
 			)}
+			{/* Batch / Lot Tracking */}
+			<div className="space-y-3">
+				<div className="flex items-center gap-2">
+					<p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Batch / Lot Tracking</p>
+					<span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-500">Required</span>
+				</div>
+				{itemModalMode === "create" ? (
+					<>
+						<div className="grid gap-2 sm:grid-cols-4">
+							<div>
+								<label className={labelCls}>Batch No.</label>
+								<input value={batchDraftForm.batchNo} onChange={e => setBatchDraftForm(p => ({ ...p, batchNo: e.target.value }))} placeholder="LOT-001" className={inputSmCls} />
+							</div>
+							<div>
+								<label className={labelCls}>Mfg Date</label>
+								<input type="date" value={batchDraftForm.mfgDate} onChange={e => setBatchDraftForm(p => ({ ...p, mfgDate: e.target.value }))} className={inputSmCls} />
+							</div>
+							<div>
+								<label className={labelCls}>Expiry Date</label>
+								<input type="date" value={batchDraftForm.expiryDate} onChange={e => setBatchDraftForm(p => ({ ...p, expiryDate: e.target.value }))} className={inputSmCls} />
+							</div>
+							<div>
+								<label className={labelCls}>Qty</label>
+								<div className="flex gap-1">
+									<input type="number" min={1} value={batchDraftForm.qty} onChange={e => setBatchDraftForm(p => ({ ...p, qty: e.target.value }))} placeholder="0" className={inputSmCls} />
+									<button type="button" onClick={() => { if (!batchDraftForm.batchNo.trim() || !batchDraftForm.mfgDate || !batchDraftForm.expiryDate || Number(batchDraftForm.qty) <= 0) return; setPendingBatches(p => [...p, { ...batchDraftForm }]); setBatchDraftForm({ ...EMPTY_BATCH_DRAFT }) }} className="shrink-0 rounded-lg bg-teal-600 px-2.5 text-sm font-bold text-white hover:bg-teal-700">+</button>
+								</div>
+							</div>
+						</div>
+						{pendingBatches.length === 0 ? (
+							<p className="mt-1 text-xs text-slate-400">At least one batch is required before saving the item.</p>
+						) : (
+							<div className="mt-2 overflow-hidden rounded-lg border border-teal-200">
+								<table className="w-full text-xs">
+									<thead className="bg-teal-50"><tr>
+										<th className="px-3 py-1.5 text-left font-medium text-teal-700">Batch</th>
+										<th className="px-3 py-1.5 text-left font-medium text-teal-700">Mfg Date</th>
+										<th className="px-3 py-1.5 text-left font-medium text-teal-700">Expiry</th>
+										<th className="px-3 py-1.5 text-right font-medium text-teal-700">Qty</th>
+										<th className="w-8" />
+									</tr></thead>
+									<tbody>{pendingBatches.map((b, i) => (
+										<tr key={i} className="border-t border-teal-100">
+											<td className="px-3 py-1 font-mono">{b.batchNo}</td>
+											<td className="px-3 py-1">{b.mfgDate}</td>
+											<td className="px-3 py-1">{b.expiryDate}</td>
+											<td className="px-3 py-1 text-right">{b.qty}</td>
+											<td className="px-3 py-1 text-center"><button type="button" onClick={() => setPendingBatches(p => p.filter((_, j) => j !== i))} className="text-rose-400 hover:text-rose-600 font-bold">×</button></td>
+										</tr>
+									))}</tbody>
+								</table>
+							</div>
+						)}
+					</>
+				) : (
+					<div>
+						{(() => {
+							const existing = batchLots.filter(b => b.itemCode === itemForm.itemCode)
+							if (existing.length === 0) return <p className="text-xs text-slate-400">No batch records found for this item.</p>
+							return (
+								<div className="overflow-hidden rounded-lg border">
+									<table className="w-full text-xs">
+										<thead className="bg-slate-50"><tr>
+											<th className="px-3 py-1.5 text-left font-medium">Batch</th>
+											<th className="px-3 py-1.5 text-left font-medium">Mfg Date</th>
+											<th className="px-3 py-1.5 text-left font-medium">Expiry</th>
+											<th className="px-3 py-1.5 text-right font-medium">On Hand</th>
+											<th className="px-3 py-1.5 text-center font-medium">Status</th>
+										</tr></thead>
+										<tbody>{existing.map(b => (
+											<tr key={b.id} className="border-t">
+												<td className="px-3 py-1 font-mono">{b.batchNo}</td>
+												<td className="px-3 py-1">{b.mfgDate}</td>
+												<td className="px-3 py-1">{b.expiryDate}</td>
+												<td className="px-3 py-1 text-right">{b.onHand}</td>
+												<td className="px-3 py-1 text-center"><span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${b.status === "Healthy" ? "bg-emerald-100 text-emerald-700" : b.status === "Near Expiry" ? "bg-amber-100 text-amber-700" : "bg-rose-100 text-rose-700"}`}>{b.status}</span></td>
+											</tr>
+										))}</tbody>
+									</table>
+								</div>
+							)
+						})()}
+					</div>
+				)}
+			</div>
 		</div>
 	)
-
 	const itemPreviewPane = (
 		<div className="rounded-md border bg-white p-6 text-sm space-y-3">
 			<h4 className="text-center font-semibold uppercase tracking-wide">Inventory Item Record</h4>
@@ -1197,36 +1485,6 @@ export default function Page() {
 			headerChildren={headerContent}
 		>
 			<div className="space-y-4">
-				{/* ── How This Page Works ── */}
-				<div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
-					<p className="font-semibold text-slate-800 mb-2">How this page works</p>
-					<ol className="list-decimal list-inside space-y-1 text-slate-600 text-xs">
-						<li><span className="font-medium">Items tab</span> — your master inventory list. Register a new item with "Register Item". Items start at 0 quantity.</li>
-						<li><span className="font-medium">Post Movement</span> — updates the stock balance (receipt = +qty, issuance = −qty). Always link to an official reference number (e.g. IAR-2026-001).</li>
-						<li><span className="font-medium">Related Forms below</span> — after posting, open the corresponding official GAM document (IAR, RIS, ICS, PAR) to generate the printable form.</li>
-						<li><span className="font-medium">Physical Count tab</span> — record the actual count vs book. Use Reconcile to update the balance.</li>
-						<li><span className="font-medium">Alerts tab</span> — monitors low stock, out-of-stock, and unreconciled variances.</li>
-					</ol>
-				</div>
-
-				{/* ── Related Forms Panel ── */}
-				<div className="rounded-lg border bg-white p-4">
-					<p className="text-sm font-semibold text-slate-800 mb-3">Related GAM Forms — generate official documents</p>
-					<div className="grid gap-3 md:grid-cols-4">
-						{Object.values(FORM_LINKS).map(link => (
-							<Link
-								key={link.label}
-								href={link.href}
-								className={`flex flex-col gap-1 rounded-md border p-3 transition-opacity hover:opacity-80 ${link.color}`}
-							>
-								<span className="text-sm font-bold">{link.label}</span>
-								<span className="text-xs leading-snug">{link.description}</span>
-								<span className="mt-auto text-xs font-medium underline">Open Form →</span>
-							</Link>
-						))}
-					</div>
-				</div>
-
 				{/* ── Metrics ── */}
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard label="Total Items" value={metrics.total} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} />
@@ -1241,25 +1499,29 @@ export default function Page() {
 
 				{/* ── Tabs ── */}
 				<Tabs value={activeTab} onValueChange={setActiveTab}>
-					<TabsList className="grid w-full grid-cols-4">
-						<TabsTrigger value="items">Items</TabsTrigger>
-						<TabsTrigger value="movements">
+					<TabsList className="h-auto w-full justify-start gap-0 rounded-none border-b bg-transparent p-0">
+						<TabsTrigger value="items" className="rounded-none border-b-2 border-b-transparent bg-transparent px-5 pb-3 pt-2.5 text-sm font-medium text-slate-500 shadow-none transition-colors data-[state=active]:border-b-primary data-[state=active]:text-slate-900 data-[state=active]:shadow-none">
+							Items
+						</TabsTrigger>
+						<TabsTrigger value="movements" className="rounded-none border-b-2 border-b-transparent bg-transparent px-5 pb-3 pt-2.5 text-sm font-medium text-slate-500 shadow-none transition-colors data-[state=active]:border-b-primary data-[state=active]:text-slate-900 data-[state=active]:shadow-none">
 							Movements
 							{movements.length > 0 && (
-								<span className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs text-primary">{movements.length}</span>
+								<span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{movements.length}</span>
 							)}
 						</TabsTrigger>
-						<TabsTrigger value="physical-count">Physical Count</TabsTrigger>
-						<TabsTrigger value="alerts">
+						<TabsTrigger value="physical-count" className="rounded-none border-b-2 border-b-transparent bg-transparent px-5 pb-3 pt-2.5 text-sm font-medium text-slate-500 shadow-none transition-colors data-[state=active]:border-b-primary data-[state=active]:text-slate-900 data-[state=active]:shadow-none">
+							Physical Count
+						</TabsTrigger>
+						<TabsTrigger value="alerts" className="rounded-none border-b-2 border-b-transparent bg-transparent px-5 pb-3 pt-2.5 text-sm font-medium text-slate-500 shadow-none transition-colors data-[state=active]:border-b-primary data-[state=active]:text-slate-900 data-[state=active]:shadow-none">
 							Alerts
 							{alerts.length > 0 && (
-								<span className="ml-1.5 rounded-full bg-rose-100 px-1.5 py-0.5 text-xs text-rose-700">{alerts.length}</span>
+								<span className="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">{alerts.length}</span>
 							)}
 						</TabsTrigger>
 					</TabsList>
 
 					{/* ── Items Tab ── */}
-					<TabsContent value="items" className="mt-4">
+					<TabsContent value="items" className="mt-0">
 						<div className="rounded-lg border bg-white p-4">
 							<div className="mb-3 grid gap-2 md:grid-cols-4">
 								<input
@@ -1290,30 +1552,43 @@ export default function Page() {
 
 							<div className="overflow-x-auto">
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
-									<thead className="bg-gray-50">
+									<thead className="border-b bg-slate-50/80">
 										<tr>
-											<th className="px-3 py-2 text-left">Item</th>
-											<th className="px-3 py-2 text-left">Category</th>
-											<th className="px-3 py-2 text-left">Office / WH</th>
-											<th className="px-3 py-2 text-right">Qty</th>
-											<th className="px-3 py-2 text-right">Unit Cost</th>
-											<th className="px-3 py-2 text-right">Stock Value</th>
-											<th className="px-3 py-2 text-left">Stock Status</th>
-											<th className="px-3 py-2 text-left">Lifecycle</th>
-											<th className="px-3 py-2 text-left">Actions</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Barcode</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Item</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Category</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Office / WH</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Qty</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Unit Cost</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Stock Value</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Stock Status</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Lifecycle</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Actions</th>
 										</tr>
 									</thead>
 									<tbody>
 										{paginatedItems.map(item => (
-											<tr key={item.id} className="border-b align-top hover:bg-gray-50">
+											<tr key={item.id} className="border-b align-top transition-colors hover:bg-slate-50">
+												<td className="px-3 py-2 align-middle">
+													<div className="group relative inline-block max-w-[80px] overflow-hidden">
+														<Barcode value={item.itemCode} width={0.75} height={26} fontSize={8} margin={0} displayValue={false} />
+														<div className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 px-3 py-2 text-left text-xs text-white shadow-lg group-hover:block">
+															<p className="font-mono font-semibold tracking-wider">{item.itemCode}</p>
+															<p className="mt-1 text-slate-300">{item.description}</p>
+															<p className="mt-0.5 text-slate-400">{item.category} · {item.uom}</p>
+															{item.accountableOfficer && <p className="mt-0.5 text-indigo-300">{item.accountableOfficer}</p>}
+														</div>
+													</div>
+												</td>
 												<td className="px-3 py-2">
 													<p className="font-medium">{item.description}</p>
 													<p className="text-xs text-muted-foreground">{item.itemCode} · {item.uom}</p>
 													{item.accountableOfficer && (
 														<p className="text-xs text-indigo-600">{item.accountableOfficer} — {item.officeAssignment}</p>
 													)}
+
 												</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">{item.category}</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">{item.category}</td>
 												<td className="px-3 py-2 text-xs text-muted-foreground">
 													<p>{item.officeWarehouse}</p>
 													<p className="text-zinc-400">FC: {item.fundCluster}</p>
@@ -1328,21 +1603,18 @@ export default function Page() {
 													<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${lifecycleCls(item.lifecycleStatus)}`}>{item.lifecycleStatus}</span>
 												</td>
 												<td className="px-3 py-2">
-													<div className="flex flex-wrap gap-1">
-														<button onClick={() => openEditItem(item)} className="rounded border px-2 py-0.5 text-xs hover:bg-gray-100">Edit</button>
-														<button
-															onClick={() => { openMovModal(item.id) }}
-															className="rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700 hover:bg-emerald-100"
-														>
-															Post Movement
-														</button>
-														<button onClick={() => openLifecycleModal(item)} className="rounded border px-2 py-0.5 text-xs hover:bg-gray-100">Lifecycle</button>
-													</div>
-												</td>
+												<RowActions actions={[
+													{ label: "Edit", onClick: () => openEditItem(item) },
+													{ label: "Post Movement", onClick: () => openMovModal(item.id) },
+													{ label: "Lifecycle", onClick: () => openLifecycleModal(item) },
+													{ label: "Print Label", onClick: () => setLabelItem(item) },
+											{ label: "Delete", onClick: () => deleteItem(item.id), danger: true },
+												]} />
+											</td>
 											</tr>
 										))}
 										{paginatedItems.length === 0 && (
-											<tr><td className="px-3 py-6 text-center text-muted-foreground" colSpan={9}>No inventory items found.</td></tr>
+											<tr><td className="px-3 py-6 text-center text-muted-foreground" colSpan={10}>No inventory items found.</td></tr>
 										)}
 									</tbody>
 								</table>
@@ -1352,7 +1624,7 @@ export default function Page() {
 					</TabsContent>
 
 					{/* ── Movements Tab ── */}
-					<TabsContent value="movements" className="mt-4">
+					<TabsContent value="movements" className="mt-0">
 						<div className="rounded-lg border bg-white p-4">
 							<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
 								<div className="flex flex-wrap gap-2">
@@ -1372,33 +1644,24 @@ export default function Page() {
 								<button onClick={() => openMovModal()} className="rounded-md bg-primary px-3 py-2 text-sm text-white">Post Movement</button>
 							</div>
 
-							{/* Doc type legend */}
-							<div className="mb-3 flex flex-wrap gap-2">
-								{Object.values(FORM_LINKS).map(link => (
-									<Link key={link.label} href={link.href} className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs ${link.color}`}>
-										{link.label} Form →
-									</Link>
-								))}
-							</div>
-
 							<div className="overflow-x-auto">
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
-									<thead className="bg-gray-50">
+									<thead className="border-b bg-slate-50/80">
 										<tr>
-											<th className="px-3 py-2 text-left">Txn ID</th>
-											<th className="px-3 py-2 text-left">Date</th>
-											<th className="px-3 py-2 text-left">Item</th>
-											<th className="px-3 py-2 text-left">Doc Type</th>
-											<th className="px-3 py-2 text-left">Reference</th>
-											<th className="px-3 py-2 text-right">Qty</th>
-											<th className="px-3 py-2 text-right">Before</th>
-											<th className="px-3 py-2 text-right">After</th>
-											<th className="px-3 py-2 text-left">Remarks</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Txn ID</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Date</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Item</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Doc Type</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Reference</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Qty</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Before</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">After</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Remarks</th>
 										</tr>
 									</thead>
 									<tbody>
 										{paginatedMovements.map(mov => (
-											<tr key={mov.id} className="border-b align-top">
+											<tr key={mov.id} className="border-b align-top transition-colors hover:bg-slate-50/50">
 												<td className="px-3 py-2 font-mono text-xs">{mov.id}</td>
 												<td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">{formatDate(mov.date)}</td>
 												<td className="px-3 py-2">
@@ -1436,7 +1699,7 @@ export default function Page() {
 					</TabsContent>
 
 					{/* ── Physical Count Tab ── */}
-					<TabsContent value="physical-count" className="mt-4">
+					<TabsContent value="physical-count" className="mt-0">
 						<div className="rounded-lg border bg-white p-4">
 							<div className="mb-3 flex items-center justify-between">
 								<p className="text-sm text-muted-foreground">Compare book balance vs actual physical count. Reconcile to update the stock balance.</p>
@@ -1444,23 +1707,23 @@ export default function Page() {
 							</div>
 							<div className="overflow-x-auto">
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
-									<thead className="bg-gray-50">
+									<thead className="border-b bg-slate-50/80">
 										<tr>
-											<th className="px-3 py-2 text-left">Count ID</th>
-											<th className="px-3 py-2 text-left">Item</th>
-											<th className="px-3 py-2 text-left">UOM</th>
-											<th className="px-3 py-2 text-right">Book Qty</th>
-											<th className="px-3 py-2 text-right">Physical Qty</th>
-											<th className="px-3 py-2 text-right">Variance</th>
-											<th className="px-3 py-2 text-left">Count Date</th>
-											<th className="px-3 py-2 text-left">Counted By</th>
-											<th className="px-3 py-2 text-left">Status</th>
-											<th className="px-3 py-2 text-left">Action</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Count ID</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Item</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">UOM</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Book Qty</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Physical Qty</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Variance</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Count Date</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Counted By</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Status</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Action</th>
 										</tr>
 									</thead>
 									<tbody>
 										{paginatedCounts.map(entry => (
-											<tr key={entry.id} className="border-b align-top">
+											<tr key={entry.id} className="border-b align-top transition-colors hover:bg-slate-50/50">
 												<td className="px-3 py-2 font-mono text-xs">{entry.id}</td>
 												<td className="px-3 py-2">
 													<p className="text-xs font-medium">{entry.description}</p>
@@ -1503,7 +1766,7 @@ export default function Page() {
 					</TabsContent>
 
 					{/* ── Alerts Tab ── */}
-					<TabsContent value="alerts" className="mt-4">
+					<TabsContent value="alerts" className="mt-0">
 						<div className="rounded-lg border bg-white p-4">
 							<h2 className="mb-3 text-sm font-semibold">Stock & Reconciliation Alerts</h2>
 							{alerts.length === 0 ? (
@@ -1546,34 +1809,140 @@ export default function Page() {
 			</div>
 
 			{/* ── Register / Edit Item Modal ── */}
-			<CreateRecordModal
-				open={itemModalOpen}
-				onOpenChange={setItemModalOpen}
-				title={itemModalMode === "create" ? "Register Inventory Item" : "Edit Inventory Item"}
-				description="Category determines which document types (IAR/RIS/ICS/PAR) apply to this item."
-				createLabel={itemModalMode === "create" ? "Register Item" : "Update Item"}
-				error={itemError}
-				loading={false}
-				onReset={() => setItemForm({ ...EMPTY_ITEM_FORM })}
-				onCreate={async () => { if (saveItem()) setItemModalOpen(false) }}
-				form={itemFormPane}
-				preview={itemPreviewPane}
-			/>
+			{itemModalOpen && (
+				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+					<div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl ring-1 ring-black/5">
+
+						{/* Header */}
+						<div className="flex items-start justify-between border-b px-6 py-5">
+							<div>
+								<p className="text-base font-semibold text-slate-900">
+									{itemModalMode === "create" ? "Register Inventory Item" : "Edit Inventory Item"}
+								</p>
+								<p className="mt-0.5 text-sm text-muted-foreground">
+									{itemModalMode === "create" ? "Add a new item to the inventory registry." : `Editing ${itemForm.itemCode} — ${itemForm.description}`}
+								</p>
+							</div>
+							<button onClick={() => setItemModalOpen(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+								<svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+							</button>
+						</div>
+
+						{/* Scrollable body */}
+						<div className="flex-1 overflow-y-auto px-6 py-5">
+							{itemFormPane}
+						</div>
+
+						{/* Error banner */}
+						{itemError && (
+							<div className="border-t border-rose-100 bg-rose-50 px-6 py-3 text-sm text-rose-600">{itemError}</div>
+						)}
+
+						{/* Footer */}
+						<div className="flex items-center justify-between border-t bg-slate-50/80 px-6 py-4">
+							<button onClick={() => setItemForm({ ...EMPTY_ITEM_FORM })} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600 transition hover:bg-white">
+								Reset
+							</button>
+							<div className="flex gap-2.5">
+								<button onClick={() => setItemModalOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600 transition hover:bg-white">
+									Cancel
+								</button>
+								<button
+									onClick={async () => { setItemSaving(true); await new Promise(r => setTimeout(r, 600)); const saved = saveItem(); setItemSaving(false); if (saved) setItemModalOpen(false) }}
+									disabled={itemSaving}
+									className="flex min-w-[130px] items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-medium text-white transition hover:bg-primary/90 disabled:opacity-70"
+								>
+									{itemSaving ? (
+										<>
+											<span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+											Saving…
+										</>
+									) : (
+										itemModalMode === "create" ? "Register Item" : "Update Item"
+									)}
+								</button>
+							</div>
+						</div>
+					</div>
+				</div>
+			)}
 
 			{/* ── Post Movement Modal ── */}
-			<CreateRecordModal
-				open={movModalOpen}
-				onOpenChange={setMovModalOpen}
-				title="Post Stock Movement"
-				description="Updates the stock balance. Use the reference number from the official GAM form (IAR, RIS, ICS, or PAR)."
-				createLabel="Post Movement"
-				error={movError}
-				loading={false}
-				onReset={() => setMovForm({ ...EMPTY_MOVEMENT_FORM })}
-				onCreate={async () => { if (postMovement()) setMovModalOpen(false) }}
-				form={movFormPane}
-				preview={movPreviewPane}
-			/>
+			{movModalOpen && (
+				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+					<div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-xl bg-white shadow-xl">
+
+						<div className="flex items-start justify-between border-b px-5 py-4">
+							<div>
+								<p className="font-semibold text-slate-900">Post Movement</p>
+								<p className="mt-0.5 text-sm text-muted-foreground">
+									{movForm.itemId ? items.find(i => i.id === movForm.itemId)?.description ?? "—" : "Select an item below"}
+								</p>
+							</div>
+							<button onClick={() => setMovModalOpen(false)} className="text-xl leading-none text-slate-400 hover:text-slate-700" aria-label="Close">&times;</button>
+						</div>
+
+						<div className="flex-1 overflow-y-auto px-5 py-4">
+							<p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Movement History</p>
+							{movements.filter(m => m.itemId === movForm.itemId).length === 0 ? (
+								<p className="py-6 text-center text-sm text-muted-foreground">No movements recorded yet.</p>
+							) : (
+								<ol className="relative space-y-4 border-l border-slate-200 pl-5">
+									{movements
+										.filter(m => m.itemId === movForm.itemId)
+										.map(m => {
+											const isIn = ["IAR", "Return"].includes(m.documentType) || (m.documentType === "Adjustment" && m.adjustmentMode === "Increase")
+											return (
+												<li key={m.id} className="relative">
+													<span className={`absolute -left-[21px] top-1 h-3 w-3 rounded-full border-2 border-white ${isIn ? "bg-emerald-500" : "bg-rose-400"}`} />
+													<div className="flex items-start justify-between gap-2">
+														<div>
+															<p className="text-sm font-medium">{m.documentType} — {m.referenceDoc}</p>
+															<p className="text-xs text-muted-foreground">{m.date}{m.remarks ? ` · ${m.remarks}` : ""}</p>
+														</div>
+														<div className="text-right">
+															<span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${isIn ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{isIn ? "+" : "−"}{m.quantity}</span>
+															<p className="mt-0.5 text-[10px] text-slate-400">{m.qtyBefore} → {m.qtyAfter}</p>
+														</div>
+													</div>
+												</li>
+											)
+										})
+									}
+								</ol>
+							)}
+						</div>
+
+						<div className="shrink-0 border-t bg-slate-50 px-5 py-4 space-y-3">
+							<p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">New Entry</p>
+							{movError && <p className="rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-700">{movError}</p>}
+							<div className="grid grid-cols-3 gap-2">
+								<div><label className={labelCls}>Doc Type</label><select value={movForm.documentType} onChange={e => setMovForm(p => ({ ...p, documentType: e.target.value as DocumentType }))} className={inputSmCls}>{(docTypes as DocumentType[]).map(dt => <option key={dt} value={dt}>{dt}</option>)}</select></div>
+								<div><label className={labelCls}>Qty *</label><input type="number" min={1} value={movForm.quantity} onChange={e => setMovForm(p => ({ ...p, quantity: e.target.value }))} className={inputSmCls} /></div>
+								<div><label className={labelCls}>Date</label><input type="date" value={movForm.date} max={new Date().toISOString().slice(0, 10)} onChange={e => setMovForm(p => ({ ...p, date: e.target.value }))} className={inputSmCls} /></div>
+							</div>
+							<div className="grid grid-cols-2 gap-2">
+								<div><label className={labelCls}>Ref No. *</label><input value={movForm.referenceDoc} onChange={e => setMovForm(p => ({ ...p, referenceDoc: e.target.value }))} placeholder={`${movForm.documentType}-2026-001`} className={inputSmCls} /></div>
+								<div><label className={labelCls}>Remarks</label><input value={movForm.remarks} onChange={e => setMovForm(p => ({ ...p, remarks: e.target.value }))} placeholder="Optional" className={inputSmCls} /></div>
+							</div>
+							{movForm.documentType === "Adjustment" && (
+								<div className="grid grid-cols-2 gap-2">
+									<div><label className={labelCls}>Direction</label><select value={movForm.adjustmentMode} onChange={e => setMovForm(p => ({ ...p, adjustmentMode: e.target.value as AdjustmentMode }))} className={inputSmCls}><option value="Increase">Increase (+)</option><option value="Decrease">Decrease (−)</option></select></div>
+									<div><label className={labelCls}>Reason *</label><select value={movForm.adjustmentReason} onChange={e => setMovForm(p => ({ ...p, adjustmentReason: e.target.value }))} className={inputSmCls}>{ADJUSTMENT_REASONS.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
+								</div>
+							)}
+							{movForm.date < new Date().toISOString().slice(0, 10) && (
+								<div><label className={labelCls}>Backdated Reason *</label><input value={movForm.backdatedReason} onChange={e => setMovForm(p => ({ ...p, backdatedReason: e.target.value }))} placeholder="Reason for backdating (min 5 chars)" className={inputSmCls} /></div>
+							)}
+							<div className="flex justify-end gap-2 pt-1">
+								<button onClick={() => { setMovModalOpen(false); setMovForm({ ...EMPTY_MOVEMENT_FORM }) }} className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Cancel</button>
+								<button onClick={() => { if (postMovement()) setMovModalOpen(false) }} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90">Post Movement</button>
+							</div>
+						</div>
+
+					</div>
+				</div>
+			)}
 
 			{/* ── Physical Count Modal ── */}
 			<CreateRecordModal
@@ -1591,46 +1960,128 @@ export default function Page() {
 			/>
 
 			{/* ── Lifecycle Modal ── */}
-			{lifecycleItem && (
-				<CreateRecordModal
-					open={lifecycleModalOpen}
-					onOpenChange={setLifecycleModalOpen}
-					title="Update Lifecycle Status"
-					description={`${lifecycleItem.description} (${lifecycleItem.itemCode})`}
-					createLabel="Update Status"
-					error={null}
-					loading={false}
-					viewMode={false}
-					onCreate={async () => { saveLifecycle() }}
-					form={
-						<div className="space-y-3">
+			{lifecycleItem && lifecycleModalOpen && (
+				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+					<div className="w-full max-w-xs rounded-xl bg-white shadow-xl">
+						<div className="flex items-start justify-between border-b px-5 py-4">
 							<div>
-								<label className={labelCls}>Current Status</label>
-								<p className="text-sm font-medium">{lifecycleItem.lifecycleStatus}</p>
+								<p className="font-semibold text-slate-900">Lifecycle Status</p>
+								<p className="mt-0.5 text-sm text-muted-foreground">{lifecycleItem.description} ({lifecycleItem.itemCode})</p>
 							</div>
-							<div>
-								<label className={labelCls}>New Lifecycle Status</label>
-								<select value={lifecycleStatus} onChange={e => setLifecycleStatus(e.target.value as LifecycleStatus)} className={inputCls}>
-									{LIFECYCLE_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-								</select>
-							</div>
-							<p className="text-xs text-muted-foreground">Items set to Disposed, Lost, or Transferred will no longer appear in movement posting.</p>
+							<button onClick={() => setLifecycleModalOpen(false)} className="text-xl leading-none text-slate-400 hover:text-slate-700" aria-label="Close">&times;</button>
 						</div>
-					}
-					preview={
-						<div className="rounded-md border bg-white p-6 text-sm space-y-3">
-							<h4 className="text-center font-semibold uppercase tracking-wide">Lifecycle Update</h4>
-							<div className="grid gap-1.5 border p-3 text-xs">
-								<p><span className="font-semibold">Item:</span> {lifecycleItem.description}</p>
-								<p><span className="font-semibold">Item Code:</span> {lifecycleItem.itemCode}</p>
-								<p><span className="font-semibold">Category:</span> {lifecycleItem.category}</p>
-								<p><span className="font-semibold">From:</span> {lifecycleItem.lifecycleStatus}</p>
-								<p className="font-semibold text-blue-700">To: {lifecycleStatus}</p>
-							</div>
+
+						<div className="p-4 space-y-1.5">
+							{LIFECYCLE_STATUSES.map(s => (
+								<button
+									key={s}
+									onClick={() => setLifecycleStatus(s)}
+									className={`flex w-full items-center gap-3 rounded-lg border px-4 py-2.5 text-sm transition-colors ${lifecycleStatus === s ? "border-primary bg-primary/5 font-semibold text-primary" : "border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50"}`}
+								>
+									<span className={`h-2.5 w-2.5 shrink-0 rounded-full ${lifecycleStatus === s ? "bg-primary" : "bg-slate-200"}`} />
+									<span className="flex-1 text-left">{s}</span>
+									{s === lifecycleItem.lifecycleStatus && (
+										<span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">current</span>
+									)}
+								</button>
+							))}
 						</div>
-					}
-				/>
+
+						<div className="flex justify-end gap-2 border-t bg-slate-50 px-5 py-4">
+							<button onClick={() => setLifecycleModalOpen(false)} className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Cancel</button>
+							<button onClick={saveLifecycle} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90">Save</button>
+						</div>
+					</div>
+				</div>
 			)}
+
+		{/* ── Barcode / QR Label Modal ── */}
+		{labelItem && (
+			<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+				<div className="flex max-h-[90vh] w-full max-w-sm flex-col rounded-lg bg-white shadow-xl">
+					<div className="flex items-start justify-between border-b px-5 py-4">
+						<div>
+							<p className="font-semibold text-slate-900">Item Label</p>
+							<p className="mt-0.5 text-sm text-slate-500">{labelItem.itemCode}</p>
+						</div>
+						<button onClick={() => setLabelItem(null)} className="mt-0.5 text-xl leading-none text-slate-400 hover:text-slate-700" aria-label="Close">&times;</button>
+					</div>
+
+					<div className="flex-1 overflow-y-auto p-5">
+						<div ref={labelRef} className="flex flex-col items-center gap-4 rounded-md border bg-white p-6 text-center">
+							<div>
+								<p className="text-xs uppercase tracking-wide text-muted-foreground">{labelItem.category}</p>
+								<p className="mt-1 text-base font-bold leading-tight">{labelItem.description}</p>
+								<p className="mt-1 text-xs text-muted-foreground">{labelItem.uom} · {labelItem.officeWarehouse}</p>
+							</div>
+
+
+							<div className="w-full">
+								<p className="mb-1 text-xs font-medium text-muted-foreground">Barcode</p>
+								<Barcode value={labelItem.itemCode} width={1.8} height={55} fontSize={11} margin={0} />
+							</div>
+
+							<div>
+								<p className="mb-2 text-xs font-medium text-muted-foreground">QR Code</p>
+								<QRCodeSVG
+									value={JSON.stringify({ id: labelItem.id, code: labelItem.itemCode, desc: labelItem.description, cat: labelItem.category, uom: labelItem.uom, qty: labelItem.quantity })}
+									size={120}
+								/>
+							</div>
+						</div>
+					</div>
+
+					<div className="flex items-center justify-end gap-2 border-t bg-slate-50 px-5 py-4">
+						<button onClick={() => setLabelItem(null)} className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Close</button>
+						<button
+							onClick={async () => {
+								if (!labelRef.current) return
+								const html2canvas = (await import("html2canvas")).default
+								const { jsPDF } = await import("jspdf")
+								// Clone label; replace SVGs with inline img so html2canvas captures them correctly
+								const clone = labelRef.current.cloneNode(true) as HTMLElement
+								Object.assign(clone.style, { position: "fixed", left: "-9999px", top: "0", background: "#fff" })
+								document.body.appendChild(clone)
+								for (const svg of Array.from(clone.querySelectorAll("svg"))) {
+									const str = new XMLSerializer().serializeToString(svg)
+									const src = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(str)))}`
+									const img = document.createElement("img")
+									img.width = parseInt(svg.getAttribute("width") ?? "0") || Math.round(svg.getBoundingClientRect().width) || 200
+									img.height = parseInt(svg.getAttribute("height") ?? "0") || Math.round(svg.getBoundingClientRect().height) || 80
+									img.src = src
+									await new Promise<void>(r => { img.onload = () => r(); img.onerror = () => r() })
+									svg.replaceWith(img)
+								}
+								const canvas = await html2canvas(clone, { scale: 3, backgroundColor: "#ffffff", useCORS: true, logging: false })
+								document.body.removeChild(clone)
+								const imgData = canvas.toDataURL("image/png")
+								const h = (canvas.height / canvas.width) * 80
+								const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [80, h] })
+								pdf.addImage(imgData, "PNG", 0, 0, 80, h)
+								pdf.save(`${labelItem.itemCode}-label.pdf`)
+							}}
+							className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90"
+						>
+							Download PDF
+						</button>
+						<button
+							onClick={() => {
+								const win = window.open("", "_blank")
+								if (!win || !labelRef.current) return
+								win.document.write(`<html><head><title>${labelItem.itemCode}</title><style>body{margin:0;display:flex;justify-content:center;padding:10mm;font-family:sans-serif;}@media print{body{padding:5mm;}}</style></head><body>${labelRef.current.outerHTML}</body></html>`)
+								win.document.close()
+								win.focus()
+								win.print()
+								win.close()
+							}}
+							className="rounded-md bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+						>
+							Print
+						</button>
+					</div>
+				</div>
+			</div>
+		)}
 		</PsmsModulePage>
 	)
 }

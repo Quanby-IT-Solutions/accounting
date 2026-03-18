@@ -65,6 +65,7 @@ type InventoryItem = {
 	minStock: number
 	stockStatus: string
 	lifecycleStatus: string
+	pickingCriteria?: "FIFO" | "LIFO" | "FEFO"
 	createdAt: string
 	updatedAt: string
 }
@@ -110,6 +111,7 @@ function computePickingPlan(
 	lots: LotRow[],
 	rules: RuleRow[],
 	inventoryItems: InventoryItem[],
+	overridePolicy?: PickingPolicy,
 ): { allocations: BatchAllocation[]; policy: PickingPolicy | null; available: number } {
 	const invItem = inventoryItems.find(item => item.itemCode === itemCode)
 	const category = invItem?.category ?? ""
@@ -126,7 +128,7 @@ function computePickingPlan(
 	const itemLots = lots
 		.filter(lot => lot.itemCode === itemCode && lot.onHand > 0)
 
-	const policy: PickingPolicy | null = rule?.policy ?? null
+	const policy: PickingPolicy | null = overridePolicy ?? (invItem?.pickingCriteria ?? null) ?? rule?.policy ?? null
 	const sorted = policy ? sortLotsByPolicy(itemLots, policy) : itemLots
 
 	const allocations: BatchAllocation[] = []
@@ -159,7 +161,7 @@ function PickingPlanPanel({
 		.filter(item => item.issuedQty > 0 && item.stockNo.trim().length > 0)
 		.map(item => ({
 			item,
-			...computePickingPlan(item.stockNo, item.issuedQty, lots, rules, inventoryItems),
+			...computePickingPlan(item.stockNo, item.issuedQty, lots, rules, inventoryItems, (item.pickingCriteria as PickingPolicy | undefined) || undefined),
 		}))
 
 	if (plans.length === 0) return null
@@ -573,6 +575,7 @@ const previewContent = (
 				stockAvailable: itemDraft.stockAvailable,
 				issuedQty,
 				remarks: itemDraft.remarks.trim(),
+				pickingCriteria: (itemDraft.pickingCriteria as PickingPolicy) || undefined,
 			},
 		])
 
@@ -651,7 +654,7 @@ const previewContent = (
 			record.items.forEach((item, idx) => {
 				if (item.issuedQty <= 0 || item.stockNo.trim().length === 0) return
 
-				const { allocations } = computePickingPlan(item.stockNo, item.issuedQty, updatedLots, pickingRules, updatedItems)
+				const { allocations } = computePickingPlan(item.stockNo, item.issuedQty, updatedLots, pickingRules, updatedItems, (item.pickingCriteria as PickingPolicy | undefined) || undefined)
 				if (allocations.length === 0) return
 
 				// Deduct from batch lots
@@ -942,6 +945,7 @@ const previewContent = (
 								stockAvailable: editItemDraft.stockAvailable,
 								issuedQty,
 								remarks: editItemDraft.remarks.trim(),
+					pickingCriteria: (editItemDraft.pickingCriteria as PickingPolicy) || undefined,
 							},
 						])
 						setEditItemDraft({ ...EMPTY_ITEM_DRAFT })

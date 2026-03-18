@@ -56,6 +56,7 @@ export const items = createTable("items", t => ({
 	unit: t.text("unit").notNull(),
 	category: itemCategoryEnum("category").notNull(),
 	estimatedUsefulLifeMonths: t.integer("estimated_useful_life_months"),
+	pickingCriteria: t.text("picking_criteria"),
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))

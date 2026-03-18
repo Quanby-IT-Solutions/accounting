@@ -10,6 +10,7 @@ export type RisItem = {
 	stockAvailable: boolean
 	issuedQty: number
 	remarks: string
+	pickingCriteria?: "FIFO" | "LIFO" | "FEFO"
 }
 
 export type RisRecord = {
@@ -71,4 +72,5 @@ export type RisItemDraft = {
 	stockAvailable: boolean
 	issuedQty: string
 	remarks: string
+	pickingCriteria: string
 }

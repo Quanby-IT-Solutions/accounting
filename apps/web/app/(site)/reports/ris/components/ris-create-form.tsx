@@ -181,6 +181,7 @@ export function RisCreateForm({
 									<TableHead colSpan={5} className="border-r border-border text-xs font-semibold">Requisition</TableHead>
 									<TableHead className="border-r border-border text-center text-xs font-semibold">Stock Available?</TableHead>
 									<TableHead colSpan={2} className="border-r border-border text-xs font-semibold">Issue</TableHead>
+									<TableHead className="border-r border-border text-center text-xs font-semibold">Picking</TableHead>
 									<TableHead className="text-xs font-semibold">Action</TableHead>
 								</TableRow>
 							)}
@@ -203,6 +204,7 @@ export function RisCreateForm({
 									<TableHead className="border-r border-border text-center text-xs">Yes / No</TableHead>
 									<TableHead className="text-right text-xs">Qty</TableHead>
 									<TableHead className="border-r border-border text-xs">Remarks</TableHead>
+									<TableHead className="border-r border-border text-center text-xs">Criteria</TableHead>
 									<TableHead className="w-17.5 text-xs" />
 								</TableRow>
 							)}
@@ -224,6 +226,13 @@ export function RisCreateForm({
 											</TableCell>
 											<TableCell className="text-right text-xs">{item.issuedQty}</TableCell>
 											<TableCell className="border-r border-border text-xs">{item.remarks || "—"}</TableCell>
+											<TableCell className="border-r border-border text-center">
+												{item.pickingCriteria ? (
+													<span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-medium text-violet-800">{item.pickingCriteria}</span>
+												) : (
+													<span className="text-[10px] text-slate-400">Auto</span>
+												)}
+											</TableCell>
 										</>
 									)}
 									<TableCell>
@@ -235,7 +244,7 @@ export function RisCreateForm({
 							))}
 							{items.length === 0 && (
 								<TableRow>
-									<TableCell colSpan={isEnduser ? 6 : 9} className="h-16 text-center text-xs text-muted-foreground">
+									<TableCell colSpan={isEnduser ? 6 : 10} className="h-16 text-center text-xs text-muted-foreground">
 										No items added yet. Use the form below to add line items.
 									</TableCell>
 								</TableRow>
@@ -312,7 +321,7 @@ export function RisCreateForm({
 							</div>
 						</div>
 					) : (
-						<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+						<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
 							<div className="space-y-1">
 								<Label htmlFor="ris-reqQty" className="text-xs text-muted-foreground">Requested Qty</Label>
 								<Input id="ris-reqQty" type="number" min={1} value={itemDraft.requestedQty} onChange={event => onItemDraftFieldChange("requestedQty", event.target.value)} placeholder="1" />
@@ -335,6 +344,20 @@ export function RisCreateForm({
 								<Label htmlFor="ris-remarks" className="text-xs text-muted-foreground">Remarks</Label>
 								<Input id="ris-remarks" value={itemDraft.remarks} onChange={event => onItemDraftFieldChange("remarks", event.target.value)} placeholder="Optional" />
 							</div>
+						<div className="space-y-1">
+							<Label htmlFor="ris-picking" className="text-xs text-muted-foreground">Picking Criteria</Label>
+								<select
+									id="ris-picking"
+									value={itemDraft.pickingCriteria}
+									onChange={event => onItemDraftFieldChange("pickingCriteria", event.target.value)}
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								>
+									<option value="">Auto (use global rule)</option>
+									<option value="FIFO">FIFO — First In, First Out</option>
+									<option value="LIFO">LIFO — Last In, First Out</option>
+									<option value="FEFO">FEFO — First to Expire, First Out</option>
+								</select>
+						</div>
 						</div>
 					)}
 

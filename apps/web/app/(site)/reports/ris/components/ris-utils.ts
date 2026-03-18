@@ -47,4 +47,5 @@ export const EMPTY_ITEM_DRAFT: RisItemDraft = {
 	stockAvailable: true,
 	issuedQty: "0",
 	remarks: "",
+	pickingCriteria: "",
 }
