@@ -7,6 +7,7 @@ type IarPreviewItem = {
 	quantity: string
 	unitCost: string
 	totalAmount: string
+	rejectedQty?: string
 }
 
 type IarPreviewProps = {
@@ -22,6 +23,7 @@ type IarPreviewProps = {
 	items: IarPreviewItem[]
 	dateInspected: string
 	dateReceived: string
+	isComplete: boolean
 	inspectionOfficer: string
 	supplyCustodian: string
 }
@@ -39,6 +41,7 @@ export function IarPreview({
 	items,
 	dateInspected,
 	dateReceived,
+	isComplete = true,
 	inspectionOfficer,
 	supplyCustodian,
 }: IarPreviewProps) {
@@ -58,6 +61,10 @@ export function IarPreview({
 
 	const totalAmount = items
 		.reduce((sum, item) => sum + (Number(item.totalAmount || "0") || 0), 0)
+		.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+	const totalRejectedQty = items
+		.reduce((sum, item) => sum + (Number(item.rejectedQty || "0") || 0), 0)
 		.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 	return (
@@ -154,8 +161,15 @@ export function IarPreview({
 				</div>
 				<div className="p-2">
 					<p className="mb-2 font-semibold">Date Received: {dateReceived || "-"}</p>
-					<p className="mb-1">[ ] Complete</p>
-					<p className="mb-3">[ ] Partial (pls. specify quantity)</p>
+					<p className="mb-1">
+						[{isComplete ? "✓" : " "}] Complete
+					</p>
+					<p className="mb-3">
+						[{!isComplete ? "✓" : " "}] Partial{" "}
+						{!isComplete && totalRejectedQty && Number(totalRejectedQty) > 0 && (
+							<span>({totalRejectedQty} qty)</span>
+						)}
+					</p>
 					<p className="mt-6 border-t border-gray-500 pt-1 text-center">
 						{supplyCustodian || "Supply and/or Property Custodian"}
 					</p>

@@ -705,7 +705,7 @@ export default function Page() {
 								responsibilityCenterCode={selected?.responsibilityCenterCode ?? ""}
 								items={items}
 								dateInspected={form.deliveryDate ?? ""}
-								dateReceived={form.deliveryDate ?? ""}
+								dateReceived={form.dateReceived ?? ""}
 								inspectionOfficer="Inspection Officer/Inspection Committee"
 								supplyCustodian="Supply and/or Property Custodian"
 							/>

@@ -27,18 +27,17 @@ type IarWritePayload = {
 	purchaseRequestRef: string
 	poNo: string
 	supplier: string
+	entityName: string
+	fundCluster: string
+	invoiceNo: string
+	iarDate: Date | null
 	deliveryDate: Date | null
-	itemName: string
-	acceptedQty: string
-	rejectedQty: string
-	inspectionRemarks: string
+	responsibilityCenterCode: string
+	dateReceived: Date | null
+	remarks: string
 	status: string
 	inspectedById: string | null
 	approvedById: string | null
-	batchNo: string
-	manufacturingDate: Date | null
-	expiryDate: Date | null
-	warehouseLocation: string
 }
 
 type PurchaseRequestPostingLine = {
@@ -57,8 +56,14 @@ type IarItemPayload = {
 	description: string
 	unit: string
 	quantity: string
+	receivedQty?: string
 	unitCost: string
 	totalAmount: string
+	rejectedQty?: string
+	batchNo?: string
+	manufacturingDate?: Date | null
+	expiryDate?: Date | null
+	warehouseLocation?: string
 	remarks: string
 }
 
@@ -98,6 +103,27 @@ export class InspectionAndAcceptanceReportsService {
 		return null
 	}
 
+	private asBoolean(value: unknown, fallback = false): boolean {
+		if (typeof value === "boolean") return value
+		if (typeof value === "string") {
+			const lower = value.toLowerCase().trim()
+			if (lower === "true" || lower === "1" || lower === "yes") return true
+			if (lower === "false" || lower === "0" || lower === "no") return false
+		}
+		if (typeof value === "number") return value !== 0
+		return fallback
+	}
+
+	private calculateIsComplete(items: IarItemPayload[]): boolean {
+		if (items.length === 0) return true
+		for (const item of items) {
+			const quantity = Number(item.quantity || "0")
+			const receivedQty = Number(item.receivedQty || "0")
+			if (receivedQty < quantity) return false
+		}
+		return true
+	}
+
 	private normalizePayload(payload: Record<string, unknown>, current?: IarRow): IarWritePayload {
 		return {
 			iarNo: this.asString(payload.iarNo, current?.iarNo ?? ""),
@@ -107,21 +133,21 @@ export class InspectionAndAcceptanceReportsService {
 			),
 			poNo: this.asString(payload.poNo, current?.poNo ?? ""),
 			supplier: this.asString(payload.supplier, current?.supplier ?? ""),
+			entityName: this.asString(payload.entityName, current?.entityName ?? ""),
+			fundCluster: this.asString(payload.fundCluster, current?.fundCluster ?? ""),
+			invoiceNo: this.asString(payload.invoiceNo, current?.invoiceNo ?? ""),
+			iarDate: this.asDate(payload.iarDate) ?? current?.iarDate ?? null,
 			deliveryDate: this.asDate(payload.deliveryDate) ?? current?.deliveryDate ?? null,
-			itemName: this.asString(payload.itemName ?? payload.item, current?.itemName ?? ""),
-			acceptedQty: this.asNumericString(payload.acceptedQty, current?.acceptedQty ?? "0"),
-			rejectedQty: this.asNumericString(payload.rejectedQty, current?.rejectedQty ?? "0"),
-			inspectionRemarks: this.asString(
-				payload.inspectionRemarks ?? payload.remarks,
-				current?.inspectionRemarks ?? ""
+			responsibilityCenterCode: this.asString(
+				payload.responsibilityCenterCode,
+				current?.responsibilityCenterCode ?? ""
 			),
+			dateReceived: this.asDate(payload.dateReceived) ?? current?.dateReceived ?? null,
+
+			remarks: this.asString(payload.remarks, current?.remarks ?? ""),
 			status: this.asString(payload.status, current?.status ?? "Draft"),
 			inspectedById: this.asOptionalString(payload.inspectedById) ?? current?.inspectedById ?? null,
 			approvedById: this.asOptionalString(payload.approvedById) ?? current?.approvedById ?? null,
-			batchNo: this.asString(payload.batchNo, ""),
-			manufacturingDate: this.asDate(payload.manufacturingDate ?? payload.mfgDate) ?? null,
-			expiryDate: this.asDate(payload.expiryDate) ?? null,
-			warehouseLocation: this.asString(payload.warehouseLocation, ""),
 		}
 	}
 
@@ -137,7 +163,7 @@ export class InspectionAndAcceptanceReportsService {
 				const quantity = this.asNumericString(data.quantity, "0")
 				const unitCost = this.asNumericString(data.unitCost, "0")
 				const fallbackTotal = (this.asNumber(quantity) * this.asNumber(unitCost)).toString()
-				return {
+				const result: IarItemPayload = {
 					stockNo: this.asString(data.stockNo, ""),
 					description,
 					unit: this.asString(data.unit, ""),
@@ -145,7 +171,20 @@ export class InspectionAndAcceptanceReportsService {
 					unitCost,
 					totalAmount: this.asNumericString(data.totalAmount, fallbackTotal),
 					remarks: this.asString(data.remarks, ""),
-				} satisfies IarItemPayload
+				}
+				const rejectedQty = this.asOptionalString(data.rejectedQty)
+				if (rejectedQty) result.rejectedQty = rejectedQty
+				const receivedQty = this.asOptionalString(data.receivedQty)
+				if (receivedQty) result.receivedQty = receivedQty
+				const batchNo = this.asOptionalString(data.batchNo)
+				if (batchNo) result.batchNo = batchNo
+				const manufacturingDate = this.asDate(data.manufacturingDate)
+				if (manufacturingDate) result.manufacturingDate = manufacturingDate
+				const expiryDate = this.asDate(data.expiryDate)
+				if (expiryDate) result.expiryDate = expiryDate
+				const warehouseLocation = this.asOptionalString(data.warehouseLocation)
+				if (warehouseLocation) result.warehouseLocation = warehouseLocation
+				return result
 			})
 			.filter((item): item is IarItemPayload => item !== null)
 	}
@@ -386,7 +425,7 @@ export class InspectionAndAcceptanceReportsService {
 		const stockCardNo = `SC-${this.buildToken(payload.iarNo, "IAR")}-${stockToken}`.slice(0, 80)
 		const now = new Date()
 		const status = payload.status === "Approved" ? "Approved" : "Submitted"
-		const warehouse = payload.warehouseLocation || prContext?.officeSection || "Main Warehouse"
+		const warehouse = prContext?.officeSection || "Main Warehouse"
 		const values = {
 			stockCardNo,
 			itemCode: line.stockNo || `ITEM-${stockToken}`,
@@ -428,7 +467,7 @@ export class InspectionAndAcceptanceReportsService {
 		const now = new Date()
 		const status = payload.status === "Approved" ? "Approved" : "Submitted"
 		const token = this.buildToken(line.stockNo, "SE")
-		const warehouse = payload.warehouseLocation || prContext?.officeSection || "Main Warehouse"
+		const warehouse = prContext?.officeSection || "Main Warehouse"
 		const entityName = prContext?.entityName || null
 		const fundCluster = prContext?.fundCluster || null
 		const description = line.description || line.stockNo || "Semi-Expendable Item"
@@ -562,7 +601,7 @@ export class InspectionAndAcceptanceReportsService {
 		const now = new Date()
 		const status = payload.status === "Approved" ? "Approved" : "Submitted"
 		const token = this.buildToken(line.stockNo, "PPE")
-		const warehouse = payload.warehouseLocation || prContext?.officeSection || "Main Warehouse"
+		const warehouse = prContext?.officeSection || "Main Warehouse"
 		const entityName = prContext?.entityName || null
 		const fundCluster = prContext?.fundCluster || null
 		const description = line.description || line.stockNo || "PPE Item"
@@ -736,6 +775,7 @@ export class InspectionAndAcceptanceReportsService {
 	private async syncInventoryBatches(
 		iarId: number,
 		payload: IarWritePayload,
+		rawPayload: Record<string, unknown>,
 		purchaseRequestId: number | null
 	) {
 		await this.db.delete(inventoryBatches).where(eq(inventoryBatches.iarId, iarId))
@@ -743,26 +783,32 @@ export class InspectionAndAcceptanceReportsService {
 		if (payload.status !== "Approved") return
 
 		const postingLines = await this.resolvePostingLines(purchaseRequestId)
+		const items = this.normalizeItems(rawPayload)
 		const now = new Date()
 		const batches = postingLines
 			.filter(line => line.itemId !== null)
-			.map((line, index) => ({
-				itemId: line.itemId!,
-				iarId,
-				batchNo: payload.batchNo || `${payload.iarNo}-B${index + 1}`,
-				manufacturingDate: payload.manufacturingDate,
-				expiryDate: payload.expiryDate,
-				initialQty: this.asAmount(line.quantity),
-				availableQty: this.asAmount(line.quantity),
-				unitCost: this.asAmount(line.unitCost),
-				acquisitionDate: payload.deliveryDate,
-				accumulatedDepreciation: "0.00",
-				bookValue: this.asAmount(line.totalCost),
-				warehouseLocation: payload.warehouseLocation || null,
-				status: "Available",
-				createdAt: now,
-				updatedAt: now,
-			}))
+			.map((line, index) => {
+				const matchingItem = items.find(
+					item => item.stockNo === line.stockNo || item.description === line.description
+				)
+				return {
+					itemId: line.itemId!,
+					iarId,
+					batchNo: matchingItem?.batchNo || `${payload.iarNo}-B${index + 1}`,
+					manufacturingDate: matchingItem?.manufacturingDate || null,
+					expiryDate: matchingItem?.expiryDate || null,
+					initialQty: this.asAmount(line.quantity),
+					availableQty: this.asAmount(line.quantity),
+					unitCost: this.asAmount(line.unitCost),
+					acquisitionDate: payload.deliveryDate,
+					accumulatedDepreciation: "0.00",
+					bookValue: this.asAmount(line.totalCost),
+					warehouseLocation: matchingItem?.warehouseLocation || null,
+					status: "Available",
+					createdAt: now,
+					updatedAt: now,
+				}
+			})
 
 		if (batches.length > 0) {
 			await this.db.insert(inventoryBatches).values(batches)
@@ -821,22 +867,28 @@ export class InspectionAndAcceptanceReportsService {
 		if (!normalized.iarNo) throw new BadRequestException("IAR No. is required.")
 		if (!normalized.poNo) throw new BadRequestException("PO Number is required.")
 		if (!normalized.supplier) throw new BadRequestException("Supplier is required.")
-		if (!normalized.itemName) throw new BadRequestException("Item name is required.")
 
 		const purchaseRequestId = await this.resolvePurchaseRequestId(normalized.purchaseRequestRef)
+		const items = this.normalizeItems(payload)
+		const isComplete = this.calculateIsComplete(items)
 		const now = new Date()
 		const [created] = await this.db
 			.insert(inspectionAndAcceptanceReports)
 			.values({
 				iarNo: normalized.iarNo,
 				purchaseRequestId,
+				purchaseRequestRef: normalized.purchaseRequestRef,
 				poNo: normalized.poNo,
 				supplier: normalized.supplier,
+				entityName: normalized.entityName,
+				fundCluster: normalized.fundCluster,
+				invoiceNo: normalized.invoiceNo,
+				iarDate: normalized.iarDate,
 				deliveryDate: normalized.deliveryDate,
-				itemName: normalized.itemName,
-				acceptedQty: normalized.acceptedQty,
-				rejectedQty: normalized.rejectedQty,
-				inspectionRemarks: normalized.inspectionRemarks,
+				responsibilityCenterCode: normalized.responsibilityCenterCode,
+				dateReceived: normalized.dateReceived,
+				isComplete,
+				remarks: normalized.remarks,
 				status: normalized.status || "Draft",
 				inspectedById: normalized.inspectedById,
 				approvedById: normalized.approvedById,
@@ -849,7 +901,7 @@ export class InspectionAndAcceptanceReportsService {
 		}
 
 		await this.syncIarItems(created.id, payload, purchaseRequestId)
-		await this.syncInventoryBatches(created.id, normalized, purchaseRequestId)
+		await this.syncInventoryBatches(created.id, normalized, payload, purchaseRequestId)
 		const [enriched] = await this.withPurchaseRequestAndBatch([created])
 		return enriched
 	}
@@ -866,18 +918,26 @@ export class InspectionAndAcceptanceReportsService {
 				? await this.resolvePurchaseRequestId(incomingReference)
 				: (current.purchaseRequestId ?? null)
 
+		const items = this.normalizeItems(payload)
+		const isComplete = this.calculateIsComplete(items)
+
 		const [updated] = await this.db
 			.update(inspectionAndAcceptanceReports)
 			.set({
 				iarNo: normalized.iarNo,
 				purchaseRequestId,
+				purchaseRequestRef: normalized.purchaseRequestRef,
 				poNo: normalized.poNo,
 				supplier: normalized.supplier,
+				entityName: normalized.entityName,
+				fundCluster: normalized.fundCluster,
+				invoiceNo: normalized.invoiceNo,
+				iarDate: normalized.iarDate,
 				deliveryDate: normalized.deliveryDate,
-				itemName: normalized.itemName,
-				acceptedQty: normalized.acceptedQty,
-				rejectedQty: normalized.rejectedQty,
-				inspectionRemarks: normalized.inspectionRemarks,
+				responsibilityCenterCode: normalized.responsibilityCenterCode,
+				dateReceived: normalized.dateReceived,
+				isComplete,
+				remarks: normalized.remarks,
 				status: normalized.status,
 				inspectedById: normalized.inspectedById,
 				approvedById: normalized.approvedById,
@@ -890,7 +950,7 @@ export class InspectionAndAcceptanceReportsService {
 		}
 
 		await this.syncIarItems(id, payload, purchaseRequestId)
-		await this.syncInventoryBatches(id, normalized, purchaseRequestId)
+		await this.syncInventoryBatches(id, normalized, payload, purchaseRequestId)
 		const [enriched] = await this.withPurchaseRequestAndBatch([updated])
 		return enriched
 	}
