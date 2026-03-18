@@ -557,8 +557,8 @@ const previewContent = (
 			return
 		}
 
-		const issuedQty = Number(itemDraft.issuedQty)
-		if (!Number.isFinite(issuedQty) || issuedQty < 0) {
+		const issuedQty = isEnduser ? 0 : Number(itemDraft.issuedQty)
+		if (!isEnduser && (!Number.isFinite(issuedQty) || issuedQty < 0)) {
 			setFormError("Issued quantity must be zero or greater.")
 			return
 		}

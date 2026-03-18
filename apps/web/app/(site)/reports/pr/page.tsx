@@ -629,13 +629,43 @@ export default function Page() {
 								</table>
 							</div>
 
-							<div className="grid gap-2 md:grid-cols-5">
-								<input value={itemDraft.stockNo} onChange={event => setItemDraft(prev => ({ ...prev, stockNo: event.target.value }))} placeholder="Stock/Property No." className="rounded-md border px-3 py-2 text-sm" />
-								<input value={itemDraft.unit} onChange={event => setItemDraft(prev => ({ ...prev, unit: event.target.value }))} placeholder="Unit" className="rounded-md border px-3 py-2 text-sm" />
-								<input value={itemDraft.description} onChange={event => setItemDraft(prev => ({ ...prev, description: event.target.value }))} placeholder="Description *" className="rounded-md border px-3 py-2 text-sm" />
-								<input type="number" min={1} value={itemDraft.quantity} onChange={event => setItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
-								<input type="number" min={0} value={itemDraft.unitCost} onChange={event => setItemDraft(prev => ({ ...prev, unitCost: event.target.value }))} placeholder="Unit Cost" className="rounded-md border px-3 py-2 text-sm" />
+							<div className="flex items-center gap-2">
+								<label className="flex cursor-pointer items-center gap-2 text-sm">
+									<input
+										type="checkbox"
+										checked={itemDraft.useManualEntry}
+										onChange={e => setItemDraft(prev => ({ ...prev, useManualEntry: e.target.checked, itemId: "" }))}
+										className="h-4 w-4"
+									/>
+									<span className="font-medium text-muted-foreground">Manual Entry (Skip Catalog)</span>
+								</label>
 							</div>
+
+							{!itemDraft.useManualEntry ? (
+								<div className="grid gap-2 md:grid-cols-3">
+									<select
+										value={itemDraft.itemId}
+										onChange={event => setItemDraft(prev => ({ ...prev, itemId: event.target.value }))}
+										className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+									>
+										<option value="">{catalogItems.length === 0 ? "No items in catalog — use Manual Entry" : "— Select Item from Catalog —"}</option>
+										{catalogItems.map(item => (
+											<option key={item.id} value={item.id}>
+												{item.stockNo} — {item.description} ({item.unit})
+											</option>
+										))}
+									</select>
+									<input type="number" min={1} value={itemDraft.quantity} onChange={event => setItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
+								</div>
+							) : (
+								<div className="grid gap-2 md:grid-cols-5">
+									<input value={itemDraft.stockNo} onChange={event => setItemDraft(prev => ({ ...prev, stockNo: event.target.value }))} placeholder="Stock/Property No." className="rounded-md border px-3 py-2 text-sm" />
+									<input value={itemDraft.unit} onChange={event => setItemDraft(prev => ({ ...prev, unit: event.target.value }))} placeholder="Unit" className="rounded-md border px-3 py-2 text-sm" />
+									<input value={itemDraft.description} onChange={event => setItemDraft(prev => ({ ...prev, description: event.target.value }))} placeholder="Description *" className="rounded-md border px-3 py-2 text-sm" />
+									<input type="number" min={1} value={itemDraft.quantity} onChange={event => setItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
+									<input type="number" min={0} value={itemDraft.unitCost} onChange={event => setItemDraft(prev => ({ ...prev, unitCost: event.target.value }))} placeholder="Unit Cost" className="rounded-md border px-3 py-2 text-sm" />
+								</div>
+							)}
 							<button onClick={addItem} className="rounded-md bg-primary px-3 py-2 text-sm text-white">Add Item</button>
 						</TabsContent>
 					</Tabs>
@@ -813,13 +843,43 @@ export default function Page() {
 								</table>
 							</div>
 
-							<div className="grid gap-2 md:grid-cols-5">
-								<input value={editItemDraft.stockNo} onChange={event => setEditItemDraft(prev => ({ ...prev, stockNo: event.target.value }))} placeholder="Stock/Property No." className="rounded-md border px-3 py-2 text-sm" />
-								<input value={editItemDraft.unit} onChange={event => setEditItemDraft(prev => ({ ...prev, unit: event.target.value }))} placeholder="Unit" className="rounded-md border px-3 py-2 text-sm" />
-								<input value={editItemDraft.description} onChange={event => setEditItemDraft(prev => ({ ...prev, description: event.target.value }))} placeholder="Description *" className="rounded-md border px-3 py-2 text-sm" />
-								<input type="number" min={1} value={editItemDraft.quantity} onChange={event => setEditItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
-								<input type="number" min={0} value={editItemDraft.unitCost} onChange={event => setEditItemDraft(prev => ({ ...prev, unitCost: event.target.value }))} placeholder="Unit Cost" className="rounded-md border px-3 py-2 text-sm" />
+							<div className="flex items-center gap-2">
+								<label className="flex cursor-pointer items-center gap-2 text-sm">
+									<input
+										type="checkbox"
+										checked={editItemDraft.useManualEntry}
+										onChange={e => setEditItemDraft(prev => ({ ...prev, useManualEntry: e.target.checked, itemId: "" }))}
+										className="h-4 w-4"
+									/>
+									<span className="font-medium text-muted-foreground">Manual Entry (Skip Catalog)</span>
+								</label>
 							</div>
+
+							{!editItemDraft.useManualEntry ? (
+								<div className="grid gap-2 md:grid-cols-3">
+									<select
+										value={editItemDraft.itemId}
+										onChange={event => setEditItemDraft(prev => ({ ...prev, itemId: event.target.value }))}
+										className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+									>
+										<option value="">{catalogItems.length === 0 ? "No items in catalog — use Manual Entry" : "— Select Item from Catalog —"}</option>
+										{catalogItems.map(item => (
+											<option key={item.id} value={item.id}>
+												{item.stockNo} — {item.description} ({item.unit})
+											</option>
+										))}
+									</select>
+									<input type="number" min={1} value={editItemDraft.quantity} onChange={event => setEditItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
+								</div>
+							) : (
+								<div className="grid gap-2 md:grid-cols-5">
+									<input value={editItemDraft.stockNo} onChange={event => setEditItemDraft(prev => ({ ...prev, stockNo: event.target.value }))} placeholder="Stock/Property No." className="rounded-md border px-3 py-2 text-sm" />
+									<input value={editItemDraft.unit} onChange={event => setEditItemDraft(prev => ({ ...prev, unit: event.target.value }))} placeholder="Unit" className="rounded-md border px-3 py-2 text-sm" />
+									<input value={editItemDraft.description} onChange={event => setEditItemDraft(prev => ({ ...prev, description: event.target.value }))} placeholder="Description *" className="rounded-md border px-3 py-2 text-sm" />
+									<input type="number" min={1} value={editItemDraft.quantity} onChange={event => setEditItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
+									<input type="number" min={0} value={editItemDraft.unitCost} onChange={event => setEditItemDraft(prev => ({ ...prev, unitCost: event.target.value }))} placeholder="Unit Cost" className="rounded-md border px-3 py-2 text-sm" />
+								</div>
+							)}
 							<button onClick={addEditItem} className="rounded-md bg-primary px-3 py-2 text-sm text-white">Add Item</button>
 						</TabsContent>
 					</Tabs>

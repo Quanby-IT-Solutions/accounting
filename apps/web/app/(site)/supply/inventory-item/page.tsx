@@ -65,6 +65,7 @@ type BatchRow = {
 }
 type BatchDraft = { batchNo: string; mfgDate: string; expiryDate: string; qty: string }
 const EMPTY_BATCH_DRAFT: BatchDraft = { batchNo: "", mfgDate: "", expiryDate: "", qty: "" }
+const EMPTY_BATCH_LOTS: BatchRow[] = []
 
 type StockMovement = {
 	id: string
@@ -568,7 +569,7 @@ export default function Page() {
 	const { value: batchLots, setValue: setBatchLots } = useGamCollectionState<BatchRow[]>({
 		moduleKey: "supply-batch-expiry-monitoring",
 		collectionKey: "batches",
-		initialValue: [],
+		initialValue: EMPTY_BATCH_LOTS,
 	})
 	const { data: iarRecords = [] } = useInspectionAndAcceptanceReportsQuery()
 
@@ -602,6 +603,9 @@ export default function Page() {
 	// Barcode / QR label
 	const [labelItem, setLabelItem] = useState<InventoryItem | null>(null)
 	const labelRef = useRef<HTMLDivElement>(null)
+
+	// View batches modal
+	const [viewBatchesItem, setViewBatchesItem] = useState<InventoryItem | null>(null)
 
 	// IAR import source
 	const [iarSource, setIarSource] = useState(false)
@@ -1605,10 +1609,11 @@ export default function Page() {
 												<td className="px-3 py-2">
 												<RowActions actions={[
 													{ label: "Edit", onClick: () => openEditItem(item) },
+													{ label: "View Batches", onClick: () => setViewBatchesItem(item) },
 													{ label: "Post Movement", onClick: () => openMovModal(item.id) },
 													{ label: "Lifecycle", onClick: () => openLifecycleModal(item) },
 													{ label: "Print Label", onClick: () => setLabelItem(item) },
-											{ label: "Delete", onClick: () => deleteItem(item.id), danger: true },
+													{ label: "Delete", onClick: () => deleteItem(item.id), danger: true },
 												]} />
 											</td>
 											</tr>
@@ -2082,6 +2087,119 @@ export default function Page() {
 				</div>
 			</div>
 		)}
-		</PsmsModulePage>
+			{/* ── View Batches Modal ── */}
+		{viewBatchesItem && (() => {
+			const itemBatches = [...batchLots.filter(b => b.itemCode === viewBatchesItem.itemCode)]
+				.sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
+			const today = new Date()
+			const batchStatusCls = (s: BatchStatus) =>
+				s === "Healthy" ? "bg-emerald-100 text-emerald-700" :
+				s === "Near Expiry" ? "bg-amber-100 text-amber-700" :
+				"bg-rose-100 text-rose-700"
+			const totalOnHand = itemBatches.reduce((sum, b) => sum + b.onHand, 0)
+			return (
+				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+					<div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-2xl">
+						{/* Header */}
+						<div className="flex items-start justify-between border-b px-6 py-4">
+							<div>
+								<p className="text-base font-semibold text-slate-900">Batch / Lot Tracking</p>
+								<p className="mt-0.5 text-sm text-slate-500">
+									{viewBatchesItem.itemCode} — {viewBatchesItem.description}
+								</p>
+							</div>
+							<button
+								onClick={() => setViewBatchesItem(null)}
+								className="mt-0.5 text-xl leading-none text-slate-400 hover:text-slate-700"
+								aria-label="Close"
+							>&times;</button>
+						</div>
+
+						{/* Summary pills */}
+						<div className="flex flex-wrap gap-3 border-b bg-slate-50 px-6 py-3">
+							<div className="flex flex-col items-center rounded-lg border bg-white px-4 py-2 text-center shadow-sm">
+								<span className="text-xs text-slate-500">Total Lots</span>
+								<span className="text-lg font-bold text-slate-800">{itemBatches.length}</span>
+							</div>
+							<div className="flex flex-col items-center rounded-lg border bg-white px-4 py-2 text-center shadow-sm">
+								<span className="text-xs text-slate-500">Total On Hand</span>
+								<span className="text-lg font-bold text-slate-800">{totalOnHand} {viewBatchesItem.uom}</span>
+							</div>
+							<div className="flex flex-col items-center rounded-lg border bg-emerald-50 px-4 py-2 text-center shadow-sm">
+								<span className="text-xs text-emerald-600">Healthy</span>
+								<span className="text-lg font-bold text-emerald-700">{itemBatches.filter(b => b.status === "Healthy").length}</span>
+							</div>
+							<div className="flex flex-col items-center rounded-lg border bg-amber-50 px-4 py-2 text-center shadow-sm">
+								<span className="text-xs text-amber-600">Near Expiry</span>
+								<span className="text-lg font-bold text-amber-700">{itemBatches.filter(b => b.status === "Near Expiry").length}</span>
+							</div>
+							<div className="flex flex-col items-center rounded-lg border bg-rose-50 px-4 py-2 text-center shadow-sm">
+								<span className="text-xs text-rose-600">Expired</span>
+								<span className="text-lg font-bold text-rose-700">{itemBatches.filter(b => b.status === "Expired").length}</span>
+							</div>
+						</div>
+
+						{/* Table */}
+						<div className="flex-1 overflow-y-auto">
+							{itemBatches.length === 0 ? (
+								<div className="flex flex-col items-center justify-center gap-2 py-16 text-slate-400">
+									<p className="text-sm">No batch / lot records found for this item.</p>
+									<p className="text-xs">Register batches when adding or editing the item.</p>
+								</div>
+							) : (
+								<table className="w-full text-sm">
+									<thead className="sticky top-0 border-b bg-slate-50/90 backdrop-blur-sm">
+										<tr>
+											<th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Batch / Lot No.</th>
+											<th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Mfg Date</th>
+											<th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Expiry Date</th>
+											<th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Days Left</th>
+											<th className="px-4 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">On Hand</th>
+											<th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Warehouse</th>
+											<th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">Status</th>
+										</tr>
+									</thead>
+									<tbody className="divide-y">
+										{itemBatches.map(b => {
+											const daysLeft = Math.ceil((new Date(b.expiryDate).getTime() - today.getTime()) / 86400000)
+											return (
+												<tr key={b.id} className="hover:bg-slate-50">
+													<td className="px-4 py-2.5 font-mono text-xs font-semibold text-slate-800">{b.batchNo}</td>
+													<td className="px-4 py-2.5 text-slate-600">{b.mfgDate}</td>
+													<td className="px-4 py-2.5 text-slate-600">{b.expiryDate}</td>
+													<td className="px-4 py-2.5">
+														<span className={`text-xs font-medium ${daysLeft < 0 ? "text-rose-600" : daysLeft <= 30 ? "text-amber-600" : "text-emerald-600"}`}>
+															{daysLeft < 0 ? `${Math.abs(daysLeft)}d ago` : `${daysLeft}d`}
+														</span>
+													</td>
+													<td className="px-4 py-2.5 text-right font-semibold text-slate-800">{b.onHand}</td>
+													<td className="px-4 py-2.5 text-slate-600">{b.warehouse}</td>
+													<td className="px-4 py-2.5">
+														<span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${batchStatusCls(b.status)}`}>
+															{b.status}
+														</span>
+													</td>
+												</tr>
+											)
+										})}
+									</tbody>
+								</table>
+							)}
+						</div>
+
+						{/* Footer */}
+						<div className="flex items-center justify-between border-t bg-slate-50 px-6 py-3">
+							<p className="text-xs text-slate-500">Sorted by expiry date (FEFO order)</p>
+							<button
+								onClick={() => setViewBatchesItem(null)}
+								className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-white"
+							>Close</button>
+						</div>
+					</div>
+				</div>
+			)
+		})()}
+
+	</PsmsModulePage>
 	)
 }

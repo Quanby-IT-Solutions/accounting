@@ -517,8 +517,9 @@ export default function Page() {
 							})),
 						})
 						return true
-					} catch {
-						return false
+					} catch (err) {
+						const msg = err instanceof Error ? err.message : "Failed to save IAR."
+						return msg
 					}
 				}}
 				onUpdate={async (iarNo, data) => {
@@ -555,8 +556,9 @@ export default function Page() {
 							},
 						})
 						return true
-					} catch {
-						return false
+					} catch (err) {
+						const msg = err instanceof Error ? err.message : "Failed to save IAR."
+						return msg
 					}
 				}}
 				onDelete={async iarNo => {

@@ -137,9 +137,12 @@ export function RisCreateForm({
 				<textarea value={basicForm.purpose} onChange={event => onBasicFieldChange("purpose", event.target.value)} placeholder="Purpose" className="w-full rounded-md border px-3 py-2 text-sm" rows={3} />
 
 				<div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-					<p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-						{isEnduser ? "Requested By" : "Signatories"}
-					</p>
+					<div className="mb-2 flex items-center gap-2">
+						<p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+							{isEnduser ? "Requested By" : "Signatories"}
+						</p>
+						<span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">Optional</span>
+					</div>
 					<div className="grid gap-2 md:grid-cols-2">
 						<input value={basicForm.requestedByName} onChange={event => onBasicFieldChange("requestedByName", event.target.value)} placeholder="Requested by" className="w-full rounded-md border px-3 py-2 text-sm" />
 						<input value={basicForm.requestedByDesignation} onChange={event => onBasicFieldChange("requestedByDesignation", event.target.value)} placeholder="Designation (Requested by)" className="w-full rounded-md border px-3 py-2 text-sm" />

@@ -105,7 +105,7 @@ export type GamReportWorkbenchProps = {
 		values: Record<string, string>
 		tableRows?: Record<string, string>[]
 		status?: GamStatus
-	}) => Promise<boolean> | boolean
+	}) => Promise<boolean | string> | boolean | string
 	onUpdate?: (
 		id: string,
 		data: {
@@ -113,7 +113,7 @@ export type GamReportWorkbenchProps = {
 			tableRows?: Record<string, string>[]
 			status?: GamStatus
 		}
-	) => Promise<boolean> | boolean
+	) => Promise<boolean | string> | boolean | string
 	onDelete?: (id: string) => Promise<void> | void
 	onStatusChange?: (id: string, status: GamStatus, note?: string) => Promise<void> | void
 	onExport?: (
@@ -1361,8 +1361,9 @@ export function GamReportWorkbench({
 
 		if (editingRowId) {
 			if (onUpdate) {
-				const success = await onUpdate(editingRowId, data)
-				if (!success) {
+				const result = await onUpdate(editingRowId, data)
+				if (result !== true) {
+					setFormError(typeof result === "string" ? result : "Failed to save. Please try again.")
 					setIsSubmitting(false)
 					return false
 				}
@@ -1387,8 +1388,9 @@ export function GamReportWorkbench({
 				? onGenerateId(rows.length + 1)
 				: buildRecordId(reportCode, rows.length + 1)
 			if (onCreate) {
-				const success = await onCreate(data)
-				if (!success) {
+				const result = await onCreate(data)
+				if (result !== true) {
+					setFormError(typeof result === "string" ? result : "Failed to save. Please try again.")
 					setIsSubmitting(false)
 					return false
 				}
