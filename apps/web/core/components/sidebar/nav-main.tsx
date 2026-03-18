@@ -10,7 +10,6 @@ import {
 	Building,
 	ClipboardCheck,
 	ClipboardList,
-	Inbox,
 	LayoutDashboard,
 	Settings,
 	User,
@@ -96,7 +95,6 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 export const endUserNavItems: NavMainItem[] = [
 	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, badge: "PR" },
 	{ title: "Requisition and Issue Slip", url: "/reports/ris", icon: ClipboardList, badge: "RIS" },
-	{ title: "Request Item", url: "/enduser/request-item", icon: Inbox },
 ]
 
 export const supplyNavItems: NavMainItem[] = [
