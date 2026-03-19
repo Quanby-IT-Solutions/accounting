@@ -21,6 +21,7 @@ export const InventoryBatchWithItemSchema = z.object({
 	acquisitionDate: z.date().nullable(),
 	accumulatedDepreciation: z.string(),
 	bookValue: z.string(),
+	warehouseLocation: z.string().nullable(),
 	status: z.string(),
 	createdAt: z.date(),
 	updatedAt: z.date(),
@@ -32,6 +33,10 @@ export const InventoryBatchWithItemSchema = z.object({
 	estimatedUsefulLifeMonths: z.number().nullable(),
 	// Monthly depreciation audit trail
 	depreciationTrail: z.array(DepreciationTrailEntrySchema).nullable(),
+})
+
+export const LookupBatchByCodeSchema = z.object({
+	code: z.string(),
 })
 
 export const ListInventoryBatchesSchema = z.object({
