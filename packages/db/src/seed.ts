@@ -3,22 +3,20 @@
  * Run with: pnpm --filter @repo/db seed
  */
 
-import { config } from "dotenv"
 import { randomBytes, randomUUID, scrypt as scryptCallback, type ScryptOptions } from "node:crypto"
+import { config } from "dotenv"
 import { and, eq, inArray, like } from "drizzle-orm"
-
-config()
 
 import { createDBClient } from "./client.js"
 import {
 	accounts,
-	approvalWorkflowSteps,
 	approvalWorkflows,
+	approvalWorkflowSteps,
 	buildings,
 	compileReports,
-	documentApprovalSteps,
-	documentApprovals,
 	departments,
+	documentApprovals,
+	documentApprovalSteps,
 	gamActivityLogs,
 	gamFieldRegistry,
 	gamPageCollections,
@@ -44,10 +42,10 @@ import {
 	propertyTransferReports,
 	purchaseRequestItems,
 	purchaseRequests,
-	requisitionAndIssueSlips,
 	regSpiEntries,
 	regSpiReports,
 	reportOfSuppliesAndMaterialsIssued,
+	requisitionAndIssueSlips,
 	rlsddpAttachments,
 	rlsddpReports,
 	rlsddspAttachments,
@@ -80,6 +78,8 @@ import {
 	wasteMaterialReports,
 } from "./schema.js"
 
+config()
+
 const db = createDBClient()
 
 const SEED_PREFIX = "seed"
@@ -111,16 +111,251 @@ const officeRows = Array.from({ length: 5 }, (_, i) => ({
 }))
 
 const catalogItems = [
-	{ stockNo: "SEED-STK-0001", description: "Bond Paper, A4, 80gsm", unit: "ream", category: "Supplies" as const, estimatedUsefulLifeMonths: null },
-	{ stockNo: "SEED-STK-0002", description: "Printer Ink Cartridge, HP 680 Black", unit: "ctg", category: "Supplies" as const, estimatedUsefulLifeMonths: null },
-	{ stockNo: "SEED-STK-0003", description: "Ballpen, BIC Cristal, Blue", unit: "pcs", category: "Supplies" as const, estimatedUsefulLifeMonths: null },
-	{ stockNo: "SEED-STK-0004", description: "Laptop Computer, HP ProBook 450 G9", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 60 },
-	{ stockNo: "SEED-STK-0005", description: "Office Chair, Ergonomic Mesh, Black", unit: "unit", category: "PPE" as const, estimatedUsefulLifeMonths: 84 },
-	{ stockNo: "SEED-STK-0006", description: "HP LaserJet M404n Printer", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 60 },
-	{ stockNo: "SEED-STK-0007", description: "Dell OptiPlex 3090 Desktop Computer", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 60 },
-	{ stockNo: "SEED-STK-0008", description: "Carrier 2.0HP Wall-type Air Conditioner", unit: "unit", category: "PPE" as const, estimatedUsefulLifeMonths: 120 },
-	{ stockNo: "SEED-STK-0009", description: "Epson EB-X51 LCD Projector", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 60 },
-	{ stockNo: "SEED-STK-0010", description: "APC BR1500G Smart-UPS 1500VA Battery", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 36 },
+	{
+		stockNo: "SEED-STK-0001",
+		description: "Bond Paper, A4, 80gsm",
+		unit: "ream",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0002",
+		description: "Printer Ink Cartridge, HP 680 Black",
+		unit: "ctg",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0003",
+		description: "Ballpen, BIC Cristal, Blue",
+		unit: "pcs",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0004",
+		description: "Laptop Computer, HP ProBook 450 G9",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 60,
+	},
+	{
+		stockNo: "SEED-STK-0005",
+		description: "Office Chair, Ergonomic Mesh, Black",
+		unit: "unit",
+		category: "PPE" as const,
+		estimatedUsefulLifeMonths: 84,
+	},
+	{
+		stockNo: "SEED-STK-0006",
+		description: "HP LaserJet M404n Printer",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 60,
+	},
+	{
+		stockNo: "SEED-STK-0007",
+		description: "Dell OptiPlex 3090 Desktop Computer",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 60,
+	},
+	{
+		stockNo: "SEED-STK-0008",
+		description: "Carrier 2.0HP Wall-type Air Conditioner",
+		unit: "unit",
+		category: "PPE" as const,
+		estimatedUsefulLifeMonths: 120,
+	},
+	{
+		stockNo: "SEED-STK-0009",
+		description: "Epson EB-X51 LCD Projector",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 60,
+	},
+	{
+		stockNo: "SEED-STK-0010",
+		description: "APC BR1500G Smart-UPS 1500VA Battery",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 36,
+	},
+	{
+		stockNo: "SEED-STK-0011",
+		description: "Long Folder, Legal, Green",
+		unit: "pcs",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0012",
+		description: "Expanded Envelope, Brown, A4",
+		unit: "pcs",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0013",
+		description: "Staple Wire No. 35",
+		unit: "box",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0014",
+		description: "USB Flash Drive 64GB",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 36,
+	},
+	{
+		stockNo: "SEED-STK-0015",
+		description: "External Hard Drive 1TB",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 48,
+	},
+	{
+		stockNo: "SEED-STK-0016",
+		description: "Network Switch 24-Port Gigabit",
+		unit: "unit",
+		category: "PPE" as const,
+		estimatedUsefulLifeMonths: 84,
+	},
+	{
+		stockNo: "SEED-STK-0017",
+		description: "Wireless Router Dual-Band",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 48,
+	},
+	{
+		stockNo: "SEED-STK-0018",
+		description: "Document Scanner ADF",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 60,
+	},
+	{
+		stockNo: "SEED-STK-0019",
+		description: "Conference Table 8-Seater",
+		unit: "unit",
+		category: "PPE" as const,
+		estimatedUsefulLifeMonths: 120,
+	},
+	{
+		stockNo: "SEED-STK-0020",
+		description: "Filing Cabinet 4-Drawer Steel",
+		unit: "unit",
+		category: "PPE" as const,
+		estimatedUsefulLifeMonths: 120,
+	},
+	{
+		stockNo: "SEED-STK-0021",
+		description: "Whiteboard Magnetic 4x6",
+		unit: "unit",
+		category: "PPE" as const,
+		estimatedUsefulLifeMonths: 84,
+	},
+	{
+		stockNo: "SEED-STK-0022",
+		description: "Mouse Optical USB",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 24,
+	},
+	{
+		stockNo: "SEED-STK-0023",
+		description: "Keyboard USB Full-Size",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 24,
+	},
+	{
+		stockNo: "SEED-STK-0024",
+		description: "Surge Protector 6-Outlet",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 24,
+	},
+	{
+		stockNo: "SEED-STK-0025",
+		description: "Paper Shredder Cross-Cut",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 60,
+	},
+	{
+		stockNo: "SEED-STK-0026",
+		description: "Laminating Machine A3",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 60,
+	},
+	{
+		stockNo: "SEED-STK-0027",
+		description: "Office Desk 120cm",
+		unit: "unit",
+		category: "PPE" as const,
+		estimatedUsefulLifeMonths: 120,
+	},
+	{
+		stockNo: "SEED-STK-0028",
+		description: "Visitor Chair Upholstered",
+		unit: "unit",
+		category: "PPE" as const,
+		estimatedUsefulLifeMonths: 84,
+	},
+	{
+		stockNo: "SEED-STK-0029",
+		description: "LED Monitor 24-inch",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 60,
+	},
+	{
+		stockNo: "SEED-STK-0030",
+		description: "Power Extension Cord 5m",
+		unit: "unit",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0031",
+		description: "Permanent Marker Black",
+		unit: "pcs",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0032",
+		description: "Correction Tape 5mm",
+		unit: "pcs",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0033",
+		description: "Paper Clip 33mm",
+		unit: "box",
+		category: "Supplies" as const,
+		estimatedUsefulLifeMonths: null,
+	},
+	{
+		stockNo: "SEED-STK-0034",
+		description: "Desktop Telephone IP",
+		unit: "unit",
+		category: "Semi-Expendable" as const,
+		estimatedUsefulLifeMonths: 48,
+	},
+	{
+		stockNo: "SEED-STK-0035",
+		description: "Steel Storage Rack",
+		unit: "unit",
+		category: "PPE" as const,
+		estimatedUsefulLifeMonths: 120,
+	},
 ]
 
 const itemRows = catalogItems.map((item, i) => ({
@@ -290,7 +525,12 @@ const customFieldCatalog: Record<string, FieldSpec[]> = {
 		{ key: "fund_source", label: "Fund Source", dataType: "text", required: true },
 		{ key: "fund_type", label: "Fund Type", dataType: "text", required: true },
 		{ key: "office_section", label: "Office/Section", dataType: "text", required: true },
-		{ key: "responsibility_center_code", label: "Responsibility Center Code", dataType: "text", required: true },
+		{
+			key: "responsibility_center_code",
+			label: "Responsibility Center Code",
+			dataType: "text",
+			required: true,
+		},
 		{ key: "requested_by", label: "Requested By", dataType: "text" },
 		{ key: "approved_by", label: "Approved By", dataType: "text" },
 		{ key: "items", label: "Items", dataType: "json", required: true },
@@ -409,7 +649,12 @@ const customFieldCatalog: Record<string, FieldSpec[]> = {
 		{ key: "useful_life_years", label: "Useful Life (Years)", dataType: "number", required: true },
 		{ key: "acquisition_cost", label: "Acquisition Cost", dataType: "number", required: true },
 		{ key: "residual_value", label: "Residual Value", dataType: "number", required: true },
-		{ key: "accumulated_depreciation", label: "Accumulated Depreciation", dataType: "number", required: true },
+		{
+			key: "accumulated_depreciation",
+			label: "Accumulated Depreciation",
+			dataType: "number",
+			required: true,
+		},
 		{ key: "book_value", label: "Book Value", dataType: "number", required: true },
 	],
 	"supply-request-item": [
@@ -480,7 +725,9 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 		values: {
 			primary: `${moduleKey} primary detail ${rowIndex + 1}`,
 			secondary: `${moduleKey} secondary detail ${rowIndex + 1}`,
-			date: plusDays(-(index + rowIndex + 1)).toISOString().slice(0, 10),
+			date: plusDays(-(index + rowIndex + 1))
+				.toISOString()
+				.slice(0, 10),
 		},
 		status: rowIndex % 3 === 0 ? "Approved" : rowIndex % 2 === 0 ? "Submitted" : "Draft",
 		note: "Seeded from database",
@@ -520,11 +767,31 @@ const seedApproverId = userRows[1]?.id ?? firstSeedUserId
 const seedPreparerId = userRows[4]?.id ?? firstSeedUserId
 
 const purchaseRequestData = [
-	{ prNo: "SEED-PR-2026-0001", projectTitle: "Office Supplies Procurement Q1", purpose: "Replenishment of office supplies for all departments" },
-	{ prNo: "SEED-PR-2026-0002", projectTitle: "Bond Paper & Ink Restocking", purpose: "Reorder of paper and ink for printing operations" },
-	{ prNo: "SEED-PR-2026-0003", projectTitle: "IT Equipment Procurement", purpose: "Procurement of laptops and office chairs for staff" },
-	{ prNo: "SEED-PR-2026-0004", projectTitle: "Writing Materials Procurement", purpose: "Bulk purchase of ballpens for all offices" },
-	{ prNo: "SEED-PR-2026-0005", projectTitle: "Office Supplies Procurement Q2", purpose: "Quarterly replenishment of consumable supplies" },
+	{
+		prNo: "SEED-PR-2026-0001",
+		projectTitle: "Office Supplies Procurement Q1",
+		purpose: "Replenishment of office supplies for all departments",
+	},
+	{
+		prNo: "SEED-PR-2026-0002",
+		projectTitle: "Bond Paper & Ink Restocking",
+		purpose: "Reorder of paper and ink for printing operations",
+	},
+	{
+		prNo: "SEED-PR-2026-0003",
+		projectTitle: "IT Equipment Procurement",
+		purpose: "Procurement of laptops and office chairs for staff",
+	},
+	{
+		prNo: "SEED-PR-2026-0004",
+		projectTitle: "Writing Materials Procurement",
+		purpose: "Bulk purchase of ballpens for all offices",
+	},
+	{
+		prNo: "SEED-PR-2026-0005",
+		projectTitle: "Office Supplies Procurement Q2",
+		purpose: "Quarterly replenishment of consumable supplies",
+	},
 ]
 
 const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
@@ -603,11 +870,46 @@ const iarSuppliers = [
 ]
 
 const iarData = [
-	{ iarNo: "SEED-IAR-2026-0001", poNo: "SEED-PO-2026-0001", supplier: iarSuppliers[0]!, itemName: "Bond Paper, A4; Printer Ink HP 680; Ballpen BIC Blue", acceptedQty: "260", rejectedQty: "0" },
-	{ iarNo: "SEED-IAR-2026-0002", poNo: "SEED-PO-2026-0002", supplier: iarSuppliers[1]!, itemName: "Bond Paper, A4; Printer Ink HP 680", acceptedQty: "120", rejectedQty: "2" },
-	{ iarNo: "SEED-IAR-2026-0003", poNo: "SEED-PO-2026-0003", supplier: iarSuppliers[2]!, itemName: "Laptop HP ProBook 450 G9; Office Chair Ergonomic Mesh", acceptedQty: "6", rejectedQty: "0" },
-	{ iarNo: "SEED-IAR-2026-0004", poNo: "SEED-PO-2026-0004", supplier: iarSuppliers[3]!, itemName: "Ballpen, BIC Cristal, Blue", acceptedQty: "500", rejectedQty: "0" },
-	{ iarNo: "SEED-IAR-2026-0005", poNo: "SEED-PO-2026-0005", supplier: iarSuppliers[4]!, itemName: "Printer Ink HP 680; Bond Paper, A4", acceptedQty: "45", rejectedQty: "0" },
+	{
+		iarNo: "SEED-IAR-2026-0001",
+		poNo: "SEED-PO-2026-0001",
+		supplier: iarSuppliers[0]!,
+		itemName: "Bond Paper, A4; Printer Ink HP 680; Ballpen BIC Blue",
+		acceptedQty: "260",
+		rejectedQty: "0",
+	},
+	{
+		iarNo: "SEED-IAR-2026-0002",
+		poNo: "SEED-PO-2026-0002",
+		supplier: iarSuppliers[1]!,
+		itemName: "Bond Paper, A4; Printer Ink HP 680",
+		acceptedQty: "120",
+		rejectedQty: "2",
+	},
+	{
+		iarNo: "SEED-IAR-2026-0003",
+		poNo: "SEED-PO-2026-0003",
+		supplier: iarSuppliers[2]!,
+		itemName: "Laptop HP ProBook 450 G9; Office Chair Ergonomic Mesh",
+		acceptedQty: "6",
+		rejectedQty: "0",
+	},
+	{
+		iarNo: "SEED-IAR-2026-0004",
+		poNo: "SEED-PO-2026-0004",
+		supplier: iarSuppliers[3]!,
+		itemName: "Ballpen, BIC Cristal, Blue",
+		acceptedQty: "500",
+		rejectedQty: "0",
+	},
+	{
+		iarNo: "SEED-IAR-2026-0005",
+		poNo: "SEED-PO-2026-0005",
+		supplier: iarSuppliers[4]!,
+		itemName: "Printer Ink HP 680; Bond Paper, A4",
+		acceptedQty: "45",
+		rejectedQty: "0",
+	},
 ]
 
 const iarRows = iarData.map((iar, i) => ({
@@ -1027,28 +1329,121 @@ const gamCollectionRows = [
 			requestedBy: userRows[3]?.name ?? "Seed End User",
 			designation: "Admin Aide II",
 			approvedBy: userRows[1]?.name ?? "Seed Supply Officer",
-			items: ([
-				[
-					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0001", unit: "ream", description: "Bond Paper, A4, 80gsm", quantity: 50, unitCost: 280, totalCost: 14000 },
-					{ id: `ITEM-${i+1}-2`, stockNo: "SEED-STK-0002", unit: "ctg", description: "Printer Ink Cartridge, HP 680 Black", quantity: 10, unitCost: 850, totalCost: 8500 },
-					{ id: `ITEM-${i+1}-3`, stockNo: "SEED-STK-0003", unit: "pcs", description: "Ballpen, BIC Cristal, Blue", quantity: 200, unitCost: 15, totalCost: 3000 },
-				],
-				[
-					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0001", unit: "ream", description: "Bond Paper, A4, 80gsm", quantity: 100, unitCost: 280, totalCost: 28000 },
-					{ id: `ITEM-${i+1}-2`, stockNo: "SEED-STK-0002", unit: "ctg", description: "Printer Ink Cartridge, HP 680 Black", quantity: 20, unitCost: 850, totalCost: 17000 },
-				],
-				[
-					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0004", unit: "unit", description: "Laptop Computer, HP ProBook 450 G9", quantity: 3, unitCost: 58000, totalCost: 174000 },
-					{ id: `ITEM-${i+1}-2`, stockNo: "SEED-STK-0005", unit: "unit", description: "Office Chair, Ergonomic Mesh, Black", quantity: 3, unitCost: 8500, totalCost: 25500 },
-				],
-				[
-					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0003", unit: "pcs", description: "Ballpen, BIC Cristal, Blue", quantity: 500, unitCost: 15, totalCost: 7500 },
-				],
-				[
-					{ id: `ITEM-${i+1}-1`, stockNo: "SEED-STK-0002", unit: "ctg", description: "Printer Ink Cartridge, HP 680 Black", quantity: 15, unitCost: 850, totalCost: 12750 },
-					{ id: `ITEM-${i+1}-2`, stockNo: "SEED-STK-0001", unit: "ream", description: "Bond Paper, A4, 80gsm", quantity: 30, unitCost: 280, totalCost: 8400 },
-				],
-			] as Array<Array<{ id: string; stockNo: string; unit: string; description: string; quantity: number; unitCost: number; totalCost: number }>>)[i] ?? [],
+			items:
+				(
+					[
+						[
+							{
+								id: `ITEM-${i + 1}-1`,
+								stockNo: "SEED-STK-0001",
+								unit: "ream",
+								description: "Bond Paper, A4, 80gsm",
+								quantity: 50,
+								unitCost: 280,
+								totalCost: 14000,
+							},
+							{
+								id: `ITEM-${i + 1}-2`,
+								stockNo: "SEED-STK-0002",
+								unit: "ctg",
+								description: "Printer Ink Cartridge, HP 680 Black",
+								quantity: 10,
+								unitCost: 850,
+								totalCost: 8500,
+							},
+							{
+								id: `ITEM-${i + 1}-3`,
+								stockNo: "SEED-STK-0003",
+								unit: "pcs",
+								description: "Ballpen, BIC Cristal, Blue",
+								quantity: 200,
+								unitCost: 15,
+								totalCost: 3000,
+							},
+						],
+						[
+							{
+								id: `ITEM-${i + 1}-1`,
+								stockNo: "SEED-STK-0001",
+								unit: "ream",
+								description: "Bond Paper, A4, 80gsm",
+								quantity: 100,
+								unitCost: 280,
+								totalCost: 28000,
+							},
+							{
+								id: `ITEM-${i + 1}-2`,
+								stockNo: "SEED-STK-0002",
+								unit: "ctg",
+								description: "Printer Ink Cartridge, HP 680 Black",
+								quantity: 20,
+								unitCost: 850,
+								totalCost: 17000,
+							},
+						],
+						[
+							{
+								id: `ITEM-${i + 1}-1`,
+								stockNo: "SEED-STK-0004",
+								unit: "unit",
+								description: "Laptop Computer, HP ProBook 450 G9",
+								quantity: 3,
+								unitCost: 58000,
+								totalCost: 174000,
+							},
+							{
+								id: `ITEM-${i + 1}-2`,
+								stockNo: "SEED-STK-0005",
+								unit: "unit",
+								description: "Office Chair, Ergonomic Mesh, Black",
+								quantity: 3,
+								unitCost: 8500,
+								totalCost: 25500,
+							},
+						],
+						[
+							{
+								id: `ITEM-${i + 1}-1`,
+								stockNo: "SEED-STK-0003",
+								unit: "pcs",
+								description: "Ballpen, BIC Cristal, Blue",
+								quantity: 500,
+								unitCost: 15,
+								totalCost: 7500,
+							},
+						],
+						[
+							{
+								id: `ITEM-${i + 1}-1`,
+								stockNo: "SEED-STK-0002",
+								unit: "ctg",
+								description: "Printer Ink Cartridge, HP 680 Black",
+								quantity: 15,
+								unitCost: 850,
+								totalCost: 12750,
+							},
+							{
+								id: `ITEM-${i + 1}-2`,
+								stockNo: "SEED-STK-0001",
+								unit: "ream",
+								description: "Bond Paper, A4, 80gsm",
+								quantity: 30,
+								unitCost: 280,
+								totalCost: 8400,
+							},
+						],
+					] as Array<
+						Array<{
+							id: string
+							stockNo: string
+							unit: string
+							description: string
+							quantity: number
+							unitCost: number
+							totalCost: number
+						}>
+					>
+				)[i] ?? [],
 			status: row.status === "Submitted" ? "Submitted" : "Draft",
 			createdAt: row.createdAt.toISOString(),
 		})),
@@ -1159,11 +1554,41 @@ const gamCollectionRows = [
 		moduleKey: "reports-compile-reports",
 		collectionKey: "reports",
 		payload: [
-			{ key: "ICS", name: "Inventory Custodian Slip", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
-			{ key: "PAR", name: "Property Acknowledgement Receipt", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
-			{ key: "RLSDDP", name: "RLSDDP", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
-			{ key: "RPCI", name: "RPCI", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
-			{ key: "RPCPPE", name: "RPCPPE", required: true, status: "Approved", lastUpdated: plusDays(-1).toISOString() },
+			{
+				key: "ICS",
+				name: "Inventory Custodian Slip",
+				required: true,
+				status: "Approved",
+				lastUpdated: plusDays(-1).toISOString(),
+			},
+			{
+				key: "PAR",
+				name: "Property Acknowledgement Receipt",
+				required: true,
+				status: "Approved",
+				lastUpdated: plusDays(-1).toISOString(),
+			},
+			{
+				key: "RLSDDP",
+				name: "RLSDDP",
+				required: true,
+				status: "Approved",
+				lastUpdated: plusDays(-1).toISOString(),
+			},
+			{
+				key: "RPCI",
+				name: "RPCI",
+				required: true,
+				status: "Approved",
+				lastUpdated: plusDays(-1).toISOString(),
+			},
+			{
+				key: "RPCPPE",
+				name: "RPCPPE",
+				required: true,
+				status: "Approved",
+				lastUpdated: plusDays(-1).toISOString(),
+			},
 		],
 		updatedBy: userRows[4]?.id ?? null,
 		createdAt: plusDays(-7),
@@ -1532,14 +1957,94 @@ const gamCollectionRows = [
 		moduleKey: "supply-batch-expiry-monitoring",
 		collectionKey: "batches",
 		payload: [
-			{ id: "SEED-BATCH-0001", itemCode: "SEED-STK-0001", itemName: "Bond Paper, A4, 80gsm",                   batchNo: "SEED-BATCH-0001", mfgDate: plusDays(-35).toISOString().slice(0, 10), expiryDate: plusDays(330).toISOString().slice(0, 10),  onHand: 50,  warehouse: "Supply Warehouse A",  status: "Healthy"     },
-			{ id: "SEED-BATCH-0002", itemCode: "SEED-STK-0002", itemName: "Printer Ink Cartridge, HP 680 Black",     batchNo: "SEED-BATCH-0002", mfgDate: plusDays(-35).toISOString().slice(0, 10), expiryDate: plusDays(90).toISOString().slice(0, 10),   onHand: 10,  warehouse: "Supply Warehouse A",  status: "Healthy"     },
-			{ id: "SEED-BATCH-0003", itemCode: "SEED-STK-0003", itemName: "Ballpen, BIC Cristal, Blue",              batchNo: "SEED-BATCH-0003", mfgDate: plusDays(-35).toISOString().slice(0, 10), expiryDate: plusDays(700).toISOString().slice(0, 10),  onHand: 200, warehouse: "Supply Warehouse A",  status: "Healthy"     },
-			{ id: "SEED-BATCH-0004", itemCode: "SEED-STK-0001", itemName: "Bond Paper, A4, 80gsm",                   batchNo: "SEED-BATCH-0004", mfgDate: plusDays(-34).toISOString().slice(0, 10), expiryDate: plusDays(330).toISOString().slice(0, 10),  onHand: 100, warehouse: "Supply Warehouse A",  status: "Healthy"     },
-			{ id: "SEED-BATCH-0005", itemCode: "SEED-STK-0002", itemName: "Printer Ink Cartridge, HP 680 Black",     batchNo: "SEED-BATCH-0005", mfgDate: plusDays(-34).toISOString().slice(0, 10), expiryDate: plusDays(25).toISOString().slice(0, 10),   onHand: 20,  warehouse: "Supply Warehouse A",  status: "Near Expiry" },
-			{ id: "SEED-BATCH-0006", itemCode: "SEED-STK-0004", itemName: "Laptop Computer, HP ProBook 450 G9",      batchNo: "SEED-BATCH-0006", mfgDate: plusDays(-942).toISOString().slice(0, 10), expiryDate: null,                                      onHand: 3,   warehouse: "IT Equipment Storage", status: "Healthy"    },
-			{ id: "SEED-BATCH-0007", itemCode: "SEED-STK-0005", itemName: "Office Chair, Ergonomic Mesh, Black",     batchNo: "SEED-BATCH-0007", mfgDate: plusDays(-1126).toISOString().slice(0, 10), expiryDate: null,                                     onHand: 3,   warehouse: "Property Storage Room", status: "Healthy"   },
-			{ id: "SEED-BATCH-0008", itemCode: "SEED-STK-0003", itemName: "Ballpen, BIC Cristal, Blue",              batchNo: "SEED-BATCH-0008", mfgDate: plusDays(-32).toISOString().slice(0, 10), expiryDate: plusDays(700).toISOString().slice(0, 10),  onHand: 500, warehouse: "Supply Warehouse A",  status: "Healthy"     },
+			{
+				id: "SEED-BATCH-0001",
+				itemCode: "SEED-STK-0001",
+				itemName: "Bond Paper, A4, 80gsm",
+				batchNo: "SEED-BATCH-0001",
+				mfgDate: plusDays(-35).toISOString().slice(0, 10),
+				expiryDate: plusDays(330).toISOString().slice(0, 10),
+				onHand: 50,
+				warehouse: "Supply Warehouse A",
+				status: "Healthy",
+			},
+			{
+				id: "SEED-BATCH-0002",
+				itemCode: "SEED-STK-0002",
+				itemName: "Printer Ink Cartridge, HP 680 Black",
+				batchNo: "SEED-BATCH-0002",
+				mfgDate: plusDays(-35).toISOString().slice(0, 10),
+				expiryDate: plusDays(90).toISOString().slice(0, 10),
+				onHand: 10,
+				warehouse: "Supply Warehouse A",
+				status: "Healthy",
+			},
+			{
+				id: "SEED-BATCH-0003",
+				itemCode: "SEED-STK-0003",
+				itemName: "Ballpen, BIC Cristal, Blue",
+				batchNo: "SEED-BATCH-0003",
+				mfgDate: plusDays(-35).toISOString().slice(0, 10),
+				expiryDate: plusDays(700).toISOString().slice(0, 10),
+				onHand: 200,
+				warehouse: "Supply Warehouse A",
+				status: "Healthy",
+			},
+			{
+				id: "SEED-BATCH-0004",
+				itemCode: "SEED-STK-0001",
+				itemName: "Bond Paper, A4, 80gsm",
+				batchNo: "SEED-BATCH-0004",
+				mfgDate: plusDays(-34).toISOString().slice(0, 10),
+				expiryDate: plusDays(330).toISOString().slice(0, 10),
+				onHand: 100,
+				warehouse: "Supply Warehouse A",
+				status: "Healthy",
+			},
+			{
+				id: "SEED-BATCH-0005",
+				itemCode: "SEED-STK-0002",
+				itemName: "Printer Ink Cartridge, HP 680 Black",
+				batchNo: "SEED-BATCH-0005",
+				mfgDate: plusDays(-34).toISOString().slice(0, 10),
+				expiryDate: plusDays(25).toISOString().slice(0, 10),
+				onHand: 20,
+				warehouse: "Supply Warehouse A",
+				status: "Near Expiry",
+			},
+			{
+				id: "SEED-BATCH-0006",
+				itemCode: "SEED-STK-0004",
+				itemName: "Laptop Computer, HP ProBook 450 G9",
+				batchNo: "SEED-BATCH-0006",
+				mfgDate: plusDays(-942).toISOString().slice(0, 10),
+				expiryDate: null,
+				onHand: 3,
+				warehouse: "IT Equipment Storage",
+				status: "Healthy",
+			},
+			{
+				id: "SEED-BATCH-0007",
+				itemCode: "SEED-STK-0005",
+				itemName: "Office Chair, Ergonomic Mesh, Black",
+				batchNo: "SEED-BATCH-0007",
+				mfgDate: plusDays(-1126).toISOString().slice(0, 10),
+				expiryDate: null,
+				onHand: 3,
+				warehouse: "Property Storage Room",
+				status: "Healthy",
+			},
+			{
+				id: "SEED-BATCH-0008",
+				itemCode: "SEED-STK-0003",
+				itemName: "Ballpen, BIC Cristal, Blue",
+				batchNo: "SEED-BATCH-0008",
+				mfgDate: plusDays(-32).toISOString().slice(0, 10),
+				expiryDate: plusDays(700).toISOString().slice(0, 10),
+				onHand: 500,
+				warehouse: "Supply Warehouse A",
+				status: "Healthy",
+			},
 		],
 		updatedBy: userRows[1]?.id ?? null,
 		createdAt: plusDays(-9),
@@ -1567,13 +2072,98 @@ const gamCollectionRows = [
 	{
 		moduleKey: "inventory-barcode-operations",
 		collectionKey: "labels",
-		payload: stockCardRows.map((row, i) => ({
-			id: `LBL-${String(i + 1).padStart(4, "0")}`,
-			itemCode: row.itemCode,
-			serial: `SERIAL-${i + 1}`,
-			barcode: `BCODE-${i + 1}`,
-			qrData: `QR:${row.itemCode}:${i + 1}`,
-		})),
+		payload: [
+			{
+				id: "LBL-0001",
+				batchNo: "SEED-BATCH-0001",
+				itemCode: "SEED-STK-0001",
+				itemDescription: "Bond Paper, A4, 80gsm",
+				serial: "A4-0001",
+				barcode: "BC-SEED-STK-0001-SEED-BATCH-0001-A4-0001",
+				printedAt: plusDays(-8).toISOString(),
+			},
+			{
+				id: "LBL-0002",
+				batchNo: "SEED-BATCH-0001",
+				itemCode: "SEED-STK-0001",
+				itemDescription: "Bond Paper, A4, 80gsm",
+				serial: "A4-0002",
+				barcode: "BC-SEED-STK-0001-SEED-BATCH-0001-A4-0002",
+				printedAt: plusDays(-8).toISOString(),
+			},
+			{
+				id: "LBL-0003",
+				batchNo: "SEED-BATCH-0002",
+				itemCode: "SEED-STK-0002",
+				itemDescription: "Printer Ink Cartridge, HP 680 Black",
+				serial: "INK-0001",
+				barcode: "BC-SEED-STK-0002-SEED-BATCH-0002-INK-0001",
+				printedAt: plusDays(-7).toISOString(),
+			},
+			{
+				id: "LBL-0004",
+				batchNo: "SEED-BATCH-0004",
+				itemCode: "SEED-STK-0001",
+				itemDescription: "Bond Paper, A4, 80gsm",
+				serial: "A4-0101",
+				barcode: "BC-SEED-STK-0001-SEED-BATCH-0004-A4-0101",
+				printedAt: plusDays(-6).toISOString(),
+			},
+			{
+				id: "LBL-0005",
+				batchNo: "SEED-BATCH-0005",
+				itemCode: "SEED-STK-0002",
+				itemDescription: "Printer Ink Cartridge, HP 680 Black",
+				serial: "INK-0101",
+				barcode: "BC-SEED-STK-0002-SEED-BATCH-0005-INK-0101",
+				printedAt: plusDays(-5).toISOString(),
+			},
+			{
+				id: "LBL-0006",
+				batchNo: "SEED-BATCH-0006",
+				itemCode: "SEED-STK-0004",
+				itemDescription: "Laptop Computer, HP ProBook 450 G9",
+				serial: "LTP-0001",
+				barcode: "BC-SEED-STK-0004-SEED-BATCH-0006-LTP-0001",
+				printedAt: plusDays(-4).toISOString(),
+			},
+			{
+				id: "LBL-0007",
+				batchNo: "SEED-BATCH-0007",
+				itemCode: "SEED-STK-0005",
+				itemDescription: "Office Chair, Ergonomic Mesh, Black",
+				serial: "CHR-0001",
+				barcode: "BC-SEED-STK-0005-SEED-BATCH-0007-CHR-0001",
+				printedAt: plusDays(-3).toISOString(),
+			},
+			{
+				id: "LBL-0008",
+				batchNo: "SEED-BATCH-0014",
+				itemCode: "SEED-STK-0011",
+				itemDescription: "Long Folder, Legal, Green",
+				serial: "FLD-0001",
+				barcode: "BC-SEED-STK-0011-SEED-BATCH-0014-FLD-0001",
+				printedAt: plusDays(-2).toISOString(),
+			},
+			{
+				id: "LBL-0009",
+				batchNo: "SEED-BATCH-0018",
+				itemCode: "SEED-STK-0015",
+				itemDescription: "External Hard Drive 1TB",
+				serial: "HDD-0001",
+				barcode: "BC-SEED-STK-0015-SEED-BATCH-0018-HDD-0001",
+				printedAt: plusDays(-2).toISOString(),
+			},
+			{
+				id: "LBL-0010",
+				batchNo: "SEED-BATCH-0024",
+				itemCode: "SEED-STK-0021",
+				itemDescription: "Whiteboard Magnetic 4x6",
+				serial: "WBD-0001",
+				barcode: "BC-SEED-STK-0021-SEED-BATCH-0024-WBD-0001",
+				printedAt: plusDays(-1).toISOString(),
+			},
+		],
 		updatedBy: userRows[1]?.id ?? null,
 		createdAt: plusDays(-11),
 		updatedAt: plusDays(-11),
@@ -1586,7 +2176,9 @@ const gamCollectionRows = [
 			propertyNo: row.propertyNo,
 			assetName: row.assetName,
 			assetClass: row.propertyType,
-			acquiredOn: plusDays(-(365 + i)).toISOString().slice(0, 10),
+			acquiredOn: plusDays(-(365 + i))
+				.toISOString()
+				.slice(0, 10),
 			acquisitionCost: 15000 + i * 1000,
 			custodian: row.custodian,
 			location: `Seed Office ${i + 1}`,
@@ -1688,7 +2280,9 @@ const gamCollectionRows = [
 			requestedBy: userRows[3]?.name ?? "Seed End User",
 			itemDescription: row.itemName,
 			quantity: Number(row.quantityIssued),
-			requiredDate: plusDays(2 + i).toISOString().slice(0, 10),
+			requiredDate: plusDays(2 + i)
+				.toISOString()
+				.slice(0, 10),
 			status: "Submitted",
 			createdAt: row.createdAt.toISOString(),
 		})),
@@ -1705,7 +2299,9 @@ const gamCollectionRows = [
 			requestedBy: userRows[3]?.name ?? "Seed End User",
 			itemDescription: row.itemName,
 			quantity: Number(row.quantityIssued),
-			requiredDate: plusDays(3 + i).toISOString().slice(0, 10),
+			requiredDate: plusDays(3 + i)
+				.toISOString()
+				.slice(0, 10),
 			status: "Draft",
 			createdAt: row.createdAt.toISOString(),
 		})),
@@ -1737,12 +2333,26 @@ const gamCollectionModuleKeys = [...new Set(gamCollectionRows.map(row => row.mod
 function generateSeedTrail(
 	unitCost: number,
 	daysAgo: number,
-	usefulLifeMonths: number,
-): Array<{ period: string; runDate: string; monthlyDepreciation: number; accumulatedToDate: number; bookValue: number; postedBy: string }> {
+	usefulLifeMonths: number
+): Array<{
+	period: string
+	runDate: string
+	monthlyDepreciation: number
+	accumulatedToDate: number
+	bookValue: number
+	postedBy: string
+}> {
 	const residualValue = unitCost * 0.1
 	const depreciable = unitCost - residualValue
 	const monthlyDep = depreciable / usefulLifeMonths
-	const trail: Array<{ period: string; runDate: string; monthlyDepreciation: number; accumulatedToDate: number; bookValue: number; postedBy: string }> = []
+	const trail: Array<{
+		period: string
+		runDate: string
+		monthlyDepreciation: number
+		accumulatedToDate: number
+		bookValue: number
+		postedBy: string
+	}> = []
 	let accumulated = 0
 	const acquisitionDate = plusDays(-daysAgo)
 	const cursor = new Date(acquisitionDate)
@@ -1813,33 +2423,43 @@ async function cleanup() {
 	await db.delete(rlsddspReports).where(like(rlsddspReports.rlsddspNo, "SEED-%"))
 	await db.delete(rlsddpReports).where(like(rlsddpReports.rlsddpNo, "SEED-%"))
 	await db.delete(wasteMaterialReports).where(like(wasteMaterialReports.wmrNo, "SEED-%"))
-	await db.delete(reportOfSuppliesAndMaterialsIssued).where(like(reportOfSuppliesAndMaterialsIssued.rsmiNo, "SEED-%"))
-	await db.delete(propertyAcknowledgementReceipts).where(like(propertyAcknowledgementReceipts.parNo, "SEED-%"))
+	await db
+		.delete(reportOfSuppliesAndMaterialsIssued)
+		.where(like(reportOfSuppliesAndMaterialsIssued.rsmiNo, "SEED-%"))
+	await db
+		.delete(propertyAcknowledgementReceipts)
+		.where(like(propertyAcknowledgementReceipts.parNo, "SEED-%"))
 	await db.delete(inventoryCustodianSlips).where(like(inventoryCustodianSlips.icsNo, "SEED-%"))
-	await db.delete(inspectionAndAcceptanceReportItems).where(
-		like(inspectionAndAcceptanceReportItems.description, "%Bond Paper%"),
-	)
-	await db.delete(inspectionAndAcceptanceReportItems).where(
-		like(inspectionAndAcceptanceReportItems.description, "%Printer Ink%"),
-	)
-	await db.delete(inspectionAndAcceptanceReportItems).where(
-		like(inspectionAndAcceptanceReportItems.description, "%Ballpen%"),
-	)
-	await db.delete(inspectionAndAcceptanceReportItems).where(
-		like(inspectionAndAcceptanceReportItems.description, "%Laptop%"),
-	)
-	await db.delete(inspectionAndAcceptanceReportItems).where(
-		like(inspectionAndAcceptanceReportItems.description, "%Office Chair%"),
-	)
-	await db.delete(inspectionAndAcceptanceReports).where(like(inspectionAndAcceptanceReports.iarNo, "SEED-%"))
+	await db
+		.delete(inspectionAndAcceptanceReportItems)
+		.where(like(inspectionAndAcceptanceReportItems.description, "%Bond Paper%"))
+	await db
+		.delete(inspectionAndAcceptanceReportItems)
+		.where(like(inspectionAndAcceptanceReportItems.description, "%Printer Ink%"))
+	await db
+		.delete(inspectionAndAcceptanceReportItems)
+		.where(like(inspectionAndAcceptanceReportItems.description, "%Ballpen%"))
+	await db
+		.delete(inspectionAndAcceptanceReportItems)
+		.where(like(inspectionAndAcceptanceReportItems.description, "%Laptop%"))
+	await db
+		.delete(inspectionAndAcceptanceReportItems)
+		.where(like(inspectionAndAcceptanceReportItems.description, "%Office Chair%"))
+	await db
+		.delete(inspectionAndAcceptanceReports)
+		.where(like(inspectionAndAcceptanceReports.iarNo, "SEED-%"))
 	await db.delete(items).where(like(items.stockNo, "SEED-STK-%"))
 	await db.delete(propertyCards).where(like(propertyCards.propertyCardNo, "SEED-%"))
 	await db.delete(stockCards).where(like(stockCards.stockCardNo, "SEED-%"))
 	await db.delete(requisitionAndIssueSlips).where(like(requisitionAndIssueSlips.risNo, "SEED-%"))
 	await db.delete(purchaseRequests).where(like(purchaseRequests.prNo, "SEED-%"))
 
-	await db.delete(gamActivityLogs).where(inArray(gamActivityLogs.moduleKey, gamCollectionModuleKeys))
-	await db.delete(gamPageCollections).where(inArray(gamPageCollections.moduleKey, gamCollectionModuleKeys))
+	await db
+		.delete(gamActivityLogs)
+		.where(inArray(gamActivityLogs.moduleKey, gamCollectionModuleKeys))
+	await db
+		.delete(gamPageCollections)
+		.where(inArray(gamPageCollections.moduleKey, gamCollectionModuleKeys))
 	await db.delete(gamFieldRegistry).where(inArray(gamFieldRegistry.moduleKey, pageModuleKeys))
 	await db.delete(todos).where(inArray(todos.authorId, seedUserIds))
 	await db.delete(verifications).where(like(verifications.identifier, `${SEED_PREFIX}:%`))
@@ -1902,7 +2522,7 @@ async function seed() {
 			isSuspended: false,
 			createdAt: plusDays(-(30 + i)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	await db.insert(accounts).values(
@@ -1915,7 +2535,7 @@ async function seed() {
 			scope: "seed:full",
 			createdAt: plusDays(-(30 + i)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	await db.insert(sessions).values(
@@ -1928,7 +2548,7 @@ async function seed() {
 			userAgent: "Seed Agent/1.0",
 			createdAt: plusDays(-i),
 			updatedAt: plusDays(-i),
-		})),
+		}))
 	)
 
 	await db.insert(verifications).values(
@@ -1939,7 +2559,7 @@ async function seed() {
 			expiresAt: plusDays(2 + i),
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	await db.insert(userEsigns).values(
@@ -1948,7 +2568,7 @@ async function seed() {
 			esign: `https://picsum.photos/seed/esign-${i + 1}/300/120`,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	await db.insert(todos).values(
@@ -1958,7 +2578,7 @@ async function seed() {
 			authorId: userRows[i % userRows.length]?.id ?? firstSeedUserId,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	const insertedPurchaseRequests = await db
@@ -1968,34 +2588,104 @@ async function seed() {
 	await db.insert(purchaseRequestItems).values(
 		insertedPurchaseRequests.flatMap((row, i) => {
 			// Each PR has specific items matching what it procures
-			const prItemTemplates: Array<Array<{ stockNo: string; unit: string; desc: string; qty: number; unitCost: number }>> = [
+			const prItemTemplates: Array<
+				Array<{ stockNo: string; unit: string; desc: string; qty: number; unitCost: number }>
+			> = [
 				// PR-0001: Office Supplies Q1
 				[
-					{ stockNo: "SEED-STK-0001", unit: "ream", desc: "Bond Paper, A4, 80gsm", qty: 50, unitCost: 280 },
-					{ stockNo: "SEED-STK-0002", unit: "ctg", desc: "Printer Ink Cartridge, HP 680 Black", qty: 10, unitCost: 850 },
-					{ stockNo: "SEED-STK-0003", unit: "pcs", desc: "Ballpen, BIC Cristal, Blue", qty: 200, unitCost: 15 },
+					{
+						stockNo: "SEED-STK-0001",
+						unit: "ream",
+						desc: "Bond Paper, A4, 80gsm",
+						qty: 50,
+						unitCost: 280,
+					},
+					{
+						stockNo: "SEED-STK-0002",
+						unit: "ctg",
+						desc: "Printer Ink Cartridge, HP 680 Black",
+						qty: 10,
+						unitCost: 850,
+					},
+					{
+						stockNo: "SEED-STK-0003",
+						unit: "pcs",
+						desc: "Ballpen, BIC Cristal, Blue",
+						qty: 200,
+						unitCost: 15,
+					},
 				],
 				// PR-0002: Bond Paper & Ink Restocking
 				[
-					{ stockNo: "SEED-STK-0001", unit: "ream", desc: "Bond Paper, A4, 80gsm", qty: 100, unitCost: 280 },
-					{ stockNo: "SEED-STK-0002", unit: "ctg", desc: "Printer Ink Cartridge, HP 680 Black", qty: 20, unitCost: 850 },
+					{
+						stockNo: "SEED-STK-0001",
+						unit: "ream",
+						desc: "Bond Paper, A4, 80gsm",
+						qty: 100,
+						unitCost: 280,
+					},
+					{
+						stockNo: "SEED-STK-0002",
+						unit: "ctg",
+						desc: "Printer Ink Cartridge, HP 680 Black",
+						qty: 20,
+						unitCost: 850,
+					},
 				],
 				// PR-0003: IT Equipment
 				[
-					{ stockNo: "SEED-STK-0004", unit: "unit", desc: "Laptop Computer, HP ProBook 450 G9", qty: 3, unitCost: 58000 },
-					{ stockNo: "SEED-STK-0005", unit: "unit", desc: "Office Chair, Ergonomic Mesh, Black", qty: 3, unitCost: 8500 },
+					{
+						stockNo: "SEED-STK-0004",
+						unit: "unit",
+						desc: "Laptop Computer, HP ProBook 450 G9",
+						qty: 3,
+						unitCost: 58000,
+					},
+					{
+						stockNo: "SEED-STK-0005",
+						unit: "unit",
+						desc: "Office Chair, Ergonomic Mesh, Black",
+						qty: 3,
+						unitCost: 8500,
+					},
 				],
 				// PR-0004: Writing Materials
 				[
-					{ stockNo: "SEED-STK-0003", unit: "pcs", desc: "Ballpen, BIC Cristal, Blue", qty: 500, unitCost: 15 },
+					{
+						stockNo: "SEED-STK-0003",
+						unit: "pcs",
+						desc: "Ballpen, BIC Cristal, Blue",
+						qty: 500,
+						unitCost: 15,
+					},
 				],
 				// PR-0005: Office Supplies Q2
 				[
-					{ stockNo: "SEED-STK-0002", unit: "ctg", desc: "Printer Ink Cartridge, HP 680 Black", qty: 15, unitCost: 850 },
-					{ stockNo: "SEED-STK-0001", unit: "ream", desc: "Bond Paper, A4, 80gsm", qty: 30, unitCost: 280 },
+					{
+						stockNo: "SEED-STK-0002",
+						unit: "ctg",
+						desc: "Printer Ink Cartridge, HP 680 Black",
+						qty: 15,
+						unitCost: 850,
+					},
+					{
+						stockNo: "SEED-STK-0001",
+						unit: "ream",
+						desc: "Bond Paper, A4, 80gsm",
+						qty: 30,
+						unitCost: 280,
+					},
 				],
 			]
-			const items = prItemTemplates[i] ?? [{ stockNo: `SEED-STK-${String(i + 1).padStart(4, "0")}`, unit: "pcs", desc: `Item ${i + 1}`, qty: i + 1, unitCost: 100 }]
+			const items = prItemTemplates[i] ?? [
+				{
+					stockNo: `SEED-STK-${String(i + 1).padStart(4, "0")}`,
+					unit: "pcs",
+					desc: `Item ${i + 1}`,
+					qty: i + 1,
+					unitCost: 100,
+				},
+			]
 			return items.map((item, lineIdx) => ({
 				purchaseRequestId: row.id,
 				lineNo: lineIdx + 1,
@@ -2009,7 +2699,7 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}))
-		}),
+		})
 	)
 	await db.insert(requisitionAndIssueSlips).values(requisitionAndIssueSlipRows)
 	await db.insert(stockCards).values(stockCardRows)
@@ -2031,7 +2721,7 @@ async function seed() {
 			remarks: "Seed property card entry",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 	const insertedIars = await db
 		.insert(inspectionAndAcceptanceReports)
@@ -2039,27 +2729,140 @@ async function seed() {
 			iarRows.map((row, i) => ({
 				...row,
 				purchaseRequestId: insertedPurchaseRequests[i]?.id ?? null,
-			})),
+			}))
 		)
-		.returning({ id: inspectionAndAcceptanceReports.id, purchaseRequestId: inspectionAndAcceptanceReports.purchaseRequestId })
+		.returning({
+			id: inspectionAndAcceptanceReports.id,
+			purchaseRequestId: inspectionAndAcceptanceReports.purchaseRequestId,
+		})
 
 	// IAR line items — enables IAR page to show per-item table rows
-	const iarItemsData: Array<{ iarIndex: number; lineNo: number; stockNo: string; description: string; unit: string; quantity: string; unitCost: string; totalAmount: string; remarks: string }> = [
+	const iarItemsData: Array<{
+		iarIndex: number
+		lineNo: number
+		stockNo: string
+		description: string
+		unit: string
+		quantity: string
+		unitCost: string
+		totalAmount: string
+		remarks: string
+	}> = [
 		// IAR-0001: Bond Paper 50 reams @ 280, Printer Ink 10 ctg @ 850, Ballpen 200 pcs @ 15
-		{ iarIndex: 0, lineNo: 1, stockNo: "SEED-STK-0001", description: "Bond Paper, A4, 80gsm", unit: "ream", quantity: "50", unitCost: "280", totalAmount: "14000", remarks: "Conforms to specs" },
-		{ iarIndex: 0, lineNo: 2, stockNo: "SEED-STK-0002", description: "Printer Ink Cartridge, HP 680 Black", unit: "ctg", quantity: "10", unitCost: "850", totalAmount: "8500", remarks: "Conforms to specs" },
-		{ iarIndex: 0, lineNo: 3, stockNo: "SEED-STK-0003", description: "Ballpen, BIC Cristal, Blue", unit: "pcs", quantity: "200", unitCost: "15", totalAmount: "3000", remarks: "Conforms to specs" },
+		{
+			iarIndex: 0,
+			lineNo: 1,
+			stockNo: "SEED-STK-0001",
+			description: "Bond Paper, A4, 80gsm",
+			unit: "ream",
+			quantity: "50",
+			unitCost: "280",
+			totalAmount: "14000",
+			remarks: "Conforms to specs",
+		},
+		{
+			iarIndex: 0,
+			lineNo: 2,
+			stockNo: "SEED-STK-0002",
+			description: "Printer Ink Cartridge, HP 680 Black",
+			unit: "ctg",
+			quantity: "10",
+			unitCost: "850",
+			totalAmount: "8500",
+			remarks: "Conforms to specs",
+		},
+		{
+			iarIndex: 0,
+			lineNo: 3,
+			stockNo: "SEED-STK-0003",
+			description: "Ballpen, BIC Cristal, Blue",
+			unit: "pcs",
+			quantity: "200",
+			unitCost: "15",
+			totalAmount: "3000",
+			remarks: "Conforms to specs",
+		},
 		// IAR-0002: Bond Paper 100 reams, Printer Ink 20 ctg (2 rejected from Bond Paper)
-		{ iarIndex: 1, lineNo: 1, stockNo: "SEED-STK-0001", description: "Bond Paper, A4, 80gsm", unit: "ream", quantity: "100", unitCost: "280", totalAmount: "28000", remarks: "2 reams rejected — damaged packaging" },
-		{ iarIndex: 1, lineNo: 2, stockNo: "SEED-STK-0002", description: "Printer Ink Cartridge, HP 680 Black", unit: "ctg", quantity: "20", unitCost: "850", totalAmount: "17000", remarks: "Conforms to specs" },
+		{
+			iarIndex: 1,
+			lineNo: 1,
+			stockNo: "SEED-STK-0001",
+			description: "Bond Paper, A4, 80gsm",
+			unit: "ream",
+			quantity: "100",
+			unitCost: "280",
+			totalAmount: "28000",
+			remarks: "2 reams rejected — damaged packaging",
+		},
+		{
+			iarIndex: 1,
+			lineNo: 2,
+			stockNo: "SEED-STK-0002",
+			description: "Printer Ink Cartridge, HP 680 Black",
+			unit: "ctg",
+			quantity: "20",
+			unitCost: "850",
+			totalAmount: "17000",
+			remarks: "Conforms to specs",
+		},
 		// IAR-0003: Laptop 3 units @ 58000, Office Chair 3 units @ 8500
-		{ iarIndex: 2, lineNo: 1, stockNo: "SEED-STK-0004", description: "Laptop Computer, HP ProBook 450 G9", unit: "unit", quantity: "3", unitCost: "58000", totalAmount: "174000", remarks: "All units tested and functional" },
-		{ iarIndex: 2, lineNo: 2, stockNo: "SEED-STK-0005", description: "Office Chair, Ergonomic Mesh, Black", unit: "unit", quantity: "3", unitCost: "8500", totalAmount: "25500", remarks: "Assembled and inspected" },
+		{
+			iarIndex: 2,
+			lineNo: 1,
+			stockNo: "SEED-STK-0004",
+			description: "Laptop Computer, HP ProBook 450 G9",
+			unit: "unit",
+			quantity: "3",
+			unitCost: "58000",
+			totalAmount: "174000",
+			remarks: "All units tested and functional",
+		},
+		{
+			iarIndex: 2,
+			lineNo: 2,
+			stockNo: "SEED-STK-0005",
+			description: "Office Chair, Ergonomic Mesh, Black",
+			unit: "unit",
+			quantity: "3",
+			unitCost: "8500",
+			totalAmount: "25500",
+			remarks: "Assembled and inspected",
+		},
 		// IAR-0004: Ballpen 500 pcs @ 15
-		{ iarIndex: 3, lineNo: 1, stockNo: "SEED-STK-0003", description: "Ballpen, BIC Cristal, Blue", unit: "pcs", quantity: "500", unitCost: "15", totalAmount: "7500", remarks: "Conforms to specs" },
+		{
+			iarIndex: 3,
+			lineNo: 1,
+			stockNo: "SEED-STK-0003",
+			description: "Ballpen, BIC Cristal, Blue",
+			unit: "pcs",
+			quantity: "500",
+			unitCost: "15",
+			totalAmount: "7500",
+			remarks: "Conforms to specs",
+		},
 		// IAR-0005: Printer Ink 15 ctg @ 850, Bond Paper 30 reams @ 280 (NOT yet posted to inventory)
-		{ iarIndex: 4, lineNo: 1, stockNo: "SEED-STK-0002", description: "Printer Ink Cartridge, HP 680 Black", unit: "ctg", quantity: "15", unitCost: "850", totalAmount: "12750", remarks: "Conforms to specs" },
-		{ iarIndex: 4, lineNo: 2, stockNo: "SEED-STK-0001", description: "Bond Paper, A4, 80gsm", unit: "ream", quantity: "30", unitCost: "280", totalAmount: "8400", remarks: "Conforms to specs" },
+		{
+			iarIndex: 4,
+			lineNo: 1,
+			stockNo: "SEED-STK-0002",
+			description: "Printer Ink Cartridge, HP 680 Black",
+			unit: "ctg",
+			quantity: "15",
+			unitCost: "850",
+			totalAmount: "12750",
+			remarks: "Conforms to specs",
+		},
+		{
+			iarIndex: 4,
+			lineNo: 2,
+			stockNo: "SEED-STK-0001",
+			description: "Bond Paper, A4, 80gsm",
+			unit: "ream",
+			quantity: "30",
+			unitCost: "280",
+			totalAmount: "8400",
+			remarks: "Conforms to specs",
+		},
 	]
 
 	await db.insert(inspectionAndAcceptanceReportItems).values(
@@ -2079,7 +2882,7 @@ async function seed() {
 				createdAt: iarRows[item.iarIndex]?.deliveryDate ?? new Date(),
 				updatedAt: iarRows[item.iarIndex]?.deliveryDate ?? new Date(),
 			}
-		}),
+		})
 	)
 
 	// Explicit batch definitions: correctly linked to IARs/items with historical dates for depreciable assets
@@ -2088,23 +2891,155 @@ async function seed() {
 	//   Chair:  1096 days (≈36 months) elapsed, 84-month life → accDep = (8500–850)/84 × 36 ≈ 3,278.57
 	const inventoryBatchDefs = [
 		// IAR-0001: Office Supplies Q1 (acquired 5 days ago)
-		{ iarIdx: 0, stockNo: "SEED-STK-0001", batchNo: "SEED-BATCH-0001", qty: 50,  unitCost: 280,   daysAgo: 5,    accDep: 0        },
-		{ iarIdx: 0, stockNo: "SEED-STK-0002", batchNo: "SEED-BATCH-0002", qty: 10,  unitCost: 850,   daysAgo: 5,    accDep: 0        },
-		{ iarIdx: 0, stockNo: "SEED-STK-0003", batchNo: "SEED-BATCH-0003", qty: 200, unitCost: 15,    daysAgo: 5,    accDep: 0        },
+		{
+			iarIdx: 0,
+			stockNo: "SEED-STK-0001",
+			batchNo: "SEED-BATCH-0001",
+			qty: 50,
+			unitCost: 280,
+			daysAgo: 5,
+			accDep: 0,
+		},
+		{
+			iarIdx: 0,
+			stockNo: "SEED-STK-0002",
+			batchNo: "SEED-BATCH-0002",
+			qty: 10,
+			unitCost: 850,
+			daysAgo: 5,
+			accDep: 0,
+		},
+		{
+			iarIdx: 0,
+			stockNo: "SEED-STK-0003",
+			batchNo: "SEED-BATCH-0003",
+			qty: 200,
+			unitCost: 15,
+			daysAgo: 5,
+			accDep: 0,
+		},
 		// IAR-0002: Bond Paper & Ink Restocking (acquired 4 days ago)
-		{ iarIdx: 1, stockNo: "SEED-STK-0001", batchNo: "SEED-BATCH-0004", qty: 100, unitCost: 280,   daysAgo: 4,    accDep: 0        },
-		{ iarIdx: 1, stockNo: "SEED-STK-0002", batchNo: "SEED-BATCH-0005", qty: 20,  unitCost: 850,   daysAgo: 4,    accDep: 0        },
+		{
+			iarIdx: 1,
+			stockNo: "SEED-STK-0001",
+			batchNo: "SEED-BATCH-0004",
+			qty: 100,
+			unitCost: 280,
+			daysAgo: 4,
+			accDep: 0,
+		},
+		{
+			iarIdx: 1,
+			stockNo: "SEED-STK-0002",
+			batchNo: "SEED-BATCH-0005",
+			qty: 20,
+			unitCost: 850,
+			daysAgo: 4,
+			accDep: 0,
+		},
 		// IAR-0003: IT Equipment — historical acquisition dates for meaningful depreciation
-		{ iarIdx: 2, stockNo: "SEED-STK-0004", batchNo: "SEED-BATCH-0006", qty: 3,   unitCost: 58000, daysAgo: 912,  accDep: 26100    },
-		{ iarIdx: 2, stockNo: "SEED-STK-0005", batchNo: "SEED-BATCH-0007", qty: 3,   unitCost: 8500,  daysAgo: 1096, accDep: 3278.57  },
+		{
+			iarIdx: 2,
+			stockNo: "SEED-STK-0004",
+			batchNo: "SEED-BATCH-0006",
+			qty: 3,
+			unitCost: 58000,
+			daysAgo: 912,
+			accDep: 26100,
+		},
+		{
+			iarIdx: 2,
+			stockNo: "SEED-STK-0005",
+			batchNo: "SEED-BATCH-0007",
+			qty: 3,
+			unitCost: 8500,
+			daysAgo: 1096,
+			accDep: 3278.57,
+		},
 		// IAR-0004: Writing Materials Bulk (acquired 2 days ago)
-		{ iarIdx: 3, stockNo: "SEED-STK-0003", batchNo: "SEED-BATCH-0008", qty: 500, unitCost: 15,    daysAgo: 2,    accDep: 0,        trail: null },
+		{
+			iarIdx: 3,
+			stockNo: "SEED-STK-0003",
+			batchNo: "SEED-BATCH-0008",
+			qty: 500,
+			unitCost: 15,
+			daysAgo: 2,
+			accDep: 0,
+			trail: null,
+		},
 		// Standalone depreciable items (no IAR) — pre-seeded with depreciation trails
-		{ iarIdx: null, stockNo: "SEED-STK-0006", batchNo: "SEED-BATCH-0009", qty: 1, unitCost: 28000, daysAgo: 548,  accDep: 0, trail: generateSeedTrail(28000, 548,  60)  },
-		{ iarIdx: null, stockNo: "SEED-STK-0007", batchNo: "SEED-BATCH-0010", qty: 1, unitCost: 35000, daysAgo: 1460, accDep: 0, trail: generateSeedTrail(35000, 1460, 60)  },
-		{ iarIdx: null, stockNo: "SEED-STK-0008", batchNo: "SEED-BATCH-0011", qty: 1, unitCost: 45000, daysAgo: 1825, accDep: 0, trail: generateSeedTrail(45000, 1825, 120) },
-		{ iarIdx: null, stockNo: "SEED-STK-0009", batchNo: "SEED-BATCH-0012", qty: 1, unitCost: 22000, daysAgo: 183,  accDep: 0, trail: generateSeedTrail(22000, 183,  60)  },
-		{ iarIdx: null, stockNo: "SEED-STK-0010", batchNo: "SEED-BATCH-0013", qty: 1, unitCost: 15000, daysAgo: 1035, accDep: 0, trail: generateSeedTrail(15000, 1035, 36)  },
+		{
+			iarIdx: null,
+			stockNo: "SEED-STK-0006",
+			batchNo: "SEED-BATCH-0009",
+			qty: 1,
+			unitCost: 28000,
+			daysAgo: 548,
+			accDep: 0,
+			trail: generateSeedTrail(28000, 548, 60),
+		},
+		{
+			iarIdx: null,
+			stockNo: "SEED-STK-0007",
+			batchNo: "SEED-BATCH-0010",
+			qty: 1,
+			unitCost: 35000,
+			daysAgo: 1460,
+			accDep: 0,
+			trail: generateSeedTrail(35000, 1460, 60),
+		},
+		{
+			iarIdx: null,
+			stockNo: "SEED-STK-0008",
+			batchNo: "SEED-BATCH-0011",
+			qty: 1,
+			unitCost: 45000,
+			daysAgo: 1825,
+			accDep: 0,
+			trail: generateSeedTrail(45000, 1825, 120),
+		},
+		{
+			iarIdx: null,
+			stockNo: "SEED-STK-0009",
+			batchNo: "SEED-BATCH-0012",
+			qty: 1,
+			unitCost: 22000,
+			daysAgo: 183,
+			accDep: 0,
+			trail: generateSeedTrail(22000, 183, 60),
+		},
+		{
+			iarIdx: null,
+			stockNo: "SEED-STK-0010",
+			batchNo: "SEED-BATCH-0013",
+			qty: 1,
+			unitCost: 15000,
+			daysAgo: 1035,
+			accDep: 0,
+			trail: generateSeedTrail(15000, 1035, 36),
+		},
+		...catalogItems.slice(10).map((item, index) => {
+			const isSupply = item.category === "Supplies"
+			const isPpe = item.category === "PPE"
+			const daysAgo = 20 + index * 3
+			const qty = isSupply ? 80 + (index % 5) * 20 : 1 + (index % 3)
+			const unitCost = isSupply
+				? 120 + index * 18
+				: isPpe
+					? 18000 + index * 1400
+					: 8000 + index * 950
+			const usefulLifeMonths = item.estimatedUsefulLifeMonths ?? 0
+			return {
+				iarIdx: null,
+				stockNo: item.stockNo,
+				batchNo: `SEED-BATCH-${String(14 + index).padStart(4, "0")}`,
+				qty,
+				unitCost,
+				daysAgo,
+				accDep: 0,
+				trail: usefulLifeMonths > 0 ? generateSeedTrail(unitCost, daysAgo, usefulLifeMonths) : null,
+			}
+		}),
 	]
 	const warehouseByStockNo: Record<string, string> = {
 		"SEED-STK-0001": "Supply Warehouse A",
@@ -2117,6 +3052,18 @@ async function seed() {
 		"SEED-STK-0008": "Property Storage Room",
 		"SEED-STK-0009": "IT Equipment Storage",
 		"SEED-STK-0010": "Property Storage Room",
+		...Object.fromEntries(
+			catalogItems
+				.slice(10)
+				.map(item => [
+					item.stockNo,
+					item.category === "Supplies"
+						? "Supply Warehouse B"
+						: item.category === "Semi-Expendable"
+							? "IT Equipment Storage"
+							: "Property Storage Room",
+				])
+		),
 	}
 	await db.insert(inventoryBatches).values(
 		inventoryBatchDefs.flatMap(def => {
@@ -2124,33 +3071,39 @@ async function seed() {
 			if (!itemId) return []
 			const iarId = def.iarIdx !== null ? (insertedIars[def.iarIdx]?.id ?? null) : null
 			if (def.iarIdx !== null && !iarId) return []
-			const trailLastEntry = def.trail && def.trail.length > 0 ? def.trail[def.trail.length - 1] : null
+			const trailLastEntry =
+				def.trail && def.trail.length > 0 ? def.trail[def.trail.length - 1] : null
 			const accDep = trailLastEntry ? trailLastEntry.accumulatedToDate : def.accDep
-			return [{
-				itemId,
-				iarId,
-				batchNo: def.batchNo,
-				manufacturingDate: plusDays(-(def.daysAgo + 30)),
-				expiryDate: null,
-				initialQty: String(def.qty),
-				availableQty: String(def.qty),
-				unitCost: String(def.unitCost),
-				acquisitionDate: plusDays(-def.daysAgo),
-				accumulatedDepreciation: String(accDep),
-				bookValue: String(def.unitCost - accDep),
-				warehouseLocation: warehouseByStockNo[def.stockNo] ?? "Supply Warehouse A",
-				status: "Available",
-				depreciationTrail: def.trail ?? null,
-				createdAt: plusDays(-def.daysAgo),
-				updatedAt: plusDays(-def.daysAgo),
-			}]
-		}),
+			return [
+				{
+					itemId,
+					iarId,
+					batchNo: def.batchNo,
+					manufacturingDate: plusDays(-(def.daysAgo + 30)),
+					expiryDate: null,
+					initialQty: String(def.qty),
+					availableQty: String(def.qty),
+					unitCost: String(def.unitCost),
+					acquisitionDate: plusDays(-def.daysAgo),
+					accumulatedDepreciation: String(accDep),
+					bookValue: String(def.unitCost - accDep),
+					warehouseLocation: warehouseByStockNo[def.stockNo] ?? "Supply Warehouse A",
+					status: "Available",
+					depreciationTrail: def.trail ?? null,
+					createdAt: plusDays(-def.daysAgo),
+					updatedAt: plusDays(-def.daysAgo),
+				},
+			]
+		})
 	)
 	await db.insert(inventoryCustodianSlips).values(icsRows)
 	const insertedParRows = await db
 		.insert(propertyAcknowledgementReceipts)
 		.values(parRows)
-		.returning({ id: propertyAcknowledgementReceipts.id, parNo: propertyAcknowledgementReceipts.parNo })
+		.returning({
+			id: propertyAcknowledgementReceipts.id,
+			parNo: propertyAcknowledgementReceipts.parNo,
+		})
 	await db.insert(propertyAcknowledgementReceiptItems).values(
 		insertedParRows.map((row, i) => ({
 			parId: row.id,
@@ -2163,7 +3116,7 @@ async function seed() {
 			amount: String(4000 + i * 500),
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 	const insertedRsmi = await db
 		.insert(reportOfSuppliesAndMaterialsIssued)
@@ -2183,7 +3136,7 @@ async function seed() {
 			amount: String((2 + i) * (120 + i * 10)),
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 	await db.insert(rsmiRecapitulationSupplyRows).values(
 		insertedRsmi.map((row, i) => ({
@@ -2193,7 +3146,7 @@ async function seed() {
 			quantity: String(2 + i),
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 	await db.insert(rsmiRecapitulationAccountingRows).values(
 		insertedRsmi.map((row, i) => ({
@@ -2204,7 +3157,7 @@ async function seed() {
 			uacsObjectCode: `5-02-${String(100 + i)}`,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 	const insertedWmr = await db
 		.insert(wasteMaterialReports)
@@ -2223,7 +3176,7 @@ async function seed() {
 			amount: String(200 + i * 50),
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 	const insertedRlsddp = await db
 		.insert(rlsddpReports)
@@ -2237,7 +3190,7 @@ async function seed() {
 			fileUrl: `/seed/attachments/seed-attachment-${i + 1}.pdf`,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 	const insertedRlsddsp = await db
 		.insert(rlsddspReports)
@@ -2251,7 +3204,7 @@ async function seed() {
 			fileUrl: `/seed/attachments/seed-rlsddsp-attachment-${i + 1}.pdf`,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	const insertedPtr = await db
@@ -2269,7 +3222,7 @@ async function seed() {
 			conditionOfPpe: i % 2 === 0 ? "Good" : "Fair",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	const insertedRpci = await db
@@ -2291,7 +3244,7 @@ async function seed() {
 			remarks: rpciRows[i]?.remarks ?? "Seeded line item",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	const insertedIirup = await db
@@ -2320,7 +3273,7 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
-		}),
+		})
 	)
 
 	await db.insert(compileReports).values(compileReportRows)
@@ -2355,7 +3308,7 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
-		}),
+		})
 	)
 
 	const insertedRpcppe = await db
@@ -2384,13 +3337,10 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
-		}),
+		})
 	)
 
-	const insertedSpc = await db
-		.insert(spcReports)
-		.values(spcRows)
-		.returning({ id: spcReports.id })
+	const insertedSpc = await db.insert(spcReports).values(spcRows).returning({ id: spcReports.id })
 	await db.insert(spcEntries).values(
 		insertedSpc.map((row, i) => {
 			const receiptQty = 5 + i
@@ -2414,7 +3364,7 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
-		}),
+		})
 	)
 
 	const insertedSplc = await db
@@ -2443,7 +3393,7 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
-		}),
+		})
 	)
 
 	const insertedRegSpi = await db
@@ -2480,13 +3430,10 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
-		}),
+		})
 	)
 
-	const insertedItr = await db
-		.insert(itrReports)
-		.values(itrRows)
-		.returning({ id: itrReports.id })
+	const insertedItr = await db.insert(itrReports).values(itrRows).returning({ id: itrReports.id })
 	await db.insert(itrReportItems).values(
 		insertedItr.map((row, i) => ({
 			itrReportId: row.id,
@@ -2500,7 +3447,7 @@ async function seed() {
 			conditionOfInventory: i % 2 === 0 ? "Good" : "Serviceable",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	const insertedRrsp = await db
@@ -2518,7 +3465,7 @@ async function seed() {
 			remarks: "Returned in serviceable condition",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	const insertedRspi = await db
@@ -2543,7 +3490,7 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
-		}),
+		})
 	)
 
 	const insertedRpcsp = await db
@@ -2572,7 +3519,7 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
-		}),
+		})
 	)
 
 	const insertedIirusp = await db
@@ -2603,7 +3550,7 @@ async function seed() {
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
-		}),
+		})
 	)
 
 	const insertedWorkflows = await db
@@ -2624,7 +3571,7 @@ async function seed() {
 			slaHours: 24,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	const insertedApprovals = await db
@@ -2644,7 +3591,7 @@ async function seed() {
 				remarks: `Seed document approval ${i + 1}`,
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
-			})),
+			}))
 		)
 		.returning({ id: documentApprovals.id })
 
@@ -2659,7 +3606,7 @@ async function seed() {
 			actionRemarks: `Seed document approval step ${i + 1}`,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	await db.insert(gamFieldRegistry).values(gamFieldRegistryRows)
@@ -2668,7 +3615,7 @@ async function seed() {
 		gamCollectionRows.map(row => ({
 			...row,
 			payload: ensureMinimumCollectionRows(row.payload, row.moduleKey, row.collectionKey),
-		})),
+		}))
 	)
 
 	await db.insert(gamActivityLogs).values(
@@ -2683,7 +3630,7 @@ async function seed() {
 				index: i + 1,
 			},
 			createdAt: plusDays(-(i + 1)),
-		})),
+		}))
 	)
 
 	console.log("✅ Seed completed.")

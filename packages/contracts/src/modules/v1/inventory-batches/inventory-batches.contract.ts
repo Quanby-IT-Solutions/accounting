@@ -6,6 +6,7 @@ import {
 	BulkUpdateResultSchema,
 	InventoryBatchWithItemSchema,
 	ListInventoryBatchesSchema,
+	LookupBatchByCodeSchema,
 	UpdateBatchDepreciationSchema,
 	UpdatedBatchDepreciationSchema,
 } from "./inventory-batches.schema.js"
@@ -43,6 +44,17 @@ export const inventoryBatchesContract = {
 		})
 		.input(BulkUpdateBatchDepreciationSchema)
 		.output(BulkUpdateResultSchema),
+
+	lookupByCode: oc
+		.route({
+			method: "GET",
+			path: "/inventory-batches/lookup",
+			summary: "Look up inventory batches by barcode / stock no. / batch no.",
+			description: "Returns all batches whose batchNo or itemStockNo matches the scanned code.",
+			tags: ["Inventory Batches"],
+		})
+		.input(LookupBatchByCodeSchema)
+		.output(z.array(InventoryBatchWithItemSchema)),
 } as const
 
 export type InventoryBatchesContract = typeof inventoryBatchesContract

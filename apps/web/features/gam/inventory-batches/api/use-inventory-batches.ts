@@ -9,6 +9,13 @@ export const inventoryBatchKeys = {
 		[...inventoryBatchKeys.lists(), { categories, depreciableOnly }] as const,
 }
 
+export function useInventoryBatchesQuery() {
+	return useQuery({
+		...orpc.inventoryBatches.list.queryOptions({ input: {} }),
+		staleTime: 1000 * 60 * 5,
+	})
+}
+
 /**
  * Query hook: Fetch inventory batches with item info for depreciation tracking
  * Filters to Semi-Expendable and PPE categories with useful life data
@@ -46,5 +53,17 @@ export function useUpdateBatchDepreciationMutation() {
 		onSuccess: () => {
 			void queryClient.invalidateQueries({ queryKey: inventoryBatchKeys.lists() })
 		},
+	})
+}
+
+/**
+ * Query hook: Look up inventory batches by scanned barcode / stock no. / batch no.
+ * Enabled only when a non-empty code is provided.
+ */
+export function useBatchByCodeQuery(code: string) {
+	return useQuery({
+		...orpc.inventoryBatches.lookupByCode.queryOptions({ input: { code } }),
+		enabled: code.trim().length > 0,
+		staleTime: 0,
 	})
 }

@@ -39,4 +39,11 @@ export class InventoryBatchesController {
 			return this.svc.bulkUpdateDepreciation(input.updates)
 		})
 	}
+
+	@Implement(v1.inventoryBatches.lookupByCode)
+	async lookupByCode() {
+		return implement(v1.inventoryBatches.lookupByCode).handler(async ({ input }) => {
+			return this.svc.lookupByCode(input.code)
+		})
+	}
 }
