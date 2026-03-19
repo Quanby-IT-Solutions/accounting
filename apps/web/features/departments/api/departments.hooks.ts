@@ -8,7 +8,7 @@ export function useDepartmentsQuery(search?: string) {
 	return useQuery(
 		orpc.departments.list.queryOptions({
 			input: search ? { search } : {},
-			staleTime: 30 * 1000,
+			staleTime: 60 * 1000,
 		}),
 	)
 }

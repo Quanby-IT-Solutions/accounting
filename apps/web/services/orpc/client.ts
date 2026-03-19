@@ -38,7 +38,7 @@ export function createOrpcLink(options?: OrpcLinkOptions) {
 				...init,
 				headers,
 				credentials: "include",
-				...(isServer ? { cache: "no-store", next: { revalidate: 0 } } : {}),
+				...(isServer ? { next: { revalidate: 60 } } : {}),
 			})
 		},
 	})

@@ -24,6 +24,15 @@ type StateResponse<T> = {
 	payload: T | null
 }
 
+const ONE_MINUTE_MS = 60 * 1000
+
+function getDbOnlyInitialValue<T>(initialValue: T): T {
+	if (Array.isArray(initialValue)) {
+		return [] as unknown as T
+	}
+	return initialValue
+}
+
 function buildApiBase() {
 	const baseUrl = env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "")
 	const apiBase = /\/api$/i.test(baseUrl) ? baseUrl : `${baseUrl}/api`
@@ -84,12 +93,11 @@ export function useGamCollectionState<T>({
 	collectionKey,
 	initialValue,
 }: UseGamCollectionStateOptions<T>): UseGamCollectionStateResult<T> {
-	const [value, setValueRaw] = useState<T>(initialValue)
+	const [value, setValueRaw] = useState<T>(() => getDbOnlyInitialValue(initialValue))
 	const [isHydrating, setIsHydrating] = useState(true)
 	const [error, setError] = useState<string | null>(null)
 	const hasLocalMutationRef = useRef(false)
 	const persistTimerRef = useRef<number | null>(null)
-	const didBootstrapRef = useRef(false)
 	const initialValueRef = useRef(initialValue)
 
 	const persist = useCallback(
@@ -122,42 +130,65 @@ export function useGamCollectionState<T>({
 		[moduleKey, collectionKey],
 	)
 
+	const reloadInternal = useCallback(
+		async (background = false) => {
+			if (!background) {
+				setIsHydrating(true)
+			}
+			setError(null)
+
+			try {
+				const response = await fetchWithFallback(moduleKey, collectionKey, {
+					method: "GET",
+					cache: "no-store",
+					credentials: "include",
+				})
+
+				if (!response.ok) {
+					throw new Error(`Failed to load ${moduleKey}/${collectionKey}`)
+				}
+
+				const body = (await response.json()) as StateResponse<T>
+				if (!hasLocalMutationRef.current) {
+					if (body.found && body.payload !== null) {
+						setValueRaw(body.payload)
+					} else {
+						setValueRaw(getDbOnlyInitialValue(initialValueRef.current))
+					}
+				}
+			} catch (fetchError) {
+				setError(fetchError instanceof Error ? fetchError.message : "Unable to load persisted state")
+			} finally {
+				if (!background) {
+					setIsHydrating(false)
+				}
+			}
+		},
+		[moduleKey, collectionKey],
+	)
+
 	const reload = useCallback(async () => {
-		setIsHydrating(true)
-		setError(null)
-
-		try {
-			const response = await fetchWithFallback(moduleKey, collectionKey, {
-				method: "GET",
-				cache: "no-store",
-				credentials: "include",
-			})
-
-			if (!response.ok) {
-				throw new Error(`Failed to load ${moduleKey}/${collectionKey}`)
-			}
-
-			const body = (await response.json()) as StateResponse<T>
-			if (!hasLocalMutationRef.current && body.found && body.payload !== null) {
-				setValueRaw(body.payload)
-			}
-			if (!body.found && !didBootstrapRef.current) {
-				didBootstrapRef.current = true
-				await persist(initialValueRef.current, "bootstrap")
-			}
-		} catch (fetchError) {
-			setError(fetchError instanceof Error ? fetchError.message : "Unable to load persisted state")
-		} finally {
-			setIsHydrating(false)
-		}
-	}, [moduleKey, collectionKey, persist])
+		await reloadInternal(false)
+	}, [reloadInternal])
 
 	useEffect(() => {
 		initialValueRef.current = initialValue
+	}, [initialValue])
+
+	useEffect(() => {
 		hasLocalMutationRef.current = false
-		didBootstrapRef.current = false
-		void reload()
-	}, [reload, initialValue])
+		void reloadInternal(false)
+	}, [reloadInternal])
+
+	useEffect(() => {
+		const timer = window.setInterval(() => {
+			void reloadInternal(true)
+		}, ONE_MINUTE_MS)
+
+		return () => {
+			window.clearInterval(timer)
+		}
+	}, [reloadInternal])
 
 	useEffect(() => {
 		return () => {
@@ -177,11 +208,21 @@ export function useGamCollectionState<T>({
 				}
 				persistTimerRef.current = window.setTimeout(() => {
 					void persist(nextValue)
+						.then(() => {
+							hasLocalMutationRef.current = false
+						})
+						.catch(persistError => {
+							setError(
+								persistError instanceof Error
+									? persistError.message
+									: `Failed to persist ${moduleKey}/${collectionKey}`
+							)
+						})
 				}, 220)
 				return nextValue
 			})
 		},
-		[persist],
+		[persist, moduleKey, collectionKey],
 	)
 
 	const reset = useCallback(async () => {
@@ -212,10 +253,8 @@ export function useGamCollectionState<T>({
 		}
 
 		hasLocalMutationRef.current = false
-		didBootstrapRef.current = false
-		setValueRaw(initialValueRef.current)
-		await persist(initialValueRef.current, "bootstrap")
-	}, [collectionKey, moduleKey, persist])
+		setValueRaw(getDbOnlyInitialValue(initialValueRef.current))
+	}, [collectionKey, moduleKey])
 
 	return {
 		value,

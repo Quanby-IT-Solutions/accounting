@@ -11,7 +11,7 @@ export function useUsersQuery(role?: string) {
 	return useQuery(
 		orpc.users.list.queryOptions({
 			input: role ? { role: role as any } : {},
-			staleTime: 30 * 1000, // 30 seconds
+			staleTime: 60 * 1000, // 1 minute
 		})
 	)
 }
@@ -24,7 +24,7 @@ export function useUserQuery(id: string) {
 		orpc.users.get.queryOptions({
 			input: { id },
 			enabled: !!id,
-			staleTime: 30 * 1000,
+			staleTime: 60 * 1000,
 		})
 	)
 }
@@ -34,7 +34,7 @@ export function useUserEsignQuery(id: string) {
 		orpc.users.getEsign.queryOptions({
 			input: { id },
 			enabled: !!id,
-			staleTime: 30 * 1000,
+			staleTime: 60 * 1000,
 		})
 	)
 }

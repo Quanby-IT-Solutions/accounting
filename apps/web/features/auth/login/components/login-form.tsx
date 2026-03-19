@@ -3,7 +3,6 @@
 import { useState } from "react"
 import Image from "next/image"
 import { useForm } from "@tanstack/react-form"
-import { toast } from "sonner"
 
 import { Button } from "@/core/components/ui/button"
 import { Card, CardContent } from "@/core/components/ui/card"
@@ -29,9 +28,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 	async function quickLogin(email: string) {
 		try {
 			await login({ email, password: "password123" })
-		} catch {
-			toast.error("Quick login failed. Check seed data or password.")
-		}
+		} catch {}
 	}
 
 	const form = useForm({

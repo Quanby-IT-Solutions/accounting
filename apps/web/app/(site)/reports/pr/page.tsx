@@ -1,11 +1,16 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
+import {
+	CheckmarkCircle02Icon,
+	File01Icon,
+	NoteIcon,
+	TimeQuarterPassIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
@@ -18,8 +23,9 @@ import {
 	usePurchaseRequestsQuery,
 	useUpdatePurchaseRequestMutation,
 } from "@/features/gam/purchase-request/api/use-purchase-request"
-import { PrViewModal } from "./components/pr-view-modal"
+
 import { PrDocumentPreview } from "./components/pr-document-preview"
+import { PrViewModal } from "./components/pr-view-modal"
 import type { PrRecord } from "./components/purchase-request-types"
 
 type PrStatus = "Draft" | "Submitted" | "Approved"
@@ -63,10 +69,12 @@ function formatDateTime(value: string) {
 
 export default function Page() {
 	const query = usePurchaseRequestsQuery()
-	const { data: catalogItems = [] } = useItemsQuery()
+	const { data: apiCatalogItems = [] } = useItemsQuery()
 	const createMutation = useCreatePurchaseRequestMutation()
 	const updateMutation = useUpdatePurchaseRequestMutation()
 	const deleteMutation = useDeletePurchaseRequestMutation()
+
+	const catalogItems = apiCatalogItems
 
 	const records = query.data ?? []
 
@@ -93,14 +101,23 @@ export default function Page() {
 	const [editRecordId, setEditRecordId] = useState<string | null>(null)
 	const [editBasicForm, setEditBasicForm] = useState({ ...EMPTY_BASIC_FORM })
 	const [editItems, setEditItems] = useState<PrItem[]>([])
-	const [editItemDraft, setEditItemDraft] = useState({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+	const [editItemDraft, setEditItemDraft] = useState({
+		useManualEntry: false,
+		itemId: "",
+		stockNo: "",
+		unit: "",
+		description: "",
+		quantity: "1",
+		unitCost: "0",
+	})
 	const [editActiveTab, setEditActiveTab] = useState("basic")
 	const [editError, setEditError] = useState<string | null>(null)
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
 			const matchedStatus = statusFilter === "All" || record.status === statusFilter
-			const text = `${record.prNo} ${record.projectTitle} ${record.officeSection} ${record.fundCluster}`.toLowerCase()
+			const text =
+				`${record.prNo} ${record.projectTitle} ${record.officeSection} ${record.fundCluster}`.toLowerCase()
 			const matchedSearch = search.trim().length === 0 || text.includes(search.toLowerCase())
 			return matchedStatus && matchedSearch
 		})
@@ -137,7 +154,15 @@ export default function Page() {
 	function openCreateModal() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })
 		setItems([])
-		setItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+		setItemDraft({
+			useManualEntry: false,
+			itemId: "",
+			stockNo: "",
+			unit: "",
+			description: "",
+			quantity: "1",
+			unitCost: "0",
+		})
 		setFormError(null)
 		setActiveTab("basic")
 		setIsCreateOpen(true)
@@ -146,20 +171,28 @@ export default function Page() {
 	function resetCreateForm() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })
 		setItems([])
-		setItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+		setItemDraft({
+			useManualEntry: false,
+			itemId: "",
+			stockNo: "",
+			unit: "",
+			description: "",
+			quantity: "1",
+			unitCost: "0",
+		})
 		setFormError(null)
 		setActiveTab("basic")
 	}
 
 	function addItem() {
 		setFormError(null)
-		
+
 		// Validate catalog selection vs manual entry
 		if (!itemDraft.useManualEntry && !itemDraft.itemId) {
 			setFormError("Please select an item from the catalog or switch to manual entry.")
 			return
 		}
-		
+
 		if (itemDraft.useManualEntry && itemDraft.description.trim().length === 0) {
 			setFormError("Item description is required for manual entry.")
 			return
@@ -167,12 +200,12 @@ export default function Page() {
 
 		const quantity = Number(itemDraft.quantity)
 		const unitCost = itemDraft.useManualEntry ? Number(itemDraft.unitCost) : 0
-		
+
 		if (!Number.isFinite(quantity) || quantity <= 0) {
 			setFormError("Item quantity must be greater than zero.")
 			return
 		}
-		
+
 		if (itemDraft.useManualEntry && (!Number.isFinite(unitCost) || unitCost < 0)) {
 			setFormError("Unit cost must be non-negative.")
 			return
@@ -192,12 +225,12 @@ export default function Page() {
 			}
 		} else {
 			// Catalog selection mode
-			const selectedItem = catalogItems.find(item => item.id === Number(itemDraft.itemId))
+			const selectedItem = catalogItems.find(item => String(item.id) === itemDraft.itemId)
 			if (!selectedItem) {
 				setFormError("Selected item not found in catalog.")
 				return
 			}
-			
+
 			newItem = {
 				id: `ITEM-${String(items.length + 1).padStart(3, "0")}`,
 				itemId: selectedItem.id,
@@ -205,12 +238,20 @@ export default function Page() {
 				unit: selectedItem.unit,
 				description: selectedItem.description,
 				quantity: itemDraft.quantity,
-				unitCost: "0", // Will be filled from IAR
+				unitCost: String((selectedItem as { unitCost?: string }).unitCost ?? "0"),
 			}
 		}
 
 		setItems(prev => [...prev, newItem])
-		setItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+		setItemDraft({
+			useManualEntry: false,
+			itemId: "",
+			stockNo: "",
+			unit: "",
+			description: "",
+			quantity: "1",
+			unitCost: "0",
+		})
 	}
 
 	function removeItem(id: string) {
@@ -254,14 +295,18 @@ export default function Page() {
 				items: items.map(item => ({
 					stockNo: item.stockNo || undefined,
 					unit: item.unit || undefined,
-					description: item.description,
-					quantity: item.quantity,
-					unitCost: item.unitCost,
+					description: item.description.trim(),
+					quantity: String(Number(item.quantity) || 0),
+					unitCost: String(Number(item.unitCost) || 0),
 				})),
 			})
 			return true
-		} catch {
-			setFormError("Failed to save purchase request. Please try again.")
+		} catch (error) {
+			setFormError(
+				error instanceof Error
+					? error.message
+					: "Failed to save purchase request. Please try again."
+			)
 			return false
 		}
 	}
@@ -298,7 +343,15 @@ export default function Page() {
 			approvedBy: record.approvedBy,
 		})
 		setEditItems(record.items as PrItem[])
-		setEditItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+		setEditItemDraft({
+			useManualEntry: false,
+			itemId: "",
+			stockNo: "",
+			unit: "",
+			description: "",
+			quantity: "1",
+			unitCost: "0",
+		})
 		setEditActiveTab("basic")
 		setEditError(null)
 		setIsEditOpen(true)
@@ -335,19 +388,30 @@ export default function Page() {
 				unitCost: editItemDraft.unitCost,
 			}
 		} else {
-			const selected = catalogItems.find(item => item.id === Number(editItemDraft.itemId))
-			if (!selected) { setEditError("Selected item not found in catalog."); return }
+			const selected = catalogItems.find(item => String(item.id) === editItemDraft.itemId)
+			if (!selected) {
+				setEditError("Selected item not found in catalog.")
+				return
+			}
 			newItem = {
 				id: `ITEM-${String(editItems.length + 1).padStart(3, "0")}`,
 				stockNo: selected.stockNo,
 				unit: selected.unit,
 				description: selected.description,
 				quantity: editItemDraft.quantity,
-				unitCost: "0",
+				unitCost: String((selected as { unitCost?: string }).unitCost ?? "0"),
 			}
 		}
 		setEditItems(prev => [...prev, newItem])
-		setEditItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+		setEditItemDraft({
+			useManualEntry: false,
+			itemId: "",
+			stockNo: "",
+			unit: "",
+			description: "",
+			quantity: "1",
+			unitCost: "0",
+		})
 	}
 
 	async function saveEditedPr() {
@@ -386,14 +450,16 @@ export default function Page() {
 				items: editItems.map(item => ({
 					stockNo: item.stockNo || undefined,
 					unit: item.unit || undefined,
-					description: item.description,
-					quantity: item.quantity,
-					unitCost: item.unitCost,
+					description: item.description.trim(),
+					quantity: String(Number(item.quantity) || 0),
+					unitCost: String(Number(item.unitCost) || 0),
 				})),
 			})
 			setIsEditOpen(false)
-		} catch {
-			setEditError("Failed to save changes. Please try again.")
+		} catch (error) {
+			setEditError(
+				error instanceof Error ? error.message : "Failed to save changes. Please try again."
+			)
 		}
 	}
 
@@ -407,11 +473,42 @@ export default function Page() {
 			schemaTables={[
 				{
 					name: "purchase_requests",
-					columns: ["id", "prNo", "projectTitle", "purpose", "entityName", "fundCluster", "fundSource", "fundType", "officeSection", "responsibilityCenterCode", "status", "requestedById", "approvedById", "officeId", "remarks", "createdAt", "updatedAt"],
+					columns: [
+						"id",
+						"prNo",
+						"projectTitle",
+						"purpose",
+						"entityName",
+						"fundCluster",
+						"fundSource",
+						"fundType",
+						"officeSection",
+						"responsibilityCenterCode",
+						"status",
+						"requestedById",
+						"approvedById",
+						"officeId",
+						"remarks",
+						"createdAt",
+						"updatedAt",
+					],
 				},
 				{
 					name: "purchase_request_items",
-					columns: ["id", "purchaseRequestId", "lineNo", "stockNo", "unit", "itemDescription", "quantity", "unitCost", "totalCost", "remarks", "createdAt", "updatedAt"],
+					columns: [
+						"id",
+						"purchaseRequestId",
+						"lineNo",
+						"stockNo",
+						"unit",
+						"itemDescription",
+						"quantity",
+						"unitCost",
+						"totalCost",
+						"remarks",
+						"createdAt",
+						"updatedAt",
+					],
 				},
 			]}
 			acceptanceChecks={[
@@ -466,8 +563,17 @@ export default function Page() {
 
 				<div className="rounded-lg border bg-white p-4">
 					<div className="grid gap-2 md:grid-cols-4">
-						<input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search PR number, project, office" className="rounded-md border px-3 py-2 text-sm md:col-span-2" />
-						<select value={statusFilter} onChange={event => setStatusFilter(event.target.value as PrStatus | "All")} className="rounded-md border px-3 py-2 text-sm">
+						<input
+							value={search}
+							onChange={event => setSearch(event.target.value)}
+							placeholder="Search PR number, project, office"
+							className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+						/>
+						<select
+							value={statusFilter}
+							onChange={event => setStatusFilter(event.target.value as PrStatus | "All")}
+							className="rounded-md border px-3 py-2 text-sm"
+						>
 							<option value="All">All Status</option>
 							<option value="Draft">Draft</option>
 							<option value="Submitted">Submitted</option>
@@ -493,32 +599,56 @@ export default function Page() {
 									<tr key={record.id} className="border-b align-top">
 										<td className="px-3 py-2 font-medium">
 											<p>{record.prNo}</p>
-											<p className="text-xs text-muted-foreground">{formatDateTime(record.createdAt)}</p>
+											<p className="text-muted-foreground text-xs">
+												{formatDateTime(record.createdAt)}
+											</p>
 										</td>
 										<td className="px-3 py-2">
 											<p>{record.projectTitle}</p>
-											<p className="text-xs text-muted-foreground">{record.purpose}</p>
+											<p className="text-muted-foreground text-xs">{record.purpose}</p>
 										</td>
-										<td className="px-3 py-2 text-xs text-muted-foreground">
+										<td className="text-muted-foreground px-3 py-2 text-xs">
 											<p>{record.officeSection}</p>
 											<p>{record.fundCluster}</p>
 										</td>
 										<td className="px-3 py-2 text-right">{record.items.length}</td>
 										<td className="px-3 py-2 text-right">
-											{formatCurrency(record.items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitCost), 0))}
+											{formatCurrency(
+												record.items.reduce(
+													(sum, item) => sum + Number(item.quantity) * Number(item.unitCost),
+													0
+												)
+											)}
 										</td>
 										<td className="px-3 py-2">
-											<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{record.status}</span>
+											<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+												{record.status}
+											</span>
 										</td>
 										<td className="px-3 py-2">
 											<DataTableRowActions
 												row={record}
-												onView={target => { setViewRecord(target as PrRecord); setIsViewOpen(true) }}
+												onView={target => {
+													setViewRecord(target as PrRecord)
+													setIsViewOpen(true)
+												}}
 												onEdit={target => openEditModal(target as PrRecord)}
-												onDelete={target => { void deleteRecord(target.prNo) }}
+												onDelete={target => {
+													void deleteRecord(target.prNo)
+												}}
 												customActions={[
-													{ label: "Submit", onClick: target => { void updateStatus(target.prNo, "Submitted") } },
-													{ label: "Approve", onClick: target => { void updateStatus(target.prNo, "Approved") } },
+													{
+														label: "Submit",
+														onClick: target => {
+															void updateStatus(target.prNo, "Submitted")
+														},
+													},
+													{
+														label: "Approve",
+														onClick: target => {
+															void updateStatus(target.prNo, "Approved")
+														},
+													},
 												]}
 											/>
 										</td>
@@ -526,13 +656,24 @@ export default function Page() {
 								))}
 								{paginatedRecords.length === 0 && (
 									<tr>
-										<td className="px-3 py-6 text-center text-muted-foreground" colSpan={7}>No purchase requests found.</td>
+										<td className="text-muted-foreground px-3 py-6 text-center" colSpan={7}>
+											No purchase requests found.
+										</td>
 									</tr>
 								)}
 							</tbody>
 						</table>
 					</div>
-					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
+					<ModulePagination
+						page={page}
+						totalPages={totalPages}
+						onPageChange={setPage}
+						pageSize={pageSize}
+						onPageSizeChange={size => {
+							setPageSize(size)
+							setPage(1)
+						}}
+					/>
 				</div>
 			</div>
 
@@ -558,40 +699,116 @@ export default function Page() {
 
 						<TabsContent value="basic" className="mt-4 space-y-3">
 							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
-								<p className="text-xs font-medium text-muted-foreground">PR Number</p>
+								<p className="text-muted-foreground text-xs font-medium">PR Number</p>
 								<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
 							</div>
 
-							<input value={basicForm.projectTitle} onChange={event => setBasicForm(prev => ({ ...prev, projectTitle: event.target.value }))} placeholder="Project Title *" className="w-full rounded-md border px-3 py-2 text-sm" />
-							<textarea value={basicForm.purpose} onChange={event => setBasicForm(prev => ({ ...prev, purpose: event.target.value }))} placeholder="Purpose *" className="w-full rounded-md border px-3 py-2 text-sm" rows={3} />
-							<input value={basicForm.entityName} onChange={event => setBasicForm(prev => ({ ...prev, entityName: event.target.value }))} placeholder="Entity Name *" className="w-full rounded-md border px-3 py-2 text-sm" />
-							<select value={basicForm.fundCluster} onChange={event => setBasicForm(prev => ({ ...prev, fundCluster: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
+							<input
+								value={basicForm.projectTitle}
+								onChange={event =>
+									setBasicForm(prev => ({ ...prev, projectTitle: event.target.value }))
+								}
+								placeholder="Project Title *"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
+							<textarea
+								value={basicForm.purpose}
+								onChange={event => setBasicForm(prev => ({ ...prev, purpose: event.target.value }))}
+								placeholder="Purpose *"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+								rows={3}
+							/>
+							<input
+								value={basicForm.entityName}
+								onChange={event =>
+									setBasicForm(prev => ({ ...prev, entityName: event.target.value }))
+								}
+								placeholder="Entity Name *"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
+							<select
+								value={basicForm.fundCluster}
+								onChange={event =>
+									setBasicForm(prev => ({ ...prev, fundCluster: event.target.value }))
+								}
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							>
 								<option value="">Select fund cluster (required)</option>
 								<option>Regular Agency Fund</option>
 								<option>Trust Fund</option>
 								<option>Special Account</option>
 							</select>
 							<div className="grid gap-2 md:grid-cols-2">
-								<select value={basicForm.fundSource} onChange={event => setBasicForm(prev => ({ ...prev, fundSource: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
+								<select
+									value={basicForm.fundSource}
+									onChange={event =>
+										setBasicForm(prev => ({ ...prev, fundSource: event.target.value }))
+									}
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								>
 									<option value="">Select fund source (required)</option>
 									<option>MOOE</option>
 									<option>Capital Outlay</option>
 								</select>
-								<select value={basicForm.fundType} onChange={event => setBasicForm(prev => ({ ...prev, fundType: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
+								<select
+									value={basicForm.fundType}
+									onChange={event =>
+										setBasicForm(prev => ({ ...prev, fundType: event.target.value }))
+									}
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								>
 									<option value="">Select fund type (required)</option>
 									<option>General Fund</option>
 									<option>Special Purpose Fund</option>
 								</select>
 							</div>
 							<div className="grid gap-2 md:grid-cols-2">
-								<input value={basicForm.officeSection} onChange={event => setBasicForm(prev => ({ ...prev, officeSection: event.target.value }))} placeholder="Office/Section *" className="w-full rounded-md border px-3 py-2 text-sm" />
-								<input value={basicForm.responsibilityCenterCode} onChange={event => setBasicForm(prev => ({ ...prev, responsibilityCenterCode: event.target.value }))} placeholder="Responsibility Center Code" className="w-full rounded-md border px-3 py-2 text-sm" />
+								<input
+									value={basicForm.officeSection}
+									onChange={event =>
+										setBasicForm(prev => ({ ...prev, officeSection: event.target.value }))
+									}
+									placeholder="Office/Section *"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
+								<input
+									value={basicForm.responsibilityCenterCode}
+									onChange={event =>
+										setBasicForm(prev => ({
+											...prev,
+											responsibilityCenterCode: event.target.value,
+										}))
+									}
+									placeholder="Responsibility Center Code"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
 							</div>
 							<div className="grid gap-2 md:grid-cols-2">
-								<input value={basicForm.requestedBy} onChange={event => setBasicForm(prev => ({ ...prev, requestedBy: event.target.value }))} placeholder="Requested By" className="w-full rounded-md border px-3 py-2 text-sm" />
-								<input value={basicForm.designation} onChange={event => setBasicForm(prev => ({ ...prev, designation: event.target.value }))} placeholder="Designation" className="w-full rounded-md border px-3 py-2 text-sm" />
+								<input
+									value={basicForm.requestedBy}
+									onChange={event =>
+										setBasicForm(prev => ({ ...prev, requestedBy: event.target.value }))
+									}
+									placeholder="Requested By"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
+								<input
+									value={basicForm.designation}
+									onChange={event =>
+										setBasicForm(prev => ({ ...prev, designation: event.target.value }))
+									}
+									placeholder="Designation"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
 							</div>
-							<input value={basicForm.approvedBy} onChange={event => setBasicForm(prev => ({ ...prev, approvedBy: event.target.value }))} placeholder="Approved By" className="w-full rounded-md border px-3 py-2 text-sm" />
+							<input
+								value={basicForm.approvedBy}
+								onChange={event =>
+									setBasicForm(prev => ({ ...prev, approvedBy: event.target.value }))
+								}
+								placeholder="Approved By"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
 						</TabsContent>
 
 						<TabsContent value="items" className="mt-4 space-y-3">
@@ -615,14 +832,27 @@ export default function Page() {
 												<td className="border p-2">{item.unit}</td>
 												<td className="border p-2">{item.description}</td>
 												<td className="border p-2 text-right">{item.quantity}</td>
-												<td className="border p-2 text-right">{formatCurrency(Number(item.unitCost))}</td>
-												<td className="border p-2 text-right">{formatCurrency(Number(item.quantity) * Number(item.unitCost))}</td>
-												<td className="border p-2"><button onClick={() => removeItem(item.id)} className="rounded border px-2 py-1 text-xs">Remove</button></td>
+												<td className="border p-2 text-right">
+													{formatCurrency(Number(item.unitCost))}
+												</td>
+												<td className="border p-2 text-right">
+													{formatCurrency(Number(item.quantity) * Number(item.unitCost))}
+												</td>
+												<td className="border p-2">
+													<button
+														onClick={() => removeItem(item.id)}
+														className="rounded border px-2 py-1 text-xs"
+													>
+														Remove
+													</button>
+												</td>
 											</tr>
 										))}
 										{items.length === 0 && (
 											<tr>
-												<td className="border p-3 text-center text-muted-foreground" colSpan={7}>No items added yet.</td>
+												<td className="text-muted-foreground border p-3 text-center" colSpan={7}>
+													No items added yet.
+												</td>
 											</tr>
 										)}
 									</tbody>
@@ -634,10 +864,18 @@ export default function Page() {
 									<input
 										type="checkbox"
 										checked={itemDraft.useManualEntry}
-										onChange={e => setItemDraft(prev => ({ ...prev, useManualEntry: e.target.checked, itemId: "" }))}
+										onChange={e =>
+											setItemDraft(prev => ({
+												...prev,
+												useManualEntry: e.target.checked,
+												itemId: "",
+											}))
+										}
 										className="h-4 w-4"
 									/>
-									<span className="font-medium text-muted-foreground">Manual Entry (Skip Catalog)</span>
+									<span className="text-muted-foreground font-medium">
+										Manual Entry (Skip Catalog)
+									</span>
 								</label>
 							</div>
 
@@ -645,34 +883,95 @@ export default function Page() {
 								<div className="grid gap-2 md:grid-cols-3">
 									<select
 										value={itemDraft.itemId}
-										onChange={event => setItemDraft(prev => ({ ...prev, itemId: event.target.value }))}
+										onChange={event =>
+											setItemDraft(prev => ({ ...prev, itemId: event.target.value }))
+										}
 										className="rounded-md border px-3 py-2 text-sm md:col-span-2"
 									>
-										<option value="">{catalogItems.length === 0 ? "No items in catalog — use Manual Entry" : "— Select Item from Catalog —"}</option>
+										<option value="">
+											{catalogItems.length === 0
+												? "No items in catalog — use Manual Entry"
+												: "— Select Item from Catalog —"}
+										</option>
 										{catalogItems.map(item => (
 											<option key={item.id} value={item.id}>
 												{item.stockNo} — {item.description} ({item.unit})
 											</option>
 										))}
 									</select>
-									<input type="number" min={1} value={itemDraft.quantity} onChange={event => setItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
+									<input
+										type="number"
+										min={1}
+										value={itemDraft.quantity}
+										onChange={event =>
+											setItemDraft(prev => ({ ...prev, quantity: event.target.value }))
+										}
+										placeholder="Qty"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
 								</div>
 							) : (
 								<div className="grid gap-2 md:grid-cols-5">
-									<input value={itemDraft.stockNo} onChange={event => setItemDraft(prev => ({ ...prev, stockNo: event.target.value }))} placeholder="Stock/Property No." className="rounded-md border px-3 py-2 text-sm" />
-									<input value={itemDraft.unit} onChange={event => setItemDraft(prev => ({ ...prev, unit: event.target.value }))} placeholder="Unit" className="rounded-md border px-3 py-2 text-sm" />
-									<input value={itemDraft.description} onChange={event => setItemDraft(prev => ({ ...prev, description: event.target.value }))} placeholder="Description *" className="rounded-md border px-3 py-2 text-sm" />
-									<input type="number" min={1} value={itemDraft.quantity} onChange={event => setItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
-									<input type="number" min={0} value={itemDraft.unitCost} onChange={event => setItemDraft(prev => ({ ...prev, unitCost: event.target.value }))} placeholder="Unit Cost" className="rounded-md border px-3 py-2 text-sm" />
+									<input
+										value={itemDraft.stockNo}
+										onChange={event =>
+											setItemDraft(prev => ({ ...prev, stockNo: event.target.value }))
+										}
+										placeholder="Stock/Property No."
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
+									<input
+										value={itemDraft.unit}
+										onChange={event =>
+											setItemDraft(prev => ({ ...prev, unit: event.target.value }))
+										}
+										placeholder="Unit"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
+									<input
+										value={itemDraft.description}
+										onChange={event =>
+											setItemDraft(prev => ({ ...prev, description: event.target.value }))
+										}
+										placeholder="Description *"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
+									<input
+										type="number"
+										min={1}
+										value={itemDraft.quantity}
+										onChange={event =>
+											setItemDraft(prev => ({ ...prev, quantity: event.target.value }))
+										}
+										placeholder="Qty"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
+									<input
+										type="number"
+										min={0}
+										value={itemDraft.unitCost}
+										onChange={event =>
+											setItemDraft(prev => ({ ...prev, unitCost: event.target.value }))
+										}
+										placeholder="Unit Cost"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
 								</div>
 							)}
-							<button onClick={addItem} className="rounded-md bg-primary px-3 py-2 text-sm text-white">Add Item</button>
+							<button
+								onClick={addItem}
+								className="bg-primary rounded-md px-3 py-2 text-sm text-white"
+							>
+								Add Item
+							</button>
 						</TabsContent>
 					</Tabs>
 				}
 				preview={
 					<div className="rounded-md border bg-white p-6">
-						<h4 className="mb-4 text-center text-4xl font-semibold tracking-wide">PURCHASE REQUEST</h4>
+						<h4 className="mb-4 text-center text-4xl font-semibold tracking-wide">
+							PURCHASE REQUEST
+						</h4>
 						<div className="mb-2 grid grid-cols-2 gap-2 text-xs">
 							<p>Entity Name: {basicForm.entityName || "-"}</p>
 							<p>Fund Cluster: {basicForm.fundCluster || "-"}</p>
@@ -685,7 +984,9 @@ export default function Page() {
 									<td className="border p-2">Date: {new Date().toLocaleDateString("en-PH")}</td>
 								</tr>
 								<tr>
-									<td className="border p-2" colSpan={2}>Responsibility Center Code: {basicForm.responsibilityCenterCode || "-"}</td>
+									<td className="border p-2" colSpan={2}>
+										Responsibility Center Code: {basicForm.responsibilityCenterCode || "-"}
+									</td>
 									<td className="border p-2">Fund Type: {basicForm.fundType || "-"}</td>
 								</tr>
 							</tbody>
@@ -709,13 +1010,21 @@ export default function Page() {
 										<td className="border p-2">{item.unit}</td>
 										<td className="border p-2">{item.description}</td>
 										<td className="border p-2 text-right">{item.quantity}</td>
-										<td className="border p-2 text-right">{formatCurrency(Number(item.unitCost))}</td>
-										<td className="border p-2 text-right">{formatCurrency(Number(item.quantity) * Number(item.unitCost))}</td>
+										<td className="border p-2 text-right">
+											{formatCurrency(Number(item.unitCost))}
+										</td>
+										<td className="border p-2 text-right">
+											{formatCurrency(Number(item.quantity) * Number(item.unitCost))}
+										</td>
 									</tr>
 								))}
 								<tr>
-									<td className="border p-2 text-right font-semibold" colSpan={5}>TOTAL</td>
-									<td className="border p-2 text-right font-semibold">{formatCurrency(totalCost)}</td>
+									<td className="border p-2 text-right font-semibold" colSpan={5}>
+										TOTAL
+									</td>
+									<td className="border p-2 text-right font-semibold">
+										{formatCurrency(totalCost)}
+									</td>
 								</tr>
 							</tbody>
 						</table>
@@ -756,13 +1065,23 @@ export default function Page() {
 				onReset={() => {
 					setEditBasicForm({ ...EMPTY_BASIC_FORM })
 					setEditItems([])
-					setEditItemDraft({ useManualEntry: false, itemId: "", stockNo: "", unit: "", description: "", quantity: "1", unitCost: "0" })
+					setEditItemDraft({
+						useManualEntry: false,
+						itemId: "",
+						stockNo: "",
+						unit: "",
+						description: "",
+						quantity: "1",
+						unitCost: "0",
+					})
 					setEditActiveTab("basic")
 					setEditError(null)
 				}}
 				error={editError}
 				loading={updateMutation.isPending}
-				onCreate={async () => { await saveEditedPr() }}
+				onCreate={async () => {
+					await saveEditedPr()
+				}}
 				form={
 					<Tabs value={editActiveTab} onValueChange={setEditActiveTab}>
 						<TabsList className="grid w-full grid-cols-2">
@@ -772,40 +1091,118 @@ export default function Page() {
 
 						<TabsContent value="basic" className="mt-4 space-y-3">
 							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
-								<p className="text-xs font-medium text-muted-foreground">PR Number</p>
+								<p className="text-muted-foreground text-xs font-medium">PR Number</p>
 								<p className="text-sm font-semibold">{editRecordId ?? ""}</p>
 							</div>
 
-							<input value={editBasicForm.projectTitle} onChange={event => setEditBasicForm(prev => ({ ...prev, projectTitle: event.target.value }))} placeholder="Project Title *" className="w-full rounded-md border px-3 py-2 text-sm" />
-							<textarea value={editBasicForm.purpose} onChange={event => setEditBasicForm(prev => ({ ...prev, purpose: event.target.value }))} placeholder="Purpose *" className="w-full rounded-md border px-3 py-2 text-sm" rows={3} />
-							<input value={editBasicForm.entityName} onChange={event => setEditBasicForm(prev => ({ ...prev, entityName: event.target.value }))} placeholder="Entity Name *" className="w-full rounded-md border px-3 py-2 text-sm" />
-							<select value={editBasicForm.fundCluster} onChange={event => setEditBasicForm(prev => ({ ...prev, fundCluster: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
+							<input
+								value={editBasicForm.projectTitle}
+								onChange={event =>
+									setEditBasicForm(prev => ({ ...prev, projectTitle: event.target.value }))
+								}
+								placeholder="Project Title *"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
+							<textarea
+								value={editBasicForm.purpose}
+								onChange={event =>
+									setEditBasicForm(prev => ({ ...prev, purpose: event.target.value }))
+								}
+								placeholder="Purpose *"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+								rows={3}
+							/>
+							<input
+								value={editBasicForm.entityName}
+								onChange={event =>
+									setEditBasicForm(prev => ({ ...prev, entityName: event.target.value }))
+								}
+								placeholder="Entity Name *"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
+							<select
+								value={editBasicForm.fundCluster}
+								onChange={event =>
+									setEditBasicForm(prev => ({ ...prev, fundCluster: event.target.value }))
+								}
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							>
 								<option value="">Select fund cluster (required)</option>
 								<option>Regular Agency Fund</option>
 								<option>Trust Fund</option>
 								<option>Special Account</option>
 							</select>
 							<div className="grid gap-2 md:grid-cols-2">
-								<select value={editBasicForm.fundSource} onChange={event => setEditBasicForm(prev => ({ ...prev, fundSource: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
+								<select
+									value={editBasicForm.fundSource}
+									onChange={event =>
+										setEditBasicForm(prev => ({ ...prev, fundSource: event.target.value }))
+									}
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								>
 									<option value="">Select fund source (required)</option>
 									<option>MOOE</option>
 									<option>Capital Outlay</option>
 								</select>
-								<select value={editBasicForm.fundType} onChange={event => setEditBasicForm(prev => ({ ...prev, fundType: event.target.value }))} className="w-full rounded-md border px-3 py-2 text-sm">
+								<select
+									value={editBasicForm.fundType}
+									onChange={event =>
+										setEditBasicForm(prev => ({ ...prev, fundType: event.target.value }))
+									}
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								>
 									<option value="">Select fund type (required)</option>
 									<option>General Fund</option>
 									<option>Special Purpose Fund</option>
 								</select>
 							</div>
 							<div className="grid gap-2 md:grid-cols-2">
-								<input value={editBasicForm.officeSection} onChange={event => setEditBasicForm(prev => ({ ...prev, officeSection: event.target.value }))} placeholder="Office/Section *" className="w-full rounded-md border px-3 py-2 text-sm" />
-								<input value={editBasicForm.responsibilityCenterCode} onChange={event => setEditBasicForm(prev => ({ ...prev, responsibilityCenterCode: event.target.value }))} placeholder="Responsibility Center Code" className="w-full rounded-md border px-3 py-2 text-sm" />
+								<input
+									value={editBasicForm.officeSection}
+									onChange={event =>
+										setEditBasicForm(prev => ({ ...prev, officeSection: event.target.value }))
+									}
+									placeholder="Office/Section *"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
+								<input
+									value={editBasicForm.responsibilityCenterCode}
+									onChange={event =>
+										setEditBasicForm(prev => ({
+											...prev,
+											responsibilityCenterCode: event.target.value,
+										}))
+									}
+									placeholder="Responsibility Center Code"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
 							</div>
 							<div className="grid gap-2 md:grid-cols-2">
-								<input value={editBasicForm.requestedBy} onChange={event => setEditBasicForm(prev => ({ ...prev, requestedBy: event.target.value }))} placeholder="Requested By" className="w-full rounded-md border px-3 py-2 text-sm" />
-								<input value={editBasicForm.designation} onChange={event => setEditBasicForm(prev => ({ ...prev, designation: event.target.value }))} placeholder="Designation" className="w-full rounded-md border px-3 py-2 text-sm" />
+								<input
+									value={editBasicForm.requestedBy}
+									onChange={event =>
+										setEditBasicForm(prev => ({ ...prev, requestedBy: event.target.value }))
+									}
+									placeholder="Requested By"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
+								<input
+									value={editBasicForm.designation}
+									onChange={event =>
+										setEditBasicForm(prev => ({ ...prev, designation: event.target.value }))
+									}
+									placeholder="Designation"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
 							</div>
-							<input value={editBasicForm.approvedBy} onChange={event => setEditBasicForm(prev => ({ ...prev, approvedBy: event.target.value }))} placeholder="Approved By" className="w-full rounded-md border px-3 py-2 text-sm" />
+							<input
+								value={editBasicForm.approvedBy}
+								onChange={event =>
+									setEditBasicForm(prev => ({ ...prev, approvedBy: event.target.value }))
+								}
+								placeholder="Approved By"
+								className="w-full rounded-md border px-3 py-2 text-sm"
+							/>
 						</TabsContent>
 
 						<TabsContent value="items" className="mt-4 space-y-3">
@@ -829,14 +1226,27 @@ export default function Page() {
 												<td className="border p-2">{item.unit}</td>
 												<td className="border p-2">{item.description}</td>
 												<td className="border p-2 text-right">{item.quantity}</td>
-												<td className="border p-2 text-right">{formatCurrency(Number(item.unitCost))}</td>
-												<td className="border p-2 text-right">{formatCurrency(Number(item.quantity) * Number(item.unitCost))}</td>
-												<td className="border p-2"><button onClick={() => setEditItems(prev => prev.filter(i => i.id !== item.id))} className="rounded border px-2 py-1 text-xs">Remove</button></td>
+												<td className="border p-2 text-right">
+													{formatCurrency(Number(item.unitCost))}
+												</td>
+												<td className="border p-2 text-right">
+													{formatCurrency(Number(item.quantity) * Number(item.unitCost))}
+												</td>
+												<td className="border p-2">
+													<button
+														onClick={() => setEditItems(prev => prev.filter(i => i.id !== item.id))}
+														className="rounded border px-2 py-1 text-xs"
+													>
+														Remove
+													</button>
+												</td>
 											</tr>
 										))}
 										{editItems.length === 0 && (
 											<tr>
-												<td className="border p-3 text-center text-muted-foreground" colSpan={7}>No items added yet.</td>
+												<td className="text-muted-foreground border p-3 text-center" colSpan={7}>
+													No items added yet.
+												</td>
 											</tr>
 										)}
 									</tbody>
@@ -848,10 +1258,18 @@ export default function Page() {
 									<input
 										type="checkbox"
 										checked={editItemDraft.useManualEntry}
-										onChange={e => setEditItemDraft(prev => ({ ...prev, useManualEntry: e.target.checked, itemId: "" }))}
+										onChange={e =>
+											setEditItemDraft(prev => ({
+												...prev,
+												useManualEntry: e.target.checked,
+												itemId: "",
+											}))
+										}
 										className="h-4 w-4"
 									/>
-									<span className="font-medium text-muted-foreground">Manual Entry (Skip Catalog)</span>
+									<span className="text-muted-foreground font-medium">
+										Manual Entry (Skip Catalog)
+									</span>
 								</label>
 							</div>
 
@@ -859,28 +1277,87 @@ export default function Page() {
 								<div className="grid gap-2 md:grid-cols-3">
 									<select
 										value={editItemDraft.itemId}
-										onChange={event => setEditItemDraft(prev => ({ ...prev, itemId: event.target.value }))}
+										onChange={event =>
+											setEditItemDraft(prev => ({ ...prev, itemId: event.target.value }))
+										}
 										className="rounded-md border px-3 py-2 text-sm md:col-span-2"
 									>
-										<option value="">{catalogItems.length === 0 ? "No items in catalog — use Manual Entry" : "— Select Item from Catalog —"}</option>
+										<option value="">
+											{catalogItems.length === 0
+												? "No items in catalog — use Manual Entry"
+												: "— Select Item from Catalog —"}
+										</option>
 										{catalogItems.map(item => (
 											<option key={item.id} value={item.id}>
 												{item.stockNo} — {item.description} ({item.unit})
 											</option>
 										))}
 									</select>
-									<input type="number" min={1} value={editItemDraft.quantity} onChange={event => setEditItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
+									<input
+										type="number"
+										min={1}
+										value={editItemDraft.quantity}
+										onChange={event =>
+											setEditItemDraft(prev => ({ ...prev, quantity: event.target.value }))
+										}
+										placeholder="Qty"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
 								</div>
 							) : (
 								<div className="grid gap-2 md:grid-cols-5">
-									<input value={editItemDraft.stockNo} onChange={event => setEditItemDraft(prev => ({ ...prev, stockNo: event.target.value }))} placeholder="Stock/Property No." className="rounded-md border px-3 py-2 text-sm" />
-									<input value={editItemDraft.unit} onChange={event => setEditItemDraft(prev => ({ ...prev, unit: event.target.value }))} placeholder="Unit" className="rounded-md border px-3 py-2 text-sm" />
-									<input value={editItemDraft.description} onChange={event => setEditItemDraft(prev => ({ ...prev, description: event.target.value }))} placeholder="Description *" className="rounded-md border px-3 py-2 text-sm" />
-									<input type="number" min={1} value={editItemDraft.quantity} onChange={event => setEditItemDraft(prev => ({ ...prev, quantity: event.target.value }))} placeholder="Qty" className="rounded-md border px-3 py-2 text-sm" />
-									<input type="number" min={0} value={editItemDraft.unitCost} onChange={event => setEditItemDraft(prev => ({ ...prev, unitCost: event.target.value }))} placeholder="Unit Cost" className="rounded-md border px-3 py-2 text-sm" />
+									<input
+										value={editItemDraft.stockNo}
+										onChange={event =>
+											setEditItemDraft(prev => ({ ...prev, stockNo: event.target.value }))
+										}
+										placeholder="Stock/Property No."
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
+									<input
+										value={editItemDraft.unit}
+										onChange={event =>
+											setEditItemDraft(prev => ({ ...prev, unit: event.target.value }))
+										}
+										placeholder="Unit"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
+									<input
+										value={editItemDraft.description}
+										onChange={event =>
+											setEditItemDraft(prev => ({ ...prev, description: event.target.value }))
+										}
+										placeholder="Description *"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
+									<input
+										type="number"
+										min={1}
+										value={editItemDraft.quantity}
+										onChange={event =>
+											setEditItemDraft(prev => ({ ...prev, quantity: event.target.value }))
+										}
+										placeholder="Qty"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
+									<input
+										type="number"
+										min={0}
+										value={editItemDraft.unitCost}
+										onChange={event =>
+											setEditItemDraft(prev => ({ ...prev, unitCost: event.target.value }))
+										}
+										placeholder="Unit Cost"
+										className="rounded-md border px-3 py-2 text-sm"
+									/>
 								</div>
 							)}
-							<button onClick={addEditItem} className="rounded-md bg-primary px-3 py-2 text-sm text-white">Add Item</button>
+							<button
+								onClick={addEditItem}
+								className="bg-primary rounded-md px-3 py-2 text-sm text-white"
+							>
+								Add Item
+							</button>
 						</TabsContent>
 					</Tabs>
 				}

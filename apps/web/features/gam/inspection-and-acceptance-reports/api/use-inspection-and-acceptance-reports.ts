@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-const IAR_BASE_URL = "/api/v1/inspection-and-acceptance-reports"
+const IAR_BASE_URL = "/api/proxy/v1/inspection-and-acceptance-reports"
 
 export type InspectionAndAcceptanceReportRecord = {
 	id: number
@@ -84,15 +84,31 @@ async function ensureOk<T>(response: Response): Promise<T> {
 	return response.json() as Promise<T>
 }
 
+function toReadableError(error: unknown, action: string): Error {
+	if (error instanceof Error) {
+		if (error.message === "Failed to fetch") {
+			return new Error(
+				`${action} failed: unable to reach API proxy (${IAR_BASE_URL}). Check web/backend servers and env API URL settings.`
+			)
+		}
+		return error
+	}
+	return new Error(`${action} failed due to an unknown network error.`)
+}
+
 export function useInspectionAndAcceptanceReportsQuery() {
 	return useQuery({
 		queryKey: iarKeys.list(),
 		queryFn: async () => {
-			const response = await fetch(IAR_BASE_URL, { 
-				cache: "no-store",
-				credentials: "include"
-			})
-			return ensureOk<InspectionAndAcceptanceReportRecord[]>(response)
+			try {
+				const response = await fetch(IAR_BASE_URL, {
+					cache: "no-store",
+					credentials: "include",
+				})
+				return ensureOk<InspectionAndAcceptanceReportRecord[]>(response)
+			} catch (error) {
+				throw toReadableError(error, "Load IAR")
+			}
 		},
 	})
 }
@@ -101,13 +117,17 @@ export function useCreateInspectionAndAcceptanceReportMutation() {
 	const queryClient = useQueryClient()
 	return useMutation({
 		mutationFn: async (payload: InspectionAndAcceptanceReportPayload) => {
-			const response = await fetch(IAR_BASE_URL, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload),
-				credentials: "include"
-			})
-			return ensureOk<InspectionAndAcceptanceReportRecord>(response)
+			try {
+				const response = await fetch(IAR_BASE_URL, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(payload),
+					credentials: "include",
+				})
+				return ensureOk<InspectionAndAcceptanceReportRecord>(response)
+			} catch (error) {
+				throw toReadableError(error, "Create IAR")
+			}
 		},
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: iarKeys.all })
@@ -125,13 +145,17 @@ export function useUpdateInspectionAndAcceptanceReportMutation() {
 			id: number
 			payload: Partial<InspectionAndAcceptanceReportPayload>
 		}) => {
-			const response = await fetch(`${IAR_BASE_URL}/${id}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload),
-				credentials: "include"
-			})
-			return ensureOk<InspectionAndAcceptanceReportRecord>(response)
+			try {
+				const response = await fetch(`${IAR_BASE_URL}/${id}`, {
+					method: "PATCH",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(payload),
+					credentials: "include",
+				})
+				return ensureOk<InspectionAndAcceptanceReportRecord>(response)
+			} catch (error) {
+				throw toReadableError(error, "Update IAR")
+			}
 		},
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: iarKeys.all })
@@ -143,11 +167,15 @@ export function useDeleteInspectionAndAcceptanceReportMutation() {
 	const queryClient = useQueryClient()
 	return useMutation({
 		mutationFn: async (id: number) => {
-			const response = await fetch(`${IAR_BASE_URL}/${id}`, {
-				method: "DELETE",
-				credentials: "include"
-			})
-			return ensureOk<{ ok: boolean; id: number }>(response)
+			try {
+				const response = await fetch(`${IAR_BASE_URL}/${id}`, {
+					method: "DELETE",
+					credentials: "include",
+				})
+				return ensureOk<{ ok: boolean; id: number }>(response)
+			} catch (error) {
+				throw toReadableError(error, "Delete IAR")
+			}
 		},
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: iarKeys.all })

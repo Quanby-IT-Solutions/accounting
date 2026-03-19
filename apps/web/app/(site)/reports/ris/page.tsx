@@ -3,15 +3,17 @@
 import { useMemo, useRef, useState } from "react"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
-import { EditModal } from "@/core/components/data-table/edit-modal"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { UserStoryModal } from "@/features/gam/components/user-story-modal"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
 import { RisCreateForm } from "./components/ris-create-form"
@@ -89,6 +91,21 @@ type BatchAllocation = {
 	batchNo: string
 	qty: number
 	expiryDate?: string
+}
+
+type AppNotification = {
+	id: string
+	title: string
+	message: string
+	createdAt: string
+	audience: "all" | "supply" | "enduser"
+	readByRoles: string[]
+}
+
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
 }
 
 // ─── Picking plan utility ─────────────────────────────────────────────────────
@@ -356,9 +373,14 @@ export default function Page() {
 		collectionKey: "items-v3",
 		initialValue: [],
 	})
-	const { value: inventoryMovements, setValue: setInventoryMovements } = useGamCollectionState<StockMovement[]>({
+	const { setValue: setInventoryMovements } = useGamCollectionState<StockMovement[]>({
 		moduleKey: "supply-inventory-item",
 		collectionKey: "movements-v3",
+		initialValue: [],
+	})
+	const { setValue: setNotifications } = useGamCollectionState<AppNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
 		initialValue: [],
 	})
 
@@ -373,19 +395,16 @@ export default function Page() {
 	const [itemDraft, setItemDraft] = useState({ ...EMPTY_ITEM_DRAFT })
 	const [formError, setFormError] = useState<string | null>(null)
 	const previewContentRef = useRef<HTMLDivElement>(null)
+	const notificationSequenceRef = useRef(1)
 
 	const [viewRecord, setViewRecord] = useState<RisRecord | null>(null)
 	const [isViewOpen, setIsViewOpen] = useState(false)
-	const [isEditOpen, setIsEditOpen] = useState(false)
-	const [editRecordId, setEditRecordId] = useState<string | null>(null)
-	const [editBasicForm, setEditBasicForm] = useState({ ...EMPTY_BASIC_FORM })
-	const [editItems, setEditItems] = useState<RisItem[]>([])
-	const [editItemDraft, setEditItemDraft] = useState({ ...EMPTY_ITEM_DRAFT })
-	const [editActiveTab, setEditActiveTab] = useState("basic")
-	const [editError, setEditError] = useState<string | null>(null)
+	const [approveRecord, setApproveRecord] = useState<RisRecord | null>(null)
+	const [approveItems, setApproveItems] = useState<RisItem[]>([])
+	const [approveError, setApproveError] = useState<string | null>(null)
 
 	const { data: session } = authClient.useSession()
-	const userRole = ((session?.user as any)?.role as string) ?? "supply"
+	const userRole = extractRole(session?.user) ?? "supply"
 	const isEnduser = userRole === "enduser"
 
 	const filteredRecords = useMemo(() => {
@@ -403,6 +422,7 @@ export default function Page() {
 			draft: records.filter(record => record.status === "Draft").length,
 			submitted: records.filter(record => record.status === "Submitted").length,
 			approved: records.filter(record => record.status === "Approved").length,
+			returned: records.filter(record => record.status === "Returned").length,
 		}
 	}, [records])
 
@@ -451,16 +471,6 @@ export default function Page() {
 		setIsViewOpen(true)
 	}
 
-	function openEditModal(record: RisRecord) {
-		setEditRecordId(record.id)
-		setEditBasicForm(toBasicForm(record))
-		setEditItems(record.items)
-		setEditItemDraft({ ...EMPTY_ITEM_DRAFT })
-		setEditActiveTab("basic")
-		setEditError(null)
-		setIsEditOpen(true)
-	}
-
 	async function handleDownloadPreview() {
     if (!previewContentRef.current) return
     const canvas = await html2canvas(previewContentRef.current, { scale: 2 })
@@ -489,59 +499,6 @@ const previewContent = (
     </div>
 )
 
-	function saveEditedRis() {
-		if (!editRecordId) return
-		setEditError(null)
-		if (
-			editBasicForm.entityName.trim().length === 0 ||
-			editBasicForm.fundCluster.trim().length === 0 ||
-			editBasicForm.division.trim().length === 0 ||
-			editBasicForm.officeName.trim().length === 0 ||
-			editBasicForm.risDate.trim().length === 0
-		) {
-			setEditError("Complete all required basic information fields.")
-			setEditActiveTab("basic")
-			return
-		}
-		if (editItems.length === 0) {
-			setEditError("Add at least one item before saving.")
-			setEditActiveTab("items")
-			return
-		}
-
-		setRecords(prev =>
-			prev.map(record => {
-				if (record.id !== editRecordId) return record
-				return {
-					...record,
-					...{
-						entityName: editBasicForm.entityName.trim(),
-						fundCluster: editBasicForm.fundCluster.trim(),
-						division: editBasicForm.division.trim(),
-						responsibilityCenterCode: editBasicForm.responsibilityCenterCode.trim(),
-						officeName: editBasicForm.officeName.trim(),
-						risDate: editBasicForm.risDate,
-						issueDate: editBasicForm.issueDate,
-						purpose: editBasicForm.purpose.trim(),
-						requestedByName: editBasicForm.requestedByName.trim(),
-						requestedByDesignation: editBasicForm.requestedByDesignation.trim(),
-						requestedByDate: editBasicForm.requestedByDate,
-						approvedByName: editBasicForm.approvedByName.trim(),
-						approvedByDesignation: editBasicForm.approvedByDesignation.trim(),
-						approvedByDate: editBasicForm.approvedByDate,
-						issuedByName: editBasicForm.issuedByName.trim(),
-						issuedByDesignation: editBasicForm.issuedByDesignation.trim(),
-						issuedByDate: editBasicForm.issuedByDate,
-						receivedByName: editBasicForm.receivedByName.trim(),
-						receivedByDesignation: editBasicForm.receivedByDesignation.trim(),
-						receivedByDate: editBasicForm.receivedByDate,
-						items: editItems,
-					},
-				}
-			})
-		)
-		setIsEditOpen(false)
-	}
 
 	function openCreateModal() {
 		setRisNo(generateRisNo(records.length + 1))
@@ -612,6 +569,19 @@ const previewContent = (
 		setItems(prev => prev.filter(item => item.id !== id).map((item, index) => ({ ...item, lineNo: index + 1 })))
 	}
 
+	function pushNotification(title: string, message: string, audience: AppNotification["audience"] = "all") {
+		const sequence = notificationSequenceRef.current++
+		const notification: AppNotification = {
+			id: `notif-${sequence}`,
+			title,
+			message,
+			createdAt: new Date().toISOString(),
+			audience,
+			readByRoles: [],
+		}
+		setNotifications(prev => [notification, ...prev].slice(0, 150))
+	}
+
 	function createRequisitionAndIssueSlip() {
 		setFormError(null)
 		if (
@@ -631,109 +601,158 @@ const previewContent = (
 			return false
 		}
 
+		const newRecord: RisRecord = {
+			id: String(records.length + 1),
+			risNo,
+			entityName: basicForm.entityName.trim(),
+			fundCluster: basicForm.fundCluster.trim(),
+			division: basicForm.division.trim(),
+			responsibilityCenterCode: basicForm.responsibilityCenterCode.trim(),
+			officeName: basicForm.officeName.trim(),
+			risDate: basicForm.risDate,
+			issueDate: basicForm.issueDate,
+			purpose: basicForm.purpose.trim(),
+			requestedByName: basicForm.requestedByName.trim() || "END USER",
+			requestedByDesignation: basicForm.requestedByDesignation.trim(),
+			requestedByDate: basicForm.requestedByDate,
+			approvedByName: basicForm.approvedByName.trim(),
+			approvedByDesignation: basicForm.approvedByDesignation.trim(),
+			approvedByDate: basicForm.approvedByDate,
+			issuedByName: basicForm.issuedByName.trim(),
+			issuedByDesignation: basicForm.issuedByDesignation.trim(),
+			issuedByDate: basicForm.issuedByDate,
+			receivedByName: basicForm.receivedByName.trim(),
+			receivedByDesignation: basicForm.receivedByDesignation.trim(),
+			receivedByDate: basicForm.receivedByDate,
+			items,
+			status: "Submitted",
+			createdAt: new Date().toISOString(),
+		}
+
 		setRecords(prev => [
 			{
+				...newRecord,
 				id: String(prev.length + 1),
-				risNo,
-				entityName: basicForm.entityName.trim(),
-				fundCluster: basicForm.fundCluster.trim(),
-				division: basicForm.division.trim(),
-				responsibilityCenterCode: basicForm.responsibilityCenterCode.trim(),
-				officeName: basicForm.officeName.trim(),
-				risDate: basicForm.risDate,
-				issueDate: basicForm.issueDate,
-				purpose: basicForm.purpose.trim(),
-				requestedByName: basicForm.requestedByName.trim() || "END USER",
-				requestedByDesignation: basicForm.requestedByDesignation.trim(),
-				requestedByDate: basicForm.requestedByDate,
-				approvedByName: basicForm.approvedByName.trim(),
-				approvedByDesignation: basicForm.approvedByDesignation.trim(),
-				approvedByDate: basicForm.approvedByDate,
-				issuedByName: basicForm.issuedByName.trim(),
-				issuedByDesignation: basicForm.issuedByDesignation.trim(),
-				issuedByDate: basicForm.issuedByDate,
-				receivedByName: basicForm.receivedByName.trim(),
-				receivedByDesignation: basicForm.receivedByDesignation.trim(),
-				receivedByDate: basicForm.receivedByDate,
-				items,
-				status: isEnduser ? "Submitted" : "Draft",
-				createdAt: new Date().toISOString(),
 			},
 			...prev,
 		])
+		pushNotification(
+			"New RIS Submitted",
+			`${newRecord.risNo} was submitted by ${newRecord.requestedByName}.`,
+			"all",
+		)
 
 		return true
 	}
 
-	function updateStatus(id: string, status: RisStatus) {
+	function openApproveModal(record: RisRecord) {
+		setApproveRecord(record)
+		setApproveItems(record.items.map(item => ({ ...item })))
+		setApproveError(null)
+	}
+
+	function approveRecordWithIssuance(id: string, approvedItems: RisItem[]) {
 		const record = records.find(r => r.id === id)
+		if (!record) throw new Error("RIS record not found.")
 
-		if (status === "Approved" && record) {
-			const today = new Date().toISOString().slice(0, 10)
-			const ts = Date.now()
+		const today = new Date().toISOString().slice(0, 10)
 
-			// Compute picking plans for each item and apply deductions
-			let updatedItems = [...inventoryItems]
-			let updatedLots = [...batchLots]
-			const newMovements: StockMovement[] = []
+		let updatedItems = [...inventoryItems]
+		let updatedLots = [...batchLots]
+		const newMovements: StockMovement[] = []
 
-			record.items.forEach((item, idx) => {
-				if (item.issuedQty <= 0 || item.stockNo.trim().length === 0) return
+		approvedItems.forEach((item, idx) => {
+			if (item.issuedQty <= 0 || item.stockNo.trim().length === 0) return
 
-				const { allocations } = computePickingPlan(item.stockNo, item.issuedQty, updatedLots, pickingRules, updatedItems, (item.pickingCriteria as PickingPolicy | undefined) || undefined)
-				if (allocations.length === 0) return
+			const { allocations } = computePickingPlan(
+				item.stockNo,
+				item.issuedQty,
+				updatedLots,
+				pickingRules,
+				updatedItems,
+				(item.pickingCriteria as PickingPolicy | undefined) || undefined,
+			)
+			if (allocations.length === 0) return
 
-				// Deduct from batch lots
-				allocations.forEach(alloc => {
-					updatedLots = updatedLots.map(lot => {
-						if (lot.batchNo !== alloc.batchNo || lot.itemCode !== item.stockNo) return lot
-						const newOnHand = Math.max(0, lot.onHand - alloc.qty)
-						return { ...lot, onHand: newOnHand, status: newOnHand === 0 ? "Depleted" : lot.status }
-					})
-				})
-
-				// Deduct from inventory item quantity and create movement
-				updatedItems = updatedItems.map(inv => {
-					if (inv.itemCode !== item.stockNo) return inv
-					const newQty = Math.max(0, inv.quantity - item.issuedQty)
-					const stockStatus =
-						newQty <= 0 ? "Out of Stock" : newQty <= inv.minStock ? "Low Stock" : "In Stock"
-					newMovements.push({
-						id: `MOV-RIS-${ts}-${idx}`,
-						date: today,
-						itemId: inv.id,
-						itemCode: inv.itemCode,
-						description: inv.description,
-						documentType: "RIS",
-						quantity: item.issuedQty,
-						referenceDoc: record.risNo,
-						enteredBy: record.issuedByName || "supply.officer",
-						qtyBefore: inv.quantity,
-						qtyAfter: newQty,
-						remarks: `Issued via ${record.risNo} — ${item.description}`,
-					})
-					return { ...inv, quantity: newQty, stockStatus, updatedAt: today }
+			allocations.forEach(alloc => {
+				updatedLots = updatedLots.map(lot => {
+					if (lot.batchNo !== alloc.batchNo || lot.itemCode !== item.stockNo) return lot
+					const newOnHand = Math.max(0, lot.onHand - alloc.qty)
+					return { ...lot, onHand: newOnHand, status: newOnHand === 0 ? "Depleted" : lot.status }
 				})
 			})
 
-			setInventoryItems(updatedItems)
-			setBatchLots(updatedLots)
-			setInventoryMovements(prev => [...prev, ...newMovements])
+			updatedItems = updatedItems.map(inv => {
+				if (inv.itemCode !== item.stockNo) return inv
+				const newQty = Math.max(0, inv.quantity - item.issuedQty)
+				const stockStatus = newQty <= 0 ? "Out of Stock" : newQty <= inv.minStock ? "Low Stock" : "In Stock"
+				newMovements.push({
+					id: `MOV-RIS-${record.id}-${idx}`,
+					date: today,
+					itemId: inv.id,
+					itemCode: inv.itemCode,
+					description: inv.description,
+					documentType: "RIS",
+					quantity: item.issuedQty,
+					referenceDoc: record.risNo,
+					enteredBy: record.issuedByName || "supply.officer",
+					qtyBefore: inv.quantity,
+					qtyAfter: newQty,
+					remarks: `Issued via ${record.risNo} — ${item.description}`,
+				})
+				return { ...inv, quantity: newQty, stockStatus, updatedAt: today }
+			})
+		})
+
+		setInventoryItems(updatedItems)
+		setBatchLots(updatedLots)
+		setInventoryMovements(prev => [...prev, ...newMovements])
+		setRecords(prev => prev.map(row => (row.id === id ? { ...row, status: "Approved", items: approvedItems } : row)))
+		pushNotification("RIS Approved", `${record.risNo} has been approved and issued.`, "all")
+	}
+
+	function confirmApprove() {
+		if (!approveRecord) return
+
+		const hasInvalidQty = approveItems.some(item => item.issuedQty < 0 || item.issuedQty > item.requestedQty)
+		if (hasInvalidQty) {
+			setApproveError("Issued quantity must be between 0 and requested quantity.")
+			return
+		}
+		const totalIssued = approveItems.reduce((sum, item) => sum + item.issuedQty, 0)
+		if (totalIssued <= 0) {
+			setApproveError("Set at least one issued quantity greater than zero.")
+			return
 		}
 
-		setRecords(prev => prev.map(record => (record.id === id ? { ...record, status } : record)))
+		const loadingId = toast.loading("Approving RIS...")
+		try {
+			approveRecordWithIssuance(approveRecord.id, approveItems)
+			toast.success("RIS approved successfully.", { id: loadingId })
+			setApproveRecord(null)
+			setApproveItems([])
+			setApproveError(null)
+		} catch (error) {
+			const message = error instanceof Error ? error.message : "Failed to approve RIS."
+			toast.error(message, { id: loadingId })
+		}
 	}
 
-	function deleteRecord(id: string) {
-		setRecords(prev => prev.filter(record => record.id !== id))
+	function returnRecord(id: string) {
+		const target = records.find(record => record.id === id)
+		if (!target) return
+		const loadingId = toast.loading("Returning RIS...")
+		setRecords(prev => prev.map(record => (record.id === id ? { ...record, status: "Returned" } : record)))
+		pushNotification("RIS Returned", `${target.risNo} was returned by Supply for revision.`, "all")
+		toast.success("RIS returned successfully.", { id: loadingId })
 	}
 
-	const headerActions = (
+	const headerActions = isEnduser ? (
 		<ModuleHeaderActions
-			createLabel={isEnduser ? "Submit Request" : "Create RIS"}
+			createLabel="Submit Request"
 			onCreate={openCreateModal}
 			storyTitle="Requisition and Issue Slip User Stories"
-			story={isEnduser ? "As an End User, I want to submit requisition requests so that supply officers can process and issue the items I need." : "As a Supply Officer, I want to create and track Requisition and Issue Slips so that stock releases are controlled with proper approvals and issuance records."}
+			story="As an End User, I want to submit requisition requests so that supply officers can process and issue the items I need."
 			regulatoryBasis="GAM Volume II prescribed Requisition and Issue Slip (RIS) form — Appendix 63."
 			schemaTables={[
 				{
@@ -764,9 +783,28 @@ const previewContent = (
 			acceptanceChecks={[
 				"Search and status filter are positioned above the RIS table.",
 				"RIS records are listed with item counts and workflow status.",
-				"Create action is available in the header and opens modal with document preview.",
+				"End user can submit requisition requests.",
 			]}
 		/>
+	) : (
+		<div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
+			<UserStoryModal
+				title="Requisition and Issue Slip User Stories"
+				story="As a Supply Officer, I want to review submitted requisitions, set issued quantities, approve, or return requests with a full document trail."
+				regulatoryBasis="GAM Volume II prescribed Requisition and Issue Slip (RIS) form — Appendix 63."
+				acceptanceChecks={[
+					"Supply cannot create RIS records.",
+					"Supply approves from a modal where issued quantity is editable.",
+					"Supply can return requests and both roles receive notifications.",
+				]}
+				schemaTables={[
+					{
+						name: "requisition_and_issue_slips",
+						columns: ["id", "risNo", "status", "items", "createdAt"],
+					},
+				]}
+			/>
+		</div>
 	)
 
 	if (isHydrating) {
@@ -788,7 +826,7 @@ const previewContent = (
 			headerChildren={headerActions}
 		>
 			<div className="space-y-4">
-				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
+				<div className="psms-stats-grid grid gap-3 md:grid-cols-5">
 					<ModuleMetricCard
 						label="Total RIS"
 						value={metrics.total}
@@ -809,6 +847,11 @@ const previewContent = (
 						value={metrics.approved}
 						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
 					/>
+					<ModuleMetricCard
+						label="Returned"
+						value={metrics.returned}
+						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
+					/>
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
@@ -819,6 +862,7 @@ const previewContent = (
 							<option value="Draft">Draft</option>
 							<option value="Submitted">Submitted</option>
 							<option value="Approved">Approved</option>
+							<option value="Returned">Returned</option>
 						</select>
 						<div className="flex justify-end md:justify-start">
 							<Button variant="secondary" size="sm" onClick={seedMockData}>
@@ -855,18 +899,36 @@ const previewContent = (
 										</td>
 										<td className="px-3 py-2 text-right">{record.items.length}</td>
 										<td className="px-3 py-2">
-											<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{record.status}</span>
+											<span
+												className={`inline-flex rounded-full px-2 py-0.5 text-xs ${
+													record.status === "Approved"
+														? "bg-emerald-100 text-emerald-700"
+														: record.status === "Submitted"
+															? "bg-blue-100 text-blue-700"
+															: record.status === "Returned"
+																? "bg-amber-100 text-amber-700"
+																: "bg-slate-100 text-slate-700"
+												}`}
+											>
+												{record.status}
+											</span>
 										</td>
 										<td className="px-3 py-2">
 											<DataTableRowActions
 												row={record}
 												onView={openViewModal}
-												onEdit={isEnduser ? undefined : openEditModal}
-												onDelete={target => deleteRecord(target.id)}
-												customActions={isEnduser ? [] : [
-													{ label: "Submit", onClick: target => updateStatus(target.id, "Submitted") },
-													{ label: "Approve", onClick: target => updateStatus(target.id, "Approved") },
-												]}
+												customActions={
+													isEnduser
+														? []
+														: record.status === "Submitted"
+															? [
+																	{ label: "Approve", onClick: target => openApproveModal(target) },
+																	{ label: "Return", onClick: target => returnRecord(target.id) },
+																]
+															: record.status === "Approved"
+																? [{ label: "Return", onClick: target => returnRecord(target.id) }]
+																: []
+												}
 											/>
 										</td>
 									</tr>
@@ -887,8 +949,18 @@ const previewContent = (
 				onReset={resetCreateForm}
 				error={formError}
 				onCreate={() => {
-					if (createRequisitionAndIssueSlip()) {
+					const loadingId = toast.loading("Saving RIS...")
+					try {
+						const created = createRequisitionAndIssueSlip()
+						if (!created) {
+							toast.error("Unable to save RIS. Complete required fields.", { id: loadingId })
+							return
+						}
 						setIsCreateOpen(false)
+						toast.success(isEnduser ? "Requisition submitted." : "RIS created.", { id: loadingId })
+					} catch (error) {
+						const message = error instanceof Error ? error.message : "Failed to save RIS."
+						toast.error(message, { id: loadingId })
 					}
 				}}
 				form={
@@ -916,82 +988,106 @@ const previewContent = (
 
 			<RisViewModal record={viewRecord} open={isViewOpen} onOpenChange={setIsViewOpen} />
 
-			<EditModal
-				title="Edit Requisition and Issue Slip"
-				description="Update header, signatories, and items for this RIS."
-				data={editRecordId}
-				open={isEditOpen}
-				onOpenChange={setIsEditOpen}
-				onSubmit={saveEditedRis}
-				submitLabel="Save RIS"
+			<Dialog
+				open={!!approveRecord}
+				onOpenChange={open => {
+					if (!open) {
+						setApproveRecord(null)
+						setApproveItems([])
+						setApproveError(null)
+					}
+				}}
 			>
-				<RisCreateForm
-					activeTab={editActiveTab}
-					onActiveTabChange={setEditActiveTab}
-					risNo={editRecordId ? records.find(r => r.id === editRecordId)?.risNo ?? risNo : risNo}
-					onRefreshRisNo={refreshRisNo}
-					basicForm={editBasicForm}
-					onBasicFieldChange={(field, value) => setEditBasicForm(prev => ({ ...prev, [field]: value }))}
-					items={editItems}
-					itemDraft={editItemDraft}
-					onItemDraftFieldChange={(field, value) => setEditItemDraft(prev => ({ ...prev, [field]: value }))}
-					onAddItem={() => {
-						setEditError(null)
-						const requestedQty = Number(editItemDraft.requestedQty)
-						const issuedQty = Number(editItemDraft.issuedQty)
-						if (
-							editItemDraft.stockNo.trim().length === 0 ||
-							editItemDraft.unit.trim().length === 0 ||
-							editItemDraft.description.trim().length === 0
-						) {
-							setEditError("Complete item fields (Stock No., Unit, Description) before adding.")
-							setEditActiveTab("items")
-							return
-						}
-						if (!Number.isFinite(requestedQty) || requestedQty <= 0) {
-							setEditError("Requested quantity must be greater than zero.")
-							setEditActiveTab("items")
-							return
-						}
-						if (!Number.isFinite(issuedQty) || issuedQty < 0) {
-							setEditError("Issued quantity must be zero or greater.")
-							setEditActiveTab("items")
-							return
-						}
-
-						setEditItems(prev => [
-							...prev,
-							{
-								id: `ITEM-${String(prev.length + 1).padStart(3, "0")}`,
-								lineNo: prev.length + 1,
-								stockNo: editItemDraft.stockNo.trim(),
-								unit: editItemDraft.unit.trim(),
-								description: editItemDraft.description.trim(),
-								requestedQty,
-								stockAvailable: editItemDraft.stockAvailable,
-								issuedQty,
-								remarks: editItemDraft.remarks.trim(),
-					pickingCriteria: (editItemDraft.pickingCriteria as PickingPolicy) || undefined,
-							},
-						])
-						setEditItemDraft({ ...EMPTY_ITEM_DRAFT })
-					}}
-					onRemoveItem={id => setEditItems(prev => prev.filter(item => item.id !== id).map((item, index) => ({ ...item, lineNo: index + 1 })))}
-					inventoryItems={inventoryItems}
-					pickingPlanPanel={<PickingPlanPanel items={editItems} lots={batchLots} rules={pickingRules} inventoryItems={inventoryItems} />}
-					role="supply"
-				/>
-			{editError && <p className="mt-3 text-sm text-rose-600">{editError}</p>}
-				<div className="mt-4 rounded-md border bg-muted/30 p-3">
-					<p className="text-xs font-medium text-muted-foreground">Preview</p>
-					<RisDocumentPreview
-						basicForm={editBasicForm}
-						risNo={editRecordId ? records.find(r => r.id === editRecordId)?.risNo ?? risNo : risNo}
-						items={editItems}
-					/>
-				</div>
-			</EditModal>
+				<DialogContent className="w-[min(1200px,calc(100vw-2rem))] !max-w-none p-0 sm:!max-w-none">
+					<DialogHeader className="border-b px-6 pt-6 pb-4">
+						<DialogTitle>Approve RIS</DialogTitle>
+						<DialogDescription>
+							Review the document and set issued quantity before approval.
+						</DialogDescription>
+					</DialogHeader>
+					{approveRecord ? (
+						<div className="grid max-h-[75vh] min-h-0 gap-0 lg:grid-cols-2">
+							<div className="min-h-0 overflow-y-auto border-r p-6">
+								<p className="mb-3 text-sm font-semibold text-slate-800">{approveRecord.risNo}</p>
+								<div className="space-y-3">
+									{approveItems.map(item => (
+										<div key={item.id} className="rounded-md border p-3">
+											<p className="text-sm font-medium text-slate-800">{item.description || item.stockNo}</p>
+											<p className="text-xs text-muted-foreground">Requested: {item.requestedQty}</p>
+											<div className="mt-2 grid gap-2 sm:grid-cols-2">
+												<div className="space-y-1">
+													<label className="text-xs text-muted-foreground">Issued Qty</label>
+													<input
+														type="number"
+														min={0}
+														max={item.requestedQty}
+														value={item.issuedQty}
+														onChange={event => {
+															const raw = Number(event.target.value)
+															const nextQty = Number.isFinite(raw) ? raw : 0
+															setApproveItems(prev =>
+																prev.map(row =>
+																	row.id === item.id
+																		? {
+																				...row,
+																				issuedQty: Math.max(0, Math.min(row.requestedQty, nextQty)),
+																				stockAvailable:
+																					Math.max(0, Math.min(row.requestedQty, nextQty)) > 0,
+																			}
+																		: row
+																)
+															)
+														}}
+														className="w-full rounded-md border px-3 py-2 text-sm"
+													/>
+												</div>
+												<div className="space-y-1">
+													<label className="text-xs text-muted-foreground">Remarks</label>
+													<input
+														value={item.remarks}
+														onChange={event =>
+															setApproveItems(prev =>
+																prev.map(row =>
+																	row.id === item.id ? { ...row, remarks: event.target.value } : row
+																)
+															)
+														}
+														className="w-full rounded-md border px-3 py-2 text-sm"
+													/>
+												</div>
+											</div>
+										</div>
+									))}
+								</div>
+								{approveError && <p className="mt-3 text-sm text-rose-600">{approveError}</p>}
+							</div>
+							<div className="min-h-0 overflow-y-auto bg-slate-50 p-6">
+								<RisDocumentPreview
+									basicForm={toBasicForm(approveRecord)}
+									risNo={approveRecord.risNo}
+									items={approveItems}
+								/>
+							</div>
+						</div>
+					) : null}
+					<div className="flex justify-end gap-2 border-t px-6 py-4">
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => {
+								setApproveRecord(null)
+								setApproveItems([])
+								setApproveError(null)
+							}}
+						>
+							Close
+						</Button>
+						<Button type="button" onClick={confirmApprove}>
+							Confirm Approve
+						</Button>
+					</div>
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
 	)
 }
-

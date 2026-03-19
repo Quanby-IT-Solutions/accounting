@@ -12,7 +12,7 @@ export const inventoryBatchKeys = {
 export function useInventoryBatchesQuery() {
 	return useQuery({
 		...orpc.inventoryBatches.list.queryOptions({ input: {} }),
-		staleTime: 1000 * 60 * 5,
+		staleTime: 60 * 1000,
 	})
 }
 
@@ -25,7 +25,7 @@ export function useDepreciableBatchesQuery() {
 		...orpc.inventoryBatches.list.queryOptions({
 			input: { categories: "Semi-Expendable,PPE", depreciableOnly: "true" },
 		}),
-		staleTime: 1000 * 60 * 5, // 5 minutes
+		staleTime: 60 * 1000,
 	})
 }
 
@@ -64,6 +64,6 @@ export function useBatchByCodeQuery(code: string) {
 	return useQuery({
 		...orpc.inventoryBatches.lookupByCode.queryOptions({ input: { code } }),
 		enabled: code.trim().length > 0,
-		staleTime: 0,
+		staleTime: 60 * 1000,
 	})
 }

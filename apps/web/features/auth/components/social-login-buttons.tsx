@@ -1,8 +1,11 @@
 "use client"
 
+import { toast } from "sonner"
+
 import { Button } from "@/core/components/ui/button"
 import { Field } from "@/core/components/ui/field"
 import { authClient } from "@/services/better-auth/auth-client"
+import { getReadableErrorMessage } from "@/services/tanstack-query/mutation-toast"
 
 import { AppleIcon, GoogleIcon, MetaIcon } from "./social-icons"
 
@@ -22,9 +25,16 @@ export function SocialLoginButtons({
 	const actionText = action === "login" ? "Login" : "Sign up"
 
 	const handleGoogleClick = async () => {
-		await authClient.signIn.social({
-			provider: "google",
-		})
+		const loadingId = toast.loading("Redirecting to Google sign in...")
+		try {
+			await authClient.signIn.social({
+				provider: "google",
+			})
+		} catch (error) {
+			toast.error(getReadableErrorMessage(error, "Google sign in failed."), { id: loadingId })
+			return
+		}
+		toast.success("Opening Google sign in...", { id: loadingId })
 	}
 
 	return (

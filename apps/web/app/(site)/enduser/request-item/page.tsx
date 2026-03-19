@@ -1,17 +1,22 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { Cancel01Icon, CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
+import { useMemo, useState } from "react"
+import {
+	Cancel01Icon,
+	CheckmarkCircle02Icon,
+	File01Icon,
+	NoteIcon,
+	TimeQuarterPassIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Button } from "@/core/components/ui/button"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
-type RequestStatus = "Draft" | "Submitted" | "Issued" | "Cancelled"
+type RequestStatus = "Draft" | "Submitted" | "Approved" | "Issued" | "Cancelled"
 
 type RequestItemRow = {
 	id: string
@@ -19,15 +24,20 @@ type RequestItemRow = {
 	requestedBy: string
 	itemDescription: string
 	quantity: number
+	requestedQty?: number
+	issuedQty?: number
 	requiredDate: string
 	status: RequestStatus
 	createdAt: string
+	approvedAt?: string
+	issuedAt?: string
 }
 
 const INITIAL_ROWS: RequestItemRow[] = []
 
 function statusClassName(status: RequestStatus) {
 	if (status === "Issued") return "bg-emerald-100 text-emerald-700"
+	if (status === "Approved") return "bg-amber-100 text-amber-700"
 	if (status === "Submitted") return "bg-blue-100 text-blue-700"
 	if (status === "Cancelled") return "bg-rose-100 text-rose-700"
 	return "bg-slate-100 text-slate-700"
@@ -77,18 +87,17 @@ export default function Page() {
 			total: rows.length,
 			draft: rows.filter(row => row.status === "Draft").length,
 			submitted: rows.filter(row => row.status === "Submitted").length,
+			approved: rows.filter(row => row.status === "Approved").length,
 			issued: rows.filter(row => row.status === "Issued").length,
 			cancelled: rows.filter(row => row.status === "Cancelled").length,
 		}
 	}, [rows])
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
+	const currentPage = Math.min(page, totalPages)
 	const paginatedRows = useMemo(() => {
-		const start = (page - 1) * pageSize
+		const start = (currentPage - 1) * pageSize
 		return filteredRows.slice(start, start + pageSize)
-	}, [filteredRows, page])
-	useEffect(() => {
-		if (page > totalPages) setPage(totalPages)
-	}, [page, totalPages])
+	}, [filteredRows, currentPage, pageSize])
 
 	function createRequest() {
 		setError(null)
@@ -116,8 +125,10 @@ export default function Page() {
 				requestedBy: form.requestedBy.trim(),
 				itemDescription: form.itemDescription.trim(),
 				quantity,
+				requestedQty: quantity,
+				issuedQty: 0,
 				requiredDate: form.requiredDate,
-				status: "Draft",
+				status: "Submitted",
 				createdAt: new Date().toISOString(),
 			},
 			...prev,
@@ -137,27 +148,42 @@ export default function Page() {
 
 	return (
 		<PsmsModulePage
-			title="Request Item"
-			description="Create and monitor RIS request items."
+			title="Requisition"
+			description="Create and monitor requisitions for supply issuance."
 			headerChildren={
 				<ModuleHeaderActions
-					createLabel="Create Request Item"
+					createLabel="Create Requisition"
 					onCreate={() => setIsCreateOpen(true)}
-					storyTitle="Request Item User Stories"
-					story="As an End User, I want to create and track request items so that supply issuance can be processed through RIS with full audit trail."
+					storyTitle="Requisition User Stories"
+					story="As an End User, I want to create and track requisitions so Supply can issue requested items with full audit trail."
 					regulatoryBasis="GAM Volume II prescribed Requisition and Issue Slip (RIS) controls."
 					schemaReference="gam_page_collections (moduleKey=enduser-request-item, collectionKey=rows)"
-					schemaColumns={["id", "department", "requestedBy", "itemDescription", "quantity", "requiredDate", "status", "createdAt"]}
+					schemaColumns={[
+						"id",
+						"department",
+						"requestedBy",
+						"itemDescription",
+						"quantity",
+						"requestedQty",
+						"issuedQty",
+						"requiredDate",
+						"status",
+						"createdAt",
+						"approvedAt",
+						"issuedAt",
+					]}
 					acceptanceChecks={[
 						"Search and status filter are available above the table.",
-						"Request records are listed in tabular format with lifecycle status.",
+						"New requests are submitted to the shared queue for supply processing.",
+						"Supply-approved requests are reflected here with status Approved.",
+						"Supply-issued requests are reflected here with issued quantity.",
 						"Create action uses modal form with document preview.",
 					]}
 				/>
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-5">
+				<div className="grid gap-3 md:grid-cols-6">
 					<ModuleMetricCard
 						label="Total"
 						value={summary.total}
@@ -203,6 +229,17 @@ export default function Page() {
 						active={filter === "Issued"}
 					/>
 					<ModuleMetricCard
+						label="Approved"
+						value={summary.approved}
+						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
+						onClick={() => {
+							setFilter("Approved")
+							setPage(1)
+						}}
+						tooltipText="Click to filter Approved"
+						active={filter === "Approved"}
+					/>
+					<ModuleMetricCard
 						label="Cancelled"
 						value={summary.cancelled}
 						icon={<HugeiconsIcon icon={Cancel01Icon} className="size-5" />}
@@ -230,6 +267,7 @@ export default function Page() {
 							<option value="All">All statuses</option>
 							<option value="Draft">Draft</option>
 							<option value="Submitted">Submitted</option>
+							<option value="Approved">Approved</option>
 							<option value="Issued">Issued</option>
 							<option value="Cancelled">Cancelled</option>
 						</select>
@@ -241,14 +279,16 @@ export default function Page() {
 						<table className="min-w-full divide-y divide-gray-200 text-sm">
 							<thead className="bg-gray-50">
 								<tr>
-									<th className="px-3 py-2 text-left">RIS No.</th>
+									<th className="px-3 py-2 text-left">Requisition No.</th>
 									<th className="px-3 py-2 text-left">Department</th>
 									<th className="px-3 py-2 text-left">Requested By</th>
 									<th className="px-3 py-2 text-left">Item</th>
-									<th className="px-3 py-2 text-right">Qty</th>
+									<th className="px-3 py-2 text-right">Requested Qty</th>
+									<th className="px-3 py-2 text-right">Issued Qty</th>
 									<th className="px-3 py-2 text-left">Required Date</th>
 									<th className="px-3 py-2 text-left">Status</th>
 									<th className="px-3 py-2 text-left">Created</th>
+									<th className="px-3 py-2 text-left">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -258,7 +298,8 @@ export default function Page() {
 										<td className="px-3 py-2">{row.department}</td>
 										<td className="px-3 py-2">{row.requestedBy}</td>
 										<td className="px-3 py-2">{row.itemDescription}</td>
-										<td className="px-3 py-2 text-right">{row.quantity}</td>
+										<td className="px-3 py-2 text-right">{row.requestedQty ?? row.quantity}</td>
+										<td className="px-3 py-2 text-right">{row.issuedQty ?? 0}</td>
 										<td className="px-3 py-2">{row.requiredDate}</td>
 										<td className="px-3 py-2">
 											<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(row.status)}`}>
@@ -266,12 +307,15 @@ export default function Page() {
 											</span>
 										</td>
 										<td className="px-3 py-2 text-xs text-muted-foreground">{formatDateTime(row.createdAt)}</td>
+										<td className="px-3 py-2">
+											<span className="text-xs text-muted-foreground">Locked</span>
+										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
 					</div>
-					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
+					<ModulePagination page={currentPage} totalPages={totalPages} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
 				</div>
 
 			</div>
@@ -279,9 +323,9 @@ export default function Page() {
 			<CreateRecordModal
 				open={isCreateOpen}
 				onOpenChange={setIsCreateOpen}
-				title="Create Request Item"
-				description="Left side is request form, right side is RIS document preview."
-				createLabel="Create Request"
+				title="Create Requisition"
+				description="Left side is requisition form, right side is document preview."
+				createLabel="Submit Requisition"
 				error={error}
 				onCreate={() => {
 					if (createRequest()) {
