@@ -10,30 +10,19 @@ import { QueryProvider } from "@/services/tanstack-query/provider"
 import "@/core/styles/globals.css"
 import "@/services/orpc/orpc-server"
 
+
 const figtree = Figtree({ subsets: ["latin"], variable: "--font-sans" })
-
-const geistSans = Geist({
-	variable: "--font-geist-sans",
-	subsets: ["latin"],
-})
-
-const geistMono = Geist_Mono({
-	variable: "--font-geist-mono",
-	subsets: ["latin"],
-})
+const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] })
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] })
 
 export const metadata: Metadata = {
-	title: "BCS",
-	description: "PSMS",
+  title: "PSMS",
+  description: "Property & Supply Management System",
 }
 
 export const revalidate = 60
 
-export default function RootLayout({
-	children,
-}: Readonly<{
-	children: React.ReactNode
-}>) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
 	return (
 		<html lang="en" className={figtree.variable} suppressHydrationWarning>
 			<body suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
@@ -45,6 +34,7 @@ export default function RootLayout({
 							enableSystem
 							disableTransitionOnChange
 						>
+							{/* No Next.js template header/logo here. Only app content below. */}
 							<BreakpointIndicator />
 							{children}
 							<Toaster richColors closeButton />
@@ -53,5 +43,5 @@ export default function RootLayout({
 				</AuthProvider>
 			</body>
 		</html>
-	)
+	);
 }
