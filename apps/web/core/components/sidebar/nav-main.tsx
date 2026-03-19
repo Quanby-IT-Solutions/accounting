@@ -100,6 +100,7 @@ export const endUserNavItems: NavMainItem[] = [
 export const supplyNavItems: NavMainItem[] = [
 	{ title: "Inventory Item", url: "/supply/inventory-item", icon: BookOpen },
 	{ title: "Batch and Expiry Monitoring", url: "/supply/batch-expiry-monitoring", icon: Bell },
+	{ title: "Inventory Depreciation", url: "/supply/depreciation", icon: ClipboardList },
 	{ title: "Barcode Operations", url: "/inventory/barcode-operations", icon: ClipboardList },
 ]
 

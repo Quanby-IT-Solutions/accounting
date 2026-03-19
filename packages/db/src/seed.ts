@@ -1526,17 +1526,16 @@ const gamCollectionRows = [
 	{
 		moduleKey: "supply-batch-expiry-monitoring",
 		collectionKey: "batches",
-		payload: stockCardRows.map((row, i) => ({
-			id: `B-${String(i + 1).padStart(4, "0")}`,
-			itemCode: row.itemCode,
-			itemName: row.itemName,
-			batchNo: `BTCH-${i + 1}`,
-			mfgDate: plusDays(-(60 + i)).toISOString().slice(0, 10),
-			expiryDate: plusDays(40 + i * 20).toISOString().slice(0, 10),
-			onHand: Number(row.balanceQty),
-			warehouse: row.warehouse,
-			status: i % 3 === 0 ? "Near Expiry" : "Healthy",
-		})),
+		payload: [
+			{ id: "SEED-BATCH-0001", itemCode: "SEED-STK-0001", itemName: "Bond Paper, A4, 80gsm",                   batchNo: "SEED-BATCH-0001", mfgDate: plusDays(-35).toISOString().slice(0, 10), expiryDate: plusDays(330).toISOString().slice(0, 10),  onHand: 50,  warehouse: "Supply Warehouse A",  status: "Healthy"     },
+			{ id: "SEED-BATCH-0002", itemCode: "SEED-STK-0002", itemName: "Printer Ink Cartridge, HP 680 Black",     batchNo: "SEED-BATCH-0002", mfgDate: plusDays(-35).toISOString().slice(0, 10), expiryDate: plusDays(90).toISOString().slice(0, 10),   onHand: 10,  warehouse: "Supply Warehouse A",  status: "Healthy"     },
+			{ id: "SEED-BATCH-0003", itemCode: "SEED-STK-0003", itemName: "Ballpen, BIC Cristal, Blue",              batchNo: "SEED-BATCH-0003", mfgDate: plusDays(-35).toISOString().slice(0, 10), expiryDate: plusDays(700).toISOString().slice(0, 10),  onHand: 200, warehouse: "Supply Warehouse A",  status: "Healthy"     },
+			{ id: "SEED-BATCH-0004", itemCode: "SEED-STK-0001", itemName: "Bond Paper, A4, 80gsm",                   batchNo: "SEED-BATCH-0004", mfgDate: plusDays(-34).toISOString().slice(0, 10), expiryDate: plusDays(330).toISOString().slice(0, 10),  onHand: 100, warehouse: "Supply Warehouse A",  status: "Healthy"     },
+			{ id: "SEED-BATCH-0005", itemCode: "SEED-STK-0002", itemName: "Printer Ink Cartridge, HP 680 Black",     batchNo: "SEED-BATCH-0005", mfgDate: plusDays(-34).toISOString().slice(0, 10), expiryDate: plusDays(25).toISOString().slice(0, 10),   onHand: 20,  warehouse: "Supply Warehouse A",  status: "Near Expiry" },
+			{ id: "SEED-BATCH-0006", itemCode: "SEED-STK-0004", itemName: "Laptop Computer, HP ProBook 450 G9",      batchNo: "SEED-BATCH-0006", mfgDate: plusDays(-942).toISOString().slice(0, 10), expiryDate: null,                                      onHand: 3,   warehouse: "IT Equipment Storage", status: "Healthy"    },
+			{ id: "SEED-BATCH-0007", itemCode: "SEED-STK-0005", itemName: "Office Chair, Ergonomic Mesh, Black",     batchNo: "SEED-BATCH-0007", mfgDate: plusDays(-1126).toISOString().slice(0, 10), expiryDate: null,                                     onHand: 3,   warehouse: "Property Storage Room", status: "Healthy"   },
+			{ id: "SEED-BATCH-0008", itemCode: "SEED-STK-0003", itemName: "Ballpen, BIC Cristal, Blue",              batchNo: "SEED-BATCH-0008", mfgDate: plusDays(-32).toISOString().slice(0, 10), expiryDate: plusDays(700).toISOString().slice(0, 10),  onHand: 500, warehouse: "Supply Warehouse A",  status: "Healthy"     },
+		],
 		updatedBy: userRows[1]?.id ?? null,
 		createdAt: plusDays(-9),
 		updatedAt: plusDays(-9),
@@ -1599,20 +1598,78 @@ const gamCollectionRows = [
 	{
 		moduleKey: "asset-depreciation-tracking",
 		collectionKey: "assets",
-		payload: splcRows.map((row, i) => ({
-			id: String(i + 1),
-			propertyNo: row.propertyNo,
-			assetName: row.description,
-			category: "Office Equipment",
-			method: "Straight Line",
-			usefulLifeYears: 5,
-			acquisitionCost: Number(row.acquisitionCost),
-			residualValue: 1000,
-			startDate: plusDays(-(365 + i)).toISOString().slice(0, 10),
-			accumulatedDepreciation: Number(row.accumulatedDepreciation),
-			bookValue: Number(row.bookValue),
-			status: "Active",
-		})),
+		payload: [
+			{
+				id: "1",
+				propertyNo: "SEED-PPE-001",
+				assetName: "Laptop Computer, HP ProBook 450 G9 — Unit 1",
+				category: "Semi-Expendable",
+				method: "Straight Line",
+				usefulLifeYears: 5,
+				acquisitionCost: 58000,
+				residualValue: 5800,
+				startDate: plusDays(-912).toISOString().slice(0, 10),
+				accumulatedDepreciation: 26100,
+				bookValue: 31900,
+				status: "Active",
+			},
+			{
+				id: "2",
+				propertyNo: "SEED-PPE-002",
+				assetName: "Laptop Computer, HP ProBook 450 G9 — Unit 2",
+				category: "Semi-Expendable",
+				method: "Straight Line",
+				usefulLifeYears: 5,
+				acquisitionCost: 58000,
+				residualValue: 5800,
+				startDate: plusDays(-912).toISOString().slice(0, 10),
+				accumulatedDepreciation: 26100,
+				bookValue: 31900,
+				status: "Active",
+			},
+			{
+				id: "3",
+				propertyNo: "SEED-PPE-003",
+				assetName: "Office Chair, Ergonomic Mesh, Black — Unit 1",
+				category: "PPE",
+				method: "Straight Line",
+				usefulLifeYears: 7,
+				acquisitionCost: 8500,
+				residualValue: 850,
+				startDate: plusDays(-1096).toISOString().slice(0, 10),
+				accumulatedDepreciation: 3278.57,
+				bookValue: 5221.43,
+				status: "Active",
+			},
+			{
+				id: "4",
+				propertyNo: "SEED-PPE-004",
+				assetName: "Office Chair, Ergonomic Mesh, Black — Unit 2",
+				category: "PPE",
+				method: "Straight Line",
+				usefulLifeYears: 7,
+				acquisitionCost: 8500,
+				residualValue: 850,
+				startDate: plusDays(-1096).toISOString().slice(0, 10),
+				accumulatedDepreciation: 3278.57,
+				bookValue: 5221.43,
+				status: "Active",
+			},
+			{
+				id: "5",
+				propertyNo: "SEED-PPE-005",
+				assetName: "Office Chair, Ergonomic Mesh, Black — Unit 3",
+				category: "PPE",
+				method: "Straight Line",
+				usefulLifeYears: 7,
+				acquisitionCost: 8500,
+				residualValue: 850,
+				startDate: plusDays(-1096).toISOString().slice(0, 10),
+				accumulatedDepreciation: 3278.57,
+				bookValue: 5221.43,
+				status: "Active",
+			},
+		],
 		updatedBy: userRows[4]?.id ?? null,
 		createdAt: plusDays(-13),
 		updatedAt: plusDays(-13),
@@ -1988,33 +2045,53 @@ async function seed() {
 		}),
 	)
 
+	// Explicit batch definitions: correctly linked to IARs/items with historical dates for depreciable assets
+	// Depreciable assets use past acquisition dates so the depreciation page shows meaningful values:
+	//   Laptop: 912 days (≈30 months) elapsed, 60-month life → accDep = (58000–5800)/60 × 30 = 26,100
+	//   Chair:  1096 days (≈36 months) elapsed, 84-month life → accDep = (8500–850)/84 × 36 ≈ 3,278.57
+	const inventoryBatchDefs = [
+		// IAR-0001: Office Supplies Q1 (acquired 5 days ago)
+		{ iarIdx: 0, stockNo: "SEED-STK-0001", batchNo: "SEED-BATCH-0001", qty: 50,  unitCost: 280,   daysAgo: 5,    accDep: 0        },
+		{ iarIdx: 0, stockNo: "SEED-STK-0002", batchNo: "SEED-BATCH-0002", qty: 10,  unitCost: 850,   daysAgo: 5,    accDep: 0        },
+		{ iarIdx: 0, stockNo: "SEED-STK-0003", batchNo: "SEED-BATCH-0003", qty: 200, unitCost: 15,    daysAgo: 5,    accDep: 0        },
+		// IAR-0002: Bond Paper & Ink Restocking (acquired 4 days ago)
+		{ iarIdx: 1, stockNo: "SEED-STK-0001", batchNo: "SEED-BATCH-0004", qty: 100, unitCost: 280,   daysAgo: 4,    accDep: 0        },
+		{ iarIdx: 1, stockNo: "SEED-STK-0002", batchNo: "SEED-BATCH-0005", qty: 20,  unitCost: 850,   daysAgo: 4,    accDep: 0        },
+		// IAR-0003: IT Equipment — historical acquisition dates for meaningful depreciation
+		{ iarIdx: 2, stockNo: "SEED-STK-0004", batchNo: "SEED-BATCH-0006", qty: 3,   unitCost: 58000, daysAgo: 912,  accDep: 26100    },
+		{ iarIdx: 2, stockNo: "SEED-STK-0005", batchNo: "SEED-BATCH-0007", qty: 3,   unitCost: 8500,  daysAgo: 1096, accDep: 3278.57  },
+		// IAR-0004: Writing Materials Bulk (acquired 2 days ago)
+		{ iarIdx: 3, stockNo: "SEED-STK-0003", batchNo: "SEED-BATCH-0008", qty: 500, unitCost: 15,    daysAgo: 2,    accDep: 0        },
+	]
+	const warehouseByStockNo: Record<string, string> = {
+		"SEED-STK-0001": "Supply Warehouse A",
+		"SEED-STK-0002": "Supply Warehouse A",
+		"SEED-STK-0003": "Supply Warehouse A",
+		"SEED-STK-0004": "IT Equipment Storage",
+		"SEED-STK-0005": "Property Storage Room",
+	}
 	await db.insert(inventoryBatches).values(
-		insertedIars.flatMap((iar, i) => {
-			const stockNo = itemRows[i]?.stockNo
-			if (!stockNo) return []
-			const itemId = insertedItemByStockNo.get(stockNo)
-			if (!itemId) return []
-			const qty = Number(i + 1)
-			const unitCost = Number(100 * (i + 1))
-			return [
-				{
-					itemId,
-					iarId: iar.id,
-					batchNo: `SEED-BATCH-${String(i + 1).padStart(4, "0")}`,
-					manufacturingDate: plusDays(-(30 + i)),
-					expiryDate: plusDays(120 + i * 10),
-					initialQty: qty.toString(),
-					availableQty: qty.toString(),
-					unitCost: unitCost.toString(),
-					acquisitionDate: iarRows[i]?.deliveryDate ?? null,
-					accumulatedDepreciation: "0",
-					bookValue: String(qty * unitCost),
-					warehouseLocation: `WH-${i + 1}`,
-					status: "Available",
-					createdAt: plusDays(-(i + 1)),
-					updatedAt: plusDays(-(i + 1)),
-				},
-			]
+		inventoryBatchDefs.flatMap(def => {
+			const iar = insertedIars[def.iarIdx]
+			const itemId = insertedItemByStockNo.get(def.stockNo)
+			if (!iar || !itemId) return []
+			return [{
+				itemId,
+				iarId: iar.id,
+				batchNo: def.batchNo,
+				manufacturingDate: plusDays(-(def.daysAgo + 30)),
+				expiryDate: null,
+				initialQty: String(def.qty),
+				availableQty: String(def.qty),
+				unitCost: String(def.unitCost),
+				acquisitionDate: plusDays(-def.daysAgo),
+				accumulatedDepreciation: String(def.accDep),
+				bookValue: String(def.unitCost - def.accDep),
+				warehouseLocation: warehouseByStockNo[def.stockNo] ?? "Supply Warehouse A",
+				status: "Available",
+				createdAt: plusDays(-def.daysAgo),
+				updatedAt: plusDays(-def.daysAgo),
+			}]
 		}),
 	)
 	await db.insert(inventoryCustodianSlips).values(icsRows)

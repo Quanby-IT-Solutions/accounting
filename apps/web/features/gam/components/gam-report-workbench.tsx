@@ -60,6 +60,7 @@ export type GamTableField = {
 	placeholder?: string
 	options?: string[]
 	numberType?: GamNumberType
+	readonly?: boolean
 }
 
 export type GamStatus = "Draft" | "Submitted" | "Approved" | "Closed" | "Returned" | "Cancelled"
@@ -1023,9 +1024,10 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 	}
 }
 
-function renderFieldInput(field: GamField, value: string, onChange: (value: string) => void) {
+function renderFieldInput(field: GamField | GamTableField, value: string, onChange: (value: string) => void) {
 	const isNumber = field.type === "number"
 	const step = isNumber ? (field.numberType === "int" ? "1" : "0.01") : undefined
+	const isReadonly = "readonly" in field && field.readonly
 
 	// Special handling for Transfer Type field with radio buttons
 	if (field.id === "transferType") {
@@ -1098,10 +1100,11 @@ function renderFieldInput(field: GamField, value: string, onChange: (value: stri
 		<input
 			type={isNumber ? "number" : field.type}
 			value={value}
-			onChange={event => onChange(event.target.value)}
+			onChange={event => !isReadonly && onChange(event.target.value)}
 			min={isNumber ? 0 : undefined}
 			step={step}
-			className="w-full rounded-md border px-3 py-2 text-sm"
+			readOnly={isReadonly || undefined}
+			className={`w-full rounded-md border px-3 py-2 text-sm${isReadonly ? " bg-slate-50 text-slate-500" : ""}`}
 			placeholder={field.placeholder ?? field.label}
 		/>
 	)

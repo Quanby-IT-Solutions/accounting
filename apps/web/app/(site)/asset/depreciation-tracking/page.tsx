@@ -1,15 +1,25 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Money03Icon, NoteIcon, ReceiptDollarIcon } from "@hugeicons/core-free-icons"
+import { ChevronDown, ChevronRight, Money03Icon, NoteIcon, ReceiptDollarIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
+import { useDepreciableBatchesQuery, useBulkUpdateDepreciationMutation } from "@/features/gam/inventory-batches/api/use-inventory-batches"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	calculateDepreciation,
+	formatCurrency,
+	formatRemainingLife,
+	generateDepreciationSchedule,
+	getRemainingLifeColor,
+	type DepreciationScheduleEntry,
+} from "@/lib/depreciation-calculator"
+import { isDepreciable, getStandardUsefulLife } from "@/lib/gam-useful-life-standards"
 
 type DepAsset = {
 	id: string
@@ -26,6 +36,33 @@ type DepAsset = {
 	status: "Active" | "Disposed"
 }
 
+/**
+ * Computed depreciation record derived from inventory batch + item data
+ * Used for automated depreciation display (Requirement 2.10)
+ */
+type ComputedDepRecord = {
+	batchId: number
+	itemId: number
+	batchNo: string | null
+	stockNo: string
+	description: string
+	category: string
+	unitCost: number
+	acquisitionDate: Date
+	usefulLifeMonths: number
+	residualValue: number
+	// Computed values
+	monthlyRate: number
+	accumulatedDepreciation: number
+	bookValue: number
+	remainingMonths: number
+	percentDepreciated: number
+	isFullyDepreciated: boolean
+	// Stored values from database (for comparison)
+	storedAccumulated: number
+	storedBookValue: number
+}
+
 type DepRun = {
 	id: string
 	period: string
@@ -39,10 +76,6 @@ type DepRun = {
 type AdjustmentType = "Increase Depreciation" | "Decrease Depreciation"
 
 const INITIAL_ASSETS: DepAsset[] = []
-
-function formatCurrency(value: number) {
-	return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(value)
-}
 
 function formatDateTime(value: string) {
 	return new Date(value).toLocaleString("en-PH", {
@@ -102,6 +135,101 @@ export default function Page() {
 		collectionKey: "export-trail",
 		initialValue: [],
 	})
+
+	// ── Inventory Batch Depreciation (Requirement 2.10) ──────────────────────
+	const { data: inventoryBatches, isLoading: batchesLoading } = useDepreciableBatchesQuery()
+	const bulkUpdateDepreciation = useBulkUpdateDepreciationMutation()
+	const [expandedSchedule, setExpandedSchedule] = useState<number | null>(null)
+	const [batchesAutoRanAt, setBatchesAutoRanAt] = useState<string | null>(null)
+
+	/**
+	 * Compute depreciation for all inventory batches fetched from the database.
+	 * Calculates current accumulated depreciation and book value based on
+	 * acquisition date and estimated useful life (GAM straight-line method).
+	 */
+	const computedBatchRecords = useMemo<ComputedDepRecord[]>(() => {
+		if (!inventoryBatches) return []
+
+		return inventoryBatches
+			.filter(batch => {
+				// Only process batches that have required fields
+				if (!batch.acquisitionDate) return false
+				if (!batch.estimatedUsefulLifeMonths || batch.estimatedUsefulLifeMonths <= 0) return false
+				if (Number(batch.unitCost) <= 0) return false
+				return true
+			})
+			.map(batch => {
+				const unitCost = Number(batch.unitCost)
+				const usefulLifeMonths = batch.estimatedUsefulLifeMonths!
+				const acquisitionDate = new Date(batch.acquisitionDate!)
+				const residualValue = unitCost * 0.10 // GAM default: 10% salvage value
+
+				const result = calculateDepreciation(unitCost, acquisitionDate, usefulLifeMonths)
+
+				return {
+					batchId: batch.id,
+					itemId: batch.itemId,
+					batchNo: batch.batchNo,
+					stockNo: batch.itemStockNo,
+					description: batch.itemDescription,
+					category: batch.itemCategory,
+					unitCost,
+					acquisitionDate,
+					usefulLifeMonths,
+					residualValue,
+					monthlyRate: result.monthlyRate,
+					accumulatedDepreciation: result.accumulatedDepreciation,
+					bookValue: result.bookValue,
+					remainingMonths: result.remainingMonths,
+					percentDepreciated: result.percentDepreciated,
+					isFullyDepreciated: result.isFullyDepreciated,
+					storedAccumulated: Number(batch.accumulatedDepreciation),
+					storedBookValue: Number(batch.bookValue),
+				}
+			})
+	}, [inventoryBatches])
+
+	/**
+	 * Auto-calculation effect: runs on page load and whenever batch data changes.
+	 * Persists updated depreciation values back to the database if they differ
+	 * from stored values (i.e. time has passed since last calculation).
+	 */
+	useEffect(() => {
+		if (!computedBatchRecords.length || bulkUpdateDepreciation.isPending) return
+
+		// Find records where the calculated value differs from the stored value
+		const staleRecords = computedBatchRecords.filter(record => {
+			const accDiff = Math.abs(record.accumulatedDepreciation - record.storedAccumulated)
+			const bvDiff = Math.abs(record.bookValue - record.storedBookValue)
+			// Update if difference is more than ₱1 (avoid floating-point noise updates)
+			return accDiff > 1 || bvDiff > 1
+		})
+
+		if (staleRecords.length === 0) return
+
+		// Persist new values to the database
+		bulkUpdateDepreciation.mutate({
+			updates: staleRecords.map(r => ({
+				batchId: r.batchId,
+				accumulatedDepreciation: r.accumulatedDepreciation,
+				bookValue: r.bookValue,
+			})),
+		})
+		setBatchesAutoRanAt(new Date().toISOString())
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [computedBatchRecords])
+
+	const batchTotals = useMemo(() => {
+		return computedBatchRecords.reduce(
+			(acc, rec) => {
+				acc.acquisition += rec.unitCost
+				acc.accumulated += rec.accumulatedDepreciation
+				acc.book += rec.bookValue
+				return acc
+			},
+			{ acquisition: 0, accumulated: 0, book: 0 },
+		)
+	}, [computedBatchRecords])
 
 	const periodLocked = lockedPeriods.includes(period)
 
@@ -331,6 +459,206 @@ export default function Page() {
 			}
 		>
 			<div className="space-y-4">
+
+				{/* ── Automated Inventory Batch Depreciation (Requirement 2.10) ──────── */}
+				<div className="rounded-lg border bg-white p-4">
+					<div className="mb-3 flex items-center justify-between">
+						<div>
+							<h2 className="text-sm font-semibold">Automated Inventory Depreciation</h2>
+							<p className="text-[11px] text-slate-500">
+								Straight-line method — (Acquisition Cost − Residual) ÷ Useful Life Months · GAM Volume II
+							</p>
+						</div>
+						<div className="flex items-center gap-2">
+							{batchesLoading && (
+								<span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] text-blue-600">Loading…</span>
+							)}
+							{bulkUpdateDepreciation.isPending && (
+								<span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] text-amber-600">Syncing…</span>
+							)}
+							{batchesAutoRanAt && !bulkUpdateDepreciation.isPending && (
+								<span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-700">
+									Auto-updated {new Date(batchesAutoRanAt).toLocaleTimeString("en-PH")}
+								</span>
+							)}
+						</div>
+					</div>
+
+					{/* Batch totals */}
+					<div className="psms-stats-grid mb-3 grid gap-3 md:grid-cols-3">
+						<ModuleMetricCard
+							label="Total Acquisition Cost"
+							value={formatCurrency(batchTotals.acquisition)}
+							icon={<HugeiconsIcon icon={Money03Icon} className="size-5" />}
+						/>
+						<ModuleMetricCard
+							label="Accumulated Depreciation"
+							value={formatCurrency(batchTotals.accumulated)}
+							icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
+						/>
+						<ModuleMetricCard
+							label="Total Book Value"
+							value={formatCurrency(batchTotals.book)}
+							icon={<HugeiconsIcon icon={ReceiptDollarIcon} className="size-5" />}
+						/>
+					</div>
+
+					{/* Help strip */}
+					<div className="mb-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2">
+						<p className="text-[10px] text-blue-700">
+							💡 Depreciation is automatically calculated each time you open this page. Semi-Expendable and PPE items with a defined useful life are included. Residual value defaults to 10% of acquisition cost per GAM standards.
+						</p>
+					</div>
+
+					{computedBatchRecords.length === 0 && !batchesLoading && (
+						<p className="text-center text-sm text-slate-400">No depreciable inventory batches found. Register Semi-Expendable or PPE items with an acquisition date and useful life to see them here.</p>
+					)}
+
+					{computedBatchRecords.length > 0 && (
+						<div className="overflow-x-auto">
+							<table className="min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="bg-gray-50">
+									<tr>
+										<th className="px-3 py-2 text-left">Item / Batch</th>
+										<th className="px-3 py-2 text-left">Category</th>
+										<th className="px-3 py-2 text-right">Acquisition Cost</th>
+										<th className="px-3 py-2 text-right">Accumulated Dep.</th>
+										<th className="px-3 py-2 text-right">Book Value</th>
+										<th className="px-3 py-2 text-left">Remaining Life</th>
+										<th className="px-3 py-2 text-left">Status</th>
+										<th className="px-3 py-2 text-center">Schedule</th>
+									</tr>
+								</thead>
+								<tbody className="divide-y divide-gray-100">
+									{computedBatchRecords.map(rec => {
+										const lifeColor = getRemainingLifeColor(rec.remainingMonths)
+										const isExpanded = expandedSchedule === rec.batchId
+										const schedule = isExpanded
+											? generateDepreciationSchedule(rec.unitCost, rec.residualValue, rec.usefulLifeMonths, rec.acquisitionDate)
+											: []
+
+										return (
+											<>
+												<tr key={rec.batchId} className={`border-b ${rec.isFullyDepreciated ? "bg-gray-50" : ""}`}>
+													<td className="px-3 py-2">
+														<p className="font-medium">{rec.description}</p>
+														<p className="text-[10px] text-slate-400">{rec.stockNo}</p>
+														{rec.batchNo && <p className="text-[10px] text-slate-400">Batch: {rec.batchNo}</p>}
+														<p className="text-[10px] text-slate-400">
+															Acq: {rec.acquisitionDate.toLocaleDateString("en-PH")}
+														</p>
+													</td>
+													<td className="px-3 py-2">
+														<span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+															{rec.category}
+														</span>
+														<p className="mt-1 text-[10px] text-slate-400">{rec.usefulLifeMonths} mos. life</p>
+														<p className="text-[10px] text-slate-400">{formatCurrency(rec.monthlyRate)}/mo</p>
+													</td>
+													<td className="px-3 py-2 text-right font-mono text-xs">
+														{formatCurrency(rec.unitCost)}
+														<p className="text-[10px] text-slate-400">
+															Residual: {formatCurrency(rec.residualValue)}
+														</p>
+													</td>
+													<td className="px-3 py-2 text-right font-mono text-xs">
+														{formatCurrency(rec.accumulatedDepreciation)}
+														<div className="mt-1">
+															<div className="h-1.5 w-full rounded-full bg-gray-200">
+																<div
+																	className={`h-1.5 rounded-full ${rec.isFullyDepreciated ? "bg-gray-400" : "bg-amber-400"}`}
+																	style={{ width: `${Math.min(100, rec.percentDepreciated).toFixed(1)}%` }}
+																/>
+															</div>
+															<p className="text-[10px] text-slate-400">{rec.percentDepreciated.toFixed(1)}% depreciated</p>
+														</div>
+													</td>
+													<td className="px-3 py-2 text-right font-mono text-xs font-semibold">
+														{formatCurrency(rec.bookValue)}
+														{rec.isFullyDepreciated && (
+															<p className="text-[10px] text-gray-400">at residual</p>
+														)}
+													</td>
+													<td className="px-3 py-2">
+														<span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${lifeColor.bg} ${lifeColor.text}`}>
+															{formatRemainingLife(rec.remainingMonths)}
+														</span>
+													</td>
+													<td className="px-3 py-2 text-center">
+														{rec.isFullyDepreciated ? (
+															<span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-500">
+																Fully Depreciated
+															</span>
+														) : (
+															<span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${rec.remainingMonths <= 0 ? "bg-red-50 text-red-600" : rec.remainingMonths <= 12 ? "bg-yellow-50 text-yellow-700" : "bg-green-50 text-green-700"}`}>
+																Active
+															</span>
+														)}
+													</td>
+													<td className="px-3 py-2 text-center">
+														<button
+															onClick={() => setExpandedSchedule(isExpanded ? null : rec.batchId)}
+															className="flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] hover:bg-slate-50"
+														>
+															<HugeiconsIcon icon={isExpanded ? ChevronDown : ChevronRight} className="size-3" />
+															{isExpanded ? "Hide" : "Schedule"}
+														</button>
+													</td>
+												</tr>
+												{isExpanded && (
+													<tr key={`${rec.batchId}-schedule`}>
+														<td colSpan={8} className="bg-slate-50 px-4 py-3">
+															<div className="mb-2 flex items-center justify-between">
+																<p className="text-[11px] font-semibold text-slate-600">
+																	Depreciation Schedule — {rec.description}
+																	<span className="ml-2 font-normal text-slate-400">
+																		({rec.usefulLifeMonths} months · Straight-line · GAM)
+																	</span>
+																</p>
+															</div>
+															<div className="overflow-x-auto">
+																<table className="min-w-full text-[10px]">
+																	<thead>
+																		<tr className="border-b text-slate-500">
+																			<th className="py-1 pr-4 text-left font-medium">Period</th>
+																			<th className="py-1 pr-4 text-left font-medium">Month</th>
+																			<th className="py-1 pr-4 text-right font-medium">Monthly Dep.</th>
+																			<th className="py-1 pr-4 text-right font-medium">Accumulated</th>
+																			<th className="py-1 text-right font-medium">Book Value</th>
+																		</tr>
+																	</thead>
+																	<tbody>
+																		{schedule.map((entry: DepreciationScheduleEntry) => {
+																			const isPast = new Date(entry.period + "-01") <= new Date()
+																			return (
+																				<tr
+																					key={entry.period}
+																					className={`border-b ${isPast ? "text-slate-600" : "text-slate-400"}`}
+																				>
+																					<td className="py-1 pr-4 font-mono">{entry.period}</td>
+																					<td className="py-1 pr-4">{entry.monthNumber}</td>
+																					<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.monthlyDepreciation)}</td>
+																					<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.accumulatedDepreciation)}</td>
+																					<td className="py-1 text-right font-mono font-medium">{formatCurrency(entry.bookValue)}</td>
+																				</tr>
+																			)
+																		})}
+																	</tbody>
+																</table>
+															</div>
+														</td>
+													</tr>
+												)}
+											</>
+										)
+									})}
+								</tbody>
+							</table>
+						</div>
+					)}
+				</div>
+
+				{/* ── Period Controls & Manual Asset Depreciation ─────────────────── */}
 				<div className="rounded-lg border bg-white p-4">
 					<div className="grid gap-3 md:grid-cols-4">
 						<input
