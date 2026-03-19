@@ -55,3 +55,15 @@ export function useUpdateBatchDepreciationMutation() {
 		},
 	})
 }
+
+/**
+ * Query hook: Look up inventory batches by scanned barcode / stock no. / batch no.
+ * Enabled only when a non-empty code is provided.
+ */
+export function useBatchByCodeQuery(code: string) {
+	return useQuery({
+		...orpc.inventoryBatches.lookupByCode.queryOptions({ input: { code } }),
+		enabled: code.trim().length > 0,
+		staleTime: 0,
+	})
+}

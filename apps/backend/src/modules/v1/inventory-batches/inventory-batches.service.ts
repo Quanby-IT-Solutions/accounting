@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common"
-import { and, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { inventoryBatches, items } from "@repo/db/schema"
@@ -34,6 +34,7 @@ export class InventoryBatchesService {
 				acquisitionDate: inventoryBatches.acquisitionDate,
 				accumulatedDepreciation: inventoryBatches.accumulatedDepreciation,
 				bookValue: inventoryBatches.bookValue,
+				warehouseLocation: inventoryBatches.warehouseLocation,
 				status: inventoryBatches.status,
 				createdAt: inventoryBatches.createdAt,
 				updatedAt: inventoryBatches.updatedAt,
@@ -62,6 +63,42 @@ export class InventoryBatchesService {
 		}
 
 		return filtered
+	}
+
+	/**
+	 * Look up inventory batches by batchNo or itemStockNo.
+	 * Used by the barcode scanner feature to resolve a scanned code to an item.
+	 */
+	async lookupByCode(code: string) {
+		const trimmed = code.trim()
+		return this.db
+			.select({
+				id: inventoryBatches.id,
+				itemId: inventoryBatches.itemId,
+				batchNo: inventoryBatches.batchNo,
+				initialQty: inventoryBatches.initialQty,
+				availableQty: inventoryBatches.availableQty,
+				unitCost: inventoryBatches.unitCost,
+				acquisitionDate: inventoryBatches.acquisitionDate,
+				accumulatedDepreciation: inventoryBatches.accumulatedDepreciation,
+				bookValue: inventoryBatches.bookValue,
+				warehouseLocation: inventoryBatches.warehouseLocation,
+				status: inventoryBatches.status,
+				createdAt: inventoryBatches.createdAt,
+				updatedAt: inventoryBatches.updatedAt,
+				depreciationTrail: inventoryBatches.depreciationTrail,
+				itemStockNo: items.stockNo,
+				itemDescription: items.description,
+				itemUnit: items.unit,
+				itemCategory: items.category,
+				estimatedUsefulLifeMonths: items.estimatedUsefulLifeMonths,
+			})
+			.from(inventoryBatches)
+			.innerJoin(items, eq(inventoryBatches.itemId, items.id))
+			.where(or(
+				eq(inventoryBatches.batchNo, trimmed),
+				eq(items.stockNo, trimmed),
+			))
 	}
 
 	/**

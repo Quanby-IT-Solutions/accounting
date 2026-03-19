@@ -7,11 +7,13 @@ import {
 	CheckmarkCircle02Icon,
 	File01Icon,
 	NoteIcon,
+	Copy01Icon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/core/components/ui/hover-card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
@@ -603,6 +605,7 @@ export default function Page() {
 
 	// Barcode / QR label
 	const [labelItem, setLabelItem] = useState<InventoryItem | null>(null)
+	const [copiedItemId, setCopiedItemId] = useState<string | null>(null)
 	const labelRef = useRef<HTMLDivElement>(null)
 
 	// View batches modal
@@ -1596,15 +1599,78 @@ export default function Page() {
 										{paginatedItems.map(item => (
 											<tr key={item.id} className="border-b align-top transition-colors hover:bg-slate-50">
 												<td className="px-3 py-2 align-middle">
-													<div className="group relative inline-block max-w-[80px] overflow-hidden">
-														<Barcode value={item.itemCode} width={0.75} height={26} fontSize={8} margin={0} displayValue={false} />
-														<div className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 px-3 py-2 text-left text-xs text-white shadow-lg group-hover:block">
-															<p className="font-mono font-semibold tracking-wider">{item.itemCode}</p>
-															<p className="mt-1 text-slate-300">{item.description}</p>
-															<p className="mt-0.5 text-slate-400">{item.category} · {item.uom}</p>
-															{item.accountableOfficer && <p className="mt-0.5 text-indigo-300">{item.accountableOfficer}</p>}
-														</div>
-													</div>
+													<HoverCard openDelay={200} closeDelay={100}>
+														<HoverCardTrigger
+															render={
+																<button
+																	type="button"
+																	title="Click to copy item code"
+																	className="relative block max-w-20 overflow-hidden cursor-pointer rounded hover:ring-2 hover:ring-primary/40 transition"
+																	onClick={() => {
+																		void navigator.clipboard.writeText(item.itemCode)
+																		setCopiedItemId(item.id)
+																		setTimeout(() => setCopiedItemId(null), 2000)
+																	}}
+																/>
+															}
+														>
+															<Barcode value={item.itemCode} width={0.75} height={26} fontSize={8} margin={0} displayValue={false} />
+															{copiedItemId === item.id && (
+																<span className="absolute -top-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-medium text-white shadow z-50">
+																	✓ Copied!
+																</span>
+															)}
+														</HoverCardTrigger>
+														<HoverCardContent side="top" align="start" sideOffset={6} className="w-72 bg-slate-900 text-white border-slate-700 p-3 ring-slate-700">
+															{/* Code + copy hint */}
+															<div className="flex items-center justify-between gap-2 border-b border-slate-700 pb-2 mb-2">
+																<span className="font-mono text-[11px] font-bold tracking-widest text-emerald-400">{item.itemCode}</span>
+																<span className="flex items-center gap-1 text-[10px] text-slate-400">
+																	<HugeiconsIcon icon={Copy01Icon} size={10} />
+																	click to copy
+																</span>
+															</div>
+															<p className="text-xs font-semibold text-white leading-snug">{item.description}</p>
+															<p className="mt-0.5 text-[10px] text-slate-400">{item.category} · {item.uom}</p>
+															<div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10px]">
+																<div>
+																	<p className="text-slate-500 uppercase tracking-wide">Qty on hand</p>
+																	<p className="font-semibold text-white">{item.quantity} {item.uom}</p>
+																</div>
+																<div>
+																	<p className="text-slate-500 uppercase tracking-wide">Unit cost</p>
+																	<p className="font-semibold text-white">₱{item.unitCost.toLocaleString("en-PH", { minimumFractionDigits: 2 })}</p>
+																</div>
+																<div>
+																	<p className="text-slate-500 uppercase tracking-wide">Status</p>
+																	<p className={"font-semibold " + (item.stockStatus === "In Stock" ? "text-emerald-400" : item.stockStatus === "Low Stock" ? "text-amber-400" : "text-rose-400")}>{item.stockStatus}</p>
+																</div>
+																<div>
+																	<p className="text-slate-500 uppercase tracking-wide">Warehouse</p>
+																	<p className="font-semibold text-white truncate">{item.officeWarehouse}</p>
+																</div>
+																<div>
+																	<p className="text-slate-500 uppercase tracking-wide">Lifecycle</p>
+																	<p className="font-semibold text-white">{item.lifecycleStatus}</p>
+																</div>
+																<div>
+																	<p className="text-slate-500 uppercase tracking-wide">Fund cluster</p>
+																	<p className="font-semibold text-white">{item.fundCluster}</p>
+																</div>
+															</div>
+															{item.accountableOfficer && (
+																<div className="mt-2 border-t border-slate-700 pt-2 text-[10px]">
+																	<p className="text-slate-500 uppercase tracking-wide">Accountable officer</p>
+																	<p className="font-semibold text-indigo-300">{item.accountableOfficer}</p>
+																	{item.officeAssignment && <p className="text-slate-400">{item.officeAssignment}</p>}
+																	{item.propertyDocRef && <p className="font-mono text-slate-500">{item.propertyDocRef}</p>}
+																</div>
+															)}
+															<div className="mt-2 rounded-md bg-slate-800 px-2 py-1.5 text-[10px] text-slate-400">
+																💡 Click the barcode to copy its code, then paste in the Barcode Scanner to view batch details.
+															</div>
+														</HoverCardContent>
+													</HoverCard>
 												</td>
 												<td className="px-3 py-2">
 													<p className="font-medium">{item.description}</p>
