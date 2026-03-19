@@ -173,10 +173,12 @@ export function useGamCollectionState<T>({
 
 	useEffect(() => {
 		initialValueRef.current = initialValue
+	}, [initialValue])
+
+	useEffect(() => {
 		hasLocalMutationRef.current = false
-		setValueRaw(getDbOnlyInitialValue(initialValue))
 		void reloadInternal(false)
-	}, [reloadInternal, initialValue])
+	}, [reloadInternal])
 
 	useEffect(() => {
 		const timer = window.setInterval(() => {
