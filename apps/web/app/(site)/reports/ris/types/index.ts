@@ -1,4 +1,4 @@
-export type RisStatus = "Draft" | "Submitted" | "Approved"
+export type RisStatus = "Draft" | "Submitted" | "Approved" | "Returned"
 
 export type RisItem = {
 	id: string
