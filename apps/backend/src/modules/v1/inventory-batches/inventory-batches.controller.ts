@@ -1,56 +1,42 @@
-import { Body, Controller, Get, Param, Patch, Query } from "@nestjs/common"
+import { Controller } from "@nestjs/common"
+import { Implement } from "@orpc/nest"
+import { implement } from "@orpc/server"
+
+import { v1 } from "@/config/api-versions.config"
 
 import { InventoryBatchesService } from "./inventory-batches.service"
 
-@Controller("inventory-batches")
+@Controller()
 export class InventoryBatchesController {
 	constructor(private readonly svc: InventoryBatchesService) {}
 
-	/**
-	 * GET /api/v1/inventory-batches
-	 * List inventory batches joined with item info for depreciation tracking
-	 * 
-	 * Query params:
-	 *   - categories: comma-separated list of categories to filter by (e.g. "Semi-Expendable,PPE")
-	 *   - depreciableOnly: "true" to only return batches eligible for depreciation
-	 */
-	@Get()
-	async list(
-		@Query("categories") categoriesRaw?: string,
-		@Query("depreciableOnly") depreciableOnly?: string,
-	) {
-		const categories = categoriesRaw
-			? categoriesRaw.split(",").map(c => c.trim()).filter(Boolean)
-			: undefined
-
-		return this.svc.listWithItems(categories, depreciableOnly === "true")
-	}
-
-	/**
-	 * PATCH /api/v1/inventory-batches/:id/depreciation
-	 * Update accumulated depreciation and book value for a specific batch
-	 * Called by frontend auto-calculation on page load
-	 */
-	@Patch(":id/depreciation")
-	async updateDepreciation(
-		@Param("id") id: string,
-		@Body() body: { accumulatedDepreciation: number; bookValue: number },
-	) {
-		return this.svc.updateDepreciation(Number(id), {
-			accumulatedDepreciation: body.accumulatedDepreciation,
-			bookValue: body.bookValue,
+	@Implement(v1.inventoryBatches.list)
+	async list() {
+		return implement(v1.inventoryBatches.list).handler(async ({ input }) => {
+			const categories = input?.categories
+				? input.categories.split(",").map(c => c.trim()).filter(Boolean)
+				: undefined
+			const depreciableOnly = input?.depreciableOnly === "true"
+			return this.svc.listWithItems(categories, depreciableOnly)
 		})
 	}
 
-	/**
-	 * PATCH /api/v1/inventory-batches/bulk-depreciation
-	 * Bulk update depreciation for multiple batches at once
-	 * More efficient for auto-calculation on page load
-	 */
-	@Patch("bulk-depreciation")
-	async bulkUpdateDepreciation(
-		@Body() body: { updates: Array<{ batchId: number; accumulatedDepreciation: number; bookValue: number }> },
-	) {
-		return this.svc.bulkUpdateDepreciation(body.updates)
+	@Implement(v1.inventoryBatches.updateDepreciation)
+	async updateDepreciation() {
+		return implement(v1.inventoryBatches.updateDepreciation).handler(async ({ input }) => {
+			const result = await this.svc.updateDepreciation(input.id, {
+				accumulatedDepreciation: input.accumulatedDepreciation,
+				bookValue: input.bookValue,
+			})
+			if (!result) throw new Error(`Batch ${input.id} not found`)
+			return result
+		})
+	}
+
+	@Implement(v1.inventoryBatches.bulkUpdateDepreciation)
+	async bulkUpdateDepreciation() {
+		return implement(v1.inventoryBatches.bulkUpdateDepreciation).handler(async ({ input }) => {
+			return this.svc.bulkUpdateDepreciation(input.updates)
+		})
 	}
 }

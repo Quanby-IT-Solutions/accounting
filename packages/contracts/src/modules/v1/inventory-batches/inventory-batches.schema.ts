@@ -1,5 +1,16 @@
 import { z } from "zod"
 
+export const DepreciationTrailEntrySchema = z.object({
+	period: z.string(),             // "YYYY-MM"
+	runDate: z.string(),            // ISO date string when this period was posted
+	monthlyDepreciation: z.number(),
+	accumulatedToDate: z.number(),
+	bookValue: z.number(),
+	postedBy: z.string(),
+})
+
+export type DepreciationTrailEntry = z.infer<typeof DepreciationTrailEntrySchema>
+
 export const InventoryBatchWithItemSchema = z.object({
 	id: z.number(),
 	itemId: z.number(),
@@ -19,6 +30,8 @@ export const InventoryBatchWithItemSchema = z.object({
 	itemUnit: z.string(),
 	itemCategory: z.enum(["Supplies", "Semi-Expendable", "PPE"]),
 	estimatedUsefulLifeMonths: z.number().nullable(),
+	// Monthly depreciation audit trail
+	depreciationTrail: z.array(DepreciationTrailEntrySchema).nullable(),
 })
 
 export const ListInventoryBatchesSchema = z.object({
@@ -30,6 +43,8 @@ export const UpdateBatchDepreciationSchema = z.object({
 	id: z.number(),
 	accumulatedDepreciation: z.number(),
 	bookValue: z.number(),
+	period: z.string().optional(),
+	monthlyDepreciation: z.number().optional(),
 })
 
 export const BulkUpdateBatchDepreciationSchema = z.object({
@@ -37,6 +52,8 @@ export const BulkUpdateBatchDepreciationSchema = z.object({
 		batchId: z.number(),
 		accumulatedDepreciation: z.number(),
 		bookValue: z.number(),
+		period: z.string().optional(),
+		monthlyDepreciation: z.number().optional(),
 	})),
 })
 

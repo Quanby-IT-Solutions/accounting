@@ -116,6 +116,11 @@ const catalogItems = [
 	{ stockNo: "SEED-STK-0003", description: "Ballpen, BIC Cristal, Blue", unit: "pcs", category: "Supplies" as const, estimatedUsefulLifeMonths: null },
 	{ stockNo: "SEED-STK-0004", description: "Laptop Computer, HP ProBook 450 G9", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 60 },
 	{ stockNo: "SEED-STK-0005", description: "Office Chair, Ergonomic Mesh, Black", unit: "unit", category: "PPE" as const, estimatedUsefulLifeMonths: 84 },
+	{ stockNo: "SEED-STK-0006", description: "HP LaserJet M404n Printer", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 60 },
+	{ stockNo: "SEED-STK-0007", description: "Dell OptiPlex 3090 Desktop Computer", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 60 },
+	{ stockNo: "SEED-STK-0008", description: "Carrier 2.0HP Wall-type Air Conditioner", unit: "unit", category: "PPE" as const, estimatedUsefulLifeMonths: 120 },
+	{ stockNo: "SEED-STK-0009", description: "Epson EB-X51 LCD Projector", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 60 },
+	{ stockNo: "SEED-STK-0010", description: "APC BR1500G Smart-UPS 1500VA Battery", unit: "unit", category: "Semi-Expendable" as const, estimatedUsefulLifeMonths: 36 },
 ]
 
 const itemRows = catalogItems.map((item, i) => ({
@@ -1729,6 +1734,38 @@ const gamCollectionRows = [
 
 const gamCollectionModuleKeys = [...new Set(gamCollectionRows.map(row => row.moduleKey))]
 
+function generateSeedTrail(
+	unitCost: number,
+	daysAgo: number,
+	usefulLifeMonths: number,
+): Array<{ period: string; runDate: string; monthlyDepreciation: number; accumulatedToDate: number; bookValue: number; postedBy: string }> {
+	const residualValue = unitCost * 0.1
+	const depreciable = unitCost - residualValue
+	const monthlyDep = depreciable / usefulLifeMonths
+	const trail: Array<{ period: string; runDate: string; monthlyDepreciation: number; accumulatedToDate: number; bookValue: number; postedBy: string }> = []
+	let accumulated = 0
+	const acquisitionDate = plusDays(-daysAgo)
+	const cursor = new Date(acquisitionDate)
+	cursor.setDate(1)
+	cursor.setMonth(cursor.getMonth() + 1)
+	while (cursor <= now) {
+		const thisMonthDep = Math.min(monthlyDep, Math.max(0, depreciable - accumulated))
+		if (thisMonthDep <= 0) break
+		accumulated += thisMonthDep
+		const period = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`
+		trail.push({
+			period,
+			runDate: new Date(cursor.getFullYear(), cursor.getMonth(), 25).toISOString(),
+			monthlyDepreciation: Math.round(thisMonthDep * 100) / 100,
+			accumulatedToDate: Math.round(accumulated * 100) / 100,
+			bookValue: Math.round((unitCost - accumulated) * 100) / 100,
+			postedBy: "system.auto",
+		})
+		cursor.setMonth(cursor.getMonth() + 1)
+	}
+	return trail
+}
+
 async function hashPasswordForBetterAuth(password: string): Promise<string> {
 	const scryptOptions: ScryptOptions = {
 		N: 16384,
@@ -2061,7 +2098,13 @@ async function seed() {
 		{ iarIdx: 2, stockNo: "SEED-STK-0004", batchNo: "SEED-BATCH-0006", qty: 3,   unitCost: 58000, daysAgo: 912,  accDep: 26100    },
 		{ iarIdx: 2, stockNo: "SEED-STK-0005", batchNo: "SEED-BATCH-0007", qty: 3,   unitCost: 8500,  daysAgo: 1096, accDep: 3278.57  },
 		// IAR-0004: Writing Materials Bulk (acquired 2 days ago)
-		{ iarIdx: 3, stockNo: "SEED-STK-0003", batchNo: "SEED-BATCH-0008", qty: 500, unitCost: 15,    daysAgo: 2,    accDep: 0        },
+		{ iarIdx: 3, stockNo: "SEED-STK-0003", batchNo: "SEED-BATCH-0008", qty: 500, unitCost: 15,    daysAgo: 2,    accDep: 0,        trail: null },
+		// Standalone depreciable items (no IAR) — pre-seeded with depreciation trails
+		{ iarIdx: null, stockNo: "SEED-STK-0006", batchNo: "SEED-BATCH-0009", qty: 1, unitCost: 28000, daysAgo: 548,  accDep: 0, trail: generateSeedTrail(28000, 548,  60)  },
+		{ iarIdx: null, stockNo: "SEED-STK-0007", batchNo: "SEED-BATCH-0010", qty: 1, unitCost: 35000, daysAgo: 1460, accDep: 0, trail: generateSeedTrail(35000, 1460, 60)  },
+		{ iarIdx: null, stockNo: "SEED-STK-0008", batchNo: "SEED-BATCH-0011", qty: 1, unitCost: 45000, daysAgo: 1825, accDep: 0, trail: generateSeedTrail(45000, 1825, 120) },
+		{ iarIdx: null, stockNo: "SEED-STK-0009", batchNo: "SEED-BATCH-0012", qty: 1, unitCost: 22000, daysAgo: 183,  accDep: 0, trail: generateSeedTrail(22000, 183,  60)  },
+		{ iarIdx: null, stockNo: "SEED-STK-0010", batchNo: "SEED-BATCH-0013", qty: 1, unitCost: 15000, daysAgo: 1035, accDep: 0, trail: generateSeedTrail(15000, 1035, 36)  },
 	]
 	const warehouseByStockNo: Record<string, string> = {
 		"SEED-STK-0001": "Supply Warehouse A",
@@ -2069,15 +2112,23 @@ async function seed() {
 		"SEED-STK-0003": "Supply Warehouse A",
 		"SEED-STK-0004": "IT Equipment Storage",
 		"SEED-STK-0005": "Property Storage Room",
+		"SEED-STK-0006": "IT Equipment Storage",
+		"SEED-STK-0007": "IT Equipment Storage",
+		"SEED-STK-0008": "Property Storage Room",
+		"SEED-STK-0009": "IT Equipment Storage",
+		"SEED-STK-0010": "Property Storage Room",
 	}
 	await db.insert(inventoryBatches).values(
 		inventoryBatchDefs.flatMap(def => {
-			const iar = insertedIars[def.iarIdx]
 			const itemId = insertedItemByStockNo.get(def.stockNo)
-			if (!iar || !itemId) return []
+			if (!itemId) return []
+			const iarId = def.iarIdx !== null ? (insertedIars[def.iarIdx]?.id ?? null) : null
+			if (def.iarIdx !== null && !iarId) return []
+			const trailLastEntry = def.trail && def.trail.length > 0 ? def.trail[def.trail.length - 1] : null
+			const accDep = trailLastEntry ? trailLastEntry.accumulatedToDate : def.accDep
 			return [{
 				itemId,
-				iarId: iar.id,
+				iarId,
 				batchNo: def.batchNo,
 				manufacturingDate: plusDays(-(def.daysAgo + 30)),
 				expiryDate: null,
@@ -2085,10 +2136,11 @@ async function seed() {
 				availableQty: String(def.qty),
 				unitCost: String(def.unitCost),
 				acquisitionDate: plusDays(-def.daysAgo),
-				accumulatedDepreciation: String(def.accDep),
-				bookValue: String(def.unitCost - def.accDep),
+				accumulatedDepreciation: String(accDep),
+				bookValue: String(def.unitCost - accDep),
 				warehouseLocation: warehouseByStockNo[def.stockNo] ?? "Supply Warehouse A",
 				status: "Available",
+				depreciationTrail: def.trail ?? null,
 				createdAt: plusDays(-def.daysAgo),
 				updatedAt: plusDays(-def.daysAgo),
 			}]

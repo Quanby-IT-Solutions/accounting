@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import { useEffect, useMemo, useState } from "react"
 import { ChevronDown, ChevronRight, Money03Icon, NoteIcon, ReceiptDollarIcon } from "@hugeicons/core-free-icons"
@@ -16,6 +16,15 @@ import {
 	getRemainingLifeColor,
 	type DepreciationScheduleEntry,
 } from "@/lib/depreciation-calculator"
+
+type TrailEntry = {
+	period: string
+	runDate: string
+	monthlyDepreciation: number
+	accumulatedToDate: number
+	bookValue: number
+	postedBy: string
+}
 
 type ComputedDepRecord = {
 	batchId: number
@@ -36,12 +45,13 @@ type ComputedDepRecord = {
 	isFullyDepreciated: boolean
 	storedAccumulated: number
 	storedBookValue: number
+	trail: TrailEntry[]
 }
 
 export default function Page() {
 	const { data: inventoryBatches, isLoading: batchesLoading } = useDepreciableBatchesQuery()
 	const bulkUpdateDepreciation = useBulkUpdateDepreciationMutation()
-	const [expandedSchedule, setExpandedSchedule] = useState<number | null>(null)
+	const [expandedRow, setExpandedRow] = useState<{ batchId: number; mode: "schedule" | "trail" } | null>(null)
 	const [batchesAutoRanAt, setBatchesAutoRanAt] = useState<string | null>(null)
 	const [search, setSearch] = useState("")
 	const [categoryFilter, setCategoryFilter] = useState<"All" | "Semi-Expendable" | "PPE">("All")
@@ -84,6 +94,7 @@ export default function Page() {
 					isFullyDepreciated: result.isFullyDepreciated,
 					storedAccumulated: Number(batch.accumulatedDepreciation),
 					storedBookValue: Number(batch.bookValue),
+					trail: (batch.depreciationTrail ?? []) as TrailEntry[],
 				}
 			})
 	}, [inventoryBatches])
@@ -99,11 +110,14 @@ export default function Page() {
 
 		if (staleRecords.length === 0) return
 
+		const currentPeriod = new Date().toISOString().slice(0, 7)
 		bulkUpdateDepreciation.mutate({
 			updates: staleRecords.map(r => ({
 				batchId: r.batchId,
 				accumulatedDepreciation: r.accumulatedDepreciation,
 				bookValue: r.bookValue,
+				period: currentPeriod,
+				monthlyDepreciation: r.monthlyRate,
 			})),
 		})
 		setBatchesAutoRanAt(new Date().toISOString())
@@ -264,14 +278,14 @@ export default function Page() {
 										<th className="px-4 py-3 text-left text-xs font-semibold tracking-wider text-slate-500">Depreciation %</th>
 										<th className="px-4 py-3 text-left text-xs font-semibold tracking-wider text-slate-500">Remaining Life</th>
 										<th className="px-4 py-3 text-center text-xs font-semibold tracking-wider text-slate-500">Status</th>
-										<th className="px-4 py-3 text-center text-xs font-semibold tracking-wider text-slate-500">Schedule</th>
-									</tr>
-								</thead>
-								<tbody className="divide-y divide-gray-100">
-									{filteredRecords.map(rec => {
-										const lifeColor = getRemainingLifeColor(rec.remainingMonths)
-										const isExpanded = expandedSchedule === rec.batchId
-										const schedule = isExpanded
+<th className="px-4 py-3 text-center text-xs font-semibold tracking-wider text-slate-500">Schedule / Trail</th>
+								</tr>
+							</thead>
+							<tbody className="divide-y divide-gray-100">
+								{filteredRecords.map(rec => {
+									const lifeColor = getRemainingLifeColor(rec.remainingMonths)
+									const currentMode = expandedRow?.batchId === rec.batchId ? expandedRow.mode : null
+									const schedule = currentMode === "schedule"
 											? generateDepreciationSchedule(rec.unitCost, rec.residualValue, rec.usefulLifeMonths, rec.acquisitionDate)
 											: []
 
@@ -354,76 +368,138 @@ export default function Page() {
 															</span>
 														)}
 													</td>
-													{/* Schedule toggle */}
-													<td className="px-4 py-3 text-center">
+												{/* Schedule / Trail toggles */}
+												<td className="px-4 py-3 text-center">
+													<div className="flex flex-col items-center gap-1">
 														<button
-															onClick={() => setExpandedSchedule(isExpanded ? null : rec.batchId)}
-															className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50"
+															onClick={() => setExpandedRow(currentMode === "schedule" ? null : { batchId: rec.batchId, mode: "schedule" })}
+															className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 ${currentMode === "schedule" ? "border-blue-400 bg-blue-50 text-blue-700" : ""}`}
 														>
-															<HugeiconsIcon icon={isExpanded ? ChevronDown : ChevronRight} className="size-3" />
-															{isExpanded ? "Hide" : "View"}
+															<HugeiconsIcon icon={currentMode === "schedule" ? ChevronDown : ChevronRight} className="size-3" />
+															Schedule
 														</button>
+														<button
+															onClick={() => setExpandedRow(currentMode === "trail" ? null : { batchId: rec.batchId, mode: "trail" })}
+															className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 ${currentMode === "trail" ? "border-emerald-400 bg-emerald-50 text-emerald-700" : ""} ${rec.trail.length === 0 ? "opacity-40" : ""}`}
+														>
+															<HugeiconsIcon icon={currentMode === "trail" ? ChevronDown : ChevronRight} className="size-3" />
+															Trail ({rec.trail.length})
+														</button>
+													</div>
 													</td>
 												</tr>
 
-												{/* Expandable depreciation schedule */}
-												{isExpanded && (
-													<tr key={`${rec.batchId}-schedule`}>
-														<td colSpan={10} className="bg-slate-50 px-6 py-4">
-															<div className="mb-3">
-																<p className="text-xs font-semibold text-slate-700">
-																	Depreciation Schedule — {rec.description}
-																</p>
-																<p className="text-[11px] text-slate-400">
-																	{rec.usefulLifeMonths} months · Straight-line · GAM Volume II ·
-																	Monthly dep: {formatCurrency(rec.monthlyRate)} ·
-																	Residual: {formatCurrency(rec.residualValue)}
-																</p>
-															</div>
-															<div className="overflow-x-auto rounded-md border bg-white">
-																<table className="min-w-full text-xs">
-																	<thead>
-																		<tr className="border-b bg-gray-50 text-slate-500">
-																			<th className="px-3 py-2 text-left font-semibold">Period</th>
-																			<th className="px-3 py-2 text-left font-semibold">Month #</th>
-																			<th className="px-3 py-2 text-right font-semibold">Monthly Dep.</th>
-																			<th className="px-3 py-2 text-right font-semibold">Accumulated</th>
-																			<th className="px-3 py-2 text-right font-semibold">Book Value</th>
-																			<th className="px-3 py-2 text-left font-semibold">Note</th>
-																		</tr>
-																	</thead>
-																	<tbody className="divide-y divide-gray-100">
-																		{schedule.map((entry: DepreciationScheduleEntry) => {
-																			const entryDate = new Date(entry.period + "-01")
-																			const isPast = entryDate <= new Date()
-																			const isCurrent =
-																				entryDate.getFullYear() === new Date().getFullYear() &&
-																				entryDate.getMonth() === new Date().getMonth()
-																			return (
-																				<tr
-																					key={entry.period}
-																					className={`
-																						${isCurrent ? "bg-blue-50 font-medium" : ""}
-																						${isPast && !isCurrent ? "text-slate-500" : ""}
-																						${!isPast ? "text-slate-400" : ""}
-																					`}
-																				>
-																					<td className="px-3 py-1.5 font-mono">{entry.period}</td>
-																					<td className="px-3 py-1.5 tabular-nums">{entry.monthNumber}</td>
-																					<td className="px-3 py-1.5 text-right font-mono">{formatCurrency(entry.monthlyDepreciation)}</td>
-																					<td className="px-3 py-1.5 text-right font-mono">{formatCurrency(entry.accumulatedDepreciation)}</td>
-																					<td className="px-3 py-1.5 text-right font-mono font-semibold">{formatCurrency(entry.bookValue)}</td>
-																					<td className="px-3 py-1.5 text-[10px] text-slate-400">
-																						{isCurrent ? "← current period" : ""}
-																					</td>
-																				</tr>
-																			)
-																		})}
-																	</tbody>
-																</table>
-															</div>
-														</td>
-													</tr>
+												{/* Expandable depreciation schedule / trail */}
+												{currentMode !== null && (
+																								<tr key={`${rec.batchId}-${currentMode}`}>
+																																				<td colSpan={10} className="bg-slate-50 px-6 py-4">
+																																																{currentMode === "schedule" && (
+																																																												<>
+																																																																								<div className="mb-3">
+																																																																																				<p className="text-xs font-semibold text-slate-700">
+																																																																																																Depreciation Schedule â€” {rec.description}
+																																																																																				</p>
+																																																																																				<p className="text-[11px] text-slate-400">
+																																																																																																{rec.usefulLifeMonths} months Â· Straight-line Â· GAM Volume II Â·
+																																																																																																Monthly dep: {formatCurrency(rec.monthlyRate)} Â·
+																																																																																																Residual: {formatCurrency(rec.residualValue)}
+																																																																																				</p>
+																																																																								</div>
+																																																																								<div className="overflow-x-auto rounded-md border bg-white">
+																																																																																				<table className="min-w-full text-xs">
+																																																																																																<thead>
+																																																																																																												<tr className="border-b bg-gray-50 text-slate-500">
+																																																																																																																								<th className="px-3 py-2 text-left font-semibold">Period</th>
+																																																																																																																								<th className="px-3 py-2 text-left font-semibold">Month #</th>
+																																																																																																																								<th className="px-3 py-2 text-right font-semibold">Monthly Dep.</th>
+																																																																																																																								<th className="px-3 py-2 text-right font-semibold">Accumulated</th>
+																																																																																																																								<th className="px-3 py-2 text-right font-semibold">Book Value</th>
+																																																																																																																								<th className="px-3 py-2 text-left font-semibold">Note</th>
+																																																																																																												</tr>
+																																																																																																</thead>
+																																																																																																<tbody className="divide-y divide-gray-100">
+																																																																																																												{schedule.map((entry: DepreciationScheduleEntry) => {
+																																																																																																																								const entryDate = new Date(entry.period + "-01")
+																																																																																																																								const isPast = entryDate <= new Date()
+																																																																																																																								const isCurrent =
+																																																																																																																																				entryDate.getFullYear() === new Date().getFullYear() &&
+																																																																																																																																				entryDate.getMonth() === new Date().getMonth()
+																																																																																																																								return (
+																																																																																																																																				<tr
+																																																																																																																																																key={entry.period}
+																																																																																																																																																className={`
+																																																																																																																																																												${isCurrent ? "bg-blue-50 font-medium" : ""}
+																																																																																																																																																												${isPast && !isCurrent ? "text-slate-500" : ""}
+																																																																																																																																																												${!isPast ? "text-slate-400" : ""}
+																																																																																																																																																`}
+																																																																																																																																				>
+																																																																																																																																																<td className="px-3 py-1.5 font-mono">{entry.period}</td>
+																																																																																																																																																<td className="px-3 py-1.5 tabular-nums">{entry.monthNumber}</td>
+																																																																																																																																																<td className="px-3 py-1.5 text-right font-mono">{formatCurrency(entry.monthlyDepreciation)}</td>
+																																																																																																																																																<td className="px-3 py-1.5 text-right font-mono">{formatCurrency(entry.accumulatedDepreciation)}</td>
+																																																																																																																																																<td className="px-3 py-1.5 text-right font-mono font-semibold">{formatCurrency(entry.bookValue)}</td>
+																																																																																																																																																<td className="px-3 py-1.5 text-[10px] text-slate-400">
+																																																																																																																																																												{isCurrent ? "â† current period" : ""}
+																																																																																																																																																</td>
+																																																																																																																																				</tr>
+																																																																																																																								)
+																																																																																																												})}
+																																																																																																</tbody>
+																																																																																				</table>
+																																																																								</div>
+																																																												</>
+																																																)}
+																																																{currentMode === "trail" && (
+																																																												<>
+																																																																								<div className="mb-3">
+																																																																																				<p className="text-xs font-semibold text-slate-700">
+																																																																																																Depreciation Trail â€” {rec.description}
+																																																																																				</p>
+																																																																																				<p className="text-[11px] text-slate-400">
+																																																																																																{rec.trail.length === 0
+																																																																																																												? "No trail entries yet â€” trail is recorded each time depreciation is posted."
+																																																																																																												: `${rec.trail.length} posted period${rec.trail.length !== 1 ? "s" : ""} Â· most recent first`}
+																																																																																				</p>
+																																																																								</div>
+																																																																								{rec.trail.length === 0 ? (
+																																																																																				<p className="text-xs text-slate-400 italic">No entries.</p>
+																																																																								) : (
+																																																																																				<div className="overflow-x-auto rounded-md border bg-white">
+																																																																																																<table className="min-w-full text-xs">
+																																																																																																												<thead>
+																																																																																																																								<tr className="border-b bg-gray-50 text-slate-500">
+																																																																																																																																				<th className="px-3 py-2 text-left font-semibold">Period</th>
+																																																																																																																																				<th className="px-3 py-2 text-left font-semibold">Run Date</th>
+																																																																																																																																				<th className="px-3 py-2 text-right font-semibold">Monthly Dep.</th>
+																																																																																																																																				<th className="px-3 py-2 text-right font-semibold">Accumulated</th>
+																																																																																																																																				<th className="px-3 py-2 text-right font-semibold">Book Value</th>
+																																																																																																																																				<th className="px-3 py-2 text-left font-semibold">Posted By</th>
+																																																																																																																								</tr>
+																																																																																																												</thead>
+																																																																																																												<tbody className="divide-y divide-gray-100">
+																																																																																																																								{[...rec.trail].reverse().map((entry, idx) => (
+																																																																																																																																				<tr key={entry.period} className={idx === 0 ? "bg-emerald-50 font-medium" : ""}>
+																																																																																																																																																<td className="px-3 py-1.5 font-mono">
+																																																																																																																																																												{entry.period}
+																																																																																																																																																												{idx === 0 && (
+																																																																																																																																																																								<span className="ml-1.5 rounded bg-emerald-100 px-1 py-0.5 text-[10px] font-semibold text-emerald-700">latest</span>
+																																																																																																																																																												)}
+																																																																																																																																																</td>
+																																																																																																																																																<td className="px-3 py-1.5 text-slate-500">{new Date(entry.runDate).toLocaleDateString()}</td>
+																																																																																																																																																<td className="px-3 py-1.5 text-right font-mono">{formatCurrency(entry.monthlyDepreciation)}</td>
+																																																																																																																																																<td className="px-3 py-1.5 text-right font-mono">{formatCurrency(entry.accumulatedToDate)}</td>
+																																																																																																																																																<td className="px-3 py-1.5 text-right font-mono font-semibold">{formatCurrency(entry.bookValue)}</td>
+																																																																																																																																																<td className="px-3 py-1.5 text-slate-500">{entry.postedBy}</td>
+																																																																																																																																				</tr>
+																																																																																																																								))}
+																																																																																																												</tbody>
+																																																																																																</table>
+																																																																																				</div>
+																																																																								)}
+																																																												</>
+																																																)}
+																																				</td>
+																								</tr>
 												)}
 											</>
 										)

@@ -90,6 +90,17 @@ export const inventoryBatches = createTable("inventory_batches", t => ({
 	warehouseLocation: t.text("warehouse_location"),
 	status: t.text("status").notNull().default("Available"),
 
+	// Requirement 2.10: Monthly depreciation audit trail
+	// JSON array of { period, runDate, monthlyDepreciation, accumulatedToDate, bookValue, postedBy }
+	depreciationTrail: t.jsonb("depreciation_trail").$type<Array<{
+		period: string
+		runDate: string
+		monthlyDepreciation: number
+		accumulatedToDate: number
+		bookValue: number
+		postedBy: string
+	}>>().default([]),
+
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))

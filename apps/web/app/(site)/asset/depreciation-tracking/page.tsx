@@ -36,6 +36,15 @@ type DepAsset = {
 	status: "Active" | "Disposed"
 }
 
+type TrailEntry = {
+	period: string
+	runDate: string
+	monthlyDepreciation: number
+	accumulatedToDate: number
+	bookValue: number
+	postedBy: string
+}
+
 /**
  * Computed depreciation record derived from inventory batch + item data
  * Used for automated depreciation display (Requirement 2.10)
@@ -61,6 +70,7 @@ type ComputedDepRecord = {
 	// Stored values from database (for comparison)
 	storedAccumulated: number
 	storedBookValue: number
+	trail: TrailEntry[]
 }
 
 type DepRun = {
@@ -139,7 +149,7 @@ export default function Page() {
 	// ── Inventory Batch Depreciation (Requirement 2.10) ──────────────────────
 	const { data: inventoryBatches, isLoading: batchesLoading } = useDepreciableBatchesQuery()
 	const bulkUpdateDepreciation = useBulkUpdateDepreciationMutation()
-	const [expandedSchedule, setExpandedSchedule] = useState<number | null>(null)
+	const [expandedRow, setExpandedRow] = useState<{ batchId: number; mode: "schedule" | "trail" } | null>(null)
 	const [batchesAutoRanAt, setBatchesAutoRanAt] = useState<string | null>(null)
 
 	/**
@@ -185,8 +195,7 @@ export default function Page() {
 					isFullyDepreciated: result.isFullyDepreciated,
 					storedAccumulated: Number(batch.accumulatedDepreciation),
 					storedBookValue: Number(batch.bookValue),
-				}
-			})
+				trail: (batch.depreciationTrail ?? []) as TrailEntry[],
 	}, [inventoryBatches])
 
 	/**
@@ -208,11 +217,14 @@ export default function Page() {
 		if (staleRecords.length === 0) return
 
 		// Persist new values to the database
+		const currentPeriod = new Date().toISOString().slice(0, 7)
 		bulkUpdateDepreciation.mutate({
 			updates: staleRecords.map(r => ({
 				batchId: r.batchId,
 				accumulatedDepreciation: r.accumulatedDepreciation,
 				bookValue: r.bookValue,
+				period: currentPeriod,
+				monthlyDepreciation: r.monthlyRate,
 			})),
 		})
 		setBatchesAutoRanAt(new Date().toISOString())
@@ -526,14 +538,14 @@ export default function Page() {
 										<th className="px-3 py-2 text-right">Book Value</th>
 										<th className="px-3 py-2 text-left">Remaining Life</th>
 										<th className="px-3 py-2 text-left">Status</th>
-										<th className="px-3 py-2 text-center">Schedule</th>
+										<th className="px-3 py-2 text-center">Schedule / Trail</th>
 									</tr>
 								</thead>
 								<tbody className="divide-y divide-gray-100">
 									{computedBatchRecords.map(rec => {
 										const lifeColor = getRemainingLifeColor(rec.remainingMonths)
-										const isExpanded = expandedSchedule === rec.batchId
-										const schedule = isExpanded
+										const currentMode = expandedRow?.batchId === rec.batchId ? expandedRow.mode : null
+										const schedule = currentMode === "schedule"
 											? generateDepreciationSchedule(rec.unitCost, rec.residualValue, rec.usefulLifeMonths, rec.acquisitionDate)
 											: []
 
@@ -596,56 +608,123 @@ export default function Page() {
 														)}
 													</td>
 													<td className="px-3 py-2 text-center">
-														<button
-															onClick={() => setExpandedSchedule(isExpanded ? null : rec.batchId)}
-															className="flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] hover:bg-slate-50"
-														>
-															<HugeiconsIcon icon={isExpanded ? ChevronDown : ChevronRight} className="size-3" />
-															{isExpanded ? "Hide" : "Schedule"}
-														</button>
+														<div className="flex items-center justify-center gap-1">
+															<button
+																onClick={() => setExpandedRow(currentMode === "schedule" ? null : { batchId: rec.batchId, mode: "schedule" })}
+																className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 ${currentMode === "schedule" ? "border-blue-400 bg-blue-50 text-blue-700" : ""}`}
+															>
+																<HugeiconsIcon icon={currentMode === "schedule" ? ChevronDown : ChevronRight} className="size-3" />
+																Schedule
+															</button>
+															<button
+																onClick={() => setExpandedRow(currentMode === "trail" ? null : { batchId: rec.batchId, mode: "trail" })}
+																className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 ${currentMode === "trail" ? "border-emerald-400 bg-emerald-50 text-emerald-700" : ""} ${rec.trail.length === 0 ? "opacity-40" : ""}`}
+															>
+																<HugeiconsIcon icon={currentMode === "trail" ? ChevronDown : ChevronRight} className="size-3" />
+																Trail ({rec.trail.length})
+															</button>
+														</div>
 													</td>
 												</tr>
-												{isExpanded && (
-													<tr key={`${rec.batchId}-schedule`}>
+												{/* Expandable depreciation schedule / trail */}
+												{currentMode !== null && (
+													<tr key={`${rec.batchId}-${currentMode}`}>
 														<td colSpan={8} className="bg-slate-50 px-4 py-3">
-															<div className="mb-2 flex items-center justify-between">
-																<p className="text-[11px] font-semibold text-slate-600">
-																	Depreciation Schedule — {rec.description}
-																	<span className="ml-2 font-normal text-slate-400">
-																		({rec.usefulLifeMonths} months · Straight-line · GAM)
-																	</span>
-																</p>
-															</div>
-															<div className="overflow-x-auto">
-																<table className="min-w-full text-[10px]">
-																	<thead>
-																		<tr className="border-b text-slate-500">
-																			<th className="py-1 pr-4 text-left font-medium">Period</th>
-																			<th className="py-1 pr-4 text-left font-medium">Month</th>
-																			<th className="py-1 pr-4 text-right font-medium">Monthly Dep.</th>
-																			<th className="py-1 pr-4 text-right font-medium">Accumulated</th>
-																			<th className="py-1 text-right font-medium">Book Value</th>
-																		</tr>
-																	</thead>
-																	<tbody>
-																		{schedule.map((entry: DepreciationScheduleEntry) => {
-																			const isPast = new Date(entry.period + "-01") <= new Date()
-																			return (
-																				<tr
-																					key={entry.period}
-																					className={`border-b ${isPast ? "text-slate-600" : "text-slate-400"}`}
-																				>
-																					<td className="py-1 pr-4 font-mono">{entry.period}</td>
-																					<td className="py-1 pr-4">{entry.monthNumber}</td>
-																					<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.monthlyDepreciation)}</td>
-																					<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.accumulatedDepreciation)}</td>
-																					<td className="py-1 text-right font-mono font-medium">{formatCurrency(entry.bookValue)}</td>
+															{currentMode === "schedule" && (
+																<>
+																	<div className="mb-2 flex items-center justify-between">
+																		<p className="text-[11px] font-semibold text-slate-600">
+																			Depreciation Schedule — {rec.description}
+																			<span className="ml-2 font-normal text-slate-400">
+																				({rec.usefulLifeMonths} months · Straight-line · GAM)
+																			</span>
+																		</p>
+																	</div>
+																	<div className="overflow-x-auto">
+																		<table className="min-w-full text-[10px]">
+																			<thead>
+																				<tr className="border-b text-slate-500">
+																					<th className="py-1 pr-4 text-left font-medium">Period</th>
+																					<th className="py-1 pr-4 text-left font-medium">Month</th>
+																					<th className="py-1 pr-4 text-right font-medium">Monthly Dep.</th>
+																					<th className="py-1 pr-4 text-right font-medium">Accumulated</th>
+																					<th className="py-1 text-right font-medium">Book Value</th>
 																				</tr>
-																			)
-																		})}
-																	</tbody>
-																</table>
-															</div>
+																			</thead>
+																			<tbody>
+																				{schedule.map((entry: DepreciationScheduleEntry) => {
+																					const entryDate = new Date(entry.period + "-01")
+																					const isPast = entryDate <= new Date()
+																					const isCurrent =
+																						entryDate.getFullYear() === new Date().getFullYear() &&
+																						entryDate.getMonth() === new Date().getMonth()
+																					return (
+																						<tr
+																							key={entry.period}
+																							className={`border-b ${isCurrent ? "bg-blue-50 font-medium" : isPast ? "text-slate-600" : "text-slate-400"}`}
+																						>
+																							<td className="py-1 pr-4 font-mono">{entry.period}</td>
+																							<td className="py-1 pr-4">{entry.monthNumber}</td>
+																							<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.monthlyDepreciation)}</td>
+																							<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.accumulatedDepreciation)}</td>
+																							<td className="py-1 text-right font-mono font-medium">{formatCurrency(entry.bookValue)}</td>
+																						</tr>
+																					)
+																				})}
+																			</tbody>
+																		</table>
+																	</div>
+																</>
+															)}
+															{currentMode === "trail" && (
+																<>
+																	<div className="mb-2">
+																		<p className="text-[11px] font-semibold text-slate-600">
+																			Depreciation Trail — {rec.description}
+																		</p>
+																		<p className="text-[10px] text-slate-400">
+																			{rec.trail.length === 0
+																				? "No trail entries yet."
+																				: `${rec.trail.length} posted period${rec.trail.length !== 1 ? "s" : ""} · most recent first`}
+																		</p>
+																	</div>
+																	{rec.trail.length === 0 ? (
+																		<p className="text-[10px] text-slate-400 italic">No entries.</p>
+																	) : (
+																		<div className="overflow-x-auto">
+																			<table className="min-w-full text-[10px]">
+																				<thead>
+																					<tr className="border-b text-slate-500">
+																						<th className="py-1 pr-4 text-left font-medium">Period</th>
+																						<th className="py-1 pr-4 text-left font-medium">Run Date</th>
+																						<th className="py-1 pr-4 text-right font-medium">Monthly Dep.</th>
+																						<th className="py-1 pr-4 text-right font-medium">Accumulated</th>
+																						<th className="py-1 pr-4 text-right font-medium">Book Value</th>
+																						<th className="py-1 text-left font-medium">Posted By</th>
+																					</tr>
+																				</thead>
+																				<tbody>
+																					{[...rec.trail].reverse().map((entry, idx) => (
+																						<tr key={entry.period} className={`border-b ${idx === 0 ? "bg-emerald-50 font-medium" : "text-slate-600"}`}>
+																							<td className="py-1 pr-4 font-mono">
+																								{entry.period}
+																								{idx === 0 && (
+																									<span className="ml-1 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-semibold text-emerald-700">latest</span>
+																								)}
+																							</td>
+																							<td className="py-1 pr-4">{new Date(entry.runDate).toLocaleDateString()}</td>
+																							<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.monthlyDepreciation)}</td>
+																							<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.accumulatedToDate)}</td>
+																							<td className="py-1 pr-4 text-right font-mono font-medium">{formatCurrency(entry.bookValue)}</td>
+																							<td className="py-1 text-slate-500">{entry.postedBy}</td>
+																						</tr>
+																					))}
+																				</tbody>
+																			</table>
+																		</div>
+																	)}
+																</>
+															)}
 														</td>
 													</tr>
 												)}
