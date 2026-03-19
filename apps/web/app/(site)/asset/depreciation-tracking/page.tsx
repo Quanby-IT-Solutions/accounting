@@ -196,6 +196,8 @@ export default function Page() {
 					storedAccumulated: Number(batch.accumulatedDepreciation),
 					storedBookValue: Number(batch.bookValue),
 				trail: (batch.depreciationTrail ?? []) as TrailEntry[],
+				}
+			})
 	}, [inventoryBatches])
 
 	/**
