@@ -29,15 +29,45 @@ export function LandingHero({ hero, featuresId = "features" }: LandingHeroProps)
 
   return (
     <section className="relative pt-32 pb-20 md:pt-40 md:pb-32 overflow-hidden">
+
+      {/* Grid pattern — slightly more visible */}
       <div
         aria-hidden="true"
         className="absolute inset-0 pointer-events-none"
         style={{
-          backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M 40 0 L 0 0 0 40' fill='none' stroke='currentColor' stroke-width='0.5' stroke-opacity='0.12'/%3E%3C/svg%3E")`,
+          backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M 40 0 L 0 0 0 40' fill='none' stroke='currentColor' stroke-width='0.6' stroke-opacity='0.10'/%3E%3C/svg%3E")`,
           maskImage:
-            "radial-gradient(ellipse at center top, black 30%, transparent 72%)",
+            "radial-gradient(ellipse at center top, black 40%, transparent 78%)",
           WebkitMaskImage:
-            "radial-gradient(ellipse at center top, black 30%, transparent 72%)",
+            "radial-gradient(ellipse at center top, black 40%, transparent 78%)",
+        }}
+      />
+
+      {/* Green radial glow — top right */}
+      <div
+        aria-hidden="true"
+        className="absolute pointer-events-none"
+        style={{
+          top: "-80px",
+          right: "-80px",
+          width: "480px",
+          height: "480px",
+          background:
+            "radial-gradient(circle, color-mix(in srgb, rgb(47,198,125) 14%, transparent) 0%, transparent 70%)",
+        }}
+      />
+
+      {/* Green radial glow — bottom left */}
+      <div
+        aria-hidden="true"
+        className="absolute pointer-events-none"
+        style={{
+          bottom: "-80px",
+          left: "-80px",
+          width: "420px",
+          height: "420px",
+          background:
+            "radial-gradient(circle, color-mix(in srgb, rgb(47,198,125) 10%, transparent) 0%, transparent 70%)",
         }}
       />
 

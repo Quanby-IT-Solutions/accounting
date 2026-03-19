@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 
 export function Footer() {
   const scrollTo = (id: string) => {
@@ -16,10 +17,22 @@ export function Footer() {
           {/* Brand */}
           <div className="sm:col-span-2 lg:col-span-1">
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold text-sm">
-                P
+              <div className="relative w-8 h-8 shrink-0">
+                <Image
+                  src="/pcic.png"
+                  alt="PCIC Logo"
+                  fill
+                  className="object-contain"
+                />
               </div>
-              <span className="font-bold text-lg text-background">PSMS</span>
+              <div className="flex flex-col leading-tight">
+                <span className="font-bold text-sm tracking-tight text-background">
+                  PCIC
+                </span>
+                <span className="text-[10px] text-background/50 tracking-wide">
+                  Inventory Management
+                </span>
+              </div>
             </div>
             <p className="text-sm leading-relaxed text-background/60">
               Property and Supply Management System — a centralized platform by

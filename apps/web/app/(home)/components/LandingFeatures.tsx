@@ -29,6 +29,58 @@ export function LandingFeatures({ features }: LandingFeaturesProps) {
       className="py-16 md:py-24"
       style={{ backgroundColor: "rgb(18,18,18)" }}
     >
+      <style>{`
+        .feature-card {
+          transition: border-color 0.22s ease, box-shadow 0.22s ease;
+        }
+        .feature-card:hover {
+          border-color: color-mix(in srgb, rgb(47,198,125) 50%, rgb(41,41,41)) !important;
+          box-shadow: 0 12px 32px -8px color-mix(in srgb, rgb(47,198,125) 18%, transparent);
+        }
+        .feature-card .glow-bg {
+          opacity: 0;
+          transition: opacity 0.3s ease;
+        }
+        .feature-card:hover .glow-bg {
+          opacity: 1;
+        }
+        .feature-card .accent-bar {
+          transform: scaleX(0);
+          transform-origin: left;
+          opacity: 0;
+          transition: transform 0.3s ease, opacity 0.3s ease;
+        }
+        .feature-card:hover .accent-bar {
+          transform: scaleX(1);
+          opacity: 1;
+        }
+        .feature-card .card-title {
+          transition: color 0.2s ease;
+        }
+        .feature-card:hover .card-title {
+          color: rgb(47,198,125);
+        }
+        .feature-card .icon-box {
+          transition: transform 0.2s ease, background-color 0.2s ease;
+        }
+        .feature-card:hover .icon-box {
+          transform: scale(1.12);
+          background-color: color-mix(in srgb, rgb(47,198,125) 22%, rgb(23,23,23)) !important;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .feature-card,
+          .feature-card .glow-bg,
+          .feature-card .accent-bar,
+          .feature-card .card-title,
+          .feature-card .icon-box {
+            transition: none !important;
+          }
+          .feature-card:hover {
+            transform: none !important;
+          }
+        }
+      `}</style>
+
       <div className="max-w-7xl mx-auto px-4 md:px-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -66,14 +118,26 @@ export function LandingFeatures({ features }: LandingFeaturesProps) {
             <motion.div
               key={f.title}
               variants={cardVariants}
-              className="rounded-2xl p-6 card-hover transition-shadow"
+              className="feature-card rounded-2xl p-6 relative overflow-hidden cursor-default"
+              whileHover={{ y: -7 }}
+              transition={{ y: { duration: 0.2, ease: "easeOut" } }}
               style={{
                 backgroundColor: "rgb(23,23,23)",
                 border: "1px solid rgb(41,41,41)",
               }}
             >
+              {/* Green radial glow — fades in on hover */}
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center mb-4"
+                className="glow-bg absolute inset-0 rounded-2xl pointer-events-none"
+                style={{
+                  background:
+                    "radial-gradient(ellipse 80% 60% at 50% 110%, color-mix(in srgb, rgb(47,198,125) 10%, transparent), transparent)",
+                }}
+              />
+
+              {/* Icon */}
+              <div
+                className="icon-box w-10 h-10 rounded-xl flex items-center justify-center mb-4 relative z-10"
                 style={{
                   backgroundColor:
                     "color-mix(in srgb, rgb(47,198,125) 12%, rgb(23,23,23))",
@@ -87,18 +151,29 @@ export function LandingFeatures({ features }: LandingFeaturesProps) {
                   aria-hidden="true"
                 />
               </div>
+
               <h3
-                className="text-base font-semibold mb-2"
+                className="card-title relative z-10 text-base font-semibold mb-2"
                 style={{ color: "white" }}
               >
                 {f.title}
               </h3>
+
               <p
-                className="text-sm leading-relaxed"
+                className="relative z-10 text-sm leading-relaxed"
                 style={{ color: "rgb(190,190,190)" }}
               >
                 {f.desc}
               </p>
+
+              {/* Bottom accent bar */}
+              <div
+                className="accent-bar relative z-10 mt-5 h-0.5 rounded-full"
+                style={{
+                  background:
+                    "linear-gradient(to right, rgb(47,198,125), color-mix(in srgb, rgb(47,198,125) 20%, transparent))",
+                }}
+              />
             </motion.div>
           ))}
         </motion.div>
