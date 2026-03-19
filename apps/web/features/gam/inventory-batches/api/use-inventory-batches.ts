@@ -9,6 +9,13 @@ export const inventoryBatchKeys = {
 		[...inventoryBatchKeys.lists(), { categories, depreciableOnly }] as const,
 }
 
+export function useInventoryBatchesQuery() {
+	return useQuery({
+		...orpc.inventoryBatches.list.queryOptions({ input: {} }),
+		staleTime: 1000 * 60 * 5,
+	})
+}
+
 /**
  * Query hook: Fetch inventory batches with item info for depreciation tracking
  * Filters to Semi-Expendable and PPE categories with useful life data
