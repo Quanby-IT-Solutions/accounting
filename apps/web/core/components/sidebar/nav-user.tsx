@@ -12,7 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import type { AuthSession } from "@repo/auth"
 
-import { authClient } from "@/services/better-auth/auth-client"
+import { useSignOutMutation } from "@/features/auth/api/session.hooks"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/core/components/ui/avatar"
 import {
@@ -36,13 +36,13 @@ export function NavUser({ session }: { session: AuthSession }) {
 	const { isMobile } = useSidebar()
 	const router = useRouter()
 	const { theme, resolvedTheme, setTheme } = useTheme()
+	const signOutMutation = useSignOutMutation()
 	const avatarUrl = session.user?.image || undefined
 	const displayName = session.user?.name ?? ""
 	const isDarkMode = theme === "system" ? resolvedTheme === "dark" : theme === "dark"
 
 	const handleLogout = async () => {
-		await authClient.signOut()
-		router.push("/login")
+		signOutMutation.mutate()
 	}
 
 	return (
@@ -111,9 +111,9 @@ export function NavUser({ session }: { session: AuthSession }) {
 								</DropdownMenuItem>
 							</DropdownMenuGroup>
 							<DropdownMenuSeparator />
-							<DropdownMenuItem onClick={handleLogout}>
+							<DropdownMenuItem onClick={handleLogout} disabled={signOutMutation.isPending}>
 								<HugeiconsIcon icon={LogoutIcon} strokeWidth={2} />
-								Log out
+								{signOutMutation.isPending ? "Logging out..." : "Log out"}
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 				</DropdownMenu>

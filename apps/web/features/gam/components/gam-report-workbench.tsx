@@ -9,6 +9,7 @@ import {
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -270,6 +271,11 @@ function formatDateTime(value: string) {
 		hour: "2-digit",
 		minute: "2-digit",
 	})
+}
+
+function getErrorMessage(error: unknown, fallback: string) {
+	if (error instanceof Error && error.message.trim().length > 0) return error.message
+	return fallback
 }
 
 function statusClassName(status: GamStatus) {
@@ -1024,7 +1030,11 @@ function resolveSchemaMetadata(reportCode: string, moduleKey: string, fields: Ga
 	}
 }
 
-function renderFieldInput(field: GamField | GamTableField, value: string, onChange: (value: string) => void) {
+function renderFieldInput(
+	field: GamField | GamTableField,
+	value: string,
+	onChange: (value: string) => void
+) {
 	const isNumber = field.type === "number"
 	const step = isNumber ? (field.numberType === "int" ? "1" : "0.01") : undefined
 	const isReadonly = "readonly" in field && field.readonly
@@ -1104,7 +1114,7 @@ function renderFieldInput(field: GamField | GamTableField, value: string, onChan
 			min={isNumber ? 0 : undefined}
 			step={step}
 			readOnly={isReadonly || undefined}
-			className={`w-full rounded-md border px-3 py-2 text-sm${isReadonly ? " bg-slate-50 text-slate-500" : ""}`}
+			className={`w-full rounded-md border px-3 py-2 text-sm${isReadonly ? "bg-slate-50 text-slate-500" : ""}`}
 			placeholder={field.placeholder ?? field.label}
 		/>
 	)
@@ -1337,12 +1347,15 @@ export function GamReportWorkbench({
 	async function saveRecord(nextStatus: GamStatus = "Draft") {
 		setFormError(null)
 		setIsSubmitting(true)
+		const loadingId = toast.loading(editingRowId ? "Saving record..." : "Creating record...")
 
 		for (const field of fields) {
 			const currentValue = form[field.id] ?? ""
 			if (field.required && currentValue.trim().length === 0) {
 				setFormError(`Field "${field.label}" is required.`)
 				setIsSubmitting(false)
+				toast.dismiss(loadingId)
+				toast.error(`Field "${field.label}" is required.`)
 				return false
 			}
 
@@ -1351,6 +1364,8 @@ export function GamReportWorkbench({
 				if (!Number.isFinite(numeric) || numeric < 0) {
 					setFormError(`Field "${field.label}" must be a valid non-negative number.`)
 					setIsSubmitting(false)
+					toast.dismiss(loadingId)
+					toast.error(`Field "${field.label}" must be a valid non-negative number.`)
 					return false
 				}
 			}
@@ -1362,87 +1377,122 @@ export function GamReportWorkbench({
 			status: nextStatus,
 		}
 
-		if (editingRowId) {
-			if (onUpdate) {
-				const result = await onUpdate(editingRowId, data)
-				if (result !== true) {
-					setFormError(typeof result === "string" ? result : "Failed to save. Please try again.")
-					setIsSubmitting(false)
-					return false
-				}
-			} else {
-				setRows(prev =>
-					prev.map(row =>
-						row.id === editingRowId
-							? {
-									...row,
-									values: { ...form },
-									tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
-									status: nextStatus === "Draft" ? "Draft" : nextStatus,
-									updatedAt: new Date().toISOString(),
-									updatedBy: "reports.preparer",
-								}
-							: row
+		try {
+			if (editingRowId) {
+				if (onUpdate) {
+					const result = await onUpdate(editingRowId, data)
+					if (result !== true) {
+						const message =
+							typeof result === "string" ? result : "Failed to save. Please try again."
+						setFormError(message)
+						setIsSubmitting(false)
+						toast.dismiss(loadingId)
+						toast.error(message)
+						return false
+					}
+				} else {
+					setRows(prev =>
+						prev.map(row =>
+							row.id === editingRowId
+								? {
+										...row,
+										values: { ...form },
+										tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
+										status: nextStatus === "Draft" ? "Draft" : nextStatus,
+										updatedAt: new Date().toISOString(),
+										updatedBy: "reports.preparer",
+									}
+								: row
+						)
 					)
-				)
-			}
-		} else {
-			const newId = onGenerateId
-				? onGenerateId(rows.length + 1)
-				: buildRecordId(reportCode, rows.length + 1)
-			if (onCreate) {
-				const result = await onCreate(data)
-				if (result !== true) {
-					setFormError(typeof result === "string" ? result : "Failed to save. Please try again.")
-					setIsSubmitting(false)
-					return false
 				}
 			} else {
-				setRows(prev => [
-					{
-						id: newId,
-						values: { ...form },
-						tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
-						status: nextStatus,
-						updatedAt: new Date().toISOString(),
-						updatedBy: "reports.preparer",
-					},
-					...prev,
-				])
+				const newId = onGenerateId
+					? onGenerateId(rows.length + 1)
+					: buildRecordId(reportCode, rows.length + 1)
+				if (onCreate) {
+					const result = await onCreate(data)
+					if (result !== true) {
+						const message =
+							typeof result === "string" ? result : "Failed to save. Please try again."
+						setFormError(message)
+						setIsSubmitting(false)
+						toast.dismiss(loadingId)
+						toast.error(message)
+						return false
+					}
+				} else {
+					setRows(prev => [
+						{
+							id: newId,
+							values: { ...form },
+							tableRows: tableFields && tableFields.length > 0 ? tableRows : [],
+							status: nextStatus,
+							updatedAt: new Date().toISOString(),
+							updatedBy: "reports.preparer",
+						},
+						...prev,
+					])
+				}
 			}
+		} catch (error) {
+			const message = getErrorMessage(error, "Failed to save. Please try again.")
+			setFormError(message)
+			setIsSubmitting(false)
+			toast.dismiss(loadingId)
+			toast.error(message)
+			return false
 		}
 
 		resetForm()
 		setIsSubmitting(false)
+		toast.dismiss(loadingId)
+		toast.success(editingRowId ? "Record saved." : "Record created.")
 		return true
 	}
 
 	async function updateStatus(id: string, nextStatus: GamStatus) {
-		if (onStatusChange) {
-			await onStatusChange(id, nextStatus, actionReason.trim() || undefined)
-		} else {
-			setRows(prev =>
-				prev.map(row => {
-					if (row.id !== id) return row
-					return {
-						...row,
-						status: nextStatus,
-						note: actionReason.trim() || row.note,
-						updatedAt: new Date().toISOString(),
-						updatedBy: "reports.approver",
-					}
-				})
-			)
+		const loadingId = toast.loading(`Updating status to ${nextStatus}...`)
+		try {
+			if (onStatusChange) {
+				await onStatusChange(id, nextStatus, actionReason.trim() || undefined)
+			} else {
+				setRows(prev =>
+					prev.map(row => {
+						if (row.id !== id) return row
+						return {
+							...row,
+							status: nextStatus,
+							note: actionReason.trim() || row.note,
+							updatedAt: new Date().toISOString(),
+							updatedBy: "reports.approver",
+						}
+					})
+				)
+			}
+			toast.dismiss(loadingId)
+			toast.success(`Status updated to ${nextStatus}.`)
+		} catch (error) {
+			const message = getErrorMessage(error, "Failed to update status.")
+			setActionError(message)
+			toast.dismiss(loadingId)
+			toast.error(message)
 		}
 	}
 
 	async function logExport(format: "PDF" | "XLSX", id?: string) {
-		if (onExport) {
-			const rowsToExport = id ? rows.find(r => r.id === id) : rows[0]
-
-			if (!rowsToExport) return
-
+		if (!onExport) return
+		const rowsToExport = id ? rows.find(r => r.id === id) : rows[0]
+		if (!rowsToExport) return
+		const loadingId = toast.loading(`Exporting ${format}...`)
+		try {
 			await onExport(format, rowsToExport, fields, tableFields)
+			toast.dismiss(loadingId)
+			toast.success(`${format} exported.`)
+		} catch (error) {
+			const message = getErrorMessage(error, `Failed to export ${format}.`)
+			toast.dismiss(loadingId)
+			toast.error(message)
 		}
 	}
 
@@ -1631,10 +1681,25 @@ export function GamReportWorkbench({
 														onEdit={target => openEditModal(target)}
 														onDelete={target => {
 															if (onDelete) {
-																void onDelete(target.id)
+																void (async () => {
+																	const loadingId = toast.loading("Deleting record...")
+																	try {
+																		await onDelete(target.id)
+																		toast.dismiss(loadingId)
+																		toast.success("Record deleted.")
+																	} catch (error) {
+																		const message = getErrorMessage(
+																			error,
+																			"Failed to delete record."
+																		)
+																		toast.dismiss(loadingId)
+																		toast.error(message)
+																	}
+																})()
 																return
 															}
 															setRows(prev => prev.filter(current => current.id !== target.id))
+															toast.success("Record deleted.")
 														}}
 														customActions={[
 															...(row.status === "Draft"

@@ -72,6 +72,13 @@ export function useLoginMutation() {
 	const queryClient = useQueryClient()
 
 	return useMutation({
+		mutationKey: ["auth", "signIn"],
+		meta: {
+			toast: {
+				loading: "Signing in...",
+				success: "Signed in successfully.",
+			},
+		},
 		mutationFn: async (data: Login) => {
 			const result = await authClient.signIn.email(data)
 			if (result.error) {
@@ -117,9 +124,23 @@ export function useLoginMutation() {
 }
 
 export function useRequestForgotPasswordMutation() {
-	return useMutation(orpc.users.requestForgotPassword.mutationOptions())
+	return useMutation({
+		...orpc.users.requestForgotPassword.mutationOptions(),
+		meta: {
+			toast: {
+				silent: true,
+			},
+		},
+	})
 }
 
 export function useCompleteForgotPasswordMutation() {
-	return useMutation(orpc.users.completeForgotPassword.mutationOptions())
+	return useMutation({
+		...orpc.users.completeForgotPassword.mutationOptions(),
+		meta: {
+			toast: {
+				silent: true,
+			},
+		},
+	})
 }

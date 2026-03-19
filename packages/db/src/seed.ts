@@ -5,7 +5,7 @@
 
 import { randomBytes, randomUUID, scrypt as scryptCallback, type ScryptOptions } from "node:crypto"
 import { config } from "dotenv"
-import { and, eq, inArray, like } from "drizzle-orm"
+import { and, eq, inArray, like, sql } from "drizzle-orm"
 
 import { createDBClient } from "./client.js"
 import {
@@ -2397,6 +2397,24 @@ async function hashPasswordForBetterAuth(password: string): Promise<string> {
 }
 
 async function cleanup() {
+	// Hard reset all app tables before seeding so no stale/non-seed rows remain.
+	await db.execute(sql`
+		DO $$
+		DECLARE
+			table_list text;
+		BEGIN
+			SELECT string_agg(format('%I.%I', schemaname, tablename), ', ')
+			INTO table_list
+			FROM pg_tables
+			WHERE schemaname = 'public'
+				AND tablename <> '__drizzle_migrations';
+
+			IF table_list IS NOT NULL THEN
+				EXECUTE 'TRUNCATE TABLE ' || table_list || ' RESTART IDENTITY CASCADE';
+			END IF;
+		END $$;
+	`)
+
 	const seedUserIds = userRows.map(user => user.id)
 	const seedDeptIds = departmentRows.map(row => row.id)
 	const seedBuildingIds = buildingRows.map(row => row.id)

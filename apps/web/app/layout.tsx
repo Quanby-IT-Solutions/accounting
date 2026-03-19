@@ -27,6 +27,8 @@ export const metadata: Metadata = {
 	description: "PSMS",
 }
 
+export const revalidate = 60
+
 export default function RootLayout({
 	children,
 }: Readonly<{

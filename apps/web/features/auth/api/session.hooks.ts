@@ -28,7 +28,7 @@ export const sessionOptions = queryOptions({
 		}
 		return result.data
 	},
-	staleTime: 5 * 60 * 1000, // 5 minutes
+	staleTime: 60 * 1000,
 	retry: false,
 })
 
@@ -42,6 +42,13 @@ export function useSignOutMutation() {
 	const queryClient = useQueryClient()
 
 	return useMutation({
+		mutationKey: ["auth", "signOut"],
+		meta: {
+			toast: {
+				loading: "Signing out...",
+				success: "Signed out successfully.",
+			},
+		},
 		mutationFn: async () => {
 			const result = await authClient.signOut()
 			if (result.error) {
@@ -51,7 +58,7 @@ export function useSignOutMutation() {
 		},
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
-			router.push("/")
+			router.push("/login")
 			router.refresh()
 		},
 	})

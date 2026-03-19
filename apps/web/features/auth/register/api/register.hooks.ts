@@ -13,6 +13,13 @@ export function useRegisterMutation() {
 	const queryClient = useQueryClient()
 
 	return useMutation({
+		mutationKey: ["auth", "signUp"],
+		meta: {
+			toast: {
+				loading: "Creating account...",
+				success: "Account created successfully.",
+			},
+		},
 		mutationFn: async (data: Register) => {
 			const result = await authClient.signUp.email(data)
 			if (result.error) {
