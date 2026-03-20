@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react"
 import Link from "next/link"
+import Image from "next/image"
 import { motion, useScroll } from "framer-motion"
 import { Button } from "@/core/components/ui/button"
 
@@ -23,29 +24,43 @@ export function Navbar() {
       transition={{ duration: 0.5, ease: "easeOut" }}
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
         scrolled
-          ? "bg-background/80 backdrop-blur-md border-b border-border/60 "
+          ? "bg-background/80 backdrop-blur-md border-b border-border/60"
           : "bg-transparent"
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold text-sm transition-transform group-hover:scale-105">
-              P
-            </div>
-            <span
-              className={`font-bold text-base tracking-tight transition-colors ${
-                scrolled ? "text-foreground" : "text-foreground"
-              }`}
+
+          {/* Logo + wordmark */}
+          <Link href="/" className="flex items-center gap-2.5 group">
+            <motion.div
+              whileHover={{ scale: 1.05 }}
+              transition={{ type: "spring", stiffness: 300, damping: 20 }}
+              className="relative w-8 h-8 shrink-0"
             >
-              PSMS
-            </span>
+              <Image
+                src="/pcic.png"
+                alt="PCIC Logo"
+                fill
+                className="object-contain"
+                priority
+              />
+            </motion.div>
+            <div className="flex flex-col leading-tight">
+              <span className="font-bold text-sm tracking-tight text-foreground">
+                PCIC
+              </span>
+              <span className="text-[10px] text-muted-foreground tracking-wide">
+                Inventory Management
+              </span>
+            </div>
           </Link>
 
+          {/* Nav links */}
           <nav className="hidden md:flex items-center gap-6">
             {[
-              { label: "Features", id: "features" },
-              { label: "Reports", id: "reports" },
+              { label: "Features",     id: "features" },
+              { label: "Reports",      id: "reports" },
               { label: "How It Works", id: "how-it-works" },
             ].map((item) => (
               <button
@@ -62,6 +77,7 @@ export function Navbar() {
             ))}
           </nav>
 
+          {/* Sign In */}
           <Link href="/login">
             <Button
               size="sm"
@@ -71,6 +87,7 @@ export function Navbar() {
               Sign In
             </Button>
           </Link>
+
         </div>
       </div>
     </motion.header>
