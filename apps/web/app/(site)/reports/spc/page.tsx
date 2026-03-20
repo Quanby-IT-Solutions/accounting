@@ -30,6 +30,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/core/components/ui/select"
+import { useItemsQuery } from "@/features/gam/items/api/use-items"
 
 // ─── API ──────────────────────────────────────────────────────────────────────
 const API_BASE = "/api/v1/spc-reports"
@@ -208,6 +209,7 @@ const inputCls =
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function Page() {
 	const [records, setRecords] = useState<SpcRecord[]>([])
+	const { data: items = [] } = useItemsQuery()
 	const [isLoading, setIsLoading] = useState(true)
 	const [apiError, setApiError] = useState<string | null>(null)
 	const [search, setSearch] = useState("")
@@ -221,7 +223,12 @@ export default function Page() {
 	const [viewMode, setViewMode] = useState(false)
 	const [form, setForm] = useState<SpcForm>({ ...EMPTY_FORM })
 	const [formError, setFormError] = useState<string | null>(null)
-	const [isSaving, setIsSaving] = useState(false)
+	const [, setIsSaving] = useState(false)
+
+	const itemByStockNo = useMemo(
+		() => new Map(items.map(item => [item.stockNo, item] as const)),
+		[items]
+	)
 
 	const loadRecords = useCallback(async () => {
 		try {
@@ -428,13 +435,43 @@ export default function Page() {
 	const formUI = (
 		<div className="space-y-3 text-sm">
 			<p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Report Info</p>
+			<div>
+				<label className="mb-1 block text-xs font-medium">Linked Inventory Item *</label>
+				<select
+					value={form.itemCode}
+					onChange={event => {
+						const nextStockNo = event.target.value
+						const selectedItem = itemByStockNo.get(nextStockNo)
+						setForm(prev => ({
+							...prev,
+							itemCode: nextStockNo,
+							stockNo: nextStockNo,
+							itemName: selectedItem?.description ?? prev.itemName,
+							description: selectedItem?.description ?? prev.description,
+							unit: selectedItem?.unit ?? prev.unit,
+							semiExpendableProperty: selectedItem?.category ?? prev.semiExpendableProperty,
+							semiExpendablePropertyNumber: nextStockNo,
+						}))
+					}}
+					className={inputCls}
+				>
+					<option value="">Select inventory item</option>
+					{form.itemCode && !itemByStockNo.has(form.itemCode) && (
+						<option value={form.itemCode}>{form.itemCode} (Current)</option>
+					)}
+					{items.map(item => (
+						<option key={item.id} value={item.stockNo}>
+							{item.stockNo} - {item.description}
+						</option>
+					))}
+				</select>
+			</div>
 			{([
 				["spcNo", "SPC No. *", "text"],
 				["entityName", "Entity Name", "text"],
 				["fundCluster", "Fund Cluster", "text"],
 				["semiExpendableProperty", "Semi-Expendable Property", "text"],
 				["semiExpendablePropertyNumber", "Semi-Expendable Property Number", "text"],
-				["itemCode", "Item Code *", "text"],
 				["itemName", "Item Name *", "text"],
 				["description", "Description", "text"],
 				["warehouse", "Warehouse *", "text"],

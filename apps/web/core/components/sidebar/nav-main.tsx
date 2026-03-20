@@ -11,7 +11,6 @@ import {
 	ClipboardCheck,
 	ClipboardList,
 	LayoutDashboard,
-	Settings,
 	User,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
@@ -95,6 +94,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 export const endUserNavItems: NavMainItem[] = [
 	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, badge: "PR" },
 	{ title: "Requisition and Issue Slip", url: "/reports/ris", icon: ClipboardList, badge: "RIS" },
+	{ title: "My Issued Items", url: "/enduser/my-items", icon: BookOpen },
 ]
 
 export const supplyNavItems: NavMainItem[] = [
@@ -102,6 +102,7 @@ export const supplyNavItems: NavMainItem[] = [
 	{ title: "Batch and Expiry Monitoring", url: "/supply/batch-expiry-monitoring", icon: Bell },
 	{ title: "Inventory Depreciation", url: "/supply/depreciation", icon: ClipboardList },
 	{ title: "Barcode Operations", url: "/inventory/barcode-operations", icon: ClipboardList },
+	{ title: "Issued Items Tracker", url: "/supply/issued-items", icon: ClipboardList },
 ]
 
 export const inspectionNavItems: NavMainItem[] = [

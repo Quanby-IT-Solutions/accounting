@@ -18,9 +18,43 @@ type InventoryOption = {
 	id: string
 	itemCode: string
 	description: string
+	category: string
 	uom: string
 	quantity: number
 	stockStatus: string
+}
+
+type StockCardDoc = {
+	id: number
+	stockCardNo: string
+	itemCode: string
+	warehouse: string
+	receiptQty: string | number
+	issueQty: string | number
+	balanceQty: string | number
+	referenceDoc?: string | null
+	transactionDate?: string | null
+	status?: string | null
+	updatedAt?: string | null
+}
+
+type RelatedDoc = {
+	id: string
+	docNo: string
+	itemCode: string
+	description: string
+	status: string
+	updatedAt: string
+}
+
+type SpcDoc = {
+	id: string
+	spcNo: string
+	itemCode: string
+	itemName: string
+	description: string
+	status: string
+	updatedAt: string
 }
 
 type RisCreateFormProps = {
@@ -36,6 +70,11 @@ type RisCreateFormProps = {
 	onAddItem: () => void
 	onRemoveItem: (id: string) => void
 	inventoryItems?: InventoryOption[]
+	stockCardDocs?: StockCardDoc[]
+	spcDocs?: SpcDoc[]
+	splcDocs?: RelatedDoc[]
+	propertyCardDocs?: RelatedDoc[]
+	ppelcDocs?: RelatedDoc[]
 	pickingPlanPanel?: ReactNode
 	role?: "enduser" | "supply" | "superadmin"
 }
@@ -53,11 +92,98 @@ export function RisCreateForm({
 	onAddItem,
 	onRemoveItem,
 	inventoryItems,
+	stockCardDocs,
+	spcDocs,
+	splcDocs,
+	propertyCardDocs,
+	ppelcDocs,
 	pickingPlanPanel,
 	role,
 }: RisCreateFormProps) {
 	const hasInventory = inventoryItems && inventoryItems.length > 0
 	const isEnduser = role === "enduser"
+	const selectedInventoryItem =
+		inventoryItems?.find(item => item.itemCode === itemDraft.stockNo) ?? null
+	const selectedCategory = selectedInventoryItem?.category ?? ""
+	const relatedStockCards = (stockCardDocs ?? [])
+		.filter(doc => doc.itemCode === itemDraft.stockNo)
+		.sort((a, b) => {
+			const left = new Date(a.transactionDate ?? a.updatedAt ?? "").getTime()
+			const right = new Date(b.transactionDate ?? b.updatedAt ?? "").getTime()
+			return right - left
+		})
+		.slice(0, 5)
+	const sortByUpdatedDesc = (left: { updatedAt: string }, right: { updatedAt: string }) =>
+		new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()
+	const relatedSpcDocs = (spcDocs ?? [])
+		.filter(doc => doc.itemCode === itemDraft.stockNo)
+		.sort(sortByUpdatedDesc)
+		.slice(0, 5)
+	const relatedSplcDocs = (splcDocs ?? [])
+		.filter(doc => doc.itemCode === itemDraft.stockNo)
+		.sort(sortByUpdatedDesc)
+		.slice(0, 5)
+	const relatedPropertyCardDocs = (propertyCardDocs ?? [])
+		.filter(doc => doc.itemCode === itemDraft.stockNo)
+		.sort(sortByUpdatedDesc)
+		.slice(0, 5)
+	const relatedPpelcDocs = (ppelcDocs ?? [])
+		.filter(doc => doc.itemCode === itemDraft.stockNo)
+		.sort(sortByUpdatedDesc)
+		.slice(0, 5)
+
+	const renderGenericDocsTable = (
+		title: string,
+		docs: Array<{ id: string; docNo: string; description: string; status: string; updatedAt: string }>,
+		emptyMessage: string,
+		pageHref: string
+	) => (
+		<div className="space-y-2">
+			<div className="flex items-center justify-between gap-2">
+				<p className="text-xs font-semibold text-slate-700">{title}</p>
+				<a
+					href={pageHref}
+					target="_blank"
+					rel="noreferrer"
+					className="text-[11px] font-medium text-blue-600 underline"
+				>
+					View All
+				</a>
+			</div>
+			<div className="overflow-x-auto rounded-md border bg-white">
+				<Table>
+					<TableHeader>
+						<TableRow className="bg-slate-50">
+							<TableHead className="text-[11px]">Doc No.</TableHead>
+							<TableHead className="text-[11px]">Description</TableHead>
+							<TableHead className="text-[11px]">Status</TableHead>
+							<TableHead className="text-[11px]">Updated</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{docs.length > 0 ? (
+							docs.map(doc => (
+								<TableRow key={doc.id}>
+									<TableCell className="text-[11px]">{doc.docNo}</TableCell>
+									<TableCell className="text-[11px]">{doc.description || "—"}</TableCell>
+									<TableCell className="text-[11px]">{doc.status || "—"}</TableCell>
+									<TableCell className="text-[11px]">
+										{doc.updatedAt ? new Date(doc.updatedAt).toLocaleDateString("en-PH") : "—"}
+									</TableCell>
+								</TableRow>
+							))
+						) : (
+							<TableRow>
+								<TableCell colSpan={4} className="h-10 text-center text-[11px] text-muted-foreground">
+									{emptyMessage}
+								</TableCell>
+							</TableRow>
+						)}
+					</TableBody>
+				</Table>
+			</div>
+		</div>
+	)
 
 	function handleInventorySelect(itemCode: string) {
 		if (!inventoryItems) return
@@ -292,6 +418,116 @@ export function RisCreateForm({
 							/>
 						)}
 					</div>
+
+					{isEnduser && itemDraft.stockNo.trim().length > 0 && (
+						<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+							<div className="space-y-0.5">
+								<p className="text-xs font-semibold text-slate-700">Related Item Documents</p>
+								<p className="text-[11px] text-slate-500">
+									Item: {itemDraft.stockNo}
+									{selectedInventoryItem ? ` — ${selectedInventoryItem.description}` : ""}
+									{selectedCategory ? ` · ${selectedCategory}` : ""}
+								</p>
+							</div>
+
+							{(selectedCategory === "Supplies" || selectedCategory.length === 0) && (
+								<div className="space-y-2">
+									<div className="flex items-center justify-between gap-2">
+										<p className="text-xs font-semibold text-slate-700">Stock Card Documents</p>
+										<a
+											href="/reports/stock-card"
+											target="_blank"
+											rel="noreferrer"
+											className="text-[11px] font-medium text-blue-600 underline"
+										>
+											View All
+										</a>
+									</div>
+									<div className="overflow-x-auto rounded-md border bg-white">
+										<Table>
+											<TableHeader>
+												<TableRow className="bg-slate-50">
+													<TableHead className="text-[11px]">Stock Card No.</TableHead>
+													<TableHead className="text-[11px]">Date</TableHead>
+													<TableHead className="text-[11px]">Reference</TableHead>
+													<TableHead className="text-right text-[11px]">Receipt</TableHead>
+													<TableHead className="text-right text-[11px]">Issue</TableHead>
+													<TableHead className="text-right text-[11px]">Balance</TableHead>
+												</TableRow>
+											</TableHeader>
+											<TableBody>
+												{relatedStockCards.length > 0 ? (
+													relatedStockCards.map(doc => (
+														<TableRow key={doc.id}>
+															<TableCell className="text-[11px]">{doc.stockCardNo}</TableCell>
+															<TableCell className="text-[11px]">
+																{doc.transactionDate
+																	? new Date(doc.transactionDate).toLocaleDateString("en-PH")
+																	: "—"}
+															</TableCell>
+															<TableCell className="text-[11px]">{doc.referenceDoc || "—"}</TableCell>
+															<TableCell className="text-right text-[11px]">{doc.receiptQty}</TableCell>
+															<TableCell className="text-right text-[11px]">{doc.issueQty}</TableCell>
+															<TableCell className="text-right text-[11px]">{doc.balanceQty}</TableCell>
+														</TableRow>
+													))
+												) : (
+													<TableRow>
+														<TableCell
+															colSpan={6}
+															className="h-10 text-center text-[11px] text-muted-foreground"
+														>
+															No Stock Card documents yet for this item.
+														</TableCell>
+													</TableRow>
+												)}
+											</TableBody>
+										</Table>
+									</div>
+								</div>
+							)}
+
+							{selectedCategory === "Semi-Expendable" && (
+								<>
+									{renderGenericDocsTable(
+										"Semi-Expendable Property Card (SPC)",
+										relatedSpcDocs.map(doc => ({
+											id: doc.id,
+											docNo: doc.spcNo,
+											description: doc.description || doc.itemName,
+											status: doc.status,
+											updatedAt: doc.updatedAt,
+										})),
+										"No SPC documents yet for this item.",
+										"/reports/spc"
+									)}
+									{renderGenericDocsTable(
+										"Semi-Expendable Property Ledger Card (SPLC)",
+										relatedSplcDocs,
+										"No SPLC documents yet for this item.",
+										"/reports/splc"
+									)}
+								</>
+							)}
+
+							{selectedCategory === "PPE" && (
+								<>
+									{renderGenericDocsTable(
+										"Property Card",
+										relatedPropertyCardDocs,
+										"No Property Card documents yet for this item.",
+										"/reports/property-card"
+									)}
+									{renderGenericDocsTable(
+										"PPE Ledger Card (PPELC)",
+										relatedPpelcDocs,
+										"No PPELC documents yet for this item.",
+										"/reports/ppelc"
+									)}
+								</>
+							)}
+						</div>
+					)}
 
 					<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 						<div className="space-y-1">

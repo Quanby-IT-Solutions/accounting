@@ -13,6 +13,7 @@ import {
 	type GamTableField,
 } from "@/features/gam/components/gam-report-workbench"
 import { newReportConfigs } from "@/features/gam/config/new-report-config"
+import { useItemsQuery } from "@/features/gam/items/api/use-items"
 import {
 	useCreateSplcReportMutation,
 	useDeleteSplcReportMutation,
@@ -34,7 +35,7 @@ function toFileToken(value: string) {
 	return value.replace(/[^a-zA-Z0-9-_]/g, "_")
 }
 
-function exportSplcPdf(row: GamRow, fields: GamField[], tableFields: GamTableField[]) {
+function exportSplcPdf(row: GamRow, _fields: GamField[], _tableFields: GamTableField[]) {
 	const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" })
 
 	const totalWidth = 277
@@ -304,9 +305,60 @@ function exportSplcXlsx(row: GamRow, _fields: GamField[], _tableFields: GamTable
 export default function Page() {
 	const config = newReportConfigs["splc"]
 	const query = useSplcReportsQuery()
+	const { data: items = [] } = useItemsQuery()
 	const createMutation = useCreateSplcReportMutation()
 	const updateMutation = useUpdateSplcReportMutation()
 	const deleteMutation = useDeleteSplcReportMutation()
+
+	const itemByStockNo = useMemo(
+		() => new Map(items.map(item => [item.stockNo, item] as const)),
+		[items]
+	)
+
+	const fields = useMemo<GamField[]>(() => {
+		const reports = query.data ?? []
+		const itemOptions = Array.from(
+			new Set([
+				...items.map(item => item.stockNo),
+				...reports
+					.map(report => report.propertyNo ?? "")
+					.filter((propertyNo): propertyNo is string => propertyNo.trim().length > 0),
+			])
+		)
+		const mappedFields = config.fields.map(field => {
+			if (field.id === "semiExpendablePropertyNumber") {
+				return {
+					...field,
+					type: "select",
+					label: "Linked Inventory Item",
+					options: itemOptions,
+					placeholder: "Select inventory item",
+				} satisfies GamField
+			}
+			return field
+		})
+
+		if (mappedFields.some(field => field.id === "semiExpendablePropertyNumber")) {
+			return mappedFields
+		}
+
+		const insertAt = mappedFields.findIndex(field => field.id === "semiExpendableProperty")
+		const linkedField: GamField = {
+			id: "semiExpendablePropertyNumber",
+			label: "Linked Inventory Item",
+			type: "select",
+			required: true,
+			options: itemOptions,
+			placeholder: "Select inventory item",
+		}
+
+		if (insertAt < 0) return [...mappedFields, linkedField]
+		return [
+			...mappedFields.slice(0, insertAt + 1),
+			linkedField,
+			...mappedFields.slice(insertAt + 1),
+		]
+	}, [config.fields, items, query.data])
 
 	const rows = useMemo<GamRow[]>(() => {
 		const reports = query.data ?? []
@@ -317,6 +369,7 @@ export default function Page() {
 					entityName: report.entityName ?? "",
 					fundCluster: report.fundCluster ?? "",
 					semiExpendableProperty: report.semiExpendableProperty ?? "",
+					semiExpendablePropertyNumber: report.propertyNo ?? "",
 					description: report.description ?? "",
 					uacsObjectCode: report.uacsObjectCode ?? "",
 					repairHistory: report.repairHistory ?? "",
@@ -363,6 +416,7 @@ export default function Page() {
 				entityName: values.entityName || undefined,
 				fundCluster: values.fundCluster || undefined,
 				semiExpendableProperty: values.semiExpendableProperty || undefined,
+				propertyNo: values.semiExpendablePropertyNumber || undefined,
 				description: values.description || undefined,
 				uacsObjectCode: values.uacsObjectCode || undefined,
 				repairHistory: values.repairHistory || undefined,
@@ -402,6 +456,7 @@ export default function Page() {
 				entityName: values.entityName || undefined,
 				fundCluster: values.fundCluster || undefined,
 				semiExpendableProperty: values.semiExpendableProperty || undefined,
+				propertyNo: values.semiExpendablePropertyNumber || undefined,
 				description: values.description || undefined,
 				uacsObjectCode: values.uacsObjectCode || undefined,
 				repairHistory: values.repairHistory || undefined,
@@ -425,6 +480,23 @@ export default function Page() {
 		await updateMutation.mutateAsync({ id, status })
 	}
 
+	const handleFieldChange = ({
+		fieldId,
+		value,
+	}: {
+		fieldId: string
+		value: string
+	}) => {
+		if (fieldId !== "semiExpendablePropertyNumber") return
+		const selectedItem = itemByStockNo.get(value)
+		if (!selectedItem) return
+		return {
+			semiExpendableProperty: selectedItem.category,
+			description: selectedItem.description,
+			uacsObjectCode: selectedItem.stockNo,
+		}
+	}
+
 	const handleExport = async (
 		format: "PDF" | "XLSX",
 		row: GamRow,
@@ -442,12 +514,14 @@ export default function Page() {
 	return (
 		<GamReportWorkbench
 			{...config}
+			fields={fields}
 			rows={rows}
 			isLoading={query.isLoading || query.isFetching}
 			onCreate={handleCreate}
 			onUpdate={handleUpdate}
 			onDelete={handleDelete}
 			onStatusChange={handleStatusChange}
+			onFieldChange={handleFieldChange}
 			onExport={handleExport}
 		/>
 	)

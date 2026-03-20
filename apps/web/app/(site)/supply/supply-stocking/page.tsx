@@ -19,7 +19,7 @@ const MOCK_ITEMS: StockItem[] = []
 
 export default function Page() {
 	const [page] = useState(1)
-	const [perPage] = useState(5)
+	const [perPage] = useState(10)
 
 	const totalPrice = MOCK_ITEMS.reduce((s, it) => s + (parseFloat(it.price?.replace(/[^0-9.-]+/g, "") || "0") * it.quantity), 0)
 	const totalItems = MOCK_ITEMS.reduce((s, it) => s + it.quantity, 0)

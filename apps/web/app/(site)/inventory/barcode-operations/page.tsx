@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import {
 	Activity01Icon,
 	File01Icon,
@@ -10,7 +10,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Button } from "@/core/components/ui/button"
+import { CentralizedBarcode } from "@/features/gam/components/centralized-barcode"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -114,9 +114,17 @@ export default function Page() {
 		})
 	}, [inventoryBatches, normalizedLabels, search])
 
+	const defaultBatchNo = filteredBatches[0]?.batchNo ?? ""
+	const activeBatchNo = selectedBatchNo || defaultBatchNo
+	const selectedBatchForForm = useMemo(
+		() => (inventoryBatches ?? []).find(batch => batch.batchNo === activeBatchNo) ?? null,
+		[inventoryBatches, activeBatchNo]
+	)
+	const effectiveItemCode = labelForm.itemCode.trim() || selectedBatchForForm?.itemStockNo || ""
+
 	const selectedBatch = useMemo(() => {
-		return filteredBatches.find(batch => batch.batchNo === selectedBatchNo) ?? null
-	}, [filteredBatches, selectedBatchNo])
+		return filteredBatches.find(batch => batch.batchNo === activeBatchNo) ?? null
+	}, [filteredBatches, activeBatchNo])
 
 	const metrics = useMemo(() => {
 		return {
@@ -138,39 +146,26 @@ export default function Page() {
 	}, [events, search, modeFilter])
 	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(filteredBatches.length / pageSize))
+	const safePage = Math.min(page, totalPages)
 	const paginatedBatches = useMemo(() => {
-		const start = (page - 1) * pageSize
+		const start = (safePage - 1) * pageSize
 		return filteredBatches.slice(start, start + pageSize)
-	}, [filteredBatches, page, pageSize])
-	useEffect(() => {
-		if (page > totalPages) setPage(totalPages)
-	}, [page, totalPages])
-
-	useEffect(() => {
-		if (labelForm.batchNo) return
-		const firstBatchNo = filteredBatches[0]?.batchNo ?? ""
-		if (!firstBatchNo) return
-		const selected = filteredBatches.find(batch => batch.batchNo === firstBatchNo)
-		setLabelForm(prev => ({
-			...prev,
-			batchNo: firstBatchNo,
-			itemCode: selected?.itemStockNo ?? prev.itemCode,
-		}))
-		setSelectedBatchNo(firstBatchNo)
-	}, [filteredBatches, labelForm.batchNo])
+	}, [filteredBatches, safePage, pageSize])
 
 	function createLabels() {
 		setError(null)
-		if (labelForm.batchNo.trim().length === 0) {
+		const targetBatchNo = labelForm.batchNo.trim() || defaultBatchNo
+		if (targetBatchNo.trim().length === 0) {
 			setError("Batch is required for barcode generation.")
 			return false
 		}
-		if (labelForm.itemCode.trim().length === 0 || labelForm.serial.trim().length === 0) {
+
+		if (effectiveItemCode.trim().length === 0 || labelForm.serial.trim().length === 0) {
 			setError("Item code and serial are required for barcode generation.")
 			return false
 		}
 		const selectedBatchForLabel = (inventoryBatches ?? []).find(
-			batch => batch.batchNo === labelForm.batchNo
+			batch => batch.batchNo === targetBatchNo
 		)
 		if (!selectedBatchForLabel) {
 			setError("Selected batch no longer exists. Refresh and select a valid batch.")
@@ -189,11 +184,11 @@ export default function Page() {
 			const serial = `${labelForm.serial}-${String(index).padStart(2, "0")}`
 			nextRows.push({
 				id: `LBL-${String(normalizedLabels.length + index).padStart(4, "0")}`,
-				batchNo: labelForm.batchNo,
-				itemCode: labelForm.itemCode.trim().toUpperCase(),
+				batchNo: targetBatchNo,
+				itemCode: effectiveItemCode.trim().toUpperCase(),
 				itemDescription: selectedBatchForLabel.itemDescription,
 				serial,
-				barcode: generateBarcode(labelForm.itemCode, `${labelForm.batchNo}-${serial}`),
+				barcode: generateBarcode(effectiveItemCode, `${targetBatchNo}-${serial}`),
 				printedAt: now,
 			})
 		}
@@ -254,19 +249,35 @@ export default function Page() {
 	}
 
 	const selectedBatchBarcodes = useMemo(() => {
-		if (!selectedBatchNo) return []
-		return normalizedLabels.filter(label => label.batchNo === selectedBatchNo)
-	}, [normalizedLabels, selectedBatchNo])
+		if (!activeBatchNo) return []
+		return normalizedLabels.filter(label => label.batchNo === activeBatchNo)
+	}, [normalizedLabels, activeBatchNo])
 
 	const selectedBatchEvents = useMemo(() => {
-		if (!selectedBatchNo) return []
+		if (!activeBatchNo) return []
 		const batchBarcodes = new Set(selectedBatchBarcodes.map(label => label.barcode))
 		return events.filter(event => {
 			const matchesMode = modeFilter === "All" || event.mode === modeFilter
-			const isBatchEvent = event.batchNo === selectedBatchNo || batchBarcodes.has(event.barcode)
+			const isBatchEvent = event.batchNo === activeBatchNo || batchBarcodes.has(event.barcode)
 			return matchesMode && isBatchEvent
 		})
-	}, [events, modeFilter, selectedBatchBarcodes, selectedBatchNo])
+	}, [events, modeFilter, selectedBatchBarcodes, activeBatchNo])
+
+	function handleBatchSelection(batchNo: string) {
+		const selected = (inventoryBatches ?? []).find(batch => batch.batchNo === batchNo)
+		setLabelForm(prev => ({
+			...prev,
+			batchNo,
+			itemCode: selected?.itemStockNo ?? prev.itemCode,
+		}))
+		setSelectedBatchNo(batchNo)
+	}
+
+	const previewBatchNo = labelForm.batchNo.trim() || defaultBatchNo
+	const sampleBarcodeValue =
+		effectiveItemCode.trim() && labelForm.serial.trim() && previewBatchNo
+			? generateBarcode(effectiveItemCode, `${previewBatchNo}-${labelForm.serial}-01`)
+			: ""
 
 	return (
 		<PsmsModulePage
@@ -324,7 +335,7 @@ export default function Page() {
 										const batchBarcodes = normalizedLabels.filter(
 											label => label.batchNo === batch.batchNo
 										)
-										const isActive = selectedBatchNo === batch.batchNo
+										const isActive = activeBatchNo === batch.batchNo
 										return (
 											<tr
 												key={batch.id}
@@ -344,7 +355,7 @@ export default function Page() {
 								</tbody>
 							</table>
 							<ModulePagination
-								page={page}
+								page={safePage}
 								totalPages={totalPages}
 								onPageChange={setPage}
 								pageSize={pageSize}
@@ -374,6 +385,7 @@ export default function Page() {
 									)}
 									{selectedBatchBarcodes.map(label => (
 										<div key={label.id} className="rounded border p-2">
+											<CentralizedBarcode value={label.barcode} height={24} width={1} />
 											<p className="font-medium">{label.barcode}</p>
 											<p className="text-muted-foreground">Serial: {label.serial}</p>
 											<p className="text-muted-foreground">{formatDateTime(label.printedAt)}</p>
@@ -435,17 +447,8 @@ export default function Page() {
 					<h2 className="mb-3 text-sm font-semibold">Generate Barcode Labels</h2>
 					<div className="grid gap-2 md:grid-cols-4">
 						<select
-							value={labelForm.batchNo}
-							onChange={event => {
-								const batchNo = event.target.value
-								const selected = (inventoryBatches ?? []).find(batch => batch.batchNo === batchNo)
-								setLabelForm(prev => ({
-									...prev,
-									batchNo,
-									itemCode: selected?.itemStockNo ?? prev.itemCode,
-								}))
-								setSelectedBatchNo(batchNo)
-							}}
+							value={labelForm.batchNo || defaultBatchNo}
+							onChange={event => handleBatchSelection(event.target.value)}
 							className="rounded-md border px-3 py-2 text-sm"
 						>
 							<option value="">Select batch</option>
@@ -456,7 +459,7 @@ export default function Page() {
 							))}
 						</select>
 						<input
-							value={labelForm.itemCode}
+							value={effectiveItemCode}
 							onChange={event => setLabelForm(prev => ({ ...prev, itemCode: event.target.value }))}
 							className="rounded-md border px-3 py-2 text-sm"
 							placeholder="Item code"
@@ -550,6 +553,9 @@ export default function Page() {
 									<p className="font-medium">
 										{label.id} • {label.itemCode}
 									</p>
+									<div className="mt-1">
+										<CentralizedBarcode value={label.barcode} height={26} width={1} />
+									</div>
 									<p className="text-muted-foreground">Batch: {label.batchNo}</p>
 									<p className="text-muted-foreground">Serial: {label.serial}</p>
 									<p className="text-muted-foreground">Barcode: {label.barcode}</p>
@@ -603,17 +609,8 @@ export default function Page() {
 				form={
 					<div className="grid gap-2 md:grid-cols-2">
 						<select
-							value={labelForm.batchNo}
-							onChange={event => {
-								const batchNo = event.target.value
-								const selected = (inventoryBatches ?? []).find(batch => batch.batchNo === batchNo)
-								setLabelForm(prev => ({
-									...prev,
-									batchNo,
-									itemCode: selected?.itemStockNo ?? prev.itemCode,
-								}))
-								setSelectedBatchNo(batchNo)
-							}}
+							value={labelForm.batchNo || defaultBatchNo}
+							onChange={event => handleBatchSelection(event.target.value)}
 							className="rounded-md border px-3 py-2 text-sm"
 						>
 							<option value="">Select batch</option>
@@ -624,7 +621,7 @@ export default function Page() {
 							))}
 						</select>
 						<input
-							value={labelForm.itemCode}
+							value={effectiveItemCode}
 							onChange={event => setLabelForm(prev => ({ ...prev, itemCode: event.target.value }))}
 							className="rounded-md border px-3 py-2 text-sm"
 							placeholder="Item code"
@@ -653,11 +650,11 @@ export default function Page() {
 						</h4>
 						<div className="mt-4 border p-3 text-xs">
 							<p>
-								<span className="font-semibold">Batch:</span> {labelForm.batchNo || "-"}
+								<span className="font-semibold">Batch:</span> {previewBatchNo || "-"}
 							</p>
 							<p>
 								<span className="font-semibold">Item Code:</span>{" "}
-								{labelForm.itemCode.trim().toUpperCase() || "-"}
+								{effectiveItemCode.trim().toUpperCase() || "-"}
 							</p>
 							<p>
 								<span className="font-semibold">Serial Base:</span>{" "}
@@ -668,13 +665,18 @@ export default function Page() {
 							</p>
 							<p>
 								<span className="font-semibold">Sample Barcode:</span>{" "}
-								{labelForm.itemCode.trim() && labelForm.serial.trim() && labelForm.batchNo.trim()
-									? generateBarcode(
-											labelForm.itemCode,
-											`${labelForm.batchNo}-${labelForm.serial}-01`
-										)
-									: "-"}
+								{sampleBarcodeValue || "-"}
 							</p>
+							{sampleBarcodeValue && (
+								<div className="mt-2">
+									<CentralizedBarcode
+										value={sampleBarcodeValue}
+										height={42}
+										width={1.2}
+										fontSize={10}
+									/>
+								</div>
+							)}
 						</div>
 					</div>
 				}

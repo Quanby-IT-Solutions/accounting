@@ -26,7 +26,7 @@ export default function Page() {
 		initialValue: INITIAL_INVENTORY,
 	})
 	const [page] = useState(1)
-	const [perPage] = useState(5)
+	const [perPage] = useState(10)
 	const [search, setSearch] = useState("")
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [editingId, setEditingId] = useState<string | null>(null)

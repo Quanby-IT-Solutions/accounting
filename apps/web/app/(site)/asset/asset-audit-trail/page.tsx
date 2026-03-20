@@ -27,7 +27,7 @@ export default function Page() {
 	const [actionFilter, setActionFilter] = useState("All Actions")
 	const [moduleFilter, setModuleFilter] = useState("All Modules")
 	const [page, setPage] = useState(1)
-	const perPage = 5
+	const perPage = 10
 
 	const filtered = useMemo(() => {
 		const q = query.trim().toLowerCase()

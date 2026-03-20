@@ -20,7 +20,7 @@ export default function Page() {
 	const [query, setQuery] = useState("")
 	const [filter, setFilter] = useState("All Returns")
 	const [page, setPage] = useState(1)
-	const perPage = 5
+	const perPage = 10
 
 	const filtered = useMemo(() => {
 		const q = query.trim().toLowerCase()

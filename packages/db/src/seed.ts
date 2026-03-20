@@ -1,5 +1,5 @@
 /**
- * Complete database seed (5 rows for all active app tables; 2FA intentionally left empty)
+ * Complete database bootstrap data (expanded users and inventory items; 2FA intentionally left empty)
  * Run with: pnpm --filter @repo/db seed
  */
 
@@ -82,275 +82,299 @@ config()
 
 const db = createDBClient()
 
-const SEED_PREFIX = "seed"
+const DATA_PREFIX = "pcic"
 const PASSWORD = "password123"
 
 const now = new Date()
 const plusDays = (days: number) => new Date(now.getTime() + days * 24 * 60 * 60 * 1000)
 
+const departmentCatalog = [
+	{ name: "General Services", deptCode: "GS-01" },
+	{ name: "Finance and Accounting", deptCode: "FA-02" },
+	{ name: "Human Resource Management", deptCode: "HR-03" },
+	{ name: "Operations Management", deptCode: "OM-04" },
+	{ name: "Information Technology", deptCode: "IT-05" },
+]
+
 const departmentRows = Array.from({ length: 5 }, (_, i) => ({
-	id: `${SEED_PREFIX}-dept-${i + 1}`,
-	name: `Seed Department ${i + 1}`,
-	deptCode: `SD-${String(i + 1).padStart(2, "0")}`,
+	id: `${DATA_PREFIX}-dept-${i + 1}`,
+	name: departmentCatalog[i]?.name ?? `Department ${i + 1}`,
+	deptCode: departmentCatalog[i]?.deptCode ?? `DP-${String(i + 1).padStart(2, "0")}`,
 }))
 
+const buildingCatalog = [
+	{ name: "Main Administration Building", address: "PCIC Central Campus, Quezon City" },
+	{ name: "Operations and Logistics Center", address: "Commonwealth Avenue, Quezon City" },
+	{ name: "Finance and Budget Building", address: "Visayas Avenue, Quezon City" },
+	{ name: "Human Resource Services Building", address: "Diliman, Quezon City" },
+	{ name: "ICT and Records Center", address: "East Avenue, Quezon City" },
+]
+
 const buildingRows = Array.from({ length: 5 }, (_, i) => ({
-	id: `${SEED_PREFIX}-bldg-${i + 1}`,
-	name: `Seed Building ${i + 1}`,
-	address: `Seed Campus Block ${i + 1}`,
+	id: `${DATA_PREFIX}-bldg-${i + 1}`,
+	name: buildingCatalog[i]?.name ?? `Building ${i + 1}`,
+	address: buildingCatalog[i]?.address ?? `Campus Block ${i + 1}`,
 	numberOfFloors: 2 + i,
 	dateConstructed: plusDays(-(365 * (10 - i))),
 }))
 
+const officeCatalog = [
+	{ name: "Supply and Property Office", roomNumber: "R-101" },
+	{ name: "Accounting and Budget Office", roomNumber: "R-201" },
+	{ name: "Inspection and Acceptance Unit", roomNumber: "R-301" },
+	{ name: "End-User Service Desk", roomNumber: "R-401" },
+	{ name: "ICT Asset Control Desk", roomNumber: "R-501" },
+]
+
 const officeRows = Array.from({ length: 5 }, (_, i) => ({
-	id: `${SEED_PREFIX}-office-${i + 1}`,
+	id: `${DATA_PREFIX}-office-${i + 1}`,
 	departmentId: departmentRows[i]?.id ?? null,
 	buildingId: buildingRows[i]?.id ?? null,
-	name: `Seed Office ${i + 1}`,
-	roomNumber: `R-${100 + i}`,
+	name: officeCatalog[i]?.name ?? `Office ${i + 1}`,
+	roomNumber: officeCatalog[i]?.roomNumber ?? `R-${100 + i}`,
 }))
 
 const catalogItems = [
 	{
-		stockNo: "SEED-STK-0001",
+		stockNo: "GAM-STK-0001",
 		description: "Bond Paper, A4, 80gsm",
 		unit: "ream",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0002",
+		stockNo: "GAM-STK-0002",
 		description: "Printer Ink Cartridge, HP 680 Black",
 		unit: "ctg",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0003",
+		stockNo: "GAM-STK-0003",
 		description: "Ballpen, BIC Cristal, Blue",
 		unit: "pcs",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0004",
+		stockNo: "GAM-STK-0004",
 		description: "Laptop Computer, HP ProBook 450 G9",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 60,
 	},
 	{
-		stockNo: "SEED-STK-0005",
+		stockNo: "GAM-STK-0005",
 		description: "Office Chair, Ergonomic Mesh, Black",
 		unit: "unit",
 		category: "PPE" as const,
 		estimatedUsefulLifeMonths: 84,
 	},
 	{
-		stockNo: "SEED-STK-0006",
+		stockNo: "GAM-STK-0006",
 		description: "HP LaserJet M404n Printer",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 60,
 	},
 	{
-		stockNo: "SEED-STK-0007",
+		stockNo: "GAM-STK-0007",
 		description: "Dell OptiPlex 3090 Desktop Computer",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 60,
 	},
 	{
-		stockNo: "SEED-STK-0008",
+		stockNo: "GAM-STK-0008",
 		description: "Carrier 2.0HP Wall-type Air Conditioner",
 		unit: "unit",
 		category: "PPE" as const,
 		estimatedUsefulLifeMonths: 120,
 	},
 	{
-		stockNo: "SEED-STK-0009",
+		stockNo: "GAM-STK-0009",
 		description: "Epson EB-X51 LCD Projector",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 60,
 	},
 	{
-		stockNo: "SEED-STK-0010",
+		stockNo: "GAM-STK-0010",
 		description: "APC BR1500G Smart-UPS 1500VA Battery",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 36,
 	},
 	{
-		stockNo: "SEED-STK-0011",
+		stockNo: "GAM-STK-0011",
 		description: "Long Folder, Legal, Green",
 		unit: "pcs",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0012",
+		stockNo: "GAM-STK-0012",
 		description: "Expanded Envelope, Brown, A4",
 		unit: "pcs",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0013",
+		stockNo: "GAM-STK-0013",
 		description: "Staple Wire No. 35",
 		unit: "box",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0014",
+		stockNo: "GAM-STK-0014",
 		description: "USB Flash Drive 64GB",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 36,
 	},
 	{
-		stockNo: "SEED-STK-0015",
+		stockNo: "GAM-STK-0015",
 		description: "External Hard Drive 1TB",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 48,
 	},
 	{
-		stockNo: "SEED-STK-0016",
+		stockNo: "GAM-STK-0016",
 		description: "Network Switch 24-Port Gigabit",
 		unit: "unit",
 		category: "PPE" as const,
 		estimatedUsefulLifeMonths: 84,
 	},
 	{
-		stockNo: "SEED-STK-0017",
+		stockNo: "GAM-STK-0017",
 		description: "Wireless Router Dual-Band",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 48,
 	},
 	{
-		stockNo: "SEED-STK-0018",
+		stockNo: "GAM-STK-0018",
 		description: "Document Scanner ADF",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 60,
 	},
 	{
-		stockNo: "SEED-STK-0019",
+		stockNo: "GAM-STK-0019",
 		description: "Conference Table 8-Seater",
 		unit: "unit",
 		category: "PPE" as const,
 		estimatedUsefulLifeMonths: 120,
 	},
 	{
-		stockNo: "SEED-STK-0020",
+		stockNo: "GAM-STK-0020",
 		description: "Filing Cabinet 4-Drawer Steel",
 		unit: "unit",
 		category: "PPE" as const,
 		estimatedUsefulLifeMonths: 120,
 	},
 	{
-		stockNo: "SEED-STK-0021",
+		stockNo: "GAM-STK-0021",
 		description: "Whiteboard Magnetic 4x6",
 		unit: "unit",
 		category: "PPE" as const,
 		estimatedUsefulLifeMonths: 84,
 	},
 	{
-		stockNo: "SEED-STK-0022",
+		stockNo: "GAM-STK-0022",
 		description: "Mouse Optical USB",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 24,
 	},
 	{
-		stockNo: "SEED-STK-0023",
+		stockNo: "GAM-STK-0023",
 		description: "Keyboard USB Full-Size",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 24,
 	},
 	{
-		stockNo: "SEED-STK-0024",
+		stockNo: "GAM-STK-0024",
 		description: "Surge Protector 6-Outlet",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 24,
 	},
 	{
-		stockNo: "SEED-STK-0025",
+		stockNo: "GAM-STK-0025",
 		description: "Paper Shredder Cross-Cut",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 60,
 	},
 	{
-		stockNo: "SEED-STK-0026",
+		stockNo: "GAM-STK-0026",
 		description: "Laminating Machine A3",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 60,
 	},
 	{
-		stockNo: "SEED-STK-0027",
+		stockNo: "GAM-STK-0027",
 		description: "Office Desk 120cm",
 		unit: "unit",
 		category: "PPE" as const,
 		estimatedUsefulLifeMonths: 120,
 	},
 	{
-		stockNo: "SEED-STK-0028",
+		stockNo: "GAM-STK-0028",
 		description: "Visitor Chair Upholstered",
 		unit: "unit",
 		category: "PPE" as const,
 		estimatedUsefulLifeMonths: 84,
 	},
 	{
-		stockNo: "SEED-STK-0029",
+		stockNo: "GAM-STK-0029",
 		description: "LED Monitor 24-inch",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 60,
 	},
 	{
-		stockNo: "SEED-STK-0030",
+		stockNo: "GAM-STK-0030",
 		description: "Power Extension Cord 5m",
 		unit: "unit",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0031",
+		stockNo: "GAM-STK-0031",
 		description: "Permanent Marker Black",
 		unit: "pcs",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0032",
+		stockNo: "GAM-STK-0032",
 		description: "Correction Tape 5mm",
 		unit: "pcs",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0033",
+		stockNo: "GAM-STK-0033",
 		description: "Paper Clip 33mm",
 		unit: "box",
 		category: "Supplies" as const,
 		estimatedUsefulLifeMonths: null,
 	},
 	{
-		stockNo: "SEED-STK-0034",
+		stockNo: "GAM-STK-0034",
 		description: "Desktop Telephone IP",
 		unit: "unit",
 		category: "Semi-Expendable" as const,
 		estimatedUsefulLifeMonths: 48,
 	},
 	{
-		stockNo: "SEED-STK-0035",
+		stockNo: "GAM-STK-0035",
 		description: "Steel Storage Rack",
 		unit: "unit",
 		category: "PPE" as const,
@@ -368,16 +392,16 @@ const supplyCatalogItems = catalogItems.filter(item => item.category === "Suppli
 const semiExpendableCatalogItems = catalogItems.filter(item => item.category === "Semi-Expendable")
 const ppeCatalogItems = catalogItems.filter(item => item.category === "PPE")
 
-const userRows = [
+const coreUserRows = [
 	{
-		id: `${SEED_PREFIX}-user-1`,
-		email: "cabais1212@gmail.com",
-		name: "Seed Super Admin",
-		firstname: "Seed",
-		lastname: "Superadmin",
+		id: `${DATA_PREFIX}-user-1`,
+		email: "michael.rivera@pcic.gov.ph",
+		name: "Michael Rivera",
+		firstname: "Michael",
+		lastname: "Rivera",
 		role: "superadmin" as const,
 		phoneNumber: "+639170000001",
-		address: "Seed Address 1",
+		address: "Unit 12 Sampaguita St., Quezon City",
 		nationality: "Filipino",
 		birthdate: "1990-01-01",
 		gender: "Male",
@@ -387,14 +411,14 @@ const userRows = [
 		officeId: officeRows[0]?.id ?? null,
 	},
 	{
-		id: `${SEED_PREFIX}-user-2`,
-		email: "seed.supply@gmail.com",
-		name: "Seed Supply Officer",
-		firstname: "Seed",
-		lastname: "Supply",
+		id: `${DATA_PREFIX}-user-2`,
+		email: "angela.santos@pcic.gov.ph",
+		name: "Angela Santos",
+		firstname: "Angela",
+		lastname: "Santos",
 		role: "supply" as const,
 		phoneNumber: "+639170000002",
-		address: "Seed Address 2",
+		address: "Block 5 Lot 8, Project 8, Quezon City",
 		nationality: "Filipino",
 		birthdate: "1991-02-02",
 		gender: "Female",
@@ -404,14 +428,14 @@ const userRows = [
 		officeId: officeRows[1]?.id ?? null,
 	},
 	{
-		id: `${SEED_PREFIX}-user-3`,
-		email: "cabais619@gmail.com",
-		name: "Seed Inspection Officer",
-		firstname: "Seed",
-		lastname: "Inspection",
+		id: `${DATA_PREFIX}-user-3`,
+		email: "roberto.delacruz@pcic.gov.ph",
+		name: "Roberto Dela Cruz",
+		firstname: "Roberto",
+		lastname: "Dela Cruz",
 		role: "inspection" as const,
 		phoneNumber: "+639170000003",
-		address: "Seed Address 3",
+		address: "No. 24 Mabini St., Pasig City",
 		nationality: "Filipino",
 		birthdate: "1992-03-03",
 		gender: "Male",
@@ -421,14 +445,14 @@ const userRows = [
 		officeId: officeRows[2]?.id ?? null,
 	},
 	{
-		id: `${SEED_PREFIX}-user-4`,
-		email: "seed.enduser@gmail.com",
-		name: "Seed End User",
-		firstname: "Seed",
-		lastname: "Enduser",
+		id: `${DATA_PREFIX}-user-4`,
+		email: "maria.lopez@pcic.gov.ph",
+		name: "Maria Lopez",
+		firstname: "Maria",
+		lastname: "Lopez",
 		role: "enduser" as const,
 		phoneNumber: "+639170000004",
-		address: "Seed Address 4",
+		address: "Blk 2 Lot 15, Fairview, Quezon City",
 		nationality: "Filipino",
 		birthdate: "1993-04-04",
 		gender: "Female",
@@ -438,14 +462,14 @@ const userRows = [
 		officeId: officeRows[3]?.id ?? null,
 	},
 	{
-		id: `${SEED_PREFIX}-user-5`,
-		email: "seed.accounting@gmail.com",
-		name: "Seed Accounting Officer",
-		firstname: "Seed",
-		lastname: "Accounting",
+		id: `${DATA_PREFIX}-user-5`,
+		email: "carlos.mendoza@pcic.gov.ph",
+		name: "Carlos Mendoza",
+		firstname: "Carlos",
+		lastname: "Mendoza",
 		role: "accounting" as const,
 		phoneNumber: "+639170000005",
-		address: "Seed Address 5",
+		address: "No. 11 Kalayaan Ave., Makati City",
 		nationality: "Filipino",
 		birthdate: "1994-05-05",
 		gender: "Male",
@@ -455,6 +479,100 @@ const userRows = [
 		officeId: officeRows[4]?.id ?? null,
 	},
 ]
+
+const generatedSupplyPeople = [
+	{ firstname: "Jerome", lastname: "Valdez", gender: "Male" },
+	{ firstname: "Patricia", lastname: "Reyes", gender: "Female" },
+	{ firstname: "Leonardo", lastname: "Garcia", gender: "Male" },
+	{ firstname: "Aileen", lastname: "Torres", gender: "Female" },
+]
+
+const generatedSupplyUserRows = Array.from({ length: 4 }, (_, i) => ({
+	id: `${DATA_PREFIX}-user-supply-${i + 1}`,
+	email: `${generatedSupplyPeople[i]?.firstname.toLowerCase()}.${generatedSupplyPeople[i]?.lastname.toLowerCase()}@pcic.gov.ph`,
+	name: `${generatedSupplyPeople[i]?.firstname} ${generatedSupplyPeople[i]?.lastname}`,
+	firstname: generatedSupplyPeople[i]?.firstname ?? "Supply",
+	lastname: generatedSupplyPeople[i]?.lastname ?? `Officer${i + 2}`,
+	role: "supply" as const,
+	phoneNumber: `+639170001${String(i + 1).padStart(3, "0")}`,
+	address: `${100 + i} Supply Avenue, Quezon City`,
+	nationality: "Filipino",
+	birthdate: `1991-03-${String(i + 1).padStart(2, "0")}`,
+	gender: generatedSupplyPeople[i]?.gender ?? (i % 2 === 0 ? "Male" : "Female"),
+	position: "Supply Officer",
+	userType: "Admin" as const,
+	isAdmin: false,
+	officeId: officeRows[(i + 1) % officeRows.length]?.id ?? null,
+}))
+
+const generatedInspectionPeople = [
+	{ firstname: "Nestor", lastname: "Aquino", gender: "Male" },
+	{ firstname: "Lyn", lastname: "Jimenez", gender: "Female" },
+	{ firstname: "Harold", lastname: "Fernandez", gender: "Male" },
+]
+
+const generatedInspectionUserRows = Array.from({ length: 3 }, (_, i) => ({
+	id: `${DATA_PREFIX}-user-inspection-${i + 1}`,
+	email: `${generatedInspectionPeople[i]?.firstname.toLowerCase()}.${generatedInspectionPeople[i]?.lastname.toLowerCase()}@pcic.gov.ph`,
+	name: `${generatedInspectionPeople[i]?.firstname} ${generatedInspectionPeople[i]?.lastname}`,
+	firstname: generatedInspectionPeople[i]?.firstname ?? "Inspection",
+	lastname: generatedInspectionPeople[i]?.lastname ?? `Officer${i + 2}`,
+	role: "inspection" as const,
+	phoneNumber: `+639170002${String(i + 1).padStart(3, "0")}`,
+	address: `${200 + i} Inspection Road, Pasig City`,
+	nationality: "Filipino",
+	birthdate: `1992-04-${String(i + 1).padStart(2, "0")}`,
+	gender: generatedInspectionPeople[i]?.gender ?? (i % 2 === 0 ? "Female" : "Male"),
+	position: "Inspection Officer",
+	userType: "User" as const,
+	isAdmin: false,
+	officeId: officeRows[(i + 2) % officeRows.length]?.id ?? null,
+}))
+
+const generatedEnduserPeople = [
+	{ firstname: "Jose", lastname: "Manalang", gender: "Male" },
+	{ firstname: "Andrea", lastname: "Castillo", gender: "Female" },
+	{ firstname: "Ramon", lastname: "Pineda", gender: "Male" },
+	{ firstname: "Eliza", lastname: "Navarro", gender: "Female" },
+	{ firstname: "Paolo", lastname: "Domingo", gender: "Male" },
+	{ firstname: "Nina", lastname: "Cruz", gender: "Female" },
+	{ firstname: "Alfred", lastname: "Ramos", gender: "Male" },
+	{ firstname: "Karen", lastname: "Sarmiento", gender: "Female" },
+	{ firstname: "Victor", lastname: "Francisco", gender: "Male" },
+	{ firstname: "Michelle", lastname: "Bautista", gender: "Female" },
+	{ firstname: "Dennis", lastname: "Soriano", gender: "Male" },
+	{ firstname: "Joanna", lastname: "Dizon", gender: "Female" },
+	{ firstname: "Mark", lastname: "Lazaro", gender: "Male" },
+	{ firstname: "Theresa", lastname: "Villanueva", gender: "Female" },
+	{ firstname: "Noel", lastname: "Salazar", gender: "Male" },
+]
+
+const generatedEnduserRows = Array.from({ length: 15 }, (_, i) => ({
+	id: `${DATA_PREFIX}-user-enduser-${i + 1}`,
+	email: `${generatedEnduserPeople[i]?.firstname.toLowerCase()}.${generatedEnduserPeople[i]?.lastname.toLowerCase()}@pcic.gov.ph`,
+	name: `${generatedEnduserPeople[i]?.firstname} ${generatedEnduserPeople[i]?.lastname}`,
+	firstname: generatedEnduserPeople[i]?.firstname ?? "End",
+	lastname: generatedEnduserPeople[i]?.lastname ?? `User${i + 2}`,
+	role: "enduser" as const,
+	phoneNumber: `+639170003${String(i + 1).padStart(3, "0")}`,
+	address: `${300 + i} Service Lane, Quezon City`,
+	nationality: "Filipino",
+	birthdate: `1993-05-${String((i % 28) + 1).padStart(2, "0")}`,
+	gender: generatedEnduserPeople[i]?.gender ?? (i % 2 === 0 ? "Male" : "Female"),
+	position: "Administrative Aide",
+	userType: "User" as const,
+	isAdmin: false,
+	officeId: officeRows[(i + 3) % officeRows.length]?.id ?? null,
+}))
+
+const userRows = [
+	...coreUserRows,
+	...generatedSupplyUserRows,
+	...generatedInspectionUserRows,
+	...generatedEnduserRows,
+]
+
+const enduserUsers = userRows.filter(user => user.role === "enduser")
 
 type FieldSpec = {
 	key: string
@@ -498,6 +616,8 @@ const pageModuleKeys = [
 	"supply-request-item",
 	"enduser-request-item",
 	"enduser-inventory-items",
+	"supply-issued-items",
+	"enduser-issued-items",
 ]
 
 function standardWorkbenchFieldSpecs(): FieldSpec[] {
@@ -686,6 +806,24 @@ const customFieldCatalog: Record<string, FieldSpec[]> = {
 		{ key: "status", label: "Status", dataType: "status", required: true },
 		{ key: "date_added", label: "Date Added", dataType: "text" },
 	],
+	"supply-issued-items": [
+		{ key: "ris_no", label: "RIS No.", dataType: "text", required: true },
+		{ key: "stock_no", label: "Stock No.", dataType: "text", required: true },
+		{ key: "description", label: "Description", dataType: "text", required: true },
+		{ key: "issued_qty", label: "Issued Qty", dataType: "number", required: true },
+		{ key: "issued_at", label: "Issued At", dataType: "date", required: true },
+		{ key: "requested_by_name", label: "Requested By", dataType: "text", required: true },
+		{ key: "status", label: "Status", dataType: "status", required: true },
+	],
+	"enduser-issued-items": [
+		{ key: "ris_no", label: "RIS No.", dataType: "text", required: true },
+		{ key: "stock_no", label: "Stock No.", dataType: "text", required: true },
+		{ key: "description", label: "Description", dataType: "text", required: true },
+		{ key: "issued_qty", label: "Issued Qty", dataType: "number", required: true },
+		{ key: "issued_at", label: "Issued At", dataType: "date", required: true },
+		{ key: "requested_by_name", label: "Requested By", dataType: "text", required: true },
+		{ key: "status", label: "Status", dataType: "status", required: true },
+	],
 }
 
 const gamFieldRegistryRows = pageModuleKeys.flatMap((moduleKey, moduleIndex) => {
@@ -734,7 +872,7 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 				.slice(0, 10),
 		},
 		status: rowIndex % 3 === 0 ? "Approved" : rowIndex % 2 === 0 ? "Submitted" : "Draft",
-		note: "Seeded from database",
+		note: "Initialized from database",
 		updatedAt: plusDays(-(index + rowIndex + 1)).toISOString(),
 		updatedBy: "reports.user",
 	}))
@@ -743,15 +881,15 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 function ensureMinimumCollectionRows(payload: unknown, moduleKey: string, collectionKey: string) {
 	if (!Array.isArray(payload) || payload.length >= 5) return payload
 
-	const seed = payload[0]
-	if (seed === undefined) return payload
+	const sample = payload[0]
+	if (sample === undefined) return payload
 
 	const clones = Array.from({ length: 5 - payload.length }, (_, idx) => {
-		if (typeof seed === "string") return `${seed}-${idx + 2}`
-		if (typeof seed === "number") return seed + idx + 1
-		if (typeof seed === "boolean") return seed
-		if (seed && typeof seed === "object") {
-			const copy = { ...(seed as Record<string, unknown>) }
+		if (typeof sample === "string") return `${sample}-${idx + 2}`
+		if (typeof sample === "number") return sample + idx + 1
+		if (typeof sample === "boolean") return sample
+		if (sample && typeof sample === "object") {
+			const copy = { ...(sample as Record<string, unknown>) }
 			if ("id" in copy) {
 				copy.id = `${String(copy.id)}-${idx + 2}`
 			} else {
@@ -759,40 +897,40 @@ function ensureMinimumCollectionRows(payload: unknown, moduleKey: string, collec
 			}
 			return copy
 		}
-		return seed
+		return sample
 	})
 
 	return [...payload, ...clones]
 }
 
-const firstSeedUserId = userRows[0]?.id ?? `${SEED_PREFIX}-user-1`
-const seedOfficeName = officeRows[0]?.name ?? "Seed Office 1"
-const seedApproverId = userRows[1]?.id ?? firstSeedUserId
-const seedPreparerId = userRows[4]?.id ?? firstSeedUserId
+const primaryUserId = userRows[0]?.id ?? `${DATA_PREFIX}-user-1`
+const defaultOfficeName = officeRows[0]?.name ?? "Office 1"
+const approverUserId = userRows[1]?.id ?? primaryUserId
+const preparerUserId = userRows[4]?.id ?? primaryUserId
 
 const purchaseRequestData = [
 	{
-		prNo: "SEED-PR-2026-0001",
+		prNo: "GAM-PR-2026-0001",
 		projectTitle: "Office Supplies Procurement Q1",
 		purpose: "Replenishment of office supplies for all departments",
 	},
 	{
-		prNo: "SEED-PR-2026-0002",
+		prNo: "GAM-PR-2026-0002",
 		projectTitle: "Bond Paper & Ink Restocking",
 		purpose: "Reorder of paper and ink for printing operations",
 	},
 	{
-		prNo: "SEED-PR-2026-0003",
+		prNo: "GAM-PR-2026-0003",
 		projectTitle: "IT Equipment Procurement",
 		purpose: "Procurement of laptops and office chairs for staff",
 	},
 	{
-		prNo: "SEED-PR-2026-0004",
+		prNo: "GAM-PR-2026-0004",
 		projectTitle: "Writing Materials Procurement",
 		purpose: "Bulk purchase of ballpens for all offices",
 	},
 	{
-		prNo: "SEED-PR-2026-0005",
+		prNo: "GAM-PR-2026-0005",
 		projectTitle: "Office Supplies Procurement Q2",
 		purpose: "Quarterly replenishment of consumable supplies",
 	},
@@ -806,11 +944,11 @@ const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
 	fundCluster: `101-${i + 1}`,
 	fundSource: "General Fund",
 	fundType: "MOOE",
-	officeSection: seedOfficeName,
+	officeSection: defaultOfficeName,
 	responsibilityCenterCode: `RCC-2026-${String(i + 1).padStart(2, "0")}`,
 	status: i % 2 === 0 ? "Submitted" : "Draft",
-	requestedById: userRows[3]?.id ?? firstSeedUserId,
-	approvedById: seedApproverId,
+	requestedById: userRows[3]?.id ?? primaryUserId,
+	approvedById: approverUserId,
 	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
 	remarks: `Approved for procurement`,
 	createdAt: plusDays(-(i + 1)),
@@ -818,29 +956,29 @@ const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
 }))
 
 const requisitionAndIssueSlipRows = Array.from({ length: 5 }, (_, i) => ({
-	risNo: `SEED-RIS-2026-${String(i + 1).padStart(4, "0")}`,
+	risNo: `GAM-RIS-2026-${String(i + 1).padStart(4, "0")}`,
 	requestRef: purchaseRequestRows[i]?.prNo ?? purchaseRequestRows[0]?.prNo ?? null,
-	itemName: `Seed RIS Item ${i + 1}`,
+	itemName: supplyCatalogItems[i]?.description ?? catalogItems[i]?.description ?? `Requested Item ${i + 1}`,
 	stockOnHand: String(100 + i * 10),
 	quantityIssued: String(5 + i),
-	requisitioner: userRows[3]?.name ?? "Seed Requisitioner",
-	approver: userRows[1]?.name ?? "Seed Approver",
+	requisitioner: userRows[3]?.name ?? "Requisitioner",
+	approver: userRows[1]?.name ?? "Approver",
 	issueDate: plusDays(-(i + 1)),
 	status: i % 2 === 0 ? "Approved" : "Submitted",
 	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
-	processedById: userRows[1]?.id ?? firstSeedUserId,
-	remarks: "Seed RIS row",
+	processedById: userRows[1]?.id ?? primaryUserId,
+	remarks: "RIS row",
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const stockCardRows = Array.from({ length: 5 }, (_, i) => ({
-	stockCardNo: `SEED-SC-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode: supplyCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `SEED-STK-${String(i + 1).padStart(4, "0")}`,
+	stockCardNo: `GAM-SC-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode: supplyCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `GAM-STK-${String(i + 1).padStart(4, "0")}`,
 	itemName:
 		supplyCatalogItems[i]?.description ??
 		catalogItems[i]?.description ??
-		`Seed Stock Item ${i + 1}`,
+		`Inventory Item ${i + 1}`,
 	warehouse: `Supply Warehouse ${String.fromCharCode(65 + i)}`,
 	receiptQty: String(20 + i),
 	issueQty: String(5 + i),
@@ -848,26 +986,107 @@ const stockCardRows = Array.from({ length: 5 }, (_, i) => ({
 	referenceDoc: requisitionAndIssueSlipRows[i]?.risNo ?? null,
 	transactionDate: plusDays(-(i + 1)),
 	status: "Approved",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdById: userRows[1]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
+const inventoryItemPresetByStockNo: Record<
+	string,
+	{ unitCost: number; quantity: number; minStock: number; warehouse: string; fundCluster: string }
+> = {
+	"GAM-STK-0001": {
+		unitCost: 280,
+		quantity: 150,
+		minStock: 20,
+		warehouse: "Supply Warehouse A",
+		fundCluster: "101-1",
+	},
+	"GAM-STK-0002": {
+		unitCost: 850,
+		quantity: 30,
+		minStock: 5,
+		warehouse: "Supply Warehouse A",
+		fundCluster: "101-2",
+	},
+	"GAM-STK-0003": {
+		unitCost: 15,
+		quantity: 500,
+		minStock: 50,
+		warehouse: "Supply Warehouse A",
+		fundCluster: "101-3",
+	},
+	"GAM-STK-0004": {
+		unitCost: 58000,
+		quantity: 3,
+		minStock: 1,
+		warehouse: "IT Equipment Storage",
+		fundCluster: "101-4",
+	},
+	"GAM-STK-0005": {
+		unitCost: 8500,
+		quantity: 3,
+		minStock: 1,
+		warehouse: "Property Storage Room",
+		fundCluster: "101-5",
+	},
+}
+
+const inventoryPageItems = catalogItems.slice(0, 15).map((item, i) => {
+	const preset = inventoryItemPresetByStockNo[item.stockNo]
+	const computedWarehouse =
+		item.category === "Supplies"
+			? `Supply Warehouse ${String.fromCharCode(65 + (i % 3))}`
+			: item.category === "Semi-Expendable"
+				? "IT Equipment Storage"
+				: "Property Storage Room"
+	const computedQuantity =
+		item.category === "Supplies" ? 60 + i * 12 : item.category === "Semi-Expendable" ? 4 + (i % 4) : 2 + (i % 3)
+	const computedMinStock =
+		item.category === "Supplies" ? Math.max(8, Math.floor(computedQuantity * 0.2)) : 1
+	const computedUnitCost =
+		item.category === "Supplies"
+			? 95 + i * 12
+			: item.category === "Semi-Expendable"
+				? 7000 + i * 950
+				: 12000 + i * 1300
+	const quantity = preset?.quantity ?? computedQuantity
+	const minStock = preset?.minStock ?? computedMinStock
+	const stockStatus = quantity <= 0 ? "Out of Stock" : quantity <= minStock ? "Low Stock" : "In Stock"
+
+	return {
+		id: `ITEM-${String(i + 1).padStart(4, "0")}`,
+		itemCode: item.stockNo,
+		description: item.description,
+		category: item.category === "Supplies" ? "Supplies/Materials" : item.category,
+		uom: item.unit,
+		fundCluster: preset?.fundCluster ?? `101-${(i % 9) + 1}`,
+		officeWarehouse: preset?.warehouse ?? computedWarehouse,
+		unitCost: preset?.unitCost ?? computedUnitCost,
+		quantity,
+		minStock,
+		stockStatus,
+		lifecycleStatus: "Active",
+		createdAt: plusDays(-(20 + i)).toISOString().slice(0, 10),
+		updatedAt: plusDays(-1).toISOString().slice(0, 10),
+	}
+})
+
 const propertyCardRows = Array.from({ length: 5 }, (_, i) => ({
-	propertyCardNo: `SEED-PC-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyCardNo: `GAM-PC-2026-${String(i + 1).padStart(4, "0")}`,
 	propertyNo:
-		ppeCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `SEED-STK-${String(i + 1).padStart(4, "0")}`,
+		ppeCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `GAM-STK-${String(i + 1).padStart(4, "0")}`,
 	description:
 		ppeCatalogItems[i]?.description ??
 		catalogItems[i]?.description ??
-		`Seed property description ${i + 1}`,
-	custodian: userRows[3]?.name ?? "Seed Custodian",
-	location: `Seed Room ${100 + i}`,
+		`Property Item ${i + 1}`,
+	custodian: userRows[3]?.name ?? "Custodian",
+	location: `Room ${100 + i}`,
 	actionType: i % 2 === 0 ? "Issue" : "Transfer",
-	referenceDoc: `SEED-REF-${i + 1}`,
+	referenceDoc: `GAM-REF-${i + 1}`,
 	actionDate: plusDays(-(i + 1)),
 	status: "Submitted",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdById: userRows[1]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
@@ -882,40 +1101,40 @@ const iarSuppliers = [
 
 const iarData = [
 	{
-		iarNo: "SEED-IAR-2026-0001",
-		poNo: "SEED-PO-2026-0001",
+		iarNo: "GAM-IAR-2026-0001",
+		poNo: "GAM-PO-2026-0001",
 		supplier: iarSuppliers[0]!,
 		itemName: "Bond Paper, A4; Printer Ink HP 680; Ballpen BIC Blue",
 		acceptedQty: "260",
 		rejectedQty: "0",
 	},
 	{
-		iarNo: "SEED-IAR-2026-0002",
-		poNo: "SEED-PO-2026-0002",
+		iarNo: "GAM-IAR-2026-0002",
+		poNo: "GAM-PO-2026-0002",
 		supplier: iarSuppliers[1]!,
 		itemName: "Bond Paper, A4; Printer Ink HP 680",
 		acceptedQty: "120",
 		rejectedQty: "2",
 	},
 	{
-		iarNo: "SEED-IAR-2026-0003",
-		poNo: "SEED-PO-2026-0003",
+		iarNo: "GAM-IAR-2026-0003",
+		poNo: "GAM-PO-2026-0003",
 		supplier: iarSuppliers[2]!,
 		itemName: "Laptop HP ProBook 450 G9; Office Chair Ergonomic Mesh",
 		acceptedQty: "6",
 		rejectedQty: "0",
 	},
 	{
-		iarNo: "SEED-IAR-2026-0004",
-		poNo: "SEED-PO-2026-0004",
+		iarNo: "GAM-IAR-2026-0004",
+		poNo: "GAM-PO-2026-0004",
 		supplier: iarSuppliers[3]!,
 		itemName: "Ballpen, BIC Cristal, Blue",
 		acceptedQty: "500",
 		rejectedQty: "0",
 	},
 	{
-		iarNo: "SEED-IAR-2026-0005",
-		poNo: "SEED-PO-2026-0005",
+		iarNo: "GAM-IAR-2026-0005",
+		poNo: "GAM-PO-2026-0005",
 		supplier: iarSuppliers[4]!,
 		itemName: "Printer Ink HP 680; Bond Paper, A4",
 		acceptedQty: "45",
@@ -933,18 +1152,24 @@ const iarRows = iarData.map((iar, i) => ({
 	rejectedQty: iar.rejectedQty,
 	inspectionRemarks: "Inspected and accepted. Items conform to specifications.",
 	status: "Approved",
-	inspectedById: userRows[2]?.id ?? firstSeedUserId,
-	approvedById: userRows[1]?.id ?? firstSeedUserId,
+	inspectedById: userRows[2]?.id ?? primaryUserId,
+	approvedById: userRows[1]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const icsRows = Array.from({ length: 5 }, (_, i) => ({
-	icsNo: `SEED-ICS-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode: `SEED-ICS-ITM-${i + 1}`,
-	itemName: `Seed ICS Item ${i + 1}`,
-	custodian: userRows[3]?.name ?? "Seed Custodian",
-	office: seedOfficeName,
+	icsNo: `GAM-ICS-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode:
+		semiExpendableCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`GAM-ICS-ITM-${i + 1}`,
+	itemName:
+		semiExpendableCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Inventory Custodian Item ${i + 1}`,
+	custodian: userRows[3]?.name ?? "Custodian",
+	office: defaultOfficeName,
 	quantity: String(i + 1),
 	unitCost: String(1500 + i * 100),
 	custodyDate: plusDays(-(i + 1)),
@@ -952,136 +1177,142 @@ const icsRows = Array.from({ length: 5 }, (_, i) => ({
 	sourceAcquisition: "Procurement",
 	registryRef: iarRows[i]?.iarNo ?? null,
 	status: "Approved",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdById: userRows[1]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const parRows = Array.from({ length: 5 }, (_, i) => ({
-	parNo: `SEED-PAR-2026-${String(i + 1).padStart(4, "0")}`,
-	propertyNo: `SEED-PPE-${i + 1}`,
-	description: `Seed PAR Property ${i + 1}`,
-	accountableOfficer: userRows[3]?.name ?? "Seed Officer",
-	issuingOffice: seedOfficeName,
+	parNo: `GAM-PAR-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo:
+		ppeCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`GAM-PPE-${i + 1}`,
+	description:
+		ppeCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Property Acknowledgement Item ${i + 1}`,
+	accountableOfficer: userRows[3]?.name ?? "Officer",
+	issuingOffice: defaultOfficeName,
 	quantity: "1",
 	availableQty: "1",
 	issuedDate: plusDays(-(i + 1)),
 	sourceDoc: icsRows[i]?.icsNo ?? null,
 	status: "Approved",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdById: userRows[1]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const rsmiRows = Array.from({ length: 5 }, (_, i) => ({
-	rsmiNo: `SEED-RSMI-2026-${String(i + 1).padStart(4, "0")}`,
+	rsmiNo: `GAM-RSMI-2026-${String(i + 1).padStart(4, "0")}`,
 	period: `2026-0${i + 1}`,
-	office: seedOfficeName,
+	office: defaultOfficeName,
 	itemCategory: "Office Supplies",
 	totalIssuedQty: String(20 + i * 2),
 	totalIssuedValue: String(5000 + i * 500),
 	fundCluster: `FC-${i + 1}`,
 	status: "Approved",
-	createdById: seedPreparerId,
+	createdById: preparerUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const wmrRows = Array.from({ length: 5 }, (_, i) => ({
-	wmrNo: `SEED-WMR-2026-${String(i + 1).padStart(4, "0")}`,
+	wmrNo: `GAM-WMR-2026-${String(i + 1).padStart(4, "0")}`,
 	sourceProcess: "Warehouse Cleanup",
 	wasteType: i % 2 === 0 ? "Damaged Packaging" : "Defective Item",
 	quantity: String(3 + i),
 	assessedValue: String(300 + i * 50),
 	disposition: "For disposal",
-	referenceDoc: `SEED-WMR-REF-${i + 1}`,
+	referenceDoc: `GAM-WMR-REF-${i + 1}`,
 	status: "Submitted",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdById: userRows[1]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const rlsddpRows = Array.from({ length: 5 }, (_, i) => ({
-	rlsddpNo: `SEED-RLSDDP-2026-${String(i + 1).padStart(4, "0")}`,
+	rlsddpNo: `GAM-RLSDDP-2026-${String(i + 1).padStart(4, "0")}`,
 	incidentType: i % 2 === 0 ? "Loss" : "Damage",
-	propertyNo: `SEED-PROP-${i + 1}`,
-	propertyName: `Seed Property ${i + 1}`,
+	propertyNo: `GAM-PROP-${i + 1}`,
+	propertyName: `Property ${i + 1}`,
 	incidentDate: plusDays(-(i + 1)),
-	location: `Seed Site ${i + 1}`,
-	accountableOfficer: userRows[3]?.name ?? "Seed Officer",
-	narrative: `Seed narrative ${i + 1}`,
+	location: `Site ${i + 1}`,
+	accountableOfficer: userRows[3]?.name ?? "Officer",
+	narrative: `narrative ${i + 1}`,
 	flaggedProperty: i % 2 === 0,
 	status: "Submitted",
-	createdById: userRows[2]?.id ?? firstSeedUserId,
+	createdById: userRows[2]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const rlsddspRows = Array.from({ length: 5 }, (_, i) => ({
-	rlsddspNo: `SEED-RLSDDSP-2026-${String(i + 1).padStart(4, "0")}`,
+	rlsddspNo: `GAM-RLSDDSP-2026-${String(i + 1).padStart(4, "0")}`,
 	entityName: "PCIC Asset",
 	fundCluster: `FC-${i + 1}`,
-	departmentOffice: seedOfficeName,
-	accountableOfficer: userRows[3]?.name ?? "Seed Officer",
+	departmentOffice: defaultOfficeName,
+	accountableOfficer: userRows[3]?.name ?? "Officer",
 	designation: userRows[3]?.position ?? "Administrative Aide",
 	policeNotified: i % 2 === 0 ? "Yes" : "No",
-	policeStation: i % 2 === 0 ? `Seed Police Station ${i + 1}` : null,
+	policeStation: i % 2 === 0 ? `Police Station ${i + 1}` : null,
 	policeNotifiedDate: plusDays(-(i + 2)),
 	rlsddspDate: plusDays(-(i + 1)),
 	icsNo: icsRows[i]?.icsNo ?? null,
 	icsDate: plusDays(-(i + 1)),
 	statusOfProperty: i % 2 === 0 ? "Lost" : "Damaged",
-	propertyNo: `SEED-ICS-PROP-${i + 1}`,
-	description: `Seed RLSDDSP description ${i + 1}`,
+	propertyNo: `GAM-ICS-PROP-${i + 1}`,
+	description: `RLSDDSP description ${i + 1}`,
 	acquisitionCost: String(1200 + i * 250),
-	circumstances: `Seed RLSDDSP circumstances ${i + 1}`,
-	accountableOfficerSignature: userRows[3]?.name ?? "Seed Officer",
+	circumstances: `RLSDDSP circumstances ${i + 1}`,
+	accountableOfficerSignature: userRows[3]?.name ?? "Officer",
 	accountableOfficerDate: plusDays(-i),
 	governmentIssuedId: "PhilSys",
-	idNo: `SEED-RLSDDSP-ID-${i + 1}`,
+	idNo: `GAM-RLSDDSP-ID-${i + 1}`,
 	idDateIssued: plusDays(-(365 + i)),
-	immediateSupervisorSignature: userRows[1]?.name ?? "Seed Supervisor",
+	immediateSupervisorSignature: userRows[1]?.name ?? "Supervisor",
 	immediateSupervisorDate: plusDays(-i),
 	swornDate: plusDays(-i),
 	docNo: `DOC-${i + 1}`,
 	pageNo: String(i + 1),
 	bookNo: `BOOK-${i + 1}`,
 	seriesOf: "2026",
-	notaryPublic: `Seed Notary ${i + 1}`,
+	notaryPublic: `Notary ${i + 1}`,
 	incidentType: i % 2 === 0 ? "Lost" : "Stolen",
 	incidentDate: plusDays(-(i + 1)),
-	custodian: userRows[3]?.name ?? "Seed Custodian",
-	itemCode: `SEED-RLSDDSP-ITM-${i + 1}`,
-	itemName: `Seed RLSDDSP Item ${i + 1}`,
+	custodian: userRows[3]?.name ?? "Custodian",
+	itemCode: `GAM-RLSDDSP-ITM-${i + 1}`,
+	itemName: `RLSDDSP Item ${i + 1}`,
 	quantity: String(1 + i),
-	narrative: `Seed RLSDDSP narrative ${i + 1}`,
+	narrative: `RLSDDSP narrative ${i + 1}`,
 	status: "Submitted",
-	createdById: userRows[2]?.id ?? firstSeedUserId,
+	createdById: userRows[2]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const ptrRows = Array.from({ length: 5 }, (_, i) => ({
-	ptrNo: `SEED-PTR-2026-${String(i + 1).padStart(4, "0")}`,
-	propertyNo: `SEED-PROP-${i + 1}`,
-	fromOfficer: userRows[3]?.name ?? "Seed From",
-	toOfficer: userRows[4]?.name ?? "Seed To",
+	ptrNo: `GAM-PTR-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo: `GAM-PROP-${i + 1}`,
+	fromOfficer: userRows[3]?.name ?? "From",
+	toOfficer: userRows[4]?.name ?? "To",
 	transferDate: plusDays(-(i + 1)),
-	reason: `Seed transfer reason ${i + 1}`,
+	reason: `transfer reason ${i + 1}`,
 	sourceDoc: parRows[i]?.parNo ?? null,
 	status: "Approved",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
-	approvedById: seedApproverId,
+	createdById: userRows[1]?.id ?? primaryUserId,
+	approvedById: approverUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const rpciRows = Array.from({ length: 5 }, (_, i) => ({
-	rpciNo: `SEED-RPCI-2026-${String(i + 1).padStart(4, "0")}`,
+	rpciNo: `GAM-RPCI-2026-${String(i + 1).padStart(4, "0")}`,
 	asAtDate: plusDays(-(i + 1)),
-	nameOfSchool: `Seed School ${i + 1}`,
+	nameOfSchool: `School ${i + 1}`,
 	schoolIdNo: `SCH-${String(i + 1).padStart(3, "0")}`,
-	nameOfAccountableOfficer: userRows[3]?.name ?? "Seed Officer",
+	nameOfAccountableOfficer: userRows[3]?.name ?? "Officer",
 	officialDesignation: userRows[3]?.position ?? "Administrative Aide",
 	entityName: "PCIC Asset",
 	uacsObjectCode: `5-02-${String(100 + i)}`,
@@ -1092,38 +1323,38 @@ const rpciRows = Array.from({ length: 5 }, (_, i) => ({
 	unitValue: String(100 + i * 10),
 	onHandPerCount: String(49 + i),
 	shortageOverage: "-1",
-	remarks: "Seed variance under review",
+	remarks: "variance under review",
 	period: `2026-0${i + 1}`,
 	fundCluster: `FC-${i + 1}`,
-	itemCode: `SEED-RPCI-ITM-${i + 1}`,
-	itemName: `Seed RPCI Item ${i + 1}`,
+	itemCode: `GAM-RPCI-ITM-${i + 1}`,
+	itemName: `RPCI Item ${i + 1}`,
 	warehouse: `WH-${i + 1}`,
 	cardQty: String(50 + i),
 	physicalQty: String(49 + i),
 	explanation: "Minor variance due to pending posting",
 	status: i % 2 === 0 ? "Submitted" : "Approved",
-	createdById: seedPreparerId,
+	createdById: preparerUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const iirupRows = Array.from({ length: 5 }, (_, i) => ({
-	iirupNo: `SEED-IIRUP-2026-${String(i + 1).padStart(4, "0")}`,
-	propertyNo: `SEED-PROP-${i + 1}`,
-	description: `Seed Unserviceable ${i + 1}`,
+	iirupNo: `GAM-IIRUP-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo: `GAM-PROP-${i + 1}`,
+	description: `Unserviceable ${i + 1}`,
 	condition: "Unserviceable",
 	recommendedDisposition: "Auction",
 	inspectionDate: plusDays(-(i + 1)),
-	committeeLead: userRows[2]?.name ?? "Seed Committee",
+	committeeLead: userRows[2]?.name ?? "Committee",
 	status: "Submitted",
-	createdById: userRows[2]?.id ?? firstSeedUserId,
-	approvedById: seedApproverId,
+	createdById: userRows[2]?.id ?? primaryUserId,
+	approvedById: approverUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const ppelcRows = Array.from({ length: 5 }, (_, i) => ({
-	ppelcNo: `SEED-PPELC-2026-${String(i + 1).padStart(4, "0")}`,
+	ppelcNo: `GAM-PPELC-2026-${String(i + 1).padStart(4, "0")}`,
 	period: `2026-0${i + 1}`,
 	assetClass: "Machinery and Equipment",
 	beginningBalance: String(100000 + i * 1000),
@@ -1131,183 +1362,269 @@ const ppelcRows = Array.from({ length: 5 }, (_, i) => ({
 	deductions: String(1000 + i * 100),
 	endingBalance: String(104000 + i * 1400),
 	status: "Approved",
-	preparedById: seedPreparerId,
-	certifiedById: seedApproverId,
+	preparedById: preparerUserId,
+	certifiedById: approverUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const rpcppeRows = Array.from({ length: 5 }, (_, i) => ({
-	rpcppeNo: `SEED-RPCPPE-2026-${String(i + 1).padStart(4, "0")}`,
+	rpcppeNo: `GAM-RPCPPE-2026-${String(i + 1).padStart(4, "0")}`,
 	year: "2026",
-	propertyNo: `SEED-PPE-${i + 1}`,
-	assetName: `Seed Asset ${i + 1}`,
+	propertyNo: `GAM-PPE-${i + 1}`,
+	assetName: `Asset ${i + 1}`,
 	propertyType: "PPE",
-	custodian: userRows[3]?.name ?? "Seed Custodian",
+	custodian: userRows[3]?.name ?? "Custodian",
 	recordQty: "1",
 	physicalQty: i % 2 === 0 ? "1" : "0",
 	condition: i % 2 === 0 ? "Good" : "Missing",
 	status: "Submitted",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdById: userRows[1]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const spcRows = Array.from({ length: 5 }, (_, i) => ({
-	spcNo: `SEED-SPC-2026-${String(i + 1).padStart(4, "0")}`,
+	spcNo: `GAM-SPC-2026-${String(i + 1).padStart(4, "0")}`,
 	itemCode:
 		semiExpendableCatalogItems[i]?.stockNo ??
 		catalogItems[i]?.stockNo ??
-		`SEED-STK-${String(i + 1).padStart(4, "0")}`,
+		`GAM-STK-${String(i + 1).padStart(4, "0")}`,
 	itemName:
 		semiExpendableCatalogItems[i]?.description ??
 		catalogItems[i]?.description ??
-		`Seed SPC Item ${i + 1}`,
+		`SPC Item ${i + 1}`,
 	warehouse: `WH-${i + 1}`,
 	stockNo:
 		semiExpendableCatalogItems[i]?.stockNo ??
 		catalogItems[i]?.stockNo ??
-		`SEED-STK-${String(i + 1).padStart(4, "0")}`,
+		`GAM-STK-${String(i + 1).padStart(4, "0")}`,
 	unit: semiExpendableCatalogItems[i]?.unit ?? "unit",
 	unitCost: String(100 + i * 10),
 	onHandQty: String(50 + i),
 	status: "Approved",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdById: userRows[1]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const splcRows = Array.from({ length: 5 }, (_, i) => ({
-	splcNo: `SEED-SPLC-2026-${String(i + 1).padStart(4, "0")}`,
+	splcNo: `GAM-SPLC-2026-${String(i + 1).padStart(4, "0")}`,
 	propertyNo:
 		semiExpendableCatalogItems[i]?.stockNo ??
 		catalogItems[i]?.stockNo ??
-		`SEED-STK-${String(i + 1).padStart(4, "0")}`,
+		`GAM-STK-${String(i + 1).padStart(4, "0")}`,
 	description:
 		semiExpendableCatalogItems[i]?.description ??
 		catalogItems[i]?.description ??
-		`Seed SPLC Property ${i + 1}`,
-	location: `Seed Building ${i + 1}`,
-	custodian: userRows[3]?.name ?? "Seed Custodian",
+		`SPLC Property ${i + 1}`,
+	location: `Building ${i + 1}`,
+	custodian: userRows[3]?.name ?? "Custodian",
 	acquisitionCost: String(15000 + i * 1000),
 	accumulatedDepreciation: String(2000 + i * 200),
 	bookValue: String(13000 + i * 800),
 	status: "Approved",
-	createdById: seedPreparerId,
+	createdById: preparerUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const regSpiRows = Array.from({ length: 5 }, (_, i) => ({
-	regSpiNo: `SEED-REGSPI-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode: `SEED-REGSPI-ITM-${i + 1}`,
-	itemName: `Seed RegSPI Item ${i + 1}`,
-	stockNo: `RS-${i + 1}`,
+	regSpiNo: `GAM-REGSPI-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode:
+		semiExpendableCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`GAM-REGSPI-ITM-${i + 1}`,
+	itemName:
+		semiExpendableCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Semi-Expendable Item ${i + 1}`,
+	stockNo:
+		semiExpendableCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`RS-${i + 1}`,
 	unit: "pcs",
 	quantity: String(30 + i),
 	unitCost: String(120 + i * 10),
 	totalCost: String((30 + i) * (120 + i * 10)),
 	status: "Approved",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
+	createdById: userRows[1]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
+const issuedItemRows = inventoryPageItems.slice(0, 12).map((inventoryRow, i) => {
+	const risRow = requisitionAndIssueSlipRows[i % requisitionAndIssueSlipRows.length]
+	const catalogItem = catalogItems.find(item => item.stockNo === inventoryRow.itemCode)
+	const enduser = enduserUsers[i % Math.max(1, enduserUsers.length)] ?? userRows[3]
+	const userOffice = officeRows.find(office => office.id === enduser?.officeId)
+	const userDepartment = departmentRows.find(
+		department => department.id === (userOffice?.departmentId ?? null)
+	)
+	const issuedQty = Math.max(1, Math.min(5, 1 + (i % 4)))
+	const baseBatch = `GAM-BATCH-${String(i + 1).padStart(4, "0")}`
+	const splitQty = issuedQty > 1 ? issuedQty - 1 : issuedQty
+	const hasSecondBatch = issuedQty > 1
+
+	return {
+		id: `ISSUED-${String(i + 1).padStart(4, "0")}`,
+		risNo: risRow?.risNo ?? `GAM-RIS-2026-${String(i + 1).padStart(4, "0")}`,
+		risRecordId: risRow?.risNo ?? `GAM-RIS-RECORD-${String(i + 1).padStart(4, "0")}`,
+		stockNo: inventoryRow.itemCode,
+		description: inventoryRow.description,
+		category: catalogItem?.category ?? "Supplies",
+		unit: catalogItem?.unit ?? "pcs",
+		issuedQty,
+		issuedAt: plusDays(-(i + 1)).toISOString(),
+		issuedBy:
+			generatedSupplyUserRows[i % Math.max(1, generatedSupplyUserRows.length)]?.name ??
+			userRows[1]?.name ??
+			"Supply Officer",
+		requestedById: enduser?.id ?? null,
+		requestedByEmail: enduser?.email ?? null,
+		requestedByRole: enduser?.role ?? "enduser",
+		requestedByName: enduser?.name ?? "End User",
+		division: userDepartment?.name ?? departmentRows[3]?.name ?? "Department 4",
+		officeName: userOffice?.name ?? officeRows[3]?.name ?? "Office 4",
+		fundCluster: purchaseRequestRows[i % purchaseRequestRows.length]?.fundCluster ?? "101-1",
+		barcode: `BC-${inventoryRow.itemCode}-${String(i + 1).padStart(4, "0")}`,
+		status: i % 3 === 2 ? ("Returned" as const) : ("Issued" as const),
+		batchAllocations: [
+			{
+				batchNo: baseBatch,
+				qty: splitQty,
+			},
+			...(hasSecondBatch
+				? [
+						{
+							batchNo: `GAM-BATCH-${String(i + 6).padStart(4, "0")}`,
+							qty: 1,
+						},
+					]
+				: []),
+		],
+	}
+})
+
 const itrRows = Array.from({ length: 5 }, (_, i) => ({
-	itrNo: `SEED-ITR-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode: `SEED-ITR-ITM-${i + 1}`,
-	itemName: `Seed ITR Item ${i + 1}`,
+	itrNo: `GAM-ITR-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode:
+		semiExpendableCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`GAM-ITR-ITM-${i + 1}`,
+	itemName:
+		semiExpendableCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Inventory Transfer Item ${i + 1}`,
 	fromLocation: `WH-${i + 1}`,
 	toLocation: `OFF-${i + 1}`,
 	transferQty: String(2 + i),
 	transferDate: plusDays(-(i + 1)),
-	reason: `Seed transfer reason ${i + 1}`,
+	reason: `transfer reason ${i + 1}`,
 	status: "Submitted",
-	createdById: userRows[1]?.id ?? firstSeedUserId,
-	approvedById: seedApproverId,
+	createdById: userRows[1]?.id ?? primaryUserId,
+	approvedById: approverUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const rrspRows = Array.from({ length: 5 }, (_, i) => ({
-	rrspNo: `SEED-RRSP-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode: `SEED-RRSP-ITM-${i + 1}`,
-	itemName: `Seed RRSP Item ${i + 1}`,
+	rrspNo: `GAM-RRSP-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode:
+		semiExpendableCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`GAM-RRSP-ITM-${i + 1}`,
+	itemName:
+		semiExpendableCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Returned Semi-Expendable Item ${i + 1}`,
 	receivedQty: String(10 + i),
 	inspectedQty: String(10 + i),
 	acceptedQty: String(9 + i),
 	rejectedQty: "1",
 	inspectionDate: plusDays(-(i + 1)),
 	status: "Approved",
-	createdById: userRows[2]?.id ?? firstSeedUserId,
+	createdById: userRows[2]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const rspiRows = Array.from({ length: 5 }, (_, i) => ({
-	rspiNo: `SEED-RSPI-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode: `SEED-RSPI-ITM-${i + 1}`,
-	itemName: `Seed RSPI Item ${i + 1}`,
+	rspiNo: `GAM-RSPI-2026-${String(i + 1).padStart(4, "0")}`,
+	itemCode:
+		supplyCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`GAM-RSPI-ITM-${i + 1}`,
+	itemName:
+		supplyCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Supplies Issued Item ${i + 1}`,
 	beginningQty: String(100 + i),
 	receivedQty: String(20 + i),
 	issuedQty: String(10 + i),
 	endingQty: String(110 + i),
 	period: `2026-0${i + 1}`,
 	status: "Approved",
-	createdById: userRows[4]?.id ?? firstSeedUserId,
+	createdById: userRows[4]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const rpcspRows = Array.from({ length: 5 }, (_, i) => ({
-	rpcspNo: `SEED-RPCSP-2026-${String(i + 1).padStart(4, "0")}`,
+	rpcspNo: `GAM-RPCSP-2026-${String(i + 1).padStart(4, "0")}`,
 	period: `2026-0${i + 1}`,
 	fundCluster: `FC-${i + 1}`,
-	itemCode: `SEED-RPCSP-ITM-${i + 1}`,
-	itemName: `Seed RPCSP Item ${i + 1}`,
+	itemCode:
+		semiExpendableCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`GAM-RPCSP-ITM-${i + 1}`,
+	itemName:
+		semiExpendableCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Semi-Expendable Count Item ${i + 1}`,
 	cardQty: String(50 + i),
 	physicalQty: String(49 + i),
 	explanation: "Minor variance due to pending posting",
 	status: "Submitted",
-	createdById: seedPreparerId,
+	createdById: preparerUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const iiruspRows = Array.from({ length: 5 }, (_, i) => ({
-	iiruspNo: `SEED-IIRUSP-2026-${String(i + 1).padStart(4, "0")}`,
-	propertyNo: `SEED-LOWVAL-${i + 1}`,
-	description: `Seed low-value unserviceable ${i + 1}`,
+	iiruspNo: `GAM-IIRUSP-2026-${String(i + 1).padStart(4, "0")}`,
+	propertyNo: `GAM-LOWVAL-${i + 1}`,
+	description: `low-value unserviceable ${i + 1}`,
 	condition: "Unserviceable",
 	recommendedDisposition: "Discard",
 	inspectionDate: plusDays(-(i + 1)),
-	committeeLead: userRows[2]?.name ?? "Seed Committee",
+	committeeLead: userRows[2]?.name ?? "Committee",
 	status: "Submitted",
-	createdById: userRows[2]?.id ?? firstSeedUserId,
-	approvedById: seedApproverId,
+	createdById: userRows[2]?.id ?? primaryUserId,
+	approvedById: approverUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const compileReportRows = Array.from({ length: 5 }, (_, i) => ({
-	compileNo: `SEED-COMPILE-2026-${String(i + 1).padStart(4, "0")}`,
+	compileNo: `GAM-COMPILE-2026-${String(i + 1).padStart(4, "0")}`,
 	period: `2026-0${i + 1}`,
 	fundCluster: `FC-${i + 1}`,
-	packageName: `Seed GAM Package ${i + 1}`,
+	packageName: `GAM Package ${i + 1}`,
 	requiredReportsApproved: 4 + (i % 2),
 	packageReadiness: i % 2 === 0 ? "Ready" : "In Progress",
 	status: i % 2 === 0 ? "Approved" : "Draft",
-	createdById: userRows[0]?.id ?? firstSeedUserId,
+	createdById: userRows[0]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
 
 const approvalWorkflowRows = Array.from({ length: 5 }, (_, i) => ({
 	documentType: ["purchase_request", "ris", "iar", "par", "rpcppe"][i] ?? "purchase_request",
-	name: `Seed Workflow ${i + 1}`,
-	description: `Seed approval workflow for module ${i + 1}`,
+	name: `Workflow ${i + 1}`,
+	description: `approval workflow for module ${i + 1}`,
 	isActive: true,
-	createdById: userRows[0]?.id ?? firstSeedUserId,
+	createdById: userRows[0]?.id ?? primaryUserId,
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
@@ -1330,7 +1647,7 @@ const gamCollectionRows = [
 					id: `EXP-${String(i + 1).padStart(4, "0")}`,
 					format: "PDF",
 					edAt: plusDays(-(i + 1)).toISOString(),
-					filter: "seed",
+					filter: "all-records",
 				},
 			],
 			updatedBy: userRows[i % userRows.length]?.id ?? null,
@@ -1352,16 +1669,16 @@ const gamCollectionRows = [
 			fundType: row.fundType,
 			officeSection: row.officeSection,
 			responsibilityCenterCode: row.responsibilityCenterCode ?? "",
-			requestedBy: userRows[3]?.name ?? "Seed End User",
+			requestedBy: userRows[3]?.name ?? "End User",
 			designation: "Admin Aide II",
-			approvedBy: userRows[1]?.name ?? "Seed Supply Officer",
+			approvedBy: userRows[1]?.name ?? "Supply Officer",
 			items:
 				(
 					[
 						[
 							{
 								id: `ITEM-${i + 1}-1`,
-								stockNo: "SEED-STK-0001",
+								stockNo: "GAM-STK-0001",
 								unit: "ream",
 								description: "Bond Paper, A4, 80gsm",
 								quantity: 50,
@@ -1370,7 +1687,7 @@ const gamCollectionRows = [
 							},
 							{
 								id: `ITEM-${i + 1}-2`,
-								stockNo: "SEED-STK-0002",
+								stockNo: "GAM-STK-0002",
 								unit: "ctg",
 								description: "Printer Ink Cartridge, HP 680 Black",
 								quantity: 10,
@@ -1379,7 +1696,7 @@ const gamCollectionRows = [
 							},
 							{
 								id: `ITEM-${i + 1}-3`,
-								stockNo: "SEED-STK-0003",
+								stockNo: "GAM-STK-0003",
 								unit: "pcs",
 								description: "Ballpen, BIC Cristal, Blue",
 								quantity: 200,
@@ -1390,7 +1707,7 @@ const gamCollectionRows = [
 						[
 							{
 								id: `ITEM-${i + 1}-1`,
-								stockNo: "SEED-STK-0001",
+								stockNo: "GAM-STK-0001",
 								unit: "ream",
 								description: "Bond Paper, A4, 80gsm",
 								quantity: 100,
@@ -1399,7 +1716,7 @@ const gamCollectionRows = [
 							},
 							{
 								id: `ITEM-${i + 1}-2`,
-								stockNo: "SEED-STK-0002",
+								stockNo: "GAM-STK-0002",
 								unit: "ctg",
 								description: "Printer Ink Cartridge, HP 680 Black",
 								quantity: 20,
@@ -1410,7 +1727,7 @@ const gamCollectionRows = [
 						[
 							{
 								id: `ITEM-${i + 1}-1`,
-								stockNo: "SEED-STK-0004",
+								stockNo: "GAM-STK-0004",
 								unit: "unit",
 								description: "Laptop Computer, HP ProBook 450 G9",
 								quantity: 3,
@@ -1419,7 +1736,7 @@ const gamCollectionRows = [
 							},
 							{
 								id: `ITEM-${i + 1}-2`,
-								stockNo: "SEED-STK-0005",
+								stockNo: "GAM-STK-0005",
 								unit: "unit",
 								description: "Office Chair, Ergonomic Mesh, Black",
 								quantity: 3,
@@ -1430,7 +1747,7 @@ const gamCollectionRows = [
 						[
 							{
 								id: `ITEM-${i + 1}-1`,
-								stockNo: "SEED-STK-0003",
+								stockNo: "GAM-STK-0003",
 								unit: "pcs",
 								description: "Ballpen, BIC Cristal, Blue",
 								quantity: 500,
@@ -1441,7 +1758,7 @@ const gamCollectionRows = [
 						[
 							{
 								id: `ITEM-${i + 1}-1`,
-								stockNo: "SEED-STK-0002",
+								stockNo: "GAM-STK-0002",
 								unit: "ctg",
 								description: "Printer Ink Cartridge, HP 680 Black",
 								quantity: 15,
@@ -1450,7 +1767,7 @@ const gamCollectionRows = [
 							},
 							{
 								id: `ITEM-${i + 1}-2`,
-								stockNo: "SEED-STK-0001",
+								stockNo: "GAM-STK-0001",
 								unit: "ream",
 								description: "Bond Paper, A4, 80gsm",
 								quantity: 30,
@@ -1566,7 +1883,7 @@ const gamCollectionRows = [
 			location: row.location,
 			accountableOfficer: row.accountableOfficer,
 			narrative: row.narrative,
-			attachments: [`seed-attachment-${i + 1}.pdf`],
+			attachments: [`supporting-doc-${i + 1}.pdf`],
 			status: "Filed",
 			flaggedProperty: row.flaggedProperty,
 			updatedAt: row.updatedAt.toISOString(),
@@ -1626,11 +1943,11 @@ const gamCollectionRows = [
 		payload: [
 			{
 				id: "GAM-PKG-0001",
-				name: "Seed GAM Package",
+				name: "GAM Package",
 				period: "2026-06",
 				fundCluster: "Regular Agency Fund",
 				version: 1,
-				checksum: "PKG-0000SEED",
+				checksum: "PKG-0000GAM",
 				status: "Draft",
 				reportsIncluded: ["ICS", "PAR", "RLSDDP", "RPCI", "RPCPPE"],
 				createdAt: plusDays(-7).toISOString(),
@@ -1645,88 +1962,7 @@ const gamCollectionRows = [
 	{
 		moduleKey: "supply-inventory-item",
 		collectionKey: "items-v3",
-		payload: [
-			{
-				id: "ITEM-0001",
-				itemCode: "SEED-STK-0001",
-				description: "Bond Paper, A4, 80gsm",
-				category: "Supplies/Materials",
-				uom: "ream",
-				fundCluster: "101-1",
-				officeWarehouse: "Supply Warehouse A",
-				unitCost: 280,
-				quantity: 150,
-				minStock: 20,
-				stockStatus: "In Stock",
-				lifecycleStatus: "Active",
-				createdAt: plusDays(-5).toISOString().slice(0, 10),
-				updatedAt: plusDays(-1).toISOString().slice(0, 10),
-			},
-			{
-				id: "ITEM-0002",
-				itemCode: "SEED-STK-0002",
-				description: "Printer Ink Cartridge, HP 680 Black",
-				category: "Supplies/Materials",
-				uom: "ctg",
-				fundCluster: "101-2",
-				officeWarehouse: "Supply Warehouse A",
-				unitCost: 850,
-				quantity: 30,
-				minStock: 5,
-				stockStatus: "In Stock",
-				lifecycleStatus: "Active",
-				createdAt: plusDays(-5).toISOString().slice(0, 10),
-				updatedAt: plusDays(-1).toISOString().slice(0, 10),
-			},
-			{
-				id: "ITEM-0003",
-				itemCode: "SEED-STK-0003",
-				description: "Ballpen, BIC Cristal, Blue",
-				category: "Supplies/Materials",
-				uom: "pcs",
-				fundCluster: "101-3",
-				officeWarehouse: "Supply Warehouse A",
-				unitCost: 15,
-				quantity: 500,
-				minStock: 50,
-				stockStatus: "In Stock",
-				lifecycleStatus: "Active",
-				createdAt: plusDays(-5).toISOString().slice(0, 10),
-				updatedAt: plusDays(-1).toISOString().slice(0, 10),
-			},
-			{
-				id: "ITEM-0004",
-				itemCode: "SEED-STK-0004",
-				description: "Laptop Computer, HP ProBook 450 G9",
-				category: "Semi-Expendable",
-				uom: "unit",
-				fundCluster: "101-4",
-				officeWarehouse: "IT Equipment Storage",
-				unitCost: 58000,
-				quantity: 3,
-				minStock: 1,
-				stockStatus: "In Stock",
-				lifecycleStatus: "Active",
-				createdAt: plusDays(-3).toISOString().slice(0, 10),
-				updatedAt: plusDays(-1).toISOString().slice(0, 10),
-			},
-			{
-				id: "ITEM-0005",
-				itemCode: "SEED-STK-0005",
-				description: "Office Chair, Ergonomic Mesh, Black",
-				category: "PPE",
-				uom: "unit",
-				fundCluster: "101-5",
-				officeWarehouse: "Property Storage Room",
-				unitCost: 8500,
-				quantity: 3,
-				minStock: 1,
-				stockStatus: "In Stock",
-				lifecycleStatus: "Active",
-				createdAt: plusDays(-3).toISOString().slice(0, 10),
-				updatedAt: plusDays(-1).toISOString().slice(0, 10),
-			},
-		],
+		payload: inventoryPageItems,
 		updatedBy: userRows[1]?.id ?? null,
 		createdAt: plusDays(-5),
 		updatedAt: plusDays(-1),
@@ -1740,116 +1976,116 @@ const gamCollectionRows = [
 				id: "MOV-IAR-2026-0001-1",
 				date: plusDays(-5).toISOString().slice(0, 10),
 				itemId: "ITEM-0001",
-				itemCode: "SEED-STK-0001",
+				itemCode: "GAM-STK-0001",
 				description: "Bond Paper, A4, 80gsm",
 				documentType: "IAR",
 				quantity: 50,
-				referenceDoc: "SEED-IAR-2026-0001",
+				referenceDoc: "GAM-IAR-2026-0001",
 				enteredBy: "inspection.officer",
 				qtyBefore: 0,
 				qtyAfter: 50,
-				remarks: "Initial stock from SEED-IAR-2026-0001",
+				remarks: "Initial stock from GAM-IAR-2026-0001",
 			},
 			{
 				id: "MOV-IAR-2026-0001-2",
 				date: plusDays(-5).toISOString().slice(0, 10),
 				itemId: "ITEM-0002",
-				itemCode: "SEED-STK-0002",
+				itemCode: "GAM-STK-0002",
 				description: "Printer Ink Cartridge, HP 680 Black",
 				documentType: "IAR",
 				quantity: 10,
-				referenceDoc: "SEED-IAR-2026-0001",
+				referenceDoc: "GAM-IAR-2026-0001",
 				enteredBy: "inspection.officer",
 				qtyBefore: 0,
 				qtyAfter: 10,
-				remarks: "Initial stock from SEED-IAR-2026-0001",
+				remarks: "Initial stock from GAM-IAR-2026-0001",
 			},
 			{
 				id: "MOV-IAR-2026-0001-3",
 				date: plusDays(-5).toISOString().slice(0, 10),
 				itemId: "ITEM-0003",
-				itemCode: "SEED-STK-0003",
+				itemCode: "GAM-STK-0003",
 				description: "Ballpen, BIC Cristal, Blue",
 				documentType: "IAR",
 				quantity: 200,
-				referenceDoc: "SEED-IAR-2026-0001",
+				referenceDoc: "GAM-IAR-2026-0001",
 				enteredBy: "inspection.officer",
 				qtyBefore: 0,
 				qtyAfter: 200,
-				remarks: "Initial stock from SEED-IAR-2026-0001",
+				remarks: "Initial stock from GAM-IAR-2026-0001",
 			},
 			// IAR-0002 receipts: Bond Paper 100 reams, Printer Ink 20 ctg
 			{
 				id: "MOV-IAR-2026-0002-1",
 				date: plusDays(-4).toISOString().slice(0, 10),
 				itemId: "ITEM-0001",
-				itemCode: "SEED-STK-0001",
+				itemCode: "GAM-STK-0001",
 				description: "Bond Paper, A4, 80gsm",
 				documentType: "IAR",
 				quantity: 100,
-				referenceDoc: "SEED-IAR-2026-0002",
+				referenceDoc: "GAM-IAR-2026-0002",
 				enteredBy: "inspection.officer",
 				qtyBefore: 50,
 				qtyAfter: 150,
-				remarks: "Restocked from SEED-IAR-2026-0002",
+				remarks: "Restocked from GAM-IAR-2026-0002",
 			},
 			{
 				id: "MOV-IAR-2026-0002-2",
 				date: plusDays(-4).toISOString().slice(0, 10),
 				itemId: "ITEM-0002",
-				itemCode: "SEED-STK-0002",
+				itemCode: "GAM-STK-0002",
 				description: "Printer Ink Cartridge, HP 680 Black",
 				documentType: "IAR",
 				quantity: 20,
-				referenceDoc: "SEED-IAR-2026-0002",
+				referenceDoc: "GAM-IAR-2026-0002",
 				enteredBy: "inspection.officer",
 				qtyBefore: 10,
 				qtyAfter: 30,
-				remarks: "Restocked from SEED-IAR-2026-0002",
+				remarks: "Restocked from GAM-IAR-2026-0002",
 			},
 			// IAR-0003 receipts: Laptop 3 units, Office Chair 3 units
 			{
 				id: "MOV-IAR-2026-0003-1",
 				date: plusDays(-3).toISOString().slice(0, 10),
 				itemId: "ITEM-0004",
-				itemCode: "SEED-STK-0004",
+				itemCode: "GAM-STK-0004",
 				description: "Laptop Computer, HP ProBook 450 G9",
 				documentType: "IAR",
 				quantity: 3,
-				referenceDoc: "SEED-IAR-2026-0003",
+				referenceDoc: "GAM-IAR-2026-0003",
 				enteredBy: "inspection.officer",
 				qtyBefore: 0,
 				qtyAfter: 3,
-				remarks: "Initial stock from SEED-IAR-2026-0003",
+				remarks: "Initial stock from GAM-IAR-2026-0003",
 			},
 			{
 				id: "MOV-IAR-2026-0003-2",
 				date: plusDays(-3).toISOString().slice(0, 10),
 				itemId: "ITEM-0005",
-				itemCode: "SEED-STK-0005",
+				itemCode: "GAM-STK-0005",
 				description: "Office Chair, Ergonomic Mesh, Black",
 				documentType: "IAR",
 				quantity: 3,
-				referenceDoc: "SEED-IAR-2026-0003",
+				referenceDoc: "GAM-IAR-2026-0003",
 				enteredBy: "inspection.officer",
 				qtyBefore: 0,
 				qtyAfter: 3,
-				remarks: "Initial stock from SEED-IAR-2026-0003",
+				remarks: "Initial stock from GAM-IAR-2026-0003",
 			},
 			// IAR-0004 receipts: Ballpen 500 pcs
 			{
 				id: "MOV-IAR-2026-0004-1",
 				date: plusDays(-2).toISOString().slice(0, 10),
 				itemId: "ITEM-0003",
-				itemCode: "SEED-STK-0003",
+				itemCode: "GAM-STK-0003",
 				description: "Ballpen, BIC Cristal, Blue",
 				documentType: "IAR",
 				quantity: 500,
-				referenceDoc: "SEED-IAR-2026-0004",
+				referenceDoc: "GAM-IAR-2026-0004",
 				enteredBy: "inspection.officer",
 				qtyBefore: 200,
 				qtyAfter: 700,
-				remarks: "Restocked from SEED-IAR-2026-0004",
+				remarks: "Restocked from GAM-IAR-2026-0004",
 			},
 			// IAR-0005 receipts: Printer Ink 15 ctg, Bond Paper 30 reams (not yet posted — IAR-0005 shows as not posted)
 			// RIS issues
@@ -1857,11 +2093,11 @@ const gamCollectionRows = [
 				id: "MOV-RIS-2026-0001-1",
 				date: plusDays(-2).toISOString().slice(0, 10),
 				itemId: "ITEM-0001",
-				itemCode: "SEED-STK-0001",
+				itemCode: "GAM-STK-0001",
 				description: "Bond Paper, A4, 80gsm",
 				documentType: "RIS",
 				quantity: 30,
-				referenceDoc: "SEED-RIS-2026-0001",
+				referenceDoc: "GAM-RIS-2026-0001",
 				enteredBy: "supply.officer",
 				qtyBefore: 150,
 				qtyAfter: 120,
@@ -1871,11 +2107,11 @@ const gamCollectionRows = [
 				id: "MOV-RIS-2026-0002-1",
 				date: plusDays(-1).toISOString().slice(0, 10),
 				itemId: "ITEM-0002",
-				itemCode: "SEED-STK-0002",
+				itemCode: "GAM-STK-0002",
 				description: "Printer Ink Cartridge, HP 680 Black",
 				documentType: "RIS",
 				quantity: 5,
-				referenceDoc: "SEED-RIS-2026-0002",
+				referenceDoc: "GAM-RIS-2026-0002",
 				enteredBy: "supply.officer",
 				qtyBefore: 30,
 				qtyAfter: 25,
@@ -1885,11 +2121,11 @@ const gamCollectionRows = [
 				id: "MOV-RIS-2026-0003-1",
 				date: plusDays(-1).toISOString().slice(0, 10),
 				itemId: "ITEM-0003",
-				itemCode: "SEED-STK-0003",
+				itemCode: "GAM-STK-0003",
 				description: "Ballpen, BIC Cristal, Blue",
 				documentType: "RIS",
 				quantity: 200,
-				referenceDoc: "SEED-RIS-2026-0003",
+				referenceDoc: "GAM-RIS-2026-0003",
 				enteredBy: "supply.officer",
 				qtyBefore: 700,
 				qtyAfter: 500,
@@ -1907,7 +2143,7 @@ const gamCollectionRows = [
 			{
 				id: "CNT-0001",
 				itemId: "ITEM-0001",
-				itemCode: "SEED-STK-0001",
+				itemCode: "GAM-STK-0001",
 				description: "Bond Paper, A4, 80gsm",
 				uom: "ream",
 				bookQty: 150,
@@ -1921,7 +2157,7 @@ const gamCollectionRows = [
 			{
 				id: "CNT-0002",
 				itemId: "ITEM-0002",
-				itemCode: "SEED-STK-0002",
+				itemCode: "GAM-STK-0002",
 				description: "Printer Ink Cartridge, HP 680 Black",
 				uom: "ctg",
 				bookQty: 30,
@@ -1935,7 +2171,7 @@ const gamCollectionRows = [
 			{
 				id: "CNT-0003",
 				itemId: "ITEM-0003",
-				itemCode: "SEED-STK-0003",
+				itemCode: "GAM-STK-0003",
 				description: "Ballpen, BIC Cristal, Blue",
 				uom: "pcs",
 				bookQty: 500,
@@ -1949,7 +2185,7 @@ const gamCollectionRows = [
 			{
 				id: "CNT-0004",
 				itemId: "ITEM-0004",
-				itemCode: "SEED-STK-0004",
+				itemCode: "GAM-STK-0004",
 				description: "Laptop Computer, HP ProBook 450 G9",
 				uom: "unit",
 				bookQty: 3,
@@ -1963,7 +2199,7 @@ const gamCollectionRows = [
 			{
 				id: "CNT-0005",
 				itemId: "ITEM-0005",
-				itemCode: "SEED-STK-0005",
+				itemCode: "GAM-STK-0005",
 				description: "Office Chair, Ergonomic Mesh, Black",
 				uom: "unit",
 				bookQty: 3,
@@ -1984,10 +2220,10 @@ const gamCollectionRows = [
 		collectionKey: "batches",
 		payload: [
 			{
-				id: "SEED-BATCH-0001",
-				itemCode: "SEED-STK-0001",
+				id: "GAM-BATCH-0001",
+				itemCode: "GAM-STK-0001",
 				itemName: "Bond Paper, A4, 80gsm",
-				batchNo: "SEED-BATCH-0001",
+				batchNo: "GAM-BATCH-0001",
 				mfgDate: plusDays(-35).toISOString().slice(0, 10),
 				expiryDate: plusDays(330).toISOString().slice(0, 10),
 				onHand: 50,
@@ -1995,10 +2231,10 @@ const gamCollectionRows = [
 				status: "Healthy",
 			},
 			{
-				id: "SEED-BATCH-0002",
-				itemCode: "SEED-STK-0002",
+				id: "GAM-BATCH-0002",
+				itemCode: "GAM-STK-0002",
 				itemName: "Printer Ink Cartridge, HP 680 Black",
-				batchNo: "SEED-BATCH-0002",
+				batchNo: "GAM-BATCH-0002",
 				mfgDate: plusDays(-35).toISOString().slice(0, 10),
 				expiryDate: plusDays(90).toISOString().slice(0, 10),
 				onHand: 10,
@@ -2006,10 +2242,10 @@ const gamCollectionRows = [
 				status: "Healthy",
 			},
 			{
-				id: "SEED-BATCH-0003",
-				itemCode: "SEED-STK-0003",
+				id: "GAM-BATCH-0003",
+				itemCode: "GAM-STK-0003",
 				itemName: "Ballpen, BIC Cristal, Blue",
-				batchNo: "SEED-BATCH-0003",
+				batchNo: "GAM-BATCH-0003",
 				mfgDate: plusDays(-35).toISOString().slice(0, 10),
 				expiryDate: plusDays(700).toISOString().slice(0, 10),
 				onHand: 200,
@@ -2017,10 +2253,10 @@ const gamCollectionRows = [
 				status: "Healthy",
 			},
 			{
-				id: "SEED-BATCH-0004",
-				itemCode: "SEED-STK-0001",
+				id: "GAM-BATCH-0004",
+				itemCode: "GAM-STK-0001",
 				itemName: "Bond Paper, A4, 80gsm",
-				batchNo: "SEED-BATCH-0004",
+				batchNo: "GAM-BATCH-0004",
 				mfgDate: plusDays(-34).toISOString().slice(0, 10),
 				expiryDate: plusDays(330).toISOString().slice(0, 10),
 				onHand: 100,
@@ -2028,10 +2264,10 @@ const gamCollectionRows = [
 				status: "Healthy",
 			},
 			{
-				id: "SEED-BATCH-0005",
-				itemCode: "SEED-STK-0002",
+				id: "GAM-BATCH-0005",
+				itemCode: "GAM-STK-0002",
 				itemName: "Printer Ink Cartridge, HP 680 Black",
-				batchNo: "SEED-BATCH-0005",
+				batchNo: "GAM-BATCH-0005",
 				mfgDate: plusDays(-34).toISOString().slice(0, 10),
 				expiryDate: plusDays(25).toISOString().slice(0, 10),
 				onHand: 20,
@@ -2039,10 +2275,10 @@ const gamCollectionRows = [
 				status: "Near Expiry",
 			},
 			{
-				id: "SEED-BATCH-0006",
-				itemCode: "SEED-STK-0004",
+				id: "GAM-BATCH-0006",
+				itemCode: "GAM-STK-0004",
 				itemName: "Laptop Computer, HP ProBook 450 G9",
-				batchNo: "SEED-BATCH-0006",
+				batchNo: "GAM-BATCH-0006",
 				mfgDate: plusDays(-942).toISOString().slice(0, 10),
 				expiryDate: null,
 				onHand: 3,
@@ -2050,10 +2286,10 @@ const gamCollectionRows = [
 				status: "Healthy",
 			},
 			{
-				id: "SEED-BATCH-0007",
-				itemCode: "SEED-STK-0005",
+				id: "GAM-BATCH-0007",
+				itemCode: "GAM-STK-0005",
 				itemName: "Office Chair, Ergonomic Mesh, Black",
-				batchNo: "SEED-BATCH-0007",
+				batchNo: "GAM-BATCH-0007",
 				mfgDate: plusDays(-1126).toISOString().slice(0, 10),
 				expiryDate: null,
 				onHand: 3,
@@ -2061,10 +2297,10 @@ const gamCollectionRows = [
 				status: "Healthy",
 			},
 			{
-				id: "SEED-BATCH-0008",
-				itemCode: "SEED-STK-0003",
+				id: "GAM-BATCH-0008",
+				itemCode: "GAM-STK-0003",
 				itemName: "Ballpen, BIC Cristal, Blue",
-				batchNo: "SEED-BATCH-0008",
+				batchNo: "GAM-BATCH-0008",
 				mfgDate: plusDays(-32).toISOString().slice(0, 10),
 				expiryDate: plusDays(700).toISOString().slice(0, 10),
 				onHand: 500,
@@ -2101,92 +2337,92 @@ const gamCollectionRows = [
 		payload: [
 			{
 				id: "LBL-0001",
-				batchNo: "SEED-BATCH-0001",
-				itemCode: "SEED-STK-0001",
+				batchNo: "GAM-BATCH-0001",
+				itemCode: "GAM-STK-0001",
 				itemDescription: "Bond Paper, A4, 80gsm",
 				serial: "A4-0001",
-				barcode: "BC-SEED-STK-0001-SEED-BATCH-0001-A4-0001",
+				barcode: "BC-GAM-STK-0001-GAM-BATCH-0001-A4-0001",
 				printedAt: plusDays(-8).toISOString(),
 			},
 			{
 				id: "LBL-0002",
-				batchNo: "SEED-BATCH-0001",
-				itemCode: "SEED-STK-0001",
+				batchNo: "GAM-BATCH-0001",
+				itemCode: "GAM-STK-0001",
 				itemDescription: "Bond Paper, A4, 80gsm",
 				serial: "A4-0002",
-				barcode: "BC-SEED-STK-0001-SEED-BATCH-0001-A4-0002",
+				barcode: "BC-GAM-STK-0001-GAM-BATCH-0001-A4-0002",
 				printedAt: plusDays(-8).toISOString(),
 			},
 			{
 				id: "LBL-0003",
-				batchNo: "SEED-BATCH-0002",
-				itemCode: "SEED-STK-0002",
+				batchNo: "GAM-BATCH-0002",
+				itemCode: "GAM-STK-0002",
 				itemDescription: "Printer Ink Cartridge, HP 680 Black",
 				serial: "INK-0001",
-				barcode: "BC-SEED-STK-0002-SEED-BATCH-0002-INK-0001",
+				barcode: "BC-GAM-STK-0002-GAM-BATCH-0002-INK-0001",
 				printedAt: plusDays(-7).toISOString(),
 			},
 			{
 				id: "LBL-0004",
-				batchNo: "SEED-BATCH-0004",
-				itemCode: "SEED-STK-0001",
+				batchNo: "GAM-BATCH-0004",
+				itemCode: "GAM-STK-0001",
 				itemDescription: "Bond Paper, A4, 80gsm",
 				serial: "A4-0101",
-				barcode: "BC-SEED-STK-0001-SEED-BATCH-0004-A4-0101",
+				barcode: "BC-GAM-STK-0001-GAM-BATCH-0004-A4-0101",
 				printedAt: plusDays(-6).toISOString(),
 			},
 			{
 				id: "LBL-0005",
-				batchNo: "SEED-BATCH-0005",
-				itemCode: "SEED-STK-0002",
+				batchNo: "GAM-BATCH-0005",
+				itemCode: "GAM-STK-0002",
 				itemDescription: "Printer Ink Cartridge, HP 680 Black",
 				serial: "INK-0101",
-				barcode: "BC-SEED-STK-0002-SEED-BATCH-0005-INK-0101",
+				barcode: "BC-GAM-STK-0002-GAM-BATCH-0005-INK-0101",
 				printedAt: plusDays(-5).toISOString(),
 			},
 			{
 				id: "LBL-0006",
-				batchNo: "SEED-BATCH-0006",
-				itemCode: "SEED-STK-0004",
+				batchNo: "GAM-BATCH-0006",
+				itemCode: "GAM-STK-0004",
 				itemDescription: "Laptop Computer, HP ProBook 450 G9",
 				serial: "LTP-0001",
-				barcode: "BC-SEED-STK-0004-SEED-BATCH-0006-LTP-0001",
+				barcode: "BC-GAM-STK-0004-GAM-BATCH-0006-LTP-0001",
 				printedAt: plusDays(-4).toISOString(),
 			},
 			{
 				id: "LBL-0007",
-				batchNo: "SEED-BATCH-0007",
-				itemCode: "SEED-STK-0005",
+				batchNo: "GAM-BATCH-0007",
+				itemCode: "GAM-STK-0005",
 				itemDescription: "Office Chair, Ergonomic Mesh, Black",
 				serial: "CHR-0001",
-				barcode: "BC-SEED-STK-0005-SEED-BATCH-0007-CHR-0001",
+				barcode: "BC-GAM-STK-0005-GAM-BATCH-0007-CHR-0001",
 				printedAt: plusDays(-3).toISOString(),
 			},
 			{
 				id: "LBL-0008",
-				batchNo: "SEED-BATCH-0014",
-				itemCode: "SEED-STK-0011",
+				batchNo: "GAM-BATCH-0014",
+				itemCode: "GAM-STK-0011",
 				itemDescription: "Long Folder, Legal, Green",
 				serial: "FLD-0001",
-				barcode: "BC-SEED-STK-0011-SEED-BATCH-0014-FLD-0001",
+				barcode: "BC-GAM-STK-0011-GAM-BATCH-0014-FLD-0001",
 				printedAt: plusDays(-2).toISOString(),
 			},
 			{
 				id: "LBL-0009",
-				batchNo: "SEED-BATCH-0018",
-				itemCode: "SEED-STK-0015",
+				batchNo: "GAM-BATCH-0018",
+				itemCode: "GAM-STK-0015",
 				itemDescription: "External Hard Drive 1TB",
 				serial: "HDD-0001",
-				barcode: "BC-SEED-STK-0015-SEED-BATCH-0018-HDD-0001",
+				barcode: "BC-GAM-STK-0015-GAM-BATCH-0018-HDD-0001",
 				printedAt: plusDays(-2).toISOString(),
 			},
 			{
 				id: "LBL-0010",
-				batchNo: "SEED-BATCH-0024",
-				itemCode: "SEED-STK-0021",
+				batchNo: "GAM-BATCH-0024",
+				itemCode: "GAM-STK-0021",
 				itemDescription: "Whiteboard Magnetic 4x6",
 				serial: "WBD-0001",
-				barcode: "BC-SEED-STK-0021-SEED-BATCH-0024-WBD-0001",
+				barcode: "BC-GAM-STK-0021-GAM-BATCH-0024-WBD-0001",
 				printedAt: plusDays(-1).toISOString(),
 			},
 		],
@@ -2207,10 +2443,10 @@ const gamCollectionRows = [
 				.slice(0, 10),
 			acquisitionCost: 15000 + i * 1000,
 			custodian: row.custodian,
-			location: `Seed Office ${i + 1}`,
+			location: `Office ${i + 1}`,
 			status: "Active",
 			sourceDoc: row.rpcppeNo,
-			attachments: [`seed-${i + 1}.pdf`],
+			attachments: [`asset-photo-${i + 1}.pdf`],
 			updatedAt: plusDays(-(i + 1)).toISOString(),
 			updatedBy: "property.custodian",
 		})),
@@ -2224,7 +2460,7 @@ const gamCollectionRows = [
 		payload: [
 			{
 				id: "1",
-				propertyNo: "SEED-PPE-001",
+				propertyNo: "GAM-PPE-001",
 				assetName: "Laptop Computer, HP ProBook 450 G9 — Unit 1",
 				category: "Semi-Expendable",
 				method: "Straight Line",
@@ -2238,7 +2474,7 @@ const gamCollectionRows = [
 			},
 			{
 				id: "2",
-				propertyNo: "SEED-PPE-002",
+				propertyNo: "GAM-PPE-002",
 				assetName: "Laptop Computer, HP ProBook 450 G9 — Unit 2",
 				category: "Semi-Expendable",
 				method: "Straight Line",
@@ -2252,7 +2488,7 @@ const gamCollectionRows = [
 			},
 			{
 				id: "3",
-				propertyNo: "SEED-PPE-003",
+				propertyNo: "GAM-PPE-003",
 				assetName: "Office Chair, Ergonomic Mesh, Black — Unit 1",
 				category: "PPE",
 				method: "Straight Line",
@@ -2266,7 +2502,7 @@ const gamCollectionRows = [
 			},
 			{
 				id: "4",
-				propertyNo: "SEED-PPE-004",
+				propertyNo: "GAM-PPE-004",
 				assetName: "Office Chair, Ergonomic Mesh, Black — Unit 2",
 				category: "PPE",
 				method: "Straight Line",
@@ -2280,7 +2516,7 @@ const gamCollectionRows = [
 			},
 			{
 				id: "5",
-				propertyNo: "SEED-PPE-005",
+				propertyNo: "GAM-PPE-005",
 				assetName: "Office Chair, Ergonomic Mesh, Black — Unit 3",
 				category: "PPE",
 				method: "Straight Line",
@@ -2302,8 +2538,8 @@ const gamCollectionRows = [
 		collectionKey: "rows",
 		payload: requisitionAndIssueSlipRows.map((row, i) => ({
 			id: row.risNo,
-			department: `Seed Department ${i + 1}`,
-			requestedBy: userRows[3]?.name ?? "Seed End User",
+			department: `Department ${i + 1}`,
+			requestedBy: userRows[3]?.name ?? "End User",
 			itemDescription: row.itemName,
 			quantity: Number(row.quantityIssued),
 			requiredDate: plusDays(2 + i)
@@ -2321,8 +2557,8 @@ const gamCollectionRows = [
 		collectionKey: "rows",
 		payload: requisitionAndIssueSlipRows.map((row, i) => ({
 			id: `ERIS-2026-${String(i + 1).padStart(4, "0")}`,
-			department: `Seed Department ${i + 1}`,
-			requestedBy: userRows[3]?.name ?? "Seed End User",
+			department: `Department ${i + 1}`,
+			requestedBy: userRows[3]?.name ?? "End User",
 			itemDescription: row.itemName,
 			quantity: Number(row.quantityIssued),
 			requiredDate: plusDays(3 + i)
@@ -2338,25 +2574,41 @@ const gamCollectionRows = [
 	{
 		moduleKey: "enduser-inventory-items",
 		collectionKey: "rows",
-		payload: stockCardRows.map((row, i) => ({
-			id: `EINV-${i + 1}`,
-			product: row.itemName,
-			propertyCode: row.itemCode,
-			category: "Office Supplies",
-			warehouse: row.warehouse,
-			quantity: Number(row.balanceQty),
-			status: Number(row.balanceQty) <= 0 ? "Out of Stock" : "In Stock",
-			dateAdded: plusDays(-(i + 1)).toISOString(),
+		payload: inventoryPageItems.map((item, i) => ({
+			id: `EINV-${String(i + 1).padStart(4, "0")}`,
+			product: item.description,
+			propertyCode: item.itemCode,
+			category: item.category,
+			warehouse: item.officeWarehouse,
+			quantity: item.quantity,
+			status: item.stockStatus,
+			dateAdded: item.createdAt,
 		})),
 		updatedBy: userRows[3]?.id ?? null,
 		createdAt: plusDays(-16),
 		updatedAt: plusDays(-16),
 	},
+	{
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		payload: issuedItemRows,
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-17),
+		updatedAt: plusDays(-1),
+	},
+	{
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		payload: issuedItemRows.filter(row => row.requestedByRole === "enduser"),
+		updatedBy: userRows[3]?.id ?? null,
+		createdAt: plusDays(-18),
+		updatedAt: plusDays(-1),
+	},
 ]
 
 const gamCollectionModuleKeys = [...new Set(gamCollectionRows.map(row => row.moduleKey))]
 
-function generateSeedTrail(
+function generateDepreciationTrail(
 	unitCost: number,
 	daysAgo: number,
 	usefulLifeMonths: number
@@ -2423,7 +2675,7 @@ async function hashPasswordForBetterAuth(password: string): Promise<string> {
 }
 
 async function cleanup() {
-	// Hard reset all app tables before seeding so no stale/non-seed rows remain.
+	// Hard reset all app tables before bootstrap so no stale rows remain.
 	await db.execute(sql`
 		DO $$
 		DECLARE
@@ -2441,39 +2693,39 @@ async function cleanup() {
 		END $$;
 	`)
 
-	const seedUserIds = userRows.map(user => user.id)
-	const seedDeptIds = departmentRows.map(row => row.id)
-	const seedBuildingIds = buildingRows.map(row => row.id)
-	const seedOfficeIds = officeRows.map(row => row.id)
+	const bootstrapUserIds = userRows.map(user => user.id)
+	const bootstrapDeptIds = departmentRows.map(row => row.id)
+	const bootstrapBuildingIds = buildingRows.map(row => row.id)
+	const bootstrapOfficeIds = officeRows.map(row => row.id)
 
-	await db.delete(documentApprovalSteps).where(like(documentApprovalSteps.actionRemarks, "Seed%"))
-	await db.delete(documentApprovals).where(like(documentApprovals.documentNo, "SEED-%"))
-	await db.delete(approvalWorkflows).where(like(approvalWorkflows.name, "Seed Workflow%"))
-	await db.delete(inventoryBatches).where(like(inventoryBatches.batchNo, "SEED-%"))
-	await db.delete(compileReports).where(like(compileReports.compileNo, "SEED-%"))
-	await db.delete(iiruspReports).where(like(iiruspReports.iiruspNo, "SEED-%"))
-	await db.delete(rpcspReports).where(like(rpcspReports.rpcspNo, "SEED-%"))
-	await db.delete(rspiReports).where(like(rspiReports.rspiNo, "SEED-%"))
-	await db.delete(rrspReports).where(like(rrspReports.rrspNo, "SEED-%"))
-	await db.delete(itrReports).where(like(itrReports.itrNo, "SEED-%"))
-	await db.delete(regSpiReports).where(like(regSpiReports.regSpiNo, "SEED-%"))
-	await db.delete(splcReports).where(like(splcReports.splcNo, "SEED-%"))
-	await db.delete(spcReports).where(like(spcReports.spcNo, "SEED-%"))
-	await db.delete(rpcppeReports).where(like(rpcppeReports.rpcppeNo, "SEED-%"))
-	await db.delete(ppelcReports).where(like(ppelcReports.ppelcNo, "SEED-%"))
-	await db.delete(rpciReports).where(like(rpciReports.rpciNo, "SEED-%"))
-	await db.delete(iirupReports).where(like(iirupReports.iirupNo, "SEED-%"))
-	await db.delete(propertyTransferReports).where(like(propertyTransferReports.ptrNo, "SEED-%"))
-	await db.delete(rlsddspReports).where(like(rlsddspReports.rlsddspNo, "SEED-%"))
-	await db.delete(rlsddpReports).where(like(rlsddpReports.rlsddpNo, "SEED-%"))
-	await db.delete(wasteMaterialReports).where(like(wasteMaterialReports.wmrNo, "SEED-%"))
+	await db.delete(documentApprovalSteps).where(like(documentApprovalSteps.actionRemarks, "Initial%"))
+	await db.delete(documentApprovals).where(like(documentApprovals.documentNo, "GAM-%"))
+	await db.delete(approvalWorkflows).where(like(approvalWorkflows.name, "Workflow%"))
+	await db.delete(inventoryBatches).where(like(inventoryBatches.batchNo, "GAM-%"))
+	await db.delete(compileReports).where(like(compileReports.compileNo, "GAM-%"))
+	await db.delete(iiruspReports).where(like(iiruspReports.iiruspNo, "GAM-%"))
+	await db.delete(rpcspReports).where(like(rpcspReports.rpcspNo, "GAM-%"))
+	await db.delete(rspiReports).where(like(rspiReports.rspiNo, "GAM-%"))
+	await db.delete(rrspReports).where(like(rrspReports.rrspNo, "GAM-%"))
+	await db.delete(itrReports).where(like(itrReports.itrNo, "GAM-%"))
+	await db.delete(regSpiReports).where(like(regSpiReports.regSpiNo, "GAM-%"))
+	await db.delete(splcReports).where(like(splcReports.splcNo, "GAM-%"))
+	await db.delete(spcReports).where(like(spcReports.spcNo, "GAM-%"))
+	await db.delete(rpcppeReports).where(like(rpcppeReports.rpcppeNo, "GAM-%"))
+	await db.delete(ppelcReports).where(like(ppelcReports.ppelcNo, "GAM-%"))
+	await db.delete(rpciReports).where(like(rpciReports.rpciNo, "GAM-%"))
+	await db.delete(iirupReports).where(like(iirupReports.iirupNo, "GAM-%"))
+	await db.delete(propertyTransferReports).where(like(propertyTransferReports.ptrNo, "GAM-%"))
+	await db.delete(rlsddspReports).where(like(rlsddspReports.rlsddspNo, "GAM-%"))
+	await db.delete(rlsddpReports).where(like(rlsddpReports.rlsddpNo, "GAM-%"))
+	await db.delete(wasteMaterialReports).where(like(wasteMaterialReports.wmrNo, "GAM-%"))
 	await db
 		.delete(reportOfSuppliesAndMaterialsIssued)
-		.where(like(reportOfSuppliesAndMaterialsIssued.rsmiNo, "SEED-%"))
+		.where(like(reportOfSuppliesAndMaterialsIssued.rsmiNo, "GAM-%"))
 	await db
 		.delete(propertyAcknowledgementReceipts)
-		.where(like(propertyAcknowledgementReceipts.parNo, "SEED-%"))
-	await db.delete(inventoryCustodianSlips).where(like(inventoryCustodianSlips.icsNo, "SEED-%"))
+		.where(like(propertyAcknowledgementReceipts.parNo, "GAM-%"))
+	await db.delete(inventoryCustodianSlips).where(like(inventoryCustodianSlips.icsNo, "GAM-%"))
 	await db
 		.delete(inspectionAndAcceptanceReportItems)
 		.where(like(inspectionAndAcceptanceReportItems.description, "%Bond Paper%"))
@@ -2491,12 +2743,12 @@ async function cleanup() {
 		.where(like(inspectionAndAcceptanceReportItems.description, "%Office Chair%"))
 	await db
 		.delete(inspectionAndAcceptanceReports)
-		.where(like(inspectionAndAcceptanceReports.iarNo, "SEED-%"))
-	await db.delete(items).where(like(items.stockNo, "SEED-STK-%"))
-	await db.delete(propertyCards).where(like(propertyCards.propertyCardNo, "SEED-%"))
-	await db.delete(stockCards).where(like(stockCards.stockCardNo, "SEED-%"))
-	await db.delete(requisitionAndIssueSlips).where(like(requisitionAndIssueSlips.risNo, "SEED-%"))
-	await db.delete(purchaseRequests).where(like(purchaseRequests.prNo, "SEED-%"))
+		.where(like(inspectionAndAcceptanceReports.iarNo, "GAM-%"))
+	await db.delete(items).where(like(items.stockNo, "GAM-STK-%"))
+	await db.delete(propertyCards).where(like(propertyCards.propertyCardNo, "GAM-%"))
+	await db.delete(stockCards).where(like(stockCards.stockCardNo, "GAM-%"))
+	await db.delete(requisitionAndIssueSlips).where(like(requisitionAndIssueSlips.risNo, "GAM-%"))
+	await db.delete(purchaseRequests).where(like(purchaseRequests.prNo, "GAM-%"))
 
 	await db
 		.delete(gamActivityLogs)
@@ -2505,26 +2757,26 @@ async function cleanup() {
 		.delete(gamPageCollections)
 		.where(inArray(gamPageCollections.moduleKey, gamCollectionModuleKeys))
 	await db.delete(gamFieldRegistry).where(inArray(gamFieldRegistry.moduleKey, pageModuleKeys))
-	await db.delete(todos).where(inArray(todos.authorId, seedUserIds))
-	await db.delete(verifications).where(like(verifications.identifier, `${SEED_PREFIX}:%`))
-	await db.delete(sessions).where(inArray(sessions.userId, seedUserIds))
-	await db.delete(twoFactors).where(inArray(twoFactors.userId, seedUserIds))
-	await db.delete(userEsigns).where(inArray(userEsigns.userId, seedUserIds))
+	await db.delete(todos).where(inArray(todos.authorId, bootstrapUserIds))
+	await db.delete(verifications).where(like(verifications.identifier, `${DATA_PREFIX}:%`))
+	await db.delete(sessions).where(inArray(sessions.userId, bootstrapUserIds))
+	await db.delete(twoFactors).where(inArray(twoFactors.userId, bootstrapUserIds))
+	await db.delete(userEsigns).where(inArray(userEsigns.userId, bootstrapUserIds))
 
-	for (const userId of seedUserIds) {
+	for (const userId of bootstrapUserIds) {
 		await db
 			.delete(accounts)
 			.where(and(eq(accounts.providerId, "credential"), eq(accounts.accountId, userId)))
 	}
 
-	await db.delete(users).where(inArray(users.id, seedUserIds))
-	await db.delete(offices).where(inArray(offices.id, seedOfficeIds))
-	await db.delete(buildings).where(inArray(buildings.id, seedBuildingIds))
-	await db.delete(departments).where(inArray(departments.id, seedDeptIds))
+	await db.delete(users).where(inArray(users.id, bootstrapUserIds))
+	await db.delete(offices).where(inArray(offices.id, bootstrapOfficeIds))
+	await db.delete(buildings).where(inArray(buildings.id, bootstrapBuildingIds))
+	await db.delete(departments).where(inArray(departments.id, bootstrapDeptIds))
 }
 
-async function seed() {
-	console.log("🌱 Running complete seed (5 rows per table)...")
+async function bootstrapDatabase() {
+	console.log("🌱 Running complete data bootstrap (expanded users/items)...")
 
 	await cleanup()
 
@@ -2550,11 +2802,11 @@ async function seed() {
 			userType: user.userType,
 			role: user.role,
 			isAdmin: user.isAdmin,
-			profile: `Seed profile ${i + 1}`,
+			profile: `profile ${i + 1}`,
 			officeId: user.officeId,
 			firstname: user.firstname,
 			lastname: user.lastname,
-			image: `https://picsum.photos/seed/${user.id}/200/200`,
+			image: `https://picsum.photos/pcic-user/${user.id}/200/200`,
 			phoneNumber: user.phoneNumber,
 			address: user.address,
 			nationality: user.nationality,
@@ -2571,12 +2823,12 @@ async function seed() {
 
 	await db.insert(accounts).values(
 		userRows.map((user, i) => ({
-			id: `${SEED_PREFIX}-acct-${i + 1}`,
+			id: `${DATA_PREFIX}-acct-${i + 1}`,
 			accountId: user.id,
 			providerId: "credential",
 			userId: user.id,
 			password: hashedPassword,
-			scope: "seed:full",
+			scope: "initial:full",
 			createdAt: plusDays(-(30 + i)),
 			updatedAt: plusDays(-(i + 1)),
 		}))
@@ -2584,12 +2836,12 @@ async function seed() {
 
 	await db.insert(sessions).values(
 		userRows.map((user, i) => ({
-			id: `${SEED_PREFIX}-session-${i + 1}`,
-			token: `${SEED_PREFIX}-token-${i + 1}-${randomUUID()}`,
+			id: `${DATA_PREFIX}-session-${i + 1}`,
+			token: `${DATA_PREFIX}-token-${i + 1}-${randomUUID()}`,
 			userId: user.id,
 			expiresAt: plusDays(7 + i),
 			ipAddress: `10.0.0.${10 + i}`,
-			userAgent: "Seed Agent/1.0",
+			userAgent: "Agent/1.0",
 			createdAt: plusDays(-i),
 			updatedAt: plusDays(-i),
 		}))
@@ -2597,9 +2849,9 @@ async function seed() {
 
 	await db.insert(verifications).values(
 		Array.from({ length: 5 }, (_, i) => ({
-			id: `${SEED_PREFIX}-verify-${i + 1}`,
-			identifier: `${SEED_PREFIX}:verify:${i + 1}`,
-			value: `${SEED_PREFIX}-value-${i + 1}`,
+			id: `${DATA_PREFIX}-verify-${i + 1}`,
+			identifier: `${DATA_PREFIX}:verify:${i + 1}`,
+			value: `${DATA_PREFIX}-value-${i + 1}`,
 			expiresAt: plusDays(2 + i),
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
@@ -2609,7 +2861,7 @@ async function seed() {
 	await db.insert(userEsigns).values(
 		userRows.map((user, i) => ({
 			userId: user.id,
-			esign: `https://picsum.photos/seed/esign-${i + 1}/300/120`,
+			esign: `https://picsum.photos/pcic-esign/esign-${i + 1}/300/120`,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
 		}))
@@ -2617,9 +2869,9 @@ async function seed() {
 
 	await db.insert(todos).values(
 		Array.from({ length: 5 }, (_, i) => ({
-			title: `Seed Todo ${i + 1}`,
+			title: `Todo ${i + 1}`,
 			completed: i % 2 === 0,
-			authorId: userRows[i % userRows.length]?.id ?? firstSeedUserId,
+			authorId: userRows[i % userRows.length]?.id ?? primaryUserId,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
 		}))
@@ -2638,21 +2890,21 @@ async function seed() {
 				// PR-0001: Office Supplies Q1
 				[
 					{
-						stockNo: "SEED-STK-0001",
+						stockNo: "GAM-STK-0001",
 						unit: "ream",
 						desc: "Bond Paper, A4, 80gsm",
 						qty: 50,
 						unitCost: 280,
 					},
 					{
-						stockNo: "SEED-STK-0002",
+						stockNo: "GAM-STK-0002",
 						unit: "ctg",
 						desc: "Printer Ink Cartridge, HP 680 Black",
 						qty: 10,
 						unitCost: 850,
 					},
 					{
-						stockNo: "SEED-STK-0003",
+						stockNo: "GAM-STK-0003",
 						unit: "pcs",
 						desc: "Ballpen, BIC Cristal, Blue",
 						qty: 200,
@@ -2662,14 +2914,14 @@ async function seed() {
 				// PR-0002: Bond Paper & Ink Restocking
 				[
 					{
-						stockNo: "SEED-STK-0001",
+						stockNo: "GAM-STK-0001",
 						unit: "ream",
 						desc: "Bond Paper, A4, 80gsm",
 						qty: 100,
 						unitCost: 280,
 					},
 					{
-						stockNo: "SEED-STK-0002",
+						stockNo: "GAM-STK-0002",
 						unit: "ctg",
 						desc: "Printer Ink Cartridge, HP 680 Black",
 						qty: 20,
@@ -2679,14 +2931,14 @@ async function seed() {
 				// PR-0003: IT Equipment
 				[
 					{
-						stockNo: "SEED-STK-0004",
+						stockNo: "GAM-STK-0004",
 						unit: "unit",
 						desc: "Laptop Computer, HP ProBook 450 G9",
 						qty: 3,
 						unitCost: 58000,
 					},
 					{
-						stockNo: "SEED-STK-0005",
+						stockNo: "GAM-STK-0005",
 						unit: "unit",
 						desc: "Office Chair, Ergonomic Mesh, Black",
 						qty: 3,
@@ -2696,7 +2948,7 @@ async function seed() {
 				// PR-0004: Writing Materials
 				[
 					{
-						stockNo: "SEED-STK-0003",
+						stockNo: "GAM-STK-0003",
 						unit: "pcs",
 						desc: "Ballpen, BIC Cristal, Blue",
 						qty: 500,
@@ -2706,14 +2958,14 @@ async function seed() {
 				// PR-0005: Office Supplies Q2
 				[
 					{
-						stockNo: "SEED-STK-0002",
+						stockNo: "GAM-STK-0002",
 						unit: "ctg",
 						desc: "Printer Ink Cartridge, HP 680 Black",
 						qty: 15,
 						unitCost: 850,
 					},
 					{
-						stockNo: "SEED-STK-0001",
+						stockNo: "GAM-STK-0001",
 						unit: "ream",
 						desc: "Bond Paper, A4, 80gsm",
 						qty: 30,
@@ -2723,7 +2975,7 @@ async function seed() {
 			]
 			const items = prItemTemplates[i] ?? [
 				{
-					stockNo: `SEED-STK-${String(i + 1).padStart(4, "0")}`,
+					stockNo: `GAM-STK-${String(i + 1).padStart(4, "0")}`,
 					unit: "pcs",
 					desc: `Item ${i + 1}`,
 					qty: i + 1,
@@ -2766,13 +3018,13 @@ async function seed() {
 			propertyCardId: row.id,
 			lineNo: 1,
 			entryDate: plusDays(-(i + 1)),
-			referenceParNo: `SEED-PAR-2026-${String(i + 1).padStart(4, "0")}`,
+			referenceParNo: `GAM-PAR-2026-${String(i + 1).padStart(4, "0")}`,
 			receiptQty: String(3 + i),
 			issueTransferDisposalQty: String(1 + i),
-			issueTransferDisposalOfficeOfficer: userRows[3]?.name ?? "Seed Officer",
+			issueTransferDisposalOfficeOfficer: userRows[3]?.name ?? "Officer",
 			balanceQty: String(2 + i),
 			amount: String((2 + i) * 1500),
-			remarks: "Seed property card entry",
+			remarks: "property card entry",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
 		}))
@@ -2806,7 +3058,7 @@ async function seed() {
 		{
 			iarIndex: 0,
 			lineNo: 1,
-			stockNo: "SEED-STK-0001",
+			stockNo: "GAM-STK-0001",
 			description: "Bond Paper, A4, 80gsm",
 			unit: "ream",
 			quantity: "50",
@@ -2817,7 +3069,7 @@ async function seed() {
 		{
 			iarIndex: 0,
 			lineNo: 2,
-			stockNo: "SEED-STK-0002",
+			stockNo: "GAM-STK-0002",
 			description: "Printer Ink Cartridge, HP 680 Black",
 			unit: "ctg",
 			quantity: "10",
@@ -2828,7 +3080,7 @@ async function seed() {
 		{
 			iarIndex: 0,
 			lineNo: 3,
-			stockNo: "SEED-STK-0003",
+			stockNo: "GAM-STK-0003",
 			description: "Ballpen, BIC Cristal, Blue",
 			unit: "pcs",
 			quantity: "200",
@@ -2840,7 +3092,7 @@ async function seed() {
 		{
 			iarIndex: 1,
 			lineNo: 1,
-			stockNo: "SEED-STK-0001",
+			stockNo: "GAM-STK-0001",
 			description: "Bond Paper, A4, 80gsm",
 			unit: "ream",
 			quantity: "100",
@@ -2851,7 +3103,7 @@ async function seed() {
 		{
 			iarIndex: 1,
 			lineNo: 2,
-			stockNo: "SEED-STK-0002",
+			stockNo: "GAM-STK-0002",
 			description: "Printer Ink Cartridge, HP 680 Black",
 			unit: "ctg",
 			quantity: "20",
@@ -2863,7 +3115,7 @@ async function seed() {
 		{
 			iarIndex: 2,
 			lineNo: 1,
-			stockNo: "SEED-STK-0004",
+			stockNo: "GAM-STK-0004",
 			description: "Laptop Computer, HP ProBook 450 G9",
 			unit: "unit",
 			quantity: "3",
@@ -2874,7 +3126,7 @@ async function seed() {
 		{
 			iarIndex: 2,
 			lineNo: 2,
-			stockNo: "SEED-STK-0005",
+			stockNo: "GAM-STK-0005",
 			description: "Office Chair, Ergonomic Mesh, Black",
 			unit: "unit",
 			quantity: "3",
@@ -2886,7 +3138,7 @@ async function seed() {
 		{
 			iarIndex: 3,
 			lineNo: 1,
-			stockNo: "SEED-STK-0003",
+			stockNo: "GAM-STK-0003",
 			description: "Ballpen, BIC Cristal, Blue",
 			unit: "pcs",
 			quantity: "500",
@@ -2898,7 +3150,7 @@ async function seed() {
 		{
 			iarIndex: 4,
 			lineNo: 1,
-			stockNo: "SEED-STK-0002",
+			stockNo: "GAM-STK-0002",
 			description: "Printer Ink Cartridge, HP 680 Black",
 			unit: "ctg",
 			quantity: "15",
@@ -2909,7 +3161,7 @@ async function seed() {
 		{
 			iarIndex: 4,
 			lineNo: 2,
-			stockNo: "SEED-STK-0001",
+			stockNo: "GAM-STK-0001",
 			description: "Bond Paper, A4, 80gsm",
 			unit: "ream",
 			quantity: "30",
@@ -2947,8 +3199,8 @@ async function seed() {
 		// IAR-0001: Office Supplies Q1 (acquired 5 days ago)
 		{
 			iarIdx: 0,
-			stockNo: "SEED-STK-0001",
-			batchNo: "SEED-BATCH-0001",
+			stockNo: "GAM-STK-0001",
+			batchNo: "GAM-BATCH-0001",
 			qty: 50,
 			unitCost: 280,
 			daysAgo: 5,
@@ -2956,8 +3208,8 @@ async function seed() {
 		},
 		{
 			iarIdx: 0,
-			stockNo: "SEED-STK-0002",
-			batchNo: "SEED-BATCH-0002",
+			stockNo: "GAM-STK-0002",
+			batchNo: "GAM-BATCH-0002",
 			qty: 10,
 			unitCost: 850,
 			daysAgo: 5,
@@ -2965,8 +3217,8 @@ async function seed() {
 		},
 		{
 			iarIdx: 0,
-			stockNo: "SEED-STK-0003",
-			batchNo: "SEED-BATCH-0003",
+			stockNo: "GAM-STK-0003",
+			batchNo: "GAM-BATCH-0003",
 			qty: 200,
 			unitCost: 15,
 			daysAgo: 5,
@@ -2975,8 +3227,8 @@ async function seed() {
 		// IAR-0002: Bond Paper & Ink Restocking (acquired 4 days ago)
 		{
 			iarIdx: 1,
-			stockNo: "SEED-STK-0001",
-			batchNo: "SEED-BATCH-0004",
+			stockNo: "GAM-STK-0001",
+			batchNo: "GAM-BATCH-0004",
 			qty: 100,
 			unitCost: 280,
 			daysAgo: 4,
@@ -2984,8 +3236,8 @@ async function seed() {
 		},
 		{
 			iarIdx: 1,
-			stockNo: "SEED-STK-0002",
-			batchNo: "SEED-BATCH-0005",
+			stockNo: "GAM-STK-0002",
+			batchNo: "GAM-BATCH-0005",
 			qty: 20,
 			unitCost: 850,
 			daysAgo: 4,
@@ -2994,8 +3246,8 @@ async function seed() {
 		// IAR-0003: IT Equipment — historical acquisition dates for meaningful depreciation
 		{
 			iarIdx: 2,
-			stockNo: "SEED-STK-0004",
-			batchNo: "SEED-BATCH-0006",
+			stockNo: "GAM-STK-0004",
+			batchNo: "GAM-BATCH-0006",
 			qty: 3,
 			unitCost: 58000,
 			daysAgo: 912,
@@ -3003,8 +3255,8 @@ async function seed() {
 		},
 		{
 			iarIdx: 2,
-			stockNo: "SEED-STK-0005",
-			batchNo: "SEED-BATCH-0007",
+			stockNo: "GAM-STK-0005",
+			batchNo: "GAM-BATCH-0007",
 			qty: 3,
 			unitCost: 8500,
 			daysAgo: 1096,
@@ -3013,64 +3265,64 @@ async function seed() {
 		// IAR-0004: Writing Materials Bulk (acquired 2 days ago)
 		{
 			iarIdx: 3,
-			stockNo: "SEED-STK-0003",
-			batchNo: "SEED-BATCH-0008",
+			stockNo: "GAM-STK-0003",
+			batchNo: "GAM-BATCH-0008",
 			qty: 500,
 			unitCost: 15,
 			daysAgo: 2,
 			accDep: 0,
 			trail: null,
 		},
-		// Standalone depreciable items (no IAR) — pre-seeded with depreciation trails
+		// Standalone depreciable items (no IAR) — pre-initialized with depreciation trails
 		{
 			iarIdx: null,
-			stockNo: "SEED-STK-0006",
-			batchNo: "SEED-BATCH-0009",
+			stockNo: "GAM-STK-0006",
+			batchNo: "GAM-BATCH-0009",
 			qty: 1,
 			unitCost: 28000,
 			daysAgo: 548,
 			accDep: 0,
-			trail: generateSeedTrail(28000, 548, 60),
+			trail: generateDepreciationTrail(28000, 548, 60),
 		},
 		{
 			iarIdx: null,
-			stockNo: "SEED-STK-0007",
-			batchNo: "SEED-BATCH-0010",
+			stockNo: "GAM-STK-0007",
+			batchNo: "GAM-BATCH-0010",
 			qty: 1,
 			unitCost: 35000,
 			daysAgo: 1460,
 			accDep: 0,
-			trail: generateSeedTrail(35000, 1460, 60),
+			trail: generateDepreciationTrail(35000, 1460, 60),
 		},
 		{
 			iarIdx: null,
-			stockNo: "SEED-STK-0008",
-			batchNo: "SEED-BATCH-0011",
+			stockNo: "GAM-STK-0008",
+			batchNo: "GAM-BATCH-0011",
 			qty: 1,
 			unitCost: 45000,
 			daysAgo: 1825,
 			accDep: 0,
-			trail: generateSeedTrail(45000, 1825, 120),
+			trail: generateDepreciationTrail(45000, 1825, 120),
 		},
 		{
 			iarIdx: null,
-			stockNo: "SEED-STK-0009",
-			batchNo: "SEED-BATCH-0012",
+			stockNo: "GAM-STK-0009",
+			batchNo: "GAM-BATCH-0012",
 			qty: 1,
 			unitCost: 22000,
 			daysAgo: 183,
 			accDep: 0,
-			trail: generateSeedTrail(22000, 183, 60),
+			trail: generateDepreciationTrail(22000, 183, 60),
 		},
 		{
 			iarIdx: null,
-			stockNo: "SEED-STK-0010",
-			batchNo: "SEED-BATCH-0013",
+			stockNo: "GAM-STK-0010",
+			batchNo: "GAM-BATCH-0013",
 			qty: 1,
 			unitCost: 15000,
 			daysAgo: 1035,
 			accDep: 0,
-			trail: generateSeedTrail(15000, 1035, 36),
+			trail: generateDepreciationTrail(15000, 1035, 36),
 		},
 		...catalogItems.slice(10).map((item, index) => {
 			const isSupply = item.category === "Supplies"
@@ -3086,26 +3338,26 @@ async function seed() {
 			return {
 				iarIdx: null,
 				stockNo: item.stockNo,
-				batchNo: `SEED-BATCH-${String(14 + index).padStart(4, "0")}`,
+				batchNo: `GAM-BATCH-${String(14 + index).padStart(4, "0")}`,
 				qty,
 				unitCost,
 				daysAgo,
 				accDep: 0,
-				trail: usefulLifeMonths > 0 ? generateSeedTrail(unitCost, daysAgo, usefulLifeMonths) : null,
+				trail: usefulLifeMonths > 0 ? generateDepreciationTrail(unitCost, daysAgo, usefulLifeMonths) : null,
 			}
 		}),
 	]
 	const warehouseByStockNo: Record<string, string> = {
-		"SEED-STK-0001": "Supply Warehouse A",
-		"SEED-STK-0002": "Supply Warehouse A",
-		"SEED-STK-0003": "Supply Warehouse A",
-		"SEED-STK-0004": "IT Equipment Storage",
-		"SEED-STK-0005": "Property Storage Room",
-		"SEED-STK-0006": "IT Equipment Storage",
-		"SEED-STK-0007": "IT Equipment Storage",
-		"SEED-STK-0008": "Property Storage Room",
-		"SEED-STK-0009": "IT Equipment Storage",
-		"SEED-STK-0010": "Property Storage Room",
+		"GAM-STK-0001": "Supply Warehouse A",
+		"GAM-STK-0002": "Supply Warehouse A",
+		"GAM-STK-0003": "Supply Warehouse A",
+		"GAM-STK-0004": "IT Equipment Storage",
+		"GAM-STK-0005": "Property Storage Room",
+		"GAM-STK-0006": "IT Equipment Storage",
+		"GAM-STK-0007": "IT Equipment Storage",
+		"GAM-STK-0008": "Property Storage Room",
+		"GAM-STK-0009": "IT Equipment Storage",
+		"GAM-STK-0010": "Property Storage Room",
 		...Object.fromEntries(
 			catalogItems
 				.slice(10)
@@ -3164,8 +3416,8 @@ async function seed() {
 			lineNo: 1,
 			quantity: String(i + 1),
 			unit: "unit",
-			description: parRows[i]?.description ?? `Seed PAR Item ${i + 1}`,
-			propertyNumber: parRows[i]?.propertyNo ?? `SEED-PPE-${i + 1}`,
+			description: parRows[i]?.description ?? `PAR Item ${i + 1}`,
+			propertyNumber: parRows[i]?.propertyNo ?? `GAM-PPE-${i + 1}`,
 			dateApproved: plusDays(-(i + 1)),
 			amount: String(4000 + i * 500),
 			createdAt: plusDays(-(i + 1)),
@@ -3182,9 +3434,13 @@ async function seed() {
 			lineNo: 1,
 			risNo: requisitionAndIssueSlipRows[i]?.risNo ?? null,
 			responsibilityCenterCode: `RCC-${i + 1}`,
-			stockNo: `STK-${i + 1}`,
-			item: `Seed RIS Item ${i + 1}`,
-			unit: "pcs",
+			stockNo: supplyCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `STK-${i + 1}`,
+			item:
+				requisitionAndIssueSlipRows[i]?.itemName ??
+				supplyCatalogItems[i]?.description ??
+				catalogItems[i]?.description ??
+				`Issued Item ${i + 1}`,
+			unit: supplyCatalogItems[i]?.unit ?? catalogItems[i]?.unit ?? "pcs",
 			quantityIssued: String(2 + i),
 			unitCost: String(120 + i * 10),
 			amount: String((2 + i) * (120 + i * 10)),
@@ -3223,7 +3479,7 @@ async function seed() {
 			lineNo: 1,
 			item: wmrRows[i]?.wasteType ?? `Waste Item ${i + 1}`,
 			quantity: wmrRows[i]?.quantity ?? String(3 + i),
-			description: `Seed waste detail ${i + 1}`,
+			description: `waste detail ${i + 1}`,
 			recordOfSales: `ROS-${String(i + 1).padStart(4, "0")}`,
 			officialReceiptNo: `OR-${String(i + 1).padStart(4, "0")}`,
 			saleDate: plusDays(-(i + 1)),
@@ -3240,8 +3496,8 @@ async function seed() {
 		insertedRlsddp.map((row, i) => ({
 			rlsddpReportId: row.id,
 			lineNo: 1,
-			fileName: `seed-attachment-${i + 1}.pdf`,
-			fileUrl: `/seed/attachments/seed-attachment-${i + 1}.pdf`,
+			fileName: `supporting-doc-${i + 1}.pdf`,
+			fileUrl: `/attachments/supporting-doc-${i + 1}.pdf`,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
 		}))
@@ -3254,8 +3510,8 @@ async function seed() {
 		insertedRlsddsp.map((row, i) => ({
 			rlsddspReportId: row.id,
 			lineNo: 1,
-			fileName: `seed-rlsddsp-attachment-${i + 1}.pdf`,
-			fileUrl: `/seed/attachments/seed-rlsddsp-attachment-${i + 1}.pdf`,
+			fileName: `incident-report-attachment-${i + 1}.pdf`,
+			fileUrl: `/attachments/incident-report-attachment-${i + 1}.pdf`,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
 		}))
@@ -3270,8 +3526,8 @@ async function seed() {
 			ptrId: row.id,
 			lineNo: 1,
 			dateAcquired: plusDays(-(365 + i)),
-			propertyNo: ptrRows[i]?.propertyNo ?? `SEED-PROP-${i + 1}`,
-			description: `Seed PTR item ${i + 1}`,
+			propertyNo: ptrRows[i]?.propertyNo ?? `GAM-PROP-${i + 1}`,
+			description: `PTR item ${i + 1}`,
 			amount: String(18000 + i * 1200),
 			conditionOfPpe: i % 2 === 0 ? "Good" : "Fair",
 			createdAt: plusDays(-(i + 1)),
@@ -3288,14 +3544,14 @@ async function seed() {
 			rpciReportId: row.id,
 			lineNo: 1,
 			article: `Article ${i + 1}`,
-			description: rpciRows[i]?.itemName ?? `Seed RPCI Item ${i + 1}`,
+			description: rpciRows[i]?.itemName ?? `RPCI Item ${i + 1}`,
 			stockNo: rpciRows[i]?.stockNo ?? `STK-${i + 1}`,
 			unitOfMeasure: rpciRows[i]?.unitOfMeasure ?? "pcs",
 			balancePerCard: rpciRows[i]?.cardQty ?? String(50 + i),
 			unitValue: rpciRows[i]?.unitValue ?? String(100 + i * 10),
 			onHandPerCount: rpciRows[i]?.physicalQty ?? String(49 + i),
 			shortageOverage: "-1",
-			remarks: rpciRows[i]?.remarks ?? "Seeded line item",
+			remarks: rpciRows[i]?.remarks ?? "Initialized line item",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
 		}))
@@ -3316,14 +3572,14 @@ async function seed() {
 				lineNo: 1,
 				inventory: `Inventory ${i + 1}`,
 				dateAcquired: plusDays(-(500 + i)),
-				particularsArticles: iirupRows[i]?.description ?? `Seed IIRUP Article ${i + 1}`,
-				propertyNo: iirupRows[i]?.propertyNo ?? `SEED-IIRUP-${i + 1}`,
+				particularsArticles: iirupRows[i]?.description ?? `IIRUP Article ${i + 1}`,
+				propertyNo: iirupRows[i]?.propertyNo ?? `GAM-IIRUP-${i + 1}`,
 				qty: String(qty),
 				unitCost: String(unitCost),
 				totalCost: String(totalCost),
 				accumulatedDepreciation: String(accumulatedDepreciation),
 				carryingAmount: String(totalCost - accumulatedDepreciation),
-				remarks: "Seed IIRUP line",
+				remarks: "IIRUP line",
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
@@ -3384,8 +3640,8 @@ async function seed() {
 				rpcppeId: row.id,
 				lineNo: 1,
 				article: `Article ${i + 1}`,
-				description: rpcppeRows[i]?.assetName ?? `Seed Asset ${i + 1}`,
-				propertyNumber: rpcppeRows[i]?.propertyNo ?? `SEED-PPE-${i + 1}`,
+				description: rpcppeRows[i]?.assetName ?? `Asset ${i + 1}`,
+				propertyNumber: rpcppeRows[i]?.propertyNo ?? `GAM-PPE-${i + 1}`,
 				unitOfMeasure: "unit",
 				unitValue: String(unitValue),
 				quantityPerPropertyCard: String(quantityPerPropertyCard),
@@ -3424,10 +3680,10 @@ async function seed() {
 				receiptTotalCost: String(receiptQty * receiptUnitCost),
 				itemNo: `SPC-ITEM-${String(i + 1).padStart(4, "0")}`,
 				issueTransferDisposalQty: String(issueQty),
-				issueTransferDisposalOfficeOfficer: userRows[3]?.name ?? "Seed Officer",
+				issueTransferDisposalOfficeOfficer: userRows[3]?.name ?? "Officer",
 				balanceQty: String(balanceQty),
 				amount: String(balanceQty * receiptUnitCost),
-				remarks: "Seed SPC entry",
+				remarks: "SPC entry",
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
@@ -3487,18 +3743,18 @@ async function seed() {
 				reference: `REGSPI-REF-${String(i + 1).padStart(4, "0")}`,
 				iicRrspNo: rrspRows[i]?.rrspNo ?? null,
 				semiExpendablePropertyNo: `SEMI-${String(i + 1).padStart(4, "0")}`,
-				itemDescription: regSpiRows[i]?.itemName ?? `Seed RegSPI Item ${i + 1}`,
+				itemDescription: regSpiRows[i]?.itemName ?? `RegSPI Item ${i + 1}`,
 				estimatedUsefulLife: "3 years",
 				issuedQty: String(issuedQty),
-				issuedOfficeOfficer: userRows[3]?.name ?? "Seed End User",
+				issuedOfficeOfficer: userRows[3]?.name ?? "End User",
 				returnedQty: String(returnedQty),
-				returnedOfficeOfficer: userRows[3]?.name ?? "Seed End User",
+				returnedOfficeOfficer: userRows[3]?.name ?? "End User",
 				reissuedQty: String(reissuedQty),
-				reissuedOfficeOfficer: userRows[4]?.name ?? "Seed Accounting Officer",
+				reissuedOfficeOfficer: userRows[4]?.name ?? "Accounting Officer",
 				disposedQty: String(disposedQty),
 				balance: String(balance),
 				amount: String(balance * unitCost),
-				remarks: "Seed RegSPI line",
+				remarks: "RegSPI line",
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
@@ -3514,7 +3770,7 @@ async function seed() {
 			itemNo: `ITR-ITEM-${String(i + 1).padStart(4, "0")}`,
 			icsNo: icsRows[i]?.icsNo ?? null,
 			icsDate: icsRows[i]?.custodyDate ?? plusDays(-(i + 1)),
-			description: itrRows[i]?.itemName ?? `Seed ITR Item ${i + 1}`,
+			description: itrRows[i]?.itemName ?? `ITR Item ${i + 1}`,
 			amount: String(1200 + i * 150),
 			conditionOfInventory: i % 2 === 0 ? "Good" : "Serviceable",
 			createdAt: plusDays(-(i + 1)),
@@ -3530,10 +3786,10 @@ async function seed() {
 		insertedRrsp.map((row, i) => ({
 			rrspReportId: row.id,
 			lineNo: 1,
-			itemDescription: rrspRows[i]?.itemName ?? `Seed RRSP Item ${i + 1}`,
+			itemDescription: rrspRows[i]?.itemName ?? `RRSP Item ${i + 1}`,
 			quantity: rrspRows[i]?.acceptedQty ?? String(9 + i),
 			icsNo: icsRows[i]?.icsNo ?? null,
-			endUser: userRows[3]?.name ?? "Seed End User",
+			endUser: userRows[3]?.name ?? "End User",
 			remarks: "Returned in serviceable condition",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
@@ -3554,7 +3810,7 @@ async function seed() {
 				icsNo: icsRows[i]?.icsNo ?? null,
 				responsibilityCenterCode: `RCC-${i + 1}`,
 				semiExpendablePropertyNo: `SEMI-${String(i + 1).padStart(4, "0")}`,
-				itemDescription: rspiRows[i]?.itemName ?? `Seed RSPI Item ${i + 1}`,
+				itemDescription: rspiRows[i]?.itemName ?? `RSPI Item ${i + 1}`,
 				unit: "pcs",
 				quantityIssued: String(quantityIssued),
 				unitCost: String(unitCost),
@@ -3579,7 +3835,7 @@ async function seed() {
 				rpcspId: row.id,
 				lineNo: 1,
 				article: `Article ${i + 1}`,
-				description: rpcspRows[i]?.itemName ?? `Seed RPCSP Item ${i + 1}`,
+				description: rpcspRows[i]?.itemName ?? `RPCSP Item ${i + 1}`,
 				semiExpendablePropertyNo: `SEMI-${String(i + 1).padStart(4, "0")}`,
 				unitOfMeasure: "pcs",
 				unitValue: String(unitValue),
@@ -3610,15 +3866,15 @@ async function seed() {
 				lineNo: 1,
 				inventory: `Inventory ${i + 1}`,
 				dateAcquired: plusDays(-(500 + i)),
-				particularsArticles: iiruspRows[i]?.description ?? `Seed IIRUSP Article ${i + 1}`,
-				propertyNo: iiruspRows[i]?.propertyNo ?? `SEED-IIRUSP-${i + 1}`,
+				particularsArticles: iiruspRows[i]?.description ?? `IIRUSP Article ${i + 1}`,
+				propertyNo: iiruspRows[i]?.propertyNo ?? `GAM-IIRUSP-${i + 1}`,
 				qty: String(qty),
 				unitCost: String(unitCost),
 				totalCost: String(totalCost),
 				accumulatedDepreciation: String(accumulatedDepreciation),
 				accumulatedImpairmentLosses: String(impairment),
 				carryingAmount: String(totalCost - accumulatedDepreciation - impairment),
-				remarks: "Seed IIRUSP line",
+				remarks: "IIRUSP line",
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}
@@ -3635,7 +3891,7 @@ async function seed() {
 			workflowId: workflow.id,
 			sequenceNo: 1,
 			approverRole: i % 2 === 0 ? ("supply" as const) : ("accounting" as const),
-			approverUserId: seedApproverId,
+			approverUserId: approverUserId,
 			minApprovalsRequired: 1,
 			isRequired: true,
 			canReturn: true,
@@ -3651,16 +3907,16 @@ async function seed() {
 		.values(
 			insertedWorkflows.map((workflow, i) => ({
 				documentType: workflow.documentType,
-				documentNo: `SEED-APPROVAL-${String(i + 1).padStart(4, "0")}`,
-				documentPk: `seed-doc-${i + 1}`,
+				documentNo: `GAM-APPROVAL-${String(i + 1).padStart(4, "0")}`,
+				documentPk: `doc-${i + 1}`,
 				workflowId: workflow.id,
 				currentSequenceNo: 1,
 				status: i % 2 === 0 ? "InReview" : "Submitted",
-				submittedById: firstSeedUserId,
+				submittedById: primaryUserId,
 				submittedAt: plusDays(-(i + 1)),
-				finalApprovedById: i % 2 === 0 ? seedApproverId : null,
+				finalApprovedById: i % 2 === 0 ? approverUserId : null,
 				finalApprovedAt: i % 2 === 0 ? plusDays(-i) : null,
-				remarks: `Seed document approval ${i + 1}`,
+				remarks: `document approval ${i + 1}`,
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}))
@@ -3672,10 +3928,10 @@ async function seed() {
 			documentApprovalId: approval.id,
 			sequenceNo: 1,
 			approverRole: i % 2 === 0 ? ("supply" as const) : ("accounting" as const),
-			approverUserId: seedApproverId,
+			approverUserId: approverUserId,
 			status: i % 2 === 0 ? "Approved" : "Pending",
 			actionAt: i % 2 === 0 ? plusDays(-i) : null,
-			actionRemarks: `Seed document approval step ${i + 1}`,
+			actionRemarks: `document approval step ${i + 1}`,
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
 		}))
@@ -3692,21 +3948,21 @@ async function seed() {
 
 	await db.insert(gamActivityLogs).values(
 		Array.from({ length: 5 }, (_, i) => ({
-			moduleKey: gamCollectionRows[i]?.moduleKey ?? `${SEED_PREFIX}-module-${i + 1}`,
+			moduleKey: gamCollectionRows[i]?.moduleKey ?? `${DATA_PREFIX}-module-${i + 1}`,
 			collectionKey: "rows",
-			action: "seed-init",
-			description: `Seeded module payload ${i + 1}`,
+			action: "initial-load",
+			description: `Initialized module payload ${i + 1}`,
 			actorId: userRows[i]?.id ?? null,
 			metadata: {
-				seedRun: true,
+				initialLoad: true,
 				index: i + 1,
 			},
 			createdAt: plusDays(-(i + 1)),
 		}))
 	)
 
-	console.log("✅ Seed completed.")
-	console.log("\nSeeded base tables (5 rows each):")
+	console.log("✅ completed.")
+	console.log("\nInitialized base tables:")
 	console.log("- departments")
 	console.log("- buildings")
 	console.log("- offices")
@@ -3772,11 +4028,11 @@ async function seed() {
 	console.log(`- gam_page_collections (${gamCollectionRows.length} rows)`)
 	console.log(`- gam_field_registry (${gamFieldRegistryRows.length} rows)`)
 	console.log("- gam_activity_logs (5 rows)")
-	console.log("- two_factors (0 rows by design; quick-login seed without 2FA)")
-	console.log(`\nDefault seeded password for all users: ${PASSWORD}`)
+	console.log("- two_factors (0 rows by design; quick-login without 2FA)")
+	console.log(`\ndefault password for all users: ${PASSWORD}`)
 }
 
-seed().catch(error => {
-	console.error("❌ Complete seed failed:", error)
+bootstrapDatabase().catch(error => {
+	console.error("❌ Database bootstrap failed:", error)
 	process.exit(1)
 })

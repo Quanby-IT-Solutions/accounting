@@ -24,6 +24,9 @@ export type RisRecord = {
 	risDate: string
 	issueDate: string
 	purpose: string
+	requestedById?: string
+	requestedByEmail?: string
+	requestedByRole?: string
 	requestedByName: string
 	requestedByDesignation: string
 	requestedByDate?: string

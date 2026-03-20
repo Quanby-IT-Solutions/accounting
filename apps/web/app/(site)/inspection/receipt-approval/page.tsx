@@ -15,7 +15,7 @@ const MOCK_DATA: Receipt[] = []
 
 export default function Page() {
 	const [page] = useState(1)
-	const [perPage] = useState(5)
+	const [perPage] = useState(10)
 
 	return (
 		<PsmsModulePage title="Receipt Approval" description="Review and approve delivery receipts.">

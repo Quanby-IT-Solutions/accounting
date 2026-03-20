@@ -1,7 +1,14 @@
+"use client"
+
 import { useMemo } from "react"
 
-import { GamReportWorkbench, type GamStatus } from "@/features/gam/components/gam-report-workbench"
+import {
+	GamReportWorkbench,
+	type GamField,
+	type GamStatus,
+} from "@/features/gam/components/gam-report-workbench"
 import { newReportConfigs } from "@/features/gam/config/new-report-config"
+import { useItemsQuery } from "@/features/gam/items/api/use-items"
 import {
 	stockCardApiToGamRow,
 	useCreateStockCardMutation,
@@ -12,11 +19,39 @@ import {
 
 export default function Page() {
 	const { data: stockCardRows = [], isLoading, isFetching } = useStockCardsQuery()
+	const { data: items = [] } = useItemsQuery()
 	const createMutation = useCreateStockCardMutation()
 	const updateMutation = useUpdateStockCardMutation()
 	const deleteMutation = useDeleteStockCardMutation()
 
 	const rows = useMemo(() => stockCardRows.map(stockCardApiToGamRow), [stockCardRows])
+	const config = newReportConfigs["stock-card"]
+
+	const itemByStockNo = useMemo(
+		() => new Map(items.map(item => [item.stockNo, item] as const)),
+		[items]
+	)
+
+	const fields = useMemo<GamField[]>(() => {
+		const itemOptions = Array.from(
+			new Set([
+				...items.map(item => item.stockNo),
+				...stockCardRows
+					.map(row => row.itemCode)
+					.filter((itemCode): itemCode is string => itemCode.trim().length > 0),
+			])
+		)
+		return config.fields.map(field => {
+			if (field.id !== "itemCode") return field
+			return {
+				...field,
+				type: "select",
+				label: "Linked Inventory Item",
+				options: itemOptions,
+				placeholder: "Select inventory item",
+			}
+		})
+	}, [config.fields, items, stockCardRows])
 
 	const idByStockCardNo = useMemo(
 		() =>
@@ -70,7 +105,20 @@ export default function Page() {
 		await updateMutation.mutateAsync({ id: dbId, values: row.values, status })
 	}
 
-	const config = newReportConfigs["stock-card"]
+	const handleFieldChange = ({
+		fieldId,
+		value,
+	}: {
+		fieldId: string
+		value: string
+	}) => {
+		if (fieldId !== "itemCode") return
+		const selectedItem = itemByStockNo.get(value)
+		if (!selectedItem) return
+		return {
+			itemName: selectedItem.description,
+		}
+	}
 
 	return (
 		<GamReportWorkbench
@@ -81,13 +129,14 @@ export default function Page() {
 			regulatoryBasis={config.regulatoryBasis}
 			story={config.story}
 			acceptanceChecks={config.acceptanceChecks}
-			fields={config.fields}
+			fields={fields}
 			rows={rows}
 			isLoading={isLoading || isFetching}
 			onCreate={handleCreate}
 			onUpdate={handleUpdate}
 			onDelete={handleDelete}
 			onStatusChange={handleStatusChange}
+			onFieldChange={handleFieldChange}
 			onGenerateId={(index: number) => `SC-2026-${String(index).padStart(4, "0")}`}
 		/>
 	)

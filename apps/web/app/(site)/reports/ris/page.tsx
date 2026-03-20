@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
@@ -13,8 +13,13 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { usePpelcReportsQuery } from "@/features/gam/ppelc-reports/api/use-ppelc-reports"
+import { usePropertyCardsQuery } from "@/features/gam/property-card/api/use-property-card"
+import { useSplcReportsQuery } from "@/features/gam/splc-reports/use-splc-reports"
+import { useStockCardsQuery } from "@/features/gam/stock-cards/api/use-stock-cards"
 import { UserStoryModal } from "@/features/gam/components/user-story-modal"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import type { GamRow } from "@/features/gam/components/gam-report-workbench"
 
 import { RisCreateForm } from "./components/ris-create-form"
 import { RisDocumentPreview } from "./components/ris-document-preview"
@@ -72,6 +77,25 @@ type InventoryItem = {
 	updatedAt: string
 }
 
+type RelatedDoc = {
+	id: string
+	docNo: string
+	itemCode: string
+	description: string
+	status: string
+	updatedAt: string
+}
+
+type SpcDoc = {
+	id: string
+	spcNo: string
+	itemCode: string
+	itemName: string
+	description: string
+	status: string
+	updatedAt: string
+}
+
 type StockMovement = {
 	id: string
 	date: string
@@ -102,10 +126,57 @@ type AppNotification = {
 	readByRoles: string[]
 }
 
+type BarcodeLabel = {
+	id: string
+	itemCode: string
+	barcode: string
+}
+
+type IssuedItemLog = {
+	id: string
+	risNo: string
+	risRecordId: string
+	stockNo: string
+	description: string
+	category: string
+	unit: string
+	issuedQty: number
+	issuedAt: string
+	issuedBy: string
+	requestedById?: string | null
+	requestedByEmail?: string | null
+	requestedByRole?: string
+	requestedByName: string
+	division: string
+	officeName: string
+	fundCluster: string
+	barcode: string
+	status: "Issued" | "Returned"
+	batchAllocations: BatchAllocation[]
+}
+
 function extractRole(user: unknown): string | null {
 	if (!user || typeof user !== "object" || !("role" in user)) return null
 	const role = (user as { role?: unknown }).role
 	return typeof role === "string" ? role : null
+}
+
+function extractUserId(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("id" in user)) return null
+	const id = (user as { id?: unknown }).id
+	return typeof id === "string" ? id : null
+}
+
+function extractUserEmail(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("email" in user)) return null
+	const email = (user as { email?: unknown }).email
+	return typeof email === "string" ? email : null
+}
+
+function extractUserName(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("name" in user)) return null
+	const name = (user as { name?: unknown }).name
+	return typeof name === "string" ? name : null
 }
 
 // ─── Picking plan utility ─────────────────────────────────────────────────────
@@ -383,6 +454,31 @@ export default function Page() {
 		collectionKey: "items",
 		initialValue: [],
 	})
+	const { value: barcodeLabels } = useGamCollectionState<BarcodeLabel[]>({
+		moduleKey: "inventory-barcode-operations",
+		collectionKey: "labels",
+		initialValue: [],
+	})
+	const { setValue: setEnduserIssuedItems } = useGamCollectionState<IssuedItemLog[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setSupplyIssuedItems } = useGamCollectionState<IssuedItemLog[]>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setIcsRows } = useGamCollectionState<GamRow[]>({
+		moduleKey: "reports-ics",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setParRows } = useGamCollectionState<GamRow[]>({
+		moduleKey: "reports-par",
+		collectionKey: "rows",
+		initialValue: [],
+	})
 
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<RisStatus | "All">("All")
@@ -402,10 +498,84 @@ export default function Page() {
 	const [approveRecord, setApproveRecord] = useState<RisRecord | null>(null)
 	const [approveItems, setApproveItems] = useState<RisItem[]>([])
 	const [approveError, setApproveError] = useState<string | null>(null)
+	const [spcDocs, setSpcDocs] = useState<SpcDoc[]>([])
+	const { data: stockCardDocs = [] } = useStockCardsQuery()
+	const { data: propertyCardRows = [] } = usePropertyCardsQuery()
+	const { data: ppelcRows = [] } = usePpelcReportsQuery()
+	const { data: splcRows = [] } = useSplcReportsQuery()
 
 	const { data: session } = authClient.useSession()
 	const userRole = extractRole(session?.user) ?? "supply"
+	const currentUserId = extractUserId(session?.user)
+	const currentUserEmail = extractUserEmail(session?.user)
+	const currentUserName = extractUserName(session?.user)
 	const isEnduser = userRole === "enduser"
+
+	useEffect(() => {
+		let cancelled = false
+		const loadSpcDocs = async () => {
+			try {
+				const res = await fetch("/api/v1/spc-reports", { cache: "no-store" })
+				if (!res.ok) return
+				const data = (await res.json()) as Array<Record<string, unknown>>
+				if (!cancelled) {
+					const mapped = Array.isArray(data)
+						? data.map((row, index) => ({
+								id: String(row.id ?? index),
+								spcNo: String(row.spcNo ?? row.spc_no ?? ""),
+								itemCode: String(row.itemCode ?? row.item_code ?? ""),
+								itemName: String(row.itemName ?? row.item_name ?? ""),
+								description: String(row.description ?? ""),
+								status: String(row.status ?? "Draft"),
+								updatedAt: String(row.updatedAt ?? row.updated_at ?? ""),
+							}))
+						: []
+					setSpcDocs(mapped)
+				}
+			} catch {
+				if (!cancelled) {
+					setSpcDocs([])
+				}
+			}
+		}
+		void loadSpcDocs()
+		return () => {
+			cancelled = true
+		}
+	}, [])
+
+	const propertyCardDocs = useMemo<RelatedDoc[]>(() => {
+		return propertyCardRows.map(row => ({
+			id: row.id,
+			docNo: row.id,
+			itemCode: row.values.propertyNumber ?? "",
+			description: row.values.description ?? "",
+			status: row.status ?? "Draft",
+			updatedAt: row.updatedAt ?? "",
+		}))
+	}, [propertyCardRows])
+
+	const ppelcDocs = useMemo<RelatedDoc[]>(() => {
+		return ppelcRows.map(row => ({
+			id: row.id,
+			docNo: row.id,
+			itemCode: row.values.objectAccountCode ?? "",
+			description: row.values.description ?? "",
+			status: row.status ?? "Draft",
+			updatedAt: row.updatedAt ?? "",
+		}))
+	}, [ppelcRows])
+
+	const splcDocs = useMemo<RelatedDoc[]>(() => {
+		return splcRows.map(row => ({
+			id: row.id,
+			docNo: row.splcNo,
+			itemCode: row.propertyNo ?? "",
+			description: row.description ?? "",
+			status: row.status ?? "Draft",
+			updatedAt: row.updatedAt ?? "",
+		}))
+	}, [splcRows])
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
@@ -612,7 +782,10 @@ const previewContent = (
 			risDate: basicForm.risDate,
 			issueDate: basicForm.issueDate,
 			purpose: basicForm.purpose.trim(),
-			requestedByName: basicForm.requestedByName.trim() || "END USER",
+			requestedById: currentUserId ?? undefined,
+			requestedByEmail: currentUserEmail ?? undefined,
+			requestedByRole: userRole,
+			requestedByName: basicForm.requestedByName.trim() || currentUserName || "END USER",
 			requestedByDesignation: basicForm.requestedByDesignation.trim(),
 			requestedByDate: basicForm.requestedByDate,
 			approvedByName: basicForm.approvedByName.trim(),
@@ -660,11 +833,18 @@ const previewContent = (
 		let updatedItems = [...inventoryItems]
 		let updatedLots = [...batchLots]
 		const newMovements: StockMovement[] = []
+		const issuedLogs: IssuedItemLog[] = []
+		const pendingIcsDocs: Array<{
+			values: Record<string, string>
+		}> = []
+		const pendingParDocs: Array<{
+			values: Record<string, string>
+		}> = []
 
 		approvedItems.forEach((item, idx) => {
 			if (item.issuedQty <= 0 || item.stockNo.trim().length === 0) return
 
-			const { allocations } = computePickingPlan(
+			const { allocations, policy } = computePickingPlan(
 				item.stockNo,
 				item.issuedQty,
 				updatedLots,
@@ -674,12 +854,82 @@ const previewContent = (
 			)
 			if (allocations.length === 0) return
 
+			const inventoryRow =
+				updatedItems.find(inv => inv.itemCode === item.stockNo) ??
+				inventoryItems.find(inv => inv.itemCode === item.stockNo)
+			const unitCost = Number(inventoryRow?.unitCost ?? 0)
+			const totalCost = unitCost * item.issuedQty
+			const selectedPolicy =
+				(item.pickingCriteria as PickingPolicy | undefined) ?? policy ?? "FIFO"
+
+			if (inventoryRow?.category === "Semi-Expendable") {
+				pendingIcsDocs.push({
+					values: {
+						purchaseRequestRef: record.risNo,
+						pickingStrategy: selectedPolicy,
+						entityName: record.entityName,
+						fundCluster: record.fundCluster,
+						quantity: String(item.issuedQty),
+						unit: item.unit,
+						amount: totalCost.toFixed(2),
+						unitCost: unitCost.toFixed(2),
+						totalCost: totalCost.toFixed(2),
+						description: item.description,
+						inventoryItemNo: item.stockNo,
+						estimatedUsefulLife: "N/A",
+					},
+				})
+			}
+
+			if (inventoryRow?.category === "PPE") {
+				pendingParDocs.push({
+					values: {
+						purchaseRequestRef: record.risNo,
+						pickingStrategy: selectedPolicy,
+						entityName: record.entityName,
+						fundCluster: record.fundCluster,
+						quantity: String(item.issuedQty),
+						unit: item.unit,
+						description: item.description,
+						propertyNumber: item.stockNo,
+						dateApproved: today,
+						amount: totalCost.toFixed(2),
+					},
+				})
+			}
+
 			allocations.forEach(alloc => {
 				updatedLots = updatedLots.map(lot => {
 					if (lot.batchNo !== alloc.batchNo || lot.itemCode !== item.stockNo) return lot
 					const newOnHand = Math.max(0, lot.onHand - alloc.qty)
 					return { ...lot, onHand: newOnHand, status: newOnHand === 0 ? "Depleted" : lot.status }
 				})
+			})
+
+			const matchedBarcode =
+				barcodeLabels.find(label => label.itemCode === item.stockNo)?.barcode ??
+				`BC-${item.stockNo}-${record.risNo}`.replace(/\s+/g, "-").toUpperCase()
+			issuedLogs.push({
+				id: `${record.id}-${item.id}`,
+				risNo: record.risNo,
+				risRecordId: record.id,
+				stockNo: item.stockNo,
+				description: item.description,
+				category: inventoryRow?.category ?? "Supplies",
+				unit: item.unit,
+				issuedQty: item.issuedQty,
+				issuedAt: new Date().toISOString(),
+				issuedBy: record.issuedByName || "supply.officer",
+				requestedById: record.requestedById ?? null,
+				requestedByEmail: record.requestedByEmail ?? null,
+				requestedByRole: record.requestedByRole ?? "enduser",
+				requestedByName: record.requestedByName || "END USER",
+				division: record.division,
+				officeName: record.officeName,
+				fundCluster: record.fundCluster,
+				barcode: matchedBarcode,
+				status: "Issued",
+				batchAllocations: allocations,
 			})
 
 			updatedItems = updatedItems.map(inv => {
@@ -707,7 +957,62 @@ const previewContent = (
 		setInventoryItems(updatedItems)
 		setBatchLots(updatedLots)
 		setInventoryMovements(prev => [...prev, ...newMovements])
+		if (issuedLogs.length > 0) {
+			setEnduserIssuedItems(prev => [...issuedLogs, ...prev])
+			setSupplyIssuedItems(prev => [...issuedLogs, ...prev])
+		}
 		setRecords(prev => prev.map(row => (row.id === id ? { ...row, status: "Approved", items: approvedItems } : row)))
+
+		if (pendingIcsDocs.length > 0) {
+			const year = new Date().getFullYear()
+			const token = new Date().toISOString().replace(/\D/g, "").slice(-6)
+			const updatedBy = record.issuedByName || "supply.officer"
+			const updatedAt = new Date().toISOString()
+			setIcsRows(prev => {
+				const newRows = pendingIcsDocs.map((doc, index) => {
+					const icsNo = `ICS-${year}-${token}-${String(index + 1).padStart(2, "0")}`
+					return {
+						id: icsNo,
+						values: { ...doc.values, icsNo },
+						status: "Approved",
+						updatedAt,
+						updatedBy,
+					} satisfies GamRow
+				})
+				return [...newRows, ...prev]
+			})
+			pushNotification(
+				"ICS Auto-Created",
+				`${pendingIcsDocs.length} ICS document(s) were created from ${record.risNo}.`,
+				"all",
+			)
+		}
+
+		if (pendingParDocs.length > 0) {
+			const year = new Date().getFullYear()
+			const token = new Date().toISOString().replace(/\D/g, "").slice(-6)
+			const updatedBy = record.issuedByName || "supply.officer"
+			const updatedAt = new Date().toISOString()
+			setParRows(prev => {
+				const newRows = pendingParDocs.map((doc, index) => {
+					const parNo = `PAR-${year}-${token}-${String(index + 1).padStart(2, "0")}`
+					return {
+						id: parNo,
+						values: { ...doc.values, parNo },
+						status: "Approved",
+						updatedAt,
+						updatedBy,
+					} satisfies GamRow
+				})
+				return [...newRows, ...prev]
+			})
+			pushNotification(
+				"PAR Auto-Created",
+				`${pendingParDocs.length} PAR document(s) were created from ${record.risNo}.`,
+				"all",
+			)
+		}
+
 		pushNotification("RIS Approved", `${record.risNo} has been approved and issued.`, "all")
 	}
 
@@ -743,6 +1048,12 @@ const previewContent = (
 		if (!target) return
 		const loadingId = toast.loading("Returning RIS...")
 		setRecords(prev => prev.map(record => (record.id === id ? { ...record, status: "Returned" } : record)))
+		setEnduserIssuedItems(prev =>
+			prev.map(item => (item.risRecordId === id ? { ...item, status: "Returned" } : item))
+		)
+		setSupplyIssuedItems(prev =>
+			prev.map(item => (item.risRecordId === id ? { ...item, status: "Returned" } : item))
+		)
 		pushNotification("RIS Returned", `${target.risNo} was returned by Supply for revision.`, "all")
 		toast.success("RIS returned successfully.", { id: loadingId })
 	}
@@ -977,6 +1288,11 @@ const previewContent = (
 						onAddItem={addItem}
 						onRemoveItem={removeItem}
 						inventoryItems={inventoryItems}
+						stockCardDocs={stockCardDocs}
+						spcDocs={spcDocs}
+						splcDocs={splcDocs}
+						propertyCardDocs={propertyCardDocs}
+						ppelcDocs={ppelcDocs}
 						pickingPlanPanel={<PickingPlanPanel items={items} lots={batchLots} rules={pickingRules} inventoryItems={inventoryItems} />}
 						role={userRole as "enduser" | "supply" | "superadmin"}
 					/>

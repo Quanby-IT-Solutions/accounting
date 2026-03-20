@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react"
 import {
-	ChevronDown,
 	ChevronRight,
 	Money03Icon,
 	NoteIcon,
@@ -21,7 +20,7 @@ import {
 	DialogPortal,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { UserStoryModal } from "@/features/gam/components/user-story-modal"
 import {
 	useBulkUpdateDepreciationMutation,
@@ -77,6 +76,8 @@ export default function Page() {
 	const [search, setSearch] = useState("")
 	const [categoryFilter, setCategoryFilter] = useState<"All" | "Semi-Expendable" | "PPE">("All")
 	const [statusFilter, setStatusFilter] = useState<"All" | "Active" | "Fully Depreciated">("All")
+	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(10)
 
 	const computedBatchRecords = useMemo<ComputedDepRecord[]>(() => {
 		if (!inventoryBatches) return []
@@ -162,6 +163,17 @@ export default function Page() {
 			return true
 		})
 	}, [computedBatchRecords, search, categoryFilter, statusFilter])
+
+	useEffect(() => {
+		setPage(1)
+	}, [search, categoryFilter, statusFilter, pageSize])
+
+	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
+	const safePage = Math.min(page, totalPages)
+	const paginatedRecords = useMemo(() => {
+		const start = (safePage - 1) * pageSize
+		return filteredRecords.slice(start, start + pageSize)
+	}, [filteredRecords, safePage, pageSize])
 
 	const totals = useMemo(() => {
 		return filteredRecords.reduce(
@@ -332,7 +344,7 @@ export default function Page() {
 									</tr>
 								</thead>
 								<tbody className="divide-y divide-gray-100">
-									{filteredRecords.map(rec => {
+									{paginatedRecords.map(rec => {
 										const lifeColor = getRemainingLifeColor(rec.remainingMonths)
 
 										return (
@@ -469,6 +481,20 @@ export default function Page() {
 							</table>
 						</div>
 					)}
+					{!batchesLoading && filteredRecords.length > 0 && (
+						<div className="px-4 pb-4">
+							<ModulePagination
+								page={safePage}
+								totalPages={totalPages}
+								onPageChange={setPage}
+								pageSize={pageSize}
+								onPageSizeChange={size => {
+									setPageSize(size)
+									setPage(1)
+								}}
+							/>
+						</div>
+					)}
 				</div>
 
 				{/* Schedule Modal */}
@@ -507,8 +533,8 @@ export default function Page() {
 													selectedRecord.residualValue,
 													selectedRecord.usefulLifeMonths,
 													selectedRecord.acquisitionDate
-												).map((entry: DepreciationScheduleEntry) => {
-													const entryDate = new Date(entry.period + "-01")
+													).map((entry: DepreciationScheduleEntry) => {
+														const entryDate = new Date(`${entry.period}-01`)
 													const isPast = entryDate <= new Date()
 													const isCurrent =
 														entryDate.getFullYear() === new Date().getFullYear() &&

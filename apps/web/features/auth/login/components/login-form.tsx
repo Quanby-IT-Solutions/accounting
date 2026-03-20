@@ -21,6 +21,14 @@ import { useLoginMutation } from "../api/login.hooks"
 import { LoginSchema } from "../api/login.schema"
 import { ForgotPasswordModal } from "./forgot-password-modal"
 
+const QUICK_LOGIN_ACCOUNTS = [
+	{ label: "Superadmin", email: "michael.rivera@pcic.gov.ph" },
+	{ label: "Supply", email: "angela.santos@pcic.gov.ph" },
+	{ label: "Inspection", email: "roberto.delacruz@pcic.gov.ph" },
+	{ label: "Enduser", email: "maria.lopez@pcic.gov.ph" },
+	{ label: "Accounting", email: "carlos.mendoza@pcic.gov.ph" },
+]
+
 export function LoginForm({ className, ...props }: React.ComponentProps<"div">) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
 	const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
@@ -53,6 +61,12 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 							onSubmit={e => {
 								e.preventDefault()
 								form.handleSubmit()
+							}}
+							onKeyDown={e => {
+								if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+									e.preventDefault()
+									form.handleSubmit()
+								}
 							}}
 						>
 								<FieldGroup className="w-full space-y-6">
@@ -140,23 +154,25 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 										<Button type="submit" disabled={isPending} size="lg" className=" hover:cursor-pointer">
 											{isPending ? "Signing in..." : "Login"}
 										</Button>
+										<p className="mt-2 text-xs text-muted-foreground">
+											Shortcut: <kbd className="rounded border px-1">Ctrl</kbd> + <kbd className="rounded border px-1">Enter</kbd> (or <kbd className="rounded border px-1">⌘</kbd> + <kbd className="rounded border px-1">Enter</kbd> on Mac)
+										</p>
 									</Field>
 									<Field>
 										<div className="space-y-2">
-											<p className="text-xs text-muted-foreground">Quick login (seed accounts)</p>
+											<p className="text-xs text-muted-foreground">Quick login (demo accounts)</p>
 											<div className="grid grid-cols-2 gap-2">
-												<Button type="button" variant="outline" disabled={isPending} onClick={() => void quickLogin("cabais1212@gmail.com")}>
-													Superadmin
-												</Button>
-												<Button type="button" variant="outline" disabled={isPending} onClick={() => void quickLogin("seed.enduser@gmail.com")}>
-													Enduser
-												</Button>
-												<Button type="button" variant="outline" disabled={isPending} onClick={() => void quickLogin("cabais619@gmail.com")}>
-													Inspection
-												</Button>
-												<Button type="button" variant="outline" disabled={isPending} onClick={() => void quickLogin("seed.supply@gmail.com")}>
-													Supply
-												</Button>
+												{QUICK_LOGIN_ACCOUNTS.map(account => (
+													<Button
+														key={account.email}
+														type="button"
+														variant="outline"
+														disabled={isPending}
+														onClick={() => void quickLogin(account.email)}
+													>
+														{account.label}
+													</Button>
+												))}
 											</div>
 										</div>
 									</Field>
