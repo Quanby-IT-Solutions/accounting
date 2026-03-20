@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from "@nestjs/common"
 import { desc, eq } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
-import { propertyCardEntries, propertyCards } from "@repo/db/schema"
+import { items, propertyCardEntries, propertyCards } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -13,6 +13,16 @@ type UpdatePropertyCardInput = V1Inputs["propertyCards"]["update"]
 @Injectable()
 export class PropertyCardsService {
 	private readonly db = createDBClient()
+
+	private async resolveInventoryItemId(stockNo: unknown): Promise<number | null> {
+		if (typeof stockNo !== "string" || stockNo.trim().length === 0) return null
+		const [catalogItem] = await this.db
+			.select({ id: items.id })
+			.from(items)
+			.where(eq(items.stockNo, stockNo.trim()))
+			.limit(1)
+		return catalogItem?.id ?? null
+	}
 
 	async list() {
 		const cards = await this.db.select().from(propertyCards).orderBy(desc(propertyCards.createdAt))
@@ -98,11 +108,18 @@ export class PropertyCardsService {
 		const tableRows = payload.tableRows
 
 		const propertyCardNo = `PC-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`
+		const stockNoCandidate = values?.propertyNumber ?? null
+		const rawInventoryItemId = (payload as Record<string, unknown>).inventoryItemId
+		const inventoryItemId =
+			typeof rawInventoryItemId === "number"
+				? rawInventoryItemId
+				: await this.resolveInventoryItemId(stockNoCandidate)
 
 		const [created] = await this.db
 			.insert(propertyCards)
 			.values({
 				propertyCardNo,
+				inventoryItemId,
 				entityName: values?.entityName ?? "",
 				fundCluster: values?.fundCluster ?? "",
 				propertyPlantEquipment: values?.propertyPlantEquipment ?? "",
@@ -158,10 +175,17 @@ export class PropertyCardsService {
 
 		const values = input.values
 		const tableRows = input.tableRows
+		const stockNoCandidate = values?.propertyNumber ?? card.propertyNumber ?? card.propertyNo
+		const rawInventoryItemId = (input as Record<string, unknown>).inventoryItemId
+		const inventoryItemId =
+			typeof rawInventoryItemId === "number"
+				? rawInventoryItemId
+				: await this.resolveInventoryItemId(stockNoCandidate)
 
 		await this.db
 			.update(propertyCards)
 			.set({
+				inventoryItemId,
 				entityName: values?.entityName ?? card.entityName,
 				fundCluster: values?.fundCluster ?? card.fundCluster,
 				propertyPlantEquipment: values?.propertyPlantEquipment ?? card.propertyPlantEquipment,

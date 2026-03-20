@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from "@nestjs/common"
 import { desc, eq } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
-import { ppelcEntries, ppelcReports } from "@repo/db/schema"
+import { items, ppelcEntries, ppelcReports } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -13,6 +13,16 @@ type UpdatePpelcReportInput = V1Inputs["ppelcReports"]["update"]
 @Injectable()
 export class PpelcReportsService {
 	private readonly db = createDBClient()
+
+	private async resolveInventoryItemId(itemCode: unknown): Promise<number | null> {
+		if (typeof itemCode !== "string" || itemCode.trim().length === 0) return null
+		const [catalogItem] = await this.db
+			.select({ id: items.id })
+			.from(items)
+			.where(eq(items.stockNo, itemCode.trim()))
+			.limit(1)
+		return catalogItem?.id ?? null
+	}
 
 	async list(): Promise<PpelcReportOutput[]> {
 		try {
@@ -113,11 +123,17 @@ export class PpelcReportsService {
 		const ppelcNo = `PPELC-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`
 		const values = payload.values ?? {}
 		const tableRows = payload.tableRows
+		const rawInventoryItemId = (payload as Record<string, unknown>).inventoryItemId
+		const inventoryItemId =
+			typeof rawInventoryItemId === "number"
+				? rawInventoryItemId
+				: await this.resolveInventoryItemId(values.objectAccountCode)
 
 		const [created] = await this.db
 			.insert(ppelcReports)
 			.values({
 				ppelcNo,
+				inventoryItemId,
 				entityName: values.entityName ?? "",
 				fundCluster: values.fundCluster ?? "",
 				propertyPlantEquipment: values.propertyPlantEquipment ?? "",
@@ -180,10 +196,18 @@ export class PpelcReportsService {
 
 		const values = input.values ?? {}
 		const tableRows = input.tableRows
+		const rawInventoryItemId = (input as Record<string, unknown>).inventoryItemId
+		const inventoryItemId =
+			typeof rawInventoryItemId === "number"
+				? rawInventoryItemId
+				: values.objectAccountCode !== undefined
+					? await this.resolveInventoryItemId(values.objectAccountCode)
+					: existing.inventoryItemId ?? null
 
 		await this.db
 			.update(ppelcReports)
 			.set({
+				inventoryItemId,
 				entityName: values.entityName ?? existing.entityName,
 				fundCluster: values.fundCluster ?? existing.fundCluster,
 				propertyPlantEquipment: values.propertyPlantEquipment ?? existing.propertyPlantEquipment,

@@ -508,6 +508,9 @@ export const requisitionAndIssueSlipItems = createTable(
 export const stockCards = createTable("stock_cards", t => ({
 	id: t.serial("id").primaryKey(),
 	stockCardNo: t.text("stock_card_no").notNull().unique(),
+	inventoryItemId: t
+		.integer("inventory_item_id")
+		.references(() => items.id, { onDelete: "set null" }),
 	itemCode: t.text("item_code").notNull(),
 	itemName: t.text("item_name").notNull(),
 	warehouse: t.text("warehouse").notNull(),
@@ -525,6 +528,9 @@ export const stockCards = createTable("stock_cards", t => ({
 export const propertyCards = createTable("property_cards", t => ({
 	id: t.serial("id").primaryKey(),
 	propertyCardNo: t.text("property_card_no").notNull().unique(),
+	inventoryItemId: t
+		.integer("inventory_item_id")
+		.references(() => items.id, { onDelete: "set null" }),
 	entityName: t.text("entity_name"),
 	fundCluster: t.text("fund_cluster"),
 	propertyPlantEquipment: t.text("property_plant_equipment"),
@@ -1194,6 +1200,9 @@ export const compileReports = createTable("compile_reports", t => ({
 export const ppelcReports = createTable("ppelc_reports", t => ({
 	id: t.serial("id").primaryKey(),
 	ppelcNo: t.text("ppelc_no").notNull().unique(),
+	inventoryItemId: t
+		.integer("inventory_item_id")
+		.references(() => items.id, { onDelete: "set null" }),
 	entityName: t.text("entity_name"),
 	fundCluster: t.text("fund_cluster"),
 	propertyPlantEquipment: t.text("property_plant_equipment"),
@@ -1323,6 +1332,9 @@ export const rpcppeLines = createTable(
 export const spcReports = createTable("spc_reports", t => ({
 	id: t.serial("id").primaryKey(),
 	spcNo: t.text("spc_no").notNull().unique(),
+	inventoryItemId: t
+		.integer("inventory_item_id")
+		.references(() => items.id, { onDelete: "set null" }),
 	entityName: t.text("entity_name"),
 	fundCluster: t.text("fund_cluster"),
 	semiExpendableProperty: t.text("semi_expendable_property"),
@@ -1382,6 +1394,9 @@ export const spcEntries = createTable(
 export const splcReports = createTable("splc_reports", t => ({
 	id: t.serial("id").primaryKey(),
 	splcNo: t.text("splc_no").notNull().unique(),
+	inventoryItemId: t
+		.integer("inventory_item_id")
+		.references(() => items.id, { onDelete: "set null" }),
 	entityName: t.text("entity_name"),
 	fundCluster: t.text("fund_cluster"),
 	semiExpendableProperty: t.text("semi_expendable_property"),

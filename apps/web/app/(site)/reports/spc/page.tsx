@@ -218,6 +218,7 @@ export default function Page() {
 	const [pageSize, setPageSize] = useState(10)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [editingId, setEditingId] = useState<string | null>(null)
+	const [viewMode, setViewMode] = useState(false)
 	const [form, setForm] = useState<SpcForm>({ ...EMPTY_FORM })
 	const [formError, setFormError] = useState<string | null>(null)
 	const [isSaving, setIsSaving] = useState(false)
@@ -260,6 +261,7 @@ export default function Page() {
 	useEffect(() => { if (page > totalPages) setPage(totalPages) }, [page, totalPages])
 
 	function openCreateModal() {
+		setViewMode(false)
 		setEditingId(null)
 		setForm({ ...EMPTY_FORM, spcNo: generateSpcNo(records.length + 1) })
 		setFormError(null)
@@ -267,6 +269,41 @@ export default function Page() {
 	}
 
 	function openEditModal(record: SpcRecord) {
+		setViewMode(false)
+		const e = record.entries?.[0]
+		setEditingId(record.id)
+		setForm({
+			spcNo: record.spcNo,
+			entityName: record.entityName,
+			fundCluster: record.fundCluster,
+			semiExpendableProperty: record.semiExpendableProperty,
+			semiExpendablePropertyNumber: record.semiExpendablePropertyNumber,
+			itemCode: record.itemCode,
+			itemName: record.itemName,
+			description: record.description,
+			warehouse: record.warehouse,
+			stockNo: record.stockNo,
+			unit: record.unit,
+			unitCost: String(record.unitCost),
+			onHandQty: String(record.onHandQty),
+			entryDate: e?.entryDate ?? "",
+			reference: e?.reference ?? "",
+			receiptQty: e?.receiptQty ?? "",
+			receiptUnitCost: e?.receiptUnitCost ?? "",
+			receiptTotalCost: e?.receiptTotalCost ?? "",
+			itemNo: e?.itemNo ?? "",
+			issueTransferDisposalQty: e?.issueTransferDisposalQty ?? "",
+			issueTransferDisposalOfficeOfficer: e?.issueTransferDisposalOfficeOfficer ?? "",
+			balanceQty: e?.balanceQty ?? "",
+			amount: e?.amount ?? "",
+			remarks: e?.remarks ?? "",
+		})
+		setFormError(null)
+		setIsCreateOpen(true)
+	}
+
+	function openViewModal(record: SpcRecord) {
+		setViewMode(true)
 		const e = record.entries?.[0]
 		setEditingId(record.id)
 		setForm({
@@ -302,6 +339,7 @@ export default function Page() {
 	function resetForm() {
 		setForm({ ...EMPTY_FORM })
 		setEditingId(null)
+		setViewMode(false)
 		setFormError(null)
 	}
 
@@ -589,17 +627,46 @@ export default function Page() {
 													{record.note && <p className="mt-0.5 text-amber-600 dark:text-amber-400">Note: {record.note}</p>}
 												</td>
 												<td className="px-3 py-2">
-													<DataTableRowActions
+											<DataTableRowActions
 														row={record}
-														onView={target => openEditModal(target)}
+														onView={target => openViewModal(target)}
 														onEdit={target => openEditModal(target)}
 														onDelete={target => deleteRecord(target.id)}
 														customActions={[
-															...(record.status === "Draft" ? [{ label: "Submit", onClick: (t: SpcRecord) => updateStatus(t.id, "Submitted") }] : []),
-															{ label: "Approve", onClick: (t: SpcRecord) => updateStatus(t.id, "Approved") },
-															{ label: "Close", onClick: (t: SpcRecord) => updateStatus(t.id, "Closed") },
-															{ label: "Return", onClick: (t: SpcRecord) => updateStatus(t.id, "Returned") },
-															{ label: "Cancel", onClick: (t: SpcRecord) => updateStatus(t.id, "Cancelled") },
+															...(record.status === "Draft"
+																? [
+																		{
+																			label: "Submit",
+																			onClick: (t: SpcRecord) => {
+																				void updateStatus(t.id, "Submitted")
+																			},
+																		},
+																	]
+																: []),
+															{
+																label: "Approve",
+																onClick: (t: SpcRecord) => {
+																	void updateStatus(t.id, "Approved")
+																},
+															},
+															{
+																label: "Close",
+																onClick: (t: SpcRecord) => {
+																	void updateStatus(t.id, "Closed")
+																},
+															},
+															{
+																label: "Return",
+																onClick: (t: SpcRecord) => {
+																	void updateStatus(t.id, "Returned")
+																},
+															},
+															{
+																label: "Cancel",
+																onClick: (t: SpcRecord) => {
+																	void updateStatus(t.id, "Cancelled")
+																},
+															},
 															{
 																label: "Download PDF",
 																onClick: (t: SpcRecord) => triggerDownload(`${API_BASE}/${t.id}/export/pdf`, `SPC-${t.spcNo}.pdf`),
@@ -627,14 +694,45 @@ export default function Page() {
 			<CreateRecordModal
 				open={isCreateOpen}
 				onOpenChange={setIsCreateOpen}
-				title={editingId ? "Edit Semi-Expendable Property Card" : "Add Semi-Expendable Property Card (SPC)"}
-				description="Left side is form entry, right side is live document preview."
-				createLabel={editingId ? "Save and Submit" : "Create and Submit SPC"}
-				onReset={resetForm}
+				viewMode={viewMode}
+				title={
+					viewMode
+						? "View Semi-Expendable Property Card"
+						: editingId
+							? "Edit Semi-Expendable Property Card"
+							: "Add Semi-Expendable Property Card (SPC)"
+				}
+				description={
+					viewMode
+						? "Review document details and export."
+						: "Left side is form entry, right side is live document preview."
+				}
+				createLabel={viewMode ? "Close" : editingId ? "Save and Submit" : "Create and Submit SPC"}
+				onReset={viewMode ? undefined : resetForm}
 				error={formError}
-				onSaveDraft={async () => { if (await saveRecord("Draft")) setIsCreateOpen(false) }}
-				onCreate={async () => { if (await saveRecord("Submitted")) setIsCreateOpen(false) }}
-				form={formUI}
+				onSaveDraft={
+					viewMode
+						? undefined
+						: async () => {
+								if (await saveRecord("Draft")) setIsCreateOpen(false)
+							}
+				}
+				onCreate={
+					viewMode
+						? () => setIsCreateOpen(false)
+						: async () => {
+								if (await saveRecord("Submitted")) setIsCreateOpen(false)
+							}
+				}
+				form={
+					viewMode ? (
+						<div className="text-muted-foreground flex h-full items-center justify-center">
+							<p>View mode - see preview on the right</p>
+						</div>
+					) : (
+						formUI
+					)
+				}
 				preview={
 					<div>
 						<div className="mb-3 flex items-center justify-end gap-2">

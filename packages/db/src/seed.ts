@@ -364,6 +364,10 @@ const itemRows = catalogItems.map((item, i) => ({
 	updatedAt: plusDays(-(10 + i)),
 }))
 
+const supplyCatalogItems = catalogItems.filter(item => item.category === "Supplies")
+const semiExpendableCatalogItems = catalogItems.filter(item => item.category === "Semi-Expendable")
+const ppeCatalogItems = catalogItems.filter(item => item.category === "PPE")
+
 const userRows = [
 	{
 		id: `${SEED_PREFIX}-user-1`,
@@ -832,9 +836,12 @@ const requisitionAndIssueSlipRows = Array.from({ length: 5 }, (_, i) => ({
 
 const stockCardRows = Array.from({ length: 5 }, (_, i) => ({
 	stockCardNo: `SEED-SC-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode: `SEED-ITM-${i + 1}`,
-	itemName: `Seed Stock Item ${i + 1}`,
-	warehouse: `WH-${i + 1}`,
+	itemCode: supplyCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `SEED-STK-${String(i + 1).padStart(4, "0")}`,
+	itemName:
+		supplyCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Seed Stock Item ${i + 1}`,
+	warehouse: `Supply Warehouse ${String.fromCharCode(65 + i)}`,
 	receiptQty: String(20 + i),
 	issueQty: String(5 + i),
 	balanceQty: String(15 + i),
@@ -848,8 +855,12 @@ const stockCardRows = Array.from({ length: 5 }, (_, i) => ({
 
 const propertyCardRows = Array.from({ length: 5 }, (_, i) => ({
 	propertyCardNo: `SEED-PC-2026-${String(i + 1).padStart(4, "0")}`,
-	propertyNo: `SEED-PROP-${i + 1}`,
-	description: `Seed property description ${i + 1}`,
+	propertyNo:
+		ppeCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `SEED-STK-${String(i + 1).padStart(4, "0")}`,
+	description:
+		ppeCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Seed property description ${i + 1}`,
 	custodian: userRows[3]?.name ?? "Seed Custodian",
 	location: `Seed Room ${100 + i}`,
 	actionType: i % 2 === 0 ? "Issue" : "Transfer",
@@ -1144,11 +1155,20 @@ const rpcppeRows = Array.from({ length: 5 }, (_, i) => ({
 
 const spcRows = Array.from({ length: 5 }, (_, i) => ({
 	spcNo: `SEED-SPC-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode: `SEED-SPC-ITM-${i + 1}`,
-	itemName: `Seed SPC Item ${i + 1}`,
+	itemCode:
+		semiExpendableCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`SEED-STK-${String(i + 1).padStart(4, "0")}`,
+	itemName:
+		semiExpendableCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Seed SPC Item ${i + 1}`,
 	warehouse: `WH-${i + 1}`,
-	stockNo: `STK-${i + 1}`,
-	unit: "pcs",
+	stockNo:
+		semiExpendableCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`SEED-STK-${String(i + 1).padStart(4, "0")}`,
+	unit: semiExpendableCatalogItems[i]?.unit ?? "unit",
 	unitCost: String(100 + i * 10),
 	onHandQty: String(50 + i),
 	status: "Approved",
@@ -1159,8 +1179,14 @@ const spcRows = Array.from({ length: 5 }, (_, i) => ({
 
 const splcRows = Array.from({ length: 5 }, (_, i) => ({
 	splcNo: `SEED-SPLC-2026-${String(i + 1).padStart(4, "0")}`,
-	propertyNo: `SEED-PPE-${i + 1}`,
-	description: `Seed SPLC Property ${i + 1}`,
+	propertyNo:
+		semiExpendableCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`SEED-STK-${String(i + 1).padStart(4, "0")}`,
+	description:
+		semiExpendableCatalogItems[i]?.description ??
+		catalogItems[i]?.description ??
+		`Seed SPLC Property ${i + 1}`,
 	location: `Seed Building ${i + 1}`,
 	custodian: userRows[3]?.name ?? "Seed Custodian",
 	acquisitionCost: String(15000 + i * 1000),
@@ -2720,10 +2746,20 @@ async function seed() {
 		})
 	)
 	await db.insert(requisitionAndIssueSlips).values(requisitionAndIssueSlipRows)
-	await db.insert(stockCards).values(stockCardRows)
+	await db.insert(stockCards).values(
+		stockCardRows.map(row => ({
+			...row,
+			inventoryItemId: insertedItemByStockNo.get(row.itemCode) ?? null,
+		}))
+	)
 	const insertedPropertyCards = await db
 		.insert(propertyCards)
-		.values(propertyCardRows)
+		.values(
+			propertyCardRows.map(row => ({
+				...row,
+				inventoryItemId: insertedItemByStockNo.get(row.propertyNo) ?? null,
+			}))
+		)
 		.returning({ id: propertyCards.id })
 	await db.insert(propertyCardEntries).values(
 		insertedPropertyCards.map((row, i) => ({
@@ -3298,7 +3334,12 @@ async function seed() {
 
 	const insertedPpelc = await db
 		.insert(ppelcReports)
-		.values(ppelcRows)
+		.values(
+			ppelcRows.map((row, i) => ({
+				...row,
+				inventoryItemId: insertedItemByStockNo.get(ppeCatalogItems[i]?.stockNo ?? "") ?? null,
+			}))
+		)
 		.returning({ id: ppelcReports.id })
 	await db.insert(ppelcEntries).values(
 		insertedPpelc.map((row, i) => {
@@ -3358,7 +3399,15 @@ async function seed() {
 		})
 	)
 
-	const insertedSpc = await db.insert(spcReports).values(spcRows).returning({ id: spcReports.id })
+	const insertedSpc = await db
+		.insert(spcReports)
+		.values(
+			spcRows.map(row => ({
+				...row,
+				inventoryItemId: insertedItemByStockNo.get(row.itemCode) ?? null,
+			}))
+		)
+		.returning({ id: spcReports.id })
 	await db.insert(spcEntries).values(
 		insertedSpc.map((row, i) => {
 			const receiptQty = 5 + i
@@ -3387,7 +3436,12 @@ async function seed() {
 
 	const insertedSplc = await db
 		.insert(splcReports)
-		.values(splcRows)
+		.values(
+			splcRows.map(row => ({
+				...row,
+				inventoryItemId: insertedItemByStockNo.get(row.propertyNo) ?? null,
+			}))
+		)
 		.returning({ id: splcReports.id })
 	await db.insert(splcEntries).values(
 		insertedSplc.map((row, i) => {

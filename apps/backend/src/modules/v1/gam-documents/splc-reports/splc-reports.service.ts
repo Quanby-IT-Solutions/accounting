@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from "@nestjs/common"
 import { desc, eq } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
-import { splcEntries, splcReports } from "@repo/db/schema"
+import { items, splcEntries, splcReports } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -13,6 +13,16 @@ type UpdateSplcInput = V1Inputs["splcReports"]["update"]
 @Injectable()
 export class SplcReportsService {
 	private readonly db = createDBClient()
+
+	private async resolveInventoryItemId(propertyNo: unknown): Promise<number | null> {
+		if (typeof propertyNo !== "string" || propertyNo.trim().length === 0) return null
+		const [catalogItem] = await this.db
+			.select({ id: items.id })
+			.from(items)
+			.where(eq(items.stockNo, propertyNo.trim()))
+			.limit(1)
+		return catalogItem?.id ?? null
+	}
 
 	async list(): Promise<SplcOutput[]> {
 		const reports = await this.db
@@ -36,11 +46,17 @@ export class SplcReportsService {
 
 	async createSplc(input: CreateSplcInput): Promise<SplcOutput> {
 		const splcNo = `SPLC-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`
+		const rawInventoryItemId = (input as Record<string, unknown>).inventoryItemId
+		const inventoryItemId =
+			typeof rawInventoryItemId === "number"
+				? rawInventoryItemId
+				: await this.resolveInventoryItemId(input.propertyNo)
 
 		const [created] = await this.db
 			.insert(splcReports)
 			.values({
 				splcNo,
+				inventoryItemId,
 				entityName: input.entityName ?? "",
 				fundCluster: input.fundCluster ?? "",
 				semiExpendableProperty: input.semiExpendableProperty ?? "",
@@ -92,10 +108,18 @@ export class SplcReportsService {
 			.limit(1)
 
 		if (!report) throw new NotFoundException("SPLC record not found")
+		const rawInventoryItemId = (input as Record<string, unknown>).inventoryItemId
+		const inventoryItemId =
+			typeof rawInventoryItemId === "number"
+				? rawInventoryItemId
+				: input.propertyNo !== undefined
+					? await this.resolveInventoryItemId(input.propertyNo)
+					: report.inventoryItemId ?? null
 
 		await this.db
 			.update(splcReports)
 			.set({
+				inventoryItemId,
 				entityName: input.entityName ?? report.entityName,
 				fundCluster: input.fundCluster ?? report.fundCluster,
 				semiExpendableProperty: input.semiExpendableProperty ?? report.semiExpendableProperty,

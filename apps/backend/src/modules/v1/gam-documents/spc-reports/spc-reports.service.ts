@@ -5,7 +5,7 @@ import * as ExcelJS from "exceljs"
 import PDFDocument from "pdfkit"
 
 import { createDBClient } from "@repo/db/client"
-import { spcEntries, spcReports } from "@repo/db/schema"
+import { items, spcEntries, spcReports } from "@repo/db/schema"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -60,6 +60,16 @@ function fmtCurrency(val: string | number | null | undefined): string {
 export class SpcReportsService {
 	private readonly db = createDBClient()
 
+	private async resolveInventoryItemId(itemCode: unknown): Promise<number | null> {
+		if (typeof itemCode !== "string" || itemCode.trim().length === 0) return null
+		const [catalogItem] = await this.db
+			.select({ id: items.id })
+			.from(items)
+			.where(eq(items.stockNo, itemCode.trim()))
+			.limit(1)
+		return catalogItem?.id ?? null
+	}
+
 	// ── List ──────────────────────────────────────────────────────────────────
 	async list() {
 		const reports = await this.db
@@ -109,10 +119,16 @@ export class SpcReportsService {
 		if (!reportFields.itemName?.trim()) throw new BadRequestException("itemName is required")
 		if (!reportFields.warehouse?.trim()) throw new BadRequestException("warehouse is required")
 		const now = new Date()
+		const rawInventoryItemId = (payload as Record<string, unknown>).inventoryItemId
+		const inventoryItemId =
+			typeof rawInventoryItemId === "number"
+				? rawInventoryItemId
+				: await this.resolveInventoryItemId(reportFields.itemCode)
 		const [created] = await this.db
 			.insert(spcReports)
 			.values({
 				spcNo: reportFields.spcNo,
+				inventoryItemId,
 				itemCode: reportFields.itemCode,
 				itemName: reportFields.itemName,
 				warehouse: reportFields.warehouse,
@@ -157,13 +173,21 @@ export class SpcReportsService {
 
 	// ── Update ────────────────────────────────────────────────────────────────
 	async update(id: number, payload: Record<string, unknown>) {
-		await this.get(id)
+		const existingReport = await this.get(id)
 		const { entries, ...reportFields } = payload as Partial<SpcCreateInput> & { entries?: SpcEntryInput[] }
 		const now = new Date()
+		const rawInventoryItemId = (payload as Record<string, unknown>).inventoryItemId
+		const inventoryItemId =
+			typeof rawInventoryItemId === "number"
+				? rawInventoryItemId
+				: reportFields.itemCode !== undefined
+					? await this.resolveInventoryItemId(reportFields.itemCode)
+					: (existingReport as { inventoryItemId?: number | null }).inventoryItemId ?? null
 		const [updated] = await this.db
 			.update(spcReports)
 			.set({
 				...(reportFields.spcNo !== undefined && { spcNo: reportFields.spcNo }),
+				...(inventoryItemId !== undefined && { inventoryItemId }),
 				...(reportFields.itemCode !== undefined && { itemCode: reportFields.itemCode }),
 				...(reportFields.itemName !== undefined && { itemName: reportFields.itemName }),
 				...(reportFields.warehouse !== undefined && { warehouse: reportFields.warehouse }),

@@ -33,6 +33,7 @@ import { RISForm } from "@/features/gam/components/ris-form"
 import { RISPreview } from "@/features/gam/components/ris-preview"
 import { SplcEntryForm } from "@/features/gam/components/splc-entry-form"
 import { SplcPreview } from "@/features/gam/components/splc-preview"
+import { StockCardPreview } from "@/features/gam/components/stock-card-preview"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import {
 	getInitialTableRowsForReport,
@@ -2382,6 +2383,25 @@ export function GamReportWorkbench({
 								viewMode ? undefined : entryIndex => deleteEntryFromPreview(entryIndex)
 							}
 							activeEntryIndex={activeTableRowIndex}
+						/>
+					) : reportCode === "SC" ? (
+						<StockCardPreview
+							stockCardNo={
+								viewMode && editingRowId ? editingRowId : buildRecordId(reportCode, rows.length + 1)
+							}
+							itemCode={form.itemCode ?? ""}
+							itemName={form.itemName ?? ""}
+							warehouse={form.warehouse ?? ""}
+							receiptQty={form.receiptQty ?? ""}
+							issueQty={form.issueQty ?? ""}
+							balanceQty={form.balanceQty ?? ""}
+							referenceDoc={form.referenceDoc ?? ""}
+							transactionDate={form.transactionDate ?? ""}
+							status={
+								viewMode && editingRowId
+									? (rows.find(r => r.id === editingRowId)?.status ?? "Draft")
+									: undefined
+							}
 						/>
 					) : (
 						<div>
