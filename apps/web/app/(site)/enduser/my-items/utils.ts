@@ -1,0 +1,128 @@
+import type { ExpiryRisk, IssuedItemLog, IssuedItemWithExpiry } from "./types"
+
+export function normalize(value: string) {
+	return value.trim().toLowerCase()
+}
+
+export function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
+}
+
+export function extractUserId(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("id" in user)) return null
+	const id = (user as { id?: unknown }).id
+	return typeof id === "string" ? id : null
+}
+
+export function extractUserEmail(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("email" in user)) return null
+	const email = (user as { email?: unknown }).email
+	return typeof email === "string" ? email : null
+}
+
+export function extractUserName(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("name" in user)) return null
+	const name = (user as { name?: unknown }).name
+	return typeof name === "string" ? name : null
+}
+
+export function formatDateTime(value: string) {
+	if (!value) return "—"
+	return new Date(value).toLocaleString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+	})
+}
+
+export function formatDate(value: string) {
+	const parsed = new Date(value)
+	if (Number.isNaN(parsed.getTime())) return value
+	return parsed.toLocaleDateString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+	})
+}
+
+export function daysUntil(expiryDate: Date | null) {
+	if (!expiryDate || Number.isNaN(expiryDate.getTime())) return null
+	const now = new Date()
+	const ms = expiryDate.getTime() - now.getTime()
+	return Math.floor(ms / (1000 * 60 * 60 * 24))
+}
+
+export function riskFromDays(daysRemaining: number | null): ExpiryRisk {
+	if (daysRemaining === null || Number.isNaN(daysRemaining)) return "No Expiry"
+	if (daysRemaining < 0) return "Expired"
+	if (daysRemaining <= 30) return "Near Expiry"
+	return "Healthy"
+}
+
+export function riskBadgeClass(risk: ExpiryRisk) {
+	if (risk === "Expired") return "bg-rose-100 text-rose-700"
+	if (risk === "Near Expiry") return "bg-amber-100 text-amber-700"
+	if (risk === "Healthy") return "bg-emerald-100 text-emerald-700"
+	return "bg-slate-100 text-slate-700"
+}
+
+export function getBatchExpiryMeta(expiryDate?: string) {
+	if (!expiryDate) {
+		return { risk: "No Expiry" as ExpiryRisk, daysRemaining: null as number | null }
+	}
+	const parsed = new Date(expiryDate)
+	const daysRemaining = daysUntil(parsed)
+	return {
+		risk: riskFromDays(daysRemaining),
+		daysRemaining,
+	}
+}
+
+export function buildExpirySummary(row: IssuedItemLog): IssuedItemWithExpiry["expirySummary"] {
+	const datedBatches = row.batchAllocations
+		.map(batch => {
+			if (!batch.expiryDate) return null
+			const parsed = new Date(batch.expiryDate)
+			if (Number.isNaN(parsed.getTime())) return null
+			return { expiryDate: batch.expiryDate, parsed }
+		})
+		.filter((value): value is { expiryDate: string; parsed: Date } => value !== null)
+
+	if (datedBatches.length === 0) {
+		return {
+			risk: "No Expiry",
+			nextExpiryDate: null,
+			daysRemaining: null,
+			guidance:
+				row.status === "Returned"
+					? "Already returned to Supply."
+					: "No expiry date found on allocated batches. Coordinate with Supply if needed.",
+		}
+	}
+
+	const nextExpiry = datedBatches.reduce((earliest, current) =>
+		current.parsed.getTime() < earliest.parsed.getTime() ? current : earliest
+	)
+	const daysRemaining = daysUntil(nextExpiry.parsed)
+	const risk = riskFromDays(daysRemaining)
+
+	let guidance = "No immediate action."
+	if (row.status === "Returned") {
+		guidance = "Already returned to Supply."
+	} else if (risk === "Expired") {
+		guidance = "Return to Supply now for disposal processing (WMR)."
+	} else if (risk === "Near Expiry") {
+		guidance = "Prepare to return before expiry if item will not be used."
+	}
+
+	return {
+		risk,
+		nextExpiryDate: nextExpiry.expiryDate,
+		daysRemaining,
+		guidance,
+	}
+}

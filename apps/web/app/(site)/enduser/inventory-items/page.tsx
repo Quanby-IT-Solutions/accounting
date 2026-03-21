@@ -5,17 +5,11 @@ import { useMemo, useState } from "react"
 
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
-
-type Inventory = {
-	id: string
-	product: string
-	propertyCode?: string
-	category?: string
-	warehouse?: string
-	quantity: number
-	status?: "In Stock" | "Out of Stock" | "Low Stock"
-	dateAdded?: string
-}
+import { InventoryItemForm } from "./components/inventory-item-form"
+import { InventoryItemPreview } from "./components/inventory-item-preview"
+import { InventoryItemsTable } from "./components/inventory-items-table"
+import { InventoryItemsToolbar } from "./components/inventory-items-toolbar"
+import type { Inventory } from "./types"
 
 const INITIAL_INVENTORY: Inventory[] = []
 
@@ -140,75 +134,19 @@ export default function Page() {
 		<PsmsModulePage title="Inventory Items" description="Browse and check available inventory items.">
 			<div className="mt-4 rounded-lg border bg-white">
 				<div className="p-4">
-					<div className="flex items-center justify-between mb-4">
-						<div className="flex items-center gap-2">
-							<select className="border rounded-md px-3 py-2 text-sm">
-								<option>Warehouse</option>
-								<option>Not Assigned</option>
-							</select>
-							<input
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder="Search items..."
-								className="ml-2 rounded-md border px-3 py-2 text-sm"
-							/>
-							<button className="ml-2 px-3 py-2 rounded-md border">⟳</button>
-						</div>
-						<div>
-							<button type="button" onClick={openCreate} className="px-3 py-1 rounded-md border">
-								Create Item
-							</button>
-						</div>
-					</div>
+					<InventoryItemsToolbar
+						search={search}
+						onSearchChange={setSearch}
+						onCreate={openCreate}
+					/>
 
-					<div className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200">
-							<thead className="bg-gray-50">
-								<tr>
-									<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Product</th>
-									<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Property Code</th>
-									<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Category</th>
-									<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Warehouse</th>
-									<th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
-									<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-									<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date Added</th>
-									<th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-								</tr>
-							</thead>
-							<tbody className="bg-white divide-y divide-gray-200">
-								{filteredRows.slice((page - 1) * perPage, page * perPage).map(item => (
-									<tr key={item.id}>
-										<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.product}</td>
-										<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.propertyCode}</td>
-										<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.category}</td>
-										<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.warehouse}</td>
-										<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700 text-right">{item.quantity}</td>
-										<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-											{item.status === "In Stock" ? (
-												<span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-800">In Stock</span>
-											) : item.status === "Out of Stock" ? (
-												<span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800">Out of Stock</span>
-											) : (
-												<span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-yellow-100 text-yellow-800">Low Stock</span>
-											)}
-										</td>
-										<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.dateAdded}</td>
-										<td className="px-6 py-4 whitespace-nowrap text-center">
-											<div className="flex items-center justify-center gap-2">
-												<button className="p-2 rounded-full border text-blue-600">👁️</button>
-												<button type="button" onClick={() => openEdit(item)} className="p-2 rounded-full border text-gray-600">
-													✏️
-												</button>
-												<button type="button" onClick={() => removeRow(item.id)} className="p-2 rounded-full border text-red-600">
-													🗑️
-												</button>
-											</div>
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
+					<InventoryItemsTable
+						rows={filteredRows}
+						page={page}
+						perPage={perPage}
+						onEdit={openEdit}
+						onDelete={removeRow}
+					/>
 
 					<div className="mt-4 flex items-center justify-between text-sm text-gray-600">
 						<div>Showing 1 to {filteredRows.length} of {filteredRows.length} entries</div>
@@ -235,34 +173,8 @@ export default function Page() {
 				error={formError}
 				onCreate={saveRow}
 				onReset={openCreate}
-				form={
-					<div className="grid gap-3">
-						<input value={form.product} onChange={event => setForm(prev => ({ ...prev, product: event.target.value }))} placeholder="Product" className="rounded-md border px-3 py-2 text-sm" />
-						<input value={form.propertyCode ?? ""} onChange={event => setForm(prev => ({ ...prev, propertyCode: event.target.value }))} placeholder="Property Code" className="rounded-md border px-3 py-2 text-sm" />
-						<input value={form.category ?? ""} onChange={event => setForm(prev => ({ ...prev, category: event.target.value }))} placeholder="Category" className="rounded-md border px-3 py-2 text-sm" />
-						<input value={form.warehouse ?? ""} onChange={event => setForm(prev => ({ ...prev, warehouse: event.target.value }))} placeholder="Warehouse" className="rounded-md border px-3 py-2 text-sm" />
-						<input type="number" min={0} value={form.quantity} onChange={event => setForm(prev => ({ ...prev, quantity: Number(event.target.value) }))} placeholder="Quantity" className="rounded-md border px-3 py-2 text-sm" />
-						<select
-							value={form.status ?? "In Stock"}
-							onChange={event => setForm(prev => ({ ...prev, status: event.target.value as Inventory["status"] }))}
-							className="rounded-md border px-3 py-2 text-sm"
-						>
-							<option value="In Stock">In Stock</option>
-							<option value="Out of Stock">Out of Stock</option>
-							<option value="Low Stock">Low Stock</option>
-						</select>
-					</div>
-				}
-				preview={
-					<div className="rounded-lg border bg-white p-4 text-sm space-y-2">
-						<p className="font-semibold">{form.product || "Product Name"}</p>
-						<p>Property Code: {form.propertyCode || "-"}</p>
-						<p>Category: {form.category || "-"}</p>
-						<p>Warehouse: {form.warehouse || "-"}</p>
-						<p>Quantity: {form.quantity}</p>
-						<p>Status: {form.status || "-"}</p>
-					</div>
-				}
+				form={<InventoryItemForm form={form} onChange={setForm} />}
+				preview={<InventoryItemPreview form={form} />}
 			/>
 		</PsmsModulePage>
 	)
