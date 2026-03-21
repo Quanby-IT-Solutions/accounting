@@ -13,6 +13,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { UserStoryModal } from "@/features/gam/components/user-story-modal"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
@@ -264,25 +265,25 @@ export default function Page() {
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
-					<div className="grid gap-2 md:grid-cols-4">
+					<div className="grid gap-2">
 						<input
 							value={search}
 							onChange={event => setSearch(event.target.value)}
 							placeholder="Search requisitions"
-							className="rounded-md border px-3 py-2 text-sm md:col-span-2"
-						/>
-						<select
-							value={filter}
-							onChange={event => setFilter(event.target.value as RequestStatus | "All")}
 							className="rounded-md border px-3 py-2 text-sm"
-						>
-							<option value="All">All statuses</option>
-							<option value="Draft">Draft</option>
-							<option value="Submitted">Submitted</option>
-							<option value="Approved">Approved</option>
-							<option value="Issued">Issued</option>
-							<option value="Cancelled">Cancelled</option>
-						</select>
+						/>
+						<StepperTabs
+							value={filter}
+							onValueChange={value => setFilter(value as RequestStatus | "All")}
+							items={[
+								{ value: "All", label: "All", count: summary.total },
+								{ value: "Draft", label: "Draft", count: summary.draft },
+								{ value: "Submitted", label: "Submitted", count: summary.submitted },
+								{ value: "Approved", label: "Approved", count: summary.approved },
+								{ value: "Issued", label: "Issued", count: summary.issued },
+								{ value: "Cancelled", label: "Cancelled", count: summary.cancelled },
+							]}
+						/>
 					</div>
 					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
 

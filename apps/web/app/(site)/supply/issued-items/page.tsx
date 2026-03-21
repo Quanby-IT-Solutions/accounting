@@ -8,6 +8,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import {
 	Dialog,
 	DialogContent,
@@ -153,6 +154,14 @@ export default function Page() {
 			return matchedStatus && matchedSearch
 		})
 	}, [enduserRows, search, statusFilter])
+	const statusCounts = useMemo(
+		() => ({
+			all: enduserRows.length,
+			issued: enduserRows.filter(row => row.status === "Issued").length,
+			returned: enduserRows.filter(row => row.status === "Returned").length,
+		}),
+		[enduserRows]
+	)
 
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
 	const safePage = Math.min(page, totalPages)
@@ -574,17 +583,20 @@ export default function Page() {
 							placeholder="Search RIS, requester, stock no, description, barcode"
 							className="rounded-md border px-3 py-2 text-sm md:col-span-3"
 						/>
-						<select
+						<div className="text-xs text-muted-foreground md:text-right">
+							Showing: <span className="font-medium text-foreground">{statusFilter}</span>
+						</div>
+					</div>
+					<div className="mt-3">
+						<StepperTabs
 							value={statusFilter}
-							onChange={event =>
-								setStatusFilter(event.target.value as "All" | "Issued" | "Returned")
-							}
-							className="rounded-md border px-3 py-2 text-sm"
-						>
-							<option value="All">All Status</option>
-							<option value="Issued">Issued</option>
-							<option value="Returned">Returned</option>
-						</select>
+							onValueChange={value => setStatusFilter(value as "All" | "Issued" | "Returned")}
+							items={[
+								{ value: "All", label: "All", count: statusCounts.all },
+								{ value: "Issued", label: "Issued", count: statusCounts.issued },
+								{ value: "Returned", label: "Returned", count: statusCounts.returned },
+							]}
+						/>
 					</div>
 
 					<div className="mt-4 overflow-x-auto">

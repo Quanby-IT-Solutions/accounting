@@ -182,6 +182,14 @@ export default function Page() {
 			nearExpiry: activeRows.filter(row => row.expirySummary.risk === "Near Expiry").length,
 		}
 	}, [myRowsWithExpiry])
+	const statusCounts = useMemo(
+		() => ({
+			all: myRowsWithExpiry.length,
+			issued: myRowsWithExpiry.filter(row => row.status === "Issued").length,
+			returned: myRowsWithExpiry.filter(row => row.status === "Returned").length,
+		}),
+		[myRowsWithExpiry]
+	)
 
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
 	const safePage = Math.min(page, totalPages)
@@ -481,6 +489,7 @@ export default function Page() {
 						expiryFilter={expiryFilter}
 						onExpiryFilterChange={setExpiryFilter}
 						expiryStats={expiryStats}
+						statusCounts={statusCounts}
 					/>
 
 					<MyItemsTable rows={paginatedRows} getActions={getActions} onView={setViewRow} />

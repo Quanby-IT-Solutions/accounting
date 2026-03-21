@@ -1,7 +1,10 @@
 "use client"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { useState } from "react"
+
+type POStatus = "Pending" | "Completed" | "Cancelled"
 
 type PO = {
     id: string
@@ -10,13 +13,16 @@ type PO = {
     dateCreated: string
     totalAmount: string
     stocked: boolean
+    status: POStatus
 }
 
 const MOCK_DATA: PO[] = []
 
 export default function Page() {
+    const [statusFilter, setStatusFilter] = useState<POStatus>("Pending")
     const [page] = useState(1)
     const [perPage] = useState(10)
+    const filteredRows = MOCK_DATA.filter(row => row.status === statusFilter)
 
     return (
         <PsmsModulePage title="Purchase Order" description="Review and process procurement orders.">
@@ -24,10 +30,28 @@ export default function Page() {
                 <div className="rounded-lg border bg-white">
                     <div className="p-4">
                         <div className="flex items-center justify-between mb-4">
-                            <div className="flex gap-2 text-sm text-muted-foreground">
-                                <button className="px-3 py-1 rounded-md bg-muted/30">Pending</button>
-                                <button className="px-3 py-1 rounded-md bg-transparent">Completed</button>
-                                <button className="px-3 py-1 rounded-md bg-transparent">Cancelled</button>
+                            <div className="flex-1 pr-2">
+                                <StepperTabs
+                                    value={statusFilter}
+                                    onValueChange={value => setStatusFilter(value as POStatus)}
+                                    items={[
+                                        {
+                                            value: "Pending",
+                                            label: "Pending",
+                                            count: MOCK_DATA.filter(row => row.status === "Pending").length,
+                                        },
+                                        {
+                                            value: "Completed",
+                                            label: "Completed",
+                                            count: MOCK_DATA.filter(row => row.status === "Completed").length,
+                                        },
+                                        {
+                                            value: "Cancelled",
+                                            label: "Cancelled",
+                                            count: MOCK_DATA.filter(row => row.status === "Cancelled").length,
+                                        },
+                                    ]}
+                                />
                             </div>
                             <div>
                                 <button className="px-3 py-1 rounded-md bg-primary text-white">+ Add Purchase Order</button>
@@ -48,7 +72,7 @@ export default function Page() {
                                     </tr>
                                 </thead>
                                 <tbody className="bg-white divide-y divide-gray-200">
-                                    {MOCK_DATA.slice((page - 1) * perPage, page * perPage).map(row => (
+                                    {filteredRows.slice((page - 1) * perPage, page * perPage).map(row => (
                                         <tr key={row.id}>
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{row.id}</td>
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{row.supplier}</td>
@@ -76,7 +100,7 @@ export default function Page() {
                         </div>
 
                         <div className="flex items-center justify-between mt-4">
-                            <div className="text-sm text-gray-600">Showing {MOCK_DATA.length} entries</div>
+                            <div className="text-sm text-gray-600">Showing {filteredRows.length} entries</div>
                             <div className="flex items-center gap-2">
                                 <button className="px-2 py-1 rounded-md border">«</button>
                                 <div className="px-3 py-1 rounded-full bg-primary/10">1</div>

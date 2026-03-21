@@ -1,3 +1,4 @@
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import type { ExpiryRisk } from "../types"
 
 type MyItemsFiltersProps = {
@@ -11,6 +12,11 @@ type MyItemsFiltersProps = {
 		expired: number
 		nearExpiry: number
 	}
+	statusCounts: {
+		all: number
+		issued: number
+		returned: number
+	}
 }
 
 export function MyItemsFilters({
@@ -21,6 +27,7 @@ export function MyItemsFilters({
 	expiryFilter,
 	onExpiryFilterChange,
 	expiryStats,
+	statusCounts,
 }: MyItemsFiltersProps) {
 	return (
 		<>
@@ -31,17 +38,9 @@ export function MyItemsFilters({
 					placeholder="Search RIS, stock no, description, barcode"
 					className="rounded-md border px-3 py-2 text-sm md:col-span-3"
 				/>
-				<select
-					value={statusFilter}
-					onChange={event =>
-						onStatusFilterChange(event.target.value as "All" | "Issued" | "Returned")
-					}
-					className="rounded-md border px-3 py-2 text-sm"
-				>
-					<option value="All">All Status</option>
-					<option value="Issued">Issued</option>
-					<option value="Returned">Returned</option>
-				</select>
+				<div className="text-xs text-muted-foreground md:flex md:items-center md:justify-end">
+					Showing: <span className="ml-1 font-medium text-foreground">{statusFilter}</span>
+				</div>
 				<select
 					value={expiryFilter}
 					onChange={event => onExpiryFilterChange(event.target.value as "All" | ExpiryRisk)}
@@ -53,6 +52,17 @@ export function MyItemsFilters({
 					<option value="Healthy">Healthy</option>
 					<option value="No Expiry">No Expiry</option>
 				</select>
+			</div>
+			<div className="mt-3">
+				<StepperTabs
+					value={statusFilter}
+					onValueChange={value => onStatusFilterChange(value as "All" | "Issued" | "Returned")}
+					items={[
+						{ value: "All", label: "All", count: statusCounts.all },
+						{ value: "Issued", label: "Issued", count: statusCounts.issued },
+						{ value: "Returned", label: "Returned", count: statusCounts.returned },
+					]}
+				/>
 			</div>
 
 			<div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

@@ -1,7 +1,10 @@
 "use client"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { useState } from "react"
+
+type ReceiptStatus = "Unverified" | "Processing" | "Verified"
 
 type Receipt = {
     id: string
@@ -9,14 +12,17 @@ type Receipt = {
     department: string
     deliveryDate: string
     totalAmount: string
+    status: ReceiptStatus
     notes?: string
 }
 
 const MOCK_RECEIPTS: Receipt[] = []
 
 export default function Page() {
+    const [statusFilter, setStatusFilter] = useState<ReceiptStatus>("Unverified")
     const [page] = useState(1)
     const [perPage] = useState(10)
+    const filteredRows = MOCK_RECEIPTS.filter(row => row.status === statusFilter)
 
     return (
         <PsmsModulePage title="Delivery Receipts" description="Manage delivery receipts and confirmations.">
@@ -24,10 +30,28 @@ export default function Page() {
                 <div className="rounded-lg border bg-white">
                     <div className="p-4">
                         <div className="flex items-center justify-between mb-4">
-                            <div className="flex gap-2 text-sm text-muted-foreground">
-                                <button className="px-3 py-1 rounded-md bg-muted/30">Unverified</button>
-                                <button className="px-3 py-1 rounded-md bg-transparent">Processing</button>
-                                <button className="px-3 py-1 rounded-md bg-transparent">Verified</button>
+                            <div className="flex-1 pr-2">
+                                <StepperTabs
+                                    value={statusFilter}
+                                    onValueChange={value => setStatusFilter(value as ReceiptStatus)}
+                                    items={[
+                                        {
+                                            value: "Unverified",
+                                            label: "Unverified",
+                                            count: MOCK_RECEIPTS.filter(row => row.status === "Unverified").length,
+                                        },
+                                        {
+                                            value: "Processing",
+                                            label: "Processing",
+                                            count: MOCK_RECEIPTS.filter(row => row.status === "Processing").length,
+                                        },
+                                        {
+                                            value: "Verified",
+                                            label: "Verified",
+                                            count: MOCK_RECEIPTS.filter(row => row.status === "Verified").length,
+                                        },
+                                    ]}
+                                />
                             </div>
                             <div>
                                 <button className="px-3 py-1 rounded-md bg-primary text-white">+ Add Receipt</button>
@@ -48,7 +72,7 @@ export default function Page() {
                                     </tr>
                                 </thead>
                                 <tbody className="bg-white divide-y divide-gray-200">
-                                    {MOCK_RECEIPTS.slice((page - 1) * perPage, page * perPage).map(r => (
+                                    {filteredRows.slice((page - 1) * perPage, page * perPage).map(r => (
                                         <tr key={r.id}>
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{r.id}</td>
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{r.supplier}</td>
@@ -70,7 +94,7 @@ export default function Page() {
                         </div>
 
                         <div className="flex items-center justify-between mt-4">
-                            <div className="text-sm text-gray-600">Showing {MOCK_RECEIPTS.length} entries</div>
+                            <div className="text-sm text-gray-600">Showing {filteredRows.length} entries</div>
                             <div className="flex items-center gap-2">
                                 <button className="px-2 py-1 rounded-md border">«</button>
                                 <div className="px-3 py-1 rounded-full bg-primary/10">1</div>

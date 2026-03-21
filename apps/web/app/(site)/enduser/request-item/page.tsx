@@ -11,6 +11,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -252,25 +253,25 @@ export default function Page() {
 					/>
 				</div>
 				<div className="rounded-lg border bg-white p-4">
-					<div className="grid gap-2 md:grid-cols-4">
+					<div className="grid gap-2">
 						<input
 							value={search}
 							onChange={event => setSearch(event.target.value)}
 							placeholder="Search requests"
-							className="rounded-md border px-3 py-2 text-sm md:col-span-2"
-						/>
-						<select
-							value={filter}
-							onChange={event => setFilter(event.target.value as RequestStatus | "All")}
 							className="rounded-md border px-3 py-2 text-sm"
-						>
-							<option value="All">All statuses</option>
-							<option value="Draft">Draft</option>
-							<option value="Submitted">Submitted</option>
-							<option value="Approved">Approved</option>
-							<option value="Issued">Issued</option>
-							<option value="Cancelled">Cancelled</option>
-						</select>
+						/>
+						<StepperTabs
+							value={filter}
+							onValueChange={value => setFilter(value as RequestStatus | "All")}
+							items={[
+								{ value: "All", label: "All", count: summary.total },
+								{ value: "Draft", label: "Draft", count: summary.draft },
+								{ value: "Submitted", label: "Submitted", count: summary.submitted },
+								{ value: "Approved", label: "Approved", count: summary.approved },
+								{ value: "Issued", label: "Issued", count: summary.issued },
+								{ value: "Cancelled", label: "Cancelled", count: summary.cancelled },
+							]}
+						/>
 					</div>
 					<div
 						key={`${filter}-${search}-${page}`}

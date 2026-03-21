@@ -9,6 +9,7 @@ import { DataTableRowActions } from "@/core/components/data-table/data-table-row
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
@@ -126,7 +127,7 @@ export default function Page() {
 	})
 
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState<"All" | ReturnDeliveryStatus>("All")
+	const [statusFilter, setStatusFilter] = useState<ReturnDeliveryStatus>("In Transit")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
 	const [viewRow, setViewRow] = useState<ReturnDeliveryRecord | null>(null)
@@ -136,15 +137,22 @@ export default function Page() {
 
 	const filteredRows = useMemo(() => {
 		return rows.filter(row => {
-			const matchedStatus = statusFilter === "All" || row.status === statusFilter
 			const haystack = `${row.returnNo} ${row.risNo} ${row.stockNo} ${row.description} ${row.requestedByName}`.toLowerCase()
 			const matchedSearch = search.trim().length === 0 || haystack.includes(search.toLowerCase())
-			return matchedStatus && matchedSearch
+			return row.status === statusFilter && matchedSearch
 		})
 	}, [rows, search, statusFilter])
 
 	const inTransitCount = useMemo(
 		() => rows.filter(row => row.status === "In Transit").length,
+		[rows]
+	)
+	const receivedCount = useMemo(
+		() => rows.filter(row => row.status === "Received by Supply").length,
+		[rows]
+	)
+	const cancelledCount = useMemo(
+		() => rows.filter(row => row.status === "Cancelled").length,
 		[rows]
 	)
 
@@ -276,16 +284,21 @@ export default function Page() {
 							placeholder="Search return ref, RIS, stock no, description, requester"
 							className="rounded-md border px-3 py-2 text-sm md:col-span-3"
 						/>
-						<select
+						<div className="text-xs text-muted-foreground md:text-right">
+							Showing: <span className="font-medium text-foreground">{statusFilter}</span>
+						</div>
+					</div>
+
+					<div className="mt-3">
+						<StepperTabs
 							value={statusFilter}
-							onChange={event => setStatusFilter(event.target.value as "All" | ReturnDeliveryStatus)}
-							className="rounded-md border px-3 py-2 text-sm"
-						>
-							<option value="All">All Status</option>
-							<option value="In Transit">In Transit</option>
-							<option value="Received by Supply">Received by Supply</option>
-							<option value="Cancelled">Cancelled</option>
-						</select>
+							onValueChange={value => setStatusFilter(value as ReturnDeliveryStatus)}
+							items={[
+								{ value: "In Transit", label: "In Transit", count: inTransitCount },
+								{ value: "Received by Supply", label: "Received", count: receivedCount },
+								{ value: "Cancelled", label: "Cancelled", count: cancelledCount },
+							]}
+						/>
 					</div>
 
 					<div className="mt-4 overflow-x-auto">
