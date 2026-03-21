@@ -1456,6 +1456,9 @@ const regSpiRows = Array.from({ length: 5 }, (_, i) => ({
 const issuedItemRows = inventoryPageItems.slice(0, 12).map((inventoryRow, i) => {
 	const risRow = requisitionAndIssueSlipRows[i % requisitionAndIssueSlipRows.length]
 	const catalogItem = catalogItems.find(item => item.stockNo === inventoryRow.itemCode)
+	const isSuppliesCategory =
+		(catalogItem?.category ?? "").toLowerCase() === "supplies" ||
+		inventoryRow.category.toLowerCase().includes("supplies")
 	const enduser = enduserUsers[i % Math.max(1, enduserUsers.length)] ?? userRows[3]
 	const userOffice = officeRows.find(office => office.id === enduser?.officeId)
 	const userDepartment = departmentRows.find(
@@ -1465,6 +1468,14 @@ const issuedItemRows = inventoryPageItems.slice(0, 12).map((inventoryRow, i) => 
 	const baseBatch = `GAM-BATCH-${String(i + 1).padStart(4, "0")}`
 	const splitQty = issuedQty > 1 ? issuedQty - 1 : issuedQty
 	const hasSecondBatch = issuedQty > 1
+	const primaryExpiryOffsetDays = i % 4 === 0 ? -7 : i % 3 === 0 ? 18 : 120 + i * 6
+	const secondaryExpiryOffsetDays = i % 5 === 0 ? 9 : 180 + i * 4
+	const primaryExpiryDate = isSuppliesCategory
+		? plusDays(primaryExpiryOffsetDays).toISOString().slice(0, 10)
+		: undefined
+	const secondaryExpiryDate = isSuppliesCategory
+		? plusDays(secondaryExpiryOffsetDays).toISOString().slice(0, 10)
+		: undefined
 
 	return {
 		id: `ISSUED-${String(i + 1).padStart(4, "0")}`,
@@ -1493,12 +1504,14 @@ const issuedItemRows = inventoryPageItems.slice(0, 12).map((inventoryRow, i) => 
 			{
 				batchNo: baseBatch,
 				qty: splitQty,
+				expiryDate: primaryExpiryDate,
 			},
 			...(hasSecondBatch
 				? [
 						{
 							batchNo: `GAM-BATCH-${String(i + 6).padStart(4, "0")}`,
 							qty: 1,
+							expiryDate: secondaryExpiryDate,
 						},
 					]
 				: []),

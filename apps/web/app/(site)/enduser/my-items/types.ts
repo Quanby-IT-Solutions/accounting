@@ -24,6 +24,13 @@ export type IssuedItemLog = {
 	fundCluster: string
 	barcode: string
 	status: "Issued" | "Returned"
+	endUserActionStatus?:
+		| "Return Requested"
+		| "Disposal Requested"
+		| "Loss Reported"
+		| "Damage Reported"
+	endUserActionAt?: string
+	endUserActionNote?: string
 	batchAllocations: BatchAllocation[]
 }
 

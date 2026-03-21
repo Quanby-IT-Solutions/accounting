@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useSearchParams } from "next/navigation"
 import {
 	CheckmarkCircle02Icon,
 	File01Icon,
@@ -262,6 +263,51 @@ function buildInitialTableRow(tableFields: GamTableField[]) {
 		acc[field.id] = ""
 		return acc
 	}, {})
+}
+
+function resolveLaunchIntent(
+	searchParams: { get: (key: string) => string | null; toString: () => string },
+	reportCode: string,
+	fields: GamField[],
+	tableFields: GamTableField[]
+) {
+	if (searchParams.get("openCreate") !== "1") return null
+	const targetReport = (searchParams.get("report") ?? "").trim().toUpperCase()
+	if (targetReport && targetReport !== reportCode.toUpperCase()) return null
+
+	const launchId = (searchParams.get("launchId") ?? searchParams.toString()).trim()
+	const formPatch: Record<string, string> = {}
+	const tableRowPatch: Record<string, string> = {}
+
+	for (const field of fields) {
+		const namespacedValue = searchParams.get(`f_${field.id}`)
+		if (namespacedValue !== null) {
+			formPatch[field.id] = namespacedValue
+			continue
+		}
+		const directValue = searchParams.get(field.id)
+		if (directValue !== null) {
+			formPatch[field.id] = directValue
+		}
+	}
+
+	for (const field of tableFields) {
+		const rowValue = searchParams.get(`t0_${field.id}`)
+		if (rowValue !== null) {
+			tableRowPatch[field.id] = rowValue
+			continue
+		}
+		const directValue = searchParams.get(`t_${field.id}`)
+		if (directValue !== null) {
+			tableRowPatch[field.id] = directValue
+		}
+	}
+
+	return {
+		launchId,
+		formPatch,
+		tableRowPatch,
+	}
 }
 
 function formatDateTime(value: string) {
@@ -1143,6 +1189,9 @@ export function GamReportWorkbench({
 	onFieldChange,
 	renderPreview,
 }: GamReportWorkbenchProps) {
+	const searchParams = useSearchParams()
+	const handledLaunchRef = useRef<string | null>(null)
+	const resolvedTableFields = tableFields ?? []
 	const resolvedModuleKey = moduleKey ?? `reports-${reportCode.toLowerCase()}`
 	const schemaMetadata = resolveSchemaMetadata(reportCode, resolvedModuleKey, fields)
 	const initialRowState = useMemo(
@@ -1181,6 +1230,10 @@ export function GamReportWorkbench({
 		if (!Array.isArray(sourceRows)) return []
 		return sourceRows.map((row, index) => normalizeGamRow(row, index, reportCode))
 	}, [useExternalData, externalRows, localRows, builtInitialRows, reportCode])
+	const launchIntent = useMemo(
+		() => resolveLaunchIntent(searchParams, reportCode, fields, resolvedTableFields),
+		[searchParams, reportCode, fields, resolvedTableFields]
+	)
 	const setRows = useExternalData
 		? (((_val: React.SetStateAction<GamRow[]>) => {}) as React.Dispatch<
 				React.SetStateAction<GamRow[]>
@@ -1312,6 +1365,33 @@ export function GamReportWorkbench({
 		setActionReason("")
 		setIsCreateOpen(true)
 	}
+
+	useEffect(() => {
+		if (!launchIntent) return
+		if (handledLaunchRef.current === launchIntent.launchId) return
+
+		const nextForm = {
+			...buildInitialForm(fields),
+			...launchIntent.formPatch,
+		}
+		const baseRows = getInitialTableRowsForReport(reportCode, tableFields)
+		const nextTableRows =
+			resolvedTableFields.length > 0 && Object.keys(launchIntent.tableRowPatch).length > 0
+				? [{ ...buildInitialTableRow(resolvedTableFields), ...launchIntent.tableRowPatch }]
+				: baseRows
+
+		setEditingRowId(null)
+		setViewMode(false)
+		setForm(nextForm)
+		setTableRows(nextTableRows)
+		setFormTab("basic")
+		resetSplcEntryEditor()
+		setFormError(null)
+		setActionError(null)
+		setActionReason("")
+		setIsCreateOpen(true)
+		handledLaunchRef.current = launchIntent.launchId
+	}, [fields, launchIntent, reportCode, resetSplcEntryEditor, resolvedTableFields, tableFields])
 
 	function openEditModal(row: GamRow) {
 		setEditingRowId(row.id)

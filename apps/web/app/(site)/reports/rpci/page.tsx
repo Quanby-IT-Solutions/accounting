@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -72,6 +73,7 @@ function formatDateTime(value: string) {
 }
 
 export default function Page() {
+	const searchParams = useSearchParams()
 	const query = useRpciReportsQuery()
 	const createMutation = useCreateRpciReportMutation()
 	const updateMutation = useUpdateRpciReportMutation()
@@ -92,6 +94,43 @@ export default function Page() {
 	const [lines, setLines] = useState<LineRow[]>([])
 	const [lineDraft, setLineDraft] = useState({ ...EMPTY_LINE_DRAFT })
 	const [formError, setFormError] = useState<string | null>(null)
+	const handledLaunchRef = useRef<string | null>(null)
+
+	const launchPayload = useMemo(() => {
+		if (searchParams.get("openCreate") !== "1") return null
+		const get = (key: string) => (searchParams.get(key) ?? "").trim()
+		const launchId = get("launchId") || searchParams.toString()
+		const reportDate = get("reportDate") || new Date().toISOString().slice(0, 10)
+		const lineArticle = get("lineArticle") || get("category")
+		const lineDescription = get("lineDescription") || get("description")
+		const lineStockNo = get("lineStockNo") || get("stockNo")
+		const lineUnitOfMeasure = get("lineUnitOfMeasure") || get("unit")
+		const lineBalancePerCard = get("lineBalancePerCard") || get("quantity") || "0"
+		const lineUnitValue = get("lineUnitValue") || "0"
+		const lineOnHandPerCount = get("lineOnHandPerCount") || lineBalancePerCard
+		const lineShortageOverage = get("lineShortageOverage") || "0"
+		const lineRemarks = get("lineRemarks")
+		return {
+			launchId,
+			reportDate,
+			entityName: get("entityName"),
+			fundCluster: get("fundCluster"),
+			typeOfInventory: get("category"),
+			accountableOfficer: get("requestedByName"),
+			issuedBy: get("issuedBy"),
+			line: {
+				article: lineArticle,
+				description: lineDescription,
+				stockNo: lineStockNo,
+				unitOfMeasure: lineUnitOfMeasure,
+				balancePerCard: lineBalancePerCard,
+				unitValue: lineUnitValue,
+				onHandPerCount: lineOnHandPerCount,
+				shortageOverage: lineShortageOverage,
+				remarks: lineRemarks,
+			},
+		}
+	}, [searchParams])
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
@@ -118,6 +157,44 @@ export default function Page() {
 	useEffect(() => {
 		if (page > totalPages) setPage(totalPages)
 	}, [page, totalPages])
+
+	useEffect(() => {
+		if (!launchPayload) return
+		if (handledLaunchRef.current === launchPayload.launchId) return
+		setBasicForm({
+			typeOfInventory: launchPayload.typeOfInventory,
+			asAtDate: launchPayload.reportDate,
+			fundCluster: launchPayload.fundCluster,
+			nameOfAccountableOfficer: launchPayload.accountableOfficer,
+			officialDesignation: "End User",
+			entityName: launchPayload.entityName,
+			dateOfAssumption: launchPayload.reportDate,
+			certifiedCorrectBy: launchPayload.issuedBy,
+			approvedBy: launchPayload.issuedBy,
+			verifiedBy: launchPayload.issuedBy,
+		})
+		setLines([
+			{
+				id: "LINE-001",
+				article: launchPayload.line.article,
+				description: launchPayload.line.description,
+				stockNo: launchPayload.line.stockNo,
+				unitOfMeasure: launchPayload.line.unitOfMeasure,
+				balancePerCard: launchPayload.line.balancePerCard,
+				unitValue: launchPayload.line.unitValue,
+				onHandPerCount: launchPayload.line.onHandPerCount,
+				shortageOverage: launchPayload.line.shortageOverage,
+				remarks: launchPayload.line.remarks,
+			},
+		])
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsCreateOpen(true)
+		handledLaunchRef.current = launchPayload.launchId
+	}, [launchPayload])
 
 	function openCreateModal() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })

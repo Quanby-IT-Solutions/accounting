@@ -4,6 +4,22 @@ export function normalize(value: string) {
 	return value.trim().toLowerCase()
 }
 
+export function normalizeCategory(value: string) {
+	return normalize(value)
+}
+
+export function isSuppliesCategory(category: string) {
+	return normalizeCategory(category).includes("supply")
+}
+
+export function isSemiExpendableCategory(category: string) {
+	return normalizeCategory(category).includes("semi")
+}
+
+export function isPpeCategory(category: string) {
+	return normalizeCategory(category).includes("ppe")
+}
+
 export function extractRole(user: unknown): string | null {
 	if (!user || typeof user !== "object" || !("role" in user)) return null
 	const role = (user as { role?: unknown }).role
@@ -113,6 +129,14 @@ export function buildExpirySummary(row: IssuedItemLog): IssuedItemWithExpiry["ex
 	let guidance = "No immediate action."
 	if (row.status === "Returned") {
 		guidance = "Already returned to Supply."
+	} else if (row.endUserActionStatus === "Return Requested") {
+		guidance = "Return request submitted. Waiting for Supply processing."
+	} else if (row.endUserActionStatus === "Disposal Requested") {
+		guidance = "Disposal request submitted. Supply will validate for WMR flow."
+	} else if (row.endUserActionStatus === "Loss Reported") {
+		guidance = "Loss incident submitted. Supply will process the required report."
+	} else if (row.endUserActionStatus === "Damage Reported") {
+		guidance = "Damage incident submitted. Supply will process repair/disposal workflow."
 	} else if (risk === "Expired") {
 		guidance = "Return to Supply now for disposal processing (WMR)."
 	} else if (risk === "Near Expiry") {

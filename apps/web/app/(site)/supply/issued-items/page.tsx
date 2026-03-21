@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -58,6 +59,13 @@ type IssuedItemLog = {
 	fundCluster: string
 	barcode: string
 	status: "Issued" | "Returned"
+	endUserActionStatus?:
+		| "Return Requested"
+		| "Disposal Requested"
+		| "Loss Reported"
+		| "Damage Reported"
+	endUserActionAt?: string
+	endUserActionNote?: string
 	batchAllocations: BatchAllocation[]
 }
 
@@ -122,6 +130,7 @@ function generateId(prefix: string) {
 }
 
 export default function Page() {
+	const router = useRouter()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const userRole = extractRole(session?.user)
 	const createRrspMutation = useCreateRrspReportMutation()
@@ -203,6 +212,190 @@ export default function Page() {
 			readByRoles: [],
 		}
 		setNotifications(prev => [notification, ...prev].slice(0, 200))
+	}
+
+	function setWorkbenchFormPrefill(params: URLSearchParams, fieldId: string, value: string) {
+		params.set(`f_${fieldId}`, value)
+	}
+
+	function setWorkbenchTablePrefill(params: URLSearchParams, fieldId: string, value: string) {
+		params.set(`t0_${fieldId}`, value)
+	}
+
+	function openRequestedReportForm(row: IssuedItemLog) {
+		const request = row.endUserActionStatus
+		if (!request) {
+			toast.info("No pending end-user report request for this item.")
+			return
+		}
+
+		const actionType =
+			request === "Return Requested"
+				? "return"
+				: request === "Disposal Requested"
+					? "disposal"
+					: request === "Loss Reported"
+						? "lost"
+						: "damaged"
+
+		const reportDate = new Date().toISOString().slice(0, 10)
+		const params = new URLSearchParams({
+			openCreate: "1",
+			launchId: generateId("launch"),
+			source: "supply-issued-items",
+			actionType,
+			reportDate,
+			risNo: row.risNo,
+			stockNo: row.stockNo,
+			description: row.description,
+			category: row.category,
+			unit: row.unit,
+			quantity: String(row.issuedQty),
+			entityName: row.officeName,
+			fundCluster: row.fundCluster,
+			departmentOffice: row.division,
+			requestedByName: row.requestedByName,
+			issuedBy: row.issuedBy,
+			issuedDate: row.issuedAt.slice(0, 10),
+			barcode: row.barcode,
+		})
+		const hasExpiry = row.batchAllocations.find(batch => Boolean(batch.expiryDate))?.expiryDate
+		if (hasExpiry) params.set("expiryDate", hasExpiry.slice(0, 10))
+
+		const issuedQty = Number.isFinite(row.issuedQty) ? row.issuedQty : Number(row.issuedQty ?? 0)
+		const prepareRpciParams = () => {
+			const onHandPerCount = actionType === "lost" ? "0" : String(Math.max(issuedQty, 0))
+			const shortageOverage = actionType === "lost" ? String(-Math.max(issuedQty, 0)) : "0"
+			params.set("lineArticle", row.category)
+			params.set("lineDescription", row.description)
+			params.set("lineStockNo", row.stockNo)
+			params.set("lineUnitOfMeasure", row.unit)
+			params.set("lineBalancePerCard", String(Math.max(issuedQty, 0)))
+			params.set("lineUnitValue", "0")
+			params.set("lineOnHandPerCount", onHandPerCount)
+			params.set("lineShortageOverage", shortageOverage)
+		}
+
+		if (actionType === "return") {
+			if (isSemiExpendableCategory(row.category)) {
+				router.push(`/reports/rrsp?${params.toString()}`)
+				return
+			}
+			if (isPpeCategory(row.category)) {
+				setWorkbenchFormPrefill(params, "entityName", row.officeName)
+				setWorkbenchFormPrefill(params, "fundCluster", row.fundCluster)
+				setWorkbenchFormPrefill(
+					params,
+					"fromAccountableOfficerAgencyFundCluster",
+					row.requestedByName
+				)
+				setWorkbenchFormPrefill(
+					params,
+					"toAccountableOfficerAgencyFundCluster",
+					row.issuedBy || "Supply Officer"
+				)
+				setWorkbenchFormPrefill(params, "ptrDate", reportDate)
+				setWorkbenchFormPrefill(params, "transferType", "Reassignment")
+				setWorkbenchFormPrefill(
+					params,
+					"reasonForTransfer",
+					"Returned to supply based on end-user request."
+				)
+				setWorkbenchTablePrefill(params, "dateAcquired", row.issuedAt.slice(0, 10) || reportDate)
+				setWorkbenchTablePrefill(params, "propertyNo", row.stockNo)
+				setWorkbenchTablePrefill(params, "description", row.description)
+				setWorkbenchTablePrefill(params, "amount", "0")
+				setWorkbenchTablePrefill(params, "conditionOfPpe", "Serviceable")
+				router.push(`/reports/ptr?${params.toString()}`)
+				return
+			}
+			prepareRpciParams()
+			params.set("lineRemarks", "Return requested by end user.")
+			router.push(`/reports/rpci?${params.toString()}`)
+			return
+		}
+
+		if (actionType === "lost") {
+			if (isSemiExpendableCategory(row.category)) {
+				params.set("statusOfProperty", "Lost")
+				router.push(`/reports/rlsddsp?${params.toString()}`)
+				return
+			}
+			if (isPpeCategory(row.category)) {
+				setWorkbenchFormPrefill(params, "entityName", row.officeName)
+				setWorkbenchFormPrefill(params, "fundCluster", row.fundCluster)
+				setWorkbenchFormPrefill(params, "departmentOffice", row.division)
+				setWorkbenchFormPrefill(params, "accountableOfficer", row.requestedByName)
+				setWorkbenchFormPrefill(params, "designation", "End User")
+				setWorkbenchFormPrefill(params, "policeNotified", "No")
+				setWorkbenchFormPrefill(params, "policeNotifiedDate", reportDate)
+				setWorkbenchFormPrefill(params, "parNo", row.risNo)
+				setWorkbenchFormPrefill(params, "parDate", row.issuedAt.slice(0, 10) || reportDate)
+				setWorkbenchFormPrefill(params, "statusOfProperty", "Lost")
+				setWorkbenchFormPrefill(params, "propertyNo", row.stockNo)
+				setWorkbenchFormPrefill(params, "description", row.description)
+				setWorkbenchFormPrefill(params, "acquisitionCost", "0")
+				setWorkbenchFormPrefill(params, "circumstance", "End user reported item as lost.")
+				setWorkbenchFormPrefill(params, "accountableOfficerSignature", row.requestedByName)
+				setWorkbenchFormPrefill(
+					params,
+					"immediateSupervisorSignature",
+					row.issuedBy || "Supply Officer"
+				)
+				setWorkbenchFormPrefill(params, "immediateSupervisorDate", reportDate)
+				setWorkbenchFormPrefill(params, "dateIssued", reportDate)
+				router.push(`/reports/rlsddp?${params.toString()}`)
+				return
+			}
+			prepareRpciParams()
+			params.set("lineRemarks", "Item reported lost by end user.")
+			router.push(`/reports/rpci?${params.toString()}`)
+			return
+		}
+
+		if (actionType === "damaged") {
+			if (isSemiExpendableCategory(row.category)) {
+				params.set("statusOfProperty", "Damaged")
+				router.push(`/reports/rlsddsp?${params.toString()}`)
+				return
+			}
+			if (isPpeCategory(row.category)) {
+				setWorkbenchFormPrefill(params, "entityName", row.officeName)
+				setWorkbenchFormPrefill(params, "fundCluster", row.fundCluster)
+				setWorkbenchFormPrefill(params, "departmentOffice", row.division)
+				setWorkbenchFormPrefill(params, "accountableOfficer", row.requestedByName)
+				setWorkbenchFormPrefill(params, "designation", "End User")
+				setWorkbenchFormPrefill(params, "policeNotified", "No")
+				setWorkbenchFormPrefill(params, "policeNotifiedDate", reportDate)
+				setWorkbenchFormPrefill(params, "parNo", row.risNo)
+				setWorkbenchFormPrefill(params, "parDate", row.issuedAt.slice(0, 10) || reportDate)
+				setWorkbenchFormPrefill(params, "statusOfProperty", "Damaged")
+				setWorkbenchFormPrefill(params, "propertyNo", row.stockNo)
+				setWorkbenchFormPrefill(params, "description", row.description)
+				setWorkbenchFormPrefill(params, "acquisitionCost", "0")
+				setWorkbenchFormPrefill(params, "circumstance", "End user reported item as damaged.")
+				setWorkbenchFormPrefill(params, "accountableOfficerSignature", row.requestedByName)
+				setWorkbenchFormPrefill(
+					params,
+					"immediateSupervisorSignature",
+					row.issuedBy || "Supply Officer"
+				)
+				setWorkbenchFormPrefill(params, "immediateSupervisorDate", reportDate)
+				setWorkbenchFormPrefill(params, "dateIssued", reportDate)
+				router.push(`/reports/rlsddp?${params.toString()}`)
+				return
+			}
+			if (isSuppliesCategory(row.category)) {
+				router.push(`/reports/wmr?${params.toString()}`)
+				return
+			}
+			prepareRpciParams()
+			params.set("lineRemarks", "Item reported damaged by end user.")
+			router.push(`/reports/rpci?${params.toString()}`)
+			return
+		}
+
+		router.push(`/reports/wmr?${params.toString()}`)
 	}
 
 	function findIcsNoForRow(row: IssuedItemLog) {
@@ -604,6 +797,24 @@ export default function Page() {
 
 	function getRowActions(row: IssuedItemLog) {
 		if (row.status === "Returned") return []
+		if (row.endUserActionStatus) {
+			const label =
+				row.endUserActionStatus === "Return Requested"
+					? "Open Return Report Form"
+					: row.endUserActionStatus === "Disposal Requested"
+						? "Open Disposal Report Form"
+						: row.endUserActionStatus === "Loss Reported"
+							? "Open Loss Report Form"
+							: "Open Damage Report Form"
+			return [
+				{
+					label,
+					onClick: (target: IssuedItemLog) => {
+						openRequestedReportForm(target)
+					},
+				},
+			]
+		}
 		if (isSuppliesCategory(row.category)) {
 			return [
 				{
@@ -711,13 +922,14 @@ export default function Page() {
 									<th className="px-3 py-2 text-left">Issued At</th>
 									<th className="px-3 py-2 text-left">Batches</th>
 									<th className="px-3 py-2 text-left">Status</th>
+									<th className="px-3 py-2 text-left">End User Request</th>
 									<th className="px-3 py-2 text-left">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
 								{paginatedRows.length === 0 && (
 									<tr>
-										<td colSpan={9} className="px-3 py-8 text-center text-sm text-muted-foreground">
+										<td colSpan={10} className="px-3 py-8 text-center text-sm text-muted-foreground">
 											No issued items found.
 										</td>
 									</tr>
@@ -782,6 +994,18 @@ export default function Page() {
 											>
 												{row.status}
 											</Badge>
+										</td>
+										<td className="px-3 py-2 text-xs text-slate-700">
+											{row.endUserActionStatus ? (
+												<div>
+													<p className="font-medium">{row.endUserActionStatus}</p>
+													{row.endUserActionAt ? (
+														<p className="text-muted-foreground">{formatDateTime(row.endUserActionAt)}</p>
+													) : null}
+												</div>
+											) : (
+												<span className="text-muted-foreground">No pending request</span>
+											)}
 										</td>
 										<td className="px-3 py-2">
 											<DataTableRowActions

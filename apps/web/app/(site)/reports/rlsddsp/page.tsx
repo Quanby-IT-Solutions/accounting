@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -72,6 +73,7 @@ function sliceDate(value?: string) {
 }
 
 export default function Page() {
+	const searchParams = useSearchParams()
 	const query = useRlsddspReportsQuery()
 	const createMutation = useCreateRlsddspReportMutation()
 	const updateMutation = useUpdateRlsddspReportMutation()
@@ -90,10 +92,74 @@ export default function Page() {
 	const [pageSize, setPageSize] = useState(10)
 	const [form, setForm] = useState<FormState>({ ...EMPTY_FORM })
 	const [formError, setFormError] = useState<string | null>(null)
+	const handledLaunchRef = useRef<string | null>(null)
+
+	const launchPayload = useMemo(() => {
+		if (searchParams.get("openCreate") !== "1") return null
+		const get = (key: string) => (searchParams.get(key) ?? "").trim()
+		const launchId = get("launchId") || searchParams.toString()
+		const reportDate = get("reportDate") || new Date().toISOString().slice(0, 10)
+		const actionType = get("actionType")
+		const statusOfProperty =
+			get("statusOfProperty") ||
+			(actionType === "lost" ? "Lost" : actionType === "damaged" ? "Damaged" : "")
+		return {
+			launchId,
+			reportDate,
+			entityName: get("entityName"),
+			fundCluster: get("fundCluster"),
+			departmentOffice: get("departmentOffice"),
+			accountableOfficer: get("requestedByName"),
+			designation: "End User",
+			statusOfProperty,
+			propertyNo: get("stockNo"),
+			description: get("description"),
+			icsNo: get("icsNo"),
+			issuedBy: get("issuedBy"),
+			risNo: get("risNo"),
+		}
+	}, [searchParams])
 
 	function setField<K extends keyof FormState>(key: K, value: FormState[K]) {
 		setForm(prev => ({ ...prev, [key]: value }))
 	}
+
+	useEffect(() => {
+		if (!launchPayload) return
+		if (handledLaunchRef.current === launchPayload.launchId) return
+		setForm({
+			...EMPTY_FORM,
+			entityName: launchPayload.entityName,
+			fundCluster: launchPayload.fundCluster,
+			departmentOffice: launchPayload.departmentOffice,
+			accountableOfficer: launchPayload.accountableOfficer,
+			designation: launchPayload.designation,
+			policeNotified: "No",
+			policeNotifiedDate: launchPayload.reportDate,
+			rlsddspDate: launchPayload.reportDate,
+			icsNo: launchPayload.icsNo,
+			icsDate: launchPayload.reportDate,
+			statusOfProperty: launchPayload.statusOfProperty,
+			propertyNo: launchPayload.propertyNo,
+			description: launchPayload.description,
+			acquisitionCost: "0",
+			circumstances: launchPayload.risNo
+				? `Raised from issued item ${launchPayload.risNo} (${launchPayload.statusOfProperty || "incident"}).`
+				: "Raised from issued item incident.",
+			accountableOfficerSignature: launchPayload.accountableOfficer,
+			accountableOfficerDate: launchPayload.reportDate,
+			immediateSupervisorSignature: launchPayload.issuedBy,
+			immediateSupervisorDate: launchPayload.reportDate,
+			swornDate: launchPayload.reportDate,
+			idDateIssued: launchPayload.reportDate,
+		})
+		setFormError(null)
+		setActiveTab("general")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsModalOpen(true)
+		handledLaunchRef.current = launchPayload.launchId
+	}, [launchPayload])
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {

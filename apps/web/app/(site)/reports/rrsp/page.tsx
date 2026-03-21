@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -81,6 +82,7 @@ function toSchemaItems(rows: ItemRow[]) {
 }
 
 export default function Page() {
+	const searchParams = useSearchParams()
 	const query = useRrspReportsQuery()
 	const createMutation = useCreateRrspReportMutation()
 	const updateMutation = useUpdateRrspReportMutation()
@@ -101,6 +103,61 @@ export default function Page() {
 	const [itemDraft, setItemDraft] = useState({ ...EMPTY_ITEM_DRAFT })
 	const [formError, setFormError] = useState<string | null>(null)
 	const [pageSize, setPageSize] = useState(10)
+	const handledLaunchRef = useRef<string | null>(null)
+
+	const launchPayload = useMemo(() => {
+		if (searchParams.get("openCreate") !== "1") return null
+		const get = (key: string) => (searchParams.get(key) ?? "").trim()
+		const launchId = get("launchId") || searchParams.toString()
+		const reportDate = get("reportDate") || new Date().toISOString().slice(0, 10)
+		const quantity = get("quantity") || "1"
+		return {
+			launchId,
+			entityName: get("entityName"),
+			reportDate,
+			returnedBy: get("requestedByName"),
+			receivedBy: get("issuedBy"),
+			stockNo: get("stockNo"),
+			description: get("description"),
+			quantity,
+			icsNo: get("icsNo"),
+			endUser: get("requestedByName"),
+			risNo: get("risNo"),
+		}
+	}, [searchParams])
+
+	useEffect(() => {
+		if (!launchPayload) return
+		if (handledLaunchRef.current === launchPayload.launchId) return
+		setBasicForm({
+			entityName: launchPayload.entityName,
+			reportDate: launchPayload.reportDate,
+			rrspNo: "",
+			returnedBy: launchPayload.returnedBy,
+			returnedDate: launchPayload.reportDate,
+			receivedBy: launchPayload.receivedBy,
+			receivedDate: launchPayload.reportDate,
+		})
+		setItems([
+			{
+				id: "ITEM-001",
+				itemDescription: launchPayload.description || launchPayload.stockNo,
+				quantity: launchPayload.quantity,
+				icsNo: launchPayload.icsNo,
+				endUser: launchPayload.endUser,
+				remarks: launchPayload.risNo
+					? `Raised from issued item ${launchPayload.risNo}`
+					: "Raised from issued item action",
+			},
+		])
+		setItemDraft({ ...EMPTY_ITEM_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsCreateOpen(true)
+		handledLaunchRef.current = launchPayload.launchId
+	}, [launchPayload])
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {

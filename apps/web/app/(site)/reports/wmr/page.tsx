@@ -1,6 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import {
 	CheckmarkCircle02Icon,
 	File01Icon,
@@ -136,6 +137,7 @@ function toWmrRecord(raw: any): WmrRecord {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function Page() {
+	const searchParams = useSearchParams()
 	// ── Data state ───────────────────────────────────────────────────────────
 	const [records, setRecords] = useState<WmrRecord[]>([])
 	const [isLoading, setIsLoading] = useState(true)
@@ -157,6 +159,7 @@ export default function Page() {
 	const [form, setForm] = useState<WmrBasicForm>({ ...EMPTY_BASIC_FORM })
 	const [formError, setFormError] = useState<string | null>(null)
 	const [isSaving, setIsSaving] = useState(false)
+	const handledLaunchRef = useRef<string | null>(null)
 
 	// ── Load records ─────────────────────────────────────────────────────────
 	const loadRecords = useCallback(async () => {
@@ -177,6 +180,28 @@ export default function Page() {
 	}, [loadRecords])
 
 	// ── Derived data ─────────────────────────────────────────────────────────
+	const launchPayload = useMemo(() => {
+		if (searchParams.get("openCreate") !== "1") return null
+		const get = (key: string) => (searchParams.get(key) ?? "").trim()
+		const launchId = get("launchId") || searchParams.toString()
+		const reportDate = get("reportDate") || new Date().toISOString().slice(0, 10)
+		const actionType = get("actionType")
+		const fallbackWasteType = actionType === "damaged" ? "Damaged Goods" : "Expired Supplies"
+		return {
+			launchId,
+			reportDate,
+			entityName: get("entityName"),
+			stockNo: get("stockNo"),
+			description: get("description"),
+			quantity: get("quantity") || "1",
+			risNo: get("risNo"),
+			sourceProcess: get("wmrSourceProcess") || "Other",
+			wasteType: get("wmrWasteType") || fallbackWasteType,
+			disposition: get("wmrDisposition") || "Disposal",
+			expiryDate: get("expiryDate"),
+		}
+	}, [searchParams])
+
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
 			const matchedStatus = statusFilter === "All" || record.status === statusFilter
@@ -214,6 +239,31 @@ export default function Page() {
 		setFormError(null)
 		setIsCreateOpen(true)
 	}
+
+	useEffect(() => {
+		if (!launchPayload) return
+		if (handledLaunchRef.current === launchPayload.launchId) return
+		setEditingId(null)
+		setWmrNo(generateWmrNo(records.length + 1))
+		setForm({
+			...EMPTY_BASIC_FORM,
+			schoolStorageName: launchPayload.entityName,
+			reportDate: launchPayload.reportDate,
+			item: launchPayload.description || launchPayload.stockNo,
+			quantity: launchPayload.quantity,
+			description: launchPayload.expiryDate
+				? `${launchPayload.description} (expiry: ${launchPayload.expiryDate})`
+				: launchPayload.description,
+			sourceProcess: launchPayload.sourceProcess,
+			wasteType: launchPayload.wasteType,
+			assessedValue: "0",
+			disposition: launchPayload.disposition,
+			referenceDoc: launchPayload.risNo,
+		})
+		setFormError(null)
+		setIsCreateOpen(true)
+		handledLaunchRef.current = launchPayload.launchId
+	}, [launchPayload, records.length])
 
 	function openEditModal(record: WmrRecord) {
 		setEditingId(record.id)
