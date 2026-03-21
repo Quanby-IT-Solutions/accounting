@@ -106,6 +106,7 @@ export const supplyNavItems: NavMainItem[] = [
 ]
 
 export const inspectionNavItems: NavMainItem[] = [
+	{ title: "Issued Items Tracker", url: "/supply/issued-items", icon: ClipboardList },
 	{ title: "Inspection and Acceptance Report", url: "/reports/iar", icon: ClipboardCheck, badge: "IAR" },
 	{ title: "Report on the Physical Count of Inventories", url: "/reports/rpci", icon: ClipboardList, badge: "RPCI" },
 	{ title: "Report on the Physical Count of PPE", url: "/reports/rpcppe", icon: ClipboardList, badge: "RPCPPE" },

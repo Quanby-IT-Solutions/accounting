@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -73,6 +74,7 @@ function formatDateTime(value: string) {
 }
 
 export default function Page() {
+	const searchParams = useSearchParams()
 	const query = useRpcppeReportsQuery()
 	const createMutation = useCreateRpcppeReportMutation()
 	const updateMutation = useUpdateRpcppeReportMutation()
@@ -93,6 +95,38 @@ export default function Page() {
 	const [lines, setLines] = useState<LineRow[]>([])
 	const [lineDraft, setLineDraft] = useState({ ...EMPTY_LINE_DRAFT })
 	const [formError, setFormError] = useState<string | null>(null)
+	const handledLaunchRef = useRef<string | null>(null)
+
+	const launchPayload = useMemo(() => {
+		if (searchParams.get("openCreate") !== "1") return null
+		const get = (key: string) => (searchParams.get(key) ?? "").trim()
+		const launchId = get("launchId") || searchParams.toString()
+		const reportDate = get("reportDate") || new Date().toISOString().slice(0, 10)
+		const quantity = Number(get("quantity") || "0")
+		const onHand = get("lineOnHandPerCount")
+		const shortage = get("lineShortageOverage")
+		const onHandQty = onHand || (quantity > 0 ? String(quantity) : "0")
+		const shortageQty = shortage || "0"
+		return {
+			launchId,
+			reportDate,
+			typeOfPropertyPlantEquipment: get("category") || "PPE",
+			fundCluster: get("fundCluster"),
+			accountableOfficer: get("requestedByName"),
+			entityName: get("entityName"),
+			issuedBy: get("issuedBy"),
+			article: get("lineArticle") || get("category"),
+			description: get("lineDescription") || get("description"),
+			propertyNumber: get("lineStockNo") || get("stockNo"),
+			unitOfMeasure: get("lineUnitOfMeasure") || get("unit"),
+			unitValue: get("lineUnitValue") || "0",
+			quantityPerPropertyCard: get("lineBalancePerCard") || String(Math.max(quantity, 0)),
+			quantityPerPhysicalCount: onHandQty,
+			shortageOverageQuantity: shortageQty,
+			shortageOverageValue: "0",
+			remarks: get("lineRemarks") || "Generated from supply issued-item flow.",
+		}
+	}, [searchParams])
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
@@ -119,6 +153,49 @@ export default function Page() {
 		const start = (page - 1) * pageSize
 		return filteredRecords.slice(start, start + pageSize)
 	}, [filteredRecords, page, pageSize])
+
+	useEffect(() => {
+		const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
+		if (page > totalPages) setPage(totalPages)
+	}, [filteredRecords.length, page, pageSize])
+
+	useEffect(() => {
+		if (!launchPayload) return
+		if (handledLaunchRef.current === launchPayload.launchId) return
+		setBasicForm({
+			typeOfPropertyPlantEquipment: launchPayload.typeOfPropertyPlantEquipment,
+			fundCluster: launchPayload.fundCluster,
+			nameOfAccountableOfficer: launchPayload.accountableOfficer,
+			officialDesignation: "End User",
+			entityName: launchPayload.entityName,
+			dateOfAssumption: launchPayload.reportDate,
+			inventoryCommitteeSignature: launchPayload.issuedBy,
+			headOfAgencySignature: launchPayload.issuedBy,
+			coaRepresentativeSignature: launchPayload.issuedBy,
+		})
+		setLines([
+			{
+				id: "LINE-001",
+				article: launchPayload.article,
+				description: launchPayload.description,
+				propertyNumber: launchPayload.propertyNumber,
+				unitOfMeasure: launchPayload.unitOfMeasure,
+				unitValue: launchPayload.unitValue,
+				quantityPerPropertyCard: launchPayload.quantityPerPropertyCard,
+				quantityPerPhysicalCount: launchPayload.quantityPerPhysicalCount,
+				shortageOverageQuantity: launchPayload.shortageOverageQuantity,
+				shortageOverageValue: launchPayload.shortageOverageValue,
+				remarks: launchPayload.remarks,
+			},
+		])
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsModalOpen(true)
+		handledLaunchRef.current = launchPayload.launchId
+	}, [launchPayload])
 
 	function openCreateModal() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })

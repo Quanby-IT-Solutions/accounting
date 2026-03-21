@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -65,6 +66,7 @@ function formatDateTime(value: string) {
 }
 
 export default function Page() {
+	const searchParams = useSearchParams()
 	const query = useItrReportsQuery()
 	const createMutation = useCreateItrReportMutation()
 	const updateMutation = useUpdateItrReportMutation()
@@ -86,6 +88,27 @@ export default function Page() {
 	const [itemDraft, setItemDraft] = useState({ ...EMPTY_ITEM_DRAFT })
 	const [formError, setFormError] = useState<string | null>(null)
 	const [pageSize, setPageSize] = useState(10)
+	const handledLaunchRef = useRef<string | null>(null)
+
+	const launchPayload = useMemo(() => {
+		if (searchParams.get("openCreate") !== "1") return null
+		const get = (key: string) => (searchParams.get(key) ?? "").trim()
+		const launchId = get("launchId") || searchParams.toString()
+		const reportDate = get("reportDate") || new Date().toISOString().slice(0, 10)
+		return {
+			launchId,
+			reportDate,
+			entityName: get("entityName"),
+			fundCluster: get("fundCluster"),
+			fromOfficer: get("requestedByName"),
+			toOfficer: get("issuedBy"),
+			transferType: get("transferType") || "Reassignment",
+			itemNo: get("stockNo"),
+			icsNo: get("icsNo"),
+			description: get("description"),
+			amount: get("amount") || "0",
+		}
+	}, [searchParams])
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
@@ -112,6 +135,38 @@ export default function Page() {
 	useEffect(() => {
 		if (page > totalPages) setPage(totalPages)
 	}, [page, totalPages])
+
+	useEffect(() => {
+		if (!launchPayload) return
+		if (handledLaunchRef.current === launchPayload.launchId) return
+		setBasicForm({
+			entityName: launchPayload.entityName,
+			fundCluster: launchPayload.fundCluster,
+			fromAccountableOfficer: launchPayload.fromOfficer,
+			toAccountableOfficer: launchPayload.toOfficer,
+			transferDate: launchPayload.reportDate,
+			transferType: launchPayload.transferType,
+		})
+		setItems([
+			{
+				id: "ITEM-001",
+				dateAcquired: launchPayload.reportDate,
+				itemNo: launchPayload.itemNo,
+				icsNo: launchPayload.icsNo,
+				icsDate: launchPayload.reportDate,
+				description: launchPayload.description,
+				amount: launchPayload.amount,
+				conditionOfInventory: "Serviceable",
+			},
+		])
+		setItemDraft({ ...EMPTY_ITEM_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsCreateOpen(true)
+		handledLaunchRef.current = launchPayload.launchId
+	}, [launchPayload])
 
 	function openCreateModal() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })

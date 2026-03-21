@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -95,6 +96,7 @@ function calcCarryingAmount(totalCost: string, accDepr: string, accImpair: strin
 }
 
 export default function Page() {
+	const searchParams = useSearchParams()
 	const query = useIiruspReportsQuery()
 	const createMutation = useCreateIiruspReportMutation()
 	const updateMutation = useUpdateIiruspReportMutation()
@@ -115,6 +117,40 @@ export default function Page() {
 	const [items, setItems] = useState<ItemRow[]>([])
 	const [itemDraft, setItemDraft] = useState({ ...EMPTY_ITEM_DRAFT })
 	const [formError, setFormError] = useState<string | null>(null)
+	const handledLaunchRef = useRef<string | null>(null)
+
+	const launchPayload = useMemo(() => {
+		if (searchParams.get("openCreate") !== "1") return null
+		const get = (key: string) => (searchParams.get(key) ?? "").trim()
+		const launchId = get("launchId") || searchParams.toString()
+		const reportDate = get("reportDate") || new Date().toISOString().slice(0, 10)
+		const quantity = get("quantity") || "1"
+		const unitCost = get("unitCost") || "0"
+		const totalCost = calcTotalCost(quantity, unitCost)
+		const carryingAmount = calcCarryingAmount(totalCost, "0", "0")
+		return {
+			launchId,
+			reportDate,
+			entityName: get("entityName"),
+			accountableOfficer: get("requestedByName"),
+			station: get("departmentOffice") || get("entityName"),
+			fundCluster: get("fundCluster"),
+			actionType: get("actionType"),
+			item: {
+				inventory: get("category") || "Semi-Expendable",
+				dateAcquired: get("issuedDate") || reportDate,
+				particularsArticles: get("description"),
+				propertyNo: get("stockNo"),
+				qty: quantity,
+				unitCost,
+				totalCost,
+				accumulatedDepreciation: "0",
+				accumulatedImpairmentLosses: "0",
+				carryingAmount,
+				remarks: get("lineRemarks") || "Generated from supply issued-item flow.",
+			},
+		}
+	}, [searchParams])
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
@@ -141,6 +177,50 @@ export default function Page() {
 	useEffect(() => {
 		if (page > totalPages) setPage(totalPages)
 	}, [page, totalPages])
+
+	useEffect(() => {
+		if (!launchPayload) return
+		if (handledLaunchRef.current === launchPayload.launchId) return
+		setBasicForm({
+			entityName: launchPayload.entityName,
+			nameOfAccountableOfficer: launchPayload.accountableOfficer,
+			designation: "End User",
+			station: launchPayload.station,
+			fundCluster: launchPayload.fundCluster,
+			disposal: launchPayload.actionType === "disposal" ? "1" : "0",
+			sale: "0",
+			transfer: launchPayload.actionType === "return" ? "1" : "0",
+			destruction: launchPayload.actionType === "damaged" ? "1" : "0",
+			others: launchPayload.actionType === "lost" ? "Lost item incident" : "",
+			total: "0",
+			appraisedValue: "0",
+			recordOfSalesOrNo: "",
+			recordOfSalesAmount: "0",
+		})
+		setItems([
+			{
+				id: "ITEM-001",
+				inventory: launchPayload.item.inventory,
+				dateAcquired: launchPayload.item.dateAcquired,
+				particularsArticles: launchPayload.item.particularsArticles,
+				propertyNo: launchPayload.item.propertyNo,
+				qty: launchPayload.item.qty,
+				unitCost: launchPayload.item.unitCost,
+				totalCost: launchPayload.item.totalCost,
+				accumulatedDepreciation: launchPayload.item.accumulatedDepreciation,
+				accumulatedImpairmentLosses: launchPayload.item.accumulatedImpairmentLosses,
+				carryingAmount: launchPayload.item.carryingAmount,
+				remarks: launchPayload.item.remarks,
+			},
+		])
+		setItemDraft({ ...EMPTY_ITEM_DRAFT })
+		setFormError(null)
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsCreateOpen(true)
+		handledLaunchRef.current = launchPayload.launchId
+	}, [launchPayload])
 
 	// Auto-calc totalCost and carryingAmount from draft
 	useEffect(() => {
