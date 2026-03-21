@@ -758,9 +758,9 @@ export default function Page() {
 											"Quantity", "Description", "Record of Sales",
 											"Official Receipt No.", "Date", "Amount",
 											"Status", "Trail", "Actions",
-										].map(h => (
+										].map((h, index) => (
 											<th
-												key={h}
+												key={`${h}-${index}`}
 												className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-gray-600 dark:text-gray-300"
 											>
 												{h}

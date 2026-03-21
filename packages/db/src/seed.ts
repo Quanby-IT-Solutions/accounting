@@ -619,6 +619,7 @@ const pageModuleKeys = [
 	"enduser-inventory-items",
 	"supply-issued-items",
 	"enduser-issued-items",
+	"return-delivery-tracking",
 ]
 
 function standardWorkbenchFieldSpecs(): FieldSpec[] {
@@ -824,6 +825,19 @@ const customFieldCatalog: Record<string, FieldSpec[]> = {
 		{ key: "issued_at", label: "Issued At", dataType: "date", required: true },
 		{ key: "requested_by_name", label: "Requested By", dataType: "text", required: true },
 		{ key: "status", label: "Status", dataType: "status", required: true },
+	],
+	"return-delivery-tracking": [
+		{ key: "return_no", label: "Return Ref", dataType: "text", required: true },
+		{ key: "ris_no", label: "RIS No.", dataType: "text", required: true },
+		{ key: "issued_item_id", label: "Issued Item ID", dataType: "text", required: true },
+		{ key: "stock_no", label: "Stock No.", dataType: "text", required: true },
+		{ key: "description", label: "Description", dataType: "text", required: true },
+		{ key: "requested_qty", label: "Requested Qty", dataType: "number", required: true },
+		{ key: "requested_by_name", label: "Requested By", dataType: "text", required: true },
+		{ key: "requested_at", label: "Requested At", dataType: "date", required: true },
+		{ key: "status", label: "Status", dataType: "status", required: true },
+		{ key: "received_by", label: "Received By", dataType: "text" },
+		{ key: "received_at", label: "Received At", dataType: "date" },
 	],
 }
 
@@ -1618,6 +1632,58 @@ const issuedItemRows = Array.from({ length: 24 }, (_, i) => {
 		],
 	}
 })
+
+const returnDeliveryRows = issuedItemRows
+	.filter(
+		row =>
+			row.requestedByRole === "enduser" &&
+			(row.endUserActionStatus === "Return Requested" || row.status === "Returned")
+	)
+	.slice(0, 14)
+	.map((row, i) => {
+		const requestedAt = row.endUserActionAt ?? row.issuedAt
+		const requestedAtMs = new Date(requestedAt).getTime()
+		const receiveDelayMs = (6 + i) * 60 * 60 * 1000
+		const markAsReceived = row.status === "Returned" || i % 4 === 0
+		const receivedAtIso = markAsReceived
+			? new Date(requestedAtMs + receiveDelayMs).toISOString()
+			: undefined
+		const receivingOfficer =
+			generatedSupplyUserRows[i % Math.max(1, generatedSupplyUserRows.length)]?.name ??
+			userRows[1]?.name ??
+			"Supply Officer"
+		return {
+			id: `RET-DEL-${String(i + 1).padStart(4, "0")}`,
+			returnNo: `RET-2026-${String(i + 1).padStart(4, "0")}`,
+			issuedItemId: row.id,
+			risNo: row.risNo,
+			risRecordId: row.risRecordId,
+			stockNo: row.stockNo,
+			description: row.description,
+			category: row.category,
+			unit: row.unit,
+			barcode: row.barcode,
+			requestedQty: row.issuedQty,
+			requestedById: row.requestedById,
+			requestedByEmail: row.requestedByEmail,
+			requestedByRole: row.requestedByRole,
+			requestedByName: row.requestedByName,
+			division: row.division,
+			officeName: row.officeName,
+			fundCluster: row.fundCluster,
+			requestedAt,
+			status: markAsReceived ? ("Received by Supply" as const) : ("In Transit" as const),
+			note: markAsReceived
+				? "Return handover completed and accepted by Supply."
+				: "End user submitted return and item is in transit to Supply.",
+			batchAllocations: row.batchAllocations,
+			receivedAt: receivedAtIso,
+			receivedBy: markAsReceived ? receivingOfficer : undefined,
+			receiveRemarks: markAsReceived
+				? "Received in serviceable condition and logged in return tracking."
+				: undefined,
+		}
+	})
 
 const risCollectionRecords = requisitionAndIssueSlipRows.map((risRow, i) => {
 	const linkedOffice = officeRows.find(office => office.id === risRow.officeId) ?? officeRows[0]
@@ -2864,6 +2930,14 @@ const gamCollectionRows = [
 		payload: issuedItemRows.filter(row => row.requestedByRole === "enduser"),
 		updatedBy: userRows[3]?.id ?? null,
 		createdAt: plusDays(-18),
+		updatedAt: plusDays(-1),
+	},
+	{
+		moduleKey: "return-delivery-tracking",
+		collectionKey: "rows",
+		payload: returnDeliveryRows,
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-3),
 		updatedAt: plusDays(-1),
 	},
 ]
@@ -4221,7 +4295,7 @@ async function bootstrapDatabase() {
 			workflowId: workflow.id,
 			sequenceNo: 1,
 			approverRole: i % 2 === 0 ? ("supply" as const) : ("accounting" as const),
-			approverUserId: approverUserId,
+			approverUserId,
 			minApprovalsRequired: 1,
 			isRequired: true,
 			canReturn: true,
@@ -4258,7 +4332,7 @@ async function bootstrapDatabase() {
 			documentApprovalId: approval.id,
 			sequenceNo: 1,
 			approverRole: i % 2 === 0 ? ("supply" as const) : ("accounting" as const),
-			approverUserId: approverUserId,
+			approverUserId,
 			status: i % 2 === 0 ? "Approved" : "Pending",
 			actionAt: i % 2 === 0 ? plusDays(-i) : null,
 			actionRemarks: `document approval step ${i + 1}`,

@@ -1,7 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
-import { useMemo, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 import { Alert02Icon, Cancel01Icon, Trash, Undo02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
@@ -42,6 +41,36 @@ type AppNotification = {
 	readByRoles: string[]
 }
 
+type ReturnDeliveryStatus = "In Transit" | "Received by Supply" | "Cancelled"
+
+type ReturnDeliveryRecord = {
+	id: string
+	returnNo: string
+	issuedItemId: string
+	risNo: string
+	risRecordId: string
+	stockNo: string
+	description: string
+	category: string
+	unit: string
+	barcode: string
+	requestedQty: number
+	requestedById?: string | null
+	requestedByEmail?: string | null
+	requestedByRole?: string
+	requestedByName: string
+	division: string
+	officeName: string
+	fundCluster: string
+	requestedAt: string
+	status: ReturnDeliveryStatus
+	note?: string
+	batchAllocations: IssuedItemLog["batchAllocations"]
+	receivedAt?: string
+	receivedBy?: string
+	receiveRemarks?: string
+}
+
 type EndUserActionType =
 	| "request-return"
 	| "request-disposal"
@@ -64,6 +93,16 @@ function generateNotificationId() {
 	return `notif-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+function generateReturnDeliveryId() {
+	return `ret-del-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function generateReturnDeliveryNo() {
+	const year = new Date().getFullYear()
+	const suffix = Date.now().toString().slice(-6)
+	return `RET-${year}-${suffix}`
+}
+
 export default function Page() {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const currentUserRole = extractRole(session?.user)
@@ -84,6 +123,13 @@ export default function Page() {
 	const { setValue: setNotifications } = useGamCollectionState<AppNotification[]>({
 		moduleKey: "system-notifications",
 		collectionKey: "items",
+		initialValue: [],
+	})
+	const { value: returnDeliveries, setValue: setReturnDeliveries } = useGamCollectionState<
+		ReturnDeliveryRecord[]
+	>({
+		moduleKey: "return-delivery-tracking",
+		collectionKey: "rows",
 		initialValue: [],
 	})
 
@@ -218,11 +264,47 @@ export default function Page() {
 			toast.info("Return request already submitted.")
 			return
 		}
+		const existingDelivery = returnDeliveries.find(
+			delivery =>
+				delivery.issuedItemId === row.id &&
+				delivery.status !== "Received by Supply" &&
+				delivery.status !== "Cancelled"
+		)
+		if (existingDelivery) {
+			toast.info(`Return delivery ${existingDelivery.returnNo} is already ${existingDelivery.status}.`)
+			return
+		}
 		const note = customNote?.trim().length ? customNote.trim() : "End user requested item return."
+		const requestedAt = new Date().toISOString()
+		const deliveryRecord: ReturnDeliveryRecord = {
+			id: generateReturnDeliveryId(),
+			returnNo: generateReturnDeliveryNo(),
+			issuedItemId: row.id,
+			risNo: row.risNo,
+			risRecordId: row.risRecordId,
+			stockNo: row.stockNo,
+			description: row.description,
+			category: row.category,
+			unit: row.unit,
+			barcode: row.barcode,
+			requestedQty: row.issuedQty,
+			requestedById: row.requestedById,
+			requestedByEmail: row.requestedByEmail,
+			requestedByRole: row.requestedByRole,
+			requestedByName: row.requestedByName,
+			division: row.division,
+			officeName: row.officeName,
+			fundCluster: row.fundCluster,
+			requestedAt,
+			status: "In Transit",
+			note,
+			batchAllocations: row.batchAllocations,
+		}
+		setReturnDeliveries(prev => [deliveryRecord, ...prev])
 		applyEndUserAction(row, "Return Requested", note)
 		pushNotification(
 			"Return Requested by End User",
-			`${row.requestedByName} requested return of ${row.stockNo} (${row.risNo}).`,
+			`${row.requestedByName} requested return of ${row.stockNo} (${row.risNo}). Return ref: ${deliveryRecord.returnNo}.`,
 			"all"
 		)
 		toast.success("Return request sent to Supply.")

@@ -95,6 +95,7 @@ export const endUserNavItems: NavMainItem[] = [
 	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, badge: "PR" },
 	{ title: "Requisition and Issue Slip", url: "/reports/ris", icon: ClipboardList, badge: "RIS" },
 	{ title: "My Issued Items", url: "/enduser/my-items", icon: BookOpen },
+	{ title: "Delivery Tracking", url: "/enduser/delivery-tracking", icon: Bell },
 ]
 
 export const supplyNavItems: NavMainItem[] = [
@@ -103,6 +104,7 @@ export const supplyNavItems: NavMainItem[] = [
 	{ title: "Inventory Depreciation", url: "/supply/depreciation", icon: ClipboardList },
 	{ title: "Barcode Operations", url: "/inventory/barcode-operations", icon: ClipboardList },
 	{ title: "Issued Items Tracker", url: "/supply/issued-items", icon: ClipboardList },
+	{ title: "Return Delivery Tracking", url: "/supply/delivery-tracking", icon: Bell },
 ]
 
 export const inspectionNavItems: NavMainItem[] = [

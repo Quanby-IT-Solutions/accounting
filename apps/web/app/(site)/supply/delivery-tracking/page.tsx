@@ -1,88 +1,526 @@
 "use client"
 
-import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { useState } from "react"
+import { useMemo, useState } from "react"
+import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
-type DeliveryItem = {
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Button } from "@/core/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
+import { Textarea } from "@/core/components/ui/textarea"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { ModulePagination } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import { authClient } from "@/services/better-auth/auth-client"
+
+type ReturnDeliveryStatus = "In Transit" | "Received by Supply" | "Cancelled"
+
+type ReturnDeliveryRecord = {
 	id: string
-	requester: string
-	risNumber: string
-	date: string
-	department: string
-	deliveryAddress: string
-	status: string
+	returnNo: string
+	issuedItemId: string
+	risNo: string
+	risRecordId: string
+	stockNo: string
+	description: string
+	category: string
+	unit: string
+	barcode: string
+	requestedQty: number
+	requestedById?: string | null
+	requestedByEmail?: string | null
+	requestedByRole?: string
+	requestedByName: string
+	division: string
+	officeName: string
+	fundCluster: string
+	requestedAt: string
+	status: ReturnDeliveryStatus
+	note?: string
+	batchAllocations: Array<{
+		batchNo: string
+		qty: number
+		expiryDate?: string
+	}>
+	receivedAt?: string
+	receivedBy?: string
+	receiveRemarks?: string
 }
 
-const MOCK_DELIVERIES: DeliveryItem[] = []
+type IssuedItemLog = {
+	id: string
+	status: "Issued" | "Returned"
+	endUserActionStatus?: "Return Requested" | "Disposal Requested" | "Loss Reported" | "Damage Reported"
+	endUserActionAt?: string
+	endUserActionNote?: string
+}
+
+type AppNotification = {
+	id: string
+	title: string
+	message: string
+	createdAt: string
+	audience: "all" | "supply" | "enduser"
+	readByRoles: string[]
+}
+
+function generateNotificationId() {
+	return `notif-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
+}
+
+function extractUserName(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("name" in user)) return null
+	const name = (user as { name?: unknown }).name
+	return typeof name === "string" ? name : null
+}
+
+function formatDateTime(value: string) {
+	if (!value) return "—"
+	return new Date(value).toLocaleString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+	})
+}
+
+function statusClassName(status: ReturnDeliveryStatus) {
+	if (status === "In Transit") return "bg-amber-100 text-amber-700"
+	if (status === "Received by Supply") return "bg-emerald-100 text-emerald-700"
+	return "bg-slate-100 text-slate-700"
+}
 
 export default function Page() {
-	const [page] = useState(1)
-	const [perPage] = useState(10)
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
+	const currentRole = extractRole(session?.user)
+	const currentUserName = extractUserName(session?.user) ?? "Supply Officer"
+
+	const { value: rows, setValue: setReturnRows, isHydrating } = useGamCollectionState<ReturnDeliveryRecord[]>({
+		moduleKey: "return-delivery-tracking",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setSupplyIssuedRows } = useGamCollectionState<IssuedItemLog[]>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setEnduserIssuedRows } = useGamCollectionState<IssuedItemLog[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setNotifications } = useGamCollectionState<AppNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
+		initialValue: [],
+	})
+
+	const [search, setSearch] = useState("")
+	const [statusFilter, setStatusFilter] = useState<"All" | ReturnDeliveryStatus>("All")
+	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(10)
+	const [viewRow, setViewRow] = useState<ReturnDeliveryRecord | null>(null)
+	const [receiveTarget, setReceiveTarget] = useState<ReturnDeliveryRecord | null>(null)
+	const [receiveRemarks, setReceiveRemarks] = useState("")
+	const [receiveConfirmed, setReceiveConfirmed] = useState(false)
+
+	const filteredRows = useMemo(() => {
+		return rows.filter(row => {
+			const matchedStatus = statusFilter === "All" || row.status === statusFilter
+			const haystack = `${row.returnNo} ${row.risNo} ${row.stockNo} ${row.description} ${row.requestedByName}`.toLowerCase()
+			const matchedSearch = search.trim().length === 0 || haystack.includes(search.toLowerCase())
+			return matchedStatus && matchedSearch
+		})
+	}, [rows, search, statusFilter])
+
+	const inTransitCount = useMemo(
+		() => rows.filter(row => row.status === "In Transit").length,
+		[rows]
+	)
+
+	const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
+	const safePage = Math.min(page, totalPages)
+	const paginatedRows = useMemo(() => {
+		const start = (safePage - 1) * pageSize
+		return filteredRows.slice(start, start + pageSize)
+	}, [filteredRows, safePage, pageSize])
+
+	function pushNotification(
+		title: string,
+		message: string,
+		audience: AppNotification["audience"] = "all"
+	) {
+		const notification: AppNotification = {
+			id: generateNotificationId(),
+			title,
+			message,
+			createdAt: new Date().toISOString(),
+			audience,
+			readByRoles: [],
+		}
+		setNotifications(prev => [notification, ...prev].slice(0, 200))
+	}
+
+	function openReceiveModal(row: ReturnDeliveryRecord) {
+		if (row.status !== "In Transit") {
+			toast.info("Only in-transit returns can be received.")
+			return
+		}
+		setReceiveTarget(row)
+		setReceiveRemarks(`Received by ${currentUserName}. Item verified and accepted.`)
+		setReceiveConfirmed(false)
+	}
+
+	function receiveItem() {
+		if (!receiveTarget) return
+		const remarks = receiveRemarks.trim()
+		if (remarks.length < 5) {
+			toast.error("Please provide at least 5 characters for receiving remarks.")
+			return
+		}
+		if (!receiveConfirmed) {
+			toast.error("Please confirm receiving before submitting.")
+			return
+		}
+
+		const nowIso = new Date().toISOString()
+		setReturnRows(prev =>
+			prev.map(row =>
+				row.id === receiveTarget.id
+					? {
+							...row,
+							status: "Received by Supply",
+							receivedAt: nowIso,
+							receivedBy: currentUserName,
+							receiveRemarks: remarks,
+						}
+					: row
+			)
+		)
+
+		const syncIssuedRow = (item: IssuedItemLog) =>
+			item.id === receiveTarget.issuedItemId
+				? {
+						...item,
+						status: "Returned" as const,
+						endUserActionStatus: "Return Requested" as const,
+						endUserActionAt: nowIso,
+						endUserActionNote: `Received by Supply (${receiveTarget.returnNo}). ${remarks}`,
+					}
+				: item
+
+		setSupplyIssuedRows(prev => prev.map(syncIssuedRow))
+		setEnduserIssuedRows(prev => prev.map(syncIssuedRow))
+
+		pushNotification(
+			"Returned Item Received",
+			`${currentUserName} received ${receiveTarget.stockNo} from ${receiveTarget.requestedByName}. Ref: ${receiveTarget.returnNo}.`,
+			"all"
+		)
+
+		toast.success("Returned item received and posted.")
+		setReceiveTarget(null)
+		setReceiveRemarks("")
+		setReceiveConfirmed(false)
+	}
+
+	if (isHydrating || isSessionLoading) {
+		return (
+			<PsmsModulePage
+				title="Return Delivery Tracking"
+				description="Track end-user item returns in transit and receive them into supply custody."
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (currentRole !== "supply" && currentRole !== "superadmin") {
+		return (
+			<PsmsModulePage
+				title="Return Delivery Tracking"
+				description="Track end-user item returns in transit and receive them into supply custody."
+			>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					Only `supply` and `superadmin` accounts can view this page.
+				</div>
+			</PsmsModulePage>
+		)
+	}
 
 	return (
-		<PsmsModulePage title="Delivery Tracking" description="Track delivery movement and confirmation status.">
-			<div className="mt-4">
-				<div className="rounded-lg border bg-white">
-					<div className="p-4">
-						<div className="flex items-center justify-between mb-4">
-							<div className="flex gap-3 text-sm text-muted-foreground">
-								<button className="px-3 py-1 rounded-md bg-muted/30">Under Delivery <span className="text-xs text-muted-foreground">(In Progress)</span></button>
-								<button className="px-3 py-1 rounded-md bg-transparent">Delivered</button>
-								<button className="px-3 py-1 rounded-md bg-transparent">Cancelled</button>
-							</div>
-						</div>
+		<PsmsModulePage
+			title="Return Delivery Tracking"
+			description="Track end-user item returns in transit and receive them into supply custody."
+		>
+			<div className="space-y-4">
+				<div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+					{inTransitCount} return delivery record(s) currently in transit.
+				</div>
 
-						<div className="overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200">
-								<thead className="bg-gray-50">
+				<div className="rounded-lg border bg-white p-4">
+					<div className="grid gap-2 md:grid-cols-4">
+						<input
+							value={search}
+							onChange={event => setSearch(event.target.value)}
+							placeholder="Search return ref, RIS, stock no, description, requester"
+							className="rounded-md border px-3 py-2 text-sm md:col-span-3"
+						/>
+						<select
+							value={statusFilter}
+							onChange={event => setStatusFilter(event.target.value as "All" | ReturnDeliveryStatus)}
+							className="rounded-md border px-3 py-2 text-sm"
+						>
+							<option value="All">All Status</option>
+							<option value="In Transit">In Transit</option>
+							<option value="Received by Supply">Received by Supply</option>
+							<option value="Cancelled">Cancelled</option>
+						</select>
+					</div>
+
+					<div className="mt-4 overflow-x-auto">
+						<table className="min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="bg-gray-50">
+								<tr>
+									<th className="px-3 py-2 text-left">Return Ref</th>
+									<th className="px-3 py-2 text-left">Requester</th>
+									<th className="px-3 py-2 text-left">Item</th>
+									<th className="px-3 py-2 text-right">Qty</th>
+									<th className="px-3 py-2 text-left">Requested At</th>
+									<th className="px-3 py-2 text-left">Status</th>
+									<th className="px-3 py-2 text-left">Note</th>
+									<th className="px-3 py-2 text-left">Actions</th>
+								</tr>
+							</thead>
+							<tbody>
+								{paginatedRows.length === 0 && (
 									<tr>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Requester</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Department</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Delivery Address</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-										<th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+										<td colSpan={8} className="px-3 py-8 text-center text-sm text-muted-foreground">
+											No return deliveries found.
+										</td>
 									</tr>
-								</thead>
-								<tbody className="bg-white divide-y divide-gray-200">
-									{MOCK_DELIVERIES.slice((page - 1) * perPage, page * perPage).map(item => (
-										<tr key={item.id}>
-											<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-												<div className="font-medium">{item.requester}</div>
-												<div className="text-xs text-muted-foreground">Requisition Slip No: {item.risNumber}</div>
+								)}
+								{paginatedRows.map(row => {
+									const rowActions =
+										row.status === "In Transit"
+											? [
+													{
+														label: "Receive Item",
+														icon: <HugeiconsIcon icon={CheckmarkCircle02Icon} className="h-4 w-4" />,
+														onClick: (target: ReturnDeliveryRecord) => openReceiveModal(target),
+													},
+												]
+											: []
+									return (
+										<tr key={row.id} className="border-b align-top">
+											<td className="px-3 py-2">
+												<p className="font-medium">{row.returnNo}</p>
+												<p className="text-xs text-muted-foreground">{row.risNo}</p>
 											</td>
-											<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.date}</td>
-											<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.department}</td>
-											<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.deliveryAddress}</td>
-											<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-												<span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-yellow-100 text-yellow-800">{item.status}</span>
+											<td className="px-3 py-2">
+												<p className="font-medium">{row.requestedByName}</p>
+												<p className="text-xs text-muted-foreground">
+													{row.division} · {row.officeName}
+												</p>
 											</td>
-											<td className="px-6 py-4 whitespace-nowrap text-center">
-												<div className="flex items-center justify-center gap-2">
-													<button className="p-2 rounded-full border text-blue-600">👁️</button>
-													<button className="p-2 rounded-full border text-red-600">✖</button>
-												</div>
+											<td className="px-3 py-2">
+												<p className="font-medium">{row.description}</p>
+												<p className="text-xs text-muted-foreground">
+													{row.stockNo} · {row.barcode}
+												</p>
+											</td>
+											<td className="px-3 py-2 text-right font-medium">{row.requestedQty}</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground">{formatDateTime(row.requestedAt)}</td>
+											<td className="px-3 py-2">
+												<span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusClassName(row.status)}`}>
+													{row.status}
+												</span>
+											</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground">
+												{row.receivedAt
+													? `Received ${formatDateTime(row.receivedAt)} by ${row.receivedBy ?? "Supply"}`
+													: row.note ?? "Pending receiving."}
+											</td>
+											<td className="px-3 py-2">
+												<DataTableRowActions row={row} onView={setViewRow} customActions={rowActions} />
 											</td>
 										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
+									)
+								})}
+							</tbody>
+						</table>
+					</div>
 
-						<div className="flex items-center justify-center mt-4 gap-2">
-							<button className="px-2 py-1 rounded-md border">«</button>
-							<button className="px-2 py-1 rounded-md border">‹</button>
-							<div className="px-3 py-1 rounded-full bg-primary/10">1</div>
-							<button className="px-2 py-1 rounded-md border">›</button>
-							<button className="px-2 py-1 rounded-md border">»</button>
-							<select className="ml-4 border rounded-md px-2 py-1">
-								<option>5</option>
-								<option>10</option>
-							</select>
-						</div>
+					<div className="mt-3">
+						<ModulePagination
+							page={safePage}
+							totalPages={totalPages}
+							onPageChange={setPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setPage(1)
+							}}
+						/>
 					</div>
 				</div>
 			</div>
+
+			<Dialog
+				open={Boolean(viewRow)}
+				onOpenChange={open => {
+					if (!open) setViewRow(null)
+				}}
+			>
+				<DialogContent className="sm:max-w-2xl">
+					<DialogHeader>
+						<DialogTitle>Return Delivery Details</DialogTitle>
+						<DialogDescription>
+							Review full tracking details before receiving or auditing the return.
+						</DialogDescription>
+					</DialogHeader>
+					{viewRow ? (
+						<div className="grid gap-3 text-sm sm:grid-cols-2">
+							<div>
+								<p className="text-xs text-muted-foreground">Return Ref</p>
+								<p className="font-medium">{viewRow.returnNo}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Status</p>
+								<p className="font-medium">{viewRow.status}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Requester</p>
+								<p className="font-medium">{viewRow.requestedByName}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">RIS No.</p>
+								<p className="font-medium">{viewRow.risNo}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Stock No.</p>
+								<p className="font-medium">{viewRow.stockNo}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Requested Qty</p>
+								<p className="font-medium">{viewRow.requestedQty}</p>
+							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">Item</p>
+								<p className="font-medium">{viewRow.description}</p>
+							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">Batch Allocations</p>
+								<div className="mt-1 space-y-1">
+									{viewRow.batchAllocations.map((batch, index) => (
+										<p key={`${viewRow.id}-batch-${index}`}>
+											{batch.batchNo} · qty {batch.qty}
+											{batch.expiryDate ? ` · exp ${batch.expiryDate}` : ""}
+										</p>
+									))}
+								</div>
+							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">Receiving Details</p>
+								<p className="font-medium">
+									{viewRow.receivedAt
+										? `${formatDateTime(viewRow.receivedAt)} · ${viewRow.receivedBy ?? "Supply"}`
+										: "Pending supply receiving"}
+								</p>
+								{viewRow.receiveRemarks ? (
+									<p className="mt-1 text-xs text-muted-foreground">{viewRow.receiveRemarks}</p>
+								) : null}
+							</div>
+						</div>
+					) : null}
+					<DialogFooter>
+						<Button type="button" variant="outline" onClick={() => setViewRow(null)}>
+							Close
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			<Dialog
+				open={Boolean(receiveTarget)}
+				onOpenChange={open => {
+					if (!open) {
+						setReceiveTarget(null)
+						setReceiveRemarks("")
+						setReceiveConfirmed(false)
+					}
+				}}
+			>
+				<DialogContent className="sm:max-w-xl">
+					<DialogHeader>
+						<DialogTitle>Receive Returned Item</DialogTitle>
+						<DialogDescription>
+							Confirm physical receipt to complete return delivery and mark item as returned.
+						</DialogDescription>
+					</DialogHeader>
+
+					{receiveTarget ? (
+						<div className="space-y-3 text-sm">
+							<div className="rounded-md border bg-muted/30 p-3">
+								<p className="font-medium">{receiveTarget.description}</p>
+								<p className="text-xs text-muted-foreground">
+									{receiveTarget.returnNo} · {receiveTarget.risNo} · qty {receiveTarget.requestedQty}
+								</p>
+								<p className="text-xs text-muted-foreground">From: {receiveTarget.requestedByName}</p>
+							</div>
+
+							<div>
+								<p className="mb-1 text-xs text-muted-foreground">Receiving Remarks</p>
+								<Textarea
+									value={receiveRemarks}
+									onChange={event => setReceiveRemarks(event.target.value)}
+									rows={4}
+									placeholder="Include condition check, qty confirmation, and receiving note."
+								/>
+							</div>
+
+							<label className="flex cursor-pointer items-start gap-2 rounded-md border p-3 text-xs text-muted-foreground">
+								<input
+									type="checkbox"
+									checked={receiveConfirmed}
+									onChange={event => setReceiveConfirmed(event.target.checked)}
+									className="mt-0.5"
+								/>
+								<span>
+									I confirm the returned item was physically received and details are accurate.
+								</span>
+							</label>
+						</div>
+					) : null}
+
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => {
+								setReceiveTarget(null)
+								setReceiveRemarks("")
+								setReceiveConfirmed(false)
+							}}
+						>
+							Cancel
+						</Button>
+						<Button type="button" onClick={receiveItem}>
+							Receive Item
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
 	)
 }
