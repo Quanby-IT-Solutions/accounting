@@ -138,9 +138,9 @@ export function buildExpirySummary(row: IssuedItemLog): IssuedItemWithExpiry["ex
 	} else if (row.endUserActionStatus === "Damage Reported") {
 		guidance = "Damage incident submitted. Supply will process repair/disposal workflow."
 	} else if (risk === "Expired") {
-		guidance = "Return to Supply now for disposal processing (WMR)."
+		guidance = "Item is expired. Use Request Disposal for WMR/disposal processing."
 	} else if (risk === "Near Expiry") {
-		guidance = "Prepare to return before expiry if item will not be used."
+		guidance = "If not consumable before expiry, use Request Return now."
 	}
 
 	return {

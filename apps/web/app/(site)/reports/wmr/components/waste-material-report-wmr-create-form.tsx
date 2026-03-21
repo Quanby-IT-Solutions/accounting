@@ -93,8 +93,12 @@ function FieldSelect({
 	value: string
 	onValueChange: (value: string) => void
 	placeholder: string
-	options: readonly string[]
+	options: readonly string[] | Array<{ value: string; label: string }>
 }) {
+	const normalizedOptions = options.map(option =>
+		typeof option === "string" ? { value: option, label: option } : option
+	)
+
 	return (
 		<Select value={value} onValueChange={val => val !== null && onValueChange(val)}>
 			<SelectTrigger
@@ -109,13 +113,13 @@ function FieldSelect({
 				</SelectValue>
 			</SelectTrigger>
 			<SelectContent className="dark:border-gray-700 dark:bg-gray-900">
-				{options.map(opt => (
+				{normalizedOptions.map(opt => (
 					<SelectItem
-						key={opt}
-						value={opt}
+						key={opt.value}
+						value={opt.value}
 						className="text-gray-900 dark:text-gray-100 dark:focus:bg-gray-800"
 					>
-						{opt}
+						{opt.label}
 					</SelectItem>
 				))}
 			</SelectContent>
@@ -129,6 +133,9 @@ type WmrCreateFormProps = {
 	onRefreshWmrNo: () => void
 	form: WmrBasicForm
 	onFieldChange: <K extends keyof WmrBasicForm>(field: K, value: WmrBasicForm[K]) => void
+	requestReferenceOptions?: Array<{ id: string; label: string }>
+	selectedRequestReferenceId?: string
+	onSelectRequestReference?: (id: string) => void
 }
 
 export function WastematerialReportWmrCreateForm({
@@ -136,6 +143,9 @@ export function WastematerialReportWmrCreateForm({
 	onRefreshWmrNo,
 	form,
 	onFieldChange,
+	requestReferenceOptions = [],
+	selectedRequestReferenceId = "",
+	onSelectRequestReference,
 }: WmrCreateFormProps) {
 	return (
 		<div className="space-y-4">
@@ -159,6 +169,34 @@ export function WastematerialReportWmrCreateForm({
 					</button>
 				</div>
 			</div>
+
+			{requestReferenceOptions.length > 0 && (
+				<fieldset className="space-y-3 rounded-md border border-border/60 p-4 dark:border-gray-700/60">
+					<legend className="px-1 text-xs font-semibold text-muted-foreground dark:text-gray-400">
+						Reference End User Request
+					</legend>
+					<div>
+						<label className={labelCls}>Select Submitted End User Request</label>
+						<FieldSelect
+							value={selectedRequestReferenceId}
+							onValueChange={val => onSelectRequestReference?.(val)}
+							placeholder="Select request to auto-fill WMR form"
+							options={requestReferenceOptions.map(option => ({
+								value: option.id,
+								label: option.label,
+							}))}
+						/>
+						{selectedRequestReferenceId ? (
+							<p className="mt-1 text-xs text-muted-foreground">
+								{
+									requestReferenceOptions.find(option => option.id === selectedRequestReferenceId)
+										?.label
+								}
+							</p>
+						) : null}
+					</div>
+				</fieldset>
+			)}
 
 			{/* ── Section 1: Report Information ── */}
 			<fieldset className="space-y-3 rounded-md border border-border/60 p-4 dark:border-gray-700/60">

@@ -1,9 +1,22 @@
 "use client"
 
+import type { ReactNode } from "react"
 import { useMemo, useState } from "react"
+import { Alert02Icon, Cancel01Icon, Trash, Undo02Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
+import { Textarea } from "@/core/components/ui/textarea"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
@@ -27,6 +40,24 @@ type AppNotification = {
 	createdAt: string
 	audience: "all" | "supply" | "enduser"
 	readByRoles: string[]
+}
+
+type EndUserActionType =
+	| "request-return"
+	| "request-disposal"
+	| "report-lost"
+	| "report-damaged"
+
+type PendingAction = {
+	row: IssuedItemWithExpiry
+	type: EndUserActionType
+	label: string
+}
+
+type RowAction = {
+	label: string
+	icon?: ReactNode
+	onClick: (target: IssuedItemWithExpiry) => void
 }
 
 function generateNotificationId() {
@@ -61,6 +92,10 @@ export default function Page() {
 	const [expiryFilter, setExpiryFilter] = useState<"All" | ExpiryRisk>("All")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
+	const [viewRow, setViewRow] = useState<IssuedItemWithExpiry | null>(null)
+	const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
+	const [actionNote, setActionNote] = useState("")
+	const [actionConfirmed, setActionConfirmed] = useState(false)
 
 	const myRows = useMemo(() => {
 		if (!currentUserId && !currentUserEmail && !currentUserName) return []
@@ -157,19 +192,33 @@ export default function Page() {
 		)
 	}
 
-	function requestReturn(row: IssuedItemWithExpiry) {
+	function getDefaultNote(type: EndUserActionType, row: IssuedItemWithExpiry) {
+		if (type === "request-return") return `Requesting return for ${row.stockNo}.`
+		if (type === "request-disposal") return `Requesting disposal for expired item ${row.stockNo}.`
+		if (type === "report-lost") return `Reporting ${row.stockNo} as lost.`
+		return `Reporting ${row.stockNo} as damaged.`
+	}
+
+	function openActionForm(row: IssuedItemWithExpiry, type: EndUserActionType, label: string) {
+		setPendingAction({ row, type, label })
+		setActionNote(getDefaultNote(type, row))
+		setActionConfirmed(false)
+	}
+
+	function requestReturn(row: IssuedItemWithExpiry, customNote?: string) {
 		if (row.status === "Returned") {
 			toast.info("This item is already returned.")
+			return
+		}
+		if (row.expirySummary.risk === "Expired") {
+			toast.info("Expired items must use Request Disposal.")
 			return
 		}
 		if (row.endUserActionStatus === "Return Requested") {
 			toast.info("Return request already submitted.")
 			return
 		}
-		const note =
-			row.expirySummary.risk === "Expired"
-				? "Return requested due to expired item."
-				: "End user requested item return."
+		const note = customNote?.trim().length ? customNote.trim() : "End user requested item return."
 		applyEndUserAction(row, "Return Requested", note)
 		pushNotification(
 			"Return Requested by End User",
@@ -179,12 +228,13 @@ export default function Page() {
 		toast.success("Return request sent to Supply.")
 	}
 
-	function reportLoss(row: IssuedItemWithExpiry) {
+	function reportLoss(row: IssuedItemWithExpiry, customNote?: string) {
 		if (row.status === "Returned") {
 			toast.info("This item is already returned.")
 			return
 		}
-		applyEndUserAction(row, "Loss Reported", "End user reported item as lost.")
+		const note = customNote?.trim().length ? customNote.trim() : "End user reported item as lost."
+		applyEndUserAction(row, "Loss Reported", note)
 		pushNotification(
 			"Loss Reported by End User",
 			`${row.requestedByName} reported loss of ${row.stockNo} (${row.risNo}).`,
@@ -193,12 +243,13 @@ export default function Page() {
 		toast.success("Loss report sent to Supply.")
 	}
 
-	function reportDamage(row: IssuedItemWithExpiry) {
+	function reportDamage(row: IssuedItemWithExpiry, customNote?: string) {
 		if (row.status === "Returned") {
 			toast.info("This item is already returned.")
 			return
 		}
-		applyEndUserAction(row, "Damage Reported", "End user reported item as damaged.")
+		const note = customNote?.trim().length ? customNote.trim() : "End user reported item as damaged."
+		applyEndUserAction(row, "Damage Reported", note)
 		pushNotification(
 			"Damage Reported by End User",
 			`${row.requestedByName} reported damage on ${row.stockNo} (${row.risNo}).`,
@@ -207,7 +258,7 @@ export default function Page() {
 		toast.success("Damage report sent to Supply.")
 	}
 
-	function requestDisposal(row: IssuedItemWithExpiry) {
+	function requestDisposal(row: IssuedItemWithExpiry, customNote?: string) {
 		if (row.status === "Returned") {
 			toast.info("This item is already returned.")
 			return
@@ -216,11 +267,11 @@ export default function Page() {
 			toast.info("Disposal request is available for expired items.")
 			return
 		}
-		applyEndUserAction(
-			row,
-			"Disposal Requested",
-			"End user requested disposal because item is expired."
-		)
+		const note =
+			customNote?.trim().length
+				? customNote.trim()
+				: "End user requested disposal because item is expired."
+		applyEndUserAction(row, "Disposal Requested", note)
 		pushNotification(
 			"Disposal Requested by End User",
 			`${row.requestedByName} requested disposal for expired item ${row.stockNo} (${row.risNo}).`,
@@ -229,33 +280,83 @@ export default function Page() {
 		toast.success("Disposal request sent to Supply.")
 	}
 
+	function submitPendingAction() {
+		if (!pendingAction) return
+		const note = actionNote.trim()
+		if (note.length < 5) {
+			toast.error("Please provide at least 5 characters in the form note.")
+			return
+		}
+		if (!actionConfirmed) {
+			toast.error("Please confirm the action before submitting.")
+			return
+		}
+
+		if (pendingAction.type === "request-return") {
+			requestReturn(pendingAction.row, note)
+		} else if (pendingAction.type === "request-disposal") {
+			requestDisposal(pendingAction.row, note)
+		} else if (pendingAction.type === "report-lost") {
+			reportLoss(pendingAction.row, note)
+		} else {
+			reportDamage(pendingAction.row, note)
+		}
+
+		setPendingAction(null)
+		setActionNote("")
+		setActionConfirmed(false)
+	}
+
 	function getActions(row: IssuedItemWithExpiry) {
 		if (row.status === "Returned") return []
-		const actions: { label: string; onClick: (target: IssuedItemWithExpiry) => void }[] = []
-		if (row.expirySummary.risk === "Expired" && row.endUserActionStatus !== "Disposal Requested") {
+		if (row.endUserActionStatus) return []
+
+		const actions: RowAction[] = []
+		if (row.expirySummary.risk === "Expired") {
 			actions.push({
 				label: "Request Disposal",
-				onClick: target => requestDisposal(target),
+				icon: <HugeiconsIcon icon={Trash} className="h-4 w-4" />,
+				onClick: target => openActionForm(target, "request-disposal", "Request Disposal"),
 			})
-		}
-		if (row.endUserActionStatus !== "Return Requested") {
-			actions.push({
-				label: "Request Return",
-				onClick: target => requestReturn(target),
-			})
-		}
-		if (row.endUserActionStatus !== "Loss Reported") {
 			actions.push({
 				label: "Report Lost",
-				onClick: target => reportLoss(target),
+				icon: <HugeiconsIcon icon={Alert02Icon} className="h-4 w-4" />,
+				onClick: target => openActionForm(target, "report-lost", "Report Lost"),
 			})
-		}
-		if (row.endUserActionStatus !== "Damage Reported") {
 			actions.push({
 				label: "Report Damaged",
-				onClick: target => reportDamage(target),
+				icon: <HugeiconsIcon icon={Cancel01Icon} className="h-4 w-4" />,
+				onClick: target => openActionForm(target, "report-damaged", "Report Damaged"),
 			})
+			return actions
 		}
+
+		actions.push({
+			label:
+				row.expirySummary.risk === "Near Expiry"
+					? "Request Return (Recommended)"
+					: "Request Return",
+			icon: <HugeiconsIcon icon={Undo02Icon} className="h-4 w-4" />,
+			onClick: target =>
+				openActionForm(
+					target,
+					"request-return",
+					row.expirySummary.risk === "Near Expiry"
+						? "Request Return (Recommended)"
+						: "Request Return"
+				),
+		})
+		actions.push({
+			label: "Report Lost",
+			icon: <HugeiconsIcon icon={Alert02Icon} className="h-4 w-4" />,
+			onClick: target => openActionForm(target, "report-lost", "Report Lost"),
+		})
+		actions.push({
+			label: "Report Damaged",
+			icon: <HugeiconsIcon icon={Cancel01Icon} className="h-4 w-4" />,
+			onClick: target => openActionForm(target, "report-damaged", "Report Damaged"),
+		})
+
 		return actions
 	}
 
@@ -300,7 +401,7 @@ export default function Page() {
 						expiryStats={expiryStats}
 					/>
 
-					<MyItemsTable rows={paginatedRows} getActions={getActions} />
+					<MyItemsTable rows={paginatedRows} getActions={getActions} onView={setViewRow} />
 
 					<div className="mt-3">
 						<ModulePagination
@@ -316,6 +417,154 @@ export default function Page() {
 					</div>
 				</div>
 			</div>
+
+			<Dialog
+				open={Boolean(viewRow)}
+				onOpenChange={open => {
+					if (!open) setViewRow(null)
+				}}
+			>
+				<DialogContent className="sm:max-w-2xl">
+					<DialogHeader>
+						<DialogTitle>Issued Item Details</DialogTitle>
+						<DialogDescription>
+							Review full details of the selected issued item record.
+						</DialogDescription>
+					</DialogHeader>
+
+					{viewRow ? (
+						<div className="grid gap-3 text-sm sm:grid-cols-2">
+							<div>
+								<p className="text-xs text-muted-foreground">RIS No.</p>
+								<p className="font-medium">{viewRow.risNo}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Stock No.</p>
+								<p className="font-medium">{viewRow.stockNo}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Description</p>
+								<p className="font-medium">{viewRow.description}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Category</p>
+								<p className="font-medium">{viewRow.category}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Issued Qty</p>
+								<p className="font-medium">{viewRow.issuedQty}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Issued At</p>
+								<p className="font-medium">{new Date(viewRow.issuedAt).toLocaleString("en-PH")}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Issued By</p>
+								<p className="font-medium">{viewRow.issuedBy}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Status</p>
+								<p className="font-medium">{viewRow.status}</p>
+							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">Barcode</p>
+								<p className="font-medium">{viewRow.barcode}</p>
+							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">Batch Allocations</p>
+								<div className="mt-1 space-y-1">
+									{viewRow.batchAllocations.map((batch, index) => (
+										<p key={`${viewRow.id}-batch-${index}`}>
+											{batch.batchNo} · qty {batch.qty}
+											{batch.expiryDate ? ` · exp ${batch.expiryDate}` : ""}
+										</p>
+									))}
+								</div>
+							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">Action Guidance</p>
+								<p className="font-medium">{viewRow.expirySummary.guidance}</p>
+							</div>
+						</div>
+					) : null}
+
+					<DialogFooter>
+						<Button type="button" variant="outline" onClick={() => setViewRow(null)}>
+							Close
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			<Dialog
+				open={Boolean(pendingAction)}
+				onOpenChange={open => {
+					if (!open) {
+						setPendingAction(null)
+						setActionNote("")
+						setActionConfirmed(false)
+					}
+				}}
+			>
+				<DialogContent className="sm:max-w-xl">
+					<DialogHeader>
+						<DialogTitle>{pendingAction?.label ?? "Action Form"}</DialogTitle>
+						<DialogDescription>
+							Complete the form and confirm before submitting this request to Supply.
+						</DialogDescription>
+					</DialogHeader>
+
+					{pendingAction ? (
+						<div className="space-y-3 text-sm">
+							<div className="rounded-md border bg-muted/30 p-3">
+								<p className="font-medium">{pendingAction.row.description}</p>
+								<p className="text-xs text-muted-foreground">
+									{pendingAction.row.stockNo} · {pendingAction.row.risNo} · qty {pendingAction.row.issuedQty}
+								</p>
+							</div>
+
+							<div>
+								<label className="mb-1 block text-xs text-muted-foreground">Reason / Note</label>
+								<Textarea
+									value={actionNote}
+									onChange={event => setActionNote(event.target.value)}
+									placeholder="Provide details for this request..."
+									rows={4}
+								/>
+							</div>
+
+							<label className="flex items-start gap-2 text-sm">
+								<input
+									type="checkbox"
+									checked={actionConfirmed}
+									onChange={event => setActionConfirmed(event.target.checked)}
+									className="mt-0.5 h-4 w-4 rounded border"
+								/>
+								<span>
+									I confirm this request is accurate and should be sent for Supply processing.
+								</span>
+							</label>
+						</div>
+					) : null}
+
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => {
+								setPendingAction(null)
+								setActionNote("")
+								setActionConfirmed(false)
+							}}
+						>
+							Cancel
+						</Button>
+						<Button type="button" onClick={submitPendingAction}>
+							Submit Request
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
 	)
 }

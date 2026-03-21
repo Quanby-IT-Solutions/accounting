@@ -8,6 +8,14 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { CentralizedBarcode } from "@/features/gam/components/centralized-barcode"
 import type { GamRow } from "@/features/gam/components/gam-report-workbench"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -129,6 +137,7 @@ export default function Page() {
 	const [statusFilter, setStatusFilter] = useState<"All" | "Issued" | "Returned">("All")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
+	const [viewRow, setViewRow] = useState<IssuedItemLog | null>(null)
 
 	const enduserRows = useMemo(
 		() => rows.filter(row => (row.requestedByRole ? row.requestedByRole === "enduser" : true)),
@@ -695,7 +704,7 @@ export default function Page() {
 													</Button>
 												) : null}
 												{rowActions.length > 0 ? (
-													<DataTableRowActions row={row} customActions={rowActions} />
+													<DataTableRowActions row={row} onView={setViewRow} customActions={rowActions} />
 												) : (
 													<span className="text-xs text-muted-foreground">No actions</span>
 												)}
@@ -721,6 +730,86 @@ export default function Page() {
 					</div>
 				</div>
 			</div>
+
+			<Dialog
+				open={Boolean(viewRow)}
+				onOpenChange={open => {
+					if (!open) setViewRow(null)
+				}}
+			>
+				<DialogContent className="sm:max-w-2xl">
+					<DialogHeader>
+						<DialogTitle>Issued Record Details</DialogTitle>
+						<DialogDescription>
+							Full details of the selected issued item record.
+						</DialogDescription>
+					</DialogHeader>
+
+					{viewRow ? (
+						<div className="grid gap-3 text-sm sm:grid-cols-2">
+							<div>
+								<p className="text-xs text-muted-foreground">RIS No.</p>
+								<p className="font-medium">{viewRow.risNo}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Status</p>
+								<p className="font-medium">{viewRow.status}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Requester</p>
+								<p className="font-medium">{viewRow.requestedByName}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Issued By</p>
+								<p className="font-medium">{viewRow.issuedBy}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Stock No.</p>
+								<p className="font-medium">{viewRow.stockNo}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Item</p>
+								<p className="font-medium">{viewRow.description}</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Category / Unit</p>
+								<p className="font-medium">
+									{viewRow.category} / {viewRow.unit}
+								</p>
+							</div>
+							<div>
+								<p className="text-xs text-muted-foreground">Issued Qty</p>
+								<p className="font-medium">{viewRow.issuedQty}</p>
+							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">Barcode</p>
+								<p className="font-medium">{viewRow.barcode}</p>
+							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">Batches</p>
+								<div className="mt-1 space-y-1">
+									{viewRow.batchAllocations.map((batch, index) => (
+										<p key={`${viewRow.id}-batch-${index}`}>
+											{batch.batchNo} · qty {batch.qty}
+											{batch.expiryDate ? ` · exp ${batch.expiryDate}` : ""}
+										</p>
+									))}
+								</div>
+							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">End User Request</p>
+								<p className="font-medium">{viewRow.endUserActionStatus ?? "No pending request"}</p>
+							</div>
+						</div>
+					) : null}
+
+					<DialogFooter>
+						<Button type="button" variant="outline" onClick={() => setViewRow(null)}>
+							Close
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
 	)
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import {
+	Alert02Icon,
 	CheckmarkCircle02Icon,
 	File01Icon,
 	NoteIcon,
@@ -31,6 +32,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/core/components/ui/select"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
 import {
 	WastematerialReportWmrCreateForm,
@@ -79,6 +81,37 @@ const inputCls =
 	"w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 " +
 	"placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 " +
 	"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
+
+type IssuedItemLog = {
+	id: string
+	risNo: string
+	stockNo: string
+	description: string
+	category: string
+	unit: string
+	issuedQty: number
+	issuedAt: string
+	issuedBy: string
+	requestedByName: string
+	officeName: string
+	status: "Issued" | "Returned"
+	endUserActionStatus?:
+		| "Return Requested"
+		| "Disposal Requested"
+		| "Loss Reported"
+		| "Damage Reported"
+	endUserActionAt?: string
+	endUserActionNote?: string
+	batchAllocations: Array<{ batchNo: string; qty: number; expiryDate?: string }>
+}
+
+function normalizeCategory(value: string) {
+	return value.trim().toLowerCase()
+}
+
+function isSuppliesCategory(category: string) {
+	return normalizeCategory(category).includes("supply")
+}
 
 // ─── Schema / user story constants ───────────────────────────────────────────
 const WMR_SCHEMA_TABLES = [
@@ -157,9 +190,15 @@ export default function Page() {
 	const [editingId, setEditingId] = useState<string | null>(null)
 	const [wmrNo, setWmrNo] = useState(generateWmrNo(1))
 	const [form, setForm] = useState<WmrBasicForm>({ ...EMPTY_BASIC_FORM })
+	const [selectedIssuedRequestId, setSelectedIssuedRequestId] = useState("")
 	const [formError, setFormError] = useState<string | null>(null)
 	const [isSaving, setIsSaving] = useState(false)
 	const handledLaunchRef = useRef<string | null>(null)
+	const { value: issuedItemsRows = [] } = useGamCollectionState<IssuedItemLog[]>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
 
 	// ── Load records ─────────────────────────────────────────────────────────
 	const loadRecords = useCallback(async () => {
@@ -221,6 +260,35 @@ export default function Page() {
 		closed: records.filter(r => r.status === "Closed").length,
 	}), [records])
 
+	const wmrTrackedRequestKeys = useMemo(() => {
+		return new Set(
+			records
+				.filter(record => record.referenceDoc?.trim().length > 0)
+				.map(record => `${record.referenceDoc}::${record.item}`.toLowerCase())
+		)
+	}, [records])
+
+	const pendingWmrRequests = useMemo(() => {
+		return issuedItemsRows
+			.filter(row => row.status === "Issued")
+			.filter(row => isSuppliesCategory(row.category))
+			.filter(
+				row =>
+					row.endUserActionStatus === "Disposal Requested" ||
+					row.endUserActionStatus === "Damage Reported"
+			)
+			.filter(row => !wmrTrackedRequestKeys.has(`${row.risNo}::${row.description}`.toLowerCase()))
+	}, [issuedItemsRows, wmrTrackedRequestKeys])
+
+	const pendingWmrRequestOptions = useMemo(
+		() =>
+			pendingWmrRequests.map(row => ({
+				id: row.id,
+				label: `${row.risNo} • ${row.requestedByName} • ${row.stockNo} • ${row.endUserActionStatus ?? "Request"}`,
+			})),
+		[pendingWmrRequests]
+	)
+
 	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
 	const paginatedRecords = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -236,8 +304,46 @@ export default function Page() {
 		setEditingId(null)
 		setWmrNo(generateWmrNo(records.length + 1))
 		setForm({ ...EMPTY_BASIC_FORM })
+		setSelectedIssuedRequestId("")
 		setFormError(null)
 		setIsCreateOpen(true)
+	}
+
+	function applyIssuedRequestToForm(row: IssuedItemLog) {
+		const firstExpiry = row.batchAllocations.find(batch => Boolean(batch.expiryDate))?.expiryDate ?? ""
+		const wasteType =
+			row.endUserActionStatus === "Damage Reported" ? "Damaged Goods" : "Expired Supplies"
+		setForm({
+			...EMPTY_BASIC_FORM,
+			schoolStorageName: row.officeName,
+			reportDate: new Date().toISOString().slice(0, 10),
+			item: row.description || row.stockNo,
+			quantity: String(row.issuedQty || 1),
+			description: firstExpiry
+				? `${row.description} (expiry: ${firstExpiry})`
+				: row.description,
+			sourceProcess: "From End User Issued Item Request",
+			wasteType,
+			assessedValue: "0",
+			disposition: "Disposal",
+			referenceDoc: row.risNo,
+		})
+	}
+
+	function openCreateModalFromIssuedRequest(row: IssuedItemLog) {
+		setEditingId(null)
+		setWmrNo(generateWmrNo(records.length + 1))
+		setSelectedIssuedRequestId(row.id)
+		applyIssuedRequestToForm(row)
+		setFormError(null)
+		setIsCreateOpen(true)
+	}
+
+	function selectIssuedRequestReference(id: string) {
+		setSelectedIssuedRequestId(id)
+		const row = pendingWmrRequests.find(request => request.id === id)
+		if (!row) return
+		applyIssuedRequestToForm(row)
 	}
 
 	useEffect(() => {
@@ -291,6 +397,7 @@ export default function Page() {
 	function resetForm() {
 		setForm({ ...EMPTY_BASIC_FORM })
 		setEditingId(null)
+		setSelectedIssuedRequestId("")
 		setFormError(null)
 	}
 
@@ -542,6 +649,67 @@ export default function Page() {
 					</div>
 				</ModuleSection>
 
+				<ModuleSection>
+					<div className="mb-3">
+						<h3 className="text-sm font-semibold">Pending End User Requests For WMR</h3>
+						<p className="text-xs text-muted-foreground">
+							Supply-created WMR queue from submitted end-user issued-item requests.
+						</p>
+					</div>
+					{pendingWmrRequests.length === 0 ? (
+						<div className="rounded-md border border-dashed px-4 py-3 text-sm text-muted-foreground">
+							No pending end-user requests requiring WMR creation.
+						</div>
+					) : (
+						<div className="overflow-x-auto">
+							<table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
+								<thead className="bg-gray-50 dark:bg-gray-800/60">
+									<tr>
+										<th className="px-3 py-2 text-left text-xs font-semibold text-gray-600 dark:text-gray-300">RIS</th>
+										<th className="px-3 py-2 text-left text-xs font-semibold text-gray-600 dark:text-gray-300">Requester</th>
+										<th className="px-3 py-2 text-left text-xs font-semibold text-gray-600 dark:text-gray-300">Item</th>
+										<th className="px-3 py-2 text-left text-xs font-semibold text-gray-600 dark:text-gray-300">Action</th>
+										<th className="px-3 py-2 text-left text-xs font-semibold text-gray-600 dark:text-gray-300">Submitted</th>
+										<th className="px-3 py-2 text-left text-xs font-semibold text-gray-600 dark:text-gray-300">Create Report</th>
+									</tr>
+								</thead>
+								<tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+									{pendingWmrRequests.map(row => (
+										<tr key={`wmr-pending-${row.id}`} className="align-top">
+											<td className="px-3 py-2">{row.risNo}</td>
+											<td className="px-3 py-2">{row.requestedByName}</td>
+											<td className="px-3 py-2">
+												<p className="font-medium">{row.description}</p>
+												<p className="text-xs text-muted-foreground">
+													{row.stockNo} · qty {row.issuedQty}
+												</p>
+											</td>
+											<td className="px-3 py-2">
+												<span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
+													<HugeiconsIcon icon={Alert02Icon} className="size-3.5" />
+													{row.endUserActionStatus}
+												</span>
+											</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground">
+												{formatDateTime(row.endUserActionAt || row.issuedAt)}
+											</td>
+											<td className="px-3 py-2">
+												<Button
+													type="button"
+													size="sm"
+													onClick={() => openCreateModalFromIssuedRequest(row)}
+												>
+													Create WMR
+												</Button>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					)}
+				</ModuleSection>
+
 				{/* ── Table section ── */}
 				<ModuleSection>
 					<ModuleSearchFilterRow>
@@ -752,6 +920,9 @@ export default function Page() {
 						}}
 						form={form}
 						onFieldChange={handleFieldChange}
+						requestReferenceOptions={pendingWmrRequestOptions}
+						selectedRequestReferenceId={selectedIssuedRequestId}
+						onSelectRequestReference={selectIssuedRequestReference}
 					/>
 				}
 				preview={

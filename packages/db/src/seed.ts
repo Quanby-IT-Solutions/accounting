@@ -42,6 +42,7 @@ import {
 	propertyTransferReports,
 	purchaseRequestItems,
 	purchaseRequests,
+	requisitionAndIssueSlipItems,
 	regSpiEntries,
 	regSpiReports,
 	reportOfSuppliesAndMaterialsIssued,
@@ -1307,37 +1308,6 @@ const ptrRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
-const rpciRows = Array.from({ length: 5 }, (_, i) => ({
-	rpciNo: `GAM-RPCI-2026-${String(i + 1).padStart(4, "0")}`,
-	asAtDate: plusDays(-(i + 1)),
-	nameOfSchool: `School ${i + 1}`,
-	schoolIdNo: `SCH-${String(i + 1).padStart(3, "0")}`,
-	nameOfAccountableOfficer: userRows[3]?.name ?? "Officer",
-	officialDesignation: userRows[3]?.position ?? "Administrative Aide",
-	entityName: "PCIC Asset",
-	uacsObjectCode: `5-02-${String(100 + i)}`,
-	typeOfInventory: "Supplies and Materials",
-	stockNo: `STK-${i + 1}`,
-	unitOfMeasure: "pcs",
-	balancePerCard: String(50 + i),
-	unitValue: String(100 + i * 10),
-	onHandPerCount: String(49 + i),
-	shortageOverage: "-1",
-	remarks: "variance under review",
-	period: `2026-0${i + 1}`,
-	fundCluster: `FC-${i + 1}`,
-	itemCode: `GAM-RPCI-ITM-${i + 1}`,
-	itemName: `RPCI Item ${i + 1}`,
-	warehouse: `WH-${i + 1}`,
-	cardQty: String(50 + i),
-	physicalQty: String(49 + i),
-	explanation: "Minor variance due to pending posting",
-	status: i % 2 === 0 ? "Submitted" : "Approved",
-	createdById: preparerUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
-
 const iirupRows = Array.from({ length: 5 }, (_, i) => ({
 	iirupNo: `GAM-IIRUP-2026-${String(i + 1).padStart(4, "0")}`,
 	propertyNo: `GAM-PROP-${i + 1}`,
@@ -1453,13 +1423,98 @@ const regSpiRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
-const issuedItemRows = inventoryPageItems.slice(0, 12).map((inventoryRow, i) => {
+type IssuedItemActionStatus =
+	| "Return Requested"
+	| "Disposal Requested"
+	| "Loss Reported"
+	| "Damage Reported"
+
+type MariaIssuedScenario = {
+	expiryMode: "Expired" | "Near Expiry" | "Healthy" | "No Expiry"
+	status: "Issued" | "Returned"
+	actionStatus?: IssuedItemActionStatus
+	itemPool: "supplies" | "nonsupplies"
+}
+
+const mariaEnduser =
+	enduserUsers.find(user => user.email === "maria.lopez@pcic.gov.ph") ??
+	enduserUsers[0] ??
+	userRows[3]
+
+const supplyInventoryItems = inventoryPageItems.filter(item =>
+	item.category.toLowerCase().includes("supplies")
+)
+const nonSupplyInventoryItems = inventoryPageItems.filter(
+	item => !item.category.toLowerCase().includes("supplies")
+)
+
+// Maria receives deterministic scenario rows so My Issued Items always shows all action states.
+const mariaIssuedScenarios: MariaIssuedScenario[] = [
+	{ expiryMode: "Expired", status: "Issued", itemPool: "supplies" },
+	{ expiryMode: "Near Expiry", status: "Issued", itemPool: "supplies" },
+	{ expiryMode: "Healthy", status: "Issued", itemPool: "supplies" },
+	{ expiryMode: "No Expiry", status: "Issued", itemPool: "nonsupplies" },
+	{
+		expiryMode: "Expired",
+		status: "Issued",
+		actionStatus: "Disposal Requested",
+		itemPool: "supplies",
+	},
+	{
+		expiryMode: "Healthy",
+		status: "Issued",
+		actionStatus: "Return Requested",
+		itemPool: "supplies",
+	},
+	{
+		expiryMode: "Healthy",
+		status: "Issued",
+		actionStatus: "Loss Reported",
+		itemPool: "supplies",
+	},
+	{
+		expiryMode: "Healthy",
+		status: "Issued",
+		actionStatus: "Damage Reported",
+		itemPool: "supplies",
+	},
+	{
+		expiryMode: "Expired",
+		status: "Issued",
+		actionStatus: "Disposal Requested",
+		itemPool: "supplies",
+	},
+	{
+		expiryMode: "Healthy",
+		status: "Issued",
+		actionStatus: "Damage Reported",
+		itemPool: "supplies",
+	},
+	{ expiryMode: "Expired", status: "Returned", itemPool: "supplies" },
+	{ expiryMode: "Near Expiry", status: "Issued", itemPool: "supplies" },
+]
+
+const issuedItemRows = Array.from({ length: 24 }, (_, i) => {
+	const scenario = i < mariaIssuedScenarios.length ? mariaIssuedScenarios[i] : null
+	const preferredPool =
+		scenario?.itemPool === "nonsupplies" ? nonSupplyInventoryItems : supplyInventoryItems
+	const pool = preferredPool.length > 0 ? preferredPool : inventoryPageItems
+	const fallbackInventoryRow = inventoryPageItems[i % Math.max(1, inventoryPageItems.length)]
+	const inventoryRow =
+		i < mariaIssuedScenarios.length
+			? (pool[i % pool.length] ?? fallbackInventoryRow)
+			: fallbackInventoryRow
+	if (!inventoryRow) {
+		throw new Error("No inventory item available while seeding issued items.")
+	}
 	const risRow = requisitionAndIssueSlipRows[i % requisitionAndIssueSlipRows.length]
 	const catalogItem = catalogItems.find(item => item.stockNo === inventoryRow.itemCode)
 	const isSuppliesCategory =
 		(catalogItem?.category ?? "").toLowerCase() === "supplies" ||
 		inventoryRow.category.toLowerCase().includes("supplies")
-	const enduser = enduserUsers[i % Math.max(1, enduserUsers.length)] ?? userRows[3]
+	const nonMariaEnduser =
+		enduserUsers[(i - mariaIssuedScenarios.length) % Math.max(1, enduserUsers.length)] ?? userRows[3]
+	const enduser = scenario ? mariaEnduser : nonMariaEnduser
 	const userOffice = officeRows.find(office => office.id === enduser?.officeId)
 	const userDepartment = departmentRows.find(
 		department => department.id === (userOffice?.departmentId ?? null)
@@ -1468,14 +1523,56 @@ const issuedItemRows = inventoryPageItems.slice(0, 12).map((inventoryRow, i) => 
 	const baseBatch = `GAM-BATCH-${String(i + 1).padStart(4, "0")}`
 	const splitQty = issuedQty > 1 ? issuedQty - 1 : issuedQty
 	const hasSecondBatch = issuedQty > 1
-	const primaryExpiryOffsetDays = i % 4 === 0 ? -7 : i % 3 === 0 ? 18 : 120 + i * 6
-	const secondaryExpiryOffsetDays = i % 5 === 0 ? 9 : 180 + i * 4
-	const primaryExpiryDate = isSuppliesCategory
+	const defaultPrimaryExpiryOffsetDays = i % 4 === 0 ? -7 : i % 3 === 0 ? 18 : 120 + i * 6
+	const defaultSecondaryExpiryOffsetDays = i % 5 === 0 ? 9 : 180 + i * 4
+	const primaryExpiryOffsetDays =
+		scenario?.expiryMode === "Expired"
+			? -8
+			: scenario?.expiryMode === "Near Expiry"
+				? 12
+				: scenario?.expiryMode === "Healthy"
+					? 150
+					: defaultPrimaryExpiryOffsetDays
+	const secondaryExpiryOffsetDays =
+		scenario?.expiryMode === "Expired"
+			? -2
+			: scenario?.expiryMode === "Near Expiry"
+				? 35
+				: scenario?.expiryMode === "Healthy"
+					? 220
+					: defaultSecondaryExpiryOffsetDays
+	const hasExpiryDates = scenario?.expiryMode === "No Expiry" ? false : isSuppliesCategory
+	const primaryExpiryDate = hasExpiryDates
 		? plusDays(primaryExpiryOffsetDays).toISOString().slice(0, 10)
 		: undefined
-	const secondaryExpiryDate = isSuppliesCategory
+	const secondaryExpiryDate = hasExpiryDates
 		? plusDays(secondaryExpiryOffsetDays).toISOString().slice(0, 10)
 		: undefined
+	const defaultIssuedStatus = i % 3 === 2 ? ("Returned" as const) : ("Issued" as const)
+	const issuedStatus = scenario?.status ?? defaultIssuedStatus
+	const defaultActionStatus =
+		issuedStatus === "Issued"
+			? i % 5 === 0
+				? ("Disposal Requested" as const)
+				: i % 5 === 1
+					? ("Return Requested" as const)
+					: i % 5 === 2
+						? ("Loss Reported" as const)
+						: i % 5 === 3
+							? ("Damage Reported" as const)
+							: undefined
+			: undefined
+	const seededActionStatus = scenario?.actionStatus ?? defaultActionStatus
+	const seededActionNote =
+		seededActionStatus === "Disposal Requested"
+			? "End user requested disposal due to expiry risk."
+			: seededActionStatus === "Return Requested"
+				? "End user requested return."
+				: seededActionStatus === "Loss Reported"
+					? "End user reported this item as lost."
+					: seededActionStatus === "Damage Reported"
+						? "End user reported this item as damaged."
+						: undefined
 
 	return {
 		id: `ISSUED-${String(i + 1).padStart(4, "0")}`,
@@ -1499,7 +1596,10 @@ const issuedItemRows = inventoryPageItems.slice(0, 12).map((inventoryRow, i) => 
 		officeName: userOffice?.name ?? officeRows[3]?.name ?? "Office 4",
 		fundCluster: purchaseRequestRows[i % purchaseRequestRows.length]?.fundCluster ?? "101-1",
 		barcode: `BC-${inventoryRow.itemCode}-${String(i + 1).padStart(4, "0")}`,
-		status: i % 3 === 2 ? ("Returned" as const) : ("Issued" as const),
+		status: issuedStatus,
+		endUserActionStatus: seededActionStatus,
+		endUserActionAt: seededActionStatus ? plusDays(-(i + 1)).toISOString() : undefined,
+		endUserActionNote: seededActionNote,
 		batchAllocations: [
 			{
 				batchNo: baseBatch,
@@ -1518,6 +1618,147 @@ const issuedItemRows = inventoryPageItems.slice(0, 12).map((inventoryRow, i) => 
 		],
 	}
 })
+
+const risCollectionRecords = requisitionAndIssueSlipRows.map((risRow, i) => {
+	const linkedOffice = officeRows.find(office => office.id === risRow.officeId) ?? officeRows[0]
+	const linkedDepartment =
+		departmentRows.find(department => department.id === (linkedOffice?.departmentId ?? null)) ??
+		departmentRows[0]
+	const linkedPr =
+		purchaseRequestRows.find(pr => pr.prNo === risRow.requestRef) ??
+		purchaseRequestRows[i % purchaseRequestRows.length]
+	const issuedForRis = issuedItemRows.filter(issued => issued.risNo === risRow.risNo)
+	const firstIssued = issuedForRis[0]
+	const risItems =
+		issuedForRis.length > 0
+			? issuedForRis.map((issued, lineIndex) => ({
+					id: `${risRow.risNo}-LINE-${lineIndex + 1}`,
+					lineNo: lineIndex + 1,
+					stockNo: issued.stockNo,
+					unit: issued.unit,
+					description: issued.description,
+					requestedQty: issued.issuedQty + 1,
+					stockAvailable: issued.status !== "Returned",
+					issuedQty: issued.issuedQty,
+					remarks:
+						issued.endUserActionStatus
+							? `Issued from ${issued.risNo}; end-user action: ${issued.endUserActionStatus}.`
+							: `Issued from ${issued.risNo}.`,
+					pickingCriteria:
+						issued.category === "Supplies"
+							? ("FIFO" as const)
+							: issued.category === "Semi-Expendable"
+								? ("LIFO" as const)
+								: ("FEFO" as const),
+				}))
+			: [
+					{
+						id: `${risRow.risNo}-LINE-1`,
+						lineNo: 1,
+						stockNo: supplyCatalogItems[i]?.stockNo ?? catalogItems[0]?.stockNo ?? "GAM-STK-0001",
+						unit: supplyCatalogItems[i]?.unit ?? "pcs",
+						description:
+							requisitionAndIssueSlipRows[i]?.itemName ??
+							supplyCatalogItems[i]?.description ??
+							"Issued item",
+						requestedQty: Number(requisitionAndIssueSlipRows[i]?.quantityIssued ?? "1") + 1,
+						stockAvailable: true,
+						issuedQty: Number(requisitionAndIssueSlipRows[i]?.quantityIssued ?? "1"),
+						remarks: `Issued from ${risRow.risNo}.`,
+						pickingCriteria: "FIFO" as const,
+					},
+				]
+
+	const hasAnyIssued = risItems.some(item => item.issuedQty > 0)
+	const allReturned = issuedForRis.length > 0 && issuedForRis.every(item => item.status === "Returned")
+	const resolvedStatus =
+		risRow.status === "Approved"
+			? allReturned
+				? ("Returned" as const)
+				: ("Approved" as const)
+			: risRow.status === "Submitted"
+				? ("Submitted" as const)
+				: hasAnyIssued
+					? ("Approved" as const)
+					: ("Draft" as const)
+
+	return {
+		id: String(i + 1),
+		risNo: risRow.risNo,
+		entityName: linkedPr?.entityName ?? "PCIC Asset Management Division",
+		fundCluster: linkedPr?.fundCluster ?? "101-1",
+		division: linkedDepartment?.name ?? "General Services",
+		responsibilityCenterCode:
+			linkedPr?.responsibilityCenterCode ?? `RCC-2026-${String(i + 1).padStart(2, "0")}`,
+		officeName: linkedOffice?.name ?? "End-User Service Desk",
+		risDate: risRow.createdAt.toISOString().slice(0, 10),
+		issueDate: (risRow.issueDate ?? risRow.updatedAt).toISOString().slice(0, 10),
+		purpose: linkedPr?.purpose ?? "Office supply issuance",
+		requestedById: firstIssued?.requestedById ?? undefined,
+		requestedByEmail: firstIssued?.requestedByEmail ?? undefined,
+		requestedByRole: firstIssued?.requestedByRole ?? "enduser",
+		requestedByName: firstIssued?.requestedByName ?? (userRows[3]?.name ?? "End User"),
+		requestedByDesignation: userRows[3]?.position ?? "Administrative Aide",
+		requestedByDate: risRow.createdAt.toISOString().slice(0, 10),
+		approvedByName: risRow.approver ?? (userRows[1]?.name ?? "Supply Officer"),
+		approvedByDesignation: "Administrative Officer V",
+		approvedByDate: risRow.updatedAt.toISOString().slice(0, 10),
+		issuedByName: firstIssued?.issuedBy ?? (userRows[1]?.name ?? "Supply Officer"),
+		issuedByDesignation: "Supply Officer",
+		issuedByDate: (risRow.issueDate ?? risRow.updatedAt).toISOString().slice(0, 10),
+		receivedByName: firstIssued?.requestedByName ?? (userRows[3]?.name ?? "End User"),
+		receivedByDesignation: userRows[3]?.position ?? "Administrative Aide",
+		receivedByDate: risRow.updatedAt.toISOString().slice(0, 10),
+		items: risItems,
+		status: resolvedStatus,
+		createdAt: risRow.createdAt.toISOString(),
+	}
+})
+
+const rpciRows = issuedItemRows
+	.filter(row => row.category === "Supplies" && row.status === "Issued")
+	.slice(0, 5)
+	.map((row, i) => {
+		const inventorySource = inventoryPageItems.find(item => item.itemCode === row.stockNo)
+		const cardQty = Math.max(1, row.issuedQty)
+		const physicalQty = Math.max(0, cardQty - (i % 2))
+		const shortageOverage = physicalQty - cardQty
+		const issuedDate = row.issuedAt.slice(0, 10)
+		const period = issuedDate.slice(0, 7)
+		return {
+			rpciNo: `GAM-RPCI-2026-${String(i + 1).padStart(4, "0")}`,
+			asAtDate: new Date(row.issuedAt),
+			nameOfSchool: row.officeName,
+			schoolIdNo: `SCH-${String(i + 1).padStart(3, "0")}`,
+			nameOfAccountableOfficer: row.requestedByName,
+			officialDesignation: userRows[3]?.position ?? "Administrative Aide",
+			entityName: row.officeName,
+			uacsObjectCode: `5-02-${String(100 + i)}`,
+			typeOfInventory: "Supplies and Materials",
+			stockNo: row.stockNo,
+			unitOfMeasure: row.unit,
+			balancePerCard: String(cardQty),
+			unitValue: String(inventorySource?.unitCost ?? 0),
+			onHandPerCount: String(physicalQty),
+			shortageOverage: String(shortageOverage),
+			remarks: `Generated from issued item ${row.risNo}.`,
+			period,
+			fundCluster: row.fundCluster,
+			itemCode: row.stockNo,
+			itemName: row.description,
+			warehouse: inventorySource?.officeWarehouse ?? "Supply Warehouse A",
+			cardQty: String(cardQty),
+			physicalQty: String(physicalQty),
+			explanation:
+				shortageOverage === 0
+					? "No variance between card and physical count."
+					: `Variance detected from issued stock linked to ${row.risNo}.`,
+			status: i % 2 === 0 ? "Submitted" : "Approved",
+			createdById: preparerUserId,
+			createdAt: plusDays(-(i + 1)),
+			updatedAt: plusDays(-(i + 1)),
+		}
+	})
 
 const itrRows = Array.from({ length: 5 }, (_, i) => ({
 	itrNo: `GAM-ITR-2026-${String(i + 1).padStart(4, "0")}`,
@@ -1806,6 +2047,14 @@ const gamCollectionRows = [
 		updatedBy: userRows[1]?.id ?? null,
 		createdAt: plusDays(-1),
 		updatedAt: plusDays(-1),
+	},
+	{
+		moduleKey: "reports-ris",
+		collectionKey: "records",
+		payload: risCollectionRecords,
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-2),
+		updatedAt: plusDays(-2),
 	},
 	{
 		moduleKey: "reports-par",
@@ -2998,6 +3247,7 @@ async function bootstrapDatabase() {
 			return items.map((item, lineIdx) => ({
 				purchaseRequestId: row.id,
 				lineNo: lineIdx + 1,
+				itemId: insertedItemByStockNo.get(item.stockNo) ?? null,
 				stockNo: item.stockNo,
 				unit: item.unit,
 				itemDescription: item.desc,
@@ -3010,7 +3260,74 @@ async function bootstrapDatabase() {
 			}))
 		})
 	)
-	await db.insert(requisitionAndIssueSlips).values(requisitionAndIssueSlipRows)
+	const insertedRisRows = await db
+		.insert(requisitionAndIssueSlips)
+		.values(
+			requisitionAndIssueSlipRows.map((row, i) => {
+				const linkedPr =
+					purchaseRequestRows.find(pr => pr.prNo === row.requestRef) ??
+					purchaseRequestRows[i % purchaseRequestRows.length]
+				const linkedOffice = officeRows.find(office => office.id === row.officeId) ?? officeRows[0]
+				const linkedDepartment =
+					departmentRows.find(department => department.id === (linkedOffice?.departmentId ?? null)) ??
+					departmentRows[0]
+				return {
+					risNo: row.risNo,
+					purchaseRequestRef: row.requestRef,
+					pickingStrategy: "FIFO",
+					entityName: linkedPr?.entityName ?? "PCIC Asset Management Division",
+					fundCluster: linkedPr?.fundCluster ?? "101-1",
+					division: linkedDepartment?.name ?? "General Services",
+					officeName: linkedOffice?.name ?? "End-User Service Desk",
+					responsibilityCenterCode:
+						linkedPr?.responsibilityCenterCode ?? `RCC-2026-${String(i + 1).padStart(2, "0")}`,
+					purpose: linkedPr?.purpose ?? row.remarks,
+					status: row.status,
+					officeId: row.officeId,
+					processedById: row.processedById,
+					remarks: row.remarks,
+					requestedByName: row.requisitioner,
+					requestedByDesignation: userRows[3]?.position ?? "Administrative Aide",
+					requestedByDate: row.createdAt,
+					approvedByName: row.approver,
+					approvedByDesignation: "Administrative Officer V",
+					approvedByDate: row.updatedAt,
+					issuedByName: userRows[1]?.name ?? "Supply Officer",
+					issuedByDesignation: "Supply Officer",
+					issuedByDate: row.issueDate,
+					receivedByName: userRows[3]?.name ?? "End User",
+					receivedByDesignation: userRows[3]?.position ?? "Administrative Aide",
+					receivedByDate: row.updatedAt,
+					issueDate: row.issueDate,
+					createdAt: row.createdAt,
+					updatedAt: row.updatedAt,
+				}
+			})
+		)
+		.returning({
+			id: requisitionAndIssueSlips.id,
+			risNo: requisitionAndIssueSlips.risNo,
+		})
+	const risCollectionByNo = new Map(risCollectionRecords.map(record => [record.risNo, record]))
+	await db.insert(requisitionAndIssueSlipItems).values(
+		insertedRisRows.flatMap((risRow, i) => {
+			const linkedRecord = risCollectionByNo.get(risRow.risNo)
+			const linkedItems = linkedRecord?.items ?? []
+			return linkedItems.map((item, lineIndex) => ({
+				requisitionAndIssueSlipId: risRow.id,
+				lineNo: lineIndex + 1,
+				stockNo: item.stockNo,
+				unit: item.unit,
+				description: item.description,
+				quantityRequested: String(item.requestedQty),
+				stockAvailable: item.stockAvailable,
+				quantityIssued: String(item.issuedQty),
+				remarks: item.remarks ?? `Issued via ${risRow.risNo}`,
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}))
+		})
+	)
 	await db.insert(stockCards).values(
 		stockCardRows.map(row => ({
 			...row,

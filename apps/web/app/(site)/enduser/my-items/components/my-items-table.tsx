@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Badge } from "@/core/components/ui/badge"
 import { CentralizedBarcode } from "@/features/gam/components/centralized-barcode"
@@ -7,15 +8,17 @@ import { formatDate, formatDateTime, getBatchExpiryMeta, riskBadgeClass } from "
 
 type RowAction = {
 	label: string
+	icon?: ReactNode
 	onClick: (row: IssuedItemWithExpiry) => void
 }
 
 type MyItemsTableProps = {
 	rows: IssuedItemWithExpiry[]
 	getActions: (row: IssuedItemWithExpiry) => RowAction[]
+	onView: (row: IssuedItemWithExpiry) => void
 }
 
-export function MyItemsTable({ rows, getActions }: MyItemsTableProps) {
+export function MyItemsTable({ rows, getActions, onView }: MyItemsTableProps) {
 	return (
 		<div className="mt-4 overflow-x-auto">
 			<table className="min-w-full divide-y divide-gray-200 text-sm">
@@ -142,11 +145,7 @@ export function MyItemsTable({ rows, getActions }: MyItemsTableProps) {
 									</Badge>
 								</td>
 								<td className="px-3 py-2">
-									{rowActions.length > 0 ? (
-										<DataTableRowActions row={row} customActions={rowActions} />
-									) : (
-										<span className="text-xs text-muted-foreground">—</span>
-									)}
+									<DataTableRowActions row={row} onView={onView} customActions={rowActions} />
 								</td>
 							</tr>
 						)
