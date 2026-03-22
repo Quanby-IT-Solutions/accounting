@@ -7,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { RpcspPreview } from "@/features/gam/components/rpcsp-preview"
@@ -639,14 +640,18 @@ export default function Page() {
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
-					<div className="grid gap-2 md:grid-cols-4">
-						<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search RPCSP No., entity, officer" className="rounded-md border px-3 py-2 text-sm md:col-span-2" />
-						<select value={statusFilter} onChange={e => setStatusFilter(e.target.value as RpcspStatus | "All")} className="rounded-md border px-3 py-2 text-sm">
-							<option value="All">All Status</option>
-							<option value="Draft">Draft</option>
-							<option value="Submitted">Submitted</option>
-							<option value="Approved">Approved</option>
-						</select>
+					<div className="grid gap-2">
+						<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search RPCSP No., entity, officer" className="rounded-md border px-3 py-2 text-sm" />
+						<StepperTabs
+							value={statusFilter}
+							onValueChange={value => setStatusFilter(value as RpcspStatus | "All")}
+							items={[
+								{ value: "All", label: "All", count: metrics.total },
+								{ value: "Draft", label: "Draft", count: metrics.draft },
+								{ value: "Submitted", label: "Submitted", count: metrics.submitted },
+								{ value: "Approved", label: "Approved", count: metrics.approved },
+							]}
+						/>
 					</div>
 
 					<div className="mt-4 overflow-x-auto">

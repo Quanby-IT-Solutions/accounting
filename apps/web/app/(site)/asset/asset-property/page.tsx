@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Button } from "@/core/components/ui/button"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
@@ -350,25 +350,25 @@ export default function Page() {
 
 				{view === "Registry" && (
 					<div className="rounded-lg border bg-white p-4">
-						<div className="mb-3 flex flex-wrap gap-2">
+						<div className="mb-3 space-y-2">
 							<input
 								value={search}
 								onChange={event => setSearch(event.target.value)}
 								className="min-w-72 rounded-md border px-3 py-2 text-sm"
 								placeholder="Search property no, asset, class, custodian"
 							/>
-							<select
+							<StepperTabs
 								value={statusFilter}
-								onChange={event => setStatusFilter(event.target.value as AssetStatus | "All")}
-								className="rounded-md border px-3 py-2 text-sm"
-							>
-								<option value="All">All statuses</option>
-								<option value="Active">Active</option>
-								<option value="Issued">Issued</option>
-								<option value="In Transit">In Transit</option>
-								<option value="Returned">Returned</option>
-								<option value="For Disposal">For Disposal</option>
-							</select>
+								onValueChange={value => setStatusFilter(value as AssetStatus | "All")}
+								items={[
+									{ value: "All", label: "All", count: assets.length },
+									{ value: "Active", label: "Active", count: assets.filter(asset => asset.status === "Active").length },
+									{ value: "Issued", label: "Issued", count: assets.filter(asset => asset.status === "Issued").length },
+									{ value: "In Transit", label: "In Transit", count: assets.filter(asset => asset.status === "In Transit").length },
+									{ value: "Returned", label: "Returned", count: assets.filter(asset => asset.status === "Returned").length },
+									{ value: "For Disposal", label: "For Disposal", count: assets.filter(asset => asset.status === "For Disposal").length },
+								]}
+							/>
 						</div>
 						<div className="overflow-x-auto">
 							<table className="min-w-full divide-y divide-gray-200 text-sm">

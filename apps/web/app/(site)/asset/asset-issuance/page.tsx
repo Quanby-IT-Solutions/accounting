@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 
 type Issuance = {
 	id: string
@@ -44,16 +45,23 @@ export default function Page() {
 		<PsmsModulePage title="Asset Issuance" description="Issue assets to departments and personnel.">
 			<div className="rounded-lg border bg-white p-6">
 				<div className="flex items-start justify-between gap-4 mb-4">
-					<div className="flex gap-3 w-full max-w-xl">
+					<div className="w-full max-w-4xl space-y-2">
 						<label className="relative flex-1">
 							<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search issuances..." className="w-full rounded-md border px-3 py-2 focus:outline-none" />
 						</label>
-						<select value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1) }} className="rounded-md border px-3 py-2">
-							<option>All Issuances</option>
-							<option>Issued</option>
-							<option>Pending</option>
-							<option>Cancelled</option>
-						</select>
+						<StepperTabs
+							value={filter}
+							onValueChange={value => {
+								setFilter(value)
+								setPage(1)
+							}}
+							items={[
+								{ value: "All Issuances", label: "All", count: MOCK.length },
+								{ value: "Issued", label: "Issued", count: MOCK.filter(item => item.status === "Issued").length },
+								{ value: "Pending", label: "Pending", count: MOCK.filter(item => item.status === "Pending").length },
+								{ value: "Cancelled", label: "Cancelled", count: MOCK.filter(item => item.status === "Cancelled").length },
+							]}
+						/>
 					</div>
 
 					<div>

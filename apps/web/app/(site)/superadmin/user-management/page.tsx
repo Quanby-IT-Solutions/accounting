@@ -1,7 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import type { Dispatch, SetStateAction } from "react"
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
 import { CheckmarkCircle02Icon, NoteIcon, TaskDone01Icon, UserIcon, UserListIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
@@ -9,6 +8,7 @@ import { toast } from "sonner"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import {
 	Dialog,
 	DialogContent,
@@ -316,6 +316,20 @@ export default function Page() {
 						<option value="20">20 per page</option>
 						<option value="50">50 per page</option>
 					</select>
+				</div>
+				<div className="mb-4">
+					<StepperTabs
+						value={statusFilter}
+						onValueChange={value => {
+							setStatusFilter(value as "All" | "Active" | "Inactive")
+							setPage(1)
+						}}
+						items={[
+							{ value: "All", label: "All", count: stats.total },
+							{ value: "Active", label: "Active", count: stats.active },
+							{ value: "Inactive", label: "Inactive", count: stats.inactive },
+						]}
+					/>
 				</div>
 
 				<div

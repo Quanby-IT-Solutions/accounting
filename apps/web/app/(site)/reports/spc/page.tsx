@@ -13,6 +13,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -23,13 +24,6 @@ import {
 	ModuleSection,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/core/components/ui/select"
 import { useItemsQuery } from "@/features/gam/items/api/use-items"
 
 // ─── API ──────────────────────────────────────────────────────────────────────
@@ -257,6 +251,8 @@ export default function Page() {
 		submitted: records.filter(r => r.status === "Submitted").length,
 		approved: records.filter(r => r.status === "Approved").length,
 		closed: records.filter(r => r.status === "Closed").length,
+		returned: records.filter(r => r.status === "Returned").length,
+		cancelled: records.filter(r => r.status === "Cancelled").length,
 	}), [records])
 
 	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
@@ -602,14 +598,21 @@ export default function Page() {
 				<ModuleSection>
 					<ModuleSearchFilterRow>
 						<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search records" className={`${inputCls} md:col-span-2`} />
-						<Select value={statusFilter} onValueChange={val => setStatusFilter(val as SpcStatus | "All")}>
-							<SelectTrigger className="w-full text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"><SelectValue /></SelectTrigger>
-							<SelectContent className="dark:border-gray-700 dark:bg-gray-900">
-								{["All Statuses", "Draft", "Submitted", "Approved", "Closed", "Returned", "Cancelled"].map(s => (
-									<SelectItem key={s} value={s === "All Statuses" ? "All" : s} className="dark:text-gray-100 dark:focus:bg-gray-800">{s}</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						<div className="md:col-span-2">
+							<StepperTabs
+								value={statusFilter}
+								onValueChange={val => setStatusFilter(val as SpcStatus | "All")}
+								items={[
+									{ value: "All", label: "All", count: metrics.total },
+									{ value: "Draft", label: "Draft", count: metrics.draft },
+									{ value: "Submitted", label: "Submitted", count: metrics.submitted },
+									{ value: "Approved", label: "Approved", count: metrics.approved },
+									{ value: "Closed", label: "Closed", count: metrics.closed },
+									{ value: "Returned", label: "Returned", count: metrics.returned },
+									{ value: "Cancelled", label: "Cancelled", count: metrics.cancelled },
+								]}
+							/>
+						</div>
 						<input value={actionReason} onChange={e => setActionReason(e.target.value)} placeholder="Action reason (for return/cancel)" className={inputCls} />
 					</ModuleSearchFilterRow>
 

@@ -15,6 +15,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -25,13 +26,6 @@ import {
 	ModuleSection,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/core/components/ui/select"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
 import {
@@ -258,6 +252,8 @@ export default function Page() {
 		submitted: records.filter(r => r.status === "Submitted").length,
 		approved: records.filter(r => r.status === "Approved").length,
 		closed: records.filter(r => r.status === "Closed").length,
+		returned: records.filter(r => r.status === "Returned").length,
+		cancelled: records.filter(r => r.status === "Cancelled").length,
 	}), [records])
 
 	const wmrTrackedRequestKeys = useMemo(() => {
@@ -719,23 +715,21 @@ export default function Page() {
 							placeholder="Search records"
 							className={`${inputCls} md:col-span-2`}
 						/>
-						<Select
-							value={statusFilter}
-							onValueChange={val => setStatusFilter(val as WmrStatus | "All")}
-						>
-							<SelectTrigger className="w-full text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent className="dark:border-gray-700 dark:bg-gray-900">
-								<SelectItem value="All" className="dark:text-gray-100 dark:focus:bg-gray-800">All Statuses</SelectItem>
-								<SelectItem value="Draft" className="dark:text-gray-100 dark:focus:bg-gray-800">Draft</SelectItem>
-								<SelectItem value="Submitted" className="dark:text-gray-100 dark:focus:bg-gray-800">Submitted</SelectItem>
-								<SelectItem value="Approved" className="dark:text-gray-100 dark:focus:bg-gray-800">Approved</SelectItem>
-								<SelectItem value="Closed" className="dark:text-gray-100 dark:focus:bg-gray-800">Closed</SelectItem>
-								<SelectItem value="Returned" className="dark:text-gray-100 dark:focus:bg-gray-800">Returned</SelectItem>
-								<SelectItem value="Cancelled" className="dark:text-gray-100 dark:focus:bg-gray-800">Cancelled</SelectItem>
-							</SelectContent>
-						</Select>
+						<div className="md:col-span-2">
+							<StepperTabs
+								value={statusFilter}
+								onValueChange={val => setStatusFilter(val as WmrStatus | "All")}
+								items={[
+									{ value: "All", label: "All", count: metrics.total },
+									{ value: "Draft", label: "Draft", count: metrics.draft },
+									{ value: "Submitted", label: "Submitted", count: metrics.submitted },
+									{ value: "Approved", label: "Approved", count: metrics.approved },
+									{ value: "Closed", label: "Closed", count: metrics.closed },
+									{ value: "Returned", label: "Returned", count: metrics.returned },
+									{ value: "Cancelled", label: "Cancelled", count: metrics.cancelled },
+								]}
+							/>
+						</div>
 						<input
 							value={actionReason}
 							onChange={e => setActionReason(e.target.value)}
@@ -841,40 +835,47 @@ export default function Page() {
 															? [
 																	{
 																		label: "Submit",
-																		onClick: (target: WmrRecord) =>
-																			updateStatus(target.id, "Submitted"),
+																		onClick: (target: WmrRecord) => {
+																			void updateStatus(target.id, "Submitted")
+																		},
 																	},
 																]
 															: []),
 														{
 															label: "Approve",
-															onClick: (target: WmrRecord) =>
-																updateStatus(target.id, "Approved"),
+															onClick: (target: WmrRecord) => {
+																void updateStatus(target.id, "Approved")
+															},
 														},
 														{
 															label: "Close",
-															onClick: (target: WmrRecord) =>
-																updateStatus(target.id, "Closed"),
+															onClick: (target: WmrRecord) => {
+																void updateStatus(target.id, "Closed")
+															},
 														},
 														{
 															label: "Return",
-															onClick: (target: WmrRecord) =>
-																updateStatus(target.id, "Returned"),
+															onClick: (target: WmrRecord) => {
+																void updateStatus(target.id, "Returned")
+															},
 														},
 														{
 															label: "Cancel",
-															onClick: (target: WmrRecord) =>
-																updateStatus(target.id, "Cancelled"),
+															onClick: (target: WmrRecord) => {
+																void updateStatus(target.id, "Cancelled")
+															},
 														},
 															{
 																label: "Download PDF",
-																onClick: (target: WmrRecord) =>
-																	downloadRecordFile(target.id, "pdf", target.wmrNo),
+																onClick: (target: WmrRecord) => {
+																	void downloadRecordFile(target.id, "pdf", target.wmrNo)
+																},
 															},
 															{
 																label: "Download Excel",
-																onClick: (target: WmrRecord) =>
-																	downloadRecordFile(target.id, "xlsx", target.wmrNo),
+																onClick: (target: WmrRecord) => {
+																	void downloadRecordFile(target.id, "xlsx", target.wmrNo)
+																},
 															},
 													]}
 												/>

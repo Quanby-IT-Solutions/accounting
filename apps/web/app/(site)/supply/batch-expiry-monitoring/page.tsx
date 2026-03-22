@@ -5,6 +5,7 @@ import { Alert02Icon, ChartHistogramIcon, File01Icon, PackageIcon, InformationCi
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -258,16 +259,18 @@ export default function Page() {
 									className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
 								/>
 							</div>
-							<select
+							<div className="sm:w-80">
+								<StepperTabs
 								value={statusFilter}
-								onChange={event => setStatusFilter(event.target.value as BatchStatus | "All")}
-								className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 sm:w-48"
-							>
-								<option value="All">All Status</option>
-								<option value="Healthy">✓ Healthy</option>
-								<option value="Near Expiry">⚠ Near Expiry</option>
-								<option value="Expired">✕ Expired</option>
-							</select>
+								onValueChange={value => setStatusFilter(value as BatchStatus | "All")}
+								items={[
+									{ value: "All", label: "All", count: summary.totalLots },
+									{ value: "Healthy", label: "Healthy", count: Math.max(summary.totalLots - summary.nearExpiry - summary.expired, 0) },
+									{ value: "Near Expiry", label: "Near Expiry", count: summary.nearExpiry },
+									{ value: "Expired", label: "Expired", count: summary.expired },
+								]}
+								/>
+							</div>
 						</div>
 					</div>
 

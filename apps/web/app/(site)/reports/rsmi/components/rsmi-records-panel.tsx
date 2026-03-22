@@ -2,6 +2,7 @@ import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 
 import type { RsmiRecord, RsmiStatus } from "../hooks/use-rsmi"
@@ -87,13 +88,25 @@ export function RsmiRecordsPanel({
 			</div>
 
 			<div className="rounded-md border bg-white">
-				<div className="flex items-center justify-between border-b p-4">
+				<div className="border-b p-4">
 					<input
 						placeholder="Search RSMI Number or Entity..."
-						className="h-9 w-[300px] rounded-md border px-3 text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
+						className="h-9 w-full max-w-[420px] rounded-md border px-3 text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
 						value={search}
 						onChange={e => setSearch(e.target.value)}
 					/>
+					<div className="mt-3">
+						<StepperTabs
+							value={statusFilter}
+							onValueChange={value => setStatusFilter(value as RsmiStatus | "All")}
+							items={[
+								{ value: "All", label: "All", count: summary.total },
+								{ value: "Draft", label: "Draft", count: summary.draft },
+								{ value: "Submitted", label: "Submitted", count: summary.submitted },
+								{ value: "Approved", label: "Approved", count: summary.approved },
+							]}
+						/>
+					</div>
 				</div>
 				<div className="overflow-x-auto">
 					<table className="w-full text-left text-sm">

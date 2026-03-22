@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 
 type Disposal = {
 	id: string
@@ -54,12 +55,21 @@ export default function Page() {
 
 				<div className="flex items-center gap-4 mb-4">
 					<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search disposals..." className="rounded-md border px-3 py-2 w-80" />
-					<select value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1) }} className="rounded-md border px-3 py-2">
-						<option>All Disposals</option>
-						<option>Pending</option>
-						<option>Approved</option>
-						<option>Completed</option>
-					</select>
+					<div className="flex-1">
+						<StepperTabs
+							value={filter}
+							onValueChange={value => {
+								setFilter(value)
+								setPage(1)
+							}}
+							items={[
+								{ value: "All Disposals", label: "All", count: MOCK.length },
+								{ value: "Pending", label: "Pending", count: MOCK.filter(item => item.status === "Pending").length },
+								{ value: "Approved", label: "Approved", count: MOCK.filter(item => item.status === "Approved").length },
+								{ value: "Completed", label: "Completed", count: MOCK.filter(item => item.status === "Completed").length },
+							]}
+						/>
+					</div>
 				</div>
 
 				<div className="overflow-x-auto">

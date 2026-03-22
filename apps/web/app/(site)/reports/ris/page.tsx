@@ -9,6 +9,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -1166,15 +1167,21 @@ const previewContent = (
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
-					<div className="grid items-center gap-2 md:grid-cols-4">
+					<div className="grid items-center gap-2 md:grid-cols-5">
 						<input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search RIS number, office, division, purpose" className="rounded-md border px-3 py-2 text-sm md:col-span-2" />
-						<select value={statusFilter} onChange={event => setStatusFilter(event.target.value as RisStatus | "All")} className="rounded-md border px-3 py-2 text-sm">
-							<option value="All">All Status</option>
-							<option value="Draft">Draft</option>
-							<option value="Submitted">Submitted</option>
-							<option value="Approved">Approved</option>
-							<option value="Returned">Returned</option>
-						</select>
+						<div className="md:col-span-2">
+							<StepperTabs
+								value={statusFilter}
+								onValueChange={value => setStatusFilter(value as RisStatus | "All")}
+								items={[
+									{ value: "All", label: "All", count: metrics.total },
+									{ value: "Draft", label: "Draft", count: metrics.draft },
+									{ value: "Submitted", label: "Submitted", count: metrics.submitted },
+									{ value: "Approved", label: "Approved", count: metrics.approved },
+									{ value: "Returned", label: "Returned", count: metrics.returned },
+								]}
+							/>
+						</div>
 						<div className="flex justify-end md:justify-start">
 							<Button variant="secondary" size="sm" onClick={seedMockData}>
 								Load sample data

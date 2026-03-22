@@ -10,6 +10,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import {
 	Dialog,
 	DialogClose,
@@ -146,8 +147,21 @@ export default function Page() {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [computedBatchRecords])
 
+	const categoryScopedRecords = useMemo(() => {
+		if (categoryFilter === "All") return computedBatchRecords
+		return computedBatchRecords.filter(rec => rec.category === categoryFilter)
+	}, [computedBatchRecords, categoryFilter])
+
+	const statusCounts = useMemo(() => {
+		return {
+			all: categoryScopedRecords.length,
+			active: categoryScopedRecords.filter(rec => !rec.isFullyDepreciated).length,
+			fullyDepreciated: categoryScopedRecords.filter(rec => rec.isFullyDepreciated).length,
+		}
+	}, [categoryScopedRecords])
+
 	const filteredRecords = useMemo(() => {
-		return computedBatchRecords.filter(rec => {
+		return categoryScopedRecords.filter(rec => {
 			if (search.trim()) {
 				const q = search.toLowerCase()
 				if (
@@ -157,12 +171,11 @@ export default function Page() {
 				)
 					return false
 			}
-			if (categoryFilter !== "All" && rec.category !== categoryFilter) return false
 			if (statusFilter === "Active" && rec.isFullyDepreciated) return false
 			if (statusFilter === "Fully Depreciated" && !rec.isFullyDepreciated) return false
 			return true
 		})
-	}, [computedBatchRecords, search, categoryFilter, statusFilter])
+	}, [categoryScopedRecords, search, statusFilter])
 
 	useEffect(() => {
 		setPage(1)
@@ -257,7 +270,7 @@ export default function Page() {
 
 				{/* ── Filters ──────────────────────────────────────────────────────── */}
 				<div className="rounded-lg border bg-white p-4">
-					<div className="grid gap-3 md:grid-cols-3">
+					<div className="grid gap-3 md:grid-cols-2">
 						<input
 							value={search}
 							onChange={e => setSearch(e.target.value)}
@@ -273,15 +286,17 @@ export default function Page() {
 							<option value="Semi-Expendable">Semi-Expendable</option>
 							<option value="PPE">PPE</option>
 						</select>
-						<select
+					</div>
+					<div className="mt-3">
+						<StepperTabs
 							value={statusFilter}
-							onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}
-							className="rounded-md border px-3 py-2 text-sm"
-						>
-							<option value="All">All Status</option>
-							<option value="Active">Active</option>
-							<option value="Fully Depreciated">Fully Depreciated</option>
-						</select>
+							onValueChange={value => setStatusFilter(value as typeof statusFilter)}
+							items={[
+								{ value: "All", label: "All", count: statusCounts.all },
+								{ value: "Active", label: "Active", count: statusCounts.active },
+								{ value: "Fully Depreciated", label: "Fully Depreciated", count: statusCounts.fullyDepreciated },
+							]}
+						/>
 					</div>
 					<p className="mt-2 text-[11px] text-slate-400">
 						Showing {filteredRecords.length} of {computedBatchRecords.length} depreciable batches
