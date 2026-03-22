@@ -595,10 +595,8 @@ export default function Page() {
 					</div>
 				</ModuleSection>
 
-				<ModuleSection>
-					<ModuleSearchFilterRow>
-						<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search records" className={`${inputCls} md:col-span-2`} />
-						<div className="md:col-span-2">
+					<ModuleSection>
+						<div className="mb-3">
 							<StepperTabs
 								value={statusFilter}
 								onValueChange={val => setStatusFilter(val as SpcStatus | "All")}
@@ -613,8 +611,10 @@ export default function Page() {
 								]}
 							/>
 						</div>
-						<input value={actionReason} onChange={e => setActionReason(e.target.value)} placeholder="Action reason (for return/cancel)" className={inputCls} />
-					</ModuleSearchFilterRow>
+						<ModuleSearchFilterRow>
+							<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search records" className={`${inputCls} md:col-span-2`} />
+							<input value={actionReason} onChange={e => setActionReason(e.target.value)} placeholder="Action reason (for return/cancel)" className={inputCls} />
+						</ModuleSearchFilterRow>
 
 					{actionError && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{actionError}</p>}
 

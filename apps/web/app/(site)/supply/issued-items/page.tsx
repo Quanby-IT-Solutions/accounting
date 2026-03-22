@@ -574,29 +574,29 @@ export default function Page() {
 			description="Track all issued items, requester details, barcode data, and allocated batches."
 		>
 			<div className="space-y-4">
-				<div className="rounded-lg border bg-white p-4">
-					<div className="grid gap-2 md:grid-cols-4">
-						<input
-							value={search}
-							onChange={event => setSearch(event.target.value)}
+					<div className="rounded-lg border bg-white p-4">
+						<div>
+							<StepperTabs
+								value={statusFilter}
+								onValueChange={value => setStatusFilter(value as "All" | "Issued" | "Returned")}
+								items={[
+									{ value: "All", label: "All", count: statusCounts.all },
+									{ value: "Issued", label: "Issued", count: statusCounts.issued },
+									{ value: "Returned", label: "Returned", count: statusCounts.returned },
+								]}
+							/>
+						</div>
+						<div className="mt-3 grid gap-2 md:grid-cols-4">
+							<input
+								value={search}
+								onChange={event => setSearch(event.target.value)}
 							placeholder="Search RIS, requester, stock no, description, barcode"
 							className="rounded-md border px-3 py-2 text-sm md:col-span-3"
 						/>
-						<div className="text-xs text-muted-foreground md:text-right">
-							Showing: <span className="font-medium text-foreground">{statusFilter}</span>
+							<div className="text-xs text-muted-foreground md:text-right">
+								Showing: <span className="font-medium text-foreground">{statusFilter}</span>
+							</div>
 						</div>
-					</div>
-					<div className="mt-3">
-						<StepperTabs
-							value={statusFilter}
-							onValueChange={value => setStatusFilter(value as "All" | "Issued" | "Returned")}
-							items={[
-								{ value: "All", label: "All", count: statusCounts.all },
-								{ value: "Issued", label: "Issued", count: statusCounts.issued },
-								{ value: "Returned", label: "Returned", count: statusCounts.returned },
-							]}
-						/>
-					</div>
 
 					<div className="mt-4 overflow-x-auto">
 						<table className="min-w-full divide-y divide-gray-200 text-sm">

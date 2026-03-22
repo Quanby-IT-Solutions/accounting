@@ -280,10 +280,24 @@ export default function Page() {
 					/>
 				</div>
 				<div className="rounded-xl border p-4">
-				<div className="mb-4 grid gap-3 md:grid-cols-3">
-					<Input
-						value={search}
-						onChange={event => {
+					<div className="mb-4">
+						<StepperTabs
+							value={statusFilter}
+							onValueChange={value => {
+								setStatusFilter(value as "All" | "Active" | "Inactive")
+								setPage(1)
+							}}
+							items={[
+								{ value: "All", label: "All", count: stats.total },
+								{ value: "Active", label: "Active", count: stats.active },
+								{ value: "Inactive", label: "Inactive", count: stats.inactive },
+							]}
+						/>
+					</div>
+					<div className="mb-4 grid gap-3 md:grid-cols-3">
+						<Input
+							value={search}
+							onChange={event => {
 							setSearch(event.target.value)
 							setPage(1)
 						}}
@@ -314,23 +328,9 @@ export default function Page() {
 					>
 						<option value="10">10 per page</option>
 						<option value="20">20 per page</option>
-						<option value="50">50 per page</option>
-					</select>
-				</div>
-				<div className="mb-4">
-					<StepperTabs
-						value={statusFilter}
-						onValueChange={value => {
-							setStatusFilter(value as "All" | "Active" | "Inactive")
-							setPage(1)
-						}}
-						items={[
-							{ value: "All", label: "All", count: stats.total },
-							{ value: "Active", label: "Active", count: stats.active },
-							{ value: "Inactive", label: "Inactive", count: stats.inactive },
-						]}
-					/>
-				</div>
+							<option value="50">50 per page</option>
+						</select>
+					</div>
 
 				<div
 					key={`${statusFilter}-${roleFilter}-${search}-${page}`}

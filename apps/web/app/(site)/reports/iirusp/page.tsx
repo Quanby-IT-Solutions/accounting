@@ -565,7 +565,17 @@ export default function Page() {
 				</div>
 
 				<div className="grid gap-2 md:grid-cols-2">
-					<input value={basicForm.entityName} onChange={e => setBasicForm(p => ({ ...p, entityName: e.target.value }))} placeholder="Entity Name *" className={inputCls} />
+					<StepperTabs
+							value={statusFilter}
+							onValueChange={value => setStatusFilter(value as IiruspStatus | "All")}
+							items={[
+								{ value: "All", label: "All", count: metrics.total },
+								{ value: "Draft", label: "Draft", count: metrics.draft },
+								{ value: "Submitted", label: "Submitted", count: metrics.submitted },
+								{ value: "Approved", label: "Approved", count: metrics.approved },
+							]}
+						/>
+						<input value={basicForm.entityName} onChange={e => setBasicForm(p => ({ ...p, entityName: e.target.value }))} placeholder="Entity Name *" className={inputCls} />
 					<input value={basicForm.fundCluster} onChange={e => setBasicForm(p => ({ ...p, fundCluster: e.target.value }))} placeholder="Fund Cluster *" className={inputCls} />
 				</div>
 				<div className="grid gap-2 md:grid-cols-3">
@@ -928,16 +938,6 @@ export default function Page() {
 							onChange={e => setSearch(e.target.value)}
 							placeholder="Search IIRUSP No., entity, officer..."
 							className="rounded-md border px-3 py-2 text-sm"
-						/>
-						<StepperTabs
-							value={statusFilter}
-							onValueChange={value => setStatusFilter(value as IiruspStatus | "All")}
-							items={[
-								{ value: "All", label: "All", count: metrics.total },
-								{ value: "Draft", label: "Draft", count: metrics.draft },
-								{ value: "Submitted", label: "Submitted", count: metrics.submitted },
-								{ value: "Approved", label: "Approved", count: metrics.approved },
-							]}
 						/>
 					</div>
 

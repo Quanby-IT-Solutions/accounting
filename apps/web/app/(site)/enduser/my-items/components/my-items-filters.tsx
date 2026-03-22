@@ -31,7 +31,18 @@ export function MyItemsFilters({
 }: MyItemsFiltersProps) {
 	return (
 		<>
-			<div className="grid gap-2 md:grid-cols-5">
+			<div>
+				<StepperTabs
+					value={statusFilter}
+					onValueChange={value => onStatusFilterChange(value as "All" | "Issued" | "Returned")}
+					items={[
+						{ value: "All", label: "All", count: statusCounts.all },
+						{ value: "Issued", label: "Issued", count: statusCounts.issued },
+						{ value: "Returned", label: "Returned", count: statusCounts.returned },
+					]}
+				/>
+			</div>
+			<div className="mt-3 grid gap-2 md:grid-cols-5">
 				<input
 					value={search}
 					onChange={event => onSearchChange(event.target.value)}
@@ -50,20 +61,9 @@ export function MyItemsFilters({
 					<option value="Expired">Expired</option>
 					<option value="Near Expiry">Near Expiry</option>
 					<option value="Healthy">Healthy</option>
-					<option value="No Expiry">No Expiry</option>
-				</select>
-			</div>
-			<div className="mt-3">
-				<StepperTabs
-					value={statusFilter}
-					onValueChange={value => onStatusFilterChange(value as "All" | "Issued" | "Returned")}
-					items={[
-						{ value: "All", label: "All", count: statusCounts.all },
-						{ value: "Issued", label: "Issued", count: statusCounts.issued },
-						{ value: "Returned", label: "Returned", count: statusCounts.returned },
-					]}
-				/>
-			</div>
+						<option value="No Expiry">No Expiry</option>
+					</select>
+				</div>
 
 			<div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
 				{expiryStats.expired > 0 || expiryStats.nearExpiry > 0 ? (

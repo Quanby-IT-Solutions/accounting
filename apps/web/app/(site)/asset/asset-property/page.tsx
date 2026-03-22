@@ -348,28 +348,28 @@ export default function Page() {
 					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
 				</div>
 
-				{view === "Registry" && (
-					<div className="rounded-lg border bg-white p-4">
-						<div className="mb-3 space-y-2">
-							<input
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								className="min-w-72 rounded-md border px-3 py-2 text-sm"
-								placeholder="Search property no, asset, class, custodian"
-							/>
-							<StepperTabs
-								value={statusFilter}
-								onValueChange={value => setStatusFilter(value as AssetStatus | "All")}
-								items={[
-									{ value: "All", label: "All", count: assets.length },
-									{ value: "Active", label: "Active", count: assets.filter(asset => asset.status === "Active").length },
-									{ value: "Issued", label: "Issued", count: assets.filter(asset => asset.status === "Issued").length },
-									{ value: "In Transit", label: "In Transit", count: assets.filter(asset => asset.status === "In Transit").length },
-									{ value: "Returned", label: "Returned", count: assets.filter(asset => asset.status === "Returned").length },
-									{ value: "For Disposal", label: "For Disposal", count: assets.filter(asset => asset.status === "For Disposal").length },
-								]}
-							/>
-						</div>
+					{view === "Registry" && (
+						<div className="rounded-lg border bg-white p-4">
+							<div className="mb-3 space-y-2">
+								<StepperTabs
+									value={statusFilter}
+									onValueChange={value => setStatusFilter(value as AssetStatus | "All")}
+									items={[
+										{ value: "All", label: "All", count: assets.length },
+										{ value: "Active", label: "Active", count: assets.filter(asset => asset.status === "Active").length },
+										{ value: "Issued", label: "Issued", count: assets.filter(asset => asset.status === "Issued").length },
+										{ value: "In Transit", label: "In Transit", count: assets.filter(asset => asset.status === "In Transit").length },
+										{ value: "Returned", label: "Returned", count: assets.filter(asset => asset.status === "Returned").length },
+										{ value: "For Disposal", label: "For Disposal", count: assets.filter(asset => asset.status === "For Disposal").length },
+									]}
+								/>
+								<input
+									value={search}
+									onChange={event => setSearch(event.target.value)}
+									className="min-w-72 rounded-md border px-3 py-2 text-sm"
+									placeholder="Search property no, asset, class, custodian"
+								/>
+							</div>
 						<div className="overflow-x-auto">
 							<table className="min-w-full divide-y divide-gray-200 text-sm">
 								<thead className="bg-gray-50">

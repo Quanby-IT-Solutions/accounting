@@ -269,11 +269,22 @@ export default function Page() {
 				</div>
 
 				{/* ── Filters ──────────────────────────────────────────────────────── */}
-				<div className="rounded-lg border bg-white p-4">
-					<div className="grid gap-3 md:grid-cols-2">
-						<input
-							value={search}
-							onChange={e => setSearch(e.target.value)}
+					<div className="rounded-lg border bg-white p-4">
+						<div>
+							<StepperTabs
+								value={statusFilter}
+								onValueChange={value => setStatusFilter(value as typeof statusFilter)}
+								items={[
+									{ value: "All", label: "All", count: statusCounts.all },
+									{ value: "Active", label: "Active", count: statusCounts.active },
+									{ value: "Fully Depreciated", label: "Fully Depreciated", count: statusCounts.fullyDepreciated },
+								]}
+							/>
+						</div>
+						<div className="mt-3 grid gap-3 md:grid-cols-2">
+							<input
+								value={search}
+								onChange={e => setSearch(e.target.value)}
 							className="rounded-md border px-3 py-2 text-sm"
 							placeholder="Search item, stock no., batch…"
 						/>
@@ -284,20 +295,9 @@ export default function Page() {
 						>
 							<option value="All">All Categories</option>
 							<option value="Semi-Expendable">Semi-Expendable</option>
-							<option value="PPE">PPE</option>
-						</select>
-					</div>
-					<div className="mt-3">
-						<StepperTabs
-							value={statusFilter}
-							onValueChange={value => setStatusFilter(value as typeof statusFilter)}
-							items={[
-								{ value: "All", label: "All", count: statusCounts.all },
-								{ value: "Active", label: "Active", count: statusCounts.active },
-								{ value: "Fully Depreciated", label: "Fully Depreciated", count: statusCounts.fullyDepreciated },
-							]}
-						/>
-					</div>
+								<option value="PPE">PPE</option>
+							</select>
+						</div>
 					<p className="mt-2 text-[11px] text-slate-400">
 						Showing {filteredRecords.length} of {computedBatchRecords.length} depreciable batches
 					</p>

@@ -250,28 +250,28 @@ export default function Page() {
 								{visibleBatches.length} {visibleBatches.length === 1 ? 'batch' : 'batches'}
 							</span>
 						</div>
-						<div className="flex flex-col gap-3 sm:flex-row">
-							<div className="flex-1">
-								<input 
-									value={search} 
-									onChange={event => setSearch(event.target.value)} 
-									placeholder="Search by lot, item, or warehouse..." 
-									className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
-								/>
-							</div>
-							<div className="sm:w-80">
+							<div>
 								<StepperTabs
-								value={statusFilter}
-								onValueChange={value => setStatusFilter(value as BatchStatus | "All")}
-								items={[
-									{ value: "All", label: "All", count: summary.totalLots },
-									{ value: "Healthy", label: "Healthy", count: Math.max(summary.totalLots - summary.nearExpiry - summary.expired, 0) },
-									{ value: "Near Expiry", label: "Near Expiry", count: summary.nearExpiry },
-									{ value: "Expired", label: "Expired", count: summary.expired },
-								]}
+									value={statusFilter}
+									onValueChange={value => setStatusFilter(value as BatchStatus | "All")}
+									items={[
+										{ value: "All", label: "All", count: summary.totalLots },
+										{ value: "Healthy", label: "Healthy", count: Math.max(summary.totalLots - summary.nearExpiry - summary.expired, 0) },
+										{ value: "Near Expiry", label: "Near Expiry", count: summary.nearExpiry },
+										{ value: "Expired", label: "Expired", count: summary.expired },
+									]}
 								/>
 							</div>
-						</div>
+							<div className="mt-3">
+								<div className="flex-1">
+									<input 
+										value={search} 
+										onChange={event => setSearch(event.target.value)} 
+										placeholder="Search by lot, item, or warehouse..." 
+										className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
+									/>
+								</div>
+							</div>
 					</div>
 
 					<div className="overflow-x-auto">

@@ -54,9 +54,7 @@ export default function Page() {
 					<strong className="mr-2">Asset Return Management:</strong> Process asset returns from departments and officers. Verify returns, assess condition, and route assets for reissue, repair, or disposal.
 				</div>
 
-				<div className="flex items-center gap-4 mb-4">
-					<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search returns..." className="rounded-md border px-3 py-2 w-80" />
-					<div className="flex-1">
+					<div className="mb-4">
 						<StepperTabs
 							value={filter}
 							onValueChange={value => {
@@ -70,8 +68,8 @@ export default function Page() {
 								{ value: "Rejected", label: "Rejected", count: MOCK.filter(item => item.status === "Rejected").length },
 							]}
 						/>
+						<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search returns..." className="mt-3 rounded-md border px-3 py-2 w-80" />
 					</div>
-				</div>
 
 				<div className="overflow-x-auto">
 					<table className="w-full table-auto">

@@ -709,12 +709,6 @@ export default function Page() {
 
 				<div className="rounded-lg border bg-white p-4">
 					<div className="grid gap-2">
-						<input
-							value={search}
-							onChange={e => setSearch(e.target.value)}
-							placeholder="Search RPCI No., entity, officer..."
-							className="rounded-md border px-3 py-2 text-sm"
-						/>
 						<StepperTabs
 							value={statusFilter}
 							onValueChange={value => setStatusFilter(value as RpciStatus | "All")}
@@ -724,6 +718,12 @@ export default function Page() {
 								{ value: "Submitted", label: "Submitted", count: metrics.submitted },
 								{ value: "Approved", label: "Approved", count: metrics.approved },
 							]}
+						/>
+						<input
+							value={search}
+							onChange={e => setSearch(e.target.value)}
+							placeholder="Search RPCI No., entity, officer..."
+							className="rounded-md border px-3 py-2 text-sm"
 						/>
 					</div>
 

@@ -44,25 +44,25 @@ export default function Page() {
 	return (
 		<PsmsModulePage title="Asset Issuance" description="Issue assets to departments and personnel.">
 			<div className="rounded-lg border bg-white p-6">
-				<div className="flex items-start justify-between gap-4 mb-4">
-					<div className="w-full max-w-4xl space-y-2">
-						<label className="relative flex-1">
-							<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search issuances..." className="w-full rounded-md border px-3 py-2 focus:outline-none" />
-						</label>
-						<StepperTabs
-							value={filter}
-							onValueChange={value => {
-								setFilter(value)
+					<div className="flex items-start justify-between gap-4 mb-4">
+						<div className="w-full max-w-4xl space-y-2">
+							<StepperTabs
+								value={filter}
+								onValueChange={value => {
+									setFilter(value)
 								setPage(1)
 							}}
 							items={[
 								{ value: "All Issuances", label: "All", count: MOCK.length },
 								{ value: "Issued", label: "Issued", count: MOCK.filter(item => item.status === "Issued").length },
 								{ value: "Pending", label: "Pending", count: MOCK.filter(item => item.status === "Pending").length },
-								{ value: "Cancelled", label: "Cancelled", count: MOCK.filter(item => item.status === "Cancelled").length },
-							]}
-						/>
-					</div>
+									{ value: "Cancelled", label: "Cancelled", count: MOCK.filter(item => item.status === "Cancelled").length },
+								]}
+							/>
+							<label className="relative flex-1">
+								<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search issuances..." className="w-full rounded-md border px-3 py-2 focus:outline-none" />
+							</label>
+						</div>
 
 					<div>
 						<button className="rounded-md border border-indigo-200 bg-white px-4 py-2 text-indigo-600">+ New Issuance</button>

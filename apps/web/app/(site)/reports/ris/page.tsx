@@ -628,13 +628,6 @@ export default function Page() {
 		return filteredRecords.slice(start, start + pageSize)
 	}, [filteredRecords, safePage, pageSize])
 
-	function seedMockData() {
-		setRecords(INITIAL_RECORDS)
-		setSearch("")
-		setStatusFilter("All")
-		setPage(1)
-	}
-
 	function toBasicForm(record: RisRecord) {
 		return {
 			entityName: record.entityName,
@@ -1228,10 +1221,8 @@ const previewContent = (
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
-					<div className="grid items-center gap-2 md:grid-cols-5">
-						<input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search RIS number, office, division, purpose" className="rounded-md border px-3 py-2 text-sm md:col-span-2" />
-						<div className="md:col-span-2">
+					<div className="rounded-lg border bg-white p-4">
+						<div>
 							<StepperTabs
 								value={statusFilter}
 								onValueChange={value => setStatusFilter(value as RisStatus | "All")}
@@ -1244,12 +1235,9 @@ const previewContent = (
 								]}
 							/>
 						</div>
-						<div className="flex justify-end md:justify-start">
-							<Button variant="secondary" size="sm" onClick={seedMockData}>
-								Load sample data
-							</Button>
+						<div className="mt-3 grid items-center gap-2 md:grid-cols-5">
+							<input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search RIS number, office, division, purpose" className="rounded-md border px-3 py-2 text-sm md:col-span-2" />
 						</div>
-					</div>
 
 					<div className="mt-4 overflow-x-auto">
 						<table className="min-w-full divide-y divide-gray-200 text-sm">

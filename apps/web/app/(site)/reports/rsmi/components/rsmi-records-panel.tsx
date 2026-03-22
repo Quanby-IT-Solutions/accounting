@@ -87,15 +87,8 @@ export function RsmiRecordsPanel({
 				/>
 			</div>
 
-			<div className="rounded-md border bg-white">
-				<div className="border-b p-4">
-					<input
-						placeholder="Search RSMI Number or Entity..."
-						className="h-9 w-full max-w-[420px] rounded-md border px-3 text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
-						value={search}
-						onChange={e => setSearch(e.target.value)}
-					/>
-					<div className="mt-3">
+				<div className="rounded-md border bg-white">
+					<div className="border-b p-4">
 						<StepperTabs
 							value={statusFilter}
 							onValueChange={value => setStatusFilter(value as RsmiStatus | "All")}
@@ -106,8 +99,13 @@ export function RsmiRecordsPanel({
 								{ value: "Approved", label: "Approved", count: summary.approved },
 							]}
 						/>
+						<input
+							placeholder="Search RSMI Number or Entity..."
+							className="mt-3 h-9 w-full max-w-[420px] rounded-md border px-3 text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
+							value={search}
+							onChange={e => setSearch(e.target.value)}
+						/>
 					</div>
-				</div>
 				<div className="overflow-x-auto">
 					<table className="w-full text-left text-sm">
 						<thead className="bg-slate-50 text-xs font-medium uppercase text-slate-500">

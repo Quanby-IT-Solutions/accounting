@@ -836,16 +836,9 @@ export default function Page() {
 					)}
 				</ModuleSection>
 
-				{/* ── Table section ── */}
-				<ModuleSection>
-					<ModuleSearchFilterRow>
-						<input
-							value={search}
-							onChange={e => setSearch(e.target.value)}
-							placeholder="Search records"
-							className={`${inputCls} md:col-span-2`}
-						/>
-						<div className="md:col-span-2">
+					{/* ── Table section ── */}
+					<ModuleSection>
+						<div className="mb-3">
 							<StepperTabs
 								value={statusFilter}
 								onValueChange={val => setStatusFilter(val as WmrStatus | "All")}
@@ -860,9 +853,16 @@ export default function Page() {
 								]}
 							/>
 						</div>
-						<input
-							value={actionReason}
-							onChange={e => setActionReason(e.target.value)}
+						<ModuleSearchFilterRow>
+							<input
+								value={search}
+							onChange={e => setSearch(e.target.value)}
+								placeholder="Search records"
+								className={`${inputCls} md:col-span-2`}
+							/>
+							<input
+								value={actionReason}
+								onChange={e => setActionReason(e.target.value)}
 							placeholder="Action reason (for return/cancel)"
 							className={inputCls}
 						/>

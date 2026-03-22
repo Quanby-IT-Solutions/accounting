@@ -254,12 +254,6 @@ export default function Page() {
 				</div>
 				<div className="rounded-lg border bg-white p-4">
 					<div className="grid gap-2">
-						<input
-							value={search}
-							onChange={event => setSearch(event.target.value)}
-							placeholder="Search requests"
-							className="rounded-md border px-3 py-2 text-sm"
-						/>
 						<StepperTabs
 							value={filter}
 							onValueChange={value => setFilter(value as RequestStatus | "All")}
@@ -271,6 +265,12 @@ export default function Page() {
 								{ value: "Issued", label: "Issued", count: summary.issued },
 								{ value: "Cancelled", label: "Cancelled", count: summary.cancelled },
 							]}
+						/>
+						<input
+							value={search}
+							onChange={event => setSearch(event.target.value)}
+							placeholder="Search requests"
+							className="rounded-md border px-3 py-2 text-sm"
 						/>
 					</div>
 					<div

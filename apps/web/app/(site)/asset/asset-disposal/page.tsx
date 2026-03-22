@@ -53,9 +53,7 @@ export default function Page() {
 					<strong className="mr-2">Asset Disposal Management:</strong> Initiate and manage disposal of unserviceable or obsolete assets. Track disposal requests, document asset conditions, and complete disposal processing.
 				</div>
 
-				<div className="flex items-center gap-4 mb-4">
-					<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search disposals..." className="rounded-md border px-3 py-2 w-80" />
-					<div className="flex-1">
+					<div className="mb-4">
 						<StepperTabs
 							value={filter}
 							onValueChange={value => {
@@ -69,8 +67,8 @@ export default function Page() {
 								{ value: "Completed", label: "Completed", count: MOCK.filter(item => item.status === "Completed").length },
 							]}
 						/>
+						<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search disposals..." className="mt-3 rounded-md border px-3 py-2 w-80" />
 					</div>
-				</div>
 
 				<div className="overflow-x-auto">
 					<table className="w-full table-auto">
