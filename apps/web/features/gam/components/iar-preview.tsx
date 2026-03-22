@@ -23,7 +23,7 @@ type IarPreviewProps = {
 	items: IarPreviewItem[]
 	dateInspected: string
 	dateReceived: string
-	isComplete: boolean
+	isComplete?: boolean
 	inspectionOfficer: string
 	supplyCustodian: string
 }

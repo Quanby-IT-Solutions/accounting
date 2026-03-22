@@ -1,8 +1,9 @@
 "use client"
 
-import { useMemo } from "react"
+import { useEffect, useMemo } from "react"
 import { Bell } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { useQueryClient } from "@tanstack/react-query"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -14,19 +15,24 @@ import {
 	DialogTrigger,
 } from "@/core/components/ui/dialog"
 import { ScrollArea } from "@/core/components/ui/scroll-area"
-import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	useMarkAllNotificationsReadMutation,
+	useMarkNotificationReadMutation,
+	useNotificationsQuery,
+} from "@/features/notifications/api/use-notifications"
 import { authClient } from "@/services/better-auth/auth-client"
+import { orpc } from "@/services/orpc/client"
+import { onRealtimeNotificationCreated } from "@/services/realtime/socket-client"
 
 interface Notification {
 	id: string
 	title: string
 	message: string
 	createdAt: string
-	audience: "all" | "supply" | "enduser"
+	audience: "all" | "superadmin" | "accounting" | "supply" | "inspection" | "enduser"
 	readByRoles: string[]
+	deepLink?: string
 }
-
-const INITIAL_NOTIFICATIONS: Notification[] = []
 
 function extractRole(user: unknown): string | null {
 	if (!user || typeof user !== "object" || !("role" in user)) return null
@@ -49,15 +55,22 @@ function formatTime(value: string) {
 
 export function NotificationsModal() {
 	const { data: session } = authClient.useSession()
-	const userRole = extractRole(session?.user) ?? "supply"
-	const { value: notifications, setValue: setNotifications } = useGamCollectionState<Notification[]>({
-		moduleKey: "system-notifications",
-		collectionKey: "items",
-		initialValue: INITIAL_NOTIFICATIONS,
-	})
+	const queryClient = useQueryClient()
+	const userRole =
+		(extractRole(session?.user) as
+			| "superadmin"
+			| "accounting"
+			| "supply"
+			| "inspection"
+			| "enduser"
+			| null) ?? "supply"
+
+	const notificationsQuery = useNotificationsQuery(userRole)
+	const markReadMutation = useMarkNotificationReadMutation()
+	const markAllMutation = useMarkAllNotificationsReadMutation()
 
 	const visibleNotifications = useMemo(() => {
-		return notifications
+		return (notificationsQuery.data ?? [])
 			.map(notification => ({
 				...notification,
 				audience: notification.audience ?? "all",
@@ -66,37 +79,24 @@ export function NotificationsModal() {
 			}))
 			.filter(notification => notification.audience === "all" || notification.audience === userRole)
 			.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-	}, [notifications, userRole])
+	}, [notificationsQuery.data, userRole])
+
+	useEffect(() => {
+		return onRealtimeNotificationCreated(() => {
+			void queryClient.invalidateQueries({ queryKey: orpc.notifications.key() })
+		})
+	}, [queryClient])
 
 	const unreadCount = visibleNotifications.filter(n => !n.readByRoles.includes(userRole)).length
 
 	const markAsRead = (id: string) => {
-		setNotifications(prev =>
-			prev.map(notification => {
-				if (notification.id !== id) return notification
-				const readByRoles = Array.isArray(notification.readByRoles) ? notification.readByRoles : []
-				if (readByRoles.includes(userRole)) return notification
-				return {
-					...notification,
-					readByRoles: [...readByRoles, userRole],
-				}
-			})
-		)
+		const target = visibleNotifications.find(notification => notification.id === id)
+		if (!target || target.readByRoles.includes(userRole)) return
+		markReadMutation.mutate({ id, role: userRole })
 	}
 
 	const markAllAsRead = () => {
-		setNotifications(prev =>
-			prev.map(notification => {
-				const audience = notification.audience ?? "all"
-				const readByRoles = Array.isArray(notification.readByRoles) ? notification.readByRoles : []
-				const shouldMark = audience === "all" || audience === userRole
-				if (!shouldMark || readByRoles.includes(userRole)) return notification
-				return {
-					...notification,
-					readByRoles: [...readByRoles, userRole],
-				}
-			})
-		)
+		markAllMutation.mutate({ role: userRole })
 	}
 
 	return (
@@ -120,7 +120,13 @@ export function NotificationsModal() {
 							</DialogDescription>
 						</div>
 						{unreadCount > 0 && (
-							<Button variant="ghost" size="sm" onClick={markAllAsRead} className="text-xs h-7">
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={markAllAsRead}
+								className="text-xs h-7"
+								disabled={markAllMutation.isPending}
+							>
 								Mark all read
 							</Button>
 						)}
@@ -128,7 +134,11 @@ export function NotificationsModal() {
 				</DialogHeader>
 				<ScrollArea className="h-[450px] pr-3">
 					<div className="space-y-2">
-						{visibleNotifications.length === 0 ? (
+						{notificationsQuery.isLoading ? (
+							<div className="flex h-32 items-center justify-center text-center text-xs text-muted-foreground">
+								Loading notifications...
+							</div>
+						) : visibleNotifications.length === 0 ? (
 							<div className="flex h-32 items-center justify-center text-center">
 								<div className="text-muted-foreground">
 									<HugeiconsIcon icon={Bell} className="mx-auto h-6 w-6 mb-2 opacity-50" />
@@ -144,7 +154,12 @@ export function NotificationsModal() {
 											? "bg-accent/30 border-primary/20"
 											: ""
 									}`}
-									onClick={() => markAsRead(notification.id)}
+									onClick={() => {
+										markAsRead(notification.id)
+										if (notification.deepLink) {
+											window.location.href = notification.deepLink
+										}
+									}}
 								>
 									<div className="flex items-start justify-between gap-2">
 										<div className="flex-1 space-y-0.5">

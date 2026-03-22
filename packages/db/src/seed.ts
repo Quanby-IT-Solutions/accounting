@@ -1994,7 +1994,30 @@ const returnNotificationRows = returnDeliveryRows.slice(0, 14).map((row, i) => (
 	readByRoles: [] as string[],
 }))
 
-const systemNotificationRows = [...returnNotificationRows, ...workflowNotificationRows]
+const roleBroadcastNotificationRows = [
+	{
+		id: "notif-inspection-0001",
+		title: "Inspection Queue Updated",
+		message: "New RPCSP/RPCPPE items are waiting for inspection action.",
+		createdAt: plusDays(-1).toISOString(),
+		audience: "inspection" as const,
+		readByRoles: [] as string[],
+	},
+	{
+		id: "notif-accounting-0001",
+		title: "Accounting Sync Pending",
+		message: "Monthly depreciation reconciliation items are ready for review.",
+		createdAt: plusDays(-1).toISOString(),
+		audience: "accounting" as const,
+		readByRoles: [] as string[],
+	},
+]
+
+const systemNotificationRows = [
+	...returnNotificationRows,
+	...workflowNotificationRows,
+	...roleBroadcastNotificationRows,
+]
 
 const issuedWorkflowReportLinkRows = issuedItemRows.flatMap(row =>
 	Object.entries(row.workflow?.reportRefs ?? {}).map(([reportCode, reportNo], index) => ({
@@ -2265,15 +2288,44 @@ const compileReportRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
-const approvalWorkflowRows = Array.from({ length: 5 }, (_, i) => ({
-	documentType: ["purchase_request", "ris", "iar", "par", "rpcppe"][i] ?? "purchase_request",
-	name: `Workflow ${i + 1}`,
-	description: `approval workflow for module ${i + 1}`,
-	isActive: true,
-	createdById: userRows[0]?.id ?? primaryUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
+const approvalWorkflowRows = [
+	{
+		documentType: "PR",
+		name: "PR Role Approval",
+		description: "Purchase Request role-only approval route",
+		isActive: true,
+		createdById: userRows[0]?.id ?? primaryUserId,
+		createdAt: plusDays(-5),
+		updatedAt: plusDays(-5),
+	},
+	{
+		documentType: "RIS",
+		name: "RIS Role Approval",
+		description: "Requisition and Issue Slip role-only approval route",
+		isActive: true,
+		createdById: userRows[0]?.id ?? primaryUserId,
+		createdAt: plusDays(-4),
+		updatedAt: plusDays(-4),
+	},
+	{
+		documentType: "IAR",
+		name: "IAR Role Approval",
+		description: "Inspection and Acceptance Report role-only approval route",
+		isActive: true,
+		createdById: userRows[0]?.id ?? primaryUserId,
+		createdAt: plusDays(-3),
+		updatedAt: plusDays(-3),
+	},
+	{
+		documentType: "WMR",
+		name: "WMR Role Approval",
+		description: "Waste Material Report role-only approval route",
+		isActive: true,
+		createdById: userRows[0]?.id ?? primaryUserId,
+		createdAt: plusDays(-2),
+		updatedAt: plusDays(-2),
+	},
+]
 
 const gamCollectionRows = [
 	...workbenchModuleKeys.flatMap((moduleKey, i) => [
@@ -4632,55 +4684,156 @@ async function bootstrapDatabase() {
 		.values(approvalWorkflowRows)
 		.returning({ id: approvalWorkflows.id, documentType: approvalWorkflows.documentType })
 
-	await db.insert(approvalWorkflowSteps).values(
-		insertedWorkflows.map((workflow, i) => ({
-			workflowId: workflow.id,
-			sequenceNo: 1,
-			approverRole: i % 2 === 0 ? ("supply" as const) : ("accounting" as const),
-			approverUserId,
-			minApprovalsRequired: 1,
-			isRequired: true,
-			canReturn: true,
-			canReject: true,
-			slaHours: 24,
-			createdAt: plusDays(-(i + 1)),
-			updatedAt: plusDays(-(i + 1)),
-		}))
-	)
+	const workflowStepTemplates: Record<
+		string,
+		Array<{
+			sequenceNo: number
+			approverRole: "superadmin" | "accounting" | "supply" | "inspection" | "enduser"
+		}>
+	> = {
+		PR: [
+			{ sequenceNo: 1, approverRole: "supply" },
+			{ sequenceNo: 2, approverRole: "accounting" },
+		],
+		RIS: [{ sequenceNo: 1, approverRole: "supply" }],
+		IAR: [
+			{ sequenceNo: 1, approverRole: "inspection" },
+			{ sequenceNo: 2, approverRole: "accounting" },
+		],
+		WMR: [
+			{ sequenceNo: 1, approverRole: "supply" },
+			{ sequenceNo: 2, approverRole: "accounting" },
+		],
+	}
 
-	const insertedApprovals = await db
-		.insert(documentApprovals)
-		.values(
-			insertedWorkflows.map((workflow, i) => ({
-				documentType: workflow.documentType,
-				documentNo: `GAM-APPROVAL-${String(i + 1).padStart(4, "0")}`,
-				documentPk: `doc-${i + 1}`,
+	await db.insert(approvalWorkflowSteps).values(
+		insertedWorkflows.flatMap((workflow, i) => {
+			const templates = workflowStepTemplates[workflow.documentType] ?? [
+				{ sequenceNo: 1, approverRole: "supply" as const },
+			]
+			return templates.map(template => ({
 				workflowId: workflow.id,
-				currentSequenceNo: 1,
-				status: i % 2 === 0 ? "InReview" : "Submitted",
-				submittedById: primaryUserId,
-				submittedAt: plusDays(-(i + 1)),
-				finalApprovedById: i % 2 === 0 ? approverUserId : null,
-				finalApprovedAt: i % 2 === 0 ? plusDays(-i) : null,
-				remarks: `document approval ${i + 1}`,
+				sequenceNo: template.sequenceNo,
+				approverRole: template.approverRole,
+				approverUserId,
+				minApprovalsRequired: 1,
+				isRequired: true,
+				canReturn: true,
+				canReject: true,
+				slaHours: 24,
 				createdAt: plusDays(-(i + 1)),
 				updatedAt: plusDays(-(i + 1)),
 			}))
-		)
-		.returning({ id: documentApprovals.id })
+		})
+	)
+
+	const approvalSeedRows = insertedWorkflows.flatMap((workflow, i) => {
+		const templates = workflowStepTemplates[workflow.documentType] ?? [
+			{ sequenceNo: 1, approverRole: "supply" as const },
+		]
+		const todayOffset = i + 1
+		return [
+			{
+				documentType: workflow.documentType,
+				documentNo: `GAM-${workflow.documentType}-2026-0001`,
+				documentPk: `doc-${workflow.documentType}-1`,
+				workflowId: workflow.id,
+				currentSequenceNo: 1,
+				status: "Submitted",
+				submittedById: primaryUserId,
+				submittedAt: plusDays(-todayOffset),
+				finalApprovedById: null,
+				finalApprovedAt: null,
+				remarks: `${workflow.documentType} awaiting first approver`,
+				createdAt: plusDays(-todayOffset),
+				updatedAt: plusDays(-todayOffset),
+			},
+			{
+				documentType: workflow.documentType,
+				documentNo: `GAM-${workflow.documentType}-2026-0002`,
+				documentPk: `doc-${workflow.documentType}-2`,
+				workflowId: workflow.id,
+				currentSequenceNo: templates.length > 1 ? 2 : 1,
+				status: "InReview",
+				submittedById: primaryUserId,
+				submittedAt: plusDays(-(todayOffset + 1)),
+				finalApprovedById: null,
+				finalApprovedAt: null,
+				remarks: `${workflow.documentType} in review`,
+				createdAt: plusDays(-(todayOffset + 1)),
+				updatedAt: plusDays(-(todayOffset + 1)),
+			},
+			{
+				documentType: workflow.documentType,
+				documentNo: `GAM-${workflow.documentType}-2026-0003`,
+				documentPk: `doc-${workflow.documentType}-3`,
+				workflowId: workflow.id,
+				currentSequenceNo: templates[templates.length - 1]?.sequenceNo ?? 1,
+				status: "Approved",
+				submittedById: primaryUserId,
+				submittedAt: plusDays(-(todayOffset + 2)),
+				finalApprovedById: approverUserId,
+				finalApprovedAt: plusDays(-(todayOffset + 1)),
+				remarks: `${workflow.documentType} fully approved`,
+				createdAt: plusDays(-(todayOffset + 2)),
+				updatedAt: plusDays(-(todayOffset + 1)),
+			},
+			{
+				documentType: workflow.documentType,
+				documentNo: `GAM-${workflow.documentType}-2026-0004`,
+				documentPk: `doc-${workflow.documentType}-4`,
+				workflowId: workflow.id,
+				currentSequenceNo: 1,
+				status: "Returned",
+				submittedById: primaryUserId,
+				submittedAt: plusDays(-(todayOffset + 3)),
+				finalApprovedById: null,
+				finalApprovedAt: null,
+				remarks: `${workflow.documentType} returned for revision`,
+				createdAt: plusDays(-(todayOffset + 3)),
+				updatedAt: plusDays(-(todayOffset + 2)),
+			},
+		]
+	})
+
+	const insertedApprovals = await db
+		.insert(documentApprovals)
+		.values(approvalSeedRows)
+		.returning({
+			id: documentApprovals.id,
+			documentType: documentApprovals.documentType,
+			status: documentApprovals.status,
+			workflowId: documentApprovals.workflowId,
+			updatedAt: documentApprovals.updatedAt,
+		})
 
 	await db.insert(documentApprovalSteps).values(
-		insertedApprovals.map((approval, i) => ({
-			documentApprovalId: approval.id,
-			sequenceNo: 1,
-			approverRole: i % 2 === 0 ? ("supply" as const) : ("accounting" as const),
-			approverUserId,
-			status: i % 2 === 0 ? "Approved" : "Pending",
-			actionAt: i % 2 === 0 ? plusDays(-i) : null,
-			actionRemarks: `document approval step ${i + 1}`,
-			createdAt: plusDays(-(i + 1)),
-			updatedAt: plusDays(-(i + 1)),
-		}))
+		insertedApprovals.flatMap((approval, i) => {
+			const templates = workflowStepTemplates[approval.documentType] ?? [
+				{ sequenceNo: 1, approverRole: "supply" as const },
+			]
+			return templates.map(template => {
+				let stepStatus: "Pending" | "Approved" | "Returned" = "Pending"
+				if (approval.status === "Approved") {
+					stepStatus = "Approved"
+				} else if (approval.status === "InReview") {
+					stepStatus = template.sequenceNo < 2 ? "Approved" : "Pending"
+				} else if (approval.status === "Returned") {
+					stepStatus = template.sequenceNo === 1 ? "Returned" : "Pending"
+				}
+				return {
+					documentApprovalId: approval.id,
+					sequenceNo: template.sequenceNo,
+					approverRole: template.approverRole,
+					approverUserId,
+					status: stepStatus,
+					actionAt: stepStatus === "Pending" ? null : plusDays(-(i + 1)),
+					actionRemarks: `seeded ${approval.documentType} step ${template.sequenceNo} (${stepStatus})`,
+					createdAt: plusDays(-(i + 1)),
+					updatedAt: approval.updatedAt,
+				}
+			})
+		})
 	)
 
 	await db.insert(gamFieldRegistry).values(gamFieldRegistryRows)

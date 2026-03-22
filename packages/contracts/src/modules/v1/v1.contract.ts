@@ -1,11 +1,15 @@
 import { oc } from "@orpc/contract"
 
 import { departmentsContract } from "./departments/departments.contract.js"
+import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
+import { dashboardContract } from "./dashboard/dashboard.contract.js"
+import { documentApprovalsContract } from "./document-approvals/document-approvals.contract.js"
 import { v1Example } from "./examples/v1.example.js"
 import { healthContract } from "./health/health.contract.js"
 import { iiruspReportsContract } from "./iirusp-reports/iirusp-reports.contract.js"
 import { inventoryBatchesContract } from "./inventory-batches/inventory-batches.contract.js"
 import { itemsContract } from "./items/items.contract.js"
+import { notificationsContract } from "./notifications/notifications.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
 import { ppelcReportsContract } from "./ppelc-reports/ppelc-reports.contract.js"
 import { propertyCardsContract } from "./property-cards/property-cards.contract.js"
@@ -30,6 +34,10 @@ export const v1Contract = oc.prefix("/v1").router(
 		health: healthContract,
 		example: v1Example,
 		users: usersContract,
+		dashboard: dashboardContract,
+		approvalSequence: approvalSequenceContract,
+		documentApprovals: documentApprovalsContract,
+		notifications: notificationsContract,
 		departments: departmentsContract,
 		items: itemsContract,
 		inventoryBatches: inventoryBatchesContract,

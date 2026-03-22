@@ -6,8 +6,8 @@ export type PrItem = {
 	stockNo: string
 	unit: string
 	description: string
-	quantity: number
-	unitCost: number
+	quantity: string
+	unitCost: string
 }
 
 export type PrRecord = {

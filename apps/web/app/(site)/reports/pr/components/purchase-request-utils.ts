@@ -33,10 +33,11 @@ export const EMPTY_BASIC_FORM: PrBasicForm = {
 }
 
 export const EMPTY_ITEM_DRAFT: PrItemDraft = {
+	useManualEntry: false,
+	itemId: "",
 	stockNo: "",
 	unit: "",
 	description: "",
 	quantity: "1",
 	unitCost: "0",
 }
-

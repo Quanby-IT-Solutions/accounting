@@ -16,6 +16,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
+import { useActOnDocumentApprovalMutation, useSubmitDocumentApprovalMutation } from "@/features/approvals/api/use-document-approvals"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -82,6 +83,27 @@ function extractRole(user: unknown): string | null {
 	if (!user || typeof user !== "object" || !("role" in user)) return null
 	const role = (user as { role?: unknown }).role
 	return typeof role === "string" ? role : null
+}
+
+function extractUserId(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("id" in user)) return null
+	const id = (user as { id?: unknown }).id
+	return typeof id === "string" ? id : null
+}
+
+function toApprovalRole(
+	role: string,
+): "superadmin" | "accounting" | "supply" | "inspection" | "enduser" {
+	if (
+		role === "superadmin" ||
+		role === "accounting" ||
+		role === "supply" ||
+		role === "inspection" ||
+		role === "enduser"
+	) {
+		return role
+	}
+	return "supply"
 }
 
 const inputCls =
@@ -173,6 +195,9 @@ export default function Page() {
 	const searchParams = useSearchParams()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const currentRole = extractRole(session?.user)
+	const currentUserId = extractUserId(session?.user) ?? undefined
+	const submitApprovalMutation = useSubmitDocumentApprovalMutation()
+	const actApprovalMutation = useActOnDocumentApprovalMutation()
 	// ── Data state ───────────────────────────────────────────────────────────
 	const [records, setRecords] = useState<WmrRecord[]>([])
 	const [isLoading, setIsLoading] = useState(true)
@@ -544,6 +569,16 @@ export default function Page() {
 					})
 				}
 			}
+
+			if (nextStatus === "Submitted") {
+				await submitApprovalMutation.mutateAsync({
+					documentType: "WMR",
+					documentNo: reportNoForLink,
+					documentPk: editingId ?? reportNoForLink,
+					submittedById: currentUserId,
+				})
+			}
+
 			await loadRecords()
 			resetForm()
 			return true
@@ -566,9 +601,54 @@ export default function Page() {
 			return
 		}
 		try {
+			const target = records.find(record => record.id === id)
+			if (!target) {
+				setActionError("Record not found.")
+				return
+			}
+
+			let resolvedStatus = nextStatus
+			if (nextStatus === "Submitted") {
+				const approval = await submitApprovalMutation.mutateAsync({
+					documentType: "WMR",
+					documentNo: target.wmrNo,
+					documentPk: target.id,
+					submittedById: currentUserId,
+				})
+				resolvedStatus = approval.status === "Approved" ? "Approved" : "Submitted"
+			} else if (nextStatus === "Approved") {
+				const approval = await actApprovalMutation.mutateAsync({
+					documentType: "WMR",
+					documentNo: target.wmrNo,
+					action: "approve",
+					actorRole: toApprovalRole(currentRole ?? "supply"),
+					actorUserId: currentUserId,
+					remarks: actionReason.trim() || undefined,
+				})
+				resolvedStatus = approval.status === "Approved" ? "Approved" : "Submitted"
+			} else if (nextStatus === "Returned") {
+				await actApprovalMutation.mutateAsync({
+					documentType: "WMR",
+					documentNo: target.wmrNo,
+					action: "return",
+					actorRole: toApprovalRole(currentRole ?? "supply"),
+					actorUserId: currentUserId,
+					remarks: actionReason.trim() || undefined,
+				})
+			} else if (nextStatus === "Cancelled") {
+				await actApprovalMutation.mutateAsync({
+					documentType: "WMR",
+					documentNo: target.wmrNo,
+					action: "reject",
+					actorRole: toApprovalRole(currentRole ?? "supply"),
+					actorUserId: currentUserId,
+					remarks: actionReason.trim() || undefined,
+				})
+			}
+
 			await apiFetch(`/${id}/status`, {
 				method: "PATCH",
-				body: JSON.stringify({ status: nextStatus, note: actionReason.trim() || undefined }),
+				body: JSON.stringify({ status: resolvedStatus, note: actionReason.trim() || undefined }),
 			})
 			await loadRecords()
 		} catch (e: any) {

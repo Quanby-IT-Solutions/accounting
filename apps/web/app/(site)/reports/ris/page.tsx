@@ -10,6 +10,7 @@ import { Button } from "@/core/components/ui/button"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
+import { useActOnDocumentApprovalMutation, useSubmitDocumentApprovalMutation } from "@/features/approvals/api/use-document-approvals"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -127,7 +128,7 @@ type AppNotification = {
 	title: string
 	message: string
 	createdAt: string
-	audience: "all" | "supply" | "enduser"
+	audience: "all" | "superadmin" | "accounting" | "supply" | "inspection" | "enduser"
 	readByRoles: string[]
 }
 
@@ -183,6 +184,21 @@ function extractUserName(user: unknown): string | null {
 	if (!user || typeof user !== "object" || !("name" in user)) return null
 	const name = (user as { name?: unknown }).name
 	return typeof name === "string" ? name : null
+}
+
+function toApprovalRole(
+	role: string,
+): "superadmin" | "accounting" | "supply" | "inspection" | "enduser" {
+	if (
+		role === "superadmin" ||
+		role === "accounting" ||
+		role === "supply" ||
+		role === "inspection" ||
+		role === "enduser"
+	) {
+		return role
+	}
+	return "supply"
 }
 
 // ─── Picking plan utility ─────────────────────────────────────────────────────
@@ -515,6 +531,8 @@ export default function Page() {
 	const currentUserId = extractUserId(session?.user)
 	const currentUserEmail = extractUserEmail(session?.user)
 	const currentUserName = extractUserName(session?.user)
+	const submitApprovalMutation = useSubmitDocumentApprovalMutation()
+	const actApprovalMutation = useActOnDocumentApprovalMutation()
 	const isEnduser = userRole === "enduser"
 
 	useEffect(() => {
@@ -758,7 +776,7 @@ const previewContent = (
 		setNotifications(prev => [notification, ...prev].slice(0, 150))
 	}
 
-	function createRequisitionAndIssueSlip() {
+	async function createRequisitionAndIssueSlip() {
 		setFormError(null)
 		if (
 			basicForm.entityName.trim().length === 0 ||
@@ -806,6 +824,18 @@ const previewContent = (
 			items,
 			status: "Submitted",
 			createdAt: new Date().toISOString(),
+		}
+
+		try {
+			await submitApprovalMutation.mutateAsync({
+				documentType: "RIS",
+				documentNo: newRecord.risNo,
+				documentPk: newRecord.risNo,
+				submittedById: currentUserId ?? undefined,
+			})
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Failed to submit RIS for approval.")
+			return false
 		}
 
 		setRecords(prev => [
@@ -1023,7 +1053,7 @@ const previewContent = (
 		pushNotification("RIS Approved", `${record.risNo} has been approved and issued.`, "all")
 	}
 
-	function confirmApprove() {
+	async function confirmApprove() {
 		if (!approveRecord) return
 
 		const hasInvalidQty = approveItems.some(item => item.issuedQty < 0 || item.issuedQty > item.requestedQty)
@@ -1039,6 +1069,20 @@ const previewContent = (
 
 		const loadingId = toast.loading("Approving RIS...")
 		try {
+			const approval = await actApprovalMutation.mutateAsync({
+				documentType: "RIS",
+				documentNo: approveRecord.risNo,
+				action: "approve",
+				actorRole: toApprovalRole(userRole),
+				actorUserId: currentUserId ?? undefined,
+			})
+			if (approval.status !== "Approved") {
+				toast.info(
+					`${approveRecord.risNo} moved to next approval step. Issue posting happens after final approval.`,
+					{ id: loadingId },
+				)
+				return
+			}
 			approveRecordWithIssuance(approveRecord.id, approveItems)
 			toast.success("RIS approved successfully.", { id: loadingId })
 			setApproveRecord(null)
@@ -1050,10 +1094,22 @@ const previewContent = (
 		}
 	}
 
-	function returnRecord(id: string) {
+	async function returnRecord(id: string) {
 		const target = records.find(record => record.id === id)
 		if (!target) return
 		const loadingId = toast.loading("Returning RIS...")
+		try {
+			await actApprovalMutation.mutateAsync({
+				documentType: "RIS",
+				documentNo: target.risNo,
+				action: "return",
+				actorRole: toApprovalRole(userRole),
+				actorUserId: currentUserId ?? undefined,
+			})
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to return RIS.", { id: loadingId })
+			return
+		}
 		setRecords(prev => prev.map(record => (record.id === id ? { ...record, status: "Returned" } : record)))
 		setEnduserIssuedItems(prev =>
 			prev.map(item => (item.risRecordId === id ? { ...item, status: "Returned" } : item))
@@ -1247,10 +1303,10 @@ const previewContent = (
 														: record.status === "Submitted"
 															? [
 																	{ label: "Approve", onClick: target => openApproveModal(target) },
-																	{ label: "Return", onClick: target => returnRecord(target.id) },
+																	{ label: "Return", onClick: target => void returnRecord(target.id) },
 																]
 															: record.status === "Approved"
-																? [{ label: "Return", onClick: target => returnRecord(target.id) }]
+																? [{ label: "Return", onClick: target => void returnRecord(target.id) }]
 																: []
 												}
 											/>
@@ -1272,10 +1328,10 @@ const previewContent = (
 				createLabel={isEnduser ? "Submit Request" : "Create RIS"}
 				onReset={resetCreateForm}
 				error={formError}
-				onCreate={() => {
+				onCreate={async () => {
 					const loadingId = toast.loading("Saving RIS...")
 					try {
-						const created = createRequisitionAndIssueSlip()
+						const created = await createRequisitionAndIssueSlip()
 						if (!created) {
 							toast.error("Unable to save RIS. Complete required fields.", { id: loadingId })
 							return
@@ -1411,7 +1467,7 @@ const previewContent = (
 						>
 							Close
 						</Button>
-						<Button type="button" onClick={confirmApprove}>
+						<Button type="button" onClick={() => void confirmApprove()}>
 							Confirm Approve
 						</Button>
 					</div>

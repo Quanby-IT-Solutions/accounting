@@ -117,6 +117,14 @@ export const inspectionNavItems: NavMainItem[] = [
 	{ title: "Report on the Physical Count of Semi-Expendable Property", url: "/reports/rpcsp", icon: ClipboardList, badge: "RPCSP" },
 ]
 
+export const accountingNavItems: NavMainItem[] = [
+	{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
+	{ title: "Inventory Depreciation", url: "/supply/depreciation", icon: ClipboardList },
+	{ title: "Compile Reports", url: "/reports/compile-reports", icon: BookOpen },
+	{ title: "Inspection and Acceptance Report", url: "/reports/iar", icon: ClipboardCheck, badge: "IAR" },
+	{ title: "Waste Material Report", url: "/reports/wmr", icon: ClipboardList, badge: "WMR" },
+]
+
 export const assetNavItems: NavMainItem[] = [
 	{ title: "Asset & Property", url: "/asset/asset-property", icon: Building },
 	{ title: "Depreciation Tracking", url: "/asset/depreciation-tracking", icon: Bell },
@@ -155,6 +163,8 @@ export const sharedNavItems: NavMainItem[] = [
 ]
 
 export const superadminNavItems: NavMainItem[] = [
+	{ title: "Dashboard", url: "/superadmin/dashboard", icon: LayoutDashboard },
+	{ title: "Approval Sequence", url: "/superadmin/approval-sequence", icon: ClipboardCheck },
 	{ title: "User Management", url: "/superadmin/user-management", icon: User },
 	{ title: "Department", url: "/superadmin/department", icon: Building },
 	{ title: "Audit Trails", url: "/superadmin/audit-trails", icon: Award },

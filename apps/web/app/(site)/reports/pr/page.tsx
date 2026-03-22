@@ -13,6 +13,7 @@ import { DataTableRowActions } from "@/core/components/data-table/data-table-row
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { useActOnDocumentApprovalMutation, useSubmitDocumentApprovalMutation } from "@/features/approvals/api/use-document-approvals"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -24,21 +25,12 @@ import {
 	usePurchaseRequestsQuery,
 	useUpdatePurchaseRequestMutation,
 } from "@/features/gam/purchase-request/api/use-purchase-request"
+import { authClient } from "@/services/better-auth/auth-client"
+import { toast } from "sonner"
 
 import { PrDocumentPreview } from "./components/pr-document-preview"
 import { PrViewModal } from "./components/pr-view-modal"
-import type { PrRecord } from "./components/purchase-request-types"
-
-type PrStatus = "Draft" | "Submitted" | "Approved"
-
-type PrItem = {
-	id: string
-	stockNo: string
-	unit: string
-	description: string
-	quantity: string
-	unitCost: string
-}
+import type { PrItem, PrRecord, PrStatus } from "./components/purchase-request-types"
 
 const EMPTY_BASIC_FORM = {
 	projectTitle: "",
@@ -68,12 +60,37 @@ function formatDateTime(value: string) {
 	})
 }
 
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
+}
+
+function extractUserId(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("id" in user)) return null
+	const id = (user as { id?: unknown }).id
+	return typeof id === "string" ? id : null
+}
+
+function mapApprovalStatusToPrStatus(status: string): PrStatus {
+	if (status === "Approved") return "Approved"
+	if (status === "Draft" || status === "Returned" || status === "Rejected" || status === "Cancelled") {
+		return "Draft"
+	}
+	return "Submitted"
+}
+
 export default function Page() {
 	const query = usePurchaseRequestsQuery()
+	const { data: session } = authClient.useSession()
+	const userRole = extractRole(session?.user) ?? "enduser"
+	const userId = extractUserId(session?.user) ?? undefined
 	const { data: apiCatalogItems = [] } = useItemsQuery()
 	const createMutation = useCreatePurchaseRequestMutation()
 	const updateMutation = useUpdatePurchaseRequestMutation()
 	const deleteMutation = useDeletePurchaseRequestMutation()
+	const submitApprovalMutation = useSubmitDocumentApprovalMutation()
+	const actApprovalMutation = useActOnDocumentApprovalMutation()
 
 	const catalogItems = apiCatalogItems
 
@@ -314,17 +331,46 @@ export default function Page() {
 
 	async function updateStatus(prNo: string, status: PrStatus) {
 		try {
-			await updateMutation.mutateAsync({ id: prNo, status })
-		} catch {
-			// silently fail — could add a toast here
+			let resolvedStatus = status
+
+			if (status === "Submitted") {
+				const approval = await submitApprovalMutation.mutateAsync({
+					documentType: "PR",
+					documentNo: prNo,
+					documentPk: prNo,
+					submittedById: userId,
+				})
+				resolvedStatus = mapApprovalStatusToPrStatus(approval.status)
+			} else if (status === "Approved") {
+				const approval = await actApprovalMutation.mutateAsync({
+					documentType: "PR",
+					documentNo: prNo,
+					action: "approve",
+					actorRole:
+						userRole === "superadmin" ||
+						userRole === "accounting" ||
+						userRole === "supply" ||
+						userRole === "inspection" ||
+						userRole === "enduser"
+							? userRole
+							: "supply",
+					actorUserId: userId,
+				})
+				resolvedStatus = mapApprovalStatusToPrStatus(approval.status)
+			}
+
+			await updateMutation.mutateAsync({ id: prNo, status: resolvedStatus })
+			toast.success(`PR status updated to ${resolvedStatus}.`)
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to update PR status.")
 		}
 	}
 
 	async function deleteRecord(prNo: string) {
 		try {
 			await deleteMutation.mutateAsync({ id: prNo })
-		} catch {
-			// silently fail
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to delete PR.")
 		}
 	}
 
@@ -343,7 +389,7 @@ export default function Page() {
 			designation: record.designation,
 			approvedBy: record.approvedBy,
 		})
-		setEditItems(record.items as PrItem[])
+		setEditItems(record.items)
 		setEditItemDraft({
 			useManualEntry: false,
 			itemId: "",
@@ -628,28 +674,36 @@ export default function Page() {
 										</td>
 										<td className="px-3 py-2">
 											<DataTableRowActions
-												row={record}
+												row={record as unknown as PrRecord}
 												onView={target => {
-													setViewRecord(target as PrRecord)
+													setViewRecord(target as unknown as PrRecord)
 													setIsViewOpen(true)
 												}}
-												onEdit={target => openEditModal(target as PrRecord)}
+												onEdit={target => openEditModal(target as unknown as PrRecord)}
 												onDelete={target => {
 													void deleteRecord(target.prNo)
 												}}
 												customActions={[
-													{
-														label: "Submit",
-														onClick: target => {
-															void updateStatus(target.prNo, "Submitted")
-														},
-													},
-													{
-														label: "Approve",
-														onClick: target => {
-															void updateStatus(target.prNo, "Approved")
-														},
-													},
+													...(record.status === "Draft" && userRole === "enduser"
+															? [
+																	{
+																		label: "Submit",
+																		onClick: (target: PrRecord) => {
+																			void updateStatus(target.prNo, "Submitted")
+																		},
+																	},
+															]
+														: []),
+													...(record.status === "Submitted" && userRole !== "enduser"
+															? [
+																	{
+																		label: "Approve",
+																		onClick: (target: PrRecord) => {
+																			void updateStatus(target.prNo, "Approved")
+																		},
+																	},
+															]
+														: []),
 												]}
 											/>
 										</td>

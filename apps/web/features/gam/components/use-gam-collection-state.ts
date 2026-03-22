@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 
 import { env } from "@/env"
+import {
+	onRealtimeCollectionUpdated,
+	subscribeRealtimeCollections,
+} from "@/services/realtime/socket-client"
 
 type UseGamCollectionStateOptions<T> = {
 	moduleKey: string
@@ -98,6 +102,7 @@ export function useGamCollectionState<T>({
 	const [error, setError] = useState<string | null>(null)
 	const hasLocalMutationRef = useRef(false)
 	const persistTimerRef = useRef<number | null>(null)
+	const realtimeReloadTimerRef = useRef<number | null>(null)
 	const initialValueRef = useRef(initialValue)
 
 	const persist = useCallback(
@@ -195,8 +200,32 @@ export function useGamCollectionState<T>({
 			if (persistTimerRef.current !== null) {
 				window.clearTimeout(persistTimerRef.current)
 			}
+			if (realtimeReloadTimerRef.current !== null) {
+				window.clearTimeout(realtimeReloadTimerRef.current)
+			}
 		}
 	}, [])
+
+	useEffect(() => {
+		const unsubscribeCollection = subscribeRealtimeCollections([{ moduleKey, collectionKey }])
+		const unsubscribeEvent = onRealtimeCollectionUpdated(event => {
+			if (event.moduleKey !== moduleKey || event.collectionKey !== collectionKey) return
+			if (hasLocalMutationRef.current) return
+
+			if (realtimeReloadTimerRef.current !== null) {
+				window.clearTimeout(realtimeReloadTimerRef.current)
+			}
+
+			realtimeReloadTimerRef.current = window.setTimeout(() => {
+				void reloadInternal(true)
+			}, 120)
+		})
+
+		return () => {
+			unsubscribeCollection()
+			unsubscribeEvent()
+		}
+	}, [moduleKey, collectionKey, reloadInternal])
 
 	const setValue: Dispatch<SetStateAction<T>> = useCallback(
 		updater => {

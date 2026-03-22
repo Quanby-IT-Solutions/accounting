@@ -16,6 +16,7 @@ import {
 	SidebarRail,
 } from "@/core/components/ui/sidebar"
 import {
+	accountingNavItems,
 	assetNavItems,
 	endUserNavItems,
 	inspectionNavItems,
@@ -58,12 +59,20 @@ function getNavSections(role?: string): NavSection[] {
 		]
 	}
 
+	if (role === "accounting") {
+		return [
+			{ label: "Accounting", items: accountingNavItems },
+			{ label: "Shared", items: sharedNavItems },
+		]
+	}
+
 	if (role === "superadmin") {
 		return [
 			{ label: "Administration", items: superadminNavItems },
 			{ label: "End User", items: endUserNavItems },
 			{ label: "Supply", items: supplyNavItems },
 			{ label: "Inspection", items: inspectionNavItems },
+			{ label: "Accounting", items: accountingNavItems },
 			{ label: "Asset", items: assetNavItems },
 			{ label: "Reports", items: reportNavItems },
 			{ label: "Shared", items: sharedNavItems },

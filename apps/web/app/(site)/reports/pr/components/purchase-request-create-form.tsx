@@ -108,8 +108,8 @@ export function PurchaseRequestCreateForm({
 									<td className="border p-2">{item.unit}</td>
 									<td className="border p-2">{item.description}</td>
 									<td className="border p-2 text-right">{item.quantity}</td>
-									<td className="border p-2 text-right">{formatCurrency(item.unitCost)}</td>
-									<td className="border p-2 text-right">{formatCurrency(item.quantity * item.unitCost)}</td>
+										<td className="border p-2 text-right">{formatCurrency(Number(item.unitCost) || 0)}</td>
+										<td className="border p-2 text-right">{formatCurrency((Number(item.quantity) || 0) * (Number(item.unitCost) || 0))}</td>
 									<td className="border p-2">
 										<button onClick={() => onRemoveItem(item.id)} className="rounded border px-2 py-1 text-xs">
 											Remove
@@ -209,4 +209,3 @@ export function PurchaseRequestCreateForm({
 		</Tabs>
 	)
 }
-

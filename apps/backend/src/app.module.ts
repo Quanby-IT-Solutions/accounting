@@ -4,9 +4,11 @@ import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core"
 import { AuthModule } from "@thallesp/nestjs-better-auth"
 import { ZodSerializerInterceptor, ZodValidationPipe } from "nestjs-zod"
 
+import { CollectionRealtimeInterceptor } from "@/common/interceptors/collection-realtime.interceptor"
 import { getAuth } from "@repo/auth"
 
 import { HttpExceptionFilter } from "@/common/filters/http-exception.filter"
+import { RealtimeModule } from "@/common/realtime/realtime.module"
 import { V1Module } from "@/modules/v1/v1.module"
 import { S3Module } from "@/modules/s3/s3.module"
 import { UploadModule } from "@/modules/upload/upload.module"
@@ -26,6 +28,8 @@ import { env } from "./config/env.config"
 		AuthModule.forRoot({ auth: getAuth(), disableControllers: true }),
 		// oRPC setup
 		ORPCCommonModule,
+		// Realtime gateway + emitters
+		RealtimeModule,
 		// Versioned modules
 		V1Module,
 		// S3 and File Upload
@@ -41,6 +45,10 @@ import { env } from "./config/env.config"
 		{
 			provide: APP_INTERCEPTOR,
 			useClass: ZodSerializerInterceptor,
+		},
+		{
+			provide: APP_INTERCEPTOR,
+			useClass: CollectionRealtimeInterceptor,
 		},
 		{
 			provide: APP_FILTER,

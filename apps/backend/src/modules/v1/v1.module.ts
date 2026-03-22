@@ -1,16 +1,34 @@
 import { Module } from "@nestjs/common"
 
+import { ApprovalSequenceModule } from "./approval-sequence/approval-sequence.module"
+import { DashboardSnapshotModule } from "./dashboard-snapshot/dashboard-snapshot.module"
 import { DepartmentsModule } from "./departments/departments.module"
+import { DocumentApprovalsModule } from "./document-approvals/document-approvals.module"
 import { ExamplesModule } from "./examples/examples.module"
 import { GamDocumentsModule } from "./gam-documents/gam-documents.module"
 import { GamStateModule } from "./gam-state/gam-state.module"
 import { HealthModule } from "./health/health.module"
 import { InventoryBatchesModule } from "./inventory-batches/inventory-batches.module"
 import { ItemsModule } from "./items/items.module"
+import { NotificationsModule } from "./notifications/notifications.module"
 import { PagesModule } from "./pages/pages.module"
 import { UsersModule } from "./users/users.module"
 
 @Module({
-	imports: [ExamplesModule, HealthModule, UsersModule, DepartmentsModule, ItemsModule, GamStateModule, GamDocumentsModule, PagesModule, InventoryBatchesModule],
+	imports: [
+		ExamplesModule,
+		HealthModule,
+		UsersModule,
+		DepartmentsModule,
+		ItemsModule,
+		GamStateModule,
+		GamDocumentsModule,
+		PagesModule,
+		InventoryBatchesModule,
+		ApprovalSequenceModule,
+		DocumentApprovalsModule,
+		DashboardSnapshotModule,
+		NotificationsModule,
+	],
 })
 export class V1Module {}

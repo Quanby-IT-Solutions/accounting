@@ -2,7 +2,9 @@
 
 import { useCallback, useMemo, useState } from "react"
 import Link from "next/link"
+import { toast } from "sonner"
 
+import { useActOnDocumentApprovalMutation, useSubmitDocumentApprovalMutation } from "@/features/approvals/api/use-document-approvals"
 import {
 	GamReportWorkbench,
 	type GamField,
@@ -19,6 +21,7 @@ import {
 	useUpdateInspectionAndAcceptanceReportMutation,
 } from "@/features/gam/inspection-and-acceptance-reports/api/use-inspection-and-acceptance-reports"
 import { usePurchaseRequestsQuery } from "@/features/gam/purchase-request/api/use-purchase-request"
+import { authClient } from "@/services/better-auth/auth-client"
 
 // ─── Inventory types (must stay in sync with supply/inventory-item/page.tsx) ──
 
@@ -239,15 +242,47 @@ function summarizeItems(tableRows: Record<string, string>[] | undefined) {
 	}
 }
 
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
+}
+
+function extractUserId(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("id" in user)) return null
+	const id = (user as { id?: unknown }).id
+	return typeof id === "string" ? id : null
+}
+
+function toApprovalRole(
+	role: string,
+): "superadmin" | "accounting" | "supply" | "inspection" | "enduser" {
+	if (
+		role === "superadmin" ||
+		role === "accounting" ||
+		role === "supply" ||
+		role === "inspection" ||
+		role === "enduser"
+	) {
+		return role
+	}
+	return "inspection"
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function Page() {
 	const baseConfig = newReportConfigs["iar"]
+	const { data: session } = authClient.useSession()
+	const userRole = extractRole(session?.user) ?? "inspection"
+	const userId = extractUserId(session?.user) ?? undefined
 	const iarQuery = useInspectionAndAcceptanceReportsQuery()
 	const purchaseRequestsQuery = usePurchaseRequestsQuery()
 	const createMutation = useCreateInspectionAndAcceptanceReportMutation()
 	const updateMutation = useUpdateInspectionAndAcceptanceReportMutation()
 	const deleteMutation = useDeleteInspectionAndAcceptanceReportMutation()
+	const submitApprovalMutation = useSubmitDocumentApprovalMutation()
+	const actApprovalMutation = useActOnDocumentApprovalMutation()
 
 	// ── Shared inventory state — same keys as supply/inventory-item/page.tsx ──
 	const { value: inventoryItems, setValue: setInventoryItems } = useGamCollectionState<InventoryItem[]>({
@@ -569,10 +604,44 @@ export default function Page() {
 				onStatusChange={async (iarNo, status, note) => {
 					const backendId = findBackendId(iarNo)
 					if (!backendId) return
-					await updateMutation.mutateAsync({
-						id: backendId,
-						payload: { status, inspectionRemarks: note },
-					})
+					try {
+						let nextStatus = status
+
+						if (status === "Submitted") {
+							const summary = await submitApprovalMutation.mutateAsync({
+								documentType: "IAR",
+								documentNo: iarNo,
+								documentPk: iarNo,
+								submittedById: userId,
+							})
+							nextStatus = summary.status === "Approved" ? "Approved" : "Submitted"
+						} else if (status === "Approved") {
+							const summary = await actApprovalMutation.mutateAsync({
+								documentType: "IAR",
+								documentNo: iarNo,
+								action: "approve",
+								actorRole: toApprovalRole(userRole),
+								actorUserId: userId,
+							})
+							nextStatus = summary.status === "Approved" ? "Approved" : "Submitted"
+						} else if (status === "Returned") {
+							await actApprovalMutation.mutateAsync({
+								documentType: "IAR",
+								documentNo: iarNo,
+								action: "return",
+								actorRole: toApprovalRole(userRole),
+								actorUserId: userId,
+								remarks: note,
+							})
+						}
+
+						await updateMutation.mutateAsync({
+							id: backendId,
+							payload: { status: nextStatus, inspectionRemarks: note },
+						})
+					} catch (error) {
+						toast.error(error instanceof Error ? error.message : "Failed to change IAR status.")
+					}
 				}}
 				onGenerateId={index =>
 					`IAR-${new Date().getFullYear()}-${String(index).padStart(4, "0")}`

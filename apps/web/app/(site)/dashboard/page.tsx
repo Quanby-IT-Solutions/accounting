@@ -1,5 +1,5 @@
-import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { RoleDashboard } from "@/features/dashboard/components/role-dashboard"
 
 export default function DashboardPage() {
-	return <PsmsModulePage title="Dashboard" description="Overview of your assigned PSMS modules." />
+	return <RoleDashboard />
 }
