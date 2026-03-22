@@ -4169,12 +4169,25 @@ async function bootstrapDatabase() {
 				])
 		),
 	}
+	const catalogByStockNo = new Map(catalogItems.map(item => [item.stockNo, item]))
 	await db.insert(inventoryBatches).values(
 		inventoryBatchDefs.flatMap(def => {
 			const itemId = insertedItemByStockNo.get(def.stockNo)
 			if (!itemId) return []
 			const iarId = def.iarIdx !== null ? (insertedIars[def.iarIdx]?.id ?? null) : null
 			if (def.iarIdx !== null && !iarId) return []
+			const category = catalogByStockNo.get(def.stockNo)?.category
+			let seededExpiryDate: Date | null = null
+			if (category === "Supplies") {
+				const expiryPattern = def.daysAgo % 5
+				if (expiryPattern === 0) {
+					seededExpiryDate = plusDays(-6) // expired
+				} else if (expiryPattern <= 2) {
+					seededExpiryDate = plusDays(8 + expiryPattern * 7) // near-expiry
+				} else {
+					seededExpiryDate = plusDays(90 + expiryPattern * 20) // healthy
+				}
+			}
 			const trailLastEntry =
 				def.trail && def.trail.length > 0 ? def.trail[def.trail.length - 1] : null
 			const accDep = trailLastEntry ? trailLastEntry.accumulatedToDate : def.accDep
@@ -4184,7 +4197,7 @@ async function bootstrapDatabase() {
 					iarId,
 					batchNo: def.batchNo,
 					manufacturingDate: plusDays(-(def.daysAgo + 30)),
-					expiryDate: null,
+					expiryDate: seededExpiryDate,
 					initialQty: String(def.qty),
 					availableQty: String(def.qty),
 					unitCost: String(def.unitCost),

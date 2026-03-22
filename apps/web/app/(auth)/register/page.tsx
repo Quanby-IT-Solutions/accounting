@@ -7,7 +7,7 @@ export default async function RegisterPage() {
 	const session = await getSession()
 	const isLoggedIn = !!session
 
-	if (isLoggedIn) redirect("/")
+	if (isLoggedIn) redirect("/dashboard")
 
 	return (
 		<div className="w-full max-w-sm md:max-w-4xl">

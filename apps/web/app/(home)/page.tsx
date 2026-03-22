@@ -18,12 +18,7 @@ export default async function Home() {
   const session = await getSession();
 
   if (session) {
-    const userRole = (session.user as any)?.role;
-    if (userRole === "enduser") redirect("/enduser/ppmp");
-    else if (userRole === "supply") redirect("/supply/purchase-order");
-    else if (userRole === "inspection") redirect("/inspection/purchase-order");
-    else if (userRole === "superadmin") redirect("/superadmin/dashboard");
-    else redirect("/dashboard");
+    redirect("/dashboard");
   }
 
   return (

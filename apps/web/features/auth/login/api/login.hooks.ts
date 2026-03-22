@@ -103,20 +103,7 @@ export function useLoginMutation() {
 
 			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
 			
-			// Role-based redirect
-			const userRole = (result.data?.user as any)?.role
-
-			if (userRole === "enduser") {
-				router.push("/enduser/ppmp" as Route)
-			} else if (userRole === "supply") {
-				router.push("/supply/purchase-order" as Route)
-			} else if (userRole === "inspection") {
-				router.push("/inspection/purchase-order" as Route)
-			} else if (userRole === "superadmin") {
-				router.push("/superadmin/dashboard" as Route)
-			} else {
-				router.push("/dashboard" as Route) // Default fallback
-			}
+			router.push("/dashboard" as Route)
 
 			router.refresh()
 		},

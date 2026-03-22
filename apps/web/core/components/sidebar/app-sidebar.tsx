@@ -94,7 +94,7 @@ export function AppSidebar({ session }: { session: AuthSession }) {
 						<SidebarMenuButton
 							size="xl"
 							className="h-14 rounded-xl border border-sidebar-border/70 bg-sidebar/85 px-3 shadow-sm hover:bg-sidebar-accent"
-							render={<Link href="/" />}
+							render={<Link href="/dashboard" />}
 						>
 							<div className="flex aspect-square items-center justify-center  p-2">
 								<Image src="/pcic.png" alt="PCIC" width={40} height={40} className="rounded-md" />

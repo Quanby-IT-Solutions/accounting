@@ -92,6 +92,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 }
 
 export const endUserNavItems: NavMainItem[] = [
+	{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
 	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, badge: "PR" },
 	{ title: "Requisition and Issue Slip", url: "/reports/ris", icon: ClipboardList, badge: "RIS" },
 	{ title: "My Issued Items", url: "/enduser/my-items", icon: BookOpen },
@@ -99,6 +100,7 @@ export const endUserNavItems: NavMainItem[] = [
 ]
 
 export const supplyNavItems: NavMainItem[] = [
+	{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
 	{ title: "Inventory Item", url: "/supply/inventory-item", icon: BookOpen },
 	{ title: "Batch and Expiry Monitoring", url: "/supply/batch-expiry-monitoring", icon: Bell },
 	{ title: "Inventory Depreciation", url: "/supply/depreciation", icon: ClipboardList },
@@ -108,6 +110,7 @@ export const supplyNavItems: NavMainItem[] = [
 ]
 
 export const inspectionNavItems: NavMainItem[] = [
+	{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
 	{ title: "Issued Items Tracker", url: "/supply/issued-items", icon: ClipboardList },
 	{ title: "Inspection and Acceptance Report", url: "/reports/iar", icon: ClipboardCheck, badge: "IAR" },
 	{ title: "Report on the Physical Count of Inventories", url: "/reports/rpci", icon: ClipboardList, badge: "RPCI" },
