@@ -153,9 +153,9 @@ export default function Page() {
 	function openEditModal(record: RecordItem) {
 		setSelectedRecord(record)
 		setBasicForm({
-			entityName: record.entityName,
+			entityName: record.entityName ?? "",
 			semiExpendableProperty: record.semiExpendableProperty ?? "",
-			fundCluster: record.fundCluster,
+			fundCluster: record.fundCluster ?? "",
 			sheetNumber: record.sheetNumber ?? "",
 		})
 		setEntries(record.entries.map((e, i) => ({
@@ -551,9 +551,9 @@ export default function Page() {
 
 	const previewForView = selectedRecord ? (
 		<RegSpiPreview
-			entityName={selectedRecord.entityName}
+			entityName={selectedRecord.entityName ?? ""}
 			semiExpendableProperty={selectedRecord.semiExpendableProperty ?? ""}
-			fundCluster={selectedRecord.fundCluster}
+			fundCluster={selectedRecord.fundCluster ?? ""}
 			sheetNumber={selectedRecord.sheetNumber ?? ""}
 			regSpiNo={selectedRecord.regSpiNo}
 			entries={selectedRecord.entries.map(e => ({

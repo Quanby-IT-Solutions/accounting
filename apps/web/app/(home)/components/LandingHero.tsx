@@ -110,7 +110,7 @@ export function LandingHero({ hero, featuresId = "features" }: LandingHeroProps)
               transition={{ duration: 0.6, delay: 0.28 }}
               className="flex flex-wrap gap-4"
             >
-              <Link href="/auth/login">
+              <Link href="/login">
                 <Button size="lg" className="rounded-full px-8 gap-2">
                   {hero.ctaPrimary}
                   <HugeiconsIcon icon={ArrowRight01Icon} size={18} />

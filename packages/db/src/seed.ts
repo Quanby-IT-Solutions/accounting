@@ -1087,6 +1087,97 @@ const inventoryPageItems = catalogItems.slice(0, 15).map((item, i) => {
 	}
 })
 
+const batchMonitoringRows = [
+	{
+		id: "GAM-BATCH-0001",
+		itemCode: "GAM-STK-0001",
+		itemName: "Bond Paper, A4, 80gsm",
+		batchNo: "GAM-BATCH-0001",
+		mfgDate: plusDays(-35).toISOString().slice(0, 10),
+		expiryDate: plusDays(330).toISOString().slice(0, 10),
+		onHand: 50,
+		warehouse: "Supply Warehouse A",
+		status: "Healthy",
+	},
+	{
+		id: "GAM-BATCH-0002",
+		itemCode: "GAM-STK-0002",
+		itemName: "Printer Ink Cartridge, HP 680 Black",
+		batchNo: "GAM-BATCH-0002",
+		mfgDate: plusDays(-35).toISOString().slice(0, 10),
+		expiryDate: plusDays(90).toISOString().slice(0, 10),
+		onHand: 10,
+		warehouse: "Supply Warehouse A",
+		status: "Healthy",
+	},
+	{
+		id: "GAM-BATCH-0003",
+		itemCode: "GAM-STK-0003",
+		itemName: "Ballpen, BIC Cristal, Blue",
+		batchNo: "GAM-BATCH-0003",
+		mfgDate: plusDays(-35).toISOString().slice(0, 10),
+		expiryDate: plusDays(700).toISOString().slice(0, 10),
+		onHand: 200,
+		warehouse: "Supply Warehouse A",
+		status: "Healthy",
+	},
+	{
+		id: "GAM-BATCH-0004",
+		itemCode: "GAM-STK-0001",
+		itemName: "Bond Paper, A4, 80gsm",
+		batchNo: "GAM-BATCH-0004",
+		mfgDate: plusDays(-34).toISOString().slice(0, 10),
+		expiryDate: plusDays(330).toISOString().slice(0, 10),
+		onHand: 100,
+		warehouse: "Supply Warehouse A",
+		status: "Healthy",
+	},
+	{
+		id: "GAM-BATCH-0005",
+		itemCode: "GAM-STK-0002",
+		itemName: "Printer Ink Cartridge, HP 680 Black",
+		batchNo: "GAM-BATCH-0005",
+		mfgDate: plusDays(-34).toISOString().slice(0, 10),
+		expiryDate: plusDays(25).toISOString().slice(0, 10),
+		onHand: 20,
+		warehouse: "Supply Warehouse A",
+		status: "Near Expiry",
+	},
+	{
+		id: "GAM-BATCH-0006",
+		itemCode: "GAM-STK-0004",
+		itemName: "Laptop Computer, HP ProBook 450 G9",
+		batchNo: "GAM-BATCH-0006",
+		mfgDate: plusDays(-942).toISOString().slice(0, 10),
+		expiryDate: null,
+		onHand: 3,
+		warehouse: "IT Equipment Storage",
+		status: "Healthy",
+	},
+	{
+		id: "GAM-BATCH-0007",
+		itemCode: "GAM-STK-0005",
+		itemName: "Office Chair, Ergonomic Mesh, Black",
+		batchNo: "GAM-BATCH-0007",
+		mfgDate: plusDays(-1126).toISOString().slice(0, 10),
+		expiryDate: null,
+		onHand: 3,
+		warehouse: "Property Storage Room",
+		status: "Healthy",
+	},
+	{
+		id: "GAM-BATCH-0008",
+		itemCode: "GAM-STK-0003",
+		itemName: "Ballpen, BIC Cristal, Blue",
+		batchNo: "GAM-BATCH-0008",
+		mfgDate: plusDays(-32).toISOString().slice(0, 10),
+		expiryDate: plusDays(700).toISOString().slice(0, 10),
+		onHand: 500,
+		warehouse: "Supply Warehouse A",
+		status: "Healthy",
+	},
+]
+
 const propertyCardRows = Array.from({ length: 5 }, (_, i) => ({
 	propertyCardNo: `GAM-PC-2026-${String(i + 1).padStart(4, "0")}`,
 	propertyNo:
@@ -1776,7 +1867,7 @@ const mariaIssuedScenarios: MariaIssuedScenario[] = [
 	{ expiryMode: "Near Expiry", status: "Issued", itemPool: "supplies" },
 ]
 
-const issuedItemRows = Array.from({ length: 24 }, (_, i) => {
+const baseIssuedItemRows = Array.from({ length: 24 }, (_, i) => {
 	const scenario = i < mariaIssuedScenarios.length ? mariaIssuedScenarios[i] : null
 	const preferredPool =
 		scenario?.itemPool === "nonsupplies" ? nonSupplyInventoryItems : supplyInventoryItems
@@ -1916,6 +2007,223 @@ const issuedItemRows = Array.from({ length: 24 }, (_, i) => {
 	}
 })
 
+type SeedUnitStatus =
+	| "available"
+	| "issued"
+	| "in_transit_return"
+	| "received_return"
+	| "lost"
+	| "damaged"
+	| "disposed"
+
+type SeedUnitRecord = {
+	unitId: string
+	itemCode: string
+	itemDescription: string
+	batchNo: string
+	barcode: string
+	status: SeedUnitStatus
+	warehouse: string
+	issuedTo: string | null
+	issuedAt: string | null
+	returnState: "none" | "in_transit" | "received"
+	expiryDate: string | null
+	mfgDate: string | null
+	createdAt: string
+	updatedAt: string
+}
+
+function normalizeSeedToken(value: string) {
+	return value
+		.trim()
+		.toUpperCase()
+		.replace(/[^A-Z0-9-]/g, "-")
+		.replace(/-+/g, "-")
+		.replace(/^-|-$/g, "")
+}
+
+function buildSeedUnitId(itemCode: string, batchNo: string, sequence: number) {
+	return `UNIT-${normalizeSeedToken(itemCode)}-${normalizeSeedToken(batchNo)}-${String(sequence).padStart(4, "0")}`
+}
+
+function buildSeedBarcode(itemCode: string, batchNo: string, sequence: number) {
+	return `BC-${normalizeSeedToken(itemCode)}-${normalizeSeedToken(batchNo)}-${String(sequence).padStart(4, "0")}`
+}
+
+function resolveIssuedUnitStatus(row: {
+	status: "Issued" | "Returned"
+	endUserActionStatus?: IssuedItemActionStatus
+	workflow?: { stage?: string }
+}): SeedUnitStatus {
+	if (row.workflow?.stage === "in_transit") return "in_transit_return"
+	if (row.workflow?.stage === "closed_disposed") return "disposed"
+	if (row.workflow?.stage === "closed_returned" || row.status === "Returned") return "received_return"
+	if (row.endUserActionStatus === "Loss Reported" || row.workflow?.stage === "loss_reported") return "lost"
+	if (row.endUserActionStatus === "Damage Reported" || row.workflow?.stage === "damage_reported") return "damaged"
+	if (row.endUserActionStatus === "Return Requested") return "in_transit_return"
+	return "issued"
+}
+
+const unitSequenceByItemBatch = new Map<string, number>()
+
+function nextUnitSequence(itemCode: string, batchNo: string) {
+	const key = `${normalizeSeedToken(itemCode)}::${normalizeSeedToken(batchNo)}`
+	const next = (unitSequenceByItemBatch.get(key) ?? 0) + 1
+	unitSequenceByItemBatch.set(key, next)
+	return next
+}
+
+const seededBatchRowsByItem = batchMonitoringRows.reduce<
+	Map<string, Array<(typeof batchMonitoringRows)[number]>>
+>((map, row) => {
+	const current = map.get(row.itemCode) ?? []
+	current.push(row)
+	map.set(row.itemCode, current)
+	return map
+}, new Map())
+
+const availableInventoryUnits = inventoryPageItems.flatMap(item => {
+	const createdAt = `${item.createdAt}T08:00:00.000Z`
+	const itemBatches = seededBatchRowsByItem.get(item.itemCode) ?? []
+	const units: SeedUnitRecord[] = []
+	let generated = 0
+
+	for (const batch of itemBatches) {
+		for (let index = 0; index < batch.onHand; index += 1) {
+			const sequence = nextUnitSequence(item.itemCode, batch.batchNo)
+			units.push({
+				unitId: buildSeedUnitId(item.itemCode, batch.batchNo, sequence),
+				itemCode: item.itemCode,
+				itemDescription: item.description,
+				batchNo: batch.batchNo,
+				barcode: buildSeedBarcode(item.itemCode, batch.batchNo, sequence),
+				status: "available",
+				warehouse: item.officeWarehouse,
+				issuedTo: null,
+				issuedAt: null,
+				returnState: "none",
+				expiryDate: batch.expiryDate,
+				mfgDate: batch.mfgDate,
+				createdAt,
+				updatedAt: createdAt,
+			})
+			generated += 1
+		}
+	}
+
+	const fallbackBatchNo = `${item.itemCode}-AUTO-0001`
+	const remaining = Math.max(0, item.quantity - generated)
+	for (let index = 0; index < remaining; index += 1) {
+		const sequence = nextUnitSequence(item.itemCode, fallbackBatchNo)
+		units.push({
+			unitId: buildSeedUnitId(item.itemCode, fallbackBatchNo, sequence),
+			itemCode: item.itemCode,
+			itemDescription: item.description,
+			batchNo: fallbackBatchNo,
+			barcode: buildSeedBarcode(item.itemCode, fallbackBatchNo, sequence),
+			status: "available",
+			warehouse: item.officeWarehouse,
+			issuedTo: null,
+			issuedAt: null,
+			returnState: "none",
+			expiryDate: null,
+			mfgDate: item.createdAt,
+			createdAt,
+			updatedAt: createdAt,
+		})
+	}
+
+	return units
+})
+
+const issuedUnitRows: SeedUnitRecord[] = []
+
+const issuedItemRows = baseIssuedItemRows.map(row => {
+	const unitStatus = resolveIssuedUnitStatus(row)
+	const unitIds: string[] = []
+	const unitBarcodes: string[] = []
+	const inventoryItem = inventoryPageItems.find(item => item.itemCode === row.stockNo)
+	const fallbackBatchNo = `${row.stockNo}-ISS-${row.id.slice(-4)}`
+
+	const allocations =
+		row.batchAllocations.length > 0
+			? row.batchAllocations
+			: [{ batchNo: fallbackBatchNo, qty: row.issuedQty, expiryDate: undefined }]
+	let remaining = row.issuedQty
+
+	for (const allocation of allocations) {
+		const allocationQty = Math.min(remaining, Math.max(1, allocation.qty))
+		for (let index = 0; index < allocationQty; index += 1) {
+			const sequence = nextUnitSequence(row.stockNo, allocation.batchNo)
+			const unitId = buildSeedUnitId(row.stockNo, allocation.batchNo, sequence)
+			const barcode = buildSeedBarcode(row.stockNo, allocation.batchNo, sequence)
+			unitIds.push(unitId)
+			unitBarcodes.push(barcode)
+			issuedUnitRows.push({
+				unitId,
+				itemCode: row.stockNo,
+				itemDescription: row.description,
+				batchNo: allocation.batchNo,
+				barcode,
+				status: unitStatus,
+				warehouse: inventoryItem?.officeWarehouse ?? "Supply Warehouse A",
+				issuedTo: row.requestedByName,
+				issuedAt: row.issuedAt,
+				returnState:
+					unitStatus === "in_transit_return"
+						? "in_transit"
+						: unitStatus === "received_return"
+							? "received"
+							: "none",
+				expiryDate: allocation.expiryDate ?? null,
+				mfgDate: row.issuedAt.slice(0, 10),
+				createdAt: row.issuedAt,
+				updatedAt: row.issuedAt,
+			})
+		}
+		remaining -= allocationQty
+	}
+
+	while (remaining > 0) {
+		const sequence = nextUnitSequence(row.stockNo, fallbackBatchNo)
+		const unitId = buildSeedUnitId(row.stockNo, fallbackBatchNo, sequence)
+		const barcode = buildSeedBarcode(row.stockNo, fallbackBatchNo, sequence)
+		unitIds.push(unitId)
+		unitBarcodes.push(barcode)
+		issuedUnitRows.push({
+			unitId,
+			itemCode: row.stockNo,
+			itemDescription: row.description,
+			batchNo: fallbackBatchNo,
+			barcode,
+			status: unitStatus,
+			warehouse: inventoryItem?.officeWarehouse ?? "Supply Warehouse A",
+			issuedTo: row.requestedByName,
+			issuedAt: row.issuedAt,
+			returnState:
+				unitStatus === "in_transit_return"
+					? "in_transit"
+					: unitStatus === "received_return"
+						? "received"
+						: "none",
+			expiryDate: null,
+			mfgDate: row.issuedAt.slice(0, 10),
+			createdAt: row.issuedAt,
+			updatedAt: row.issuedAt,
+		})
+		remaining -= 1
+	}
+
+	return {
+		...row,
+		barcode: unitBarcodes[0] ?? row.barcode,
+		unitIds,
+		unitBarcodes,
+	}
+})
+
+const inventoryUnitRows: SeedUnitRecord[] = [...availableInventoryUnits, ...issuedUnitRows]
+
 const returnDeliveryRows = issuedItemRows
 	.filter(
 		row =>
@@ -1946,6 +2254,8 @@ const returnDeliveryRows = issuedItemRows
 			category: row.category,
 			unit: row.unit,
 			barcode: row.barcode,
+			unitIds: row.unitIds,
+			unitBarcodes: row.unitBarcodes,
 			requestedQty: row.issuedQty,
 			requestedById: row.requestedById,
 			requestedByEmail: row.requestedByEmail,
@@ -2675,6 +2985,14 @@ const gamCollectionRows = [
 	},
 	{
 		moduleKey: "supply-inventory-item",
+		collectionKey: "units-v1",
+		payload: inventoryUnitRows,
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-5),
+		updatedAt: plusDays(-1),
+	},
+	{
+		moduleKey: "supply-inventory-item",
 		collectionKey: "movements-v3",
 		payload: [
 			// IAR-0001 receipts: Bond Paper 50 reams, Printer Ink 10 ctg, Ballpen 200 pcs
@@ -2924,96 +3242,7 @@ const gamCollectionRows = [
 	{
 		moduleKey: "supply-batch-expiry-monitoring",
 		collectionKey: "batches",
-		payload: [
-			{
-				id: "GAM-BATCH-0001",
-				itemCode: "GAM-STK-0001",
-				itemName: "Bond Paper, A4, 80gsm",
-				batchNo: "GAM-BATCH-0001",
-				mfgDate: plusDays(-35).toISOString().slice(0, 10),
-				expiryDate: plusDays(330).toISOString().slice(0, 10),
-				onHand: 50,
-				warehouse: "Supply Warehouse A",
-				status: "Healthy",
-			},
-			{
-				id: "GAM-BATCH-0002",
-				itemCode: "GAM-STK-0002",
-				itemName: "Printer Ink Cartridge, HP 680 Black",
-				batchNo: "GAM-BATCH-0002",
-				mfgDate: plusDays(-35).toISOString().slice(0, 10),
-				expiryDate: plusDays(90).toISOString().slice(0, 10),
-				onHand: 10,
-				warehouse: "Supply Warehouse A",
-				status: "Healthy",
-			},
-			{
-				id: "GAM-BATCH-0003",
-				itemCode: "GAM-STK-0003",
-				itemName: "Ballpen, BIC Cristal, Blue",
-				batchNo: "GAM-BATCH-0003",
-				mfgDate: plusDays(-35).toISOString().slice(0, 10),
-				expiryDate: plusDays(700).toISOString().slice(0, 10),
-				onHand: 200,
-				warehouse: "Supply Warehouse A",
-				status: "Healthy",
-			},
-			{
-				id: "GAM-BATCH-0004",
-				itemCode: "GAM-STK-0001",
-				itemName: "Bond Paper, A4, 80gsm",
-				batchNo: "GAM-BATCH-0004",
-				mfgDate: plusDays(-34).toISOString().slice(0, 10),
-				expiryDate: plusDays(330).toISOString().slice(0, 10),
-				onHand: 100,
-				warehouse: "Supply Warehouse A",
-				status: "Healthy",
-			},
-			{
-				id: "GAM-BATCH-0005",
-				itemCode: "GAM-STK-0002",
-				itemName: "Printer Ink Cartridge, HP 680 Black",
-				batchNo: "GAM-BATCH-0005",
-				mfgDate: plusDays(-34).toISOString().slice(0, 10),
-				expiryDate: plusDays(25).toISOString().slice(0, 10),
-				onHand: 20,
-				warehouse: "Supply Warehouse A",
-				status: "Near Expiry",
-			},
-			{
-				id: "GAM-BATCH-0006",
-				itemCode: "GAM-STK-0004",
-				itemName: "Laptop Computer, HP ProBook 450 G9",
-				batchNo: "GAM-BATCH-0006",
-				mfgDate: plusDays(-942).toISOString().slice(0, 10),
-				expiryDate: null,
-				onHand: 3,
-				warehouse: "IT Equipment Storage",
-				status: "Healthy",
-			},
-			{
-				id: "GAM-BATCH-0007",
-				itemCode: "GAM-STK-0005",
-				itemName: "Office Chair, Ergonomic Mesh, Black",
-				batchNo: "GAM-BATCH-0007",
-				mfgDate: plusDays(-1126).toISOString().slice(0, 10),
-				expiryDate: null,
-				onHand: 3,
-				warehouse: "Property Storage Room",
-				status: "Healthy",
-			},
-			{
-				id: "GAM-BATCH-0008",
-				itemCode: "GAM-STK-0003",
-				itemName: "Ballpen, BIC Cristal, Blue",
-				batchNo: "GAM-BATCH-0008",
-				mfgDate: plusDays(-32).toISOString().slice(0, 10),
-				expiryDate: plusDays(700).toISOString().slice(0, 10),
-				onHand: 500,
-				warehouse: "Supply Warehouse A",
-				status: "Healthy",
-			},
-		],
+		payload: batchMonitoringRows,
 		updatedBy: userRows[1]?.id ?? null,
 		createdAt: plusDays(-9),
 		updatedAt: plusDays(-9),

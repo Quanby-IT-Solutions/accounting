@@ -25,6 +25,8 @@ export type IssuedItemLog = {
 	officeName: string
 	fundCluster: string
 	barcode: string
+	unitIds?: string[]
+	unitBarcodes?: string[]
 	status: "Issued" | "Returned"
 	endUserActionStatus?: IssuedEndUserActionStatus
 	endUserActionAt?: string

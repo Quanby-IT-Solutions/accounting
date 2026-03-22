@@ -76,100 +76,17 @@ export function CreateRecordModal({
 						<div className="flex h-full min-h-0 flex-col">
 							<div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/50 p-4 md:p-6">
 								<div className="mx-auto max-w-4xl rounded-xl border bg-white shadow-sm">
-									<div className="border-b px-6 py-4">
-										<h3 className="text-lg font-semibold text-slate-800">Document Details</h3>
-										<p className="text-sm text-slate-500">
-											Review document information and take action
-										</p>
-									</div>
-									<div className="p-6">{preview}</div>
-								</div>
-							</div>
-							<div className="space-y-4 border-t bg-white p-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
-								{showActions && (
-									<div className="mx-auto max-w-2xl">
-										<p className="mb-2 text-center text-sm font-medium text-slate-600">Actions</p>
-										<div className="flex flex-wrap justify-center gap-2">
-											{onExportPdf && (
-												<Button
-													variant="outline"
-													size="sm"
-													onClick={onExportPdf}
-													className="border-slate-300 text-slate-700 hover:bg-slate-50"
-												>
-													Export PDF
-												</Button>
-											)}
-											{onExportXlsx && (
-												<Button
-													variant="outline"
-													size="sm"
-													onClick={onExportXlsx}
-													className="border-slate-300 text-slate-700 hover:bg-slate-50"
-												>
-													Export XLSX
-												</Button>
-											)}
-											{onApprove && (
-												<Button
-													type="button"
-													size="sm"
-													onClick={onApprove}
-													className="bg-emerald-600 px-6 text-white hover:bg-emerald-700"
-												>
-													Approve
-												</Button>
-											)}
-											{onClose && (
-												<Button
-													type="button"
-													size="sm"
-													onClick={onClose}
-													className="bg-violet-600 px-6 text-white hover:bg-violet-700"
-												>
-													Close
-												</Button>
-											)}
-											{onReturn && (
-												<Button
-													type="button"
-													size="sm"
-													onClick={onReturn}
-													className="bg-amber-500 px-6 text-white hover:bg-amber-600"
-												>
-													Return
-												</Button>
-											)}
-											{onCancel && (
-												<Button
-													type="button"
-													size="sm"
-													onClick={onCancel}
-													className="bg-rose-600 px-6 text-white hover:bg-rose-700"
-												>
-													Cancel
-												</Button>
-											)}
+										<div className="border-b px-6 py-4">
+											<h3 className="text-lg font-semibold text-slate-800">Document Details</h3>
+											<p className="text-sm text-slate-500">Review document information.</p>
 										</div>
-										{(onReturn || onCancel) && (
-											<div className="mt-3">
-												<input
-													type="text"
-													value={actionReason ?? ""}
-													onChange={e => onActionReasonChange?.(e.target.value)}
-													placeholder="Enter reason for return/cancel..."
-													className="w-full rounded-md border border-slate-300 px-4 py-2.5 text-sm focus:border-slate-400 focus:outline-none"
-												/>
-												{actionError && (
-													<p className="mt-1.5 text-center text-xs text-rose-600">{actionError}</p>
-												)}
-											</div>
-										)}
+										<div className="p-6">{preview}</div>
 									</div>
-								)}
-								<div className="flex justify-center border-t pt-4">
-									<Button
-										type="button"
+								</div>
+								<div className="space-y-4 border-t bg-white p-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
+									<div className="flex justify-center border-t pt-4">
+										<Button
+											type="button"
 										variant="outline"
 										onClick={onCreate}
 										className="px-8 shadow-sm"

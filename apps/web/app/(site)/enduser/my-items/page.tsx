@@ -26,6 +26,10 @@ import {
 	markIssuedItemReturnInTransit,
 	type EndUserWorkflowAction,
 } from "@/features/gam/workflows/issued-item-workflow"
+import {
+	moveUnitsToInTransit,
+	type InventoryUnitRecord,
+} from "@/features/gam/workflows/inventory-unit-tracking"
 import { authClient } from "@/services/better-auth/auth-client"
 import { MyItemsFilters } from "./components/my-items-filters"
 import { MyItemsTable } from "./components/my-items-table"
@@ -61,6 +65,8 @@ type ReturnDeliveryRecord = {
 	category: string
 	unit: string
 	barcode: string
+	unitIds?: string[]
+	unitBarcodes?: string[]
 	requestedQty: number
 	requestedById?: string | null
 	requestedByEmail?: string | null
@@ -134,6 +140,11 @@ export default function Page() {
 	>({
 		moduleKey: "return-delivery-tracking",
 		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setInventoryUnits } = useGamCollectionState<InventoryUnitRecord[]>({
+		moduleKey: "supply-inventory-item",
+		collectionKey: "units-v1",
 		initialValue: [],
 	})
 
@@ -286,6 +297,8 @@ export default function Page() {
 			category: row.category,
 			unit: row.unit,
 			barcode: row.barcode,
+			unitIds: row.unitIds,
+			unitBarcodes: row.unitBarcodes,
 			requestedQty: row.issuedQty,
 			requestedById: row.requestedById,
 			requestedByEmail: row.requestedByEmail,
@@ -313,6 +326,9 @@ export default function Page() {
 				: ensureIssuedItemWorkflow(item)
 		setEnduserRows(prev => prev.map(updateRow))
 		setSupplyRows(prev => prev.map(updateRow))
+		if (row.unitIds && row.unitIds.length > 0) {
+			setInventoryUnits(prev => moveUnitsToInTransit(prev, row.unitIds ?? [], requestedAt))
+		}
 		pushNotification(
 			"Workflow: Return Requested",
 			`${row.requestedByName} submitted return request for ${row.stockNo} (${row.risNo}). Ref ${deliveryRecord.returnNo}.`,

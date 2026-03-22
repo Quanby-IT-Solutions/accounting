@@ -19,6 +19,12 @@ import {
 	markIssuedItemReturnReceived,
 	type IssuedWorkflow,
 } from "@/features/gam/workflows/issued-item-workflow"
+import {
+	receiveReturnedUnitsToAvailable,
+	syncBatchOnHandFromUnits,
+	syncItemsFromUnits,
+	type InventoryUnitRecord,
+} from "@/features/gam/workflows/inventory-unit-tracking"
 import { authClient } from "@/services/better-auth/auth-client"
 
 type ReturnDeliveryStatus = "In Transit" | "Received by Supply" | "Cancelled"
@@ -34,6 +40,8 @@ type ReturnDeliveryRecord = {
 	category: string
 	unit: string
 	barcode: string
+	unitIds?: string[]
+	unitBarcodes?: string[]
 	requestedQty: number
 	requestedById?: string | null
 	requestedByEmail?: string | null
@@ -62,7 +70,39 @@ type IssuedItemLog = {
 	endUserActionStatus?: "Return Requested" | "Disposal Requested" | "Loss Reported" | "Damage Reported"
 	endUserActionAt?: string
 	endUserActionNote?: string
+	unitIds?: string[]
+	unitBarcodes?: string[]
 	workflow?: Partial<IssuedWorkflow> | null
+}
+
+type InventoryItem = {
+	id: string
+	itemCode: string
+	description: string
+	category: string
+	uom: string
+	fundCluster: string
+	officeWarehouse: string
+	unitCost: number
+	quantity: number
+	minStock: number
+	stockStatus: string
+	lifecycleStatus: string
+	createdAt: string
+	updatedAt: string
+}
+
+type BatchRow = {
+	id: string
+	itemCode: string
+	itemName: string
+	category: string
+	batchNo: string
+	mfgDate: string
+	expiryDate: string | null
+	onHand: number
+	warehouse: string
+	status: string
 }
 
 type AppNotification = {
@@ -107,6 +147,14 @@ function statusClassName(status: ReturnDeliveryStatus) {
 	return "bg-slate-100 text-slate-700"
 }
 
+function computeBatchStatus(expiryDate: string | null) {
+	if (!expiryDate) return "Healthy"
+	const days = Math.floor((new Date(expiryDate).getTime() - Date.now()) / 86400000)
+	if (days < 0) return "Expired"
+	if (days <= 30) return "Near Expiry"
+	return "Healthy"
+}
+
 export default function Page() {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const currentRole = extractRole(session?.user)
@@ -117,7 +165,7 @@ export default function Page() {
 		collectionKey: "rows",
 		initialValue: [],
 	})
-	const { setValue: setSupplyIssuedRows } = useGamCollectionState<IssuedItemLog[]>({
+	const { value: supplyIssuedRows, setValue: setSupplyIssuedRows } = useGamCollectionState<IssuedItemLog[]>({
 		moduleKey: "supply-issued-items",
 		collectionKey: "rows",
 		initialValue: [],
@@ -130,6 +178,21 @@ export default function Page() {
 	const { setValue: setNotifications } = useGamCollectionState<AppNotification[]>({
 		moduleKey: "system-notifications",
 		collectionKey: "items",
+		initialValue: [],
+	})
+	const { setValue: setInventoryUnits } = useGamCollectionState<InventoryUnitRecord[]>({
+		moduleKey: "supply-inventory-item",
+		collectionKey: "units-v1",
+		initialValue: [],
+	})
+	const { setValue: setInventoryItems } = useGamCollectionState<InventoryItem[]>({
+		moduleKey: "supply-inventory-item",
+		collectionKey: "items-v3",
+		initialValue: [],
+	})
+	const { setValue: setBatchLots } = useGamCollectionState<BatchRow[]>({
+		moduleKey: "supply-batch-expiry-monitoring",
+		collectionKey: "batches",
 		initialValue: [],
 	})
 
@@ -234,6 +297,23 @@ export default function Page() {
 
 		setSupplyIssuedRows(prev => prev.map(syncIssuedRow))
 		setEnduserIssuedRows(prev => prev.map(syncIssuedRow))
+		const targetUnitIds =
+			(receiveTarget.unitIds && receiveTarget.unitIds.length > 0
+				? receiveTarget.unitIds
+				: supplyIssuedRows.find(row => row.id === receiveTarget.issuedItemId)?.unitIds) ?? []
+		if (targetUnitIds.length > 0) {
+			setInventoryUnits(prevUnits => {
+				const nextUnits = receiveReturnedUnitsToAvailable(prevUnits, targetUnitIds, nowIso)
+				setInventoryItems(prevItems => syncItemsFromUnits(prevItems, nextUnits))
+				setBatchLots(prevBatches =>
+					syncBatchOnHandFromUnits(prevBatches, nextUnits).map(batch => ({
+						...batch,
+						status: batch.onHand <= 0 ? "Depleted" : computeBatchStatus(batch.expiryDate),
+					}))
+				)
+				return nextUnits
+			})
+		}
 
 		pushNotification(
 			"Returned Item Received",

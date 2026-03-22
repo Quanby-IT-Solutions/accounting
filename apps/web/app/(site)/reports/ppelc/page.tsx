@@ -2,7 +2,12 @@
 
 import { useMemo } from "react"
 
-import { GamReportWorkbench, type GamField } from "@/features/gam/components/gam-report-workbench"
+import {
+	GamReportWorkbench,
+	type GamField,
+	type GamRow,
+	type GamStatus,
+} from "@/features/gam/components/gam-report-workbench"
 import { newReportConfigs } from "@/features/gam/config/new-report-config"
 import { useItemsQuery } from "@/features/gam/items/api/use-items"
 import {
@@ -45,6 +50,15 @@ export default function Page() {
 			}
 		})
 	}, [config.fields, items, rows])
+
+	const workbenchRows = useMemo<GamRow[]>(
+		() =>
+			rows.map(row => ({
+				...row,
+				status: (row.status ?? "Draft") as GamStatus,
+			})),
+		[rows]
+	)
 
 	const handleCreate = async (data: {
 		values: Record<string, string>
@@ -96,7 +110,7 @@ export default function Page() {
 			acceptanceChecks={config.acceptanceChecks}
 			fields={fields}
 			tableFields={config.tableFields}
-			rows={rows}
+			rows={workbenchRows}
 			isLoading={isLoading || isFetching}
 			onCreate={handleCreate}
 			onUpdate={handleUpdate}

@@ -107,6 +107,7 @@ export const supplyNavItems: NavMainItem[] = [
 	{ title: "Barcode Operations", url: "/inventory/barcode-operations", icon: ClipboardList },
 	{ title: "Issued Items Tracker", url: "/supply/issued-items", icon: ClipboardList },
 	{ title: "Return Delivery Tracking", url: "/supply/delivery-tracking", icon: Bell },
+	{ title: "Audit Trails", url: "/supply/audit-trails", icon: Award },
 ]
 
 export const inspectionNavItems: NavMainItem[] = [

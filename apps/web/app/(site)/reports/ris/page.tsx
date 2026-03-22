@@ -26,6 +26,15 @@ import {
 	createInitialIssuedWorkflow,
 	type IssuedWorkflow,
 } from "@/features/gam/workflows/issued-item-workflow"
+import {
+	deriveAvailableQuantity,
+	issueUnitsByPolicy,
+	normalizeUnits,
+	syncBatchOnHandFromUnits,
+	syncItemsFromUnits,
+	type InventoryUnitRecord,
+	upsertMissingUnitsFromBatches,
+} from "@/features/gam/workflows/inventory-unit-tracking"
 
 import { RisCreateForm } from "./components/ris-create-form"
 import { RisDocumentPreview } from "./components/ris-document-preview"
@@ -132,12 +141,6 @@ type AppNotification = {
 	readByRoles: string[]
 }
 
-type BarcodeLabel = {
-	id: string
-	itemCode: string
-	barcode: string
-}
-
 type IssuedItemLog = {
 	id: string
 	risNo: string
@@ -157,6 +160,8 @@ type IssuedItemLog = {
 	officeName: string
 	fundCluster: string
 	barcode: string
+	unitIds?: string[]
+	unitBarcodes?: string[]
 	status: "Issued" | "Returned"
 	workflow?: IssuedWorkflow | null
 	batchAllocations: BatchAllocation[]
@@ -213,6 +218,27 @@ function sortLotsByPolicy(lots: LotRow[], policy: PickingPolicy): LotRow[] {
 	if (policy === "FIFO") return [...lots].sort((a, b) => new Date(a.mfgDate).getTime() - new Date(b.mfgDate).getTime())
 	if (policy === "LIFO") return [...lots].sort((a, b) => new Date(b.mfgDate).getTime() - new Date(a.mfgDate).getTime())
 	return [...lots].sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
+}
+
+function hasInventoryUnitDiff(a: InventoryUnitRecord[], b: InventoryUnitRecord[]) {
+	if (a.length !== b.length) return true
+	for (let index = 0; index < a.length; index += 1) {
+		const left = a[index]
+		const right = b[index]
+		if (!left) continue
+		if (!right) return true
+		if (
+			left.unitId !== right.unitId ||
+			left.status !== right.status ||
+			left.itemCode !== right.itemCode ||
+			left.batchNo !== right.batchNo ||
+			left.barcode !== right.barcode ||
+			left.issuedAt !== right.issuedAt
+		) {
+			return true
+		}
+	}
+	return false
 }
 
 function computePickingPlan(
@@ -476,9 +502,9 @@ export default function Page() {
 		collectionKey: "items",
 		initialValue: [],
 	})
-	const { value: barcodeLabels } = useGamCollectionState<BarcodeLabel[]>({
-		moduleKey: "inventory-barcode-operations",
-		collectionKey: "labels",
+	const { value: inventoryUnits, setValue: setInventoryUnits } = useGamCollectionState<InventoryUnitRecord[]>({
+		moduleKey: "supply-inventory-item",
+		collectionKey: "units-v1",
 		initialValue: [],
 	})
 	const { setValue: setEnduserIssuedItems } = useGamCollectionState<IssuedItemLog[]>({
@@ -534,6 +560,14 @@ export default function Page() {
 	const submitApprovalMutation = useSubmitDocumentApprovalMutation()
 	const actApprovalMutation = useActOnDocumentApprovalMutation()
 	const isEnduser = userRole === "enduser"
+
+	useEffect(() => {
+		const normalized = upsertMissingUnitsFromBatches(inventoryUnits, batchLots)
+		const stableCurrent = normalizeUnits(inventoryUnits)
+		if (hasInventoryUnitDiff(normalized, stableCurrent)) {
+			setInventoryUnits(normalized)
+		}
+	}, [inventoryUnits, batchLots, setInventoryUnits])
 
 	useEffect(() => {
 		let cancelled = false
@@ -861,6 +895,7 @@ const previewContent = (
 
 		let updatedItems = [...inventoryItems]
 		let updatedLots = [...batchLots]
+		let updatedUnits = normalizeUnits(inventoryUnits)
 		const newMovements: StockMovement[] = []
 		const issuedLogs: IssuedItemLog[] = []
 		const pendingIcsDocs: Array<{
@@ -881,7 +916,9 @@ const previewContent = (
 				updatedItems,
 				(item.pickingCriteria as PickingPolicy | undefined) || undefined,
 			)
-			if (allocations.length === 0) return
+			if (allocations.length === 0) {
+				throw new Error(`No batch allocations found for ${item.stockNo}.`)
+			}
 
 			const inventoryRow =
 				updatedItems.find(inv => inv.itemCode === item.stockNo) ??
@@ -890,6 +927,17 @@ const previewContent = (
 			const totalCost = unitCost * item.issuedQty
 			const selectedPolicy =
 				(item.pickingCriteria as PickingPolicy | undefined) ?? policy ?? "FIFO"
+
+			const issueResult = issueUnitsByPolicy(updatedUnits, {
+				itemCode: item.stockNo,
+				quantity: item.issuedQty,
+				policy: selectedPolicy,
+				issuedTo: record.requestedByName,
+				issuedAt: new Date().toISOString(),
+			})
+			updatedUnits = issueResult.updatedUnits
+			const issuedUnitIds = issueResult.selectedUnits.map(unit => unit.unitId)
+			const issuedUnitBarcodes = issueResult.selectedUnits.map(unit => unit.barcode)
 
 			if (inventoryRow?.category === "Semi-Expendable") {
 				pendingIcsDocs.push({
@@ -927,16 +975,8 @@ const previewContent = (
 				})
 			}
 
-			allocations.forEach(alloc => {
-				updatedLots = updatedLots.map(lot => {
-					if (lot.batchNo !== alloc.batchNo || lot.itemCode !== item.stockNo) return lot
-					const newOnHand = Math.max(0, lot.onHand - alloc.qty)
-					return { ...lot, onHand: newOnHand, status: newOnHand === 0 ? "Depleted" : lot.status }
-				})
-			})
-
 			const matchedBarcode =
-				barcodeLabels.find(label => label.itemCode === item.stockNo)?.barcode ??
+				issuedUnitBarcodes[0] ??
 				`BC-${item.stockNo}-${record.risNo}`.replace(/\s+/g, "-").toUpperCase()
 			issuedLogs.push({
 				id: `${record.id}-${item.id}`,
@@ -957,14 +997,16 @@ const previewContent = (
 				officeName: record.officeName,
 				fundCluster: record.fundCluster,
 				barcode: matchedBarcode,
+				unitIds: issuedUnitIds,
+				unitBarcodes: issuedUnitBarcodes,
 				status: "Issued",
 				workflow: createInitialIssuedWorkflow(inventoryRow?.category ?? "Supplies"),
-				batchAllocations: allocations,
+				batchAllocations: issueResult.allocations,
 			})
 
 			updatedItems = updatedItems.map(inv => {
 				if (inv.itemCode !== item.stockNo) return inv
-				const newQty = Math.max(0, inv.quantity - item.issuedQty)
+				const newQty = deriveAvailableQuantity(updatedUnits, item.stockNo)
 				const stockStatus = newQty <= 0 ? "Out of Stock" : newQty <= inv.minStock ? "Low Stock" : "In Stock"
 				newMovements.push({
 					id: `MOV-RIS-${record.id}-${idx}`,
@@ -982,9 +1024,15 @@ const previewContent = (
 				})
 				return { ...inv, quantity: newQty, stockStatus, updatedAt: today }
 			})
+
+			updatedLots = syncBatchOnHandFromUnits(updatedLots, updatedUnits).map(lot => {
+				const status = lot.onHand <= 0 ? "Depleted" : lot.status
+				return { ...lot, status }
+			})
 		})
 
-		setInventoryItems(updatedItems)
+		setInventoryUnits(updatedUnits)
+		setInventoryItems(syncItemsFromUnits(updatedItems, updatedUnits))
 		setBatchLots(updatedLots)
 		setInventoryMovements(prev => [...prev, ...newMovements])
 		if (issuedLogs.length > 0) {

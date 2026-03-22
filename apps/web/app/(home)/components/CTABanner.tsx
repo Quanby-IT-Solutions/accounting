@@ -41,7 +41,7 @@ export function CTABanner() {
           Join PCIC in digitizing government property and supply management the
           right way.
         </p>
-        <Link href="/auth/login">
+        <Link href="/login">
           <Button className="rounded-full px-10 h-12 text-base font-medium mt-2">
             Get Started
           </Button>

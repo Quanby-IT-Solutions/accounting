@@ -50,6 +50,15 @@ export default function Page() {
 		})
 	}, [config.fields, items, rows])
 
+	const workbenchRows = useMemo<GamRow[]>(
+		() =>
+			rows.map(row => ({
+				...row,
+				status: (row.status ?? "Draft") as GamStatus,
+			})),
+		[rows]
+	)
+
 	const handleCreate = async (data: {
 		values: Record<string, string>
 		tableRows?: Record<string, string>[]
@@ -117,7 +126,7 @@ export default function Page() {
 			acceptanceChecks={config.acceptanceChecks}
 			fields={fields}
 			tableFields={config.tableFields}
-			rows={rows}
+			rows={workbenchRows}
 			isLoading={isLoading || isFetching}
 			onCreate={handleCreate}
 			onUpdate={handleUpdate}

@@ -65,7 +65,7 @@ export default function UnderDevelopmentPage() {
               Back to Home
             </Button>
           </Link>
-          <Link href="/auth/login">
+          <Link href="/login">
             <Button variant="outline" size="lg" className="rounded-full px-8">
               Sign In
             </Button>
