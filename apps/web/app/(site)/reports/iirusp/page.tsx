@@ -7,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { Button } from "@/core/components/ui/button"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -14,12 +15,20 @@ import { IiruspPreview } from "@/features/gam/components/iirusp-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import {
 	useCreateIiruspReportMutation,
 	useDeleteIiruspReportMutation,
 	useIiruspReportsQuery,
 	useUpdateIiruspReportMutation,
 } from "@/features/gam/iirusp-reports/api/use-iirusp-reports"
+import {
+	linkIssuedReportToWorkflowCollections,
+	type IssuedWorkflowCollectionRow,
+	type WorkflowNotification,
+} from "@/features/gam/workflows/report-linking"
+import { ensureIssuedItemWorkflow, isSemiExpendableCategory } from "@/features/gam/workflows/issued-item-workflow"
+import { authClient } from "@/services/better-auth/auth-client"
 
 type IiruspStatus = "Draft" | "Submitted" | "Approved"
 type ModalMode = "create" | "view" | "edit"
@@ -37,6 +46,25 @@ type ItemRow = {
 	accumulatedImpairmentLosses: string
 	carryingAmount: string
 	remarks: string
+}
+
+type InspectionPendingRow = IssuedWorkflowCollectionRow & {
+	risNo?: string
+	stockNo?: string
+	description?: string
+	unit?: string
+	issuedQty?: number
+	issuedAt?: string
+	issuedBy?: string
+	requestedByName?: string
+	officeName?: string
+	fundCluster?: string
+}
+
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
 }
 
 const EMPTY_BASIC_FORM = {
@@ -98,10 +126,29 @@ function calcCarryingAmount(totalCost: string, accDepr: string, accImpair: strin
 
 export default function Page() {
 	const searchParams = useSearchParams()
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
+	const currentRole = extractRole(session?.user)
 	const query = useIiruspReportsQuery()
 	const createMutation = useCreateIiruspReportMutation()
 	const updateMutation = useUpdateIiruspReportMutation()
 	const deleteMutation = useDeleteIiruspReportMutation()
+	const { value: issuedRows = [], setValue: setSupplyIssuedRows } = useGamCollectionState<
+		InspectionPendingRow[]
+	>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setEnduserIssuedRows } = useGamCollectionState<IssuedWorkflowCollectionRow[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setNotifications } = useGamCollectionState<WorkflowNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
+		initialValue: [],
+	})
 
 	const records = query.data ?? []
 	type RecordItem = (typeof records)[number]
@@ -119,6 +166,7 @@ export default function Page() {
 	const [itemDraft, setItemDraft] = useState({ ...EMPTY_ITEM_DRAFT })
 	const [formError, setFormError] = useState<string | null>(null)
 	const handledLaunchRef = useRef<string | null>(null)
+	const [launchIssuedItemId, setLaunchIssuedItemId] = useState("")
 
 	const launchPayload = useMemo(() => {
 		if (searchParams.get("openCreate") !== "1") return null
@@ -131,6 +179,7 @@ export default function Page() {
 		const carryingAmount = calcCarryingAmount(totalCost, "0", "0")
 		return {
 			launchId,
+			issuedItemId: get("issuedItemId"),
 			reportDate,
 			entityName: get("entityName"),
 			accountableOfficer: get("requestedByName"),
@@ -161,6 +210,15 @@ export default function Page() {
 			return matchedStatus && matchedSearch
 		})
 	}, [records, search, statusFilter])
+
+	const pendingIssuedRows = useMemo(
+		() =>
+			issuedRows
+				.map(row => ensureIssuedItemWorkflow(row))
+				.filter(row => isSemiExpendableCategory(row.category))
+				.filter(row => row.workflow.stage === "inspection_disposal_required"),
+		[issuedRows]
+	)
 
 	const metrics = useMemo(() => ({
 		total: records.length,
@@ -220,6 +278,7 @@ export default function Page() {
 		setSelectedRecord(null)
 		setModalMode("create")
 		setIsCreateOpen(true)
+		setLaunchIssuedItemId(launchPayload.issuedItemId)
 		handledLaunchRef.current = launchPayload.launchId
 	}, [launchPayload])
 
@@ -234,6 +293,54 @@ export default function Page() {
 	function openCreateModal() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })
 		setItems([])
+		setItemDraft({ ...EMPTY_ITEM_DRAFT })
+		setFormError(null)
+		setLaunchIssuedItemId("")
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsCreateOpen(true)
+	}
+
+	function openCreateFromIssuedRow(row: InspectionPendingRow) {
+		const reportDate = new Date().toISOString().slice(0, 10)
+		const quantity = String(row.issuedQty ?? 1)
+		const unitCost = "0"
+		const totalCost = calcTotalCost(quantity, unitCost)
+		const carryingAmount = calcCarryingAmount(totalCost, "0", "0")
+		setBasicForm({
+			entityName: row.officeName ?? "",
+			nameOfAccountableOfficer: row.requestedByName ?? "",
+			designation: "End User",
+			station: row.officeName ?? "",
+			fundCluster: row.fundCluster ?? "",
+			disposal: "1",
+			sale: "0",
+			transfer: "0",
+			destruction: "0",
+			others: "",
+			total: "0",
+			appraisedValue: "0",
+			recordOfSalesOrNo: "",
+			recordOfSalesAmount: "0",
+		})
+		setItems([
+			{
+				id: "ITEM-001",
+				inventory: row.category ?? "Semi-Expendable",
+				dateAcquired: (row.issuedAt ?? reportDate).slice(0, 10),
+				particularsArticles: row.description ?? row.stockNo ?? "",
+				propertyNo: row.stockNo ?? "",
+				qty: quantity,
+				unitCost,
+				totalCost,
+				accumulatedDepreciation: "0",
+				accumulatedImpairmentLosses: "0",
+				carryingAmount,
+				remarks: "Generated from inspection disposal queue.",
+			},
+		])
+		setLaunchIssuedItemId(row.id)
 		setItemDraft({ ...EMPTY_ITEM_DRAFT })
 		setFormError(null)
 		setActiveTab("basic")
@@ -324,7 +431,7 @@ export default function Page() {
 			return false
 		}
 		try {
-			await createMutation.mutateAsync({
+			const created = await createMutation.mutateAsync({
 				entityName: basicForm.entityName.trim() || undefined,
 				nameOfAccountableOfficer: basicForm.nameOfAccountableOfficer.trim() || undefined,
 				designation: basicForm.designation.trim() || undefined,
@@ -353,6 +460,21 @@ export default function Page() {
 					remarks: item.remarks || undefined,
 				})),
 			})
+			const workflowIssuedItemId = launchIssuedItemId || launchPayload?.issuedItemId || ""
+			if (workflowIssuedItemId) {
+				const reportNo =
+					(typeof created === "object" && created && "iiruspNo" in created
+						? String((created as { iiruspNo?: unknown }).iiruspNo ?? "")
+						: "") || `IIRUSP-${new Date().toISOString().slice(0, 10)}`
+				linkIssuedReportToWorkflowCollections({
+					issuedItemId: workflowIssuedItemId,
+					reportCode: "IIRUSP",
+					reportNo,
+					setSupplyIssuedRows,
+					setEnduserIssuedRows,
+					setNotifications,
+				})
+			}
 			return true
 		} catch {
 			setFormError("Failed to save. Please try again.")
@@ -710,7 +832,7 @@ export default function Page() {
 		/>
 	)
 
-	if (query.isLoading) {
+	if (query.isLoading || isSessionLoading) {
 		return (
 			<PsmsModulePage
 				title="Inventory and Inspection Report of Unserviceable Semi-Expendable Property (IIRUSP)"
@@ -718,6 +840,19 @@ export default function Page() {
 				headerChildren={headerContent}
 			>
 				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (currentRole !== "inspection" && currentRole !== "superadmin") {
+		return (
+			<PsmsModulePage
+				title="Inventory and Inspection Report of Unserviceable Semi-Expendable Property (IIRUSP)"
+				description="Document unserviceable semi-expendable property for inspection and disposal."
+			>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					Only `inspection` and `superadmin` accounts can create IIRUSP reports.
+				</div>
 			</PsmsModulePage>
 		)
 	}
@@ -734,6 +869,56 @@ export default function Page() {
 					<ModuleMetricCard label="Draft" value={metrics.draft} icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />} />
 					<ModuleMetricCard label="Submitted" value={metrics.submitted} icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />} />
 					<ModuleMetricCard label="Approved" value={metrics.approved} icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />} />
+				</div>
+
+				<div className="rounded-lg border bg-white p-4">
+					<div className="mb-3">
+						<h3 className="text-sm font-semibold">Pending Disposal from Issued Items</h3>
+						<p className="text-xs text-muted-foreground">
+							Semi-expendable rows marked for disposal after RPCSP inspection decision.
+						</p>
+					</div>
+					{pendingIssuedRows.length === 0 ? (
+						<div className="rounded-md border border-dashed px-3 py-3 text-sm text-muted-foreground">
+							No pending issued-item workflows for IIRUSP disposal.
+						</div>
+					) : (
+						<div className="overflow-x-auto">
+							<table className="min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="bg-gray-50">
+									<tr>
+										<th className="px-3 py-2 text-left">RIS</th>
+										<th className="px-3 py-2 text-left">Item</th>
+										<th className="px-3 py-2 text-left">Accountable Officer</th>
+										<th className="px-3 py-2 text-left">Stage</th>
+										<th className="px-3 py-2 text-left">Action</th>
+									</tr>
+								</thead>
+								<tbody>
+									{pendingIssuedRows.map(row => (
+										<tr key={`iirusp-pending-${row.id}`} className="border-b align-top">
+											<td className="px-3 py-2 text-xs text-muted-foreground">{row.risNo ?? "—"}</td>
+											<td className="px-3 py-2">
+												<p className="font-medium">{row.description ?? row.stockNo ?? row.id}</p>
+												<p className="text-xs text-muted-foreground">{row.stockNo ?? "—"}</p>
+											</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground">
+												{row.requestedByName ?? "—"}
+											</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground">
+												{row.workflow?.stage ?? "inspection_disposal_required"}
+											</td>
+											<td className="px-3 py-2">
+												<Button size="sm" type="button" onClick={() => openCreateFromIssuedRow(row)}>
+													Create IIRUSP
+												</Button>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					)}
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">

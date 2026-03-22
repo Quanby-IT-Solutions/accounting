@@ -14,12 +14,19 @@ import { RpciPreview } from "@/features/gam/components/rpci-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import {
 	useCreateRpciReportMutation,
 	useDeleteRpciReportMutation,
 	useRpciReportsQuery,
 	useUpdateRpciReportMutation,
 } from "@/features/gam/rpci-reports/api/use-rpci-reports"
+import {
+	linkIssuedReportToWorkflowCollections,
+	type IssuedWorkflowCollectionRow,
+	type WorkflowNotification,
+} from "@/features/gam/workflows/report-linking"
+import { authClient } from "@/services/better-auth/auth-client"
 
 type RpciStatus = "Draft" | "Submitted" | "Approved"
 type ModalMode = "create" | "view" | "edit"
@@ -73,12 +80,35 @@ function formatDateTime(value: string) {
 	})
 }
 
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
+}
+
 export default function Page() {
 	const searchParams = useSearchParams()
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
+	const currentRole = extractRole(session?.user)
 	const query = useRpciReportsQuery()
 	const createMutation = useCreateRpciReportMutation()
 	const updateMutation = useUpdateRpciReportMutation()
 	const deleteMutation = useDeleteRpciReportMutation()
+	const { setValue: setSupplyIssuedRows } = useGamCollectionState<IssuedWorkflowCollectionRow[]>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setEnduserIssuedRows } = useGamCollectionState<IssuedWorkflowCollectionRow[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setNotifications } = useGamCollectionState<WorkflowNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
+		initialValue: [],
+	})
 
 	const records = query.data ?? []
 	type RecordItem = (typeof records)[number]
@@ -113,6 +143,7 @@ export default function Page() {
 		const lineRemarks = get("lineRemarks")
 		return {
 			launchId,
+			issuedItemId: get("issuedItemId"),
 			reportDate,
 			entityName: get("entityName"),
 			fundCluster: get("fundCluster"),
@@ -284,7 +315,7 @@ export default function Page() {
 			return false
 		}
 		try {
-			await createMutation.mutateAsync({
+			const created = await createMutation.mutateAsync({
 				typeOfInventory: basicForm.typeOfInventory.trim() || undefined,
 				asAtDate: basicForm.asAtDate || undefined,
 				fundCluster: basicForm.fundCluster.trim() || undefined,
@@ -307,6 +338,20 @@ export default function Page() {
 					remarks: line.remarks || undefined,
 				})),
 			})
+			if (launchPayload?.issuedItemId) {
+				const reportNo =
+					(typeof created === "object" && created && "rpciNo" in created
+						? String((created as { rpciNo?: unknown }).rpciNo ?? "")
+						: "") || `RPCI-${new Date().toISOString().slice(0, 10)}`
+				linkIssuedReportToWorkflowCollections({
+					issuedItemId: launchPayload.issuedItemId,
+					reportCode: "RPCI",
+					reportNo,
+					setSupplyIssuedRows,
+					setEnduserIssuedRows,
+					setNotifications,
+				})
+			}
 			return true
 		} catch {
 			setFormError("Failed to save. Please try again.")
@@ -622,7 +667,7 @@ export default function Page() {
 		/>
 	)
 
-	if (query.isLoading) {
+	if (query.isLoading || isSessionLoading) {
 		return (
 			<PsmsModulePage
 				title="Report on the Physical Count of Inventories (RPCI)"
@@ -630,6 +675,20 @@ export default function Page() {
 				headerChildren={headerContent}
 			>
 				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (currentRole !== "supply" && currentRole !== "superadmin") {
+		return (
+			<PsmsModulePage
+				title="Report on the Physical Count of Inventories (RPCI)"
+				description="Track and manage physical inventory count reports."
+				headerChildren={headerContent}
+			>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					Only `supply` and `superadmin` accounts can create RPCI reports.
+				</div>
 			</PsmsModulePage>
 		)
 	}

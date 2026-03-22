@@ -1450,6 +1450,274 @@ type MariaIssuedScenario = {
 	itemPool: "supplies" | "nonsupplies"
 }
 
+type SeedWorkflowOwnerRole = "enduser" | "supply" | "inspection" | "closed"
+type SeedWorkflowStage =
+	| "issued"
+	| "assigned"
+	| "return_requested"
+	| "disposal_requested"
+	| "loss_reported"
+	| "damage_reported"
+	| "in_transit"
+	| "returned_received"
+	| "for_inspection"
+	| "inspection_counted"
+	| "inspection_disposal_required"
+	| "closed_active"
+	| "closed_disposed"
+	| "closed_returned"
+type SeedReportCode =
+	| "RPCI"
+	| "WMR"
+	| "RRSP"
+	| "ITR"
+	| "RLSDDSP"
+	| "PTR"
+	| "RLSDDP"
+	| "RPCSP"
+	| "RPCPPE"
+	| "IIRUSP"
+	| "IIRUP"
+
+type SeedWorkflow = {
+	stage: SeedWorkflowStage
+	ownerRole: SeedWorkflowOwnerRole
+	assignment?: {
+		type: "assign-employee" | "assign-capital-asset"
+		assignedToName: string
+		assignedByName: string
+		assignedAt: string
+		sourceDocNo?: string
+	} | null
+	reportRefs: Partial<Record<SeedReportCode, string>>
+	inspectionDecision?: "Still Active" | "For Disposal"
+	closedAt?: string
+}
+
+function buildIssuedSeedWorkflow(input: {
+	index: number
+	category: string
+	status: "Issued" | "Returned"
+	actionStatus?: IssuedItemActionStatus
+	issuedAt: string
+	requestedByName: string
+	issuedBy: string
+	stockNo: string
+	risNo: string
+}): SeedWorkflow {
+	const seq = String(input.index + 1).padStart(4, "0")
+	const reportNo = (code: SeedReportCode) => `GAM-${code}-2026-${seq}`
+	const categoryKey = input.category.toLowerCase()
+	const isSupplies = categoryKey.includes("supply")
+	const isSemi = categoryKey.includes("semi")
+	const isPpe = categoryKey.includes("ppe")
+	const closedAt = plusDays(-(input.index % 5 + 1)).toISOString()
+
+	if (isSupplies) {
+		if (input.status === "Returned") {
+			return {
+				stage: "closed_returned",
+				ownerRole: "closed",
+				assignment: null,
+				reportRefs: { RPCI: reportNo("RPCI") },
+				closedAt,
+			}
+		}
+		if (input.actionStatus === "Disposal Requested") {
+			if (input.index % 2 === 0) {
+				return {
+					stage: "closed_disposed",
+					ownerRole: "closed",
+					assignment: null,
+					reportRefs: { WMR: reportNo("WMR") },
+					closedAt,
+				}
+			}
+			return {
+				stage: "disposal_requested",
+				ownerRole: "supply",
+				assignment: null,
+				reportRefs: {},
+			}
+		}
+		if (input.actionStatus === "Return Requested") {
+			return {
+				stage: input.index % 3 === 0 ? "in_transit" : "return_requested",
+				ownerRole: "supply",
+				assignment: null,
+				reportRefs: {},
+			}
+		}
+		if (input.actionStatus === "Loss Reported") {
+			if (input.index % 2 === 0) {
+				return {
+					stage: "closed_active",
+					ownerRole: "closed",
+					assignment: null,
+					reportRefs: { RPCI: reportNo("RPCI") },
+					closedAt,
+				}
+			}
+			return {
+				stage: "loss_reported",
+				ownerRole: "supply",
+				assignment: null,
+				reportRefs: {},
+			}
+		}
+		if (input.actionStatus === "Damage Reported") {
+			if (input.index % 2 === 0) {
+				return {
+					stage: "closed_disposed",
+					ownerRole: "closed",
+					assignment: null,
+					reportRefs: { WMR: reportNo("WMR"), RPCI: reportNo("RPCI") },
+					closedAt,
+				}
+			}
+			return {
+				stage: "damage_reported",
+				ownerRole: "supply",
+				assignment: null,
+				reportRefs: {},
+			}
+		}
+		return {
+			stage: "issued",
+			ownerRole: "enduser",
+			assignment: null,
+			reportRefs: {},
+		}
+	}
+
+	if (isSemi || isPpe) {
+		const assignType = isSemi ? "assign-employee" : "assign-capital-asset"
+		const sourceDocNo = isSemi
+			? `GAM-ICS-2026-${String((input.index % 5) + 1).padStart(4, "0")}`
+			: `GAM-PAR-2026-${String((input.index % 5) + 1).padStart(4, "0")}`
+		const assignment = {
+			type: assignType,
+			assignedToName: input.requestedByName,
+			assignedByName: input.issuedBy,
+			assignedAt: input.issuedAt,
+			sourceDocNo,
+		} as const
+		const cycle = input.index % 6
+		if (isSemi) {
+			if (cycle === 0) {
+				return { stage: "assigned", ownerRole: "enduser", assignment, reportRefs: {} }
+			}
+			if (cycle === 1) {
+				return {
+					stage: "for_inspection",
+					ownerRole: "inspection",
+					assignment,
+					reportRefs: { RRSP: reportNo("RRSP") },
+				}
+			}
+			if (cycle === 2) {
+				return {
+					stage: "inspection_counted",
+					ownerRole: "inspection",
+					assignment,
+					reportRefs: { ITR: reportNo("ITR"), RPCSP: reportNo("RPCSP") },
+					inspectionDecision: "Still Active",
+				}
+			}
+			if (cycle === 3) {
+				return {
+					stage: "inspection_disposal_required",
+					ownerRole: "inspection",
+					assignment,
+					reportRefs: { RLSDDSP: reportNo("RLSDDSP"), RPCSP: reportNo("RPCSP") },
+					inspectionDecision: "For Disposal",
+				}
+			}
+			if (cycle === 4) {
+				return {
+					stage: "closed_disposed",
+					ownerRole: "closed",
+					assignment,
+					reportRefs: {
+						RLSDDSP: reportNo("RLSDDSP"),
+						RPCSP: reportNo("RPCSP"),
+						IIRUSP: reportNo("IIRUSP"),
+					},
+					inspectionDecision: "For Disposal",
+					closedAt,
+				}
+			}
+			return {
+				stage: "closed_active",
+				ownerRole: "closed",
+				assignment,
+				reportRefs: { RRSP: reportNo("RRSP"), RPCSP: reportNo("RPCSP") },
+				inspectionDecision: "Still Active",
+				closedAt,
+			}
+		}
+
+		if (cycle === 0) {
+			return { stage: "assigned", ownerRole: "enduser", assignment, reportRefs: {} }
+		}
+		if (cycle === 1) {
+			return {
+				stage: "for_inspection",
+				ownerRole: "inspection",
+				assignment,
+				reportRefs: { PTR: reportNo("PTR") },
+			}
+		}
+		if (cycle === 2) {
+			return {
+				stage: "inspection_counted",
+				ownerRole: "inspection",
+				assignment,
+				reportRefs: { PTR: reportNo("PTR"), RPCPPE: reportNo("RPCPPE") },
+				inspectionDecision: "Still Active",
+			}
+		}
+		if (cycle === 3) {
+			return {
+				stage: "inspection_disposal_required",
+				ownerRole: "inspection",
+				assignment,
+				reportRefs: { RLSDDP: reportNo("RLSDDP"), RPCPPE: reportNo("RPCPPE") },
+				inspectionDecision: "For Disposal",
+			}
+		}
+		if (cycle === 4) {
+			return {
+				stage: "closed_disposed",
+				ownerRole: "closed",
+				assignment,
+				reportRefs: {
+					RLSDDP: reportNo("RLSDDP"),
+					RPCPPE: reportNo("RPCPPE"),
+					IIRUP: reportNo("IIRUP"),
+				},
+				inspectionDecision: "For Disposal",
+				closedAt,
+			}
+		}
+		return {
+			stage: "closed_active",
+			ownerRole: "closed",
+			assignment,
+			reportRefs: { PTR: reportNo("PTR"), RPCPPE: reportNo("RPCPPE") },
+			inspectionDecision: "Still Active",
+			closedAt,
+		}
+	}
+
+	return {
+		stage: "issued",
+		ownerRole: "supply",
+		assignment: null,
+		reportRefs: {},
+	}
+}
+
 const mariaEnduser =
 	enduserUsers.find(user => user.email === "maria.lopez@pcic.gov.ph") ??
 	enduserUsers[0] ??
@@ -1587,6 +1855,20 @@ const issuedItemRows = Array.from({ length: 24 }, (_, i) => {
 					: seededActionStatus === "Damage Reported"
 						? "End user reported this item as damaged."
 						: undefined
+	const workflow = buildIssuedSeedWorkflow({
+		index: i,
+		category: catalogItem?.category ?? "Supplies",
+		status: issuedStatus,
+		actionStatus: seededActionStatus,
+		issuedAt: plusDays(-(i + 1)).toISOString(),
+		requestedByName: enduser?.name ?? "End User",
+		issuedBy:
+			generatedSupplyUserRows[i % Math.max(1, generatedSupplyUserRows.length)]?.name ??
+			userRows[1]?.name ??
+			"Supply Officer",
+		stockNo: inventoryRow.itemCode,
+		risNo: risRow?.risNo ?? `GAM-RIS-2026-${String(i + 1).padStart(4, "0")}`,
+	})
 
 	return {
 		id: `ISSUED-${String(i + 1).padStart(4, "0")}`,
@@ -1614,6 +1896,7 @@ const issuedItemRows = Array.from({ length: 24 }, (_, i) => {
 		endUserActionStatus: seededActionStatus,
 		endUserActionAt: seededActionStatus ? plusDays(-(i + 1)).toISOString() : undefined,
 		endUserActionNote: seededActionNote,
+		workflow,
 		batchAllocations: [
 			{
 				batchNo: baseBatch,
@@ -1684,6 +1967,49 @@ const returnDeliveryRows = issuedItemRows
 				: undefined,
 		}
 	})
+
+const workflowNotificationRows = issuedItemRows.slice(0, 24).map((row, i) => ({
+	id: `notif-issued-${String(i + 1).padStart(4, "0")}`,
+	title: "Workflow: Issued Item Stage",
+	message: `${row.stockNo} moved to stage ${row.workflow?.stage ?? "issued"} (${row.risNo}).`,
+	createdAt: plusDays(-(i + 1)).toISOString(),
+	audience:
+		row.workflow?.ownerRole === "inspection"
+			? ("supply" as const)
+			: row.workflow?.ownerRole === "enduser"
+				? ("enduser" as const)
+				: ("all" as const),
+	readByRoles: [] as string[],
+}))
+
+const returnNotificationRows = returnDeliveryRows.slice(0, 14).map((row, i) => ({
+	id: `notif-return-${String(i + 1).padStart(4, "0")}`,
+	title: row.status === "Received by Supply" ? "Workflow: Return Received" : "Workflow: Return In Transit",
+	message:
+		row.status === "Received by Supply"
+			? `${row.returnNo} was received by ${row.receivedBy ?? "Supply"}.`
+			: `${row.returnNo} is in transit from ${row.requestedByName}.`,
+	createdAt: row.receivedAt ?? row.requestedAt,
+	audience: "all" as const,
+	readByRoles: [] as string[],
+}))
+
+const systemNotificationRows = [...returnNotificationRows, ...workflowNotificationRows]
+
+const issuedWorkflowReportLinkRows = issuedItemRows.flatMap(row =>
+	Object.entries(row.workflow?.reportRefs ?? {}).map(([reportCode, reportNo], index) => ({
+		id: `workflow-link-${row.id}-${reportCode}-${index + 1}`,
+		issuedItemId: row.id,
+		issuedRisNo: row.risNo,
+		issuedStockNo: row.stockNo,
+		reportCode,
+		reportNo,
+		stage: row.workflow?.stage ?? "issued",
+		ownerRole: row.workflow?.ownerRole ?? "supply",
+		inspectionDecision: row.workflow?.inspectionDecision ?? null,
+		createdAt: row.workflow?.closedAt ?? row.issuedAt,
+	}))
+)
 
 const risCollectionRecords = requisitionAndIssueSlipRows.map((risRow, i) => {
 	const linkedOffice = officeRows.find(office => office.id === risRow.officeId) ?? officeRows[0]
@@ -2938,6 +3264,22 @@ const gamCollectionRows = [
 		payload: returnDeliveryRows,
 		updatedBy: userRows[1]?.id ?? null,
 		createdAt: plusDays(-3),
+		updatedAt: plusDays(-1),
+	},
+	{
+		moduleKey: "system-notifications",
+		collectionKey: "items",
+		payload: systemNotificationRows,
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-2),
+		updatedAt: plusDays(-1),
+	},
+	{
+		moduleKey: "issued-item-workflow-links",
+		collectionKey: "rows",
+		payload: issuedWorkflowReportLinkRows,
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-2),
 		updatedAt: plusDays(-1),
 	},
 ]

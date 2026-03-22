@@ -13,6 +13,7 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import { RrspPreview } from "@/app/(site)/reports/rrsp/components/rrsp-preview"
 import {
 	useCreateRrspReportMutation,
@@ -20,6 +21,8 @@ import {
 	useRrspReportsQuery,
 	useUpdateRrspReportMutation,
 } from "@/features/gam/rrsp-reports/use-rrsp-reports"
+import { linkReportToIssuedRows, type IssuedWorkflow } from "@/features/gam/workflows/issued-item-workflow"
+import { authClient } from "@/services/better-auth/auth-client"
 import type { CreateRrspReportInput, UpdateRrspReportInput } from "@repo/contracts/src/modules/v1/rrsp-reports/rrsp-reports.schema"
 
 type RrspStatus = "Draft" | "Submitted" | "Approved"
@@ -32,6 +35,25 @@ type ItemRow = {
 	icsNo: string
 	endUser: string
 	remarks: string
+}
+
+type IssuedItemRow = {
+	id: string
+	category: string
+	status: "Issued" | "Returned"
+	endUserActionStatus?: "Return Requested" | "Disposal Requested" | "Loss Reported" | "Damage Reported"
+	endUserActionAt?: string
+	endUserActionNote?: string
+	workflow?: Partial<IssuedWorkflow> | null
+}
+
+type AppNotification = {
+	id: string
+	title: string
+	message: string
+	createdAt: string
+	audience: "all" | "supply" | "enduser"
+	readByRoles: string[]
 }
 
 const EMPTY_BASIC_FORM = {
@@ -82,12 +104,39 @@ function toSchemaItems(rows: ItemRow[]) {
 	}))
 }
 
+function generateNotificationId() {
+	return `notif-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
+}
+
 export default function Page() {
 	const searchParams = useSearchParams()
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
+	const currentRole = extractRole(session?.user)
 	const query = useRrspReportsQuery()
 	const createMutation = useCreateRrspReportMutation()
 	const updateMutation = useUpdateRrspReportMutation()
 	const deleteMutation = useDeleteRrspReportMutation()
+	const { setValue: setSupplyIssuedRows } = useGamCollectionState<IssuedItemRow[]>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setEnduserIssuedRows } = useGamCollectionState<IssuedItemRow[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setNotifications } = useGamCollectionState<AppNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
+		initialValue: [],
+	})
 
 	const records = query.data ?? []
 	type RecordItem = (typeof records)[number]
@@ -114,6 +163,7 @@ export default function Page() {
 		const quantity = get("quantity") || "1"
 		return {
 			launchId,
+			issuedItemId: get("issuedItemId"),
 			entityName: get("entityName"),
 			reportDate,
 			returnedBy: get("requestedByName"),
@@ -126,6 +176,24 @@ export default function Page() {
 			risNo: get("risNo"),
 		}
 	}, [searchParams])
+
+	function pushNotification(
+		title: string,
+		message: string,
+		audience: AppNotification["audience"] = "all"
+	) {
+		setNotifications(prev => [
+			{
+				id: generateNotificationId(),
+				title,
+				message,
+				createdAt: new Date().toISOString(),
+				audience,
+				readByRoles: [],
+			},
+			...prev,
+		].slice(0, 300))
+	}
 
 	useEffect(() => {
 		if (!launchPayload) return
@@ -296,7 +364,35 @@ export default function Page() {
 			items: toSchemaItems(items),
 		}
 		try {
-			await createMutation.mutateAsync(payload)
+			const created = await createMutation.mutateAsync(payload)
+			if (launchPayload?.issuedItemId) {
+				const reportNo =
+					(typeof created === "object" && created && "rrspNo" in created
+						? String((created as { rrspNo?: unknown }).rrspNo ?? "")
+						: "") ||
+					basicForm.rrspNo.trim() ||
+					`RRSP-${new Date().toISOString().slice(0, 10)}`
+				const linkedAt = new Date().toISOString()
+				setSupplyIssuedRows(prev =>
+					linkReportToIssuedRows(prev, launchPayload.issuedItemId, {
+						reportCode: "RRSP",
+						reportNo,
+						createdAt: linkedAt,
+					})
+				)
+				setEnduserIssuedRows(prev =>
+					linkReportToIssuedRows(prev, launchPayload.issuedItemId, {
+						reportCode: "RRSP",
+						reportNo,
+						createdAt: linkedAt,
+					})
+				)
+				pushNotification(
+					"Workflow: RRSP Created",
+					`RRSP ${reportNo} linked to issued item ${launchPayload.issuedItemId}.`,
+					"all"
+				)
+			}
 			return true
 		} catch {
 			setFormError("Failed to save. Please try again.")
@@ -393,7 +489,7 @@ export default function Page() {
 		/>
 	)
 
-	if (query.isLoading) {
+	if (query.isLoading || isSessionLoading) {
 		return (
 			<PsmsModulePage
 				title="Receipt of Returned Semi-Expendable Property (RRSP)"
@@ -401,6 +497,20 @@ export default function Page() {
 				headerChildren={headerContent}
 			>
 				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (currentRole !== "supply" && currentRole !== "superadmin") {
+		return (
+			<PsmsModulePage
+				title="Receipt of Returned Semi-Expendable Property (RRSP)"
+				description="Track and manage receipts for returned semi-expendable property items."
+				headerChildren={headerContent}
+			>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					Only `supply` and `superadmin` accounts can create RRSP reports.
+				</div>
 			</PsmsModulePage>
 		)
 	}

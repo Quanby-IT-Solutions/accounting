@@ -40,6 +40,11 @@ import {
 	getInitialTableRowsForReport,
 	useSplcEntryEditor,
 } from "@/features/gam/splc-reports/use-splc-entry-editor"
+import {
+	linkReportToIssuedRows,
+	type IssuedReportCode,
+	type IssuedWorkflow,
+} from "@/features/gam/workflows/issued-item-workflow"
 
 export type GamFieldType = "text" | "number" | "date" | "textarea" | "select"
 
@@ -90,6 +95,25 @@ type ExportLog = {
 	format: "PDF" | "XLSX"
 	edAt: string
 	filter: string
+}
+
+type IssuedItemRow = {
+	id: string
+	category: string
+	status: "Issued" | "Returned"
+	endUserActionStatus?: "Return Requested" | "Disposal Requested" | "Loss Reported" | "Damage Reported"
+	endUserActionAt?: string
+	endUserActionNote?: string
+	workflow?: Partial<IssuedWorkflow> | null
+}
+
+type AppNotification = {
+	id: string
+	title: string
+	message: string
+	createdAt: string
+	audience: "all" | "supply" | "enduser"
+	readByRoles: string[]
 }
 
 export type GamReportWorkbenchProps = {
@@ -150,6 +174,45 @@ export type GamReportWorkbenchProps = {
 
 function buildRecordId(reportCode: string, index: number) {
 	return `${reportCode}-2026-${String(index).padStart(4, "0")}`
+}
+
+function generateNotificationId() {
+	return `notif-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function resolveIssuedReportCode(reportCode: string): IssuedReportCode | null {
+	const code = reportCode.toUpperCase()
+	if (
+		code === "RPCI" ||
+		code === "WMR" ||
+		code === "RRSP" ||
+		code === "ITR" ||
+		code === "RLSDDSP" ||
+		code === "PTR" ||
+		code === "RLSDDP" ||
+		code === "RPCSP" ||
+		code === "RPCPPE" ||
+		code === "IIRUSP" ||
+		code === "IIRUP"
+	) {
+		return code
+	}
+	return null
+}
+
+function resolveReportNoField(reportCode: IssuedReportCode): string | null {
+	if (reportCode === "WMR") return "wmrNo"
+	if (reportCode === "RRSP") return "rrspNo"
+	if (reportCode === "ITR") return "itrNo"
+	if (reportCode === "RLSDDSP") return "rlsddspNo"
+	if (reportCode === "PTR") return "ptrNo"
+	if (reportCode === "RLSDDP") return "rlsddpNo"
+	if (reportCode === "RPCI") return "rpciNo"
+	if (reportCode === "RPCSP") return "rpcspNo"
+	if (reportCode === "RPCPPE") return "rpcppeNo"
+	if (reportCode === "IIRUSP") return "iiruspNo"
+	if (reportCode === "IIRUP") return "iirupNo"
+	return null
 }
 
 function buildInitialForm(fields: GamField[]) {
@@ -1215,6 +1278,21 @@ export function GamReportWorkbench({
 		collectionKey: "rows",
 		initialValue: builtInitialRows,
 	})
+	const supplyIssuedRowsState = useGamCollectionState<IssuedItemRow[]>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const enduserIssuedRowsState = useGamCollectionState<IssuedItemRow[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const notificationsState = useGamCollectionState<AppNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
+		initialValue: [],
+	})
 
 	useEffect(() => {
 		if (!internalRowsState.isHydrating) {
@@ -1234,6 +1312,16 @@ export function GamReportWorkbench({
 		() => resolveLaunchIntent(searchParams, reportCode, fields, resolvedTableFields),
 		[searchParams, reportCode, fields, resolvedTableFields]
 	)
+	const workflowLaunchContext = useMemo(() => {
+		if (searchParams.get("openCreate") !== "1") return null
+		const issuedItemId = (searchParams.get("issuedItemId") ?? "").trim()
+		if (!issuedItemId) return null
+		return {
+			issuedItemId,
+			flowType: (searchParams.get("flowType") ?? "").trim(),
+			actionType: (searchParams.get("actionType") ?? "").trim(),
+		}
+	}, [searchParams])
 	const setRows = useExternalData
 		? (((_val: React.SetStateAction<GamRow[]>) => {}) as React.Dispatch<
 				React.SetStateAction<GamRow[]>
@@ -1243,6 +1331,22 @@ export function GamReportWorkbench({
 				setLocalRows(newVal)
 				internalRowsState.setValue(newVal)
 			}
+
+	function pushWorkflowNotification(
+		title: string,
+		message: string,
+		audience: AppNotification["audience"] = "all"
+	) {
+		const notification: AppNotification = {
+			id: generateNotificationId(),
+			title,
+			message,
+			createdAt: new Date().toISOString(),
+			audience,
+			readByRoles: [],
+		}
+		notificationsState.setValue(prev => [notification, ...prev].slice(0, 300))
+	}
 
 	const isLoading =
 		externalIsLoading ?? (useExternalData ? false : isInitialLoad || internalRowsState.isHydrating)
@@ -1429,6 +1533,8 @@ export function GamReportWorkbench({
 		setFormError(null)
 		setIsSubmitting(true)
 		const loadingId = toast.loading(editingRowId ? "Saving record..." : "Creating record...")
+		const isCreateMode = !editingRowId
+		let createdRecordId: string | null = null
 
 		for (const field of fields) {
 			const currentValue = form[field.id] ?? ""
@@ -1491,6 +1597,7 @@ export function GamReportWorkbench({
 				const newId = onGenerateId
 					? onGenerateId(rows.length + 1)
 					: buildRecordId(reportCode, rows.length + 1)
+				createdRecordId = newId
 				if (onCreate) {
 					const result = await onCreate(data)
 					if (result !== true) {
@@ -1523,6 +1630,35 @@ export function GamReportWorkbench({
 			toast.dismiss(loadingId)
 			toast.error(message)
 			return false
+		}
+
+		if (isCreateMode && workflowLaunchContext?.issuedItemId) {
+			const linkedReportCode = resolveIssuedReportCode(reportCode)
+			if (linkedReportCode) {
+				const reportNoField = resolveReportNoField(linkedReportCode)
+				const reportNoCandidate = reportNoField ? (form[reportNoField] ?? "").trim() : ""
+				const reportNo = reportNoCandidate || createdRecordId || undefined
+				const linkedAt = new Date().toISOString()
+				supplyIssuedRowsState.setValue(prev =>
+					linkReportToIssuedRows(prev, workflowLaunchContext.issuedItemId, {
+						reportCode: linkedReportCode,
+						reportNo,
+						createdAt: linkedAt,
+					})
+				)
+				enduserIssuedRowsState.setValue(prev =>
+					linkReportToIssuedRows(prev, workflowLaunchContext.issuedItemId, {
+						reportCode: linkedReportCode,
+						reportNo,
+						createdAt: linkedAt,
+					})
+				)
+				pushWorkflowNotification(
+					`Workflow: ${linkedReportCode} Created`,
+					`${linkedReportCode} was created from issued-item flow (item ID ${workflowLaunchContext.issuedItemId}).`,
+					"all"
+				)
+			}
 		}
 
 		resetForm()

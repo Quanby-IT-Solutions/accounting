@@ -1,4 +1,10 @@
 import type { ExpiryRisk, IssuedItemLog, IssuedItemWithExpiry } from "./types"
+import {
+	ensureIssuedItemWorkflow,
+	isPpeCategory as isPpeCategoryBase,
+	isSemiExpendableCategory as isSemiExpendableCategoryBase,
+	isSuppliesCategory as isSuppliesCategoryBase,
+} from "@/features/gam/workflows/issued-item-workflow"
 
 export function normalize(value: string) {
 	return value.trim().toLowerCase()
@@ -9,15 +15,15 @@ export function normalizeCategory(value: string) {
 }
 
 export function isSuppliesCategory(category: string) {
-	return normalizeCategory(category).includes("supply")
+	return isSuppliesCategoryBase(category)
 }
 
 export function isSemiExpendableCategory(category: string) {
-	return normalizeCategory(category).includes("semi")
+	return isSemiExpendableCategoryBase(category)
 }
 
 export function isPpeCategory(category: string) {
-	return normalizeCategory(category).includes("ppe")
+	return isPpeCategoryBase(category)
 }
 
 export function extractRole(user: unknown): string | null {
@@ -99,6 +105,7 @@ export function getBatchExpiryMeta(expiryDate?: string) {
 }
 
 export function buildExpirySummary(row: IssuedItemLog): IssuedItemWithExpiry["expirySummary"] {
+	const item = ensureIssuedItemWorkflow(row)
 	const datedBatches = row.batchAllocations
 		.map(batch => {
 			if (!batch.expiryDate) return null
@@ -114,9 +121,11 @@ export function buildExpirySummary(row: IssuedItemLog): IssuedItemWithExpiry["ex
 			nextExpiryDate: null,
 			daysRemaining: null,
 			guidance:
-				row.status === "Returned"
+				item.status === "Returned"
 					? "Already returned to Supply."
-					: "No expiry date found on allocated batches. Coordinate with Supply if needed.",
+					: item.workflow.stage === "issued" && !isSuppliesCategory(item.category)
+						? "Waiting for Supply assignment before you can submit actions."
+						: "No expiry date found on allocated batches. Coordinate with Supply if needed.",
 		}
 	}
 
@@ -127,8 +136,14 @@ export function buildExpirySummary(row: IssuedItemLog): IssuedItemWithExpiry["ex
 	const risk = riskFromDays(daysRemaining)
 
 	let guidance = "No immediate action."
-	if (row.status === "Returned") {
+	if (item.status === "Returned") {
 		guidance = "Already returned to Supply."
+	} else if (item.workflow.stage === "for_inspection") {
+		guidance = "Supply completed processing. Awaiting Inspection action."
+	} else if (item.workflow.stage === "inspection_disposal_required") {
+		guidance = "Inspection marked item for disposal. Awaiting disposal report."
+	} else if (item.workflow.stage === "closed_active") {
+		guidance = "Inspection completed: item remains active."
 	} else if (row.endUserActionStatus === "Return Requested") {
 		guidance = "Return request submitted. Waiting for Supply processing."
 	} else if (row.endUserActionStatus === "Disposal Requested") {
@@ -137,6 +152,8 @@ export function buildExpirySummary(row: IssuedItemLog): IssuedItemWithExpiry["ex
 		guidance = "Loss incident submitted. Supply will process the required report."
 	} else if (row.endUserActionStatus === "Damage Reported") {
 		guidance = "Damage incident submitted. Supply will process repair/disposal workflow."
+	} else if (item.workflow.stage === "issued" && !isSuppliesCategory(item.category)) {
+		guidance = "Waiting for Supply assignment before submitting return/loss/damage requests."
 	} else if (risk === "Expired") {
 		guidance = "Item is expired. Use Request Disposal for WMR/disposal processing."
 	} else if (risk === "Near Expiry") {

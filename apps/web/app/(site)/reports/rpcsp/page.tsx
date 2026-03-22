@@ -1,12 +1,21 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -14,12 +23,24 @@ import { RpcspPreview } from "@/features/gam/components/rpcsp-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import {
 	useCreateRpcspReportMutation,
 	useDeleteRpcspReportMutation,
 	useRpcspReportsQuery,
 	useUpdateRpcspReportMutation,
 } from "@/features/gam/rpcsp-reports/api/use-rpcsp-reports"
+import {
+	applyInspectionDecisionToWorkflowCollections,
+	linkIssuedReportToWorkflowCollections,
+	type IssuedWorkflowCollectionRow,
+	type WorkflowNotification,
+} from "@/features/gam/workflows/report-linking"
+import {
+	ensureIssuedItemWorkflow,
+	isSemiExpendableCategory,
+} from "@/features/gam/workflows/issued-item-workflow"
+import { authClient } from "@/services/better-auth/auth-client"
 
 type RpcspStatus = "Draft" | "Submitted" | "Approved"
 type ModalMode = "create" | "view" | "edit"
@@ -36,6 +57,25 @@ type LineRow = {
 	shortageOverageQty: string
 	shortageOverageValue: string
 	remarks: string
+}
+
+type InspectionPendingRow = IssuedWorkflowCollectionRow & {
+	risNo?: string
+	stockNo?: string
+	description?: string
+	unit?: string
+	issuedQty?: number
+	issuedAt?: string
+	issuedBy?: string
+	requestedByName?: string
+	officeName?: string
+	fundCluster?: string
+}
+
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
 }
 
 const EMPTY_BASIC_FORM = {
@@ -74,11 +114,31 @@ function formatDateTime(value: string) {
 }
 
 export default function Page() {
+	const router = useRouter()
 	const searchParams = useSearchParams()
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
+	const currentRole = extractRole(session?.user)
 	const query = useRpcspReportsQuery()
 	const createMutation = useCreateRpcspReportMutation()
 	const updateMutation = useUpdateRpcspReportMutation()
 	const deleteMutation = useDeleteRpcspReportMutation()
+	const { value: issuedRows = [], setValue: setSupplyIssuedRows } = useGamCollectionState<
+		InspectionPendingRow[]
+	>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setEnduserIssuedRows } = useGamCollectionState<IssuedWorkflowCollectionRow[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setNotifications } = useGamCollectionState<WorkflowNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
+		initialValue: [],
+	})
 
 	const records = query.data ?? []
 
@@ -97,6 +157,11 @@ export default function Page() {
 	const [formError, setFormError] = useState<string | null>(null)
 	const [pageSize, setPageSize] = useState(10)
 	const handledLaunchRef = useRef<string | null>(null)
+	const [launchIssuedItemId, setLaunchIssuedItemId] = useState("")
+	const [decisionTarget, setDecisionTarget] = useState<{
+		issuedItemId: string
+		reportNo: string
+	} | null>(null)
 
 	const launchPayload = useMemo(() => {
 		if (searchParams.get("openCreate") !== "1") return null
@@ -110,6 +175,7 @@ export default function Page() {
 		const shortageQty = shortage || "0"
 		return {
 			launchId,
+			issuedItemId: get("issuedItemId"),
 			reportDate,
 			entityName: get("entityName"),
 			fundCluster: get("fundCluster"),
@@ -137,6 +203,15 @@ export default function Page() {
 			return matchedStatus && matchedSearch
 		})
 	}, [records, search, statusFilter])
+
+	const pendingIssuedRows = useMemo(
+		() =>
+			issuedRows
+				.map(row => ensureIssuedItemWorkflow(row))
+				.filter(row => isSemiExpendableCategory(row.category))
+				.filter(row => row.workflow.stage === "for_inspection"),
+		[issuedRows]
+	)
 
 	const metrics = useMemo(() => ({
 		total: records.length,
@@ -190,6 +265,7 @@ export default function Page() {
 		setSelectedRecord(null)
 		setModalMode("create")
 		setIsCreateOpen(true)
+		setLaunchIssuedItemId(launchPayload.issuedItemId)
 		handledLaunchRef.current = launchPayload.launchId
 	}, [launchPayload])
 
@@ -197,6 +273,45 @@ export default function Page() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })
 		setLines([])
 		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setFormError(null)
+		setLaunchIssuedItemId("")
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsCreateOpen(true)
+	}
+
+	function openCreateFromIssuedRow(row: InspectionPendingRow) {
+		const reportDate = new Date().toISOString().slice(0, 10)
+		const issuedQty = Number(row.issuedQty ?? 0)
+		setBasicForm({
+			fundCluster: row.fundCluster ?? "",
+			forWhich: row.category ?? "Semi-Expendable",
+			nameOfAccountableOfficer: row.requestedByName ?? "",
+			officialDesignation: "End User",
+			entityName: row.officeName ?? "",
+			dateOfAssumption: reportDate,
+			certifiedCorrectBy: row.issuedBy ?? "",
+			approvedBy: row.issuedBy ?? "",
+			verifiedBy: row.issuedBy ?? "",
+		})
+		setLines([
+			{
+				id: "LINE-001",
+				article: row.category ?? "Semi-Expendable",
+				description: row.description ?? row.stockNo ?? "",
+				semiExpendablePropertyNo: row.stockNo ?? "",
+				unitOfMeasure: row.unit ?? "unit",
+				unitValue: "0",
+				balancePerCardQty: String(Math.max(issuedQty, 0)),
+				onHandPerCardQty: String(Math.max(issuedQty, 0)),
+				shortageOverageQty: "0",
+				shortageOverageValue: "0",
+				remarks: "Generated from pending issued-item inspection queue.",
+			},
+		])
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setLaunchIssuedItemId(row.id)
 		setFormError(null)
 		setActiveTab("basic")
 		setSelectedRecord(null)
@@ -281,7 +396,7 @@ export default function Page() {
 		}
 
 		try {
-			await createMutation.mutateAsync({
+			const created = await createMutation.mutateAsync({
 				fundCluster: basicForm.fundCluster.trim() || undefined,
 				forWhich: basicForm.forWhich.trim() || undefined,
 				nameOfAccountableOfficer: basicForm.nameOfAccountableOfficer.trim() || undefined,
@@ -304,6 +419,25 @@ export default function Page() {
 					remarks: l.remarks || undefined,
 				})),
 			})
+			const workflowIssuedItemId = launchIssuedItemId || launchPayload?.issuedItemId || ""
+			if (workflowIssuedItemId) {
+				const reportNo =
+					(typeof created === "object" && created && "rpcspNo" in created
+						? String((created as { rpcspNo?: unknown }).rpcspNo ?? "")
+						: "") || `RPCSP-${new Date().toISOString().slice(0, 10)}`
+				linkIssuedReportToWorkflowCollections({
+					issuedItemId: workflowIssuedItemId,
+					reportCode: "RPCSP",
+					reportNo,
+					setSupplyIssuedRows,
+					setEnduserIssuedRows,
+					setNotifications,
+				})
+				setDecisionTarget({
+					issuedItemId: workflowIssuedItemId,
+					reportNo,
+				})
+			}
 			return true
 		} catch {
 			setFormError("Failed to save. Please try again.")
@@ -373,6 +507,41 @@ export default function Page() {
 		}
 	}
 
+	function applyInspectionDecision(decision: "Still Active" | "For Disposal") {
+		if (!decisionTarget) return
+		applyInspectionDecisionToWorkflowCollections({
+			issuedItemId: decisionTarget.issuedItemId,
+			decision,
+			setSupplyIssuedRows,
+			setEnduserIssuedRows,
+			setNotifications,
+		})
+		const targetRow = issuedRows.find(row => row.id === decisionTarget.issuedItemId)
+		setDecisionTarget(null)
+		setLaunchIssuedItemId("")
+		if (decision === "For Disposal" && targetRow) {
+			const params = new URLSearchParams({
+				openCreate: "1",
+				launchId: `launch-${Date.now()}`,
+				issuedItemId: targetRow.id,
+				flowType: "semi-expendable",
+				actionType: "disposal",
+				reportDate: new Date().toISOString().slice(0, 10),
+				risNo: targetRow.risNo ?? "",
+				stockNo: targetRow.stockNo ?? "",
+				description: targetRow.description ?? "",
+				category: targetRow.category,
+				unit: targetRow.unit ?? "unit",
+				quantity: String(targetRow.issuedQty ?? 1),
+				entityName: targetRow.officeName ?? "",
+				fundCluster: targetRow.fundCluster ?? "",
+				requestedByName: targetRow.requestedByName ?? "",
+				issuedBy: targetRow.issuedBy ?? "",
+			})
+			router.push(`/reports/iirusp?${params.toString()}`)
+		}
+	}
+
 	const headerContent = (
 		<ModuleHeaderActions
 			createLabel="Create RPCSP"
@@ -399,7 +568,7 @@ export default function Page() {
 		/>
 	)
 
-	if (query.isLoading) {
+	if (query.isLoading || isSessionLoading) {
 		return (
 			<PsmsModulePage
 				title="Report on the Physical Count of Semi-Expendable Property (RPCSP)"
@@ -407,6 +576,20 @@ export default function Page() {
 				headerChildren={headerContent}
 			>
 				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (currentRole !== "inspection" && currentRole !== "superadmin") {
+		return (
+			<PsmsModulePage
+				title="Report on the Physical Count of Semi-Expendable Property (RPCSP)"
+				description="Track and manage reports on the physical count of semi-expendable property."
+				headerChildren={headerContent}
+			>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					Only `inspection` and `superadmin` accounts can create RPCSP reports.
+				</div>
 			</PsmsModulePage>
 		)
 	}
@@ -640,6 +823,56 @@ export default function Page() {
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
+					<div className="mb-3">
+						<h3 className="text-sm font-semibold">Pending from Issued Items</h3>
+						<p className="text-xs text-muted-foreground">
+							Semi-expendable rows waiting for Inspection physical count (RPCSP).
+						</p>
+					</div>
+					{pendingIssuedRows.length === 0 ? (
+						<div className="rounded-md border border-dashed px-3 py-3 text-sm text-muted-foreground">
+							No pending issued-item workflows for RPCSP.
+						</div>
+					) : (
+						<div className="overflow-x-auto">
+							<table className="min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="bg-gray-50">
+									<tr>
+										<th className="px-3 py-2 text-left">RIS</th>
+										<th className="px-3 py-2 text-left">Item</th>
+										<th className="px-3 py-2 text-left">Assigned To</th>
+										<th className="px-3 py-2 text-left">Stage</th>
+										<th className="px-3 py-2 text-left">Action</th>
+									</tr>
+								</thead>
+								<tbody>
+									{pendingIssuedRows.map(row => (
+										<tr key={`rpcsp-pending-${row.id}`} className="border-b align-top">
+											<td className="px-3 py-2 text-xs text-muted-foreground">{row.risNo ?? "—"}</td>
+											<td className="px-3 py-2">
+												<p className="font-medium">{row.description ?? row.stockNo ?? row.id}</p>
+												<p className="text-xs text-muted-foreground">{row.stockNo ?? "—"}</p>
+											</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground">
+												{row.workflow?.assignment?.assignedToName ?? row.requestedByName ?? "—"}
+											</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground">
+												{row.workflow?.stage ?? "for_inspection"}
+											</td>
+											<td className="px-3 py-2">
+												<Button size="sm" type="button" onClick={() => openCreateFromIssuedRow(row)}>
+													Create RPCSP
+												</Button>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					)}
+				</div>
+
+				<div className="rounded-lg border bg-white p-4">
 					<div className="grid gap-2">
 						<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search RPCSP No., entity, officer" className="rounded-md border px-3 py-2 text-sm" />
 						<StepperTabs
@@ -739,6 +972,31 @@ export default function Page() {
 				form={formPane}
 				preview={modalMode === "view" ? previewForView : previewForForm}
 			/>
+
+			<Dialog
+				open={Boolean(decisionTarget)}
+				onOpenChange={open => {
+					if (!open) setDecisionTarget(null)
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>Inspection Decision Required</DialogTitle>
+						<DialogDescription>
+							RPCSP has been saved. Choose the next lifecycle decision for issued item{" "}
+							{decisionTarget?.issuedItemId}.
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter className="gap-2 sm:justify-start">
+						<Button type="button" variant="outline" onClick={() => applyInspectionDecision("Still Active")}>
+							Still Active
+						</Button>
+						<Button type="button" onClick={() => applyInspectionDecision("For Disposal")}>
+							For Disposal
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
 	)
 }

@@ -19,6 +19,13 @@ import { Textarea } from "@/core/components/ui/textarea"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	applyIssuedItemEndUserAction,
+	ensureIssuedItemWorkflow,
+	getAllowedEndUserWorkflowActions,
+	markIssuedItemReturnInTransit,
+	type EndUserWorkflowAction,
+} from "@/features/gam/workflows/issued-item-workflow"
 import { authClient } from "@/services/better-auth/auth-client"
 import { MyItemsFilters } from "./components/my-items-filters"
 import { MyItemsTable } from "./components/my-items-table"
@@ -72,10 +79,7 @@ type ReturnDeliveryRecord = {
 }
 
 type EndUserActionType =
-	| "request-return"
-	| "request-disposal"
-	| "report-lost"
-	| "report-damaged"
+	EndUserWorkflowAction
 
 type PendingAction = {
 	row: IssuedItemWithExpiry
@@ -160,8 +164,8 @@ export default function Page() {
 
 	const myRowsWithExpiry = useMemo<IssuedItemWithExpiry[]>(() => {
 		return myRows.map(row => ({
-			...row,
-			expirySummary: buildExpirySummary(row),
+			...ensureIssuedItemWorkflow(row),
+			expirySummary: buildExpirySummary(ensureIssuedItemWorkflow(row)),
 		}))
 	}, [myRows])
 
@@ -216,34 +220,21 @@ export default function Page() {
 
 	function applyEndUserAction(
 		row: IssuedItemWithExpiry,
-		actionStatus: NonNullable<IssuedItemLog["endUserActionStatus"]>,
-		note: string
+		actionType: EndUserWorkflowAction,
+		note: string,
+		actionAt = new Date().toISOString()
 	) {
-		const actionAt = new Date().toISOString()
-		setEnduserRows(prev =>
-			prev.map(item =>
-				item.id === row.id
-					? {
-							...item,
-							endUserActionStatus: actionStatus,
-							endUserActionAt: actionAt,
-							endUserActionNote: note,
-						}
-					: item
-			)
-		)
-		setSupplyRows(prev =>
-			prev.map(item =>
-				item.id === row.id
-					? {
-							...item,
-							endUserActionStatus: actionStatus,
-							endUserActionAt: actionAt,
-							endUserActionNote: note,
-						}
-					: item
-			)
-		)
+		const updateRow = (item: IssuedItemLog) =>
+			item.id === row.id
+				? applyIssuedItemEndUserAction(
+						ensureIssuedItemWorkflow(item),
+						actionType,
+						note,
+						actionAt
+					)
+				: ensureIssuedItemWorkflow(item)
+		setEnduserRows(prev => prev.map(updateRow))
+		setSupplyRows(prev => prev.map(updateRow))
 	}
 
 	function getDefaultNote(type: EndUserActionType, row: IssuedItemWithExpiry) {
@@ -309,10 +300,22 @@ export default function Page() {
 			batchAllocations: row.batchAllocations,
 		}
 		setReturnDeliveries(prev => [deliveryRecord, ...prev])
-		applyEndUserAction(row, "Return Requested", note)
+		const updateRow = (item: IssuedItemLog) =>
+			item.id === row.id
+				? markIssuedItemReturnInTransit(
+						applyIssuedItemEndUserAction(
+							ensureIssuedItemWorkflow(item),
+							"request-return",
+							note,
+							requestedAt
+						)
+					)
+				: ensureIssuedItemWorkflow(item)
+		setEnduserRows(prev => prev.map(updateRow))
+		setSupplyRows(prev => prev.map(updateRow))
 		pushNotification(
-			"Return Requested by End User",
-			`${row.requestedByName} requested return of ${row.stockNo} (${row.risNo}). Return ref: ${deliveryRecord.returnNo}.`,
+			"Workflow: Return Requested",
+			`${row.requestedByName} submitted return request for ${row.stockNo} (${row.risNo}). Ref ${deliveryRecord.returnNo}.`,
 			"all"
 		)
 		toast.success("Return request sent to Supply.")
@@ -324,9 +327,9 @@ export default function Page() {
 			return
 		}
 		const note = customNote?.trim().length ? customNote.trim() : "End user reported item as lost."
-		applyEndUserAction(row, "Loss Reported", note)
+		applyEndUserAction(row, "report-lost", note)
 		pushNotification(
-			"Loss Reported by End User",
+			"Workflow: Loss Reported",
 			`${row.requestedByName} reported loss of ${row.stockNo} (${row.risNo}).`,
 			"all"
 		)
@@ -339,9 +342,9 @@ export default function Page() {
 			return
 		}
 		const note = customNote?.trim().length ? customNote.trim() : "End user reported item as damaged."
-		applyEndUserAction(row, "Damage Reported", note)
+		applyEndUserAction(row, "report-damaged", note)
 		pushNotification(
-			"Damage Reported by End User",
+			"Workflow: Damage Reported",
 			`${row.requestedByName} reported damage on ${row.stockNo} (${row.risNo}).`,
 			"all"
 		)
@@ -361,9 +364,9 @@ export default function Page() {
 			customNote?.trim().length
 				? customNote.trim()
 				: "End user requested disposal because item is expired."
-		applyEndUserAction(row, "Disposal Requested", note)
+		applyEndUserAction(row, "request-disposal", note)
 		pushNotification(
-			"Disposal Requested by End User",
+			"Workflow: Disposal Requested",
 			`${row.requestedByName} requested disposal for expired item ${row.stockNo} (${row.risNo}).`,
 			"all"
 		)
@@ -398,54 +401,50 @@ export default function Page() {
 	}
 
 	function getActions(row: IssuedItemWithExpiry) {
-		if (row.status === "Returned") return []
-		if (row.endUserActionStatus) return []
-
+		const allowedActions = getAllowedEndUserWorkflowActions(
+			row,
+			row.expirySummary.risk
+		)
 		const actions: RowAction[] = []
-		if (row.expirySummary.risk === "Expired") {
+		if (allowedActions.includes("request-disposal")) {
 			actions.push({
 				label: "Request Disposal",
 				icon: <HugeiconsIcon icon={Trash} className="h-4 w-4" />,
 				onClick: target => openActionForm(target, "request-disposal", "Request Disposal"),
 			})
+		}
+
+		if (allowedActions.includes("request-return")) {
+			actions.push({
+				label:
+					row.expirySummary.risk === "Near Expiry"
+						? "Request Return (Recommended)"
+						: "Request Return",
+				icon: <HugeiconsIcon icon={Undo02Icon} className="h-4 w-4" />,
+				onClick: target =>
+					openActionForm(
+						target,
+						"request-return",
+						row.expirySummary.risk === "Near Expiry"
+							? "Request Return (Recommended)"
+							: "Request Return"
+					),
+			})
+		}
+		if (allowedActions.includes("report-lost")) {
 			actions.push({
 				label: "Report Lost",
 				icon: <HugeiconsIcon icon={Alert02Icon} className="h-4 w-4" />,
 				onClick: target => openActionForm(target, "report-lost", "Report Lost"),
 			})
+		}
+		if (allowedActions.includes("report-damaged")) {
 			actions.push({
 				label: "Report Damaged",
 				icon: <HugeiconsIcon icon={Cancel01Icon} className="h-4 w-4" />,
 				onClick: target => openActionForm(target, "report-damaged", "Report Damaged"),
 			})
-			return actions
 		}
-
-		actions.push({
-			label:
-				row.expirySummary.risk === "Near Expiry"
-					? "Request Return (Recommended)"
-					: "Request Return",
-			icon: <HugeiconsIcon icon={Undo02Icon} className="h-4 w-4" />,
-			onClick: target =>
-				openActionForm(
-					target,
-					"request-return",
-					row.expirySummary.risk === "Near Expiry"
-						? "Request Return (Recommended)"
-						: "Request Return"
-				),
-		})
-		actions.push({
-			label: "Report Lost",
-			icon: <HugeiconsIcon icon={Alert02Icon} className="h-4 w-4" />,
-			onClick: target => openActionForm(target, "report-lost", "Report Lost"),
-		})
-		actions.push({
-			label: "Report Damaged",
-			icon: <HugeiconsIcon icon={Cancel01Icon} className="h-4 w-4" />,
-			onClick: target => openActionForm(target, "report-damaged", "Report Damaged"),
-		})
 
 		return actions
 	}

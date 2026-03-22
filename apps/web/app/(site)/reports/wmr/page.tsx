@@ -27,6 +27,13 @@ import {
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	linkIssuedReportToWorkflowCollections,
+	type IssuedWorkflowCollectionRow,
+	type WorkflowNotification,
+} from "@/features/gam/workflows/report-linking"
+import { ensureIssuedItemWorkflow, isSuppliesCategory } from "@/features/gam/workflows/issued-item-workflow"
+import { authClient } from "@/services/better-auth/auth-client"
 
 import {
 	WastematerialReportWmrCreateForm,
@@ -71,6 +78,12 @@ function statusClassName(status: WmrStatus) {
 	return "bg-slate-100 text-slate-700 dark:bg-slate-700/60 dark:text-slate-300"
 }
 
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
+}
+
 const inputCls =
 	"w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 " +
 	"placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 " +
@@ -96,15 +109,8 @@ type IssuedItemLog = {
 		| "Damage Reported"
 	endUserActionAt?: string
 	endUserActionNote?: string
+	workflow?: IssuedWorkflowCollectionRow["workflow"]
 	batchAllocations: Array<{ batchNo: string; qty: number; expiryDate?: string }>
-}
-
-function normalizeCategory(value: string) {
-	return value.trim().toLowerCase()
-}
-
-function isSuppliesCategory(category: string) {
-	return normalizeCategory(category).includes("supply")
 }
 
 // ─── Schema / user story constants ───────────────────────────────────────────
@@ -165,6 +171,8 @@ function toWmrRecord(raw: any): WmrRecord {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function Page() {
 	const searchParams = useSearchParams()
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
+	const currentRole = extractRole(session?.user)
 	// ── Data state ───────────────────────────────────────────────────────────
 	const [records, setRecords] = useState<WmrRecord[]>([])
 	const [isLoading, setIsLoading] = useState(true)
@@ -188,9 +196,19 @@ export default function Page() {
 	const [formError, setFormError] = useState<string | null>(null)
 	const [isSaving, setIsSaving] = useState(false)
 	const handledLaunchRef = useRef<string | null>(null)
-	const { value: issuedItemsRows = [] } = useGamCollectionState<IssuedItemLog[]>({
+	const { value: issuedItemsRows = [], setValue: setSupplyIssuedRows } = useGamCollectionState<IssuedItemLog[]>({
 		moduleKey: "supply-issued-items",
 		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setEnduserIssuedRows } = useGamCollectionState<IssuedItemLog[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setNotifications } = useGamCollectionState<WorkflowNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
 		initialValue: [],
 	})
 
@@ -222,6 +240,7 @@ export default function Page() {
 		const fallbackWasteType = actionType === "damaged" ? "Damaged Goods" : "Expired Supplies"
 		return {
 			launchId,
+			issuedItemId: get("issuedItemId"),
 			reportDate,
 			entityName: get("entityName"),
 			stockNo: get("stockNo"),
@@ -266,12 +285,16 @@ export default function Page() {
 
 	const pendingWmrRequests = useMemo(() => {
 		return issuedItemsRows
+			.map(row => ensureIssuedItemWorkflow(row))
 			.filter(row => row.status === "Issued")
 			.filter(row => isSuppliesCategory(row.category))
-			.filter(
-				row =>
-					row.endUserActionStatus === "Disposal Requested" ||
-					row.endUserActionStatus === "Damage Reported"
+			.filter(row =>
+				row.workflow.reportRefs.WMR
+					? false
+					: row.workflow.stage === "disposal_requested" ||
+					  row.workflow.stage === "damage_reported" ||
+					  row.endUserActionStatus === "Disposal Requested" ||
+					  row.endUserActionStatus === "Damage Reported"
 			)
 			.filter(row => !wmrTrackedRequestKeys.has(`${row.risNo}::${row.description}`.toLowerCase()))
 	}, [issuedItemsRows, wmrTrackedRequestKeys])
@@ -347,6 +370,7 @@ export default function Page() {
 		if (handledLaunchRef.current === launchPayload.launchId) return
 		setEditingId(null)
 		setWmrNo(generateWmrNo(records.length + 1))
+		setSelectedIssuedRequestId(launchPayload.issuedItemId || "")
 		setForm({
 			...EMPTY_BASIC_FORM,
 			schoolStorageName: launchPayload.entityName,
@@ -496,16 +520,29 @@ export default function Page() {
 		}
 
 		try {
+			let reportNoForLink = wmrNo
 			if (editingId) {
 				await apiFetch(`/${editingId}`, {
 					method: "PATCH",
 					body: JSON.stringify(body),
 				})
 			} else {
-				await apiFetch("", {
+				const created = await apiFetch<{ wmrNo?: string }>("", {
 					method: "POST",
 					body: JSON.stringify(body),
 				})
+				reportNoForLink = (created?.wmrNo ?? "").trim() || wmrNo
+				const issuedItemId = selectedIssuedRequestId || launchPayload?.issuedItemId || ""
+				if (issuedItemId) {
+					linkIssuedReportToWorkflowCollections({
+						issuedItemId,
+						reportCode: "WMR",
+						reportNo: reportNoForLink,
+						setSupplyIssuedRows,
+						setEnduserIssuedRows,
+						setNotifications,
+					})
+				}
 			}
 			await loadRecords()
 			resetForm()
@@ -550,7 +587,7 @@ export default function Page() {
 	}
 
 	// ── Loading / error states ────────────────────────────────────────────────
-	if (isLoading) {
+	if (isLoading || isSessionLoading) {
 		return (
 			<PsmsModulePage
 				title="Waste Material Report (WMR)"
@@ -568,6 +605,19 @@ export default function Page() {
 				}
 			>
 				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (currentRole !== "supply" && currentRole !== "superadmin") {
+		return (
+			<PsmsModulePage
+				title="Waste Material Report (WMR)"
+				description="Waste Material Report (WMR) for disposal and salvage documentation."
+			>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					Only `supply` and `superadmin` accounts can create WMR reports.
+				</div>
 			</PsmsModulePage>
 		)
 	}

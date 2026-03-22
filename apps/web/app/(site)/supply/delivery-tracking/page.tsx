@@ -14,6 +14,11 @@ import { Textarea } from "@/core/components/ui/textarea"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	ensureIssuedItemWorkflow,
+	markIssuedItemReturnReceived,
+	type IssuedWorkflow,
+} from "@/features/gam/workflows/issued-item-workflow"
 import { authClient } from "@/services/better-auth/auth-client"
 
 type ReturnDeliveryStatus = "In Transit" | "Received by Supply" | "Cancelled"
@@ -52,10 +57,12 @@ type ReturnDeliveryRecord = {
 
 type IssuedItemLog = {
 	id: string
+	category: string
 	status: "Issued" | "Returned"
 	endUserActionStatus?: "Return Requested" | "Disposal Requested" | "Loss Reported" | "Damage Reported"
 	endUserActionAt?: string
 	endUserActionNote?: string
+	workflow?: Partial<IssuedWorkflow> | null
 }
 
 type AppNotification = {
@@ -218,14 +225,12 @@ export default function Page() {
 
 		const syncIssuedRow = (item: IssuedItemLog) =>
 			item.id === receiveTarget.issuedItemId
-				? {
-						...item,
-						status: "Returned" as const,
-						endUserActionStatus: "Return Requested" as const,
-						endUserActionAt: nowIso,
-						endUserActionNote: `Received by Supply (${receiveTarget.returnNo}). ${remarks}`,
-					}
-				: item
+				? markIssuedItemReturnReceived(
+						ensureIssuedItemWorkflow(item),
+						`Received by Supply (${receiveTarget.returnNo}). ${remarks}`,
+						nowIso
+					)
+				: ensureIssuedItemWorkflow(item)
 
 		setSupplyIssuedRows(prev => prev.map(syncIssuedRow))
 		setEnduserIssuedRows(prev => prev.map(syncIssuedRow))

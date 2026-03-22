@@ -22,6 +22,17 @@ import type { GamRow } from "@/features/gam/components/gam-report-workbench"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	applyIssuedItemAssignment,
+	ensureIssuedItemWorkflow,
+	getAllowedSupplyWorkflowActions,
+	isPpeCategory,
+	isSemiExpendableCategory,
+	isSuppliesCategory,
+	resolveFlowType,
+	type IssuedWorkflow,
+	type SupplyWorkflowAction,
+} from "@/features/gam/workflows/issued-item-workflow"
 import { authClient } from "@/services/better-auth/auth-client"
 
 type BatchAllocation = {
@@ -59,6 +70,7 @@ type IssuedItemLog = {
 		| "Damage Reported"
 	endUserActionAt?: string
 	endUserActionNote?: string
+	workflow?: IssuedWorkflow | null
 	batchAllocations: BatchAllocation[]
 }
 
@@ -79,20 +91,19 @@ function extractRole(user: unknown): string | null {
 	return typeof role === "string" ? role : null
 }
 
-function normalizeCategory(category: string) {
-	return category.trim().toLowerCase()
+type AppNotification = {
+	id: string
+	title: string
+	message: string
+	createdAt: string
+	audience: "all" | "supply" | "enduser"
+	readByRoles: string[]
 }
 
-function isSuppliesCategory(category: string) {
-	return normalizeCategory(category).includes("supply")
-}
-
-function isSemiExpendableCategory(category: string) {
-	return normalizeCategory(category).includes("semi")
-}
-
-function isPpeCategory(category: string) {
-	return normalizeCategory(category).includes("ppe")
+function extractUserName(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("name" in user)) return null
+	const name = (user as { name?: unknown }).name
+	return typeof name === "string" ? name : null
 }
 
 function daysUntil(expiryDate: string) {
@@ -113,23 +124,60 @@ function generateId(prefix: string) {
 	return `${prefix}-${new Date().toISOString().replace(/\D/g, "").slice(-10)}`
 }
 
+function generateNotificationId() {
+	return `notif-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
 type IssuedItemAction = {
 	label: string
 	onClick: (target: IssuedItemLog) => void
+}
+
+function mapSupplyActionLabel(action: SupplyWorkflowAction, row: IssuedItemLog) {
+	if (action === "assign-employee") return "Assign to Employee"
+	if (action === "assign-capital-asset") return "Assign Capital Asset"
+	if (action === "open-rpci") {
+		if (row.endUserActionStatus === "Loss Reported") return "Open RPCI (Loss)"
+		if (row.endUserActionStatus === "Damage Reported") return "Open RPCI (Damage)"
+		if (row.endUserActionStatus === "Return Requested") return "Open RPCI (Return)"
+		return "Open RPCI Form"
+	}
+	if (action === "open-wmr") return "Open WMR Form"
+	if (action === "open-rrsp") return "Open RRSP Form"
+	if (action === "open-itr") return "Open ITR Form"
+	if (action === "open-rlsddsp") return "Open RLSDDSP Form"
+	if (action === "open-ptr") return "Open PTR Form"
+	return "Open RLSDDP Form"
 }
 
 export default function Page() {
 	const router = useRouter()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const userRole = extractRole(session?.user)
+	const currentUserName = extractUserName(session?.user) ?? "Supply Officer"
 
-	const { value: rows, isHydrating } = useGamCollectionState<IssuedItemLog[]>({
+	const { value: rows, setValue: setSupplyRows, isHydrating } = useGamCollectionState<IssuedItemLog[]>({
 		moduleKey: "supply-issued-items",
 		collectionKey: "rows",
 		initialValue: [],
 	})
+	const { setValue: setEnduserRows } = useGamCollectionState<IssuedItemLog[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setNotifications } = useGamCollectionState<AppNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
+		initialValue: [],
+	})
 	const { value: icsRows } = useGamCollectionState<GamRow[]>({
 		moduleKey: "reports-ics",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { value: parRows } = useGamCollectionState<GamRow[]>({
+		moduleKey: "reports-par",
 		collectionKey: "rows",
 		initialValue: [],
 	})
@@ -139,9 +187,16 @@ export default function Page() {
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
 	const [viewRow, setViewRow] = useState<IssuedItemLog | null>(null)
+	const [assignTarget, setAssignTarget] = useState<IssuedItemLog | null>(null)
+	const [assignToName, setAssignToName] = useState("")
+	const [assignNote, setAssignNote] = useState("")
+	const [assignConfirmed, setAssignConfirmed] = useState(false)
 
 	const enduserRows = useMemo(
-		() => rows.filter(row => (row.requestedByRole ? row.requestedByRole === "enduser" : true)),
+		() =>
+			rows
+				.map(row => ensureIssuedItemWorkflow(row))
+				.filter(row => (row.requestedByRole ? row.requestedByRole === "enduser" : true)),
 		[rows]
 	)
 
@@ -170,6 +225,22 @@ export default function Page() {
 		return filteredRows.slice(start, start + pageSize)
 	}, [filteredRows, safePage, pageSize])
 
+	function pushNotification(
+		title: string,
+		message: string,
+		audience: AppNotification["audience"] = "all"
+	) {
+		const notification: AppNotification = {
+			id: generateNotificationId(),
+			title,
+			message,
+			createdAt: new Date().toISOString(),
+			audience,
+			readByRoles: [],
+		}
+		setNotifications(prev => [notification, ...prev].slice(0, 300))
+	}
+
 	function setWorkbenchFormPrefill(params: URLSearchParams, fieldId: string, value: string) {
 		params.set(`f_${fieldId}`, value)
 	}
@@ -185,12 +256,8 @@ export default function Page() {
 			| "rrsp"
 			| "itr"
 			| "rlsddsp"
-			| "rpcsp"
-			| "iirusp"
 			| "ptr"
 			| "rlsddp"
-			| "rpcppe"
-			| "iirup"
 			| "rpci"
 			| "wmr" = "request"
 	) {
@@ -217,9 +284,7 @@ export default function Page() {
 									? "rlsddsp"
 									: isPpeCategory(row.category)
 										? "rlsddp"
-										: isSuppliesCategory(row.category)
-											? "wmr"
-											: "rpci"
+										: "rpci"
 								: null
 
 		if (!resolvedTarget) {
@@ -242,6 +307,8 @@ export default function Page() {
 			openCreate: "1",
 			launchId: generateId("launch"),
 			source: "supply-issued-items",
+			issuedItemId: row.id,
+			flowType: resolveFlowType(row.category),
 			actionType,
 			reportDate,
 			risNo: row.risNo,
@@ -258,6 +325,7 @@ export default function Page() {
 			issuedDate: row.issuedAt.slice(0, 10),
 			barcode: row.barcode,
 			icsNo: findIcsNoForRow(row),
+			parNo: findParNoForRow(row),
 		})
 
 		const hasExpiry = row.batchAllocations.find(batch => Boolean(batch.expiryDate))?.expiryDate
@@ -287,16 +355,6 @@ export default function Page() {
 		if (resolvedTarget === "rlsddsp") {
 			params.set("statusOfProperty", actionType === "damaged" ? "Damaged" : "Lost")
 			router.push(`/reports/rlsddsp?${params.toString()}`)
-			return
-		}
-		if (resolvedTarget === "rpcsp") {
-			prepareInventoryCountParams(actionType === "lost")
-			params.set("lineRemarks", "RPCSP initiated by Supply.")
-			router.push(`/reports/rpcsp?${params.toString()}`)
-			return
-		}
-		if (resolvedTarget === "iirusp") {
-			router.push(`/reports/iirusp?${params.toString()}`)
 			return
 		}
 		if (resolvedTarget === "ptr") {
@@ -349,49 +407,6 @@ export default function Page() {
 			router.push(`/reports/rlsddp?${params.toString()}`)
 			return
 		}
-		if (resolvedTarget === "rpcppe") {
-			prepareInventoryCountParams(actionType === "lost")
-			params.set("lineRemarks", "RPCPPE initiated by Supply.")
-			router.push(`/reports/rpcppe?${params.toString()}`)
-			return
-		}
-		if (resolvedTarget === "iirup") {
-			setWorkbenchFormPrefill(params, "asAt", reportDate)
-			setWorkbenchFormPrefill(params, "entityName", row.officeName)
-			setWorkbenchFormPrefill(params, "fundCluster", row.fundCluster)
-			setWorkbenchFormPrefill(params, "nameOfAccountableOfficer", row.requestedByName)
-			setWorkbenchFormPrefill(params, "designation", "End User")
-			setWorkbenchFormPrefill(params, "station", row.division)
-			setWorkbenchFormPrefill(params, "inventory", row.category)
-			setWorkbenchFormPrefill(params, "dateAcquired", row.issuedAt.slice(0, 10))
-			setWorkbenchFormPrefill(params, "particularsArticles", row.description)
-			setWorkbenchFormPrefill(params, "propertyNo", row.stockNo)
-			setWorkbenchFormPrefill(params, "qty", String(Math.max(issuedQty, 0)))
-			setWorkbenchFormPrefill(params, "unitCost", "0")
-			setWorkbenchFormPrefill(params, "totalCost", "0")
-			setWorkbenchFormPrefill(params, "accumulatedDepreciation", "0")
-			setWorkbenchFormPrefill(params, "carryingAmount", "0")
-			setWorkbenchFormPrefill(params, "remarks", "Generated from supply issued-item flow.")
-			setWorkbenchFormPrefill(params, "disposal", "0")
-			setWorkbenchFormPrefill(params, "sale", "0")
-			setWorkbenchFormPrefill(params, "transfer", actionType === "return" ? "1" : "0")
-			setWorkbenchFormPrefill(params, "destruction", actionType === "damaged" ? "1" : "0")
-			setWorkbenchFormPrefill(params, "othersSpecify", actionType === "lost" ? "Lost item" : "")
-			setWorkbenchFormPrefill(params, "total", "0")
-			setWorkbenchFormPrefill(params, "appraisedValue", "0")
-			setWorkbenchFormPrefill(params, "recordOfSalesOrNo", "")
-			setWorkbenchFormPrefill(params, "recordOfSalesAmount", "0")
-			setWorkbenchFormPrefill(params, "accountableOfficerSignatory", row.requestedByName)
-			setWorkbenchFormPrefill(params, "authorizedOfficialSignatory", row.issuedBy)
-			setWorkbenchFormPrefill(params, "accountableOfficerDesignationFooter", "End User")
-			setWorkbenchFormPrefill(params, "authorizedOfficialDesignation", "Supply Officer")
-			setWorkbenchFormPrefill(params, "inspectionOfficerSignatory", row.issuedBy)
-			setWorkbenchFormPrefill(params, "witnessSignatory", row.issuedBy)
-			setWorkbenchFormPrefill(params, "witnessDispositionDay", reportDate.slice(8, 10))
-			setWorkbenchFormPrefill(params, "witnessDispositionMonth", reportDate.slice(5, 7))
-			router.push(`/reports/iirup?${params.toString()}`)
-			return
-		}
 		if (resolvedTarget === "rpci") {
 			prepareInventoryCountParams(actionType === "lost")
 			params.set("lineRemarks", "RPCI initiated by Supply.")
@@ -411,138 +426,122 @@ export default function Page() {
 		return byRef ? String(byRef.values?.icsNo ?? "") : ""
 	}
 
+	function findParNoForRow(row: IssuedItemLog) {
+		const byStock = parRows.find(
+			doc =>
+				(doc.values?.propertyNumber ?? "") === row.stockNo &&
+				(doc.values?.purchaseRequestRef ?? "") === row.risNo
+		)
+		if (byStock) return String(byStock.values?.parNo ?? "")
+		const byRef = parRows.find(doc => (doc.values?.purchaseRequestRef ?? "") === row.risNo)
+		return byRef ? String(byRef.values?.parNo ?? "") : ""
+	}
+
+	function openAssignmentModal(row: IssuedItemLog) {
+		if (isSuppliesCategory(row.category)) {
+			toast.info("Assignment is only required for Semi-Expendable and PPE.")
+			return
+		}
+		setAssignTarget(ensureIssuedItemWorkflow(row))
+		setAssignToName(row.requestedByName || "")
+		setAssignNote(
+			isSemiExpendableCategory(row.category)
+				? "Assigning issued semi-expendable item to end-user employee."
+				: "Assigning issued PPE item as accountable capital asset."
+		)
+		setAssignConfirmed(false)
+	}
+
+	function submitAssignment() {
+		if (!assignTarget) return
+		const assignedTo = assignToName.trim()
+		const note = assignNote.trim()
+		if (assignedTo.length < 3) {
+			toast.error("Please provide the accountable employee/assignee.")
+			return
+		}
+		if (!assignConfirmed) {
+			toast.error("Please confirm assignment details before saving.")
+			return
+		}
+
+		const assignmentType = isSemiExpendableCategory(assignTarget.category)
+			? "assign-employee"
+			: "assign-capital-asset"
+		const sourceDocNo =
+			assignmentType === "assign-employee"
+				? findIcsNoForRow(assignTarget)
+				: findParNoForRow(assignTarget)
+		const assignedAt = new Date().toISOString()
+		const updateRow = (item: IssuedItemLog) =>
+			item.id === assignTarget.id
+				? applyIssuedItemAssignment(ensureIssuedItemWorkflow(item), {
+						type: assignmentType,
+						assignedToName: assignedTo,
+						assignedByName: currentUserName,
+						sourceDocNo,
+						note,
+						assignedAt,
+					})
+				: ensureIssuedItemWorkflow(item)
+
+		setSupplyRows(prev => prev.map(updateRow))
+		setEnduserRows(prev => prev.map(updateRow))
+		pushNotification(
+			"Workflow: Assignment Completed",
+			`${assignTarget.stockNo} assigned to ${assignedTo} by ${currentUserName}.`,
+			"all"
+		)
+		toast.success("Issued item assignment saved.")
+		setAssignTarget(null)
+		setAssignToName("")
+		setAssignNote("")
+		setAssignConfirmed(false)
+	}
+
+	function runSupplyAction(row: IssuedItemLog, action: SupplyWorkflowAction) {
+		if (action === "assign-employee" || action === "assign-capital-asset") {
+			openAssignmentModal(row)
+			return
+		}
+		if (action === "open-rpci") {
+			openRequestedReportForm(row, "rpci")
+			return
+		}
+		if (action === "open-wmr") {
+			openRequestedReportForm(row, "wmr")
+			return
+		}
+		if (action === "open-rrsp") {
+			openRequestedReportForm(row, "rrsp")
+			return
+		}
+		if (action === "open-itr") {
+			openRequestedReportForm(row, "itr")
+			return
+		}
+		if (action === "open-rlsddsp") {
+			openRequestedReportForm(row, "rlsddsp")
+			return
+		}
+		if (action === "open-ptr") {
+			openRequestedReportForm(row, "ptr")
+			return
+		}
+		openRequestedReportForm(row, "rlsddp")
+	}
+
 	function getRowActions(row: IssuedItemLog): IssuedItemAction[] {
-		if (row.status === "Returned") return []
 		if (userRole === "inspection") {
 			return []
 		}
-
-		const actions: IssuedItemAction[] = []
-		if (row.endUserActionStatus) {
-			const label =
-				row.endUserActionStatus === "Return Requested"
-					? "Open Requested Return Form"
-					: row.endUserActionStatus === "Disposal Requested"
-						? "Open Requested Disposal Form"
-						: row.endUserActionStatus === "Loss Reported"
-							? "Open Requested Loss Form"
-							: "Open Requested Damage Form"
-			actions.push({
-				label,
-				onClick: (target: IssuedItemLog) => {
-					openRequestedReportForm(target)
-				},
-			})
-		}
-		if (isSuppliesCategory(row.category)) {
-			actions.push(
-				{
-					label: "Open RPCI Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "rpci")
-					},
-				},
-				{
-					label: "Open WMR Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "wmr")
-					},
-				},
-				{
-					label: "Open Supply Return (RPCI) Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "rpci")
-					},
-				}
-			)
-			return actions
-		}
-		if (isSemiExpendableCategory(row.category)) {
-			actions.push(
-				{
-					label: "Open RRSP Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "rrsp")
-					},
-				},
-				{
-					label: "Open ITR Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "itr")
-					},
-				},
-				{
-					label: "Open RLSDDSP Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "rlsddsp")
-					},
-				},
-				{
-					label: "Open RPCSP Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "rpcsp")
-					},
-				},
-				{
-					label: "Open IIRUSP Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "iirusp")
-					},
-				}
-			)
-			return actions
-		}
-		if (isPpeCategory(row.category)) {
-			actions.push(
-				{
-					label: "Open PTR Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "ptr")
-					},
-				},
-				{
-					label: "Open RLSDDP Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "rlsddp")
-					},
-				},
-				{
-					label: "Open RPCPPE Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "rpcppe")
-					},
-				},
-				{
-					label: "Open IIRUP Form",
-					onClick: (target: IssuedItemLog) => {
-						openRequestedReportForm(target, "iirup")
-					},
-				}
-			)
-			return actions
-		}
-
-		actions.push(
-			{
-				label: "Open Return Form",
-				onClick: (target: IssuedItemLog) => {
-					openRequestedReportForm(target, "rpci")
-				},
-			},
-			{
-				label: "Open Loss Form",
-				onClick: (target: IssuedItemLog) => {
-					openRequestedReportForm(target, "rpci")
-				},
-			},
-			{
-				label: "Open Damage Form",
-				onClick: (target: IssuedItemLog) => {
-					openRequestedReportForm(target, "rpci")
-				},
-			}
+		const allowedActions = getAllowedSupplyWorkflowActions(
+			ensureIssuedItemWorkflow(row)
 		)
-		return actions
+		return allowedActions.map(action => ({
+			label: mapSupplyActionLabel(action, row),
+			onClick: target => runSupplyAction(target, action),
+		}))
 	}
 
 	if (isHydrating || isSessionLoading) {
@@ -625,10 +624,6 @@ export default function Page() {
 								)}
 								{paginatedRows.map(row => {
 									const rowActions = getRowActions(row)
-									const showGenerateRpciButton =
-										row.status !== "Returned" &&
-										isSuppliesCategory(row.category) &&
-										(userRole === "supply" || userRole === "inspection" || userRole === "superadmin")
 									return (
 									<tr key={row.id} className="border-b align-top">
 										<td className="px-3 py-2">
@@ -689,6 +684,9 @@ export default function Page() {
 											>
 												{row.status}
 											</Badge>
+											<p className="mt-1 text-[11px] text-muted-foreground">
+												{row.workflow?.stage ?? "issued"} · owner: {row.workflow?.ownerRole ?? "supply"}
+											</p>
 										</td>
 										<td className="px-3 py-2 text-xs text-slate-700">
 											{row.endUserActionStatus ? (
@@ -704,22 +702,7 @@ export default function Page() {
 										</td>
 										<td className="px-3 py-2">
 											<div className="flex items-center gap-2">
-												{showGenerateRpciButton ? (
-													<Button
-														type="button"
-														size="sm"
-														variant="outline"
-														className="h-8"
-														onClick={() => openRequestedReportForm(row, "rpci")}
-													>
-														Generate RPCI
-													</Button>
-												) : null}
-												{rowActions.length > 0 ? (
-													<DataTableRowActions row={row} onView={setViewRow} customActions={rowActions} />
-												) : (
-													<span className="text-xs text-muted-foreground">No actions</span>
-												)}
+												<DataTableRowActions row={row} onView={setViewRow} customActions={rowActions} />
 											</div>
 										</td>
 									</tr>
@@ -812,12 +795,117 @@ export default function Page() {
 								<p className="text-xs text-muted-foreground">End User Request</p>
 								<p className="font-medium">{viewRow.endUserActionStatus ?? "No pending request"}</p>
 							</div>
+							<div className="sm:col-span-2">
+								<p className="text-xs text-muted-foreground">Workflow</p>
+								<p className="font-medium">
+									{viewRow.workflow?.stage ?? "issued"} · owner: {viewRow.workflow?.ownerRole ?? "supply"}
+								</p>
+								{viewRow.workflow?.assignment ? (
+									<p className="mt-1 text-xs text-muted-foreground">
+										Assignment: {viewRow.workflow.assignment.assignedToName} · {viewRow.workflow.assignment.type}
+									</p>
+								) : null}
+							</div>
 						</div>
 					) : null}
 
 					<DialogFooter>
 						<Button type="button" variant="outline" onClick={() => setViewRow(null)}>
 							Close
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			<Dialog
+				open={Boolean(assignTarget)}
+				onOpenChange={open => {
+					if (!open) {
+						setAssignTarget(null)
+						setAssignToName("")
+						setAssignNote("")
+						setAssignConfirmed(false)
+					}
+				}}
+			>
+				<DialogContent className="sm:max-w-xl">
+					<DialogHeader>
+						<DialogTitle>
+							{assignTarget && isSemiExpendableCategory(assignTarget.category)
+								? "Assign to Employee"
+								: "Assign Capital Asset"}
+						</DialogTitle>
+						<DialogDescription>
+							Assignment is required before End User actions for Semi-Expendable and PPE items.
+						</DialogDescription>
+					</DialogHeader>
+
+					{assignTarget ? (
+						<div className="space-y-3 text-sm">
+							<div className="rounded-md border bg-muted/30 p-3">
+								<p className="font-medium">{assignTarget.description}</p>
+								<p className="text-xs text-muted-foreground">
+									{assignTarget.stockNo} · {assignTarget.risNo} · qty {assignTarget.issuedQty}
+								</p>
+								<p className="text-xs text-muted-foreground">
+									Ref:{" "}
+									{isSemiExpendableCategory(assignTarget.category)
+										? findIcsNoForRow(assignTarget) || "No ICS linked yet"
+										: findParNoForRow(assignTarget) || "No PAR linked yet"}
+								</p>
+							</div>
+
+							<div>
+								<label className="mb-1 block text-xs text-muted-foreground">
+									{isSemiExpendableCategory(assignTarget.category)
+										? "Employee / End User"
+										: "Accountable Officer"}
+								</label>
+								<input
+									value={assignToName}
+									onChange={event => setAssignToName(event.target.value)}
+									placeholder="Enter accountable assignee"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
+							</div>
+
+							<div>
+								<label className="mb-1 block text-xs text-muted-foreground">Assignment Note</label>
+								<input
+									value={assignNote}
+									onChange={event => setAssignNote(event.target.value)}
+									placeholder="Provide assignment details"
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								/>
+							</div>
+
+							<label className="flex items-start gap-2 text-sm">
+								<input
+									type="checkbox"
+									checked={assignConfirmed}
+									onChange={event => setAssignConfirmed(event.target.checked)}
+									className="mt-0.5 h-4 w-4 rounded border"
+								/>
+								<span>I confirm this assignment and accountability details are correct.</span>
+							</label>
+						</div>
+					) : null}
+
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => {
+								setAssignTarget(null)
+								setAssignToName("")
+								setAssignNote("")
+								setAssignConfirmed(false)
+							}}
+						>
+							Cancel
+						</Button>
+						<Button type="button" onClick={submitAssignment}>
+							Save Assignment
 						</Button>
 					</DialogFooter>
 				</DialogContent>

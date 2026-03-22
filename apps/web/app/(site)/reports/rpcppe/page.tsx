@@ -1,12 +1,21 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { CheckmarkCircle02Icon, File01Icon, NoteIcon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -14,12 +23,21 @@ import { RpcppePreview } from "@/features/gam/components/rpcppe-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import {
 	useCreateRpcppeReportMutation,
 	useDeleteRpcppeReportMutation,
 	useRpcppeReportsQuery,
 	useUpdateRpcppeReportMutation,
 } from "@/features/gam/rpcppe-reports/api/use-rpcppe-reports"
+import {
+	applyInspectionDecisionToWorkflowCollections,
+	linkIssuedReportToWorkflowCollections,
+	type IssuedWorkflowCollectionRow,
+	type WorkflowNotification,
+} from "@/features/gam/workflows/report-linking"
+import { ensureIssuedItemWorkflow, isPpeCategory } from "@/features/gam/workflows/issued-item-workflow"
+import { authClient } from "@/services/better-auth/auth-client"
 
 type RpcppeStatus = "Draft" | "Submitted" | "Approved"
 type ModalMode = "create" | "view" | "edit"
@@ -36,6 +54,25 @@ type LineRow = {
 	shortageOverageQuantity: string
 	shortageOverageValue: string
 	remarks: string
+}
+
+type InspectionPendingRow = IssuedWorkflowCollectionRow & {
+	risNo?: string
+	stockNo?: string
+	description?: string
+	unit?: string
+	issuedQty?: number
+	issuedAt?: string
+	issuedBy?: string
+	requestedByName?: string
+	officeName?: string
+	fundCluster?: string
+}
+
+function extractRole(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
 }
 
 const EMPTY_BASIC_FORM = {
@@ -75,11 +112,31 @@ function formatDateTime(value: string) {
 }
 
 export default function Page() {
+	const router = useRouter()
 	const searchParams = useSearchParams()
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
+	const currentRole = extractRole(session?.user)
 	const query = useRpcppeReportsQuery()
 	const createMutation = useCreateRpcppeReportMutation()
 	const updateMutation = useUpdateRpcppeReportMutation()
 	const deleteMutation = useDeleteRpcppeReportMutation()
+	const { value: issuedRows = [], setValue: setSupplyIssuedRows } = useGamCollectionState<
+		InspectionPendingRow[]
+	>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setEnduserIssuedRows } = useGamCollectionState<IssuedWorkflowCollectionRow[]>({
+		moduleKey: "enduser-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { setValue: setNotifications } = useGamCollectionState<WorkflowNotification[]>({
+		moduleKey: "system-notifications",
+		collectionKey: "items",
+		initialValue: [],
+	})
 
 	const records = query.data ?? []
 	type RecordItem = (typeof records)[number]
@@ -97,6 +154,11 @@ export default function Page() {
 	const [lineDraft, setLineDraft] = useState({ ...EMPTY_LINE_DRAFT })
 	const [formError, setFormError] = useState<string | null>(null)
 	const handledLaunchRef = useRef<string | null>(null)
+	const [launchIssuedItemId, setLaunchIssuedItemId] = useState("")
+	const [decisionTarget, setDecisionTarget] = useState<{
+		issuedItemId: string
+		reportNo: string
+	} | null>(null)
 
 	const launchPayload = useMemo(() => {
 		if (searchParams.get("openCreate") !== "1") return null
@@ -110,6 +172,7 @@ export default function Page() {
 		const shortageQty = shortage || "0"
 		return {
 			launchId,
+			issuedItemId: get("issuedItemId"),
 			reportDate,
 			typeOfPropertyPlantEquipment: get("category") || "PPE",
 			fundCluster: get("fundCluster"),
@@ -138,6 +201,15 @@ export default function Page() {
 			return matchedStatus && matchedSearch
 		})
 	}, [records, search, statusFilter])
+
+	const pendingIssuedRows = useMemo(
+		() =>
+			issuedRows
+				.map(row => ensureIssuedItemWorkflow(row))
+				.filter(row => isPpeCategory(row.category))
+				.filter(row => row.workflow.stage === "for_inspection"),
+		[issuedRows]
+	)
 
 	const metrics = useMemo(
 		() => ({
@@ -195,6 +267,7 @@ export default function Page() {
 		setSelectedRecord(null)
 		setModalMode("create")
 		setIsModalOpen(true)
+		setLaunchIssuedItemId(launchPayload.issuedItemId)
 		handledLaunchRef.current = launchPayload.launchId
 	}, [launchPayload])
 
@@ -202,6 +275,45 @@ export default function Page() {
 		setBasicForm({ ...EMPTY_BASIC_FORM })
 		setLines([])
 		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setFormError(null)
+		setLaunchIssuedItemId("")
+		setActiveTab("basic")
+		setSelectedRecord(null)
+		setModalMode("create")
+		setIsModalOpen(true)
+	}
+
+	function openCreateFromIssuedRow(row: InspectionPendingRow) {
+		const reportDate = new Date().toISOString().slice(0, 10)
+		const issuedQty = Number(row.issuedQty ?? 0)
+		setBasicForm({
+			typeOfPropertyPlantEquipment: row.category ?? "PPE",
+			fundCluster: row.fundCluster ?? "",
+			nameOfAccountableOfficer: row.requestedByName ?? "",
+			officialDesignation: "End User",
+			entityName: row.officeName ?? "",
+			dateOfAssumption: reportDate,
+			inventoryCommitteeSignature: row.issuedBy ?? "",
+			headOfAgencySignature: row.issuedBy ?? "",
+			coaRepresentativeSignature: row.issuedBy ?? "",
+		})
+		setLines([
+			{
+				id: "LINE-001",
+				article: row.category ?? "PPE",
+				description: row.description ?? row.stockNo ?? "",
+				propertyNumber: row.stockNo ?? "",
+				unitOfMeasure: row.unit ?? "unit",
+				unitValue: "0",
+				quantityPerPropertyCard: String(Math.max(issuedQty, 0)),
+				quantityPerPhysicalCount: String(Math.max(issuedQty, 0)),
+				shortageOverageQuantity: "0",
+				shortageOverageValue: "0",
+				remarks: "Generated from pending issued-item inspection queue.",
+			},
+		])
+		setLineDraft({ ...EMPTY_LINE_DRAFT })
+		setLaunchIssuedItemId(row.id)
 		setFormError(null)
 		setActiveTab("basic")
 		setSelectedRecord(null)
@@ -284,7 +396,7 @@ export default function Page() {
 			return false
 		}
 		try {
-			await createMutation.mutateAsync({
+			const created = await createMutation.mutateAsync({
 				typeOfPropertyPlantEquipment: basicForm.typeOfPropertyPlantEquipment.trim() || undefined,
 				fundCluster: basicForm.fundCluster.trim() || undefined,
 				nameOfAccountableOfficer: basicForm.nameOfAccountableOfficer.trim() || undefined,
@@ -307,6 +419,25 @@ export default function Page() {
 					remarks: line.remarks || undefined,
 				})),
 			})
+			const workflowIssuedItemId = launchIssuedItemId || launchPayload?.issuedItemId || ""
+			if (workflowIssuedItemId) {
+				const reportNo =
+					(typeof created === "object" && created && "rpcppeNo" in created
+						? String((created as { rpcppeNo?: unknown }).rpcppeNo ?? "")
+						: "") || `RPCPPE-${new Date().toISOString().slice(0, 10)}`
+				linkIssuedReportToWorkflowCollections({
+					issuedItemId: workflowIssuedItemId,
+					reportCode: "RPCPPE",
+					reportNo,
+					setSupplyIssuedRows,
+					setEnduserIssuedRows,
+					setNotifications,
+				})
+				setDecisionTarget({
+					issuedItemId: workflowIssuedItemId,
+					reportNo,
+				})
+			}
 			return true
 		} catch {
 			setFormError("Failed to save. Please try again.")
@@ -369,6 +500,64 @@ export default function Page() {
 		try {
 			await deleteMutation.mutateAsync({ id: rpcppeNo })
 		} catch { /* silent */ }
+	}
+
+	function applyInspectionDecision(decision: "Still Active" | "For Disposal") {
+		if (!decisionTarget) return
+		applyInspectionDecisionToWorkflowCollections({
+			issuedItemId: decisionTarget.issuedItemId,
+			decision,
+			setSupplyIssuedRows,
+			setEnduserIssuedRows,
+			setNotifications,
+		})
+		const targetRow = issuedRows.find(row => row.id === decisionTarget.issuedItemId)
+		setDecisionTarget(null)
+		setLaunchIssuedItemId("")
+		if (decision === "For Disposal" && targetRow) {
+			const reportDate = new Date().toISOString().slice(0, 10)
+			const params = new URLSearchParams({
+				openCreate: "1",
+				launchId: `launch-${Date.now()}`,
+				issuedItemId: targetRow.id,
+				flowType: "ppe",
+				actionType: "disposal",
+				f_asAt: reportDate,
+				f_entityName: targetRow.officeName ?? "",
+				f_fundCluster: targetRow.fundCluster ?? "",
+				f_nameOfAccountableOfficer: targetRow.requestedByName ?? "",
+				f_designation: "End User",
+				f_station: targetRow.officeName ?? "",
+				f_inventory: targetRow.category ?? "PPE",
+				f_dateAcquired: (targetRow.issuedAt ?? reportDate).slice(0, 10),
+				f_particularsArticles: targetRow.description ?? "",
+				f_propertyNo: targetRow.stockNo ?? "",
+				f_qty: String(targetRow.issuedQty ?? 1),
+				f_unitCost: "0",
+				f_totalCost: "0",
+				f_accumulatedDepreciation: "0",
+				f_carryingAmount: "0",
+				f_remarks: "Generated from RPCPPE inspection decision.",
+				f_disposal: "For Disposal",
+				f_sale: "0",
+				f_transfer: "0",
+				f_destruction: "0",
+				f_othersSpecify: "",
+				f_total: "0",
+				f_appraisedValue: "0",
+				f_recordOfSalesOrNo: "",
+				f_recordOfSalesAmount: "0",
+				f_accountableOfficerSignatory: targetRow.requestedByName ?? "",
+				f_authorizedOfficialSignatory: targetRow.issuedBy ?? "",
+				f_accountableOfficerDesignationFooter: "End User",
+				f_authorizedOfficialDesignation: "Supply Officer",
+				f_inspectionOfficerSignatory: "Inspection Officer",
+				f_witnessSignatory: "Witness",
+				f_witnessDispositionDay: String(new Date().getDate()),
+				f_witnessDispositionMonth: new Date().toLocaleDateString("en-PH", { month: "long" }),
+			})
+			router.push(`/reports/iirup?${params.toString()}`)
+		}
 	}
 
 	const inputCls = "w-full rounded-md border px-3 py-2 text-sm"
@@ -741,7 +930,7 @@ export default function Page() {
 		/>
 	)
 
-	if (query.isLoading) {
+	if (query.isLoading || isSessionLoading) {
 		return (
 			<PsmsModulePage
 				title="Report on the Physical Count of Property, Plant and Equipment (RPCPPE)"
@@ -749,6 +938,20 @@ export default function Page() {
 				headerChildren={headerContent}
 			>
 				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (currentRole !== "inspection" && currentRole !== "superadmin") {
+		return (
+			<PsmsModulePage
+				title="Report on the Physical Count of Property, Plant and Equipment (RPCPPE)"
+				description="Document physical count of PPE against property card quantities."
+				headerChildren={headerContent}
+			>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					Only `inspection` and `superadmin` accounts can create RPCPPE reports.
+				</div>
 			</PsmsModulePage>
 		)
 	}
@@ -765,6 +968,56 @@ export default function Page() {
 					<ModuleMetricCard label="Draft" value={metrics.draft} icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />} />
 					<ModuleMetricCard label="Submitted" value={metrics.submitted} icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />} />
 					<ModuleMetricCard label="Approved" value={metrics.approved} icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />} />
+				</div>
+
+				<div className="rounded-lg border bg-white p-4">
+					<div className="mb-3">
+						<h3 className="text-sm font-semibold">Pending from Issued Items</h3>
+						<p className="text-xs text-muted-foreground">
+							PPE rows waiting for Inspection physical count (RPCPPE).
+						</p>
+					</div>
+					{pendingIssuedRows.length === 0 ? (
+						<div className="rounded-md border border-dashed px-3 py-3 text-sm text-muted-foreground">
+							No pending issued-item workflows for RPCPPE.
+						</div>
+					) : (
+						<div className="overflow-x-auto">
+							<table className="min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="bg-gray-50">
+									<tr>
+										<th className="px-3 py-2 text-left">RIS</th>
+										<th className="px-3 py-2 text-left">Item</th>
+										<th className="px-3 py-2 text-left">Assigned To</th>
+										<th className="px-3 py-2 text-left">Stage</th>
+										<th className="px-3 py-2 text-left">Action</th>
+									</tr>
+								</thead>
+								<tbody>
+									{pendingIssuedRows.map(row => (
+										<tr key={`rpcppe-pending-${row.id}`} className="border-b align-top">
+											<td className="px-3 py-2 text-xs text-muted-foreground">{row.risNo ?? "—"}</td>
+											<td className="px-3 py-2">
+												<p className="font-medium">{row.description ?? row.stockNo ?? row.id}</p>
+												<p className="text-xs text-muted-foreground">{row.stockNo ?? "—"}</p>
+											</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground">
+												{row.workflow?.assignment?.assignedToName ?? row.requestedByName ?? "—"}
+											</td>
+											<td className="px-3 py-2 text-xs text-muted-foreground">
+												{row.workflow?.stage ?? "for_inspection"}
+											</td>
+											<td className="px-3 py-2">
+												<Button size="sm" type="button" onClick={() => openCreateFromIssuedRow(row)}>
+													Create RPCPPE
+												</Button>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					)}
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
@@ -901,6 +1154,31 @@ export default function Page() {
 				form={formPane}
 				preview={<RpcppePreview {...previewProps(modalMode === "view" ? "view" : "form")} />}
 			/>
+
+			<Dialog
+				open={Boolean(decisionTarget)}
+				onOpenChange={open => {
+					if (!open) setDecisionTarget(null)
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>Inspection Decision Required</DialogTitle>
+						<DialogDescription>
+							RPCPPE has been saved. Choose the next lifecycle decision for issued item{" "}
+							{decisionTarget?.issuedItemId}.
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter className="gap-2 sm:justify-start">
+						<Button type="button" variant="outline" onClick={() => applyInspectionDecision("Still Active")}>
+							Still Active
+						</Button>
+						<Button type="button" onClick={() => applyInspectionDecision("For Disposal")}>
+							For Disposal
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
 	)
 }

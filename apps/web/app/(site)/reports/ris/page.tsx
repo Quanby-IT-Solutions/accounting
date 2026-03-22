@@ -21,6 +21,10 @@ import { useStockCardsQuery } from "@/features/gam/stock-cards/api/use-stock-car
 import { UserStoryModal } from "@/features/gam/components/user-story-modal"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import type { GamRow } from "@/features/gam/components/gam-report-workbench"
+import {
+	createInitialIssuedWorkflow,
+	type IssuedWorkflow,
+} from "@/features/gam/workflows/issued-item-workflow"
 
 import { RisCreateForm } from "./components/ris-create-form"
 import { RisDocumentPreview } from "./components/ris-document-preview"
@@ -153,6 +157,7 @@ type IssuedItemLog = {
 	fundCluster: string
 	barcode: string
 	status: "Issued" | "Returned"
+	workflow?: IssuedWorkflow | null
 	batchAllocations: BatchAllocation[]
 }
 
@@ -930,6 +935,7 @@ const previewContent = (
 				fundCluster: record.fundCluster,
 				barcode: matchedBarcode,
 				status: "Issued",
+				workflow: createInitialIssuedWorkflow(inventoryRow?.category ?? "Supplies"),
 				batchAllocations: allocations,
 			})
 

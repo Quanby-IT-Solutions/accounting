@@ -1,3 +1,5 @@
+import type { IssuedEndUserActionStatus, IssuedWorkflow } from "@/features/gam/workflows/issued-item-workflow"
+
 export type BatchAllocation = {
 	batchNo: string
 	qty: number
@@ -24,13 +26,10 @@ export type IssuedItemLog = {
 	fundCluster: string
 	barcode: string
 	status: "Issued" | "Returned"
-	endUserActionStatus?:
-		| "Return Requested"
-		| "Disposal Requested"
-		| "Loss Reported"
-		| "Damage Reported"
+	endUserActionStatus?: IssuedEndUserActionStatus
 	endUserActionAt?: string
 	endUserActionNote?: string
+	workflow?: IssuedWorkflow | null
 	batchAllocations: BatchAllocation[]
 }
 
