@@ -17,8 +17,11 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
+import { IcsPreview } from "@/features/gam/components/ics-preview"
 import { IirupPreview } from "@/features/gam/components/iirup-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
+import { ParPreview } from "@/features/gam/components/par-preview"
+import { RlsddpPreview } from "@/features/gam/components/rlsddp-preview"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -2420,6 +2423,77 @@ export function GamReportWorkbench({
 							editingRowId,
 							rowCount: rows.length,
 						})
+					) : reportCode === "RLSDDP" ? (
+						<RlsddpPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							departmentOffice={form.departmentOffice ?? ""}
+							accountableOfficer={form.accountableOfficer ?? ""}
+							designation={form.designation ?? ""}
+							policeNotified={form.policeNotified ?? ""}
+							policeStation={form.policeStation ?? ""}
+							policeNotifiedDate={form.policeNotifiedDate ?? ""}
+							rlsddpNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+							rlsddpDate={form.rlsddpDate ?? ""}
+							parNo={form.parNo ?? ""}
+							parDate={form.parDate ?? ""}
+							statusOfProperty={form.statusOfProperty ?? ""}
+							propertyNo={form.propertyNo ?? ""}
+							description={form.description ?? ""}
+							acquisitionCost={form.acquisitionCost ?? ""}
+							circumstance={form.circumstance ?? ""}
+							accountableOfficerSignature={form.accountableOfficerSignature ?? ""}
+							accountableOfficerDate={form.accountableOfficerDate ?? ""}
+							governmentIssuedId={form.governmentIssuedId ?? ""}
+							idNo={form.idNo ?? ""}
+							dateIssued={form.dateIssued ?? ""}
+							immediateSupervisorSignature={form.immediateSupervisorSignature ?? ""}
+							immediateSupervisorDate={form.immediateSupervisorDate ?? ""}
+							subscribedDay={form.subscribedDay ?? ""}
+							subscribedMonth={form.subscribedMonth ?? ""}
+							docNo={form.docNo ?? ""}
+							pageNo={form.pageNo ?? ""}
+							bookNo={form.bookNo ?? ""}
+							seriesOf={form.seriesOf ?? ""}
+							notaryPublic={form.notaryPublic ?? ""}
+						/>
+					) : reportCode === "ICS" ? (
+						<IcsPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							icsNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+							quantity={form.quantity ?? ""}
+							unit={form.unit ?? ""}
+							unitCost={form.unitCost ?? ""}
+							totalCost={form.totalCost ?? ""}
+							description={form.description ?? ""}
+							inventoryItemNo={form.inventoryItemNo ?? ""}
+							estimatedUsefulLife={form.estimatedUsefulLife ?? ""}
+							receivedFromName={form.receivedFromName ?? ""}
+							receivedFromPosition={form.receivedFromPosition ?? ""}
+							receivedFromDate={form.receivedFromDate ?? ""}
+							receivedByName={form.receivedByName ?? ""}
+							receivedByPosition={form.receivedByPosition ?? ""}
+							receivedByDate={form.receivedByDate ?? ""}
+						/>
+					) : reportCode === "PAR" ? (
+						<ParPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							parNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+							quantity={form.quantity ?? ""}
+							unit={form.unit ?? ""}
+							description={form.description ?? ""}
+							propertyNumber={form.propertyNumber ?? ""}
+							dateAcquired={form.dateApproved ?? ""}
+							amount={form.amount ?? ""}
+							receivedByName={form.receivedByName ?? ""}
+							receivedByPosition={form.receivedByPosition ?? ""}
+							receivedByDate={form.receivedByDate ?? ""}
+							issuedByName={form.issuedByName ?? ""}
+							issuedByPosition={form.issuedByPosition ?? ""}
+							issuedByDate={form.issuedByDate ?? ""}
+						/>
 					) : reportCode === "PC" ? (
 						<PropertyCardPreview
 							entityName={form.entityName ?? ""}
