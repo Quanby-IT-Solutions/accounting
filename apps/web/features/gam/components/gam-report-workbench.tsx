@@ -17,8 +17,10 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
+import { IcsPreview } from "@/features/gam/components/ics-preview"
 import { IirupPreview } from "@/features/gam/components/iirup-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
+import { ParPreview } from "@/features/gam/components/par-preview"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -2420,6 +2422,43 @@ export function GamReportWorkbench({
 							editingRowId,
 							rowCount: rows.length,
 						})
+					) : reportCode === "ICS" ? (
+						<IcsPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							icsNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+							quantity={form.quantity ?? ""}
+							unit={form.unit ?? ""}
+							unitCost={form.unitCost ?? ""}
+							totalCost={form.totalCost ?? ""}
+							description={form.description ?? ""}
+							inventoryItemNo={form.inventoryItemNo ?? ""}
+							estimatedUsefulLife={form.estimatedUsefulLife ?? ""}
+							receivedFromName={form.receivedFromName ?? ""}
+							receivedFromPosition={form.receivedFromPosition ?? ""}
+							receivedFromDate={form.receivedFromDate ?? ""}
+							receivedByName={form.receivedByName ?? ""}
+							receivedByPosition={form.receivedByPosition ?? ""}
+							receivedByDate={form.receivedByDate ?? ""}
+						/>
+					) : reportCode === "PAR" ? (
+						<ParPreview
+							entityName={form.entityName ?? ""}
+							fundCluster={form.fundCluster ?? ""}
+							parNo={editingRowId ?? buildRecordId(reportCode, rows.length + 1)}
+							quantity={form.quantity ?? ""}
+							unit={form.unit ?? ""}
+							description={form.description ?? ""}
+							propertyNumber={form.propertyNumber ?? ""}
+							dateAcquired={form.dateApproved ?? ""}
+							amount={form.amount ?? ""}
+							receivedByName={form.receivedByName ?? ""}
+							receivedByPosition={form.receivedByPosition ?? ""}
+							receivedByDate={form.receivedByDate ?? ""}
+							issuedByName={form.issuedByName ?? ""}
+							issuedByPosition={form.issuedByPosition ?? ""}
+							issuedByDate={form.issuedByDate ?? ""}
+						/>
 					) : reportCode === "PC" ? (
 						<PropertyCardPreview
 							entityName={form.entityName ?? ""}
