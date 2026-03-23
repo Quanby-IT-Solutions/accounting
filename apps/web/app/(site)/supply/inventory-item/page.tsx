@@ -129,7 +129,18 @@ type IssuedItemLog = {
 	unit: string
 	issuedQty: number
 	issuedAt: string
+	requestedByName?: string
+	barcode?: string
 	status: "Issued" | "Returned"
+	endUserActionStatus?:
+		| "Return Requested"
+		| "Disposal Requested"
+		| "Loss Reported"
+		| "Damage Reported"
+	workflow?: {
+		stage?: string
+		ownerRole?: string
+	}
 	unitIds?: string[]
 	unitBarcodes?: string[]
 	batchAllocations: Array<{ batchNo: string; qty: number; expiryDate?: string }>
@@ -533,61 +544,153 @@ export default function Page() {
 		return mapped
 	}, [items, normalizedUnits, physCounts])
 
+	const itemByCode = useMemo(() => {
+		const map = new Map<string, InventoryItem>()
+		for (const item of items) map.set(item.itemCode, item)
+		return map
+	}, [items])
+
 	const availableRows = useMemo(() => {
-		return items
-			.map(item => {
-				const availableQty = deriveAvailableQuantity(normalizedUnits, item.itemCode)
-				const issuedQty = deriveIssuedQuantity(normalizedUnits, item.itemCode)
+		return normalizedUnits
+			.filter(unit => unit.status === "available")
+			.map(unit => {
+				const item = itemByCode.get(unit.itemCode)
+				const availableQty = deriveAvailableQuantity(normalizedUnits, unit.itemCode)
 				const stockStatus: StockStatus =
-					availableQty <= 0
-						? "Out of Stock"
-						: availableQty <= item.minStock
-							? "Low Stock"
-							: "In Stock"
-				const alertReasons = itemAlerts.get(item.itemCode) ?? []
+					availableQty <= 0 ? "Out of Stock" : availableQty <= (item?.minStock ?? 0) ? "Low Stock" : "In Stock"
+				const lifecycleStatus: LifecycleStatus = item?.lifecycleStatus ?? "Active"
+				const alertReasons = itemAlerts.get(unit.itemCode) ?? []
 				return {
-					...item,
-					quantity: availableQty,
+					id: unit.unitId,
+					unitId: unit.unitId,
+					barcode: unit.barcode,
+					batchNo: unit.batchNo,
+					expiryDate: unit.expiryDate,
+					status: unit.status,
+					itemCode: unit.itemCode,
+					description: item?.description ?? unit.itemDescription,
+					category: (item?.category ?? "Supplies/Materials") as ItemCategory,
+					uom: item?.uom ?? "-",
+					fundCluster: item?.fundCluster ?? "-",
+					officeWarehouse: item?.officeWarehouse ?? unit.warehouse ?? "-",
+					unitCost: item?.unitCost ?? 0,
 					stockStatus,
-					issuedQty,
+					lifecycleStatus,
 					alertReasons,
 				}
 			})
-			.filter(item => item.quantity > 0)
-			.filter(item => {
-				const text = `${item.itemCode} ${item.description} ${item.officeWarehouse} ${item.fundCluster}`.toLowerCase()
+			.filter(unit => {
+				const text = `${unit.itemCode} ${unit.description} ${unit.officeWarehouse} ${unit.fundCluster} ${unit.barcode} ${unit.batchNo}`.toLowerCase()
 				const matchedSearch = search.trim().length === 0 || text.includes(search.toLowerCase())
-				const matchedCategory = categoryFilter === "All" || item.category === categoryFilter
-				const matchedStock = stockFilter === "All" || item.stockStatus === stockFilter
-				const matchedLifecycle = lifecycleFilter === "All" || item.lifecycleStatus === lifecycleFilter
+				const matchedCategory = categoryFilter === "All" || unit.category === categoryFilter
+				const matchedStock = stockFilter === "All" || unit.stockStatus === stockFilter
+				const matchedLifecycle = lifecycleFilter === "All" || unit.lifecycleStatus === lifecycleFilter
 				return matchedSearch && matchedCategory && matchedStock && matchedLifecycle
 			})
-	}, [items, normalizedUnits, search, categoryFilter, stockFilter, lifecycleFilter, itemAlerts])
+	}, [normalizedUnits, itemByCode, itemAlerts, search, categoryFilter, stockFilter, lifecycleFilter])
 
 	const issuedSummaryRows = useMemo(() => {
-		const rows = items
-			.map(item => {
-				const itemUnits = unitsByItem.get(item.itemCode) ?? []
-				const issuedCount = itemUnits.filter(unit => unit.status === "issued").length
-				const inTransitCount = itemUnits.filter(unit => unit.status === "in_transit_return").length
-				const latestIssuedAt = itemUnits
-					.filter(unit => unit.issuedAt)
-					.map(unit => unit.issuedAt as string)
-					.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0]
-				return {
-					...item,
-					issuedCount,
-					inTransitCount,
-					latestIssuedAt,
-				}
-			})
-			.filter(row => row.issuedCount > 0 || row.inTransitCount > 0)
+		const unitById = new Map(normalizedUnits.map(unit => [unit.unitId, unit]))
+		const unitByBarcode = new Map(normalizedUnits.map(unit => [unit.barcode, unit]))
+		const rows: Array<{
+			id: string
+			unitId: string
+			barcode: string
+			batchNo: string
+			status: InventoryUnitRecord["status"]
+			issuedAt?: string | null
+			issuedTo?: string | null
+			itemCode: string
+			description: string
+			category: ItemCategory
+			officeWarehouse: string
+			risNo?: string
+			trackerStatus?: IssuedItemLog["status"]
+			trackerAction?: IssuedItemLog["endUserActionStatus"]
+		}> = issuedRows
 			.filter(row => {
-				const text = `${row.itemCode} ${row.description} ${row.category} ${row.officeWarehouse}`.toLowerCase()
-				return search.trim().length === 0 || text.includes(search.toLowerCase())
+				if (row.status === "Issued") return true
+				const action = row.endUserActionStatus?.toLowerCase()
+				return action === "return requested" || action === "disposal requested" || action === "loss reported" || action === "damage reported"
 			})
-		return rows
-	}, [items, unitsByItem, search])
+			.flatMap(row => {
+				const item = itemByCode.get(row.stockNo)
+				const resolvedUnits: InventoryUnitRecord[] = []
+				const seen = new Set<string>()
+
+				for (const unitId of row.unitIds ?? []) {
+					const unit = unitById.get(unitId)
+					if (!unit || seen.has(unit.unitId)) continue
+					seen.add(unit.unitId)
+					resolvedUnits.push(unit)
+				}
+				for (const barcode of row.unitBarcodes ?? []) {
+					const unit = unitByBarcode.get(barcode)
+					if (!unit || seen.has(unit.unitId)) continue
+					seen.add(unit.unitId)
+					resolvedUnits.push(unit)
+				}
+				if (resolvedUnits.length === 0 && row.barcode) {
+					const byPrimaryBarcode = unitByBarcode.get(row.barcode)
+					if (byPrimaryBarcode && !seen.has(byPrimaryBarcode.unitId)) {
+						seen.add(byPrimaryBarcode.unitId)
+						resolvedUnits.push(byPrimaryBarcode)
+					}
+				}
+
+				if (resolvedUnits.length > 0) {
+					return resolvedUnits.map(unit => ({
+						id: unit.unitId,
+						unitId: unit.unitId,
+						barcode: unit.barcode,
+						batchNo: unit.batchNo,
+						status: unit.status,
+						issuedAt: unit.issuedAt ?? row.issuedAt,
+						issuedTo: row.requestedByName || unit.issuedTo,
+						itemCode: unit.itemCode,
+						description: item?.description ?? unit.itemDescription ?? row.description,
+						category: (item?.category ?? row.category ?? "Supplies/Materials") as ItemCategory,
+						officeWarehouse: item?.officeWarehouse ?? unit.warehouse ?? "-",
+						risNo: row.risNo,
+						trackerStatus: row.status,
+						trackerAction: row.endUserActionStatus,
+					}))
+				}
+
+				const fallbackCount = Math.max(1, Math.floor(Number(row.issuedQty) || 0))
+				return Array.from({ length: fallbackCount }).map((_, index) => ({
+					id: `issued-${row.id}-${index + 1}`,
+					unitId: `ROW-${row.id}-${String(index + 1).padStart(3, "0")}`,
+					barcode:
+						row.unitBarcodes?.[index] ??
+						(row.barcode
+							? fallbackCount === 1
+								? row.barcode
+								: `${row.barcode}-${String(index + 1).padStart(2, "0")}`
+							: `BC-${row.stockNo.replace(/[^A-Z0-9]/gi, "").slice(-4).toUpperCase().padStart(4, "0")}-${String(index + 1).padStart(4, "0")}`),
+					batchNo: row.batchAllocations?.[0]?.batchNo ?? "-",
+						status: (row.endUserActionStatus === "Return Requested"
+							? "in_transit_return"
+							: row.status === "Returned"
+								? "received_return"
+								: "issued") as InventoryUnitRecord["status"],
+					issuedAt: row.issuedAt,
+					issuedTo: row.requestedByName,
+					itemCode: row.stockNo,
+					description: item?.description ?? row.description,
+					category: (item?.category ?? row.category ?? "Supplies/Materials") as ItemCategory,
+					officeWarehouse: item?.officeWarehouse ?? "-",
+					risNo: row.risNo,
+					trackerStatus: row.status,
+					trackerAction: row.endUserActionStatus,
+				}))
+			})
+		return rows.filter(row => {
+			const text =
+				`${row.itemCode} ${row.description} ${row.category} ${row.officeWarehouse} ${row.barcode} ${row.batchNo} ${row.risNo ?? ""}`.toLowerCase()
+			return search.trim().length === 0 || text.includes(search.toLowerCase())
+		})
+	}, [normalizedUnits, itemByCode, issuedRows, search])
 
 	const availableTotalPages = Math.max(1, Math.ceil(availableRows.length / pageSize))
 	const issuedTotalPages = Math.max(1, Math.ceil(issuedSummaryRows.length / pageSize))
@@ -1155,12 +1258,14 @@ export default function Page() {
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
 									<thead className="bg-slate-50/80">
 										<tr>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Unit ID</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Barcode</th>
 											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Item</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Batch</th>
 											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Category</th>
 											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Office / WH</th>
-											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase">Available Qty</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Expiry</th>
 											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase">Unit Cost</th>
-											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase">Stock Value</th>
 											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Status</th>
 											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Lifecycle</th>
 											<th className="px-3 py-2.5 text-center text-[11px] font-semibold uppercase">Alerts</th>
@@ -1168,38 +1273,41 @@ export default function Page() {
 										</tr>
 									</thead>
 									<tbody>
-										{paginatedAvailableRows.map(item => {
-											const itemUnits = unitsByItem.get(item.itemCode) ?? []
-											const firstAvailableUnit = itemUnits.find(unit => unit.status === "available")
-											const alertReasons = item.alertReasons
+										{paginatedAvailableRows.map(unit => {
+											const item = itemByCode.get(unit.itemCode)
+											const itemUnits = unitsByItem.get(unit.itemCode) ?? []
+											const alertReasons = unit.alertReasons
 											return (
-												<tr key={item.id} className="border-b align-top hover:bg-slate-50">
+												<tr key={unit.unitId} className="border-b align-top hover:bg-slate-50">
+													<td className="px-3 py-2 font-mono text-xs">{unit.unitId}</td>
 													<td className="px-3 py-2">
-														<p className="font-medium">{item.description}</p>
+														<CentralizedBarcode value={unit.barcode} displayValue={false} height={24} width={1} />
+														<p className="mt-1 text-xs text-muted-foreground">{unit.barcode}</p>
+													</td>
+													<td className="px-3 py-2">
+														<p className="font-medium">{unit.description}</p>
 														<p className="text-xs text-muted-foreground">
-															{item.itemCode} · {item.uom}
+															{unit.itemCode} · {unit.uom}
 														</p>
 													</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">{item.category}</td>
+													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.batchNo}</td>
+													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.category}</td>
 													<td className="px-3 py-2 text-xs text-muted-foreground">
-														<p>{item.officeWarehouse}</p>
-														<p className="text-zinc-400">FC: {item.fundCluster}</p>
+														<p>{unit.officeWarehouse}</p>
+														<p className="text-zinc-400">FC: {unit.fundCluster}</p>
 													</td>
-													<td className="px-3 py-2 text-right font-medium">{item.quantity}</td>
+													<td className="px-3 py-2 text-xs">{unit.expiryDate ? formatDate(unit.expiryDate) : "—"}</td>
 													<td className="px-3 py-2 text-right text-xs">
-														₱{item.unitCost.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
-													</td>
-													<td className="px-3 py-2 text-right text-xs">
-														₱{(item.quantity * item.unitCost).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+														₱{unit.unitCost.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
 													</td>
 													<td className="px-3 py-2">
-														<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${stockStatusClass(item.stockStatus)}`}>
-															{item.stockStatus}
+														<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${stockStatusClass(unit.stockStatus)}`}>
+															{unit.stockStatus}
 														</span>
 													</td>
 													<td className="px-3 py-2">
-														<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${lifecycleClass(item.lifecycleStatus)}`}>
-															{item.lifecycleStatus}
+														<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${lifecycleClass(unit.lifecycleStatus)}`}>
+															{unit.lifecycleStatus}
 														</span>
 													</td>
 													<td className="px-3 py-2 text-center">
@@ -1212,7 +1320,7 @@ export default function Page() {
 																	<p className="mb-2 font-semibold text-rose-700">Alert reasons</p>
 																	<ul className="list-disc space-y-1 pl-4">
 																		{alertReasons.map(reason => (
-																			<li key={`${item.itemCode}-${reason}`}>{reason}</li>
+																			<li key={`${unit.itemCode}-${reason}`}>{reason}</li>
 																		))}
 																	</ul>
 																</HoverCardContent>
@@ -1223,32 +1331,43 @@ export default function Page() {
 													</td>
 													<td className="px-3 py-2">
 														<DataTableRowActions
-															row={item}
-															onView={target => setUnitViewerItem(target as InventoryItem)}
+															row={unit}
+															onView={() => {
+																if (item) setUnitViewerItem(item)
+															}}
 															customActions={[
 																{
 																	label: "View Units",
-																	onClick: (target: unknown) => setUnitViewerItem(target as InventoryItem),
+																	onClick: () => {
+																		if (item) setUnitViewerItem(item)
+																	},
 																},
 																{
 																	label: "Record Physical Count",
-																	onClick: (target: unknown) => openCountModal(target as InventoryItem),
+																	onClick: () => {
+																		if (item) openCountModal(item)
+																	},
 																},
 																{
 																	label: "View Batches",
-																	onClick: (target: unknown) => setViewBatchesItem(target as InventoryItem),
+																	onClick: () => {
+																		if (item) setViewBatchesItem(item)
+																	},
 																},
 																{
 																	label: "Edit",
-																	onClick: (target: unknown) => openEditItem(target as InventoryItem),
+																	onClick: () => {
+																		if (item) openEditItem(item)
+																	},
 																},
-																firstAvailableUnit
-																	? {
-																			label: "Print Barcode",
-																			onClick: () => setSelectedLabelUnit(firstAvailableUnit),
-																		}
-																	: null,
-																item.issuedQty > 0
+																{
+																	label: "Print Barcode",
+																	onClick: () => {
+																		const selected = itemUnits.find(candidate => candidate.unitId === unit.unitId)
+																		if (selected) setSelectedLabelUnit(selected)
+																	},
+																},
+																item
 																	? {
 																			label: "Mark Returned Units Available",
 																			onClick: () => {
@@ -1259,7 +1378,9 @@ export default function Page() {
 																	: null,
 																{
 																	label: "Delete",
-																	onClick: (target: unknown) => deleteItem(target as InventoryItem),
+																	onClick: () => {
+																		if (item) deleteItem(item)
+																	},
 																},
 															].filter(Boolean) as Array<{
 																label: string
@@ -1273,7 +1394,7 @@ export default function Page() {
 										})}
 										{paginatedAvailableRows.length === 0 && (
 											<tr>
-												<td colSpan={10} className="px-3 py-8 text-center text-sm text-muted-foreground">
+												<td colSpan={12} className="px-3 py-8 text-center text-sm text-muted-foreground">
 													No available inventory items found.
 												</td>
 											</tr>
@@ -1375,39 +1496,52 @@ export default function Page() {
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
 									<thead className="bg-slate-50">
 										<tr>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Unit ID</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Barcode</th>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Item</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Batch</th>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Category</th>
-											<th className="px-3 py-2 text-right text-xs font-semibold uppercase">Issued Units</th>
-											<th className="px-3 py-2 text-right text-xs font-semibold uppercase">In Transit Return</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Unit Status</th>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Latest Issued At</th>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Recent RIS</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Issued To</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">RIS</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Tracker Status</th>
 										</tr>
 									</thead>
 									<tbody>
 										{paginatedIssuedRows.length === 0 && (
 											<tr>
-												<td colSpan={6} className="px-3 py-8 text-center text-sm text-muted-foreground">
+												<td colSpan={10} className="px-3 py-8 text-center text-sm text-muted-foreground">
 													No issued units found.
 												</td>
 											</tr>
 										)}
-										{paginatedIssuedRows.map(item => {
-											const relatedRis = issuedRows
-												.filter(row => row.stockNo === item.itemCode)
-												.sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime())
-												.slice(0, 2)
+										{paginatedIssuedRows.map(unit => {
 											return (
-												<tr key={`issued-${item.id}`} className="border-b">
+												<tr key={`issued-${unit.unitId}`} className="border-b">
+													<td className="px-3 py-2 font-mono text-xs">{unit.unitId}</td>
 													<td className="px-3 py-2">
-														<p className="font-medium">{item.description}</p>
-														<p className="text-xs text-muted-foreground">{item.itemCode}</p>
+														<CentralizedBarcode value={unit.barcode} displayValue={false} height={24} width={1} />
+														<p className="mt-1 text-xs text-muted-foreground">{unit.barcode}</p>
 													</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">{item.category}</td>
-													<td className="px-3 py-2 text-right font-medium text-blue-700">{item.issuedCount}</td>
-													<td className="px-3 py-2 text-right font-medium text-amber-700">{item.inTransitCount}</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">{item.latestIssuedAt ? formatDateTime(item.latestIssuedAt) : "—"}</td>
+													<td className="px-3 py-2">
+														<p className="font-medium">{unit.description}</p>
+														<p className="text-xs text-muted-foreground">{unit.itemCode}</p>
+													</td>
+													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.batchNo}</td>
+													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.category}</td>
 													<td className="px-3 py-2 text-xs">
-														{relatedRis.length > 0 ? relatedRis.map(row => row.risNo).join(", ") : "—"}
+														<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${unitStatusClass(unit.status)}`}>
+															{unit.status}
+														</span>
+													</td>
+													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.issuedAt ? formatDateTime(unit.issuedAt) : "—"}</td>
+													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.issuedTo || "—"}</td>
+													<td className="px-3 py-2 text-xs">
+														{unit.risNo ?? "—"}
+													</td>
+													<td className="px-3 py-2 text-xs">
+														{unit.trackerAction ?? unit.trackerStatus ?? "—"}
 													</td>
 												</tr>
 											)

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { BarcodeScanIcon, Cancel01Icon, Search01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Lottie from "lottie-react"
@@ -8,6 +8,11 @@ import Lottie from "lottie-react"
 import barcodeAnimation from "@/public/animations/barcode.json"
 
 import { useBatchByCodeQuery } from "@/features/gam/inventory-batches/api/use-inventory-batches"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	normalizeUnits,
+	type InventoryUnitRecord,
+} from "@/features/gam/workflows/inventory-unit-tracking"
 import { cn } from "@/core/lib/utils"
 import { Button } from "@/core/components/ui/button"
 import {
@@ -27,6 +32,16 @@ const STATUS_COLORS: Record<string, string> = {
 	"Available": "bg-emerald-100 text-emerald-700",
 	"Issued": "bg-slate-100 text-slate-600",
 	"Depleted": "bg-red-100 text-red-600",
+}
+
+type IssuedItemLog = {
+	id: string
+	stockNo: string
+	barcode: string
+	status: "Issued" | "Returned"
+	requestedByName: string
+	unitIds?: string[]
+	unitBarcodes?: string[]
 }
 
 function fmt(v: string | number | null | undefined, prefix = "") {
@@ -57,6 +72,67 @@ export function BarcodeScannerFab() {
 	const inputRef = useRef<HTMLInputElement>(null)
 
 	const { data: results, isFetching, isError } = useBatchByCodeQuery(submittedCode)
+	const { value: rawUnits } = useGamCollectionState<InventoryUnitRecord[]>({
+		moduleKey: "inventory-items",
+		collectionKey: "units-v1",
+		initialValue: [],
+	})
+	const { value: issuedRows } = useGamCollectionState<IssuedItemLog[]>({
+		moduleKey: "supply-issued-items",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const normalizedUnits = useMemo(() => normalizeUnits(rawUnits), [rawUnits])
+	const submittedCodeUpper = submittedCode.trim().toUpperCase()
+	const issuedByUnitId = useMemo(() => {
+		const map = new Map<string, IssuedItemLog>()
+		for (const row of issuedRows) {
+			if (row.status !== "Issued") continue
+			for (const unitId of row.unitIds ?? []) {
+				map.set(unitId, row)
+			}
+		}
+		return map
+	}, [issuedRows])
+	const issuedByBarcode = useMemo(() => {
+		const map = new Map<string, IssuedItemLog>()
+		for (const row of issuedRows) {
+			if (row.status !== "Issued") continue
+			if (row.barcode) map.set(row.barcode.toUpperCase(), row)
+			for (const barcode of row.unitBarcodes ?? []) {
+				map.set(barcode.toUpperCase(), row)
+			}
+		}
+		return map
+	}, [issuedRows])
+	const scannedUnit = useMemo(() => {
+		if (!submittedCodeUpper) return null
+		return (
+			normalizedUnits.find(
+				unit =>
+					unit.barcode.toUpperCase() === submittedCodeUpper ||
+					unit.unitId.toUpperCase() === submittedCodeUpper
+			) ?? null
+		)
+	}, [normalizedUnits, submittedCodeUpper])
+	const scannedUnitIssuedMeta = useMemo(() => {
+		if (!scannedUnit) return null
+		return (
+			issuedByUnitId.get(scannedUnit.unitId) ??
+			issuedByBarcode.get(scannedUnit.barcode.toUpperCase()) ??
+			null
+		)
+	}, [scannedUnit, issuedByUnitId, issuedByBarcode])
+	const scannedUnitStatus = useMemo(() => {
+		if (!scannedUnit) return null
+		if (scannedUnit.status === "issued") return "Issued"
+		if (scannedUnit.status === "in_transit_return") return "In Transit Return"
+		if (scannedUnit.status === "received_return" || scannedUnit.status === "available") return "Available"
+		if (scannedUnit.status === "lost") return "Lost"
+		if (scannedUnit.status === "damaged") return "Damaged"
+		if (scannedUnit.status === "disposed") return "Disposed"
+		return "Available"
+	}, [scannedUnit])
 
 	// Auto-focus the input when dialog opens
 	useEffect(() => {
@@ -193,6 +269,27 @@ export function BarcodeScannerFab() {
 						{/* Results */}
 						{hasResult && results && results.length > 0 && !isFetching && (
 							<div className="space-y-3">
+								{scannedUnit && (
+									<div className="rounded-lg border border-border bg-muted/40 px-3 py-2">
+										<p className="text-xs text-muted-foreground">Scanned Unit Status</p>
+										<div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+											<span className="font-mono font-medium">{scannedUnit.unitId}</span>
+											<span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+												{scannedUnitStatus}
+											</span>
+											{scannedUnitStatus === "Issued" ? (
+												<span className="rounded-full bg-blue-100 px-2 py-0.5 font-medium text-blue-700">
+													End User: {scannedUnitIssuedMeta?.requestedByName || scannedUnit.issuedTo || "Unknown"}
+												</span>
+											) : (
+												<span className="rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-700">
+													Not issued
+												</span>
+											)}
+										</div>
+									</div>
+								)}
+
 								<div className="flex items-center justify-between">
 									<p className="text-xs font-medium text-muted-foreground">
 										{results.length} batch{results.length > 1 ? "es" : ""} found for{" "}

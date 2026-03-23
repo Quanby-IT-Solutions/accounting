@@ -1982,7 +1982,7 @@ const baseIssuedItemRows = Array.from({ length: 24 }, (_, i) => {
 		division: userDepartment?.name ?? departmentRows[3]?.name ?? "Department 4",
 		officeName: userOffice?.name ?? officeRows[3]?.name ?? "Office 4",
 		fundCluster: purchaseRequestRows[i % purchaseRequestRows.length]?.fundCluster ?? "101-1",
-		barcode: `BC-${inventoryRow.itemCode}-${String(i + 1).padStart(4, "0")}`,
+		barcode: buildSeedBarcode(inventoryRow.itemCode, baseBatch, i + 1),
 		status: issuedStatus,
 		endUserActionStatus: seededActionStatus,
 		endUserActionAt: seededActionStatus ? plusDays(-(i + 1)).toISOString() : undefined,
@@ -2042,12 +2042,18 @@ function normalizeSeedToken(value: string) {
 		.replace(/^-|-$/g, "")
 }
 
+function shortSeedBarcodeToken(value: string) {
+	const compact = normalizeSeedToken(value).replace(/-/g, "")
+	const tail = compact.slice(-4)
+	return tail.padStart(4, "0")
+}
+
 function buildSeedUnitId(itemCode: string, batchNo: string, sequence: number) {
 	return `UNIT-${normalizeSeedToken(itemCode)}-${normalizeSeedToken(batchNo)}-${String(sequence).padStart(4, "0")}`
 }
 
 function buildSeedBarcode(itemCode: string, batchNo: string, sequence: number) {
-	return `BC-${normalizeSeedToken(itemCode)}-${normalizeSeedToken(batchNo)}-${String(sequence).padStart(4, "0")}`
+	return `BC-${shortSeedBarcodeToken(itemCode)}-${shortSeedBarcodeToken(batchNo)}-${String(sequence).padStart(4, "0")}`
 }
 
 function resolveIssuedUnitStatus(row: {
@@ -3276,7 +3282,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0001",
 				itemDescription: "Bond Paper, A4, 80gsm",
 				serial: "A4-0001",
-				barcode: "BC-GAM-STK-0001-GAM-BATCH-0001-A4-0001",
+				barcode: "BC-0001-0001-0001",
 				printedAt: plusDays(-8).toISOString(),
 			},
 			{
@@ -3285,7 +3291,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0001",
 				itemDescription: "Bond Paper, A4, 80gsm",
 				serial: "A4-0002",
-				barcode: "BC-GAM-STK-0001-GAM-BATCH-0001-A4-0002",
+				barcode: "BC-0001-0001-0002",
 				printedAt: plusDays(-8).toISOString(),
 			},
 			{
@@ -3294,7 +3300,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0002",
 				itemDescription: "Printer Ink Cartridge, HP 680 Black",
 				serial: "INK-0001",
-				barcode: "BC-GAM-STK-0002-GAM-BATCH-0002-INK-0001",
+				barcode: "BC-0002-0002-0001",
 				printedAt: plusDays(-7).toISOString(),
 			},
 			{
@@ -3303,7 +3309,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0001",
 				itemDescription: "Bond Paper, A4, 80gsm",
 				serial: "A4-0101",
-				barcode: "BC-GAM-STK-0001-GAM-BATCH-0004-A4-0101",
+				barcode: "BC-0001-0004-0101",
 				printedAt: plusDays(-6).toISOString(),
 			},
 			{
@@ -3312,7 +3318,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0002",
 				itemDescription: "Printer Ink Cartridge, HP 680 Black",
 				serial: "INK-0101",
-				barcode: "BC-GAM-STK-0002-GAM-BATCH-0005-INK-0101",
+				barcode: "BC-0002-0005-0101",
 				printedAt: plusDays(-5).toISOString(),
 			},
 			{
@@ -3321,7 +3327,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0004",
 				itemDescription: "Laptop Computer, HP ProBook 450 G9",
 				serial: "LTP-0001",
-				barcode: "BC-GAM-STK-0004-GAM-BATCH-0006-LTP-0001",
+				barcode: "BC-0004-0006-0001",
 				printedAt: plusDays(-4).toISOString(),
 			},
 			{
@@ -3330,7 +3336,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0005",
 				itemDescription: "Office Chair, Ergonomic Mesh, Black",
 				serial: "CHR-0001",
-				barcode: "BC-GAM-STK-0005-GAM-BATCH-0007-CHR-0001",
+				barcode: "BC-0005-0007-0001",
 				printedAt: plusDays(-3).toISOString(),
 			},
 			{
@@ -3339,7 +3345,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0011",
 				itemDescription: "Long Folder, Legal, Green",
 				serial: "FLD-0001",
-				barcode: "BC-GAM-STK-0011-GAM-BATCH-0014-FLD-0001",
+				barcode: "BC-0011-0014-0001",
 				printedAt: plusDays(-2).toISOString(),
 			},
 			{
@@ -3348,7 +3354,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0015",
 				itemDescription: "External Hard Drive 1TB",
 				serial: "HDD-0001",
-				barcode: "BC-GAM-STK-0015-GAM-BATCH-0018-HDD-0001",
+				barcode: "BC-0015-0018-0001",
 				printedAt: plusDays(-2).toISOString(),
 			},
 			{
@@ -3357,7 +3363,7 @@ const gamCollectionRows = [
 				itemCode: "GAM-STK-0021",
 				itemDescription: "Whiteboard Magnetic 4x6",
 				serial: "WBD-0001",
-				barcode: "BC-GAM-STK-0021-GAM-BATCH-0024-WBD-0001",
+				barcode: "BC-0021-0024-0001",
 				printedAt: plusDays(-1).toISOString(),
 			},
 		],

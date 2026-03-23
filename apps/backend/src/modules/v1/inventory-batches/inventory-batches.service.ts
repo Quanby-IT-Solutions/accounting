@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common"
-import { and, eq, inArray, isNotNull, or } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { inventoryBatches, items } from "@repo/db/schema"
@@ -70,7 +70,8 @@ export class InventoryBatchesService {
 	 * Used by the barcode scanner feature to resolve a scanned code to an item.
 	 */
 	async lookupByCode(code: string) {
-		const trimmed = code.trim()
+		const trimmed = code.trim().toUpperCase()
+		const escapedCode = trimmed.replace(/[%_]/g, "\\$&")
 		return this.db
 			.select({
 				id: inventoryBatches.id,
@@ -98,6 +99,27 @@ export class InventoryBatchesService {
 			.where(or(
 				eq(inventoryBatches.batchNo, trimmed),
 				eq(items.stockNo, trimmed),
+				// Supports serialized unit barcodes like:
+				// - BC-{ITEMCODE}-{SEQ}
+				// - BC-{ITEMCODE}-{BATCHNO}-{SEQ}
+				// - BC-{item4}-{batch4}-{seq4} (compact format)
+				// by checking whether scanned code embeds known stock no / batch no.
+				sql`${trimmed} LIKE CONCAT('BC-', ${items.stockNo}, '-%')`,
+				sql`${trimmed} LIKE CONCAT('BC-', ${items.stockNo}, '-', ${inventoryBatches.batchNo}, '-%')`,
+				sql`${trimmed} LIKE CONCAT('BC-', RIGHT(REPLACE(${items.stockNo}, '-', ''), 4), '-%')`,
+				sql`${trimmed} LIKE CONCAT(
+					'BC-',
+					RIGHT(REPLACE(${items.stockNo}, '-', ''), 4),
+					'-',
+					RIGHT(REPLACE(${inventoryBatches.batchNo}, '-', ''), 4),
+					'-%'
+				)`,
+				// Fallback contains checks for legacy barcode variants.
+				sql`${trimmed} LIKE CONCAT('%', ${items.stockNo}, '%')`,
+				sql`${trimmed} LIKE CONCAT('%', ${inventoryBatches.batchNo}, '%')`,
+				// If scanner sends wildcard-like chars, compare safely as literal.
+				sql`${items.stockNo} LIKE ${escapedCode} ESCAPE '\\'`,
+				sql`${inventoryBatches.batchNo} LIKE ${escapedCode} ESCAPE '\\'`,
 			))
 	}
 

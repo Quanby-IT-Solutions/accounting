@@ -74,6 +74,12 @@ function pad4(value: number) {
 	return String(value).padStart(4, "0")
 }
 
+function shortBarcodeToken(value: string) {
+	const compact = normalizeToken(value).replace(/-/g, "")
+	const tail = compact.slice(-4)
+	return tail.padStart(4, "0")
+}
+
 function parseTrailingSequence(value: string) {
 	const match = value.match(/(\d+)$/)
 	if (!match) return 0
@@ -96,7 +102,7 @@ export function buildUnitId(itemCode: string, batchNo: string, sequence: number)
 }
 
 export function buildUnitBarcode(itemCode: string, batchNo: string, sequence: number) {
-	return `BC-${normalizeToken(itemCode)}-${normalizeToken(batchNo)}-${pad4(sequence)}`
+	return `BC-${shortBarcodeToken(itemCode)}-${shortBarcodeToken(batchNo)}-${pad4(sequence)}`
 }
 
 export function normalizeInventoryUnit(row: Partial<InventoryUnitRecord>, index: number): InventoryUnitRecord {
@@ -104,7 +110,9 @@ export function normalizeInventoryUnit(row: Partial<InventoryUnitRecord>, index:
 	const batchNo = normalizeToken(row.batchNo ?? "UNBATCHED")
 	const sequence = Math.max(1, parseTrailingSequence(row.unitId ?? "") || index + 1)
 	const unitId = row.unitId?.trim() || buildUnitId(itemCode, batchNo, sequence)
-	const barcode = row.barcode?.trim() || buildUnitBarcode(itemCode, batchNo, sequence)
+	// Canonical short barcode format keeps scanner payload compact:
+	// BC-{item4}-{batch4}-{seq4}
+	const barcode = buildUnitBarcode(itemCode, batchNo, sequence)
 	const now = new Date().toISOString()
 	const status = row.status ?? "available"
 
@@ -343,11 +351,12 @@ export function syncItemsFromUnits<T extends InventoryItemLike>(
 				: availableQty <= Number(item.minStock || 0)
 					? "Low Stock"
 					: "In Stock"
+		const changed = item.quantity !== availableQty || item.stockStatus !== stockStatus
 		return {
 			...item,
 			quantity: availableQty,
 			stockStatus,
-			updatedAt: now,
+			updatedAt: changed ? now : item.updatedAt,
 		}
 	})
 }
