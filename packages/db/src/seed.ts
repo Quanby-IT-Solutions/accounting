@@ -877,6 +877,174 @@ const workbenchModuleKeys = [
 ]
 
 function createWorkbenchRows(moduleKey: string, index: number) {
+	if (moduleKey === "reports-ppelc") {
+		return Array.from({ length: 5 }, (_, rowIndex) => {
+			const ppeItem = ppeCatalogItems[rowIndex % Math.max(1, ppeCatalogItems.length)]
+			const linkedInventory = inventoryPageItems.find(item => item.itemCode === (ppeItem?.stockNo ?? ""))
+			const acquisitionCost = linkedInventory?.unitCost ?? (12000 + rowIndex * 1800)
+			const qty = Math.max(1, linkedInventory?.quantity ?? (1 + (rowIndex % 2)))
+			const totalCost = acquisitionCost * qty
+			const accumulatedDepreciation = Math.round(totalCost * (0.25 + rowIndex * 0.05))
+			const impairment = Math.round(totalCost * 0.03)
+			const adjustedCost = Math.max(0, totalCost - accumulatedDepreciation - impairment)
+			return {
+				id: `REPORTS-PPELC-${String(index * 5 + rowIndex + 1).padStart(4, "0")}`,
+				values: {
+					ppelcNo: `GAM-PPELC-2026-${String(rowIndex + 1).padStart(4, "0")}`,
+					entityName: "PCIC Asset Management Division",
+					fundCluster: linkedInventory?.fundCluster ?? `101-${rowIndex + 1}`,
+					propertyPlantEquipment: "Property, Plant and Equipment",
+					description: ppeItem?.description ?? `PPE Item ${rowIndex + 1}`,
+					objectAccountCode: ppeItem?.stockNo ?? `GAM-STK-${String(rowIndex + 1).padStart(4, "0")}`,
+					estimatedUsefulLife: "5 years",
+					rateOfDepreciation: "20%",
+				},
+				tableRows: [
+					{
+						entryDate: plusDays(-(120 + rowIndex * 15)).toISOString().slice(0, 10),
+						reference: `PPELC-REF-${String(rowIndex + 1).padStart(4, "0")}`,
+						qty: String(qty),
+						receiptQty: String(qty),
+						unitCost: String(acquisitionCost),
+						totalCost: String(totalCost),
+						accumulatedDepreciation: String(accumulatedDepreciation),
+						accumulatedImpairmentLosses: String(impairment),
+						adjustmentsIssuesTransfer: rowIndex % 2 === 0 ? "Transfer adjustment" : "Issue adjustment",
+						adjustedCost: String(adjustedCost),
+						repairHistory: rowIndex % 2 === 0 ? "Preventive maintenance" : "No major repair",
+						natureOfRepair: rowIndex % 2 === 0 ? "Calibration" : "Parts replacement",
+						amount: String(Math.round(acquisitionCost * 0.05)),
+					},
+				],
+				status: rowIndex % 3 === 0 ? "Approved" : rowIndex % 2 === 0 ? "Submitted" : "Draft",
+				note: "Initialized from database",
+				updatedAt: plusDays(-(index + rowIndex + 1)).toISOString(),
+				updatedBy: "reports.user",
+			}
+		})
+	}
+
+	if (moduleKey === "reports-ptr") {
+		return Array.from({ length: 5 }, (_, rowIndex) => {
+			const ppeItem = ppeCatalogItems[rowIndex % Math.max(1, ppeCatalogItems.length)]
+			const fromOfficer =
+				generatedSupplyUserRows[rowIndex % Math.max(1, generatedSupplyUserRows.length)]?.name ??
+				userRows[1]?.name ??
+				"Supply Officer"
+			const toOfficer =
+				generatedEnduserRows[rowIndex % Math.max(1, generatedEnduserRows.length)]?.name ??
+				userRows[3]?.name ??
+				"End User"
+			const amount = 8500 + rowIndex * 1250
+			return {
+				id: `REPORTS-PTR-${String(index * 5 + rowIndex + 1).padStart(4, "0")}`,
+				values: {
+					ptrNo: `GAM-PTR-2026-${String(rowIndex + 1).padStart(4, "0")}`,
+					entityName: "PCIC Asset Management Division",
+					fundCluster: `101-${rowIndex + 1}`,
+					fromAccountableOfficerAgencyFundCluster: `${fromOfficer} / Supply and Property Office / 101-${rowIndex + 1}`,
+					toAccountableOfficerAgencyFundCluster: `${toOfficer} / End-User Service Desk / 101-${rowIndex + 1}`,
+					ptrDate: plusDays(-(rowIndex + 1)).toISOString().slice(0, 10),
+					transferType: rowIndex % 2 === 0 ? "Transfer to end-user accountability" : "Office reassignment",
+					othersSpecify: "",
+					reasonForTransfer:
+						rowIndex % 2 === 0
+							? "Operational deployment for service delivery"
+							: "Reassignment due to office realignment",
+					approvedBySig: userRows[0]?.name ?? "Approving Officer",
+					approvedByName: userRows[0]?.name ?? "Approving Officer",
+					approvedByDesignation: userRows[0]?.position ?? "Division Manager",
+					approvedByDate: plusDays(-rowIndex).toISOString().slice(0, 10),
+					releasedIssuedBySig: fromOfficer,
+					releasedIssuedByName: fromOfficer,
+					releasedIssuedByDesignation: userRows[1]?.position ?? "Supply Officer",
+					releasedIssuedByDate: plusDays(-rowIndex).toISOString().slice(0, 10),
+					receivedBySig: toOfficer,
+					receivedByName: toOfficer,
+					receivedByDesignation: userRows[3]?.position ?? "Administrative Aide",
+					receivedByDate: plusDays(-rowIndex).toISOString().slice(0, 10),
+				},
+				tableRows: [
+					{
+						dateAcquired: plusDays(-(365 + rowIndex * 30)).toISOString().slice(0, 10),
+						propertyNo: ppeItem?.stockNo ?? `GAM-STK-${String(rowIndex + 1).padStart(4, "0")}`,
+						description: ppeItem?.description ?? `Property Item ${rowIndex + 1}`,
+						amount: String(amount),
+						conditionOfPpe: rowIndex % 3 === 0 ? "Good" : rowIndex % 3 === 1 ? "Serviceable" : "Fair",
+					},
+				],
+				status: rowIndex % 3 === 0 ? "Approved" : rowIndex % 2 === 0 ? "Submitted" : "Draft",
+				note: "Initialized from database",
+				updatedAt: plusDays(-(index + rowIndex + 1)).toISOString(),
+				updatedBy: "reports.user",
+			}
+		})
+	}
+
+	if (moduleKey === "reports-iirup") {
+		return Array.from({ length: 5 }, (_, rowIndex) => {
+			const ppeItem = ppeCatalogItems[rowIndex % Math.max(1, ppeCatalogItems.length)]
+			const linkedInventory = ppeItem ? inventoryPageItemByCode.get(ppeItem.stockNo) : undefined
+			const accountableOfficer =
+				generatedEnduserRows[rowIndex % Math.max(1, generatedEnduserRows.length)]?.name ??
+				userRows[3]?.name ??
+				"Accountable Officer"
+			const inspectionOfficer =
+				generatedInspectionUserRows[rowIndex % Math.max(1, generatedInspectionUserRows.length)]?.name ??
+				userRows[2]?.name ??
+				"Inspection Officer"
+			const qty = Math.max(1, Math.min(3, linkedInventory?.quantity ?? 1))
+			const unitCost = linkedInventory?.unitCost ?? 9500 + rowIndex * 1200
+			const totalCost = qty * unitCost
+			const accumulatedDepreciation = Math.round(totalCost * (0.25 + rowIndex * 0.04))
+			const carryingAmount = Math.max(0, totalCost - accumulatedDepreciation)
+			const asAt = plusDays(-(rowIndex + 1)).toISOString().slice(0, 10)
+			return {
+				id: `REPORTS-IIRUP-${String(index * 5 + rowIndex + 1).padStart(4, "0")}`,
+				values: {
+					iirupNo: `GAM-IIRUP-2026-${String(rowIndex + 1).padStart(4, "0")}`,
+					asAt,
+					entityName: "PCIC Asset Management Division",
+					fundCluster: linkedInventory?.fundCluster ?? `101-${rowIndex + 1}`,
+					nameOfAccountableOfficer: accountableOfficer,
+					designation: "End User",
+					station: linkedInventory?.officeWarehouse ?? "Property Storage Room",
+					inventory: `INV-${String(rowIndex + 1).padStart(4, "0")}`,
+					dateAcquired: plusDays(-(365 + rowIndex * 45)).toISOString().slice(0, 10),
+					particularsArticles: ppeItem?.description ?? `Unserviceable PPE ${rowIndex + 1}`,
+					propertyNo: ppeItem?.stockNo ?? `GAM-PPE-${rowIndex + 1}`,
+					qty: String(qty),
+					unitCost: String(unitCost),
+					totalCost: String(totalCost),
+					accumulatedDepreciation: String(accumulatedDepreciation),
+					carryingAmount: String(carryingAmount),
+					remarks: rowIndex % 2 === 0 ? "For disposal after inspection." : "For transfer to auction pool.",
+					disposal: rowIndex % 2 === 0 ? "Recommended" : "Pending",
+					sale: rowIndex % 2 === 0 ? "Not recommended" : "Recommended",
+					transfer: rowIndex % 3 === 0 ? "Possible transfer to training center" : "N/A",
+					destruction: rowIndex % 2 === 0 ? "If unsafe for reuse" : "N/A",
+					othersSpecify: "Subject to final inspection committee resolution",
+					total: String(totalCost),
+					appraisedValue: String(Math.round(totalCost * 0.35)),
+					recordOfSalesOrNo: `OR-${String(rowIndex + 1).padStart(4, "0")}`,
+					recordOfSalesAmount: String(Math.round(totalCost * 0.3)),
+					accountableOfficerSignatory: accountableOfficer,
+					authorizedOfficialSignatory: userRows[0]?.name ?? "Authorized Official",
+					accountableOfficerDesignationFooter: "End User",
+					authorizedOfficialDesignation: "Division Manager",
+					inspectionOfficerSignatory: inspectionOfficer,
+					witnessSignatory: generatedSupplyUserRows[rowIndex % Math.max(1, generatedSupplyUserRows.length)]?.name ?? "Supply Officer",
+					witnessDispositionDay: String((rowIndex % 28) + 1),
+					witnessDispositionMonth: "March 2026",
+				},
+				status: rowIndex % 3 === 0 ? "Approved" : rowIndex % 2 === 0 ? "Submitted" : "Draft",
+				note: "Initialized from database",
+				updatedAt: plusDays(-(index + rowIndex + 1)).toISOString(),
+				updatedBy: "inspection.officer",
+			}
+		})
+	}
+
 	return Array.from({ length: 5 }, (_, rowIndex) => ({
 		id: `${moduleKey.toUpperCase()}-${String(index * 5 + rowIndex + 1).padStart(4, "0")}`,
 		values: {
@@ -1178,24 +1346,32 @@ const batchMonitoringRows = [
 	},
 ]
 
-const propertyCardRows = Array.from({ length: 5 }, (_, i) => ({
-	propertyCardNo: `GAM-PC-2026-${String(i + 1).padStart(4, "0")}`,
-	propertyNo:
-		ppeCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `GAM-STK-${String(i + 1).padStart(4, "0")}`,
-	description:
-		ppeCatalogItems[i]?.description ??
-		catalogItems[i]?.description ??
-		`Property Item ${i + 1}`,
-	custodian: userRows[3]?.name ?? "Custodian",
-	location: `Room ${100 + i}`,
-	actionType: i % 2 === 0 ? "Issue" : "Transfer",
-	referenceDoc: `GAM-REF-${i + 1}`,
-	actionDate: plusDays(-(i + 1)),
-	status: "Submitted",
-	createdById: userRows[1]?.id ?? primaryUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
+const inventoryPageItemByCode = new Map(inventoryPageItems.map(item => [item.itemCode, item] as const))
+
+const propertyCardRows = ppeCatalogItems.slice(0, 7).map((item, i) => {
+	const linkedInventoryItem = inventoryPageItemByCode.get(item.stockNo)
+	const fundCluster = linkedInventoryItem?.fundCluster ?? `101-${(i % 9) + 1}`
+	return {
+		propertyCardNo: `GAM-PC-2026-${String(i + 1).padStart(4, "0")}`,
+		entityName: "PCIC",
+		fundCluster,
+		propertyPlantEquipment: "Property, Plant and Equipment",
+		propertyNumber: item.stockNo,
+		propertyNo: item.stockNo,
+		description: item.description,
+		custodian:
+			(generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ?? userRows[3]?.name) ??
+			"Custodian",
+		location: linkedInventoryItem?.officeWarehouse ?? `Property Storage Room ${i + 1}`,
+		actionType: i % 3 === 0 ? "Issue" : i % 3 === 1 ? "Transfer" : "Receipt",
+		referenceDoc: `GAM-PAR-2026-${String(i + 1).padStart(4, "0")}`,
+		actionDate: plusDays(-(i + 1)),
+		status: "Submitted",
+		createdById: userRows[1]?.id ?? primaryUserId,
+		createdAt: plusDays(-(i + 1)),
+		updatedAt: plusDays(-(i + 1)),
+	}
+})
 
 const iarSuppliers = [
 	"ABC Office Supplies, Inc.",
@@ -1312,12 +1488,17 @@ const parRows = Array.from({ length: 5 }, (_, i) => ({
 
 const rsmiRows = Array.from({ length: 5 }, (_, i) => ({
 	rsmiNo: `GAM-RSMI-2026-${String(i + 1).padStart(4, "0")}`,
+	entityName: "PCIC Asset Management Division",
+	serialNo: `RSMI-SN-${String(i + 1).padStart(4, "0")}`,
+	reportDate: plusDays(-(i + 1)),
 	period: `2026-0${i + 1}`,
-	office: defaultOfficeName,
-	itemCategory: "Office Supplies",
-	totalIssuedQty: String(20 + i * 2),
-	totalIssuedValue: String(5000 + i * 500),
-	fundCluster: `FC-${i + 1}`,
+	office: officeRows[0]?.name ?? defaultOfficeName,
+	itemCategory: "Supplies/Materials",
+	totalIssuedQty: String(40 + i * 5),
+	totalIssuedValue: String(12000 + i * 2400),
+	fundCluster: purchaseRequestRows[i % purchaseRequestRows.length]?.fundCluster ?? `101-${i + 1}`,
+	supplyCustodianName: userRows[1]?.name ?? "Supply Officer",
+	accountingStaffName: userRows[4]?.name ?? "Accounting Staff",
 	status: "Approved",
 	createdById: preparerUserId,
 	createdAt: plusDays(-(i + 1)),
@@ -1443,21 +1624,44 @@ const ppelcRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
-const rpcppeRows = Array.from({ length: 5 }, (_, i) => ({
-	rpcppeNo: `GAM-RPCPPE-2026-${String(i + 1).padStart(4, "0")}`,
-	year: "2026",
-	propertyNo: `GAM-PPE-${i + 1}`,
-	assetName: `Asset ${i + 1}`,
-	propertyType: "PPE",
-	custodian: userRows[3]?.name ?? "Custodian",
-	recordQty: "1",
-	physicalQty: i % 2 === 0 ? "1" : "0",
-	condition: i % 2 === 0 ? "Good" : "Missing",
-	status: "Submitted",
-	createdById: userRows[1]?.id ?? primaryUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
+const rpcppeRows = Array.from({ length: 5 }, (_, i) => {
+	const ppeItem = ppeCatalogItems[i % Math.max(1, ppeCatalogItems.length)] ?? catalogItems[i] ?? null
+	const linkedInventory = ppeItem ? inventoryPageItemByCode.get(ppeItem.stockNo) : undefined
+	const accountableOfficer =
+		generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ??
+		userRows[3]?.name ??
+		"Accountable Officer"
+	const designatedSupply =
+		generatedSupplyUserRows[i % Math.max(1, generatedSupplyUserRows.length)]?.name ??
+		userRows[1]?.name ??
+		"Supply Officer"
+	const cardQty = Math.max(1, Math.min(3, linkedInventory?.quantity ?? 1))
+	const physicalQty = Math.max(0, cardQty - (i % 2))
+	return {
+		rpcppeNo: `GAM-RPCPPE-2026-${String(i + 1).padStart(4, "0")}`,
+		typeOfPropertyPlantEquipment: "Property, Plant and Equipment",
+		fundCluster: linkedInventory?.fundCluster ?? `101-${i + 1}`,
+		nameOfAccountableOfficer: accountableOfficer,
+		officialDesignation: "End User",
+		entityName: "PCIC Asset Management Division",
+		dateOfAssumption: plusDays(-(400 + i * 40)),
+		inventoryCommitteeSignature: designatedSupply,
+		headOfAgencySignature: userRows[0]?.name ?? "Head of Agency",
+		coaRepresentativeSignature: userRows[4]?.name ?? "COA Representative",
+		year: "2026",
+		propertyNo: ppeItem?.stockNo ?? `GAM-PPE-${i + 1}`,
+		assetName: ppeItem?.description ?? `Asset ${i + 1}`,
+		propertyType: "PPE",
+		custodian: accountableOfficer,
+		recordQty: String(cardQty),
+		physicalQty: String(physicalQty),
+		condition: i % 2 === 0 ? "Good" : "Needs verification",
+		status: "Submitted",
+		createdById: userRows[2]?.id ?? primaryUserId,
+		createdAt: plusDays(-(i + 1)),
+		updatedAt: plusDays(-(i + 1)),
+	}
+})
 
 const spcRows = Array.from({ length: 5 }, (_, i) => ({
 	spcNo: `GAM-SPC-2026-${String(i + 1).padStart(4, "0")}`,
@@ -2513,29 +2717,53 @@ const itrRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
-const rrspRows = Array.from({ length: 5 }, (_, i) => ({
-	rrspNo: `GAM-RRSP-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode:
-		semiExpendableCatalogItems[i]?.stockNo ??
-		catalogItems[i]?.stockNo ??
-		`GAM-RRSP-ITM-${i + 1}`,
-	itemName:
-		semiExpendableCatalogItems[i]?.description ??
-		catalogItems[i]?.description ??
-		`Returned Semi-Expendable Item ${i + 1}`,
-	receivedQty: String(10 + i),
-	inspectedQty: String(10 + i),
-	acceptedQty: String(9 + i),
-	rejectedQty: "1",
-	inspectionDate: plusDays(-(i + 1)),
-	status: "Approved",
-	createdById: userRows[2]?.id ?? primaryUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
+const rrspRows = Array.from({ length: 5 }, (_, i) => {
+	const semiItem =
+		semiExpendableCatalogItems[i % Math.max(1, semiExpendableCatalogItems.length)] ??
+		catalogItems[i] ??
+		null
+	const returnedByUser =
+		enduserUsers[i % Math.max(1, enduserUsers.length)] ?? userRows[3] ?? null
+	const receivedByUser =
+		generatedSupplyUserRows[i % Math.max(1, generatedSupplyUserRows.length)] ?? userRows[1] ?? null
+	const reportDate = plusDays(-(i + 1))
+	const returnedDate = plusDays(-(i + 2))
+	const receivedDate = plusDays(-(i + 1))
+	const receivedQty = 10 + i
+	const inspectedQty = receivedQty
+	const acceptedQty = Math.max(0, receivedQty - 1)
+
+	return {
+		rrspNo: `GAM-RRSP-2026-${String(i + 1).padStart(4, "0")}`,
+		entityName: "PCIC Asset Management Division",
+		reportDate,
+		returnedBy: returnedByUser?.name ?? "End User",
+		returnedDate,
+		receivedBy: receivedByUser?.name ?? "Supply Officer",
+		receivedDate,
+		itemCode: semiItem?.stockNo ?? `GAM-RRSP-ITM-${i + 1}`,
+		itemName: semiItem?.description ?? `Returned Semi-Expendable Item ${i + 1}`,
+		receivedQty: String(receivedQty),
+		inspectedQty: String(inspectedQty),
+		acceptedQty: String(acceptedQty),
+		rejectedQty: String(receivedQty - acceptedQty),
+		inspectionDate: plusDays(-(i + 1)),
+		status: "Approved",
+		createdById: userRows[2]?.id ?? primaryUserId,
+		createdAt: plusDays(-(i + 1)),
+		updatedAt: plusDays(-(i + 1)),
+	}
+})
 
 const rspiRows = Array.from({ length: 5 }, (_, i) => ({
 	rspiNo: `GAM-RSPI-2026-${String(i + 1).padStart(4, "0")}`,
+	entityName: "PCIC Asset Management Division",
+	fundCluster: purchaseRequestRows[i % purchaseRequestRows.length]?.fundCluster ?? `101-${i + 1}`,
+	serialNo: `RSPI-SN-${String(i + 1).padStart(4, "0")}`,
+	reportDate: plusDays(-(i + 1)),
+	certifiedBy: userRows[1]?.name ?? "Supply Officer",
+	postedBy: userRows[4]?.name ?? "Accounting Officer",
+	certificationDate: plusDays(-i),
 	itemCode:
 		supplyCatalogItems[i]?.stockNo ??
 		catalogItems[i]?.stockNo ??
@@ -2555,41 +2783,87 @@ const rspiRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
-const rpcspRows = Array.from({ length: 5 }, (_, i) => ({
-	rpcspNo: `GAM-RPCSP-2026-${String(i + 1).padStart(4, "0")}`,
-	period: `2026-0${i + 1}`,
-	fundCluster: `FC-${i + 1}`,
-	itemCode:
-		semiExpendableCatalogItems[i]?.stockNo ??
-		catalogItems[i]?.stockNo ??
-		`GAM-RPCSP-ITM-${i + 1}`,
-	itemName:
-		semiExpendableCatalogItems[i]?.description ??
-		catalogItems[i]?.description ??
-		`Semi-Expendable Count Item ${i + 1}`,
-	cardQty: String(50 + i),
-	physicalQty: String(49 + i),
-	explanation: "Minor variance due to pending posting",
-	status: "Submitted",
-	createdById: preparerUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
+const rpcspRows = Array.from({ length: 5 }, (_, i) => {
+	const semiItem =
+		semiExpendableCatalogItems[i % Math.max(1, semiExpendableCatalogItems.length)] ??
+		catalogItems[i] ??
+		null
+	const linkedInventory = semiItem ? inventoryPageItemByCode.get(semiItem.stockNo) : undefined
+	const accountableOfficer =
+		generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ??
+		userRows[3]?.name ??
+		"Accountable Officer"
+	const cardQty = Math.max(1, linkedInventory?.quantity ?? (40 + i))
+	const physicalQty = Math.max(0, cardQty - (i % 2))
+	return {
+		rpcspNo: `GAM-RPCSP-2026-${String(i + 1).padStart(4, "0")}`,
+		forWhich: "Semi-Expendable Property",
+		nameOfAccountableOfficer: accountableOfficer,
+		officialDesignation: "End User",
+		entityName: "PCIC Asset Management Division",
+		dateOfAssumption: plusDays(-(365 + i * 30)),
+		certifiedCorrectBy: userRows[2]?.name ?? "Inspection Officer",
+		approvedBy: userRows[0]?.name ?? "Head of Agency",
+		verifiedBy: userRows[4]?.name ?? "Accounting Officer",
+		period: `2026-0${i + 1}`,
+		fundCluster: linkedInventory?.fundCluster ?? `FC-${i + 1}`,
+		itemCode: semiItem?.stockNo ?? `GAM-RPCSP-ITM-${i + 1}`,
+		itemName: semiItem?.description ?? `Semi-Expendable Count Item ${i + 1}`,
+		cardQty: String(cardQty),
+		physicalQty: String(physicalQty),
+		explanation:
+			physicalQty === cardQty
+				? "No variance between property card and physical count."
+				: "Minor variance due to pending reconciliation.",
+		status: "Submitted",
+		createdById: preparerUserId,
+		createdAt: plusDays(-(i + 1)),
+		updatedAt: plusDays(-(i + 1)),
+	}
+})
 
-const iiruspRows = Array.from({ length: 5 }, (_, i) => ({
-	iiruspNo: `GAM-IIRUSP-2026-${String(i + 1).padStart(4, "0")}`,
-	propertyNo: `GAM-LOWVAL-${i + 1}`,
-	description: `low-value unserviceable ${i + 1}`,
-	condition: "Unserviceable",
-	recommendedDisposition: "Discard",
-	inspectionDate: plusDays(-(i + 1)),
-	committeeLead: userRows[2]?.name ?? "Committee",
-	status: "Submitted",
-	createdById: userRows[2]?.id ?? primaryUserId,
-	approvedById: approverUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
+const iiruspRows = Array.from({ length: 5 }, (_, i) => {
+	const semiItem =
+		semiExpendableCatalogItems[i % Math.max(1, semiExpendableCatalogItems.length)] ??
+		catalogItems[i] ??
+		null
+	const linkedInventory = semiItem ? inventoryPageItemByCode.get(semiItem.stockNo) : undefined
+	const accountableOfficer =
+		generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ??
+		userRows[3]?.name ??
+		"Accountable Officer"
+	const unitCost = linkedInventory?.unitCost ?? 9500 + i * 850
+	const qty = 1 + i
+	const total = unitCost * qty
+	return {
+		iiruspNo: `GAM-IIRUSP-2026-${String(i + 1).padStart(4, "0")}`,
+		entityName: "PCIC Asset Management Division",
+		nameOfAccountableOfficer: accountableOfficer,
+		designation: "End User",
+		station: linkedInventory?.officeWarehouse ?? "IT Equipment Storage",
+		fundCluster: linkedInventory?.fundCluster ?? `101-${i + 1}`,
+		disposal: i % 2 === 0 ? "Recommended" : "Pending",
+		sale: i % 2 === 0 ? "No" : "Yes",
+		transfer: i % 3 === 0 ? "Possible transfer to training inventory" : "N/A",
+		destruction: i % 2 === 0 ? "If beyond repair" : "N/A",
+		others: "Subject to inspection committee decision",
+		total: String(total),
+		appraisedValue: String(Math.round(total * 0.35)),
+		recordOfSalesOrNo: `IIRUSP-OR-${String(i + 1).padStart(4, "0")}`,
+		recordOfSalesAmount: String(Math.round(total * 0.3)),
+		propertyNo: semiItem?.stockNo ?? `GAM-LOWVAL-${i + 1}`,
+		description: semiItem?.description ?? `low-value unserviceable ${i + 1}`,
+		condition: i % 2 === 0 ? "Unserviceable" : "For major repair assessment",
+		recommendedDisposition: i % 2 === 0 ? "Discard" : "Auction",
+		inspectionDate: plusDays(-(i + 1)),
+		committeeLead: userRows[2]?.name ?? "Committee",
+		status: "Submitted",
+		createdById: userRows[2]?.id ?? primaryUserId,
+		approvedById: approverUserId,
+		createdAt: plusDays(-(i + 1)),
+		updatedAt: plusDays(-(i + 1)),
+	}
+})
 
 const compileReportRows = Array.from({ length: 5 }, (_, i) => ({
 	compileNo: `GAM-COMPILE-2026-${String(i + 1).padStart(4, "0")}`,
@@ -4047,20 +4321,29 @@ async function bootstrapDatabase() {
 		)
 		.returning({ id: propertyCards.id })
 	await db.insert(propertyCardEntries).values(
-		insertedPropertyCards.map((row, i) => ({
-			propertyCardId: row.id,
-			lineNo: 1,
-			entryDate: plusDays(-(i + 1)),
-			referenceParNo: `GAM-PAR-2026-${String(i + 1).padStart(4, "0")}`,
-			receiptQty: String(3 + i),
-			issueTransferDisposalQty: String(1 + i),
-			issueTransferDisposalOfficeOfficer: userRows[3]?.name ?? "Officer",
-			balanceQty: String(2 + i),
-			amount: String((2 + i) * 1500),
-			remarks: "property card entry",
-			createdAt: plusDays(-(i + 1)),
-			updatedAt: plusDays(-(i + 1)),
-		}))
+		insertedPropertyCards.map((row, i) => {
+			const cardSeed = propertyCardRows[i]
+			const linkedInventoryItem = inventoryPageItemByCode.get(cardSeed?.propertyNo ?? "")
+			const receiptQty = Math.max(1, Math.floor((linkedInventoryItem?.quantity ?? 3 + i) / 2))
+			const issueQty = Math.max(0, Math.min(receiptQty - 1, 1 + (i % 2)))
+			const balanceQty = Math.max(0, receiptQty - issueQty)
+			const unitCost = linkedInventoryItem?.unitCost ?? (8500 + i * 1200)
+			return {
+				propertyCardId: row.id,
+				lineNo: 1,
+				entryDate: plusDays(-(i + 1)),
+				referenceParNo: cardSeed?.referenceDoc ?? `GAM-PAR-2026-${String(i + 1).padStart(4, "0")}`,
+				receiptQty: String(receiptQty),
+				issueTransferDisposalQty: String(issueQty),
+				issueTransferDisposalOfficeOfficer:
+					cardSeed?.custodian ?? generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ?? userRows[3]?.name ?? "Officer",
+				balanceQty: String(balanceQty),
+				amount: String(balanceQty * unitCost),
+				remarks: `Linked to inventory item ${cardSeed?.propertyNo ?? "N/A"}`,
+				createdAt: plusDays(-(i + 1)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		})
 	)
 	const insertedIars = await db
 		.insert(inspectionAndAcceptanceReports)
@@ -4498,7 +4781,7 @@ async function bootstrapDatabase() {
 		insertedRsmi.map((row, i) => ({
 			rsmiId: row.id,
 			lineNo: 1,
-			stockNo: `STK-${i + 1}`,
+			stockNo: supplyCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `GAM-STK-${String(i + 1).padStart(4, "0")}`,
 			quantity: String(2 + i),
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
@@ -4835,7 +5118,10 @@ async function bootstrapDatabase() {
 			itemDescription: rrspRows[i]?.itemName ?? `RRSP Item ${i + 1}`,
 			quantity: rrspRows[i]?.acceptedQty ?? String(9 + i),
 			icsNo: icsRows[i]?.icsNo ?? null,
-			endUser: userRows[3]?.name ?? "End User",
+			endUser:
+				enduserUsers[i % Math.max(1, enduserUsers.length)]?.name ??
+				userRows[3]?.name ??
+				"End User",
 			remarks: "Returned in serviceable condition",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
