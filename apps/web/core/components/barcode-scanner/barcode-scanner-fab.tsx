@@ -39,6 +39,7 @@ type IssuedItemLog = {
 	stockNo: string
 	barcode: string
 	status: "Issued" | "Returned"
+	endUserActionStatus?: "Return Requested" | "Disposal Requested" | "Loss Reported" | "Damage Reported"
 	requestedByName: string
 	unitIds?: string[]
 	unitBarcodes?: string[]
@@ -63,6 +64,11 @@ function fmtPeso(v: string | null | undefined) {
 	const n = Number(v)
 	if (!Number.isFinite(n)) return "—"
 	return `₱${n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function shortToken4(value: string | null | undefined) {
+	if (!value) return ""
+	return value.replace(/[^A-Z0-9]/gi, "").toUpperCase().slice(-4).padStart(4, "0")
 }
 
 export function BarcodeScannerFab() {
@@ -123,7 +129,20 @@ export function BarcodeScannerFab() {
 			null
 		)
 	}, [scannedUnit, issuedByUnitId, issuedByBarcode])
+	const matchedIssuedRow = useMemo(() => {
+		if (!submittedCodeUpper) return null
+		const direct = issuedByBarcode.get(submittedCodeUpper)
+		if (direct) return direct
+		if (scannedUnit) {
+			const byUnit = issuedByUnitId.get(scannedUnit.unitId)
+			if (byUnit) return byUnit
+		}
+		return null
+	}, [submittedCodeUpper, issuedByBarcode, scannedUnit, issuedByUnitId])
 	const scannedUnitStatus = useMemo(() => {
+		if (matchedIssuedRow && (matchedIssuedRow.status === "Issued" || matchedIssuedRow.endUserActionStatus)) {
+			return "Issued"
+		}
 		if (!scannedUnit) return null
 		if (scannedUnit.status === "issued") return "Issued"
 		if (scannedUnit.status === "in_transit_return") return "In Transit Return"
@@ -132,7 +151,7 @@ export function BarcodeScannerFab() {
 		if (scannedUnit.status === "damaged") return "Damaged"
 		if (scannedUnit.status === "disposed") return "Disposed"
 		return "Available"
-	}, [scannedUnit])
+	}, [scannedUnit, matchedIssuedRow])
 
 	// Auto-focus the input when dialog opens
 	useEffect(() => {
@@ -162,7 +181,30 @@ export function BarcodeScannerFab() {
 	}
 
 	const hasResult = submittedCode && results !== undefined
-	const noMatch = hasResult && results.length === 0 && !isFetching
+	const isBarcodeScan = submittedCodeUpper.startsWith("BC-")
+	const displayResults = useMemo(() => {
+		if (!results) return []
+		if (!isBarcodeScan) return results
+
+		if (scannedUnit) {
+			const exact = results.filter(
+				batch => batch.itemStockNo === scannedUnit.itemCode && batch.batchNo === scannedUnit.batchNo
+			)
+			if (exact.length > 0) return exact
+		}
+
+		const shortMatch = submittedCodeUpper.match(/^BC-([A-Z0-9]{4})-([A-Z0-9]{4})-\d{4}$/)
+		if (shortMatch) {
+			const [, itemToken, batchToken] = shortMatch
+			const exactShort = results.filter(
+				batch => shortToken4(batch.itemStockNo) === itemToken && shortToken4(batch.batchNo) === batchToken
+			)
+			if (exactShort.length > 0) return exactShort
+		}
+
+		return results
+	}, [results, isBarcodeScan, scannedUnit, submittedCodeUpper])
+	const noMatch = hasResult && displayResults.length === 0 && !isFetching
 
 	return (
 		<>
@@ -267,19 +309,19 @@ export function BarcodeScannerFab() {
 						)}
 
 						{/* Results */}
-						{hasResult && results && results.length > 0 && !isFetching && (
+						{hasResult && displayResults.length > 0 && !isFetching && (
 							<div className="space-y-3">
-								{scannedUnit && (
+								{(scannedUnit || matchedIssuedRow) && (
 									<div className="rounded-lg border border-border bg-muted/40 px-3 py-2">
 										<p className="text-xs text-muted-foreground">Scanned Unit Status</p>
 										<div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-											<span className="font-mono font-medium">{scannedUnit.unitId}</span>
+											<span className="font-mono font-medium">{scannedUnit?.unitId ?? submittedCodeUpper}</span>
 											<span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
 												{scannedUnitStatus}
 											</span>
 											{scannedUnitStatus === "Issued" ? (
 												<span className="rounded-full bg-blue-100 px-2 py-0.5 font-medium text-blue-700">
-													End User: {scannedUnitIssuedMeta?.requestedByName || scannedUnit.issuedTo || "Unknown"}
+													End User: {matchedIssuedRow?.requestedByName || scannedUnitIssuedMeta?.requestedByName || scannedUnit?.issuedTo || "Unknown"}
 												</span>
 											) : (
 												<span className="rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-700">
@@ -292,7 +334,7 @@ export function BarcodeScannerFab() {
 
 								<div className="flex items-center justify-between">
 									<p className="text-xs font-medium text-muted-foreground">
-										{results.length} batch{results.length > 1 ? "es" : ""} found for{" "}
+										{displayResults.length} batch{displayResults.length > 1 ? "es" : ""} found for{" "}
 										<span className="font-mono text-foreground">{submittedCode}</span>
 									</p>
 									<Button variant="outline" size="sm" className="h-6 text-xs px-2.5" onClick={handleReset}>
@@ -301,7 +343,7 @@ export function BarcodeScannerFab() {
 								</div>
 
 								<div className="max-h-85 overflow-y-auto space-y-2.5 pr-1">
-									{results.map(batch => {
+									{displayResults.map(batch => {
 										const isSemiOrPpe =
 											batch.itemCategory === "Semi-Expendable" || batch.itemCategory === "PPE"
 										return (
