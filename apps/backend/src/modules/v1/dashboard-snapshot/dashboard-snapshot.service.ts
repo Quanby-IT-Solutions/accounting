@@ -22,6 +22,8 @@ type DashboardQueue = SnapshotOutput["queues"][number]
 type DashboardRanking = NonNullable<SnapshotOutput["rankings"]>
 type DashboardRoleSection = NonNullable<SnapshotOutput["roleSections"]>[number]
 type DashboardDepMonthly = NonNullable<SnapshotOutput["depreciationMonthly"]>[number]
+type DashboardActivityItem = NonNullable<SnapshotOutput["myRecentActivity"]>[number]
+type DashboardActionRequired = NonNullable<SnapshotOutput["myActionRequired"]>[number]
 
 type ViewerContext = {
 	id?: string | null
@@ -34,9 +36,13 @@ type IssuedItemRow = {
 	status: string
 	requestedById: string | null
 	requestedByEmail: string | null
+	requestedByName: string
 	endUserActionStatus: string
 	workflowStage: string
 	batchAllocations: Array<{ expiryDate?: string }>
+	stockNo: string
+	description: string
+	issuedAt?: string
 }
 
 const TOP_N = 10
@@ -92,9 +98,16 @@ function normalizeIssuedRows(rows: Record<string, unknown>[]): IssuedItemRow[] {
 				typeof row.requestedByEmail === "string" && row.requestedByEmail.trim().length > 0
 					? row.requestedByEmail.toLowerCase()
 					: null,
+			requestedByName:
+				typeof row.requestedByName === "string" && row.requestedByName.trim().length > 0
+					? row.requestedByName
+					: "",
 			endUserActionStatus: normalizeStatus(row.endUserActionStatus),
 			workflowStage: normalizeStatus(workflow.stage),
 			batchAllocations,
+			stockNo: typeof row.stockNo === "string" ? row.stockNo : "",
+			description: typeof row.description === "string" ? row.description : "",
+			issuedAt: typeof row.issuedAt === "string" ? row.issuedAt : undefined,
 		}
 	})
 }
@@ -294,6 +307,72 @@ export class DashboardSnapshotService {
 			)
 		}).length
 
+		// Build recent activity from my rows
+		const myRecentActivity: DashboardActivityItem[] = myRows
+			.sort((a, b) => {
+				const dateA = toDate(a.issuedAt ?? "")?.getTime() ?? 0
+				const dateB = toDate(b.issuedAt ?? "")?.getTime() ?? 0
+				return dateB - dateA
+			})
+			.slice(0, 10)
+			.map(row => {
+				let activityType: DashboardActivityItem["type"] = "issued"
+				if (row.endUserActionStatus === "Return Requested") activityType = "return-requested"
+				else if (row.endUserActionStatus === "Disposal Requested") activityType = "disposal-requested"
+				else if (row.endUserActionStatus === "Loss Reported") activityType = "lost-reported"
+				else if (row.endUserActionStatus === "Damage Reported") activityType = "damage-reported"
+				else if (row.status === "Returned") activityType = "return-received"
+
+				return {
+					id: row.id,
+					type: activityType,
+					title: row.description,
+					description: `${row.stockNo} - ${activityType === "issued" ? "Issued to you" : `Status: ${row.endUserActionStatus || row.status}`}`,
+					timestamp: row.issuedAt ?? generatedAt,
+					status: row.status,
+					href: "/enduser/my-items",
+				}
+			})
+
+		// Build action required list
+		const myActionRequired: DashboardActionRequired[] = myRows
+			.filter(row => {
+				if (row.status !== "Issued") return false
+				const hasNearExpiry = row.batchAllocations.some(allocation => {
+					const expiry = toDate(allocation.expiryDate)
+					if (!expiry) return false
+					const days = Math.floor((expiry.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+					return days >= 0 && days <= NEAR_EXPIRY_DAYS
+				})
+				const hasExpired = row.batchAllocations.some(allocation => {
+					const expiry = toDate(allocation.expiryDate)
+					if (!expiry) return false
+					return expiry.getTime() < Date.now()
+				})
+				// Needs action if no action status yet and has expiry concern
+				return !row.endUserActionStatus && (hasNearExpiry || hasExpired)
+			})
+			.map(row => {
+				const hasExpired = row.batchAllocations.some(allocation => {
+					const expiry = toDate(allocation.expiryDate)
+					if (!expiry) return false
+					return expiry.getTime() < Date.now()
+				})
+				const expiryDate = row.batchAllocations.find(a => a.expiryDate)?.expiryDate
+				return {
+					id: row.id,
+					type: (hasExpired ? "disposal-request" : "return-request") as DashboardActionRequired["type"],
+					itemId: row.id,
+					stockNo: row.stockNo,
+					description: row.description,
+					reason: hasExpired ? "Item has expired and needs disposal" : "Item is nearing expiry, consider return",
+					urgency: (hasExpired ? "critical" : "high") as DashboardActionRequired["urgency"],
+					expiryDate,
+					href: "/enduser/my-items",
+				}
+			})
+			.slice(0, 5)
+
 		return {
 			role: "enduser",
 			generatedAt,
@@ -301,6 +380,7 @@ export class DashboardSnapshotService {
 				{ key: "own_issued_items", label: "My Issued Items", value: ownIssued },
 				{ key: "own_near_expiry", label: "My Near Expiry", value: ownNearExpiry, intent: ownNearExpiry > 0 ? "warn" : "good" },
 				{ key: "available_for_request", label: "Available for Request", value: availableForRequestCount, intent: availableForRequestCount > 0 ? "good" : "warn" },
+				{ key: "my_pending_actions", label: "Pending Actions", value: myPendingActions, intent: myPendingActions > 0 ? "warn" : "good" },
 			],
 			queues: [
 				{ key: "my_requests", title: "My Open Item Requests", count: myPendingActions, href: "/enduser/my-items", description: "Return/disposal/lost/damaged requests waiting on Supply." },
@@ -308,6 +388,8 @@ export class DashboardSnapshotService {
 				{ key: "near_expiry_supply", title: "Near Expiry Inventory", count: supplyNearExpiryItems, href: "/supply/batch-expiry-monitoring", description: "Inventory items currently near expiry." },
 			],
 			rankings,
+			myRecentActivity,
+			myActionRequired,
 		}
 	}
 
@@ -336,6 +418,8 @@ export class DashboardSnapshotService {
 				{ key: "issued_tracker", title: "Issued Items Tracker", count: issuedCount, href: "/supply/issued-items", description: "Track issued item lifecycle actions." },
 			],
 			rankings,
+			myRecentActivity: [],
+			myActionRequired: [],
 		}
 	}
 
@@ -360,6 +444,146 @@ export class DashboardSnapshotService {
 				{ key: "compile_reports", title: "Compile Reports", count: depreciationMonthly.length, href: "/reports/compile-reports", description: "Accounting review and period packaging." },
 			],
 			depreciationMonthly,
+			myRecentActivity: [],
+			myActionRequired: [],
+		}
+	}
+
+	private buildEnduserMenuData(params: {
+		prRows: Record<string, unknown>[]
+		risRows: Record<string, unknown>[]
+		issuedRows: IssuedItemRow[]
+		deliveryRows: Record<string, unknown>[]
+		viewer: ViewerContext
+	}) {
+		const { prRows, risRows, issuedRows, deliveryRows, viewer } = params
+		const viewerId = viewer.id ?? null
+		const viewerEmail = (viewer.email ?? "").toLowerCase()
+
+		// Purchase Request Summary
+		const prStatusCounts = {
+			total: prRows.length,
+			draft: prRows.filter(r => normalizeStatus(r.status) === "Draft").length,
+			submitted: prRows.filter(r => normalizeStatus(r.status) === "Submitted").length,
+			approved: prRows.filter(r => normalizeStatus(r.status) === "Approved").length,
+			issued: prRows.filter(r => normalizeStatus(r.status) === "Issued").length,
+			cancelled: prRows.filter(r => normalizeStatus(r.status) === "Cancelled").length,
+		}
+		const prRecent = prRows.slice(0, 5).map(r => ({
+			id: String(r.id ?? ""),
+			department: String(r.department ?? ""),
+			requestedBy: String(r.requestedBy ?? ""),
+			itemDescription: String(r.itemDescription ?? ""),
+			quantity: toNumber(r.quantity),
+			status: normalizeStatus(r.status),
+			createdAt: String(r.createdAt ?? ""),
+		}))
+
+		// RIS Summary
+		const risStatusCounts = {
+			total: risRows.length,
+			submitted: risRows.filter(r => normalizeStatus(r.status) === "Submitted").length,
+			approved: risRows.filter(r => normalizeStatus(r.status) === "Approved").length,
+			issued: risRows.filter(r => normalizeStatus(r.status) === "Issued").length,
+			returned: risRows.filter(r => normalizeStatus(r.status) === "Returned").length,
+		}
+		const risRecent = risRows.slice(0, 5).map(r => ({
+			id: String(r.id ?? ""),
+			risNo: String(r.risNo ?? ""),
+			stockNo: String(r.stockNo ?? ""),
+			description: String(r.description ?? ""),
+			quantity: toNumber(r.quantity),
+			status: normalizeStatus(r.status),
+			createdAt: String(r.createdAt ?? ""),
+		}))
+
+		// Issued Items Summary (filtered for current user)
+		const myIssuedRows = issuedRows.filter(row => {
+			if (viewerId && row.requestedById === viewerId) return true
+			if (viewerEmail && row.requestedByEmail === viewerEmail) return true
+			return false
+		})
+		const issuedStatusCounts = {
+			total: myIssuedRows.length,
+			active: myIssuedRows.filter(r => r.status === "Issued" && !r.endUserActionStatus).length,
+			returned: myIssuedRows.filter(r => r.status === "Returned").length,
+			nearExpiry: myIssuedRows.filter(r => {
+				if (r.status !== "Issued") return false
+				return r.batchAllocations.some(a => {
+					const expiry = toDate(a.expiryDate)
+					if (!expiry) return false
+					const days = Math.floor((expiry.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+					return days >= 0 && days <= NEAR_EXPIRY_DAYS
+				})
+			}).length,
+			expired: myIssuedRows.filter(r => {
+				if (r.status !== "Issued") return false
+				return r.batchAllocations.some(a => {
+					const expiry = toDate(a.expiryDate)
+					if (!expiry) return false
+					return expiry.getTime() < Date.now()
+				})
+			}).length,
+		}
+		const issuedRecent = myIssuedRows.slice(0, 5).map(r => ({
+			id: r.id,
+			risNo: r.stockNo,
+			stockNo: r.stockNo,
+			description: r.description,
+			issuedQty: 0,
+			status: r.status,
+			issuedAt: r.issuedAt ?? "",
+		}))
+
+		// Delivery Tracking Summary
+		const deliveryStatusCounts = {
+			total: deliveryRows.length,
+			inTransit: deliveryRows.filter(r => normalizeStatus(r.status) === "In Transit").length,
+			received: deliveryRows.filter(r => normalizeStatus(r.status) === "Received by Supply").length,
+			cancelled: deliveryRows.filter(r => normalizeStatus(r.status) === "Cancelled").length,
+		}
+		const deliveryRecent = deliveryRows.slice(0, 5).map(r => ({
+			id: String(r.id ?? ""),
+			returnNo: String(r.returnNo ?? ""),
+			stockNo: String(r.stockNo ?? ""),
+			description: String(r.description ?? ""),
+			status: normalizeStatus(r.status),
+			requestedAt: String(r.requestedAt ?? ""),
+		}))
+
+		return {
+			purchaseRequests: {
+				total: prStatusCounts.total,
+				draft: prStatusCounts.draft,
+				submitted: prStatusCounts.submitted,
+				approved: prStatusCounts.approved,
+				issued: prStatusCounts.issued,
+				cancelled: prStatusCounts.cancelled,
+				recent: prRecent,
+			},
+			ris: {
+				total: risStatusCounts.total,
+				submitted: risStatusCounts.submitted,
+				approved: risStatusCounts.approved,
+				issued: risStatusCounts.issued,
+				returned: risStatusCounts.returned,
+				recent: risRecent,
+			},
+			issuedItems: {
+				total: issuedStatusCounts.total,
+				active: issuedStatusCounts.active,
+				returned: issuedStatusCounts.returned,
+				nearExpiry: issuedStatusCounts.nearExpiry,
+				expired: issuedStatusCounts.expired,
+				recent: issuedRecent,
+			},
+			deliveries: {
+				total: deliveryStatusCounts.total,
+				inTransit: deliveryStatusCounts.inTransit,
+				received: deliveryStatusCounts.received,
+				cancelled: deliveryStatusCounts.cancelled,
+				recent: deliveryRecent,
+			},
 		}
 	}
 
@@ -396,7 +620,8 @@ export class DashboardSnapshotService {
 				.from(items),
 		])
 
-		const [supplyIssuedRowsRaw, returnRowsRaw, risRowsRaw, nearExpirySummary, availableItems, mostPurchasedItems, depreciationMonthly] = await Promise.all([
+		const [prRowsRaw, supplyIssuedRowsRaw, returnRowsRaw, risRowsRaw, nearExpirySummary, availableItems, mostPurchasedItems, depreciationMonthly] = await Promise.all([
+			this.getCollectionRows("enduser-request-item", "rows"),
 			this.getCollectionRows("supply-issued-items", "rows"),
 			this.getCollectionRows("return-delivery-tracking", "rows"),
 			this.getCollectionRows("reports-ris", "rows"),
@@ -436,6 +661,14 @@ export class DashboardSnapshotService {
 			rankings,
 		})
 
+		const enduserMenuData = this.buildEnduserMenuData({
+			prRows: prRowsRaw,
+			risRows: risRowsRaw,
+			issuedRows: supplyIssuedRows,
+			deliveryRows: returnRowsRaw,
+			viewer,
+		})
+
 		const accountingSnapshot = this.buildAccountingSnapshot({
 			generatedAt,
 			depreciationMonthly,
@@ -455,7 +688,12 @@ export class DashboardSnapshotService {
 		}
 
 		if (role === "supply") return supplySnapshot
-		if (role === "enduser") return enduserSnapshot
+		if (role === "enduser") {
+			return {
+				...enduserSnapshot,
+				enduserMenuData,
+			}
+		}
 		if (role === "accounting") return accountingSnapshot
 
 		if (role === "superadmin") {
@@ -481,6 +719,8 @@ export class DashboardSnapshotService {
 				rankings,
 				depreciationMonthly,
 				roleSections,
+				myRecentActivity: [],
+				myActionRequired: [],
 			}
 		}
 
@@ -491,6 +731,8 @@ export class DashboardSnapshotService {
 			kpis: inspectionSnapshot.kpis,
 			queues: inspectionSnapshot.queues,
 			rankings,
+			myRecentActivity: [],
+			myActionRequired: [],
 		}
 	}
 }
