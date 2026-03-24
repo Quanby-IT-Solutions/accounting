@@ -413,7 +413,7 @@ export class DashboardSnapshotService {
 		const submittedRisCount = risRowsRaw.filter(row => normalizeStatus(row.status) === "Submitted").length
 
 		const rankings: DashboardRanking = {
-			mostPurchasedItems: mostPurchasedItems,
+			mostPurchasedItems,
 			mostAvailableItems: availableItems.top,
 		}
 

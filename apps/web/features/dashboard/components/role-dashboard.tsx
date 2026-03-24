@@ -23,6 +23,8 @@ import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dash
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
 
+import { SupplyDashboard } from "./supply-dashboard"
+
 type DashboardRole = V1Inputs["dashboard"]["roleSnapshot"]["role"]
 
 const roleTitleMap: Record<DashboardRole, string> = {
@@ -200,6 +202,11 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 				</div>
 			</PsmsModulePage>
 		)
+	}
+
+	// Delegate to specialized Supply Dashboard
+	if (activeRole === "supply") {
+		return <SupplyDashboard sessionName={sessionName} />
 	}
 
 	return (
@@ -448,7 +455,8 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 					</div>
 				)}
 
-				{(activeRole === "supply" || activeRole === "superadmin") && (
+				{/* Note: Supply role is handled by dedicated SupplyDashboard component above */}
+				{(activeRole === "superadmin" || activeRole === "accounting") && (
 					<div className="grid gap-4 xl:grid-cols-2">
 						<div className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
 							<div className="mb-3 flex items-center justify-between">
