@@ -2004,8 +2004,8 @@ export function GamReportWorkbench({
 				}
 				actionReason={actionReason}
 				onActionReasonChange={setActionReason}
-				onExportPdf={viewMode && editingRowId ? () => logExport("PDF", editingRowId) : undefined}
-				onExportXlsx={viewMode && editingRowId ? () => logExport("XLSX", editingRowId) : undefined}
+				onExportPdf={viewMode && editingRowId && onExport ? () => logExport("PDF", editingRowId) : undefined}
+				onExportXlsx={viewMode && editingRowId && onExport ? () => logExport("XLSX", editingRowId) : undefined}
 				onApprove={
 					viewMode && editingRowId
 						? () => {

@@ -11,6 +11,15 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { useActOnDocumentApprovalMutation, useSubmitDocumentApprovalMutation } from "@/features/approvals/api/use-document-approvals"
@@ -41,8 +50,8 @@ const EMPTY_BASIC_FORM = {
 	fundType: "",
 	officeSection: "General Services",
 	responsibilityCenterCode: "",
-	requestedBy: "END USER",
-	designation: "Admin Aide II",
+	requestedBy: "",
+	designation: "",
 	approvedBy: "",
 }
 
@@ -72,6 +81,30 @@ function extractUserId(user: unknown): string | null {
 	return typeof id === "string" ? id : null
 }
 
+function extractName(user: unknown): string | null {
+	if (!user || typeof user !== "object" || !("name" in user)) return null
+	const name = (user as { name?: unknown }).name
+	return typeof name === "string" && name.trim().length > 0 ? name.trim() : null
+}
+
+function extractDesignation(user: unknown): string | null {
+	if (!user || typeof user !== "object") return null
+	const keys = ["designation", "position", "positionTitle", "jobTitle", "title"] as const
+	for (const key of keys) {
+		const value = (user as Record<string, unknown>)[key]
+		if (typeof value === "string" && value.trim().length > 0) return value.trim()
+	}
+	return null
+}
+
+function defaultDesignationByRole(role: string | null) {
+	if (role === "supply") return "Supply Officer"
+	if (role === "inspection") return "Inspection Officer"
+	if (role === "accounting") return "Accounting Officer"
+	if (role === "superadmin") return "System Administrator"
+	return "End User"
+}
+
 function mapApprovalStatusToPrStatus(status: string): PrStatus {
 	if (status === "Approved") return "Approved"
 	if (status === "Draft" || status === "Returned" || status === "Rejected" || status === "Cancelled") {
@@ -85,6 +118,8 @@ export default function Page() {
 	const { data: session } = authClient.useSession()
 	const userRole = extractRole(session?.user) ?? "enduser"
 	const userId = extractUserId(session?.user) ?? undefined
+	const requesterName = extractName(session?.user) ?? "End User"
+	const requesterDesignation = extractDesignation(session?.user) ?? defaultDesignationByRole(userRole)
 	const { data: apiCatalogItems = [] } = useItemsQuery()
 	const createMutation = useCreatePurchaseRequestMutation()
 	const updateMutation = useUpdatePurchaseRequestMutation()
@@ -94,10 +129,21 @@ export default function Page() {
 
 	const catalogItems = apiCatalogItems
 
-	const records = query.data ?? []
+	const allRecords = query.data ?? []
+	const records = useMemo(() => {
+		if (userRole === "supply") {
+			return allRecords.filter(record => record.status !== "Draft")
+		}
+		if (userRole !== "enduser") {
+			return allRecords.filter(record => record.status !== "Draft")
+		}
+		return allRecords
+	}, [allRecords, userRole])
 
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState<PrStatus | "All">("All")
+	const [statusFilter, setStatusFilter] = useState<PrStatus>(
+		userRole === "supply" ? "Submitted" : "Draft"
+	)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [activeTab, setActiveTab] = useState("basic")
 	const [page, setPage] = useState(1)
@@ -130,10 +176,13 @@ export default function Page() {
 	})
 	const [editActiveTab, setEditActiveTab] = useState("basic")
 	const [editError, setEditError] = useState<string | null>(null)
+	const [approveTargetPrNo, setApproveTargetPrNo] = useState<string | null>(null)
+	const [approveConfirmWord, setApproveConfirmWord] = useState("")
+	const [approveError, setApproveError] = useState<string | null>(null)
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
-			const matchedStatus = statusFilter === "All" || record.status === statusFilter
+			const matchedStatus = record.status === statusFilter
 			const text =
 				`${record.prNo} ${record.projectTitle} ${record.officeSection} ${record.fundCluster}`.toLowerCase()
 			const matchedSearch = search.trim().length === 0 || text.includes(search.toLowerCase())
@@ -161,6 +210,22 @@ export default function Page() {
 		if (page > totalPages) setPage(totalPages)
 	}, [page, totalPages])
 
+	useEffect(() => {
+		if (userRole === "enduser") {
+			setStatusFilter("Draft")
+			return
+		}
+		setStatusFilter("Submitted")
+	}, [userRole])
+
+	useEffect(() => {
+		setBasicForm(prev => ({
+			...prev,
+			requestedBy: requesterName,
+			designation: requesterDesignation,
+		}))
+	}, [requesterDesignation, requesterName])
+
 	const totalCost = useMemo(() => {
 		return items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitCost), 0)
 	}, [items])
@@ -170,7 +235,16 @@ export default function Page() {
 	}, [editItems])
 
 	function openCreateModal() {
-		setBasicForm({ ...EMPTY_BASIC_FORM })
+		if (userRole !== "enduser") {
+			toast.error("Only End User can create Purchase Requests.")
+			return
+		}
+		setBasicForm({
+			...EMPTY_BASIC_FORM,
+			requestedBy: requesterName,
+			designation: requesterDesignation,
+			approvedBy: "",
+		})
 		setItems([])
 		setItemDraft({
 			useManualEntry: false,
@@ -187,7 +261,12 @@ export default function Page() {
 	}
 
 	function resetCreateForm() {
-		setBasicForm({ ...EMPTY_BASIC_FORM })
+		setBasicForm({
+			...EMPTY_BASIC_FORM,
+			requestedBy: requesterName,
+			designation: requesterDesignation,
+			approvedBy: "",
+		})
 		setItems([])
 		setItemDraft({
 			useManualEntry: false,
@@ -278,6 +357,10 @@ export default function Page() {
 
 	async function createPurchaseRequest() {
 		setFormError(null)
+		if (userRole !== "enduser") {
+			setFormError("Only End User can create Purchase Requests.")
+			return false
+		}
 		if (
 			basicForm.projectTitle.trim().length === 0 ||
 			basicForm.purpose.trim().length === 0 ||
@@ -307,9 +390,9 @@ export default function Page() {
 				fundType: basicForm.fundType.trim(),
 				officeSection: basicForm.officeSection.trim(),
 				responsibilityCenterCode: basicForm.responsibilityCenterCode.trim() || undefined,
-				requestedBy: basicForm.requestedBy.trim() || undefined,
-				designation: basicForm.designation.trim() || undefined,
-				approvedBy: basicForm.approvedBy.trim() || undefined,
+				requestedBy: requesterName,
+				designation: requesterDesignation,
+				approvedBy: undefined,
 				items: items.map(item => ({
 					stockNo: item.stockNo || undefined,
 					unit: item.unit || undefined,
@@ -334,6 +417,10 @@ export default function Page() {
 			let resolvedStatus = status
 
 			if (status === "Submitted") {
+				if (userRole !== "enduser") {
+					toast.error("Only End User can submit Purchase Requests.")
+					return
+				}
 				const approval = await submitApprovalMutation.mutateAsync({
 					documentType: "PR",
 					documentNo: prNo,
@@ -342,28 +429,55 @@ export default function Page() {
 				})
 				resolvedStatus = mapApprovalStatusToPrStatus(approval.status)
 			} else if (status === "Approved") {
-				const approval = await actApprovalMutation.mutateAsync({
+				if (userRole !== "supply") {
+					toast.error("Only Supply can approve Purchase Requests.")
+					return
+				}
+				// Ensure approval row exists and is in a valid state before acting.
+				await submitApprovalMutation.mutateAsync({
+					documentType: "PR",
+					documentNo: prNo,
+					documentPk: prNo,
+					submittedById: userId,
+				})
+				await actApprovalMutation.mutateAsync({
 					documentType: "PR",
 					documentNo: prNo,
 					action: "approve",
-					actorRole:
-						userRole === "superadmin" ||
-						userRole === "accounting" ||
-						userRole === "supply" ||
-						userRole === "inspection" ||
-						userRole === "enduser"
-							? userRole
-							: "supply",
+					actorRole: "supply",
 					actorUserId: userId,
 				})
-				resolvedStatus = mapApprovalStatusToPrStatus(approval.status)
+				// Business rule: Supply approval finalizes PR to Approved.
+				resolvedStatus = "Approved"
 			}
 
-			await updateMutation.mutateAsync({ id: prNo, status: resolvedStatus })
+			await updateMutation.mutateAsync({
+				id: prNo,
+				status: resolvedStatus,
+				approvedBy: resolvedStatus === "Approved" ? requesterName : undefined,
+			})
 			toast.success(`PR status updated to ${resolvedStatus}.`)
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to update PR status.")
 		}
+	}
+
+	function openApproveModal(prNo: string) {
+		setApproveTargetPrNo(prNo)
+		setApproveConfirmWord("")
+		setApproveError(null)
+	}
+
+	async function confirmApprovePurchaseRequest() {
+		if (!approveTargetPrNo) return
+		if (approveConfirmWord.trim() !== "Confirm") {
+			setApproveError('Type "Confirm" to proceed.')
+			return
+		}
+		await updateStatus(approveTargetPrNo, "Approved")
+		setApproveTargetPrNo(null)
+		setApproveConfirmWord("")
+		setApproveError(null)
 	}
 
 	async function deleteRecord(prNo: string) {
@@ -597,7 +711,7 @@ export default function Page() {
 						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Submitted"
+						label="Approval Pending"
 						value={metrics.submitted}
 						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
 					/>
@@ -612,11 +726,10 @@ export default function Page() {
 					<div className="grid gap-2">
 						<StepperTabs
 							value={statusFilter}
-							onValueChange={value => setStatusFilter(value as PrStatus | "All")}
+							onValueChange={value => setStatusFilter(value as PrStatus)}
 							items={[
-								{ value: "All", label: "All", count: metrics.total },
 								{ value: "Draft", label: "Draft", count: metrics.draft },
-								{ value: "Submitted", label: "Submitted", count: metrics.submitted },
+								{ value: "Submitted", label: "Approval Pending", count: metrics.submitted },
 								{ value: "Approved", label: "Approved", count: metrics.approved },
 							]}
 						/>
@@ -679,10 +792,18 @@ export default function Page() {
 													setViewRecord(target as unknown as PrRecord)
 													setIsViewOpen(true)
 												}}
-												onEdit={target => openEditModal(target as unknown as PrRecord)}
-												onDelete={target => {
-													void deleteRecord(target.prNo)
-												}}
+												onEdit={
+													userRole === "enduser" && record.status === "Draft"
+														? target => openEditModal(target as unknown as PrRecord)
+														: undefined
+												}
+												onDelete={
+													userRole === "enduser" && record.status === "Draft"
+														? target => {
+																void deleteRecord(target.prNo)
+															}
+														: undefined
+												}
 												customActions={[
 													...(record.status === "Draft" && userRole === "enduser"
 															? [
@@ -694,12 +815,12 @@ export default function Page() {
 																	},
 															]
 														: []),
-													...(record.status === "Submitted" && userRole !== "enduser"
+													...(record.status === "Submitted" && userRole === "supply"
 															? [
 																	{
 																		label: "Approve",
 																		onClick: (target: PrRecord) => {
-																			void updateStatus(target.prNo, "Approved")
+																			openApproveModal(target.prNo)
 																		},
 																	},
 															]
@@ -841,28 +962,22 @@ export default function Page() {
 							<div className="grid gap-2 md:grid-cols-2">
 								<input
 									value={basicForm.requestedBy}
-									onChange={event =>
-										setBasicForm(prev => ({ ...prev, requestedBy: event.target.value }))
-									}
-									placeholder="Requested By"
-									className="w-full rounded-md border px-3 py-2 text-sm"
+									readOnly
+									placeholder="Requested By (auto)"
+									className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
 								/>
 								<input
 									value={basicForm.designation}
-									onChange={event =>
-										setBasicForm(prev => ({ ...prev, designation: event.target.value }))
-									}
-									placeholder="Designation"
-									className="w-full rounded-md border px-3 py-2 text-sm"
+									readOnly
+									placeholder="Designation (auto)"
+									className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
 								/>
 							</div>
 							<input
 								value={basicForm.approvedBy}
-								onChange={event =>
-									setBasicForm(prev => ({ ...prev, approvedBy: event.target.value }))
-								}
-								placeholder="Approved By"
-								className="w-full rounded-md border px-3 py-2 text-sm"
+								readOnly
+								placeholder="Approved By (set on Supply approval)"
+								className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
 							/>
 						</TabsContent>
 
@@ -1111,6 +1226,59 @@ export default function Page() {
 				}
 			/>
 			<PrViewModal record={viewRecord} open={isViewOpen} onOpenChange={setIsViewOpen} />
+			<Dialog
+				open={Boolean(approveTargetPrNo)}
+				onOpenChange={open => {
+					if (!open) {
+						setApproveTargetPrNo(null)
+						setApproveConfirmWord("")
+						setApproveError(null)
+					}
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>Confirm Purchase Request Approval</DialogTitle>
+						<DialogDescription>
+							You are approving PR <span className="font-medium">{approveTargetPrNo ?? "-"}</span>.
+							Type <span className="font-semibold">Confirm</span> to continue.
+						</DialogDescription>
+					</DialogHeader>
+					<div className="space-y-2">
+						<input
+							value={approveConfirmWord}
+							onChange={event => {
+								setApproveConfirmWord(event.target.value)
+								if (approveError) setApproveError(null)
+							}}
+							placeholder='Type "Confirm"'
+							className="w-full rounded-md border px-3 py-2 text-sm"
+						/>
+						{approveError ? <p className="text-sm text-rose-600">{approveError}</p> : null}
+					</div>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => {
+								setApproveTargetPrNo(null)
+								setApproveConfirmWord("")
+								setApproveError(null)
+							}}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="button"
+							onClick={() => {
+								void confirmApprovePurchaseRequest()
+							}}
+						>
+							Approve
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 			<CreateRecordModal
 				open={isEditOpen}
 				onOpenChange={setIsEditOpen}
@@ -1235,28 +1403,22 @@ export default function Page() {
 							<div className="grid gap-2 md:grid-cols-2">
 								<input
 									value={editBasicForm.requestedBy}
-									onChange={event =>
-										setEditBasicForm(prev => ({ ...prev, requestedBy: event.target.value }))
-									}
-									placeholder="Requested By"
-									className="w-full rounded-md border px-3 py-2 text-sm"
+									readOnly
+									placeholder="Requested By (auto)"
+									className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
 								/>
 								<input
 									value={editBasicForm.designation}
-									onChange={event =>
-										setEditBasicForm(prev => ({ ...prev, designation: event.target.value }))
-									}
-									placeholder="Designation"
-									className="w-full rounded-md border px-3 py-2 text-sm"
+									readOnly
+									placeholder="Designation (auto)"
+									className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
 								/>
 							</div>
 							<input
 								value={editBasicForm.approvedBy}
-								onChange={event =>
-									setEditBasicForm(prev => ({ ...prev, approvedBy: event.target.value }))
-								}
-								placeholder="Approved By"
-								className="w-full rounded-md border px-3 py-2 text-sm"
+								readOnly
+								placeholder="Approved By (set on Supply approval)"
+								className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
 							/>
 						</TabsContent>
 

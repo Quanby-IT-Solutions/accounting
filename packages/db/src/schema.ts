@@ -1786,6 +1786,26 @@ export const iiruspReportItems = createTable(
 )
 
 // ============================================================================
+// SUPPLIERS DIRECTORY
+// ============================================================================
+
+export const suppliers = createTable("suppliers", t => ({
+	id: t.serial("id").primaryKey(),
+	name: t.text("name").notNull(),
+	tin: t.text("tin"),
+	philgepsNo: t.text("philgeps_no"),
+	address: t.text("address"),
+	contactPerson: t.text("contact_person"),
+	contactNo: t.text("contact_no"),
+	email: t.text("email"),
+	category: t.text("category"),
+	status: t.text("status").notNull().default("Active"),
+	notes: t.text("notes"),
+	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+}))
+
+// ============================================================================
 // RELATIONS
 // ============================================================================
 
@@ -1926,6 +1946,7 @@ export const schema = Object.assign(
 		iiruspReports,
 		iiruspReportItems,
 		gamFieldRegistry,
+		suppliers,
 	},
 	relations
 )

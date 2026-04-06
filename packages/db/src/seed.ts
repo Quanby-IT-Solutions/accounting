@@ -1119,6 +1119,8 @@ const purchaseRequestData = [
 	},
 ]
 
+const purchaseRequestStatuses = ["Submitted", "Draft", "Approved", "Submitted", "Draft"] as const
+
 const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
 	prNo: pr.prNo,
 	projectTitle: pr.projectTitle,
@@ -1129,11 +1131,14 @@ const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
 	fundType: "MOOE",
 	officeSection: defaultOfficeName,
 	responsibilityCenterCode: `RCC-2026-${String(i + 1).padStart(2, "0")}`,
-	status: i % 2 === 0 ? "Submitted" : "Draft",
+	status: purchaseRequestStatuses[i % purchaseRequestStatuses.length],
 	requestedById: userRows[3]?.id ?? primaryUserId,
-	approvedById: approverUserId,
+	approvedById: purchaseRequestStatuses[i % purchaseRequestStatuses.length] === "Approved" ? approverUserId : null,
 	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
-	remarks: `Approved for procurement`,
+	remarks:
+		purchaseRequestStatuses[i % purchaseRequestStatuses.length] === "Approved"
+			? "Approved for procurement"
+			: "Pending role-based approval",
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
@@ -1609,20 +1614,37 @@ const iirupRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
-const ppelcRows = Array.from({ length: 5 }, (_, i) => ({
-	ppelcNo: `GAM-PPELC-2026-${String(i + 1).padStart(4, "0")}`,
-	period: `2026-0${i + 1}`,
-	assetClass: "Machinery and Equipment",
-	beginningBalance: String(100000 + i * 1000),
-	additions: String(5000 + i * 500),
-	deductions: String(1000 + i * 100),
-	endingBalance: String(104000 + i * 1400),
-	status: "Approved",
-	preparedById: preparerUserId,
-	certifiedById: approverUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
+const ppelcRows = Array.from({ length: 5 }, (_, i) => {
+	const ppeItem = ppeCatalogItems[i % Math.max(1, ppeCatalogItems.length)] ?? catalogItems[i] ?? null
+	const linkedInventory = ppeItem ? inventoryPageItemByCode.get(ppeItem.stockNo) : undefined
+	const unitCost = linkedInventory?.unitCost ?? 12000 + i * 1100
+	const qty = Math.max(1, Math.min(3, linkedInventory?.quantity ?? 1))
+	const beginningBalance = unitCost * qty
+	const additions = Math.round(beginningBalance * 0.05)
+	const deductions = Math.round(beginningBalance * 0.01)
+	const endingBalance = beginningBalance + additions - deductions
+	return {
+		ppelcNo: `GAM-PPELC-2026-${String(i + 1).padStart(4, "0")}`,
+		entityName: "PCIC Asset Management Division",
+		fundCluster: linkedInventory?.fundCluster ?? `101-${i + 1}`,
+		propertyPlantEquipment: "Property, Plant and Equipment",
+		description: ppeItem?.description ?? `PPE Asset ${i + 1}`,
+		objectAccountCode: ppeItem?.stockNo ?? `GAM-STK-${String(i + 1).padStart(4, "0")}`,
+		estimatedUsefulLife: "5 years",
+		rateOfDepreciation: "20%",
+		period: `2026-0${i + 1}`,
+		assetClass: "Machinery and Equipment",
+		beginningBalance: String(beginningBalance),
+		additions: String(additions),
+		deductions: String(deductions),
+		endingBalance: String(endingBalance),
+		status: "Approved",
+		preparedById: preparerUserId,
+		certifiedById: approverUserId,
+		createdAt: plusDays(-(i + 1)),
+		updatedAt: plusDays(-(i + 1)),
+	}
+})
 
 const rpcppeRows = Array.from({ length: 5 }, (_, i) => {
 	const ppeItem = ppeCatalogItems[i % Math.max(1, ppeCatalogItems.length)] ?? catalogItems[i] ?? null
@@ -1708,29 +1730,33 @@ const splcRows = Array.from({ length: 5 }, (_, i) => ({
 	updatedAt: plusDays(-(i + 1)),
 }))
 
-const regSpiRows = Array.from({ length: 5 }, (_, i) => ({
-	regSpiNo: `GAM-REGSPI-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode:
-		semiExpendableCatalogItems[i]?.stockNo ??
-		catalogItems[i]?.stockNo ??
-		`GAM-REGSPI-ITM-${i + 1}`,
-	itemName:
-		semiExpendableCatalogItems[i]?.description ??
-		catalogItems[i]?.description ??
-		`Semi-Expendable Item ${i + 1}`,
-	stockNo:
-		semiExpendableCatalogItems[i]?.stockNo ??
-		catalogItems[i]?.stockNo ??
-		`RS-${i + 1}`,
-	unit: "pcs",
-	quantity: String(30 + i),
-	unitCost: String(120 + i * 10),
-	totalCost: String((30 + i) * (120 + i * 10)),
-	status: "Approved",
-	createdById: userRows[1]?.id ?? primaryUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
+const regSpiRows = Array.from({ length: 5 }, (_, i) => {
+	const semiItem =
+		semiExpendableCatalogItems[i % Math.max(1, semiExpendableCatalogItems.length)] ??
+		catalogItems[i] ??
+		null
+	const linkedInventory = semiItem ? inventoryPageItemByCode.get(semiItem.stockNo) : undefined
+	const quantity = 30 + i
+	const unitCost = linkedInventory?.unitCost ?? (120 + i * 10)
+	return {
+		regSpiNo: `GAM-REGSPI-2026-${String(i + 1).padStart(4, "0")}`,
+		entityName: "PCIC Asset Management Division",
+		semiExpendableProperty: "Semi-Expendable Property",
+		fundCluster: linkedInventory?.fundCluster ?? `101-${i + 1}`,
+		sheetNumber: `SHEET-${String(i + 1).padStart(3, "0")}`,
+		itemCode: semiItem?.stockNo ?? `GAM-REGSPI-ITM-${i + 1}`,
+		itemName: semiItem?.description ?? `Semi-Expendable Item ${i + 1}`,
+		stockNo: semiItem?.stockNo ?? `RS-${i + 1}`,
+		unit: semiItem?.unit ?? "pcs",
+		quantity: String(quantity),
+		unitCost: String(unitCost),
+		totalCost: String(quantity * unitCost),
+		status: "Approved",
+		createdById: userRows[1]?.id ?? primaryUserId,
+		createdAt: plusDays(-(i + 1)),
+		updatedAt: plusDays(-(i + 1)),
+	}
+})
 
 type IssuedItemActionStatus =
 	| "Return Requested"
@@ -2695,27 +2721,46 @@ const rpciRows = issuedItemRows
 		}
 	})
 
-const itrRows = Array.from({ length: 5 }, (_, i) => ({
-	itrNo: `GAM-ITR-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode:
-		semiExpendableCatalogItems[i]?.stockNo ??
-		catalogItems[i]?.stockNo ??
-		`GAM-ITR-ITM-${i + 1}`,
-	itemName:
-		semiExpendableCatalogItems[i]?.description ??
-		catalogItems[i]?.description ??
-		`Inventory Transfer Item ${i + 1}`,
-	fromLocation: `WH-${i + 1}`,
-	toLocation: `OFF-${i + 1}`,
-	transferQty: String(2 + i),
-	transferDate: plusDays(-(i + 1)),
-	reason: `transfer reason ${i + 1}`,
-	status: "Submitted",
-	createdById: userRows[1]?.id ?? primaryUserId,
-	approvedById: approverUserId,
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
+const itrRows = Array.from({ length: 5 }, (_, i) => {
+	const semiItem =
+		semiExpendableCatalogItems[i % Math.max(1, semiExpendableCatalogItems.length)] ??
+		catalogItems[i] ??
+		null
+	const linkedInventory = semiItem ? inventoryPageItemByCode.get(semiItem.stockNo) : undefined
+	const fromOfficer =
+		generatedSupplyUserRows[i % Math.max(1, generatedSupplyUserRows.length)]?.name ??
+		userRows[1]?.name ??
+		"Supply Officer"
+	const toOfficer =
+		generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ??
+		userRows[3]?.name ??
+		"End User"
+	const fundCluster = linkedInventory?.fundCluster ?? `101-${i + 1}`
+
+	return {
+		itrNo: `GAM-ITR-2026-${String(i + 1).padStart(4, "0")}`,
+		entityName: "PCIC Asset Management Division",
+		fundCluster,
+		fromAccountableOfficerAgencyFundCluster: `${fromOfficer} / Supply and Property Office / ${fundCluster}`,
+		toAccountableOfficerAgencyFundCluster: `${toOfficer} / End-User Service Desk / ${fundCluster}`,
+		transferType: i % 3 === 0 ? "Reassignment" : i % 3 === 1 ? "Donation" : "Relocate",
+		itemCode: semiItem?.stockNo ?? `GAM-ITR-ITM-${i + 1}`,
+		itemName: semiItem?.description ?? `Inventory Transfer Item ${i + 1}`,
+		fromLocation: linkedInventory?.officeWarehouse ?? `WH-${i + 1}`,
+		toLocation: `Office ${i + 1}`,
+		transferQty: String(2 + i),
+		transferDate: plusDays(-(i + 1)),
+		reason:
+			i % 2 === 0
+				? "Operational reassignment to requesting office."
+				: "Balancing semi-expendable allocation across departments.",
+		status: "Submitted",
+		createdById: userRows[1]?.id ?? primaryUserId,
+		approvedById: approverUserId,
+		createdAt: plusDays(-(i + 1)),
+		updatedAt: plusDays(-(i + 1)),
+	}
+})
 
 const rrspRows = Array.from({ length: 5 }, (_, i) => {
 	const semiItem =
@@ -2959,7 +3004,7 @@ const gamCollectionRows = [
 			responsibilityCenterCode: row.responsibilityCenterCode ?? "",
 			requestedBy: userRows[3]?.name ?? "End User",
 			designation: "Admin Aide II",
-			approvedBy: userRows[1]?.name ?? "Supply Officer",
+			approvedBy: row.status === "Approved" ? (userRows[1]?.name ?? "Supply Officer") : "",
 			items:
 				(
 					[
@@ -3092,6 +3137,42 @@ const gamCollectionRows = [
 	},
 	{
 		moduleKey: "reports-par",
+		collectionKey: "rows",
+		payload: parRows.map((row, i) => {
+			const linkedPr = purchaseRequestRows[i % Math.max(1, purchaseRequestRows.length)]
+			return {
+				id: `PAR-WB-2026-${String(i + 1).padStart(4, "0")}`,
+				values: {
+					purchaseRequestRef: linkedPr?.prNo ?? "",
+					pickingStrategy: i % 3 === 0 ? "FEFO" : i % 3 === 1 ? "FIFO" : "LIFO",
+					entityName: linkedPr?.entityName ?? "PCIC Asset Management Division",
+					fundCluster: linkedPr?.fundCluster ?? `101-${i + 1}`,
+					parNo: row.parNo,
+					quantity: row.quantity ?? "1",
+					unit: "unit",
+					description: row.description,
+					propertyNumber: row.propertyNo,
+					dateApproved: row.issuedDate?.toISOString().slice(0, 10) ?? "",
+					amount: String(4000 + i * 500),
+					receivedByName: row.accountableOfficer,
+					receivedByPosition: "End-User Service Desk",
+					receivedByDate: row.issuedDate?.toISOString().slice(0, 10) ?? "",
+					issuedByName: userRows[1]?.name ?? "Supply Officer",
+					issuedByPosition: "Supply and Property Office",
+					issuedByDate: row.issuedDate?.toISOString().slice(0, 10) ?? "",
+				},
+				status: row.status === "Approved" ? "Approved" : "Submitted",
+				note: "Initialized from database",
+				updatedAt: row.updatedAt.toISOString(),
+				updatedBy: "property.custodian",
+			}
+		}),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-2),
+		updatedAt: plusDays(-2),
+	},
+	{
+		moduleKey: "reports-par",
 		collectionKey: "records",
 		payload: parRows.map((row, i) => ({
 			id: `PAR-2026-${String(i + 1).padStart(4, "0")}`,
@@ -3110,6 +3191,46 @@ const gamCollectionRows = [
 		updatedBy: userRows[1]?.id ?? null,
 		createdAt: plusDays(-2),
 		updatedAt: plusDays(-2),
+	},
+	{
+		moduleKey: "reports-ics",
+		collectionKey: "rows",
+		payload: icsRows.map((row, i) => {
+			const linkedPr = purchaseRequestRows[i % Math.max(1, purchaseRequestRows.length)]
+			const qty = Number(row.quantity ?? "0")
+			const unitCost = Number(row.unitCost ?? "0")
+			return {
+				id: `ICS-WB-2026-${String(i + 1).padStart(4, "0")}`,
+				values: {
+					purchaseRequestRef: linkedPr?.prNo ?? "",
+					pickingStrategy: i % 3 === 0 ? "FEFO" : i % 3 === 1 ? "FIFO" : "LIFO",
+					entityName: linkedPr?.entityName ?? "PCIC Asset Management Division",
+					fundCluster: linkedPr?.fundCluster ?? `101-${i + 1}`,
+					icsNo: row.icsNo,
+					quantity: String(qty),
+					unit: "unit",
+					amount: String(qty * unitCost),
+					unitCost: String(unitCost),
+					totalCost: String(qty * unitCost),
+					description: row.itemName,
+					inventoryItemNo: row.itemCode,
+					estimatedUsefulLife: "3 years",
+					receivedFromName: userRows[1]?.name ?? "Supply Officer",
+					receivedFromPosition: "Supply and Property Office",
+					receivedFromDate: row.custodyDate?.toISOString().slice(0, 10) ?? "",
+					receivedByName: row.custodian,
+					receivedByPosition: "End-User Service Desk",
+					receivedByDate: row.custodyDate?.toISOString().slice(0, 10) ?? "",
+				},
+				status: row.status === "Approved" ? "Approved" : "Submitted",
+				note: "Initialized from database",
+				updatedAt: row.updatedAt.toISOString(),
+				updatedBy: "supply.officer",
+			}
+		}),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-3),
+		updatedAt: plusDays(-3),
 	},
 	{
 		moduleKey: "reports-ics",
@@ -3166,6 +3287,59 @@ const gamCollectionRows = [
 		updatedBy: userRows[4]?.id ?? null,
 		createdAt: plusDays(-5),
 		updatedAt: plusDays(-5),
+	},
+	{
+		moduleKey: "reports-rlsddp",
+		collectionKey: "rows",
+		payload: rlsddpRows.map((row, i) => {
+			const linkedPr = purchaseRequestRows[i % Math.max(1, purchaseRequestRows.length)]
+			const linkedOffice = officeRows[i % Math.max(1, officeRows.length)]
+			const accountable = enduserUsers[i % Math.max(1, enduserUsers.length)]?.name ?? row.accountableOfficer
+			const linkedPar = parRows[i % Math.max(1, parRows.length)]
+			return {
+				id: `RLSDDP-WB-2026-${String(i + 1).padStart(4, "0")}`,
+				values: {
+					rlsddpNo: row.rlsddpNo,
+					entityName: linkedPr?.entityName ?? "PCIC Asset Management Division",
+					fundCluster: linkedPr?.fundCluster ?? `101-${i + 1}`,
+					departmentOffice: linkedOffice?.name ?? defaultOfficeName,
+					accountableOfficer: accountable,
+					designation: "End User",
+					policeNotified: i % 2 === 0 ? "Yes" : "No",
+					policeNotifiedDate: row.incidentDate?.toISOString().slice(0, 10) ?? "",
+					rlsddpDate: plusDays(-(i + 1)).toISOString().slice(0, 10),
+					parNo: linkedPar?.parNo ?? "",
+					parDate: linkedPar?.issuedDate?.toISOString().slice(0, 10) ?? "",
+					statusOfProperty: row.incidentType === "Damage" ? "Damaged" : "Lost",
+					circumstance: row.narrative,
+					accountableOfficerSignature: accountable,
+					governmentIssuedId: "PhilSys",
+					idNo: `RLSDDP-ID-${String(i + 1).padStart(4, "0")}`,
+					dateIssued: plusDays(-(400 + i)).toISOString().slice(0, 10),
+					immediateSupervisorSignature: userRows[1]?.name ?? "Supply Officer",
+					immediateSupervisorDate: plusDays(-i).toISOString().slice(0, 10),
+					docNo: `DOC-${String(i + 1).padStart(4, "0")}`,
+					pageNo: String(i + 1),
+					bookNo: `BOOK-${String(i + 1).padStart(3, "0")}`,
+					notaryPublic: `Notary Public ${i + 1}`,
+					incidentType: row.incidentType === "Damage" ? "Damaged" : "Lost",
+					propertyNo: row.propertyNo,
+					propertyName: row.propertyName,
+					description: `Reported ${row.incidentType.toLowerCase()} incident for ${row.propertyName}.`,
+					acquisitionCost: String(15000 + i * 1300),
+					incidentDate: row.incidentDate?.toISOString().slice(0, 10) ?? "",
+					location: row.location,
+					narrative: row.narrative,
+				},
+				status: row.status === "Approved" ? "Approved" : row.status === "Submitted" ? "Submitted" : "Draft",
+				note: "Initialized from database",
+				updatedAt: row.updatedAt.toISOString(),
+				updatedBy: "supply.officer",
+			}
+		}),
+		updatedBy: userRows[1]?.id ?? null,
+		createdAt: plusDays(-6),
+		updatedAt: plusDays(-6),
 	},
 	{
 		moduleKey: "reports-rlsddp",

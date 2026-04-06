@@ -79,7 +79,7 @@ export function BarcodeScannerFab() {
 
 	const { data: results, isFetching, isError } = useBatchByCodeQuery(submittedCode)
 	const { value: rawUnits } = useGamCollectionState<InventoryUnitRecord[]>({
-		moduleKey: "inventory-items",
+		moduleKey: "supply-inventory-item",
 		collectionKey: "units-v1",
 		initialValue: [],
 	})

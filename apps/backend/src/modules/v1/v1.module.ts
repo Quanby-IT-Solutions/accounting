@@ -12,6 +12,7 @@ import { InventoryBatchesModule } from "./inventory-batches/inventory-batches.mo
 import { ItemsModule } from "./items/items.module"
 import { NotificationsModule } from "./notifications/notifications.module"
 import { PagesModule } from "./pages/pages.module"
+import { SuppliersModule } from "./suppliers/suppliers.module"
 import { UsersModule } from "./users/users.module"
 
 @Module({
@@ -29,6 +30,7 @@ import { UsersModule } from "./users/users.module"
 		DocumentApprovalsModule,
 		DashboardSnapshotModule,
 		NotificationsModule,
+		SuppliersModule,
 	],
 })
 export class V1Module {}

@@ -23,6 +23,7 @@ import { rpcspReportsContract } from "./rpcsp-reports/rpcsp-reports.contract.js"
 import { rrspReportsContract } from "./rrsp-reports/rrsp-reports.contract.js"
 import { rspiReportsContract } from "./rspi-reports/rspi-reports.contract.js"
 import { splcReportsContract } from "./splc-reports/splc-reports.contract.js"
+import { suppliersContract } from "./suppliers/suppliers.contract.js"
 import { usersContract } from "./users/users.contract.js"
 
 /**
@@ -41,6 +42,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		departments: departmentsContract,
 		items: itemsContract,
 		inventoryBatches: inventoryBatchesContract,
+		suppliers: suppliersContract,
 		propertyCards: propertyCardsContract,
 		propertyTransferReports: propertyTransferReportsContract,
 		purchaseRequests: purchaseRequestsContract,

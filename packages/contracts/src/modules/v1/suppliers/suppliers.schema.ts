@@ -1,0 +1,58 @@
+import { z } from "zod"
+
+export const SupplierSchema = z.object({
+	id: z.number(),
+	name: z.string(),
+	tin: z.string().nullable(),
+	philgepsNo: z.string().nullable(),
+	address: z.string().nullable(),
+	contactPerson: z.string().nullable(),
+	contactNo: z.string().nullable(),
+	email: z.string().nullable(),
+	category: z.string().nullable(),
+	status: z.string(),
+	notes: z.string().nullable(),
+	createdAt: z.date(),
+	updatedAt: z.date(),
+})
+
+export const SupplierIdSchema = z.object({
+	id: z.number(),
+})
+
+export const CreateSupplierSchema = z.object({
+	name: z.string().min(1),
+	tin: z.string().optional(),
+	philgepsNo: z.string().optional(),
+	address: z.string().optional(),
+	contactPerson: z.string().optional(),
+	contactNo: z.string().optional(),
+	email: z.string().email().optional().or(z.literal("")),
+	category: z.string().optional(),
+	status: z.enum(["Active", "Inactive", "Blacklisted"]).default("Active"),
+	notes: z.string().optional(),
+})
+
+export const UpdateSupplierSchema = z.object({
+	id: z.number(),
+	name: z.string().min(1).optional(),
+	tin: z.string().nullable().optional(),
+	philgepsNo: z.string().nullable().optional(),
+	address: z.string().nullable().optional(),
+	contactPerson: z.string().nullable().optional(),
+	contactNo: z.string().nullable().optional(),
+	email: z.string().nullable().optional(),
+	category: z.string().nullable().optional(),
+	status: z.enum(["Active", "Inactive", "Blacklisted"]).optional(),
+	notes: z.string().nullable().optional(),
+})
+
+export const ListSuppliersSchema = z.object({
+	search: z.string().optional(),
+	status: z.string().optional(),
+	category: z.string().optional(),
+})
+
+export type Supplier = z.infer<typeof SupplierSchema>
+export type CreateSupplierInput = z.infer<typeof CreateSupplierSchema>
+export type UpdateSupplierInput = z.infer<typeof UpdateSupplierSchema>

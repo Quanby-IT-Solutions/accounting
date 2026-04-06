@@ -1,4 +1,6 @@
-import type { ReactNode } from "react"
+import { useRef, type ReactNode } from "react"
+import html2canvas from "html2canvas"
+import jsPDF from "jspdf"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -64,6 +66,21 @@ export function CreateRecordModal({
 	disabled,
 	loading,
 }: CreateRecordModalProps) {
+	const previewRef = useRef<HTMLDivElement>(null)
+
+	const handleExportPdf = onExportPdf
+		? async () => onExportPdf()
+		: async () => {
+				if (!previewRef.current) return
+				const canvas = await html2canvas(previewRef.current, { scale: 2, useCORS: true })
+				const imgData = canvas.toDataURL("image/png")
+				const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" })
+				const pageWidth = pdf.internal.pageSize.getWidth()
+				const pageHeight = (canvas.height * pageWidth) / canvas.width
+				pdf.addImage(imgData, "PNG", 0, 0, pageWidth, pageHeight)
+				pdf.save("document-preview.pdf")
+			}
+
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="psms-create-modal border-border/80 w-[min(1520px,calc(100vw-2rem))]-fit flex h-[min(94vh,980px)] w-[95vw] !max-w-none flex-col overflow-hidden rounded-2xl p-0 shadow-[0_32px_64px_-36px_rgba(20,26,78,0.5)] sm:!max-w-none">
@@ -80,31 +97,49 @@ export function CreateRecordModal({
 											<h3 className="text-lg font-semibold text-slate-800">Document Details</h3>
 											<p className="text-sm text-slate-500">Review document information.</p>
 										</div>
-										<div className="p-6">{preview}</div>
+										<div ref={previewRef} className="p-6">{preview}</div>
 									</div>
 								</div>
 								<div className="space-y-4 border-t bg-white p-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
-									<div className="flex justify-center border-t pt-4">
+									<div className="flex flex-wrap items-center justify-center gap-2 border-t pt-4">
 										<Button
 											type="button"
-										variant="outline"
-										onClick={onCreate}
-										className="px-8 shadow-sm"
-										disabled={disabled || isLoading}
-									>
-										{isLoading ? (
-											<div className="flex items-center gap-2">
-												<span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" />
-												<span>Processing...</span>
-											</div>
-										) : (
-											createLabel
-										)}
-									</Button>
+											variant="outline"
+											onClick={handleExportPdf}
+											disabled={disabled || isLoading}
+										>
+											Download PDF
+										</Button>
+										{onExportXlsx ? (
+											<Button
+												type="button"
+												variant="outline"
+												onClick={onExportXlsx}
+												disabled={disabled || isLoading}
+											>
+												Download XLSX
+											</Button>
+										) : null}
+										<Button
+											type="button"
+											variant="outline"
+											onClick={onCreate}
+											className="px-8 shadow-sm"
+											disabled={disabled || isLoading}
+										>
+											{isLoading ? (
+												<div className="flex items-center gap-2">
+													<span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" />
+													<span>Processing...</span>
+												</div>
+											) : (
+												createLabel
+											)}
+										</Button>
+									</div>
 								</div>
 							</div>
-						</div>
-					) : (
+						) : (
 						<div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-2">
 							<div className="psms-create-form-pane min-h-0 overflow-y-auto p-6 pb-20 md:p-7 md:pb-24">
 								{form}
