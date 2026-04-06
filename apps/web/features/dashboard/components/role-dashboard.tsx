@@ -23,6 +23,9 @@ import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dash
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
 
+import { SupplyDashboard } from "./supply-dashboard"
+import { EnduserDashboard } from "./enduser-dashboard"
+
 type DashboardRole = V1Inputs["dashboard"]["roleSnapshot"]["role"]
 
 const roleTitleMap: Record<DashboardRole, string> = {
@@ -200,6 +203,16 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 				</div>
 			</PsmsModulePage>
 		)
+	}
+
+	// Delegate to specialized Supply Dashboard
+	if (activeRole === "supply") {
+		return <SupplyDashboard sessionName={sessionName} />
+	}
+
+	// Delegate to specialized End User Dashboard
+	if (activeRole === "enduser") {
+		return <EnduserDashboard />
 	}
 
 	return (
@@ -448,7 +461,8 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 					</div>
 				)}
 
-				{(activeRole === "supply" || activeRole === "superadmin") && (
+				{/* Note: Supply role is handled by dedicated SupplyDashboard component above */}
+				{(activeRole === "superadmin" || activeRole === "accounting") && (
 					<div className="grid gap-4 xl:grid-cols-2">
 						<div className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
 							<div className="mb-3 flex items-center justify-between">
@@ -504,32 +518,6 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 									))
 								)}
 							</div>
-						</div>
-					</div>
-				)}
-
-				{activeRole === "enduser" && (
-					<div className="rounded-2xl border bg-white p-4 shadow-sm">
-						<div className="mb-3 flex items-center justify-between">
-							<h3 className="text-sm font-semibold">Available Items for Request</h3>
-							<Badge>{mostAvailableItems.length}</Badge>
-						</div>
-						<div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-							{mostAvailableItems.length === 0 ? (
-								<p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground md:col-span-2 xl:col-span-3">
-									No available items right now.
-								</p>
-							) : (
-								mostAvailableItems.map(item => (
-									<div key={item.key} className="rounded-lg border p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/20">
-										<p className="truncate text-sm font-semibold text-slate-800">{item.label}</p>
-										{item.subtitle && (
-											<p className="text-xs text-muted-foreground">{item.subtitle}</p>
-										)}
-										<p className="mt-1 text-xs text-slate-600">Available: <span className="font-semibold">{item.value}</span></p>
-									</div>
-								))
-							)}
 						</div>
 					</div>
 				)}
