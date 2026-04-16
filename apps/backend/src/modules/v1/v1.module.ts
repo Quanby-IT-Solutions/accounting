@@ -5,6 +5,7 @@ import { DashboardSnapshotModule } from "./dashboard-snapshot/dashboard-snapshot
 import { DepartmentsModule } from "./departments/departments.module"
 import { DocumentApprovalsModule } from "./document-approvals/document-approvals.module"
 import { ExamplesModule } from "./examples/examples.module"
+import { FinanceCoreModule } from "./finance-core/finance-core.module"
 import { GamDocumentsModule } from "./gam-documents/gam-documents.module"
 import { GamStateModule } from "./gam-state/gam-state.module"
 import { HealthModule } from "./health/health.module"
@@ -22,6 +23,7 @@ import { UsersModule } from "./users/users.module"
 		UsersModule,
 		DepartmentsModule,
 		ItemsModule,
+		FinanceCoreModule,
 		GamStateModule,
 		GamDocumentsModule,
 		PagesModule,

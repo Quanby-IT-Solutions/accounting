@@ -443,7 +443,7 @@ export class SupplyInventoryItemPageService {
 				.values({
 					spcNo,
 					inventoryItemId,
-					entityName: "PCIC",
+					entityName: "HSI",
 					fundCluster: item.fundCluster || "101",
 					semiExpendableProperty: item.description,
 					semiExpendablePropertyNumber: item.itemCode,
@@ -521,7 +521,7 @@ export class SupplyInventoryItemPageService {
 				.values({
 					splcNo,
 					inventoryItemId,
-					entityName: "PCIC",
+					entityName: "HSI",
 					fundCluster: item.fundCluster || "101",
 					semiExpendableProperty: item.description,
 					uacsObjectCode: "",
@@ -597,7 +597,7 @@ export class SupplyInventoryItemPageService {
 				.values({
 					propertyCardNo,
 					inventoryItemId,
-					entityName: "PCIC",
+					entityName: "HSI",
 					fundCluster: item.fundCluster || "101",
 					propertyPlantEquipment: "Property, Plant and Equipment",
 					propertyNumber: item.itemCode,
@@ -677,7 +677,7 @@ export class SupplyInventoryItemPageService {
 				.values({
 					ppelcNo,
 					inventoryItemId,
-					entityName: "PCIC",
+					entityName: "HSI",
 					fundCluster: item.fundCluster || "101",
 					propertyPlantEquipment: "PPE",
 					description: item.description,

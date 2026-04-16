@@ -19,18 +19,18 @@ export function Footer() {
             <div className="flex items-center gap-3 mb-4">
               <div className="relative w-8 h-8 shrink-0">
                 <Image
-                  src="/pcic.png"
-                  alt="PCIC Logo"
+                  src="/HSI.png"
+                  alt="HSI Logo"
                   fill
                   className="object-contain"
                 />
               </div>
               <div className="flex flex-col leading-tight">
                 <span className="font-bold text-sm tracking-tight text-background">
-                  PCIC
+                  HSI
                 </span>
                 <span className="text-[10px] text-background/50 tracking-wide">
-                  Inventory Management
+                  Financial Management
                 </span>
               </div>
             </div>
@@ -85,7 +85,7 @@ export function Footer() {
 
           <div>
             <h4 className="font-semibold text-background mb-4 text-sm uppercase tracking-wider">
-              PCIC
+              HSI
             </h4>
             <p className="text-sm text-background/60 leading-relaxed">
               Philippine Crop Insurance Corporation
@@ -98,7 +98,7 @@ export function Footer() {
 
       <div className="border-t border-background/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-background/40">
-          <span>© {new Date().getFullYear()} PCIC. All rights reserved.</span>
+          <span>© {new Date().getFullYear()} HSI. All rights reserved.</span>
           <span>PSMS v1.0.0</span>
         </div>
       </div>

@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react"
 import Lottie from "lottie-react"
 
-import psms1Animation from "@/public/animations/psms1.json"
-import psms2Animation from "@/public/animations/psms2.json"
-import psms3Animation from "@/public/animations/psms3.json"
+import psms1Animation from "@/public/animations/yellow_document.json"
+import psms2Animation from "@/public/animations/yellow_document.json"
+import psms3Animation from "@/public/animations/yellow_document.json"
 
 const animations = [psms1Animation, psms2Animation, psms3Animation]
 export function LottieCarousel() {

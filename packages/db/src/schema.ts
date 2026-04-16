@@ -18,6 +18,93 @@ export const userRoleEnum = pgEnum("user_role", [
 ])
 
 export const itemCategoryEnum = pgEnum("item_category", ["Supplies", "Semi-Expendable", "PPE"])
+export const lguFmsRecordTypeEnum = pgEnum("lgu_fms_record_type", [
+	"Budget Proposal",
+	"Budget Allocation",
+	"Fund Release",
+	"Revenue Collection",
+	"Expenditure Report",
+	"Audit Report",
+])
+export const lguFmsStatusEnum = pgEnum("lgu_fms_status", [
+	"Draft",
+	"For Review",
+	"Approved",
+	"Released",
+	"Audited",
+])
+export const lguFmsQuarterEnum = pgEnum("lgu_fms_quarter", ["Q1", "Q2", "Q3", "Q4", "Full Year"])
+
+function createFinanceRecordTable(tableName: string) {
+	return createTable(
+		tableName,
+		t => ({
+			id: t.serial("id").primaryKey(),
+			referenceNo: t.text("reference_no").notNull().unique(),
+			title: t.text("title").notNull(),
+			departmentId: t.text("department_id").references(() => departments.id, { onDelete: "set null" }),
+			departmentName: t.text("department_name").notNull(),
+			fiscalYear: t.text("fiscal_year").notNull(),
+			preparedBy: t.text("prepared_by").notNull(),
+			preparedByDesignation: t.text("prepared_by_designation"),
+			reviewedBy: t.text("reviewed_by"),
+			reviewedByDesignation: t.text("reviewed_by_designation"),
+			approvedBy: t.text("approved_by"),
+			approvedByDesignation: t.text("approved_by_designation"),
+			sourceDocumentType: t.text("source_document_type"),
+			sourceDocumentNo: t.text("source_document_no"),
+			status: lguFmsStatusEnum("status").notNull().default("Draft"),
+			totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+			remarks: t.text("remarks"),
+			submittedAt: t.timestamp("submitted_at", { mode: "date" }),
+			approvedAt: t.timestamp("approved_at", { mode: "date" }),
+			releasedAt: t.timestamp("released_at", { mode: "date" }),
+			auditedAt: t.timestamp("audited_at", { mode: "date" }),
+			createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+			updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+			createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+			updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+		}),
+		t => [
+			index(`${tableName}_status_idx`).on(t.status),
+			index(`${tableName}_fiscal_year_idx`).on(t.fiscalYear),
+			index(`${tableName}_department_idx`).on(t.departmentName),
+			index(`${tableName}_source_doc_idx`).on(t.sourceDocumentType, t.sourceDocumentNo),
+		],
+	)
+}
+
+function createFinanceLineItemsTable(
+	tableName: string,
+	recordsTable: {
+		id: unknown
+	},
+) {
+	return createTable(
+		tableName,
+		t => ({
+			id: t.serial("id").primaryKey(),
+			recordId: t
+				.integer("record_id")
+				.notNull()
+				.references(() => recordsTable.id as never, { onDelete: "cascade" }),
+			lineNo: t.integer("line_no").notNull().default(1),
+			accountCode: t.text("account_code"),
+			particulars: t.text("particulars").notNull(),
+			amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+			quarter: lguFmsQuarterEnum("quarter").notNull().default("Full Year"),
+			fundSource: t.text("fund_source").notNull(),
+			remarks: t.text("remarks"),
+			createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+			updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+		}),
+		t => [
+			index(`${tableName}_record_idx`).on(t.recordId),
+			index(`${tableName}_record_line_idx`).on(t.recordId, t.lineNo),
+			index(`${tableName}_account_idx`).on(t.accountCode),
+		],
+	)
+}
 
 // ============================================================================
 // CORE REFERENCE TABLES
@@ -382,6 +469,142 @@ export const documentApprovalSteps = createTable(
 	t => [
 		index("document_approval_steps_doc_idx").on(t.documentApprovalId),
 		index("document_approval_steps_sequence_idx").on(t.documentApprovalId, t.sequenceNo),
+	]
+)
+
+// ============================================================================
+// LGU FINANCIAL MANAGEMENT
+// ============================================================================
+
+export const financeFiscalYears = createTable("finance_fiscal_years", t => ({
+	year: t.text("year").primaryKey(),
+	label: t.text("label").notNull(),
+	isActive: t.boolean("is_active").notNull().default(true),
+	sortOrder: t.integer("sort_order").notNull().default(0),
+	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+}))
+
+export const financeFundSources = createTable(
+	"finance_fund_sources",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		code: t.text("code").notNull().unique(),
+		name: t.text("name").notNull(),
+		description: t.text("description"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("finance_fund_sources_name_idx").on(t.name)],
+)
+
+export const financeChartAccounts = createTable(
+	"finance_chart_accounts",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		accountCode: t.text("account_code").notNull().unique(),
+		title: t.text("title").notNull(),
+		classification: t.text("classification"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("finance_chart_accounts_title_idx").on(t.title)],
+)
+
+export const budgetProposalRecords = createFinanceRecordTable("budget_proposal_records")
+export const budgetProposalLineItems = createFinanceLineItemsTable(
+	"budget_proposal_line_items",
+	budgetProposalRecords,
+)
+
+export const budgetAllocationRecords = createFinanceRecordTable("budget_allocation_records")
+export const budgetAllocationLineItems = createFinanceLineItemsTable(
+	"budget_allocation_line_items",
+	budgetAllocationRecords,
+)
+
+export const fundReleaseRecords = createFinanceRecordTable("fund_release_records")
+export const fundReleaseLineItems = createFinanceLineItemsTable(
+	"fund_release_line_items",
+	fundReleaseRecords,
+)
+
+export const revenueCollectionRecords = createFinanceRecordTable("revenue_collection_records")
+export const revenueCollectionLineItems = createFinanceLineItemsTable(
+	"revenue_collection_line_items",
+	revenueCollectionRecords,
+)
+
+export const expenditureReportRecords = createFinanceRecordTable("expenditure_report_records")
+export const expenditureReportLineItems = createFinanceLineItemsTable(
+	"expenditure_report_line_items",
+	expenditureReportRecords,
+)
+
+export const auditReportRecords = createFinanceRecordTable("audit_report_records")
+export const auditReportLineItems = createFinanceLineItemsTable(
+	"audit_report_line_items",
+	auditReportRecords,
+)
+
+export const lguFmsRecords = createTable(
+	"lgu_fms_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		recordType: lguFmsRecordTypeEnum("record_type").notNull(),
+		title: t.text("title").notNull(),
+		departmentName: t.text("department_name").notNull(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		preparedBy: t.text("prepared_by").notNull(),
+		preparedByDesignation: t.text("prepared_by_designation"),
+		reviewedBy: t.text("reviewed_by"),
+		reviewedByDesignation: t.text("reviewed_by_designation"),
+		approvedBy: t.text("approved_by"),
+		approvedByDesignation: t.text("approved_by_designation"),
+		status: lguFmsStatusEnum("status").notNull().default("Draft"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		submittedAt: t.timestamp("submitted_at", { mode: "date" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
+		releasedAt: t.timestamp("released_at", { mode: "date" }),
+		auditedAt: t.timestamp("audited_at", { mode: "date" }),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("lgu_fms_records_type_idx").on(t.recordType),
+		index("lgu_fms_records_status_idx").on(t.status),
+		index("lgu_fms_records_fiscal_year_idx").on(t.fiscalYear),
+		index("lgu_fms_records_department_idx").on(t.departmentName),
+	]
+)
+
+export const lguFmsLineItems = createTable(
+	"lgu_fms_line_items",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		recordId: t
+			.integer("record_id")
+			.notNull()
+			.references(() => lguFmsRecords.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		accountCode: t.text("account_code"),
+		particulars: t.text("particulars").notNull(),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		quarter: lguFmsQuarterEnum("quarter").notNull().default("Full Year"),
+		fundSource: t.text("fund_source").notNull(),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("lgu_fms_line_items_record_idx").on(t.recordId),
+		index("lgu_fms_line_items_record_line_idx").on(t.recordId, t.lineNo),
 	]
 )
 
@@ -1878,6 +2101,9 @@ export const schema = Object.assign(
 		userTypeEnum,
 		userRoleEnum,
 		itemCategoryEnum,
+		lguFmsRecordTypeEnum,
+		lguFmsStatusEnum,
+		lguFmsQuarterEnum,
 		departments,
 		buildings,
 		offices,
@@ -1896,6 +2122,23 @@ export const schema = Object.assign(
 		approvalWorkflowSteps,
 		documentApprovals,
 		documentApprovalSteps,
+		financeFiscalYears,
+		financeFundSources,
+		financeChartAccounts,
+		budgetProposalRecords,
+		budgetProposalLineItems,
+		budgetAllocationRecords,
+		budgetAllocationLineItems,
+		fundReleaseRecords,
+		fundReleaseLineItems,
+		revenueCollectionRecords,
+		revenueCollectionLineItems,
+		expenditureReportRecords,
+		expenditureReportLineItems,
+		auditReportRecords,
+		auditReportLineItems,
+		lguFmsRecords,
+		lguFmsLineItems,
 		purchaseRequests,
 		purchaseRequestItems,
 		requisitionAndIssueSlips,

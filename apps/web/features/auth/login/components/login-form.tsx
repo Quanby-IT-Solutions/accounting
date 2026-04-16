@@ -22,11 +22,31 @@ import { LoginSchema } from "../api/login.schema"
 import { ForgotPasswordModal } from "./forgot-password-modal"
 
 const QUICK_LOGIN_ACCOUNTS = [
-	{ label: "Superadmin", email: "michael.rivera@pcic.gov.ph" },
-	{ label: "Supply", email: "angela.santos@pcic.gov.ph" },
-	{ label: "Inspection", email: "roberto.delacruz@pcic.gov.ph" },
-	{ label: "Enduser", email: "maria.lopez@pcic.gov.ph" },
-	{ label: "Accounting", email: "carlos.mendoza@pcic.gov.ph" },
+	{
+		label: "Superadmin",
+		name: "Michael Rivera",
+		email: "michael.rivera@HSI.gov.ph",
+	},
+	{
+		label: "Supply",
+		name: "Angela Santos",
+		email: "angela.santos@HSI.gov.ph",
+	},
+	{
+		label: "Inspection",
+		name: "Roberto Dela Cruz",
+		email: "roberto.delacruz@HSI.gov.ph",
+	},
+	{
+		label: "End User",
+		name: "Maria Lopez",
+		email: "maria.lopez@HSI.gov.ph",
+	},
+	{
+		label: "Accounting",
+		name: "Carlos Mendoza",
+		email: "carlos.mendoza@HSI.gov.ph",
+	},
 ]
 
 export function LoginForm({ className, ...props }: React.ComponentProps<"div">) {
@@ -72,11 +92,11 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 								<FieldGroup className="w-full space-y-6">
 									<div className="mb-2 flex flex-col items-start gap-3 text-left">
 										<div className="self-center rounded-xl border border-white/20 bg-white/10 p-3 shadow-xl backdrop-blur-xl">
-											<Image src="/pcic.png" alt="Pcic" width={44} height={44} />
+											<Image src="/HSI.png" alt="HSI" width={44} height={44} />
 										</div>
 											<div className="w-full text-center">
 												<div className="text-primary/90 text-sm italic font-medium">
-													Sign in to continue to your PCIC workspace.
+													Sign in to continue to your HSI workspace.
 												</div>
 											</div>
 									</div>
@@ -160,7 +180,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 									</Field>
 									<Field>
 										<div className="space-y-2">
-											<p className="text-xs text-muted-foreground">Quick login (demo accounts)</p>
+											<p className="text-xs text-muted-foreground">Quick login (seeded users)</p>
 											<div className="grid grid-cols-2 gap-2">
 												{QUICK_LOGIN_ACCOUNTS.map(account => (
 													<Button
@@ -169,8 +189,12 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 														variant="outline"
 														disabled={isPending}
 														onClick={() => void quickLogin(account.email)}
+														className="h-auto flex-col items-start gap-0.5 px-3 py-2 text-left"
 													>
-														{account.label}
+														<span>{account.label}</span>
+														<span className="text-muted-foreground text-[11px] font-normal">
+															{account.name}
+														</span>
 													</Button>
 												))}
 											</div>

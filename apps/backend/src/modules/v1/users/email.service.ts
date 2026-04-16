@@ -59,9 +59,9 @@ export class EmailService {
 			html,
 			attachments: [
 				{
-					filename: "pcic-logo.png",
+					filename: "HSI-logo.png",
 					path: this.getLogoPath(),
-					cid: "pcic-logo",
+					cid: "HSI-logo",
 				},
 			],
 		}

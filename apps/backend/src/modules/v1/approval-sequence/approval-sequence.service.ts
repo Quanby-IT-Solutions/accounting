@@ -10,7 +10,7 @@ type SequenceOutput = V1Outputs["approvalSequence"]["list"][number]
 type UpsertInput = V1Inputs["approvalSequence"]["upsert"]
 type ActivateInput = V1Inputs["approvalSequence"]["activate"]
 
-type DocumentType = "PR" | "RIS" | "IAR" | "WMR"
+type DocumentType = "PR" | "RIS" | "IAR" | "WMR" | "LGU_PERMIT" | "LGU_BUDGET"
 
 function toIso(value: Date | null | undefined) {
 	return value?.toISOString() ?? new Date(0).toISOString()

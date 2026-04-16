@@ -25,7 +25,7 @@ export interface LandingHeroContent {
 }
 
 export const LANDING_HERO: LandingHeroContent = {
-  badge: "Official PCIC Platform",
+  badge: "Official HSI Platform",
   title: "Smarter Property & Supply Management for ",
   titleHighlight: "Government",
   subtitle:

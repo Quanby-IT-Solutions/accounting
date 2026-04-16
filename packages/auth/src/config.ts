@@ -158,7 +158,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 									<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e1eaef;border-radius:12px;overflow:hidden">
 										<div style="height:4px;background:#ff8b1f"></div>
 										<div style="padding:24px;border-bottom:1px solid #e1eaef;text-align:center">
-											<img src="cid:pcic-logo" alt="PCIC Logo" style="width:56px;height:56px;border-radius:10px;display:block;margin:0 auto 12px" />
+											<img src="cid:HSI-logo" alt="HSI Logo" style="width:56px;height:56px;border-radius:10px;display:block;margin:0 auto 12px" />
 											<h2 style="margin:0 0 6px;font-size:24px;line-height:1.2">${title}</h2>
 											<p style="margin:0;color:#0f1419;opacity:.8;font-size:14px">BCS Security Verification</p>
 										</div>
@@ -182,9 +182,9 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 							`,
 							attachments: [
 								{
-									filename: "pcic-logo.png",
+									filename: "HSI-logo.png",
 									path: resolveLogoPath(),
-									cid: "pcic-logo",
+									cid: "HSI-logo",
 								},
 							],
 						})

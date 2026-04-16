@@ -101,18 +101,18 @@ export function calculateBookValue(
 export function calculateRemainingLife(
 	acquisitionDate: Date,
 	usefulLifeMonths: number
-): { remainingMonths: number; remainingYears: number; remainingMonthsInYear: number } {
+): { remainingMonths: number; remainingYears: number; remainingMontHSInYear: number } {
 	const now = new Date()
 	const monthsElapsed = getMonthsElapsed(acquisitionDate, now)
 	const remainingMonths = usefulLifeMonths - monthsElapsed
 	
 	const remainingYears = Math.floor(Math.abs(remainingMonths) / 12)
-	const remainingMonthsInYear = Math.abs(remainingMonths) % 12
+	const remainingMontHSInYear = Math.abs(remainingMonths) % 12
 	
 	return {
 		remainingMonths,
 		remainingYears: remainingMonths >= 0 ? remainingYears : -remainingYears,
-		remainingMonthsInYear,
+		remainingMontHSInYear,
 	}
 }
 

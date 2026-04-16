@@ -38,7 +38,7 @@ export function CTABanner() {
           Ready to Modernize Your Agency&apos;s Records?
         </h2>
         <p className="max-w-xl mx-auto" style={{ color: "rgb(190,190,190)" }}>
-          Join PCIC in digitizing government property and supply management the
+          Join HSI in digitizing government property and supply management the
           right way.
         </p>
         <Link href="/login">

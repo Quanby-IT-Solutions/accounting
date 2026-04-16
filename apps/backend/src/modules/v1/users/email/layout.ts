@@ -182,7 +182,7 @@ export function buildEmailLayout(params: EmailLayoutParams): string {
 			<div class="wrapper">
 				<div class="top-accent"></div>
 				<div class="header">
-					<img src="cid:pcic-logo" alt="PCIC Logo" class="logo" />
+					<img src="cid:HSI-logo" alt="HSI Logo" class="logo" />
 					<div class="title">${title}</div>
 					<div class="subtitle">${subtitle}</div>
 				</div>

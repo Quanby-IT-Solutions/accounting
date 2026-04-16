@@ -67,6 +67,23 @@ const PAGE_ITEMS: SearchItem[] = [
 	{ id: "page-rspi", type: "page", title: "Report of Semi-Expendable Property Issued", subtitle: "GAM Report Page", href: "/reports/rspi", searchText: "rspi report semi expendable property issued" },
 	{ id: "page-rpcsp", type: "page", title: "Report on the Physical Count of Semi-Expendable Property", subtitle: "GAM Report Page", href: "/reports/rpcsp", searchText: "rpcsp physical count semi expendable property" },
 	{ id: "page-iirusp", type: "page", title: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", subtitle: "GAM Report Page", href: "/reports/iirusp", searchText: "iirusp unserviceable semi expendable property" },
+	{ id: "page-lgu-fms", type: "page", title: "Financial Management", subtitle: "LGU Services", href: "/lgu/fms", searchText: "financial management fms lgu finance budgets funds revenue expenditures audit" },
+	{ id: "page-lgu-fms-budget-proposals", type: "page", title: "Budget Proposals", subtitle: "Financial Management Module", href: "/lgu/fms/budget-proposals", searchText: "budget proposals fms financial management lgu" },
+	{ id: "page-lgu-fms-budget-allocations", type: "page", title: "Budget Allocations", subtitle: "Financial Management Module", href: "/lgu/fms/budget-allocations", searchText: "budget allocations fms financial management lgu" },
+	{ id: "page-lgu-fms-fund-releases", type: "page", title: "Fund Releases", subtitle: "Financial Management Module", href: "/lgu/fms/fund-releases", searchText: "fund releases fms financial management lgu" },
+	{ id: "page-lgu-fms-revenue-collections", type: "page", title: "Revenue Collections", subtitle: "Financial Management Module", href: "/lgu/fms/revenue-collections", searchText: "revenue collections fms financial management lgu" },
+	{ id: "page-lgu-fms-expenditure-reports", type: "page", title: "Expenditure Reports", subtitle: "Financial Management Module", href: "/lgu/fms/expenditure-reports", searchText: "expenditure reports fms financial management lgu" },
+	{ id: "page-lgu-fms-audit-reports", type: "page", title: "Audit Reports", subtitle: "Financial Management Module", href: "/lgu/fms/audit-reports", searchText: "audit reports fms financial management lgu" },
+	{ id: "page-accounting", type: "page", title: "Accounting FMIS Workspace", subtitle: "Accounting Modules", href: "/accounting", searchText: "accounting fmis workspace general ledger accounts payable receivable tax reconciliation billing collections analytics" },
+	{ id: "page-accounting-general-ledger", type: "page", title: "General Ledger Module", subtitle: "Accounting FMIS", href: "/accounting/general-ledger", searchText: "general ledger gl chart accounts journals month end accounting fmis" },
+	{ id: "page-accounting-accounts-payable", type: "page", title: "Accounts Payable Module", subtitle: "Accounting FMIS", href: "/accounting/accounts-payable", searchText: "accounts payable ap invoices vendor payments approvals accounting fmis" },
+	{ id: "page-accounting-accounts-receivable", type: "page", title: "Accounts Receivable Module", subtitle: "Accounting FMIS", href: "/accounting/accounts-receivable", searchText: "accounts receivable ar billing receivables collections invoices accounting fmis" },
+	{ id: "page-accounting-finance", type: "page", title: "Finance Module", subtitle: "Accounting FMIS", href: "/accounting/finance", searchText: "finance treasury cash bank fund releases fmis accounting" },
+	{ id: "page-accounting-budgeting", type: "page", title: "Budgeting and Forecasting Module", subtitle: "Accounting FMIS", href: "/accounting/budgeting-and-forecasting", searchText: "budgeting forecasting budgets allocations proposals app ppmp fmis accounting" },
+	{ id: "page-accounting-tax", type: "page", title: "Tax Management Module", subtitle: "Accounting FMIS", href: "/accounting/tax-management", searchText: "tax management withholding tax compliance payroll accounting fmis" },
+	{ id: "page-accounting-reconciliation", type: "page", title: "Reconciliation Module", subtitle: "Accounting FMIS", href: "/accounting/reconciliation", searchText: "reconciliation bank ledger exceptions matching accounting fmis" },
+	{ id: "page-accounting-reporting", type: "page", title: "Financial Reporting Module", subtitle: "Accounting FMIS", href: "/accounting/financial-reporting-other-reports-generation", searchText: "financial reporting statements reports generation balance sheet income statement compile reports accounting fmis" },
+	{ id: "page-accounting-billing", type: "page", title: "Billing and Collections Module", subtitle: "Accounting FMIS", href: "/accounting/billing-and-collections", searchText: "billing collections revenue accounts receivable accounting fmis" },
 ]
 
 const RECORD_SOURCES: RecordSource[] = [
@@ -92,6 +109,7 @@ const RECORD_SOURCES: RecordSource[] = [
 	{ label: "Report of Semi-Expendable Property Issued", endpoint: "rspi-reports", pageHref: "/reports/rspi", identityField: "rspiNo" },
 	{ label: "Report on the Physical Count of Semi-Expendable Property", endpoint: "rpcsp-reports", pageHref: "/reports/rpcsp", identityField: "rpcspNo" },
 	{ label: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", endpoint: "iirusp-reports", pageHref: "/reports/iirusp", identityField: "iiruspNo" },
+	{ label: "Financial Management", endpoint: "lgu-fms", pageHref: "/lgu/fms", identityField: "referenceNo" },
 ]
 
 function buildApiBase() {

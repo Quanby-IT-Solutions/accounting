@@ -17,7 +17,7 @@ import type { V1Inputs } from "@/services/orpc/contract-types"
 type ApprovalDocumentType = V1Inputs["approvalSequence"]["upsert"]["documentType"]
 type ApprovalRole = V1Inputs["approvalSequence"]["upsert"]["steps"][number]["approverRole"]
 
-const docTypeOptions: ApprovalDocumentType[] = ["PR", "RIS", "IAR", "WMR"]
+const docTypeOptions: ApprovalDocumentType[] = ["PR", "RIS", "IAR", "WMR", "LGU_PERMIT", "LGU_BUDGET"]
 const roleOptions: ApprovalRole[] = ["superadmin", "accounting", "supply", "inspection", "enduser"]
 
 function extractRole(user: unknown): string | null {

@@ -3,19 +3,43 @@ import type { ReactNode } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
 import { cn } from "@/core/lib/utils"
 
-export function ModuleSection({ children, className }: { children: ReactNode; className?: string }) {
-	return <section className={cn("p-0", className)}>{children}</section>
+export function ModuleSection({
+	children,
+	className,
+}: {
+	children: ReactNode
+	className?: string
+}) {
+	return <section className={cn("min-w-0 p-0", className)}>{children}</section>
 }
 
-export function ModuleSearchFilterRow({ children, className }: { children: ReactNode; className?: string }) {
+export function ModuleSearchFilterRow({
+	children,
+	className,
+}: {
+	children: ReactNode
+	className?: string
+}) {
 	return <div className={cn("grid gap-2.5 md:grid-cols-4", className)}>{children}</div>
 }
 
-export function ModuleTableShell({ children, className }: { children: ReactNode; className?: string }) {
-	return <div className={cn("mt-4 overflow-x-auto", className)}>{children}</div>
+export function ModuleTableShell({
+	children,
+	className,
+}: {
+	children: ReactNode
+	className?: string
+}) {
+	return <div className={cn("mt-4 max-w-full min-w-0 overflow-x-auto", className)}>{children}</div>
 }
 
-export function ModuleActionRow({ children, className }: { children: ReactNode; className?: string }) {
+export function ModuleActionRow({
+	children,
+	className,
+}: {
+	children: ReactNode
+	className?: string
+}) {
 	return <div className={cn("mt-3 flex flex-wrap gap-2.5", className)}>{children}</div>
 }
 
@@ -38,17 +62,17 @@ export function ModulePagination({
 }) {
 	return (
 		<div className={cn("mt-4 flex flex-wrap items-center justify-between gap-3", className)}>
-			<p className="text-sm font-medium text-muted-foreground">
+			<p className="text-muted-foreground text-sm font-medium">
 				Page {totalPages === 0 ? 0 : page} of {totalPages}
 			</p>
 			<div className="flex flex-wrap items-center gap-2">
 				<div className="flex items-center gap-1.5">
-					<label className="text-xs font-medium text-muted-foreground">Rows</label>
+					<label className="text-muted-foreground text-xs font-medium">Rows</label>
 					<select
 						value={pageSize}
 						onChange={event => onPageSizeChange?.(Number(event.target.value))}
 						disabled={!onPageSizeChange}
-						className="rounded-md border bg-card px-2 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+						className="bg-card rounded-md border px-2 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
 					>
 						{pageSizeOptions.map(option => (
 							<option key={option} value={option}>
@@ -97,33 +121,35 @@ export function ModuleMetricCard({
 }) {
 	const card = (
 		<div
+			data-page-enter-item=""
+			data-page-enter-role="metric"
 			role={onClick ? "button" : undefined}
 			tabIndex={onClick ? 0 : undefined}
 			onClick={onClick}
 			onKeyDown={
 				onClick
 					? event => {
-						if (event.key === "Enter" || event.key === " ") {
-							event.preventDefault()
-							onClick()
+							if (event.key === "Enter" || event.key === " ") {
+								event.preventDefault()
+								onClick()
+							}
 						}
-					}
 					: undefined
 			}
 			className={cn(
-				"psms-metric-card min-h-[112px] rounded-xl border border-border/80 bg-gradient-to-br from-card to-muted/30 p-4 shadow-[0_16px_30px_-24px_rgba(20,26,78,0.5)] dark:shadow-[0_16px_30px_-24px_rgba(0,0,0,0.85)]",
+				"psms-metric-card border-border/80 from-card to-muted/30 min-h-[112px] rounded-xl border bg-gradient-to-br p-4 shadow-[0_16px_30px_-24px_rgba(20,26,78,0.5)] dark:shadow-[0_16px_30px_-24px_rgba(0,0,0,0.85)]",
 				onClick && "cursor-pointer",
-				active && "border-primary/55 ring-1 ring-primary/35",
-				className,
+				active && "border-primary/55 ring-primary/35 ring-1",
+				className
 			)}
 		>
 			<div className="flex items-start justify-between gap-3">
 				<div>
-					<p className="text-sm font-semibold text-muted-foreground">{label}</p>
-					<p className="mt-2 text-3xl font-bold leading-none text-foreground">{value}</p>
+					<p className="text-muted-foreground text-sm font-semibold">{label}</p>
+					<p className="text-foreground mt-2 text-3xl leading-none font-bold">{value}</p>
 				</div>
 				{icon && (
-					<div className="flex h-10 w-10 items-center justify-center rounded-full border border-primary/20 bg-primary/[0.07] text-primary">
+					<div className="border-primary/20 bg-primary/[0.07] text-primary flex h-10 w-10 items-center justify-center rounded-full border">
 						{icon}
 					</div>
 				)}

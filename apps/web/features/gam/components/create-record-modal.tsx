@@ -92,7 +92,7 @@ export function CreateRecordModal({
 					{viewMode ? (
 						<div className="flex h-full min-h-0 flex-col">
 							<div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/50 p-4 md:p-6">
-								<div className="mx-auto max-w-4xl rounded-xl border bg-white shadow-sm">
+								<div className="mx-auto w-full rounded-xl border bg-white shadow-sm">
 										<div className="border-b px-6 py-4">
 											<h3 className="text-lg font-semibold text-slate-800">Document Details</h3>
 											<p className="text-sm text-slate-500">Review document information.</p>

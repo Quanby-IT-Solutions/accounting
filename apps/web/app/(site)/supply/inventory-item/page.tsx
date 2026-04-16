@@ -1,8 +1,8 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import Link from "next/link"
 import type { Route } from "next"
+import Link from "next/link"
 import {
 	AlertCircleIcon,
 	CheckmarkCircle02Icon,
@@ -27,8 +27,8 @@ import {
 } from "@/core/components/ui/dialog"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/core/components/ui/hover-card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
-import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { CentralizedBarcode } from "@/features/gam/components/centralized-barcode"
+import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
@@ -44,14 +44,21 @@ import {
 	receiveReturnedUnitsToAvailable,
 	syncBatchOnHandFromUnits,
 	syncItemsFromUnits,
-	type InventoryUnitRecord,
 	upsertMissingUnitsFromBatches,
+	type InventoryUnitRecord,
 } from "@/features/gam/workflows/inventory-unit-tracking"
 
 type ItemCategory = "Supplies/Materials" | "Semi-Expendable" | "PPE"
 type LifecycleStatus = "Active" | "Unserviceable" | "Lost" | "Damaged" | "Transferred" | "Disposed"
 type StockStatus = "In Stock" | "Low Stock" | "Out of Stock"
-type UnitStatusFilter = "All" | "available" | "issued" | "in_transit_return" | "lost" | "damaged" | "disposed"
+type UnitStatusFilter =
+	| "All"
+	| "available"
+	| "issued"
+	| "in_transit_return"
+	| "lost"
+	| "damaged"
+	| "disposed"
 
 type InventoryItem = {
 	id: string
@@ -374,17 +381,19 @@ function adjustUnitsForPhysicalCount(
 			units.map(unit =>
 				toMarkDisposed.has(unit.unitId)
 					? {
-						...unit,
-						status: "disposed",
-						updatedAt: new Date().toISOString(),
-					}
+							...unit,
+							status: "disposed",
+							updatedAt: new Date().toISOString(),
+						}
 					: unit
 			)
 		)
 	}
 
 	const anchorBatch = availableUnits[0]?.batchNo ?? `ADJ-${context.countDate.replace(/-/g, "")}`
-	const existingForBatch = units.filter(unit => unit.itemCode === key && unit.batchNo === anchorBatch)
+	const existingForBatch = units.filter(
+		unit => unit.itemCode === key && unit.batchNo === anchorBatch
+	)
 	let sequence = Math.max(
 		0,
 		...existingForBatch.map(unit => {
@@ -428,7 +437,9 @@ export default function Page() {
 		collectionKey: "movements-v3",
 		initialValue: [],
 	})
-	const { value: physCounts, setValue: setPhysCounts } = useGamCollectionState<PhysicalCountEntry[]>({
+	const { value: physCounts, setValue: setPhysCounts } = useGamCollectionState<
+		PhysicalCountEntry[]
+	>({
 		moduleKey: "supply-inventory-item",
 		collectionKey: "phys-counts-v3",
 		initialValue: [],
@@ -516,7 +527,9 @@ export default function Page() {
 			const qty = deriveAvailableQuantity(normalizedUnits, item.itemCode)
 			return qty > 0 && qty <= item.minStock
 		}).length
-		const outOfStock = items.filter(item => deriveAvailableQuantity(normalizedUnits, item.itemCode) === 0).length
+		const outOfStock = items.filter(
+			item => deriveAvailableQuantity(normalizedUnits, item.itemCode) === 0
+		).length
 		const issuedUnits = normalizedUnits.filter(unit => unit.status === "issued").length
 
 		return {
@@ -557,7 +570,11 @@ export default function Page() {
 				const item = itemByCode.get(unit.itemCode)
 				const availableQty = deriveAvailableQuantity(normalizedUnits, unit.itemCode)
 				const stockStatus: StockStatus =
-					availableQty <= 0 ? "Out of Stock" : availableQty <= (item?.minStock ?? 0) ? "Low Stock" : "In Stock"
+					availableQty <= 0
+						? "Out of Stock"
+						: availableQty <= (item?.minStock ?? 0)
+							? "Low Stock"
+							: "In Stock"
 				const lifecycleStatus: LifecycleStatus = item?.lifecycleStatus ?? "Active"
 				const alertReasons = itemAlerts.get(unit.itemCode) ?? []
 				return {
@@ -580,14 +597,24 @@ export default function Page() {
 				}
 			})
 			.filter(unit => {
-				const text = `${unit.itemCode} ${unit.description} ${unit.officeWarehouse} ${unit.fundCluster} ${unit.barcode} ${unit.batchNo}`.toLowerCase()
+				const text =
+					`${unit.itemCode} ${unit.description} ${unit.officeWarehouse} ${unit.fundCluster} ${unit.barcode} ${unit.batchNo}`.toLowerCase()
 				const matchedSearch = search.trim().length === 0 || text.includes(search.toLowerCase())
 				const matchedCategory = categoryFilter === "All" || unit.category === categoryFilter
 				const matchedStock = stockFilter === "All" || unit.stockStatus === stockFilter
-				const matchedLifecycle = lifecycleFilter === "All" || unit.lifecycleStatus === lifecycleFilter
+				const matchedLifecycle =
+					lifecycleFilter === "All" || unit.lifecycleStatus === lifecycleFilter
 				return matchedSearch && matchedCategory && matchedStock && matchedLifecycle
 			})
-	}, [normalizedUnits, itemByCode, itemAlerts, search, categoryFilter, stockFilter, lifecycleFilter])
+	}, [
+		normalizedUnits,
+		itemByCode,
+		itemAlerts,
+		search,
+		categoryFilter,
+		stockFilter,
+		lifecycleFilter,
+	])
 
 	const issuedSummaryRows = useMemo(() => {
 		const unitById = new Map(normalizedUnits.map(unit => [unit.unitId, unit]))
@@ -611,7 +638,12 @@ export default function Page() {
 			.filter(row => {
 				if (row.status === "Issued") return true
 				const action = row.endUserActionStatus?.toLowerCase()
-				return action === "return requested" || action === "disposal requested" || action === "loss reported" || action === "damage reported"
+				return (
+					action === "return requested" ||
+					action === "disposal requested" ||
+					action === "loss reported" ||
+					action === "damage reported"
+				)
 			})
 			.flatMap(row => {
 				const item = itemByCode.get(row.stockNo)
@@ -667,13 +699,17 @@ export default function Page() {
 							? fallbackCount === 1
 								? row.barcode
 								: `${row.barcode}-${String(index + 1).padStart(2, "0")}`
-							: `BC-${row.stockNo.replace(/[^A-Z0-9]/gi, "").slice(-4).toUpperCase().padStart(4, "0")}-${String(index + 1).padStart(4, "0")}`),
+							: `BC-${row.stockNo
+									.replace(/[^A-Z0-9]/gi, "")
+									.slice(-4)
+									.toUpperCase()
+									.padStart(4, "0")}-${String(index + 1).padStart(4, "0")}`),
 					batchNo: row.batchAllocations?.[0]?.batchNo ?? "-",
-						status: (row.endUserActionStatus === "Return Requested"
-							? "in_transit_return"
-							: row.status === "Returned"
-								? "received_return"
-								: "issued") as InventoryUnitRecord["status"],
+					status: (row.endUserActionStatus === "Return Requested"
+						? "in_transit_return"
+						: row.status === "Returned"
+							? "received_return"
+							: "issued") as InventoryUnitRecord["status"],
 					issuedAt: row.issuedAt,
 					issuedTo: row.requestedByName,
 					itemCode: row.stockNo,
@@ -825,7 +861,10 @@ export default function Page() {
 				setItemError("At least one batch is required.")
 				return false
 			}
-			const parsedBatchQty = pendingBatches.reduce((sum, batch) => sum + Math.max(0, Math.floor(asNumber(batch.qty))), 0)
+			const parsedBatchQty = pendingBatches.reduce(
+				(sum, batch) => sum + Math.max(0, Math.floor(asNumber(batch.qty))),
+				0
+			)
 			if (parsedBatchQty !== initialQty) {
 				setItemError(
 					`Batch quantities (${parsedBatchQty}) must match Initial Quantity (${initialQty}).`
@@ -845,7 +884,8 @@ export default function Page() {
 				unitCost,
 				quantity: initialQty,
 				minStock,
-				stockStatus: initialQty <= 0 ? "Out of Stock" : initialQty <= minStock ? "Low Stock" : "In Stock",
+				stockStatus:
+					initialQty <= 0 ? "Out of Stock" : initialQty <= minStock ? "Low Stock" : "In Stock",
 				lifecycleStatus: "Active",
 				accountableOfficer: itemForm.accountableOfficer.trim() || undefined,
 				officeAssignment: itemForm.officeAssignment.trim() || undefined,
@@ -891,20 +931,20 @@ export default function Page() {
 			prev.map(item =>
 				item.id === editingItemId
 					? {
-						...item,
-						description: itemForm.description.trim(),
-						category: itemForm.category,
-						uom: itemForm.uom.trim(),
-						fundCluster: itemForm.fundCluster.trim(),
-						officeWarehouse: itemForm.officeWarehouse.trim(),
-						unitCost,
-						minStock,
-						accountableOfficer: itemForm.accountableOfficer.trim() || undefined,
-						officeAssignment: itemForm.officeAssignment.trim() || undefined,
-						propertyDocRef: itemForm.propertyDocRef.trim() || undefined,
-						pickingCriteria: (itemForm.pickingCriteria as "FIFO" | "LIFO" | "FEFO") || undefined,
-						updatedAt: new Date().toISOString(),
-					}
+							...item,
+							description: itemForm.description.trim(),
+							category: itemForm.category,
+							uom: itemForm.uom.trim(),
+							fundCluster: itemForm.fundCluster.trim(),
+							officeWarehouse: itemForm.officeWarehouse.trim(),
+							unitCost,
+							minStock,
+							accountableOfficer: itemForm.accountableOfficer.trim() || undefined,
+							officeAssignment: itemForm.officeAssignment.trim() || undefined,
+							propertyDocRef: itemForm.propertyDocRef.trim() || undefined,
+							pickingCriteria: (itemForm.pickingCriteria as "FIFO" | "LIFO" | "FEFO") || undefined,
+							updatedAt: new Date().toISOString(),
+						}
 					: item
 			)
 		)
@@ -913,11 +953,11 @@ export default function Page() {
 				prev.map(unit =>
 					unit.itemCode === code
 						? {
-							...unit,
-							itemDescription: itemForm.description.trim(),
-							warehouse: itemForm.officeWarehouse.trim(),
-							updatedAt: new Date().toISOString(),
-						}
+								...unit,
+								itemDescription: itemForm.description.trim(),
+								warehouse: itemForm.officeWarehouse.trim(),
+								updatedAt: new Date().toISOString(),
+							}
 						: unit
 				)
 			)
@@ -934,11 +974,14 @@ export default function Page() {
 	}
 
 	function openCountModal(item?: InventoryItem) {
-		const resolved = item ?? items.find(row => deriveAvailableQuantity(normalizedUnits, row.itemCode) > 0)
+		const resolved =
+			item ?? items.find(row => deriveAvailableQuantity(normalizedUnits, row.itemCode) > 0)
 		setCountForm({
 			...EMPTY_COUNT_FORM,
 			itemId: resolved?.id ?? "",
-			physicalQty: String(resolved ? deriveAvailableQuantity(normalizedUnits, resolved.itemCode) : 0),
+			physicalQty: String(
+				resolved ? deriveAvailableQuantity(normalizedUnits, resolved.itemCode) : 0
+			),
 		})
 		setCountError(null)
 		setCountModalOpen(true)
@@ -979,11 +1022,16 @@ export default function Page() {
 	function reconcileCount(entry: PhysicalCountEntry) {
 		const item = itemById.get(entry.itemId)
 		if (!item) return
-		const nextUnits = adjustUnitsForPhysicalCount(normalizedUnits, entry.itemCode, entry.physicalQty, {
-			itemDescription: entry.description,
-			warehouse: item.officeWarehouse,
-			countDate: entry.countDate,
-		})
+		const nextUnits = adjustUnitsForPhysicalCount(
+			normalizedUnits,
+			entry.itemCode,
+			entry.physicalQty,
+			{
+				itemDescription: entry.description,
+				warehouse: item.officeWarehouse,
+				countDate: entry.countDate,
+			}
+		)
 		setUnits(nextUnits)
 		setMovements(prev => [
 			{
@@ -1002,18 +1050,25 @@ export default function Page() {
 			},
 			...prev,
 		])
-		setPhysCounts(prev => prev.map(row => (row.id === entry.id ? { ...row, reconciled: true } : row)))
+		setPhysCounts(prev =>
+			prev.map(row => (row.id === entry.id ? { ...row, reconciled: true } : row))
+		)
 	}
 
 	function markReturnedUnitsAvailable(log: IssuedItemLog) {
 		if (!log.unitIds || log.unitIds.length === 0) return
-		const nextUnits = receiveReturnedUnitsToAvailable(normalizedUnits, log.unitIds, new Date().toISOString())
+		const nextUnits = receiveReturnedUnitsToAvailable(
+			normalizedUnits,
+			log.unitIds,
+			new Date().toISOString()
+		)
 		setUnits(nextUnits)
 	}
 
 	const countSelectedItem = itemById.get(countForm.itemId)
 	const countVariance = countSelectedItem
-		? asNumber(countForm.physicalQty) - deriveAvailableQuantity(normalizedUnits, countSelectedItem.itemCode)
+		? asNumber(countForm.physicalQty) -
+			deriveAvailableQuantity(normalizedUnits, countSelectedItem.itemCode)
 		: null
 
 	const countFormPane = (
@@ -1105,8 +1160,11 @@ export default function Page() {
 				<p>
 					<span className="font-semibold">Physical Qty:</span> {countForm.physicalQty}
 				</p>
-				<p className={`sm:col-span-2 ${countVariance && countVariance !== 0 ? "text-amber-700" : "text-emerald-700"}`}>
-					Variance: {countVariance !== null ? `${countVariance > 0 ? "+" : ""}${countVariance}` : "—"}
+				<p
+					className={`sm:col-span-2 ${countVariance && countVariance !== 0 ? "text-amber-700" : "text-emerald-700"}`}
+				>
+					Variance:{" "}
+					{countVariance !== null ? `${countVariance > 0 ? "+" : ""}${countVariance}` : "—"}
 				</p>
 			</div>
 		</div>
@@ -1188,7 +1246,7 @@ export default function Page() {
 					<TabsList className="h-auto w-full justify-start gap-0 rounded-none border-b bg-transparent p-0">
 						<TabsTrigger
 							value="available"
-							className="rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:border-b-primary data-[state=active]:text-slate-900"
+							className="data-[state=active]:border-b-primary rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900"
 						>
 							Available
 							<span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700">
@@ -1197,7 +1255,7 @@ export default function Page() {
 						</TabsTrigger>
 						<TabsTrigger
 							value="issued"
-							className="rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:border-b-primary data-[state=active]:text-slate-900"
+							className="data-[state=active]:border-b-primary rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900"
 						>
 							Issued
 							<span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
@@ -1258,18 +1316,42 @@ export default function Page() {
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
 									<thead className="bg-slate-50/80">
 										<tr>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Unit ID</th>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Barcode</th>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Item</th>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Batch</th>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Category</th>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Office / WH</th>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Expiry</th>
-											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase">Unit Cost</th>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Status</th>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Lifecycle</th>
-											<th className="px-3 py-2.5 text-center text-[11px] font-semibold uppercase">Alerts</th>
-											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">Actions</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Unit ID
+											</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Barcode
+											</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Item
+											</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Batch
+											</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Category
+											</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Office / WH
+											</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Expiry
+											</th>
+											<th className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase">
+												Unit Cost
+											</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Status
+											</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Lifecycle
+											</th>
+											<th className="px-3 py-2.5 text-center text-[11px] font-semibold uppercase">
+												Alerts
+											</th>
+											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
+												Actions
+											</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -1281,32 +1363,47 @@ export default function Page() {
 												<tr key={unit.unitId} className="border-b align-top hover:bg-slate-50">
 													<td className="px-3 py-2 font-mono text-xs">{unit.unitId}</td>
 													<td className="px-3 py-2">
-														<CentralizedBarcode value={unit.barcode} displayValue={false} height={24} width={1} />
-														<p className="mt-1 text-xs text-muted-foreground">{unit.barcode}</p>
+														<CentralizedBarcode
+															value={unit.barcode}
+															displayValue={false}
+															height={24}
+															width={1}
+														/>
+														<p className="text-muted-foreground mt-1 text-xs">{unit.barcode}</p>
 													</td>
 													<td className="px-3 py-2">
 														<p className="font-medium">{unit.description}</p>
-														<p className="text-xs text-muted-foreground">
+														<p className="text-muted-foreground text-xs">
 															{unit.itemCode} · {unit.uom}
 														</p>
 													</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.batchNo}</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.category}</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">
+													<td className="text-muted-foreground px-3 py-2 text-xs">
+														{unit.batchNo}
+													</td>
+													<td className="text-muted-foreground px-3 py-2 text-xs">
+														{unit.category}
+													</td>
+													<td className="text-muted-foreground px-3 py-2 text-xs">
 														<p>{unit.officeWarehouse}</p>
 														<p className="text-zinc-400">FC: {unit.fundCluster}</p>
 													</td>
-													<td className="px-3 py-2 text-xs">{unit.expiryDate ? formatDate(unit.expiryDate) : "—"}</td>
+													<td className="px-3 py-2 text-xs">
+														{unit.expiryDate ? formatDate(unit.expiryDate) : "—"}
+													</td>
 													<td className="px-3 py-2 text-right text-xs">
 														₱{unit.unitCost.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
 													</td>
 													<td className="px-3 py-2">
-														<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${stockStatusClass(unit.stockStatus)}`}>
+														<span
+															className={`inline-flex rounded-full px-2 py-0.5 text-xs ${stockStatusClass(unit.stockStatus)}`}
+														>
 															{unit.stockStatus}
 														</span>
 													</td>
 													<td className="px-3 py-2">
-														<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${lifecycleClass(unit.lifecycleStatus)}`}>
+														<span
+															className={`inline-flex rounded-full px-2 py-0.5 text-xs ${lifecycleClass(unit.lifecycleStatus)}`}
+														>
 															{unit.lifecycleStatus}
 														</span>
 													</td>
@@ -1335,58 +1432,63 @@ export default function Page() {
 															onView={() => {
 																if (item) setUnitViewerItem(item)
 															}}
-															customActions={[
-																{
-																	label: "View Units",
-																	onClick: () => {
-																		if (item) setUnitViewerItem(item)
+															customActions={
+																[
+																	{
+																		label: "View Units",
+																		onClick: () => {
+																			if (item) setUnitViewerItem(item)
+																		},
 																	},
-																},
-																{
-																	label: "Record Physical Count",
-																	onClick: () => {
-																		if (item) openCountModal(item)
+																	{
+																		label: "Record Physical Count",
+																		onClick: () => {
+																			if (item) openCountModal(item)
+																		},
 																	},
-																},
-																{
-																	label: "View Batches",
-																	onClick: () => {
-																		if (item) setViewBatchesItem(item)
+																	{
+																		label: "View Batches",
+																		onClick: () => {
+																			if (item) setViewBatchesItem(item)
+																		},
 																	},
-																},
-																{
-																	label: "Edit",
-																	onClick: () => {
-																		if (item) openEditItem(item)
+																	{
+																		label: "Edit",
+																		onClick: () => {
+																			if (item) openEditItem(item)
+																		},
 																	},
-																},
-																{
-																	label: "Print Barcode",
-																	onClick: () => {
-																		const selected = itemUnits.find(candidate => candidate.unitId === unit.unitId)
-																		if (selected) setSelectedLabelUnit(selected)
+																	{
+																		label: "Print Barcode",
+																		onClick: () => {
+																			const selected = itemUnits.find(
+																				candidate => candidate.unitId === unit.unitId
+																			)
+																			if (selected) setSelectedLabelUnit(selected)
+																		},
 																	},
-																},
-																item
-																	? {
-																			label: "Mark Returned Units Available",
-																			onClick: () => {
-																				const related = issuedRows.find(row => row.stockNo === item.itemCode)
-																				if (related) markReturnedUnitsAvailable(related)
-																			},
-																		}
-																	: null,
-																{
-																	label: "Delete",
-																	onClick: () => {
-																		if (item) deleteItem(item)
+																	item
+																		? {
+																				label: "Mark Returned Units Available",
+																				onClick: () => {
+																					const related = issuedRows.find(
+																						row => row.stockNo === item.itemCode
+																					)
+																					if (related) markReturnedUnitsAvailable(related)
+																				},
+																			}
+																		: null,
+																	{
+																		label: "Delete",
+																		onClick: () => {
+																			if (item) deleteItem(item)
+																		},
 																	},
-																},
-															].filter(Boolean) as Array<{
-																label: string
-																onClick: (target: unknown) => void
-															}>
-														}
+																].filter(Boolean) as Array<{
+																	label: string
+																	onClick: (target: unknown) => void
+																}>
+															}
 														/>
 													</td>
 												</tr>
@@ -1394,7 +1496,10 @@ export default function Page() {
 										})}
 										{paginatedAvailableRows.length === 0 && (
 											<tr>
-												<td colSpan={12} className="px-3 py-8 text-center text-sm text-muted-foreground">
+												<td
+													colSpan={12}
+													className="text-muted-foreground px-3 py-8 text-center text-sm"
+												>
 													No available inventory items found.
 												</td>
 											</tr>
@@ -1425,19 +1530,32 @@ export default function Page() {
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
 									<thead className="bg-slate-50">
 										<tr>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Count ID</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Count ID
+											</th>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Item</th>
 											<th className="px-3 py-2 text-right text-xs font-semibold uppercase">Book</th>
-											<th className="px-3 py-2 text-right text-xs font-semibold uppercase">Physical</th>
-											<th className="px-3 py-2 text-right text-xs font-semibold uppercase">Variance</th>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Status</th>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Action</th>
+											<th className="px-3 py-2 text-right text-xs font-semibold uppercase">
+												Physical
+											</th>
+											<th className="px-3 py-2 text-right text-xs font-semibold uppercase">
+												Variance
+											</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Status
+											</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Action
+											</th>
 										</tr>
 									</thead>
 									<tbody>
 										{recentCounts.length === 0 && (
 											<tr>
-												<td colSpan={7} className="px-3 py-8 text-center text-sm text-muted-foreground">
+												<td
+													colSpan={7}
+													className="text-muted-foreground px-3 py-8 text-center text-sm"
+												>
 													No physical counts yet.
 												</td>
 											</tr>
@@ -1447,11 +1565,13 @@ export default function Page() {
 												<td className="px-3 py-2 font-mono text-xs">{entry.id}</td>
 												<td className="px-3 py-2">
 													<p className="font-medium">{entry.description}</p>
-													<p className="text-xs text-muted-foreground">{entry.itemCode}</p>
+													<p className="text-muted-foreground text-xs">{entry.itemCode}</p>
 												</td>
 												<td className="px-3 py-2 text-right">{entry.bookQty}</td>
 												<td className="px-3 py-2 text-right">{entry.physicalQty}</td>
-												<td className={`px-3 py-2 text-right font-medium ${entry.variance === 0 ? "text-emerald-600" : "text-amber-600"}`}>
+												<td
+													className={`px-3 py-2 text-right font-medium ${entry.variance === 0 ? "text-emerald-600" : "text-amber-600"}`}
+												>
 													{entry.variance > 0 ? "+" : ""}
 													{entry.variance}
 												</td>
@@ -1471,7 +1591,7 @@ export default function Page() {
 															Reconcile
 														</Button>
 													) : (
-														<span className="text-xs text-muted-foreground">Done</span>
+														<span className="text-muted-foreground text-xs">Done</span>
 													)}
 												</td>
 											</tr>
@@ -1485,10 +1605,13 @@ export default function Page() {
 					<TabsContent value="issued" className="mt-0">
 						<div className="rounded-lg border bg-white p-4">
 							<div className="mb-3 flex items-center justify-between gap-3">
-								<p className="text-sm text-muted-foreground">
+								<p className="text-muted-foreground text-sm">
 									Issued records are tracked at unit level and reflected in Issued Items Tracker.
 								</p>
-								<Link href={"/supply/issued-items" as Route} className="text-sm text-primary underline-offset-4 hover:underline">
+								<Link
+									href={"/supply/issued-items" as Route}
+									className="text-primary text-sm underline-offset-4 hover:underline"
+								>
 									Open Issued Items Tracker
 								</Link>
 							</div>
@@ -1496,22 +1619,39 @@ export default function Page() {
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
 									<thead className="bg-slate-50">
 										<tr>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Unit ID</th>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Barcode</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Unit ID
+											</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Barcode
+											</th>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Item</th>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Batch</th>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Category</th>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Unit Status</th>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Latest Issued At</th>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Issued To</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Category
+											</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Unit Status
+											</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Latest Issued At
+											</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Issued To
+											</th>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">RIS</th>
-											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Tracker Status</th>
+											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+												Tracker Status
+											</th>
 										</tr>
 									</thead>
 									<tbody>
 										{paginatedIssuedRows.length === 0 && (
 											<tr>
-												<td colSpan={10} className="px-3 py-8 text-center text-sm text-muted-foreground">
+												<td
+													colSpan={10}
+													className="text-muted-foreground px-3 py-8 text-center text-sm"
+												>
 													No issued units found.
 												</td>
 											</tr>
@@ -1521,25 +1661,38 @@ export default function Page() {
 												<tr key={`issued-${unit.unitId}`} className="border-b">
 													<td className="px-3 py-2 font-mono text-xs">{unit.unitId}</td>
 													<td className="px-3 py-2">
-														<CentralizedBarcode value={unit.barcode} displayValue={false} height={24} width={1} />
-														<p className="mt-1 text-xs text-muted-foreground">{unit.barcode}</p>
+														<CentralizedBarcode
+															value={unit.barcode}
+															displayValue={false}
+															height={24}
+															width={1}
+														/>
+														<p className="text-muted-foreground mt-1 text-xs">{unit.barcode}</p>
 													</td>
 													<td className="px-3 py-2">
 														<p className="font-medium">{unit.description}</p>
-														<p className="text-xs text-muted-foreground">{unit.itemCode}</p>
+														<p className="text-muted-foreground text-xs">{unit.itemCode}</p>
 													</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.batchNo}</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.category}</td>
+													<td className="text-muted-foreground px-3 py-2 text-xs">
+														{unit.batchNo}
+													</td>
+													<td className="text-muted-foreground px-3 py-2 text-xs">
+														{unit.category}
+													</td>
 													<td className="px-3 py-2 text-xs">
-														<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${unitStatusClass(unit.status)}`}>
+														<span
+															className={`inline-flex rounded-full px-2 py-0.5 text-xs ${unitStatusClass(unit.status)}`}
+														>
 															{unit.status}
 														</span>
 													</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.issuedAt ? formatDateTime(unit.issuedAt) : "—"}</td>
-													<td className="px-3 py-2 text-xs text-muted-foreground">{unit.issuedTo || "—"}</td>
-													<td className="px-3 py-2 text-xs">
-														{unit.risNo ?? "—"}
+													<td className="text-muted-foreground px-3 py-2 text-xs">
+														{unit.issuedAt ? formatDateTime(unit.issuedAt) : "—"}
 													</td>
+													<td className="text-muted-foreground px-3 py-2 text-xs">
+														{unit.issuedTo || "—"}
+													</td>
+													<td className="px-3 py-2 text-xs">{unit.risNo ?? "—"}</td>
 													<td className="px-3 py-2 text-xs">
 														{unit.trackerAction ?? unit.trackerStatus ?? "—"}
 													</td>
@@ -1572,7 +1725,7 @@ export default function Page() {
 								<p className="text-base font-semibold">
 									{itemModalMode === "create" ? "Register Inventory Item" : "Edit Inventory Item"}
 								</p>
-								<p className="mt-0.5 text-sm text-muted-foreground">
+								<p className="text-muted-foreground mt-0.5 text-sm">
 									{itemModalMode === "create"
 										? "Create item and serialized unit barcodes per quantity."
 										: `Editing ${itemForm.itemCode}`}
@@ -1633,20 +1786,29 @@ export default function Page() {
 
 							<div className="grid gap-3 sm:grid-cols-2">
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">Item Code *</label>
+									<label className="mb-1 block text-xs font-medium text-slate-600">
+										Item Code *
+									</label>
 									<input
 										value={itemForm.itemCode}
-										onChange={event => setItemForm(prev => ({ ...prev, itemCode: event.target.value }))}
+										onChange={event =>
+											setItemForm(prev => ({ ...prev, itemCode: event.target.value }))
+										}
 										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
 										disabled={itemModalMode === "edit"}
 									/>
 								</div>
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">Category *</label>
+									<label className="mb-1 block text-xs font-medium text-slate-600">
+										Category *
+									</label>
 									<select
 										value={itemForm.category}
 										onChange={event =>
-											setItemForm(prev => ({ ...prev, category: event.target.value as ItemCategory }))
+											setItemForm(prev => ({
+												...prev,
+												category: event.target.value as ItemCategory,
+											}))
 										}
 										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
 									>
@@ -1658,10 +1820,14 @@ export default function Page() {
 							</div>
 
 							<div>
-								<label className="mb-1 block text-xs font-medium text-slate-600">Description *</label>
+								<label className="mb-1 block text-xs font-medium text-slate-600">
+									Description *
+								</label>
 								<input
 									value={itemForm.description}
-									onChange={event => setItemForm(prev => ({ ...prev, description: event.target.value }))}
+									onChange={event =>
+										setItemForm(prev => ({ ...prev, description: event.target.value }))
+									}
 									className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
 								/>
 							</div>
@@ -1682,7 +1848,9 @@ export default function Page() {
 										min={0}
 										step="0.01"
 										value={itemForm.unitCost}
-										onChange={event => setItemForm(prev => ({ ...prev, unitCost: event.target.value }))}
+										onChange={event =>
+											setItemForm(prev => ({ ...prev, unitCost: event.target.value }))
+										}
 										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
 									/>
 								</div>
@@ -1692,23 +1860,31 @@ export default function Page() {
 										type="number"
 										min={0}
 										value={itemForm.minStock}
-										onChange={event => setItemForm(prev => ({ ...prev, minStock: event.target.value }))}
+										onChange={event =>
+											setItemForm(prev => ({ ...prev, minStock: event.target.value }))
+										}
 										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
 									/>
 								</div>
 							</div>
 
-							<div className="grid gap-3 sm:grid-cols-3">
+							<div className="grid gap-3 sm:grid-cols-4">
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">Fund Cluster *</label>
+									<label className="mb-1 block text-xs font-medium text-slate-600">
+										Fund Cluster *
+									</label>
 									<input
 										value={itemForm.fundCluster}
-										onChange={event => setItemForm(prev => ({ ...prev, fundCluster: event.target.value }))}
+										onChange={event =>
+											setItemForm(prev => ({ ...prev, fundCluster: event.target.value }))
+										}
 										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
 									/>
 								</div>
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">Office / Warehouse *</label>
+									<label className="mb-1 block text-xs font-medium text-slate-600">
+										Office / Warehouse *
+									</label>
 									<input
 										value={itemForm.officeWarehouse}
 										onChange={event =>
@@ -1717,9 +1893,28 @@ export default function Page() {
 										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
 									/>
 								</div>
+								<div>
+									<label className="mb-1 block text-xs font-medium text-slate-600">
+										Picking Criteria
+									</label>
+									<select
+										value={itemForm.pickingCriteria}
+										onChange={event =>
+											setItemForm(prev => ({ ...prev, pickingCriteria: event.target.value }))
+										}
+										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+									>
+										<option value="">Auto (item/rule-based)</option>
+										<option value="FIFO">FIFO - Oldest first</option>
+										<option value="LIFO">LIFO - Newest first</option>
+										<option value="FEFO">FEFO - Expires soonest</option>
+									</select>
+								</div>
 								{itemModalMode === "create" && (
 									<div>
-										<label className="mb-1 block text-xs font-medium text-slate-600">Initial Quantity *</label>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Initial Quantity *
+										</label>
 										<input
 											type="number"
 											min={0}
@@ -1737,7 +1932,9 @@ export default function Page() {
 							{needsAccountability && (
 								<div className="grid gap-3 sm:grid-cols-3">
 									<div>
-										<label className="mb-1 block text-xs font-medium text-slate-600">Accountable Officer</label>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Accountable Officer
+										</label>
 										<input
 											value={itemForm.accountableOfficer}
 											onChange={event =>
@@ -1747,7 +1944,9 @@ export default function Page() {
 										/>
 									</div>
 									<div>
-										<label className="mb-1 block text-xs font-medium text-slate-600">Office Assignment</label>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Office Assignment
+										</label>
 										<input
 											value={itemForm.officeAssignment}
 											onChange={event =>
@@ -1757,7 +1956,9 @@ export default function Page() {
 										/>
 									</div>
 									<div>
-										<label className="mb-1 block text-xs font-medium text-slate-600">ICS/PAR Ref</label>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											ICS/PAR Ref
+										</label>
 										<input
 											value={itemForm.propertyDocRef}
 											onChange={event =>
@@ -1772,7 +1973,9 @@ export default function Page() {
 							{itemModalMode === "create" && (
 								<div className="space-y-3 rounded-lg border border-slate-200 p-4">
 									<div className="flex items-center justify-between">
-										<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Batch / Lot Tracking</p>
+										<p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+											Batch / Lot Tracking
+										</p>
 										<span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-600">
 											Required
 										</span>
@@ -1846,7 +2049,9 @@ export default function Page() {
 																<button
 																	type="button"
 																	onClick={() =>
-																		setPendingBatches(prev => prev.filter((_, rowIndex) => rowIndex !== index))
+																		setPendingBatches(prev =>
+																			prev.filter((_, rowIndex) => rowIndex !== index)
+																		)
 																	}
 																	className="text-rose-600 hover:underline"
 																>
@@ -1865,7 +2070,10 @@ export default function Page() {
 									<p className="text-xs text-slate-600">
 										Initial Qty: <strong>{itemForm.quantity || 0}</strong> · Batch total:{" "}
 										<strong>
-											{pendingBatches.reduce((sum, batch) => sum + Math.max(0, Math.floor(asNumber(batch.qty))), 0)}
+											{pendingBatches.reduce(
+												(sum, batch) => sum + Math.max(0, Math.floor(asNumber(batch.qty))),
+												0
+											)}
 										</strong>
 									</p>
 								</div>
@@ -1894,7 +2102,7 @@ export default function Page() {
 									if (saved) setItemModalOpen(false)
 								}}
 								disabled={itemSaving}
-								className="rounded-lg bg-primary px-5 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:opacity-70"
+								className="bg-primary hover:bg-primary/90 rounded-lg px-5 py-2 text-sm font-medium text-white disabled:opacity-70"
 							>
 								{itemSaving
 									? "Saving..."
@@ -1934,7 +2142,8 @@ export default function Page() {
 				<DialogContent className="sm:max-w-5xl">
 					<DialogHeader>
 						<DialogTitle>
-							Serialized Units — {unitViewerItem?.itemCode} {unitViewerItem ? `(${unitViewerItem.description})` : ""}
+							Serialized Units — {unitViewerItem?.itemCode}{" "}
+							{unitViewerItem ? `(${unitViewerItem.description})` : ""}
 						</DialogTitle>
 						<DialogDescription>
 							Each quantity unit has its own barcode and lifecycle status.
@@ -1955,7 +2164,9 @@ export default function Page() {
 								<option value="damaged">Damaged</option>
 								<option value="disposed">Disposed</option>
 							</select>
-							<p className="text-xs text-muted-foreground">Showing {unitViewerRows.length} unit(s)</p>
+							<p className="text-muted-foreground text-xs">
+								Showing {unitViewerRows.length} unit(s)
+							</p>
 						</div>
 						<div className="max-h-[60vh] overflow-auto rounded-md border">
 							<table className="min-w-full divide-y divide-gray-200 text-sm">
@@ -1973,7 +2184,10 @@ export default function Page() {
 								<tbody>
 									{unitViewerRows.length === 0 && (
 										<tr>
-											<td colSpan={7} className="px-3 py-8 text-center text-sm text-muted-foreground">
+											<td
+												colSpan={7}
+												className="text-muted-foreground px-3 py-8 text-center text-sm"
+											>
 												No units found for this filter.
 											</td>
 										</tr>
@@ -1982,19 +2196,26 @@ export default function Page() {
 										<tr key={unit.unitId} className="border-b align-top">
 											<td className="px-3 py-2 font-mono text-xs">{unit.unitId}</td>
 											<td className="px-3 py-2">
-												<CentralizedBarcode value={unit.barcode} height={24} width={1} fontSize={10} />
-												<p className="mt-1 text-[11px] text-muted-foreground">{unit.barcode}</p>
+												<CentralizedBarcode
+													value={unit.barcode}
+													height={24}
+													width={1}
+													fontSize={10}
+												/>
+												<p className="text-muted-foreground mt-1 text-[11px]">{unit.barcode}</p>
 											</td>
 											<td className="px-3 py-2 text-xs">{unit.batchNo}</td>
 											<td className="px-3 py-2 text-xs">
-												<span className={`inline-flex rounded-full px-2 py-0.5 ${unitStatusClass(unit.status)}`}>
+												<span
+													className={`inline-flex rounded-full px-2 py-0.5 ${unitStatusClass(unit.status)}`}
+												>
 													{unit.status}
 												</span>
 											</td>
-											<td className="px-3 py-2 text-xs text-muted-foreground">
+											<td className="text-muted-foreground px-3 py-2 text-xs">
 												{unit.expiryDate ? formatDate(unit.expiryDate) : "No expiry"}
 											</td>
-											<td className="px-3 py-2 text-xs text-muted-foreground">
+											<td className="text-muted-foreground px-3 py-2 text-xs">
 												{unit.issuedAt ? formatDateTime(unit.issuedAt) : "—"}
 											</td>
 											<td className="px-3 py-2">
@@ -2034,12 +2255,19 @@ export default function Page() {
 					</DialogHeader>
 					{selectedLabelUnit ? (
 						<div className="space-y-3 rounded-lg border bg-white p-4 text-center">
-							<p className="text-xs text-muted-foreground">{selectedLabelUnit.itemDescription}</p>
-							<CentralizedBarcode value={selectedLabelUnit.barcode} width={1.3} height={52} fontSize={10} />
+							<p className="text-muted-foreground text-xs">{selectedLabelUnit.itemDescription}</p>
+							<CentralizedBarcode
+								value={selectedLabelUnit.barcode}
+								width={1.3}
+								height={52}
+								fontSize={10}
+							/>
 							<p className="font-mono text-xs text-slate-700">{selectedLabelUnit.barcode}</p>
-							<p className="text-xs text-muted-foreground">
+							<p className="text-muted-foreground text-xs">
 								Batch: {selectedLabelUnit.batchNo}
-								{selectedLabelUnit.expiryDate ? ` · Exp ${formatDate(selectedLabelUnit.expiryDate)}` : ""}
+								{selectedLabelUnit.expiryDate
+									? ` · Exp ${formatDate(selectedLabelUnit.expiryDate)}`
+									: ""}
 							</p>
 						</div>
 					) : null}
@@ -2057,7 +2285,7 @@ export default function Page() {
 						<div className="flex items-start justify-between border-b px-6 py-4">
 							<div>
 								<p className="text-base font-semibold">Batch / Lot Tracking</p>
-								<p className="mt-0.5 text-sm text-muted-foreground">
+								<p className="text-muted-foreground mt-0.5 text-sm">
 									{viewBatchesItem.itemCode} — {viewBatchesItem.description}
 								</p>
 							</div>
@@ -2074,9 +2302,13 @@ export default function Page() {
 								<thead className="bg-slate-50">
 									<tr>
 										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Batch</th>
-										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Mfg Date</th>
+										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
+											Mfg Date
+										</th>
 										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Expiry</th>
-										<th className="px-3 py-2 text-right text-xs font-semibold uppercase">On Hand</th>
+										<th className="px-3 py-2 text-right text-xs font-semibold uppercase">
+											On Hand
+										</th>
 										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Status</th>
 									</tr>
 								</thead>
@@ -2084,22 +2316,28 @@ export default function Page() {
 									{batchLots
 										.filter(batch => batch.itemCode === viewBatchesItem.itemCode)
 										.sort((a, b) => {
-											const aTime = a.expiryDate ? new Date(a.expiryDate).getTime() : Number.MAX_SAFE_INTEGER
-											const bTime = b.expiryDate ? new Date(b.expiryDate).getTime() : Number.MAX_SAFE_INTEGER
+											const aTime = a.expiryDate
+												? new Date(a.expiryDate).getTime()
+												: Number.MAX_SAFE_INTEGER
+											const bTime = b.expiryDate
+												? new Date(b.expiryDate).getTime()
+												: Number.MAX_SAFE_INTEGER
 											return aTime - bTime
 										})
 										.map(batch => (
 											<tr key={batch.id} className="border-b">
 												<td className="px-3 py-2 font-mono text-xs">{batch.batchNo}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground">
+												<td className="text-muted-foreground px-3 py-2 text-xs">
 													{batch.mfgDate ? formatDate(batch.mfgDate) : "—"}
 												</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground">
+												<td className="text-muted-foreground px-3 py-2 text-xs">
 													{batch.expiryDate ? formatDate(batch.expiryDate) : "No expiry"}
 												</td>
 												<td className="px-3 py-2 text-right font-medium">{batch.onHand}</td>
 												<td className="px-3 py-2">
-													<span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${batchStatusClass(batch.status)}`}>
+													<span
+														className={`inline-flex rounded-full px-2 py-0.5 text-xs ${batchStatusClass(batch.status)}`}
+													>
 														{batch.status}
 													</span>
 												</td>

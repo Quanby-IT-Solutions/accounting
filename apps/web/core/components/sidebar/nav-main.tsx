@@ -93,6 +93,8 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 
 export const endUserNavItems: NavMainItem[] = [
 	{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
+	{ title: "PPMP", url: "/enduser/ppmp", icon: ClipboardList, badge: "PPMP" },
+	{ title: "APP", url: "/enduser/app", icon: ClipboardList, badge: "APP" },
 	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, badge: "PR" },
 	{ title: "Requisition and Issue Slip", url: "/reports/ris", icon: ClipboardList, badge: "RIS" },
 	{ title: "My Issued Items", url: "/enduser/my-items", icon: BookOpen },
@@ -101,6 +103,8 @@ export const endUserNavItems: NavMainItem[] = [
 
 export const supplyNavItems: NavMainItem[] = [
 	{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
+	{ title: "PPMP", url: "/enduser/ppmp", icon: ClipboardList, badge: "PPMP" },
+	{ title: "APP", url: "/enduser/app", icon: ClipboardList, badge: "APP" },
 	{ title: "Inventory Item", url: "/supply/inventory-item", icon: BookOpen },
 	{ title: "Batch and Expiry Monitoring", url: "/supply/batch-expiry-monitoring", icon: Bell },
 	{ title: "Inventory Depreciation", url: "/supply/depreciation", icon: ClipboardList },
@@ -123,6 +127,16 @@ export const inspectionNavItems: NavMainItem[] = [
 
 export const accountingNavItems: NavMainItem[] = [
 	{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
+	{ title: "Accounting FMIS", url: "/accounting", icon: BookOpen, badge: "FMIS" },
+	{ title: "General Ledger", url: "/accounting/general-ledger", icon: ClipboardList, badge: "GL" },
+	{ title: "Accounts Payable", url: "/accounting/accounts-payable", icon: ClipboardList, badge: "AP" },
+	{ title: "Accounts Receivable", url: "/accounting/accounts-receivable", icon: ClipboardList, badge: "AR" },
+	{ title: "Finance & Treasury", url: "/accounting/finance", icon: ClipboardList, badge: "FIN" },
+	{ title: "Budgeting & Forecasting", url: "/accounting/budgeting-and-forecasting", icon: ClipboardList, badge: "BUD" },
+	{ title: "Tax Management", url: "/accounting/tax-management", icon: ClipboardList, badge: "TAX" },
+	{ title: "Reconciliation", url: "/accounting/reconciliation", icon: ClipboardList, badge: "REC" },
+	{ title: "Billing & Collections", url: "/accounting/billing-and-collections", icon: ClipboardList, badge: "BC" },
+	{ title: "Financial Reporting", url: "/accounting/financial-reporting-other-reports-generation", icon: BookOpen, badge: "FR" },
 	{ title: "Inventory Depreciation", url: "/supply/depreciation", icon: ClipboardList },
 	{ title: "Compile Reports", url: "/reports/compile-reports", icon: BookOpen },
 	{ title: "Inspection and Acceptance Report", url: "/reports/iar", icon: ClipboardCheck, badge: "IAR" },
@@ -172,6 +186,17 @@ export const superadminNavItems: NavMainItem[] = [
 	{ title: "User Management", url: "/superadmin/user-management", icon: User },
 	{ title: "Department", url: "/superadmin/department", icon: Building },
 	{ title: "Audit Trails", url: "/superadmin/audit-trails", icon: Award },
+]
+
+export const lguNavItems: NavMainItem[] = [
+	{ title: "Permits & Clearances", url: "/lgu/permits", icon: ClipboardCheck, badge: "LGU" },
+	{ title: "Financial Management", url: "/lgu/fms", icon: BookOpen, badge: "FMS" },
+	{ title: "Budget Proposals", url: "/lgu/fms/budget-proposals", icon: ClipboardList, badge: "FMS" },
+	{ title: "Budget Allocations", url: "/lgu/fms/budget-allocations", icon: ClipboardList, badge: "FMS" },
+	{ title: "Fund Releases", url: "/lgu/fms/fund-releases", icon: ClipboardList, badge: "FMS" },
+	{ title: "Revenue Collections", url: "/lgu/fms/revenue-collections", icon: ClipboardList, badge: "FMS" },
+	{ title: "Expenditure Reports", url: "/lgu/fms/expenditure-reports", icon: ClipboardList, badge: "FMS" },
+	{ title: "Audit Reports", url: "/lgu/fms/audit-reports", icon: ClipboardList, badge: "FMS" },
 ]
 
 export const mainNavItems: NavMainItem[] = [

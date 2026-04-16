@@ -657,7 +657,7 @@ export default async function Page() {
 }
 
 async function Sidebar() {
-  const items = await fetchSidebarItems()
+  const items = await fetcHSIdebarItems()
   return <nav>{items.map(renderItem)}</nav>
 }
 ```
@@ -671,7 +671,7 @@ async function Header() {
 }
 
 async function Sidebar() {
-  const items = await fetchSidebarItems()
+  const items = await fetcHSIdebarItems()
   return <nav>{items.map(renderItem)}</nav>
 }
 
@@ -699,7 +699,7 @@ async function Layout({ children }: { children: ReactNode }) {
 }
 
 async function Sidebar() {
-  const items = await fetchSidebarItems()
+  const items = await fetcHSIdebarItems()
   return <nav>{items.map(renderItem)}</nav>
 }
 

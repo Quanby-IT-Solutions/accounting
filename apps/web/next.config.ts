@@ -26,6 +26,7 @@ function resolveBackendApiV1Base() {
 const config: NextConfig = {
 	typedRoutes: true,
 	output: "standalone",
+	devIndicators: false,
 
 	/** Enables hot reloading for local packages without a build step */
 	transpilePackages: [
@@ -40,9 +41,9 @@ const config: NextConfig = {
 	typescript: { ignoreBuildErrors: true },
 	reactCompiler: true,
 
-	devIndicators: {
-		position: "bottom-right",
-	},
+	// devIndicators: {
+	// 	position: "bottom-right",
+	// },
 
 	async rewrites() {
 		const backendApiV1Base = resolveBackendApiV1Base()

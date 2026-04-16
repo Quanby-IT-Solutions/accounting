@@ -39,8 +39,8 @@ export function Navbar() {
               className="relative w-8 h-8 shrink-0"
             >
               <Image
-                src="/pcic.png"
-                alt="PCIC Logo"
+                src="/HSI.png"
+                alt="HSI Logo"
                 fill
                 className="object-contain"
                 priority
@@ -48,10 +48,10 @@ export function Navbar() {
             </motion.div>
             <div className="flex flex-col leading-tight">
               <span className="font-bold text-sm tracking-tight text-foreground">
-                PCIC
+                HSI
               </span>
               <span className="text-[10px] text-muted-foreground tracking-wide">
-                Inventory Management
+                Financial Management
               </span>
             </div>
           </Link>

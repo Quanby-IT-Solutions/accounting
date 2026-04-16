@@ -4,10 +4,6 @@
 @custom-variant dark (&:is(.dark *));
 
 
-@import "tailwindcss";
-
-@custom-variant dark (&:is(.dark *));
-
 :root {
   --background: rgb(255, 255, 255);
   --foreground: rgb(15, 20, 25);
@@ -15,24 +11,24 @@
   --card-foreground: rgb(15, 20, 25);
   --popover: rgb(255, 255, 255);
   --popover-foreground: rgb(15, 20, 25);
-  --primary: rgb(30, 157, 241);
+  --primary: rgb(241, 205, 30);
   --primary-foreground: rgb(255, 255, 255);
   --secondary: rgb(15, 20, 25);
   --secondary-foreground: rgb(255, 255, 255);
   --muted: rgb(229, 229, 230);
   --muted-foreground: rgb(15, 20, 25);
   --accent: rgb(227, 236, 246);
-  --accent-foreground: rgb(30, 157, 241);
+  --accent-foreground: rgb(241, 205, 30);
   --destructive: rgb(244, 33, 46);
   --destructive-foreground: rgb(255, 255, 255);
   --border: rgb(225, 234, 239);
   --input: rgb(247, 249, 250);
-  --ring: rgb(29, 161, 242);
-  --chart-1: rgb(30, 157, 241);
+  --ring: rgb(241, 205, 30);
+  --chart-1: rgb(241, 205, 30);
   --chart-2: rgb(0, 184, 122);
   --chart-3: rgb(247, 185, 40);
   --chart-4: rgb(23, 191, 99);
-  --chart-5: rgb(224, 36, 94);
+  --chart-5: rgb(181, 151, 3);
   --sidebar: rgb(247, 248, 248);
   --sidebar-foreground: rgb(15, 20, 25);
   --sidebar-primary: rgb(30, 157, 241);
@@ -61,6 +57,46 @@
   --shadow-2xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
   --tracking-normal: 0em;
   --spacing: 0.25rem;
+  --color-green-50: color-mix(in srgb, var(--primary) 8%, var(--background));
+  --color-green-100: color-mix(in srgb, var(--primary) 14%, var(--background));
+  --color-green-200: color-mix(in srgb, var(--primary) 24%, var(--background));
+  --color-green-300: color-mix(in srgb, var(--primary) 40%, var(--background));
+  --color-green-400: color-mix(in srgb, var(--primary) 68%, var(--background));
+  --color-green-500: var(--primary);
+  --color-green-600: color-mix(in srgb, var(--primary) 88%, var(--foreground));
+  --color-green-700: color-mix(in srgb, var(--primary) 72%, var(--foreground));
+  --color-green-800: color-mix(in srgb, var(--primary) 58%, var(--foreground));
+  --color-green-900: color-mix(in srgb, var(--primary) 44%, var(--foreground));
+  --color-green-950: color-mix(in srgb, var(--primary) 30%, var(--foreground));
+  --color-emerald-50: var(--color-green-50);
+  --color-emerald-100: var(--color-green-100);
+  --color-emerald-200: var(--color-green-200);
+  --color-emerald-300: var(--color-green-300);
+  --color-emerald-400: var(--color-green-400);
+  --color-emerald-500: var(--color-green-500);
+  --color-emerald-600: var(--color-green-600);
+  --color-emerald-700: var(--color-green-700);
+  --color-emerald-800: var(--color-green-800);
+  --color-emerald-900: var(--color-green-900);
+  --color-emerald-950: var(--color-green-950);
+  --color-teal-50: var(--color-green-50);
+  --color-teal-100: var(--color-green-100);
+  --color-teal-200: var(--color-green-200);
+  --color-teal-400: var(--color-green-400);
+  --color-teal-500: var(--color-green-500);
+  --color-teal-600: var(--color-green-600);
+  --color-teal-700: var(--color-green-700);
+  --color-teal-950: var(--color-green-950);
+  --color-cyan-50: var(--color-green-50);
+  --color-cyan-100: var(--color-green-100);
+  --color-cyan-200: var(--color-green-200);
+  --color-cyan-300: var(--color-green-300);
+  --color-cyan-400: var(--color-green-400);
+  --color-cyan-500: var(--color-green-500);
+  --color-cyan-600: var(--color-green-600);
+  --color-cyan-700: var(--color-green-700);
+  --color-cyan-800: var(--color-green-800);
+  --color-cyan-950: var(--color-green-950);
 }
 
 .dark {
@@ -70,20 +106,20 @@
   --card-foreground: rgb(217, 217, 217);
   --popover: rgb(0, 0, 0);
   --popover-foreground: rgb(231, 233, 234);
-  --primary: rgb(28, 156, 240);
+  --primary: rgb(241, 205, 30);
   --primary-foreground: rgb(255, 255, 255);
   --secondary: rgb(240, 243, 244);
   --secondary-foreground: rgb(15, 20, 25);
   --muted: rgb(24, 24, 24);
   --muted-foreground: rgb(114, 118, 122);
-  --accent: rgb(6, 22, 34);
-  --accent-foreground: rgb(28, 156, 240);
+  --accent: rgb(71, 60, 0);
+  --accent-foreground: rgb(241, 205, 30);
   --destructive: rgb(244, 33, 46);
   --destructive-foreground: rgb(255, 255, 255);
   --border: rgb(36, 38, 40);
   --input: rgb(34, 48, 60);
-  --ring: rgb(29, 161, 242);
-  --chart-1: rgb(30, 157, 241);
+  --ring: rgb(241, 205, 30);
+  --chart-1: rgb(241, 205, 30);
   --chart-2: rgb(0, 184, 122);
   --chart-3: rgb(247, 185, 40);
   --chart-4: rgb(23, 191, 99);
@@ -114,6 +150,46 @@
   --shadow-lg: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 4px 6px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
   --shadow-xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00), 0px 8px 10px -1px hsl(202.8169 89.1213% 53.1373% / 0.00);
   --shadow-2xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
+  --color-green-50: color-mix(in srgb, var(--primary) 10%, var(--background));
+  --color-green-100: color-mix(in srgb, var(--primary) 16%, var(--background));
+  --color-green-200: color-mix(in srgb, var(--primary) 24%, var(--background));
+  --color-green-300: color-mix(in srgb, var(--primary) 34%, var(--background));
+  --color-green-400: color-mix(in srgb, var(--primary) 48%, var(--foreground));
+  --color-green-500: var(--primary);
+  --color-green-600: color-mix(in srgb, var(--primary) 88%, var(--foreground));
+  --color-green-700: color-mix(in srgb, var(--primary) 74%, var(--foreground));
+  --color-green-800: color-mix(in srgb, var(--primary) 62%, var(--foreground));
+  --color-green-900: color-mix(in srgb, var(--primary) 50%, var(--foreground));
+  --color-green-950: color-mix(in srgb, var(--primary) 38%, var(--foreground));
+  --color-emerald-50: var(--color-green-50);
+  --color-emerald-100: var(--color-green-100);
+  --color-emerald-200: var(--color-green-200);
+  --color-emerald-300: var(--color-green-300);
+  --color-emerald-400: var(--color-green-400);
+  --color-emerald-500: var(--color-green-500);
+  --color-emerald-600: var(--color-green-600);
+  --color-emerald-700: var(--color-green-700);
+  --color-emerald-800: var(--color-green-800);
+  --color-emerald-900: var(--color-green-900);
+  --color-emerald-950: var(--color-green-950);
+  --color-teal-50: var(--color-green-50);
+  --color-teal-100: var(--color-green-100);
+  --color-teal-200: var(--color-green-200);
+  --color-teal-400: var(--color-green-400);
+  --color-teal-500: var(--color-green-500);
+  --color-teal-600: var(--color-green-600);
+  --color-teal-700: var(--color-green-700);
+  --color-teal-950: var(--color-green-950);
+  --color-cyan-50: var(--color-green-50);
+  --color-cyan-100: var(--color-green-100);
+  --color-cyan-200: var(--color-green-200);
+  --color-cyan-300: var(--color-green-300);
+  --color-cyan-400: var(--color-green-400);
+  --color-cyan-500: var(--color-green-500);
+  --color-cyan-600: var(--color-green-600);
+  --color-cyan-700: var(--color-green-700);
+  --color-cyan-800: var(--color-green-800);
+  --color-cyan-950: var(--color-green-950);
 }
 
 @theme inline {
@@ -167,15 +243,6 @@
   --shadow-lg: var(--shadow-lg);
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
-}
-
-@layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground;
-  }
 }
 
 

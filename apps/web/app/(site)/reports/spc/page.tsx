@@ -10,8 +10,8 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -118,12 +118,30 @@ interface SpcForm {
 }
 
 const EMPTY_FORM: SpcForm = {
-	spcNo: "", entityName: "", fundCluster: "", semiExpendableProperty: "",
-	semiExpendablePropertyNumber: "", itemCode: "", itemName: "", description: "",
-	warehouse: "", stockNo: "", unit: "", unitCost: "", onHandQty: "",
-	entryDate: "", reference: "", receiptQty: "", receiptUnitCost: "",
-	receiptTotalCost: "", itemNo: "", issueTransferDisposalQty: "",
-	issueTransferDisposalOfficeOfficer: "", balanceQty: "", amount: "", remarks: "",
+	spcNo: "",
+	entityName: "",
+	fundCluster: "",
+	semiExpendableProperty: "",
+	semiExpendablePropertyNumber: "",
+	itemCode: "",
+	itemName: "",
+	description: "",
+	warehouse: "",
+	stockNo: "",
+	unit: "",
+	unitCost: "",
+	onHandQty: "",
+	entryDate: "",
+	reference: "",
+	receiptQty: "",
+	receiptUnitCost: "",
+	receiptTotalCost: "",
+	itemNo: "",
+	issueTransferDisposalQty: "",
+	issueTransferDisposalOfficeOfficer: "",
+	balanceQty: "",
+	amount: "",
+	remarks: "",
 }
 
 function generateSpcNo(count: number) {
@@ -132,20 +150,33 @@ function generateSpcNo(count: number) {
 
 function fmtDate(val: string) {
 	if (!val) return "-"
-	try { return new Date(val).toLocaleDateString("en-PH") } catch { return val }
+	try {
+		return new Date(val).toLocaleDateString("en-PH")
+	} catch {
+		return val
+	}
 }
 
 function fmtDateTime(val: string) {
 	if (!val) return "-"
-	try { return new Date(val).toLocaleString("en-PH") } catch { return val }
+	try {
+		return new Date(val).toLocaleString("en-PH")
+	} catch {
+		return val
+	}
 }
 
 function statusClassName(status: SpcStatus) {
-	if (status === "Approved") return "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
-	if (status === "Submitted") return "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
-	if (status === "Closed") return "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300"
-	if (status === "Returned") return "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
-	if (status === "Cancelled") return "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300"
+	if (status === "Approved")
+		return "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+	if (status === "Submitted")
+		return "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+	if (status === "Closed")
+		return "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300"
+	if (status === "Returned")
+		return "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+	if (status === "Cancelled")
+		return "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300"
 	return "bg-slate-100 text-slate-700 dark:bg-slate-700/60 dark:text-slate-300"
 }
 
@@ -156,7 +187,8 @@ function toSpcRecord(raw: any): SpcRecord {
 		entityName: raw.entityName ?? raw.entity_name ?? "",
 		fundCluster: raw.fundCluster ?? raw.fund_cluster ?? "",
 		semiExpendableProperty: raw.semiExpendableProperty ?? raw.semi_expendable_property ?? "",
-		semiExpendablePropertyNumber: raw.semiExpendablePropertyNumber ?? raw.semi_expendable_property_number ?? "",
+		semiExpendablePropertyNumber:
+			raw.semiExpendablePropertyNumber ?? raw.semi_expendable_property_number ?? "",
 		itemCode: raw.itemCode ?? raw.item_code ?? "",
 		itemName: raw.itemName ?? raw.item_name ?? "",
 		description: raw.description ?? "",
@@ -176,15 +208,40 @@ function toSpcRecord(raw: any): SpcRecord {
 const SPC_SCHEMA_TABLES = [
 	{
 		name: "spc_reports",
-		columns: ["spcNo", "itemCode", "itemName", "warehouse", "stockNo", "unit",
-			"unitCost", "onHandQty", "status", "entityName", "fundCluster",
-			"semiExpendableProperty", "semiExpendablePropertyNumber", "description"],
+		columns: [
+			"spcNo",
+			"itemCode",
+			"itemName",
+			"warehouse",
+			"stockNo",
+			"unit",
+			"unitCost",
+			"onHandQty",
+			"status",
+			"entityName",
+			"fundCluster",
+			"semiExpendableProperty",
+			"semiExpendablePropertyNumber",
+			"description",
+		],
 	},
 	{
 		name: "spc_entries",
-		columns: ["spcId", "lineNo", "entryDate", "reference", "receiptQty",
-			"receiptUnitCost", "receiptTotalCost", "itemNo", "issueTransferDisposalQty",
-			"issueTransferDisposalOfficeOfficer", "balanceQty", "amount", "remarks"],
+		columns: [
+			"spcId",
+			"lineNo",
+			"entryDate",
+			"reference",
+			"receiptQty",
+			"receiptUnitCost",
+			"receiptTotalCost",
+			"itemNo",
+			"issueTransferDisposalQty",
+			"issueTransferDisposalOfficeOfficer",
+			"balanceQty",
+			"amount",
+			"remarks",
+		],
 	},
 ]
 
@@ -237,23 +294,34 @@ export default function Page() {
 		}
 	}, [])
 
-	useEffect(() => { loadRecords() }, [loadRecords])
+	useEffect(() => {
+		loadRecords()
+	}, [loadRecords])
 
-	const filteredRecords = useMemo(() => records.filter(r => {
-		const text = `${r.spcNo} ${r.itemCode} ${r.itemName} ${r.warehouse}`.toLowerCase()
-		return (statusFilter === "All" || r.status === statusFilter) &&
-			(search.trim() === "" || text.includes(search.toLowerCase()))
-	}), [records, search, statusFilter])
+	const filteredRecords = useMemo(
+		() =>
+			records.filter(r => {
+				const text = `${r.spcNo} ${r.itemCode} ${r.itemName} ${r.warehouse}`.toLowerCase()
+				return (
+					(statusFilter === "All" || r.status === statusFilter) &&
+					(search.trim() === "" || text.includes(search.toLowerCase()))
+				)
+			}),
+		[records, search, statusFilter]
+	)
 
-	const metrics = useMemo(() => ({
-		total: records.length,
-		draft: records.filter(r => r.status === "Draft").length,
-		submitted: records.filter(r => r.status === "Submitted").length,
-		approved: records.filter(r => r.status === "Approved").length,
-		closed: records.filter(r => r.status === "Closed").length,
-		returned: records.filter(r => r.status === "Returned").length,
-		cancelled: records.filter(r => r.status === "Cancelled").length,
-	}), [records])
+	const metrics = useMemo(
+		() => ({
+			total: records.length,
+			draft: records.filter(r => r.status === "Draft").length,
+			submitted: records.filter(r => r.status === "Submitted").length,
+			approved: records.filter(r => r.status === "Approved").length,
+			closed: records.filter(r => r.status === "Closed").length,
+			returned: records.filter(r => r.status === "Returned").length,
+			cancelled: records.filter(r => r.status === "Cancelled").length,
+		}),
+		[records]
+	)
 
 	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
 	const paginatedRecords = useMemo(() => {
@@ -261,7 +329,9 @@ export default function Page() {
 		return filteredRecords.slice(start, start + pageSize)
 	}, [filteredRecords, page, pageSize])
 
-	useEffect(() => { if (page > totalPages) setPage(totalPages) }, [page, totalPages])
+	useEffect(() => {
+		if (page > totalPages) setPage(totalPages)
+	}, [page, totalPages])
 
 	function openCreateModal() {
 		setViewMode(false)
@@ -362,27 +432,36 @@ export default function Page() {
 		if (!validateForm()) return false
 		setIsSaving(true)
 		const body = {
-			spcNo: form.spcNo, entityName: form.entityName, fundCluster: form.fundCluster,
+			spcNo: form.spcNo,
+			entityName: form.entityName,
+			fundCluster: form.fundCluster,
 			semiExpendableProperty: form.semiExpendableProperty,
 			semiExpendablePropertyNumber: form.semiExpendablePropertyNumber,
-			itemCode: form.itemCode, itemName: form.itemName, description: form.description,
-			warehouse: form.warehouse, stockNo: form.stockNo, unit: form.unit,
-			unitCost: form.unitCost || "0", onHandQty: form.onHandQty || "0",
+			itemCode: form.itemCode,
+			itemName: form.itemName,
+			description: form.description,
+			warehouse: form.warehouse,
+			stockNo: form.stockNo,
+			unit: form.unit,
+			unitCost: form.unitCost || "0",
+			onHandQty: form.onHandQty || "0",
 			status: nextStatus,
-			entries: [{
-				lineNo: 1,
-				entryDate: form.entryDate || null,
-				reference: form.reference,
-				receiptQty: form.receiptQty || "0",
-				receiptUnitCost: form.receiptUnitCost || "0",
-				receiptTotalCost: form.receiptTotalCost || "0",
-				itemNo: form.itemNo,
-				issueTransferDisposalQty: form.issueTransferDisposalQty || "0",
-				issueTransferDisposalOfficeOfficer: form.issueTransferDisposalOfficeOfficer,
-				balanceQty: form.balanceQty || "0",
-				amount: form.amount || "0",
-				remarks: form.remarks,
-			}],
+			entries: [
+				{
+					lineNo: 1,
+					entryDate: form.entryDate || null,
+					reference: form.reference,
+					receiptQty: form.receiptQty || "0",
+					receiptUnitCost: form.receiptUnitCost || "0",
+					receiptTotalCost: form.receiptTotalCost || "0",
+					itemNo: form.itemNo,
+					issueTransferDisposalQty: form.issueTransferDisposalQty || "0",
+					issueTransferDisposalOfficeOfficer: form.issueTransferDisposalOfficeOfficer,
+					balanceQty: form.balanceQty || "0",
+					amount: form.amount || "0",
+					remarks: form.remarks,
+				},
+			],
 		}
 		try {
 			if (editingId) {
@@ -403,7 +482,10 @@ export default function Page() {
 
 	async function updateStatus(id: string, nextStatus: SpcStatus) {
 		setActionError(null)
-		if ((nextStatus === "Returned" || nextStatus === "Cancelled") && actionReason.trim().length < 5) {
+		if (
+			(nextStatus === "Returned" || nextStatus === "Cancelled") &&
+			actionReason.trim().length < 5
+		) {
 			setActionError("A reason (min 5 characters) is required for Returned / Cancelled.")
 			return
 		}
@@ -430,7 +512,9 @@ export default function Page() {
 	// ── Form UI ───────────────────────────────────────────────────────────────
 	const formUI = (
 		<div className="space-y-3 text-sm">
-			<p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Report Info</p>
+			<p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+				Report Info
+			</p>
 			<div>
 				<label className="mb-1 block text-xs font-medium">Linked Inventory Item *</label>
 				<select
@@ -462,46 +546,64 @@ export default function Page() {
 					))}
 				</select>
 			</div>
-			{([
-				["spcNo", "SPC No. *", "text"],
-				["entityName", "Entity Name", "text"],
-				["fundCluster", "Fund Cluster", "text"],
-				["semiExpendableProperty", "Semi-Expendable Property", "text"],
-				["semiExpendablePropertyNumber", "Semi-Expendable Property Number", "text"],
-				["itemName", "Item Name *", "text"],
-				["description", "Description", "text"],
-				["warehouse", "Warehouse *", "text"],
-				["stockNo", "Stock No.", "text"],
-				["unit", "Unit", "text"],
-				["unitCost", "Unit Cost", "number"],
-				["onHandQty", "On-Hand Qty", "number"],
-			] as [keyof SpcForm, string, string][]).map(([key, label, type]) => (
+			{(
+				[
+					["spcNo", "SPC No. *", "text"],
+					["entityName", "Entity Name", "text"],
+					["fundCluster", "Fund Cluster", "text"],
+					["semiExpendableProperty", "Semi-Expendable Property", "text"],
+					["semiExpendablePropertyNumber", "Semi-Expendable Property Number", "text"],
+					["itemName", "Item Name *", "text"],
+					["description", "Description", "text"],
+					["warehouse", "Warehouse *", "text"],
+					["stockNo", "Stock No.", "text"],
+					["unit", "Unit", "text"],
+					["unitCost", "Unit Cost", "number"],
+					["onHandQty", "On-Hand Qty", "number"],
+				] as [keyof SpcForm, string, string][]
+			).map(([key, label, type]) => (
 				<div key={key}>
 					<label className="mb-1 block text-xs font-medium">{label}</label>
-					<input type={type} value={form[key]}
+					<input
+						type={type}
+						value={form[key]}
 						onChange={e => setForm(prev => ({ ...prev, [key]: e.target.value }))}
-						className={inputCls} placeholder={label} />
+						className={inputCls}
+						placeholder={label}
+					/>
 				</div>
 			))}
-			<p className="pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Entry Details</p>
-			{([
-				["entryDate", "Entry Date", "date"],
-				["reference", "Reference", "text"],
-				["receiptQty", "Receipt Qty", "number"],
-				["receiptUnitCost", "Receipt Unit Cost", "number"],
-				["receiptTotalCost", "Receipt Total Cost", "number"],
-				["itemNo", "Item No.", "text"],
-				["issueTransferDisposalQty", "Issue / Transfer / Disposal Qty", "number"],
-				["issueTransferDisposalOfficeOfficer", "Issue / Transfer / Disposal Office / Officer", "text"],
-				["balanceQty", "Balance Qty", "number"],
-				["amount", "Amount", "number"],
-				["remarks", "Remarks", "text"],
-			] as [keyof SpcForm, string, string][]).map(([key, label, type]) => (
+			<p className="text-muted-foreground pt-2 text-xs font-semibold tracking-wide uppercase">
+				Entry Details
+			</p>
+			{(
+				[
+					["entryDate", "Entry Date", "date"],
+					["reference", "Reference", "text"],
+					["receiptQty", "Receipt Qty", "number"],
+					["receiptUnitCost", "Receipt Unit Cost", "number"],
+					["receiptTotalCost", "Receipt Total Cost", "number"],
+					["itemNo", "Item No.", "text"],
+					["issueTransferDisposalQty", "Issue / Transfer / Disposal Qty", "number"],
+					[
+						"issueTransferDisposalOfficeOfficer",
+						"Issue / Transfer / Disposal Office / Officer",
+						"text",
+					],
+					["balanceQty", "Balance Qty", "number"],
+					["amount", "Amount", "number"],
+					["remarks", "Remarks", "text"],
+				] as [keyof SpcForm, string, string][]
+			).map(([key, label, type]) => (
 				<div key={key}>
 					<label className="mb-1 block text-xs font-medium">{label}</label>
-					<input type={type} value={form[key]}
+					<input
+						type={type}
+						value={form[key]}
 						onChange={e => setForm(prev => ({ ...prev, [key]: e.target.value }))}
-						className={inputCls} placeholder={label} />
+						className={inputCls}
+						placeholder={label}
+					/>
 				</div>
 			))}
 		</div>
@@ -515,21 +617,41 @@ export default function Page() {
 			</h4>
 			<div className="mb-3 grid grid-cols-2 gap-2 border p-3">
 				{[
-					["SPC No", form.spcNo], ["Item Code", form.itemCode],
-					["Item Name", form.itemName], ["Warehouse", form.warehouse],
-					["Entity Name", form.entityName], ["Fund Cluster", form.fundCluster],
-					["Stock No", form.stockNo], ["Unit", form.unit],
-					["Unit Cost", form.unitCost], ["On-Hand Qty", form.onHandQty],
+					["SPC No", form.spcNo],
+					["Item Code", form.itemCode],
+					["Item Name", form.itemName],
+					["Warehouse", form.warehouse],
+					["Entity Name", form.entityName],
+					["Fund Cluster", form.fundCluster],
+					["Stock No", form.stockNo],
+					["Unit", form.unit],
+					["Unit Cost", form.unitCost],
+					["On-Hand Qty", form.onHandQty],
 				].map(([label, value]) => (
-					<p key={label}><span className="font-semibold">{label}:</span> {value || "-"}</p>
+					<p key={label}>
+						<span className="font-semibold">{label}:</span> {value || "-"}
+					</p>
 				))}
 			</div>
 			<table className="min-w-full border-collapse">
 				<thead>
 					<tr className="bg-gray-50 dark:bg-gray-800">
-						{["Date", "Reference", "Rcpt Qty", "Unit Cost", "Total Cost",
-							"Item No.", "Issue Qty", "Office/Officer", "Balance Qty", "Amount", "Remarks"].map(h => (
-							<th key={h} className="border p-1 text-left text-xs">{h}</th>
+						{[
+							"Date",
+							"Reference",
+							"Rcpt Qty",
+							"Unit Cost",
+							"Total Cost",
+							"Item No.",
+							"Issue Qty",
+							"Office/Officer",
+							"Balance Qty",
+							"Amount",
+							"Remarks",
+						].map(h => (
+							<th key={h} className="border p-1 text-left text-xs">
+								{h}
+							</th>
 						))}
 					</tr>
 				</thead>
@@ -554,120 +676,270 @@ export default function Page() {
 
 	if (isLoading) {
 		return (
-			<PsmsModulePage title="Semi-Expendable Property Card (SPC)"
+			<PsmsModulePage
+				title="Semi-Expendable Property Card (SPC)"
 				description="Semi-Expendable Property Card (SPC) management."
 				headerChildren={
-					<ModuleHeaderActions createLabel="Create SPC" onCreate={openCreateModal}
+					<ModuleHeaderActions
+						createLabel="Create SPC"
+						onCreate={openCreateModal}
 						storyTitle="Semi-Expendable Property Card (SPC) User Stories"
 						story="As a Property Custodian, I want SPC records so semi-expendable accountability is tracked per item."
 						regulatoryBasis="COA Circular No. 2022-004 prescribed Semi-Expendable Property Card (SPC)."
-						schemaTables={SPC_SCHEMA_TABLES} acceptanceChecks={SPC_ACCEPTANCE_CHECKS} />
-				}>
+						schemaTables={SPC_SCHEMA_TABLES}
+						acceptanceChecks={SPC_ACCEPTANCE_CHECKS}
+					/>
+				}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
 	}
 
 	return (
-		<PsmsModulePage title="Semi-Expendable Property Card (SPC)"
+		<PsmsModulePage
+			title="Semi-Expendable Property Card (SPC)"
 			description="Semi-Expendable Property Card (SPC) management."
 			headerChildren={
-				<ModuleHeaderActions createLabel="Create SPC" onCreate={openCreateModal}
+				<ModuleHeaderActions
+					createLabel="Create SPC"
+					onCreate={openCreateModal}
 					storyTitle="Semi-Expendable Property Card (SPC) User Stories"
 					story="As a Property Custodian, I want SPC records so semi-expendable accountability is tracked per item."
 					regulatoryBasis="COA Circular No. 2022-004 prescribed Semi-Expendable Property Card (SPC)."
-					schemaTables={SPC_SCHEMA_TABLES} acceptanceChecks={SPC_ACCEPTANCE_CHECKS} />
-			}>
-			<div className="space-y-4">
+					schemaTables={SPC_SCHEMA_TABLES}
+					acceptanceChecks={SPC_ACCEPTANCE_CHECKS}
+				/>
+			}
+		>
+			<div className="min-w-0 space-y-4">
 				{apiError && (
 					<div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-400">
-						API Error: {apiError}{" "}<button className="underline" onClick={loadRecords}>Retry</button>
+						API Error: {apiError}{" "}
+						<button className="underline" onClick={loadRecords}>
+							Retry
+						</button>
 					</div>
 				)}
 
 				<ModuleSection>
 					<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
-						<ModuleMetricCard label="Total" value={metrics.total} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} onClick={() => { setStatusFilter("All"); setPage(1) }} tooltipText="Click to filter All Statuses" active={statusFilter === "All"} />
-						<ModuleMetricCard label="Draft" value={metrics.draft} icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />} onClick={() => { setStatusFilter("Draft"); setPage(1) }} tooltipText="Click to filter Draft" active={statusFilter === "Draft"} />
-						<ModuleMetricCard label="Submitted" value={metrics.submitted} icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />} onClick={() => { setStatusFilter("Submitted"); setPage(1) }} tooltipText="Click to filter Submitted" active={statusFilter === "Submitted"} />
-						<ModuleMetricCard label="Approved" value={metrics.approved} icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />} onClick={() => { setStatusFilter("Approved"); setPage(1) }} tooltipText="Click to filter Approved" active={statusFilter === "Approved"} />
-						<ModuleMetricCard label="Closed" value={metrics.closed} icon={<HugeiconsIcon icon={TaskDone01Icon} className="size-5" />} onClick={() => { setStatusFilter("Closed"); setPage(1) }} tooltipText="Click to filter Closed" active={statusFilter === "Closed"} />
+						<ModuleMetricCard
+							label="Total"
+							value={metrics.total}
+							icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("All")
+								setPage(1)
+							}}
+							tooltipText="Click to filter All Statuses"
+							active={statusFilter === "All"}
+						/>
+						<ModuleMetricCard
+							label="Draft"
+							value={metrics.draft}
+							icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("Draft")
+								setPage(1)
+							}}
+							tooltipText="Click to filter Draft"
+							active={statusFilter === "Draft"}
+						/>
+						<ModuleMetricCard
+							label="Submitted"
+							value={metrics.submitted}
+							icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("Submitted")
+								setPage(1)
+							}}
+							tooltipText="Click to filter Submitted"
+							active={statusFilter === "Submitted"}
+						/>
+						<ModuleMetricCard
+							label="Approved"
+							value={metrics.approved}
+							icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("Approved")
+								setPage(1)
+							}}
+							tooltipText="Click to filter Approved"
+							active={statusFilter === "Approved"}
+						/>
+						<ModuleMetricCard
+							label="Closed"
+							value={metrics.closed}
+							icon={<HugeiconsIcon icon={TaskDone01Icon} className="size-5" />}
+							onClick={() => {
+								setStatusFilter("Closed")
+								setPage(1)
+							}}
+							tooltipText="Click to filter Closed"
+							active={statusFilter === "Closed"}
+						/>
 					</div>
 				</ModuleSection>
 
-					<ModuleSection>
-						<div className="mb-3">
-							<StepperTabs
-								value={statusFilter}
-								onValueChange={val => setStatusFilter(val as SpcStatus | "All")}
-								items={[
-									{ value: "All", label: "All", count: metrics.total },
-									{ value: "Draft", label: "Draft", count: metrics.draft },
-									{ value: "Submitted", label: "Submitted", count: metrics.submitted },
-									{ value: "Approved", label: "Approved", count: metrics.approved },
-									{ value: "Closed", label: "Closed", count: metrics.closed },
-									{ value: "Returned", label: "Returned", count: metrics.returned },
-									{ value: "Cancelled", label: "Cancelled", count: metrics.cancelled },
-								]}
-							/>
-						</div>
-						<ModuleSearchFilterRow>
-							<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search records" className={`${inputCls} md:col-span-2`} />
-							<input value={actionReason} onChange={e => setActionReason(e.target.value)} placeholder="Action reason (for return/cancel)" className={inputCls} />
-						</ModuleSearchFilterRow>
+				<ModuleSection>
+					<div className="mb-3">
+						<StepperTabs
+							value={statusFilter}
+							onValueChange={val => setStatusFilter(val as SpcStatus | "All")}
+							items={[
+								{ value: "All", label: "All", count: metrics.total },
+								{ value: "Draft", label: "Draft", count: metrics.draft },
+								{ value: "Submitted", label: "Submitted", count: metrics.submitted },
+								{ value: "Approved", label: "Approved", count: metrics.approved },
+								{ value: "Closed", label: "Closed", count: metrics.closed },
+								{ value: "Returned", label: "Returned", count: metrics.returned },
+								{ value: "Cancelled", label: "Cancelled", count: metrics.cancelled },
+							]}
+						/>
+					</div>
+					<ModuleSearchFilterRow>
+						<input
+							value={search}
+							onChange={e => setSearch(e.target.value)}
+							placeholder="Search records"
+							className={`${inputCls} md:col-span-2`}
+						/>
+						<input
+							value={actionReason}
+							onChange={e => setActionReason(e.target.value)}
+							placeholder="Action reason (for return/cancel)"
+							className={inputCls}
+						/>
+					</ModuleSearchFilterRow>
 
-					{actionError && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{actionError}</p>}
+					{actionError && (
+						<p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{actionError}</p>
+					)}
 
-					<ModuleTableShell>
+					<ModuleTableShell className="w-full">
 						<div className="overflow-x-auto">
 							<table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
 								<thead className="bg-gray-50 dark:bg-gray-800/60">
 									<tr>
-										{["SPC No.", "Entity Name", "Fund Cluster", "Semi-Expendable Property",
-											"Semi-Expendable Property Number", "Description", "Date", "Reference",
-											"Receipt Qty", "Receipt Unit Cost", "Receipt Total Cost", "Item No.",
+										{[
+											"SPC No.",
+											"Entity Name",
+											"Fund Cluster",
+											"Semi-Expendable Property",
+											"Semi-Expendable Property Number",
+											"Description",
+											"Date",
+											"Reference",
+											"Receipt Qty",
+											"Receipt Unit Cost",
+											"Receipt Total Cost",
+											"Item No.",
 											"Issue / Transfer / Disposal Qty",
 											"Issue / Transfer / Disposal Office / Officer",
-											"Balance Qty", "Amount", "Remarks", "Status", "Trail", "Actions"].map(h => (
-											<th key={h} className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-gray-600 dark:text-gray-300">{h}</th>
+											"Balance Qty",
+											"Amount",
+											"Remarks",
+											"Status",
+											"Trail",
+											"Actions",
+										].map(h => (
+											<th
+												key={h}
+												className="px-3 py-2 text-left text-xs font-semibold whitespace-nowrap text-gray-600 dark:text-gray-300"
+											>
+												{h}
+											</th>
 										))}
 									</tr>
 								</thead>
 								<tbody className="divide-y divide-gray-100 dark:divide-gray-800">
 									{paginatedRecords.length === 0 && (
-										<tr><td colSpan={20} className="px-3 py-8 text-center text-sm text-muted-foreground dark:text-gray-500">No records found.</td></tr>
+										<tr>
+											<td
+												colSpan={20}
+												className="text-muted-foreground px-3 py-8 text-center text-sm dark:text-gray-500"
+											>
+												No records found.
+											</td>
+										</tr>
 									)}
 									{paginatedRecords.map(record => {
 										const e = record.entries?.[0]
 										return (
-											<tr key={record.id} className="align-top transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/40">
-												<td className="whitespace-nowrap px-3 py-2 font-medium text-gray-900 dark:text-gray-100">{record.spcNo}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{record.entityName || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{record.fundCluster || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{record.semiExpendableProperty || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{record.semiExpendablePropertyNumber || "-"}</td>
-												<td className="max-w-[120px] truncate px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{record.description || "-"}</td>
-												<td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{fmtDate(e?.entryDate ?? "")}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.reference || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.receiptQty || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.receiptUnitCost || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.receiptTotalCost || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.itemNo || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.issueTransferDisposalQty || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.issueTransferDisposalOfficeOfficer || "-"}</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.balanceQty || "-"}</td>
-												<td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.amount || "-"}</td>
-												<td className="max-w-[120px] truncate px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">{e?.remarks || "-"}</td>
-												<td className="px-3 py-2">
-													<span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusClassName(record.status)}`}>{record.status}</span>
+											<tr
+												key={record.id}
+												className="align-top transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/40"
+											>
+												<td className="px-3 py-2 font-medium whitespace-nowrap text-gray-900 dark:text-gray-100">
+													{record.spcNo}
 												</td>
-												<td className="px-3 py-2 text-xs text-muted-foreground dark:text-gray-400">
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{record.entityName || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{record.fundCluster || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{record.semiExpendableProperty || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{record.semiExpendablePropertyNumber || "-"}
+												</td>
+												<td className="text-muted-foreground max-w-[120px] truncate px-3 py-2 text-xs dark:text-gray-400">
+													{record.description || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
+													{fmtDate(e?.entryDate ?? "")}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{e?.reference || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{e?.receiptQty || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{e?.receiptUnitCost || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{e?.receiptTotalCost || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{e?.itemNo || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{e?.issueTransferDisposalQty || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{e?.issueTransferDisposalOfficeOfficer || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+													{e?.balanceQty || "-"}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
+													{e?.amount || "-"}
+												</td>
+												<td className="text-muted-foreground max-w-[120px] truncate px-3 py-2 text-xs dark:text-gray-400">
+													{e?.remarks || "-"}
+												</td>
+												<td className="px-3 py-2">
+													<span
+														className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusClassName(record.status)}`}
+													>
+														{record.status}
+													</span>
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
 													<p>{fmtDateTime(record.updatedAt)}</p>
 													<p>{record.updatedBy}</p>
-													{record.note && <p className="mt-0.5 text-amber-600 dark:text-amber-400">Note: {record.note}</p>}
+													{record.note && (
+														<p className="mt-0.5 text-amber-600 dark:text-amber-400">
+															Note: {record.note}
+														</p>
+													)}
 												</td>
 												<td className="px-3 py-2">
-											<DataTableRowActions
+													<DataTableRowActions
 														row={record}
 														onView={target => openViewModal(target)}
 														onEdit={target => openEditModal(target)}
@@ -709,11 +981,19 @@ export default function Page() {
 															},
 															{
 																label: "Download PDF",
-																onClick: (t: SpcRecord) => triggerDownload(`${API_BASE}/${t.id}/export/pdf`, `SPC-${t.spcNo}.pdf`),
+																onClick: (t: SpcRecord) =>
+																	triggerDownload(
+																		`${API_BASE}/${t.id}/export/pdf`,
+																		`SPC-${t.spcNo}.pdf`
+																	),
 															},
 															{
 																label: "Download Excel",
-																onClick: (t: SpcRecord) => triggerDownload(`${API_BASE}/${t.id}/export/excel`, `SPC-${t.spcNo}.xlsx`),
+																onClick: (t: SpcRecord) =>
+																	triggerDownload(
+																		`${API_BASE}/${t.id}/export/excel`,
+																		`SPC-${t.spcNo}.xlsx`
+																	),
 															},
 														]}
 													/>
@@ -726,8 +1006,16 @@ export default function Page() {
 						</div>
 					</ModuleTableShell>
 
-					<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage}
-						pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />
+					<ModulePagination
+						page={page}
+						totalPages={totalPages}
+						onPageChange={setPage}
+						pageSize={pageSize}
+						onPageSizeChange={size => {
+							setPageSize(size)
+							setPage(1)
+						}}
+					/>
 				</ModuleSection>
 			</div>
 
@@ -778,12 +1066,30 @@ export default function Page() {
 						<div className="mb-3 flex items-center justify-end gap-2">
 							{editingId && (
 								<>
-									<Button type="button" variant="outline" size="sm"
-										onClick={() => triggerDownload(`${API_BASE}/${editingId}/export/pdf`, `SPC-${form.spcNo}.pdf`)}>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() =>
+											triggerDownload(
+												`${API_BASE}/${editingId}/export/pdf`,
+												`SPC-${form.spcNo}.pdf`
+											)
+										}
+									>
 										Download PDF
 									</Button>
-									<Button type="button" variant="outline" size="sm"
-										onClick={() => triggerDownload(`${API_BASE}/${editingId}/export/excel`, `SPC-${form.spcNo}.xlsx`)}>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() =>
+											triggerDownload(
+												`${API_BASE}/${editingId}/export/excel`,
+												`SPC-${form.spcNo}.xlsx`
+											)
+										}
+									>
 										Download Excel
 									</Button>
 								</>

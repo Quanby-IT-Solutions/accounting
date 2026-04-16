@@ -1,7 +1,13 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Alert02Icon, ChartHistogramIcon, File01Icon, PackageIcon, InformationCircleIcon } from "@hugeicons/core-free-icons"
+import {
+	Alert02Icon,
+	ChartHistogramIcon,
+	File01Icon,
+	InformationCircleIcon,
+	PackageIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -53,6 +59,12 @@ function computeStatus(expiryDate: string): BatchStatus {
 	return "Healthy"
 }
 
+function getBatchStatus(batch: Pick<BatchRow, "expiryDate" | "status">): BatchStatus {
+	const derivedStatus = computeStatus(batch.expiryDate)
+	if (batch.status === derivedStatus) return batch.status
+	return derivedStatus
+}
+
 function statusClassName(status: BatchStatus) {
 	if (status === "Healthy") return "bg-emerald-100 text-emerald-700"
 	if (status === "Near Expiry") return "bg-amber-100 text-amber-700"
@@ -67,7 +79,7 @@ export default function Page() {
 		collectionKey: "batches",
 		initialValue: INITIAL_BATCHES,
 	})
-	const { value: logs, setValue: setLogs } = useGamCollectionState<IssueLog[]>({
+	const { value: logs } = useGamCollectionState<IssueLog[]>({
 		moduleKey: "supply-batch-expiry-monitoring",
 		collectionKey: "issue-logs",
 		initialValue: [],
@@ -90,8 +102,10 @@ export default function Page() {
 
 	const visibleBatches = useMemo(() => {
 		return batches.filter(batch => {
-			const matchedStatus = statusFilter === "All" || batch.status === statusFilter
-			const text = `${batch.itemCode} ${batch.itemName} ${batch.batchNo} ${batch.warehouse}`.toLowerCase()
+			const batchStatus = getBatchStatus(batch)
+			const matchedStatus = statusFilter === "All" || batchStatus === statusFilter
+			const text =
+				`${batch.itemCode} ${batch.itemName} ${batch.batchNo} ${batch.warehouse}`.toLowerCase()
 			const matchedSearch = search.trim().length === 0 || text.includes(search.toLowerCase())
 			return matchedStatus && matchedSearch
 		})
@@ -100,20 +114,29 @@ export default function Page() {
 	const summary = useMemo(() => {
 		return {
 			totalLots: batches.length,
-			expired: batches.filter(batch => batch.status === "Expired").length,
-			nearExpiry: batches.filter(batch => batch.status === "Near Expiry").length,
+			expired: batches.filter(batch => getBatchStatus(batch) === "Expired").length,
+			nearExpiry: batches.filter(batch => getBatchStatus(batch) === "Near Expiry").length,
 			onHand: batches.reduce((sum, batch) => sum + batch.onHand, 0),
 		}
 	}, [batches])
 	const [pageSize, setPageSize] = useState(10)
 	const totalPages = Math.max(1, Math.ceil(visibleBatches.length / pageSize))
+	const currentPage = Math.min(page, totalPages)
 	const paginatedBatches = useMemo(() => {
-		const start = (page - 1) * pageSize
+		const start = (currentPage - 1) * pageSize
 		return visibleBatches.slice(start, start + pageSize)
-	}, [visibleBatches, page])
+	}, [visibleBatches, currentPage, pageSize])
+
 	useEffect(() => {
-		if (page > totalPages) setPage(totalPages)
-	}, [page, totalPages])
+		const hasStaleStatuses = batches.some(batch => batch.status !== computeStatus(batch.expiryDate))
+		if (!hasStaleStatuses) return
+		setBatches(prev =>
+			prev.map(batch => ({
+				...batch,
+				status: computeStatus(batch.expiryDate),
+			}))
+		)
+	}, [batches, setBatches])
 
 	function addBatch() {
 		setError(null)
@@ -247,50 +270,54 @@ export default function Page() {
 						<div className="mb-4 flex items-center justify-between">
 							<h2 className="text-base font-semibold text-slate-800">Batch Registry</h2>
 							<span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-								{visibleBatches.length} {visibleBatches.length === 1 ? 'batch' : 'batches'}
+								{visibleBatches.length} {visibleBatches.length === 1 ? "batch" : "batches"}
 							</span>
 						</div>
-							<div>
-								<StepperTabs
-									value={statusFilter}
-									onValueChange={value => setStatusFilter(value as BatchStatus | "All")}
-									items={[
-										{ value: "All", label: "All", count: summary.totalLots },
-										{ value: "Healthy", label: "Healthy", count: Math.max(summary.totalLots - summary.nearExpiry - summary.expired, 0) },
-										{ value: "Near Expiry", label: "Near Expiry", count: summary.nearExpiry },
-										{ value: "Expired", label: "Expired", count: summary.expired },
-									]}
+						<div>
+							<StepperTabs
+								value={statusFilter}
+								onValueChange={value => setStatusFilter(value as BatchStatus | "All")}
+								items={[
+									{ value: "All", label: "All", count: summary.totalLots },
+									{
+										value: "Healthy",
+										label: "Healthy",
+										count: Math.max(summary.totalLots - summary.nearExpiry - summary.expired, 0),
+									},
+									{ value: "Near Expiry", label: "Near Expiry", count: summary.nearExpiry },
+									{ value: "Expired", label: "Expired", count: summary.expired },
+								]}
+							/>
+						</div>
+						<div className="mt-3">
+							<div className="flex-1">
+								<input
+									value={search}
+									onChange={event => setSearch(event.target.value)}
+									placeholder="Search by lot, item, or warehouse..."
+									className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 								/>
 							</div>
-							<div className="mt-3">
-								<div className="flex-1">
-									<input 
-										value={search} 
-										onChange={event => setSearch(event.target.value)} 
-										placeholder="Search by lot, item, or warehouse..." 
-										className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
-									/>
-								</div>
-							</div>
+						</div>
 					</div>
 
 					<div className="overflow-x-auto">
 						<table className="min-w-full divide-y divide-slate-200">
 							<thead className="bg-slate-50">
 								<tr>
-									<th className="px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+									<th className="px-5 py-3.5 text-left text-xs font-semibold tracking-wide text-slate-600 uppercase">
 										Item Information
 									</th>
-									<th className="px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+									<th className="px-5 py-3.5 text-left text-xs font-semibold tracking-wide text-slate-600 uppercase">
 										Batch Details
 									</th>
-									<th className="px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+									<th className="px-5 py-3.5 text-left text-xs font-semibold tracking-wide text-slate-600 uppercase">
 										Dates
 									</th>
-									<th className="px-5 py-3.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-600">
+									<th className="px-5 py-3.5 text-right text-xs font-semibold tracking-wide text-slate-600 uppercase">
 										On Hand
 									</th>
-									<th className="px-5 py-3.5 text-center text-xs font-semibold uppercase tracking-wide text-slate-600">
+									<th className="px-5 py-3.5 text-center text-xs font-semibold tracking-wide text-slate-600 uppercase">
 										Status
 									</th>
 								</tr>
@@ -309,6 +336,7 @@ export default function Page() {
 								) : (
 									paginatedBatches.map(batch => {
 										const daysRemaining = daysUntil(batch.expiryDate)
+										const batchStatus = getBatchStatus(batch)
 										return (
 											<tr key={batch.id} className="transition-colors hover:bg-slate-50">
 												<td className="px-5 py-4">
@@ -316,7 +344,9 @@ export default function Page() {
 													<p className="text-xs text-slate-500">{batch.itemCode}</p>
 												</td>
 												<td className="px-5 py-4">
-													<p className="font-mono text-sm font-medium text-slate-700">{batch.batchNo}</p>
+													<p className="font-mono text-sm font-medium text-slate-700">
+														{batch.batchNo}
+													</p>
 													<p className="text-xs text-slate-500">{batch.warehouse}</p>
 												</td>
 												<td className="px-5 py-4">
@@ -329,15 +359,18 @@ export default function Page() {
 															<span className="text-slate-500">EXP:</span>{" "}
 															<span className="font-medium">{batch.expiryDate}</span>
 														</p>
-														<p className={`font-medium ${
-															daysRemaining < 0 ? 'text-rose-600' : 
-															daysRemaining <= 30 ? 'text-amber-600' : 
-															'text-emerald-600'
-														}`}>
-															{daysRemaining < 0 
-																? `Expired ${Math.abs(daysRemaining)} days ago` 
-																: `${daysRemaining} days remaining`
-															}
+														<p
+															className={`font-medium ${
+																daysRemaining < 0
+																	? "text-rose-600"
+																	: daysRemaining <= 30
+																		? "text-amber-600"
+																		: "text-emerald-600"
+															}`}
+														>
+															{daysRemaining < 0
+																? `Expired ${Math.abs(daysRemaining)} days ago`
+																: `${daysRemaining} days remaining`}
 														</p>
 													</div>
 												</td>
@@ -347,15 +380,13 @@ export default function Page() {
 													</span>
 												</td>
 												<td className="px-5 py-4 text-center">
-													<span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${
-														batch.status === "Healthy" ? "bg-emerald-100 text-emerald-700" :
-														batch.status === "Near Expiry" ? "bg-amber-100 text-amber-700" :
-														"bg-rose-100 text-rose-700"
-													}`}>
-														{batch.status === "Healthy" && "✓"}
-														{batch.status === "Near Expiry" && "⚠"}
-														{batch.status === "Expired" && "✕"}
-														<span>{batch.status}</span>
+													<span
+														className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${statusClassName(batchStatus)}`}
+													>
+														{batchStatus === "Healthy" && "✓"}
+														{batchStatus === "Near Expiry" && "⚠"}
+														{batchStatus === "Expired" && "✕"}
+														<span>{batchStatus}</span>
 													</span>
 												</td>
 											</tr>
@@ -367,12 +398,15 @@ export default function Page() {
 					</div>
 
 					<div className="border-t border-slate-200 p-4">
-						<ModulePagination 
-							page={page} 
-							totalPages={totalPages} 
-							onPageChange={setPage} 
-							pageSize={pageSize} 
-							onPageSizeChange={size => { setPageSize(size); setPage(1) }} 
+						<ModulePagination
+							page={currentPage}
+							totalPages={totalPages}
+							onPageChange={setPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setPage(1)
+							}}
 						/>
 					</div>
 				</div>
@@ -383,15 +417,20 @@ export default function Page() {
 						<HugeiconsIcon icon={File01Icon} className="size-5 text-slate-600" />
 						<h2 className="text-base font-semibold text-slate-800">Issuance Audit Trail</h2>
 					</div>
-					
+
 					{logs.length === 0 ? (
 						<div className="rounded-lg border border-slate-200 bg-slate-50 p-8 text-center">
-							<p className="text-sm text-slate-500">No issuance logs yet. Issue items using FEFO to see audit trails here.</p>
+							<p className="text-sm text-slate-500">
+								No issuance logs yet. Issue items using FEFO to see audit trails here.
+							</p>
 						</div>
 					) : (
 						<div className="space-y-3">
 							{logs.map(log => (
-								<div key={log.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4 transition-colors hover:bg-slate-100">
+								<div
+									key={log.id}
+									className="rounded-lg border border-slate-200 bg-slate-50 p-4 transition-colors hover:bg-slate-100"
+								>
 									<div className="mb-2 flex items-start justify-between">
 										<div>
 											<p className="font-mono text-sm font-semibold text-slate-800">{log.id}</p>
@@ -403,13 +442,13 @@ export default function Page() {
 											{new Date(log.edAt).toLocaleDateString("en-PH", {
 												year: "numeric",
 												month: "short",
-												day: "numeric", 
+												day: "numeric",
 												hour: "2-digit",
-												minute: "2-digit"
+												minute: "2-digit",
 											})}
 										</p>
 									</div>
-									
+
 									<div className="mb-2 grid grid-cols-3 gap-3 text-xs">
 										<div className="rounded-md bg-blue-50 px-3 py-2">
 											<p className="text-blue-600">Requested</p>
@@ -467,22 +506,26 @@ export default function Page() {
 								<label className="mb-1.5 block text-xs font-medium text-slate-700">
 									Item Code <span className="text-rose-500">*</span>
 								</label>
-								<input 
-									value={receiptForm.itemCode} 
-									onChange={event => setReceiptForm(prev => ({ ...prev, itemCode: event.target.value }))} 
-									placeholder="e.g., INV-0001" 
-									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
+								<input
+									value={receiptForm.itemCode}
+									onChange={event =>
+										setReceiptForm(prev => ({ ...prev, itemCode: event.target.value }))
+									}
+									placeholder="e.g., INV-0001"
+									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 								/>
 							</div>
 							<div>
 								<label className="mb-1.5 block text-xs font-medium text-slate-700">
 									Item Name <span className="text-rose-500">*</span>
 								</label>
-								<input 
-									value={receiptForm.itemName} 
-									onChange={event => setReceiptForm(prev => ({ ...prev, itemName: event.target.value }))} 
-									placeholder="e.g., Medical Supplies" 
-									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
+								<input
+									value={receiptForm.itemName}
+									onChange={event =>
+										setReceiptForm(prev => ({ ...prev, itemName: event.target.value }))
+									}
+									placeholder="e.g., Medical Supplies"
+									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 								/>
 							</div>
 						</div>
@@ -491,10 +534,12 @@ export default function Page() {
 							<label className="mb-1.5 block text-xs font-medium text-slate-700">
 								Category <span className="text-rose-500">*</span>
 							</label>
-							<select 
-								value={receiptForm.category} 
-								onChange={event => setReceiptForm(prev => ({ ...prev, category: event.target.value }))} 
-								className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+							<select
+								value={receiptForm.category}
+								onChange={event =>
+									setReceiptForm(prev => ({ ...prev, category: event.target.value }))
+								}
+								className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 							>
 								<option value="Supplies">Supplies</option>
 								<option value="Semi-Expendable">Semi-Expendable</option>
@@ -507,21 +552,25 @@ export default function Page() {
 								<label className="mb-1.5 block text-xs font-medium text-slate-700">
 									Batch Number <span className="text-rose-500">*</span>
 								</label>
-								<input 
-									value={receiptForm.batchNo} 
-									onChange={event => setReceiptForm(prev => ({ ...prev, batchNo: event.target.value }))} 
-									placeholder="e.g., BATCH-2026-001" 
-									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
+								<input
+									value={receiptForm.batchNo}
+									onChange={event =>
+										setReceiptForm(prev => ({ ...prev, batchNo: event.target.value }))
+									}
+									placeholder="e.g., BATCH-2026-001"
+									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 								/>
 							</div>
 							<div>
 								<label className="mb-1.5 block text-xs font-medium text-slate-700">
 									Warehouse <span className="text-rose-500">*</span>
 								</label>
-								<select 
-									value={receiptForm.warehouse} 
-									onChange={event => setReceiptForm(prev => ({ ...prev, warehouse: event.target.value }))} 
-									className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+								<select
+									value={receiptForm.warehouse}
+									onChange={event =>
+										setReceiptForm(prev => ({ ...prev, warehouse: event.target.value }))
+									}
+									className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 								>
 									<option>WH-A</option>
 									<option>WH-B</option>
@@ -535,22 +584,26 @@ export default function Page() {
 								<label className="mb-1.5 block text-xs font-medium text-slate-700">
 									Manufacturing Date <span className="text-rose-500">*</span>
 								</label>
-								<input 
-									type="date" 
-									value={receiptForm.mfgDate} 
-									onChange={event => setReceiptForm(prev => ({ ...prev, mfgDate: event.target.value }))} 
-									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
+								<input
+									type="date"
+									value={receiptForm.mfgDate}
+									onChange={event =>
+										setReceiptForm(prev => ({ ...prev, mfgDate: event.target.value }))
+									}
+									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 								/>
 							</div>
 							<div>
 								<label className="mb-1.5 block text-xs font-medium text-slate-700">
 									Expiry Date <span className="text-rose-500">*</span>
 								</label>
-								<input 
-									type="date" 
-									value={receiptForm.expiryDate} 
-									onChange={event => setReceiptForm(prev => ({ ...prev, expiryDate: event.target.value }))} 
-									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
+								<input
+									type="date"
+									value={receiptForm.expiryDate}
+									onChange={event =>
+										setReceiptForm(prev => ({ ...prev, expiryDate: event.target.value }))
+									}
+									className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 								/>
 							</div>
 						</div>
@@ -559,13 +612,15 @@ export default function Page() {
 							<label className="mb-1.5 block text-xs font-medium text-slate-700">
 								On Hand Quantity <span className="text-rose-500">*</span>
 							</label>
-							<input 
-								type="number" 
-								min={0} 
-								value={receiptForm.onHand} 
-								onChange={event => setReceiptForm(prev => ({ ...prev, onHand: event.target.value }))} 
-								placeholder="Enter quantity" 
-								className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" 
+							<input
+								type="number"
+								min={0}
+								value={receiptForm.onHand}
+								onChange={event =>
+									setReceiptForm(prev => ({ ...prev, onHand: event.target.value }))
+								}
+								placeholder="Enter quantity"
+								className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 							/>
 						</div>
 					</div>
@@ -581,7 +636,9 @@ export default function Page() {
 						<div className="rounded-xl border-2 border-slate-200 bg-white p-6 shadow-lg">
 							<div className="mb-6 border-b border-slate-200 pb-4">
 								<h4 className="text-center text-2xl font-bold text-slate-800">BATCH RECEIPT</h4>
-								<p className="mt-1 text-center text-xs text-slate-500">Inventory Tracking Document</p>
+								<p className="mt-1 text-center text-xs text-slate-500">
+									Inventory Tracking Document
+								</p>
 							</div>
 
 							<div className="space-y-3 text-sm">
@@ -592,13 +649,17 @@ export default function Page() {
 								<div className="grid grid-cols-3 gap-2">
 									<span className="font-semibold text-slate-600">Item Name:</span>
 									<span className="col-span-2 text-slate-800">{receiptForm.itemName || "—"}</span>
-								</div>						<div className="grid grid-cols-3 gap-2">
-							<span className="font-semibold text-slate-600">Category:</span>
-							<span className="col-span-2 text-slate-800">{receiptForm.category || "—"}</span>
-						</div>								<div className="my-3 border-t border-slate-200"></div>
+								</div>{" "}
+								<div className="grid grid-cols-3 gap-2">
+									<span className="font-semibold text-slate-600">Category:</span>
+									<span className="col-span-2 text-slate-800">{receiptForm.category || "—"}</span>
+								</div>{" "}
+								<div className="my-3 border-t border-slate-200"></div>
 								<div className="grid grid-cols-3 gap-2">
 									<span className="font-semibold text-slate-600">Batch No:</span>
-									<span className="col-span-2 font-mono text-slate-800">{receiptForm.batchNo || "—"}</span>
+									<span className="col-span-2 font-mono text-slate-800">
+										{receiptForm.batchNo || "—"}
+									</span>
 								</div>
 								<div className="grid grid-cols-3 gap-2">
 									<span className="font-semibold text-slate-600">Warehouse:</span>
@@ -616,13 +677,17 @@ export default function Page() {
 								<div className="my-3 border-t border-slate-200"></div>
 								<div className="grid grid-cols-3 gap-2">
 									<span className="font-semibold text-slate-600">Quantity:</span>
-									<span className="col-span-2 text-slate-800">{receiptForm.onHand || "0"} units</span>
+									<span className="col-span-2 text-slate-800">
+										{receiptForm.onHand || "0"} units
+									</span>
 								</div>
 								<div className="grid grid-cols-3 gap-2">
 									<span className="font-semibold text-slate-600">Status:</span>
 									<span className="col-span-2">
 										{receiptForm.expiryDate ? (
-											<span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusClassName(computeStatus(receiptForm.expiryDate))}`}>
+											<span
+												className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusClassName(computeStatus(receiptForm.expiryDate))}`}
+											>
 												{computeStatus(receiptForm.expiryDate)}
 											</span>
 										) : (

@@ -255,7 +255,7 @@ export default function AccountPage() {
 							<div className="absolute inset-0 opacity-35">
 								<Image
 									src="/bcs.png"
-									alt="PCIC"
+									alt="HSI"
 									fill
 									className="object-cover"
 								/>
