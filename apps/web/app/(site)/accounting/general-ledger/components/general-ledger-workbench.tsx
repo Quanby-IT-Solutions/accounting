@@ -25,15 +25,16 @@ import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
-import {
-	type ChartOfAccount,
-	DEFAULT_COA_ACCOUNTS,
-	getAccountTypeClass,
-} from "../../chart-of-accounts/components/chart-of-accounts-workbench"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+
+import {
+	DEFAULT_COA_ACCOUNTS,
+	getAccountTypeClass,
+	type ChartOfAccount,
+} from "../../chart-of-accounts/components/chart-of-accounts-workbench"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -263,7 +264,10 @@ function getNextStatusAction(status: string) {
 	return null
 }
 
-function createEmptyDraft(entries: GeneralLedgerEntry[], defaultAccountCode = "1000"): GLEntryDraft {
+function createEmptyDraft(
+	entries: GeneralLedgerEntry[],
+	defaultAccountCode = "1000"
+): GLEntryDraft {
 	return {
 		date: "",
 		description: "",
@@ -292,15 +296,16 @@ function DatePicker({
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger>
-				<Button
-					type="button"
-					variant="outline"
-					className="border-input bg-background hover:bg-accent hover:text-accent-foreground w-full justify-start border px-3 text-sm font-normal"
-				>
-					<HugeiconsIcon icon={Calendar03Icon} className="mr-2 size-4 shrink-0 opacity-50" />
-					{value ? format(new Date(value), "MMM dd, yyyy") : placeholder}
-				</Button>
+			<PopoverTrigger
+				render={
+					<button
+						type="button"
+						className="border-input bg-background hover:bg-accent hover:text-accent-foreground inline-flex h-10 w-full cursor-pointer items-center rounded-md border px-3 text-sm font-normal"
+					/>
+				}
+			>
+				<HugeiconsIcon icon={Calendar03Icon} className="mr-2 size-4 shrink-0 opacity-50" />
+				{value ? format(new Date(value), "MMM dd, yyyy") : placeholder}
 			</PopoverTrigger>
 			<PopoverContent className="w-auto p-0" align="start">
 				<Calendar
@@ -403,7 +408,9 @@ function GLEntryForm({
 							))}
 					</select>
 					{coaAccounts.length === 0 ? (
-						<p className="text-muted-foreground text-xs">No accounts defined. Add accounts in Chart of Accounts.</p>
+						<p className="text-muted-foreground text-xs">
+							No accounts defined. Add accounts in Chart of Accounts.
+						</p>
 					) : null}
 				</div>
 				<div className="space-y-2">
@@ -549,7 +556,9 @@ export function GeneralLedgerWorkbench() {
 	const [formError, setFormError] = useState<string | null>(null)
 
 	const [draft, setDraft] = useState<GLEntryDraft>(() => createEmptyDraft(DEFAULT_ENTRIES, "1000"))
-	const [editDraft, setEditDraft] = useState<GLEntryDraft>(() => createEmptyDraft(DEFAULT_ENTRIES, "1000"))
+	const [editDraft, setEditDraft] = useState<GLEntryDraft>(() =>
+		createEmptyDraft(DEFAULT_ENTRIES, "1000")
+	)
 
 	const hasSeededDefaults = useRef(false)
 
@@ -579,7 +588,7 @@ export function GeneralLedgerWorkbench() {
 
 	const coaByNumber = useMemo(
 		() => new Map(coaAccounts.map(a => [a.accountNumber, a])),
-		[coaAccounts],
+		[coaAccounts]
 	)
 
 	const runningBalances = useMemo(() => computeRunningBalances(entries), [entries])

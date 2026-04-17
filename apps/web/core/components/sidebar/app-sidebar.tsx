@@ -24,6 +24,8 @@ import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accou
 // Slugs for dedicated static pages (take priority over [module] dynamic route)
 const GL_DEDICATED_SLUG = "general-ledger"
 const COA_DEDICATED_SLUG = "chart-of-accounts"
+const GJ_DEDICATED_SLUG = "general-journal"
+const TAX_DEDICATED_SLUG = "tax-management"
 import { FINANCE_MODULES } from "@/features/finance-core/finance-config"
 
 import {
@@ -69,6 +71,16 @@ function getAccountingNavSections(role: AppRole): NavSection[] {
 		})
 	}
 
+	// General Journal — book of original entry, feeds the GL
+	if (canAccessAnyCapability(role, ["module.accounting.general-ledger" as AppCapability])) {
+		workspaceItems.push({
+			title: "General Journal",
+			url: "/accounting/general-journal",
+			icon: ClipboardList,
+			badge: "GJ",
+		})
+	}
+
 	// Chart of Accounts — dedicated standalone page (master data for GL account codes)
 	if (canAccessAnyCapability(role, ["module.accounting.general-ledger" as AppCapability])) {
 		workspaceItems.push({
@@ -76,6 +88,16 @@ function getAccountingNavSections(role: AppRole): NavSection[] {
 			url: "/accounting/chart-of-accounts",
 			icon: ClipboardList,
 			badge: "COA",
+		})
+	}
+
+	// Tax Management — dedicated standalone page
+	if (canAccessAnyCapability(role, ["module.accounting.tax-management" as AppCapability])) {
+		workspaceItems.push({
+			title: "Tax Management",
+			url: "/accounting/tax-management",
+			icon: ClipboardList,
+			badge: "TAX",
 		})
 	}
 
@@ -87,6 +109,8 @@ function getAccountingNavSections(role: AppRole): NavSection[] {
 		const items = modules
 			.filter(module => module.slug !== GL_DEDICATED_SLUG) // GL has its own dedicated page above
 			.filter(module => module.slug !== COA_DEDICATED_SLUG) // COA has its own dedicated page above
+			.filter(module => module.slug !== GJ_DEDICATED_SLUG) // GJ has its own dedicated page above
+			.filter(module => module.slug !== TAX_DEDICATED_SLUG) // TAX has its own dedicated page above
 			.filter(module =>
 				canAccessAnyCapability(role, [`module.accounting.${module.slug}` as AppCapability]),
 			)
