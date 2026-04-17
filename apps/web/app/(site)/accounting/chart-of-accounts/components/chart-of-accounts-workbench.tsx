@@ -29,6 +29,13 @@ import { authClient } from "@/services/better-auth/auth-client"
 
 export type AccountType = "Asset" | "Liability" | "Revenue" | "Expense" | "Equity"
 
+export type TaxClient = {
+	id: string
+	businessPermitId: string
+	businessName: string
+	businessCategory: string
+}
+
 export type ChartOfAccount = {
 	id: string
 	accountNumber: string
@@ -37,7 +44,42 @@ export type ChartOfAccount = {
 	normalBalance: "Debit" | "Credit"
 	description: string
 	status: "Active" | "Inactive"
+	clientId?: string
+	clientName?: string
 }
+
+export const DEFAULT_TAX_CLIENTS: TaxClient[] = [
+	{
+		id: "client-001",
+		businessPermitId: "BP-2026-00101",
+		businessName: "Apex Office Solutions, Inc.",
+		businessCategory: "Supplies & Equipment",
+	},
+	{
+		id: "client-002",
+		businessPermitId: "BP-2026-00204",
+		businessName: "Reyes & Associates Law Firm",
+		businessCategory: "Professional Services",
+	},
+	{
+		id: "client-003",
+		businessPermitId: "BP-2026-00317",
+		businessName: "TechCore Systems Corporation",
+		businessCategory: "IT Services",
+	},
+	{
+		id: "client-004",
+		businessPermitId: "BP-2026-00089",
+		businessName: "LGU Employee Services Fund",
+		businessCategory: "Government / Payroll",
+	},
+	{
+		id: "client-005",
+		businessPermitId: "BP-2026-00455",
+		businessName: "Metro Building Maintenance Co.",
+		businessCategory: "Facilities & Maintenance",
+	},
+]
 
 const ACCOUNT_TYPES: AccountType[] = ["Asset", "Liability", "Revenue", "Expense", "Equity"]
 
@@ -50,6 +92,8 @@ type COADraft = {
 	normalBalance: "Debit" | "Credit"
 	description: string
 	status: "Active" | "Inactive"
+	clientId: string
+	clientName: string
 }
 
 // ─── Default data ─────────────────────────────────────────────────────────────
@@ -206,6 +250,100 @@ export const DEFAULT_COA_ACCOUNTS: ChartOfAccount[] = [
 	},
 ]
 
+export function ClientDetailsOverlay({
+	client,
+	open,
+	onOpenChange,
+}: {
+	client: TaxClient | null
+	open: boolean
+	onOpenChange: (open: boolean) => void
+}) {
+	if (!client || !open) return null
+
+	return (
+		<div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+			<div
+				className="fixed inset-0 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200"
+				onClick={() => onOpenChange(false)}
+			/>
+			<div className="relative w-full max-w-lg overflow-hidden rounded-xl border bg-white shadow-2xl animate-in zoom-in-95 duration-200">
+				<div className="flex items-center justify-between border-b bg-slate-50/50 px-6 py-4">
+					<div className="flex items-center gap-3">
+						<div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
+							<HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} />
+						</div>
+						<div>
+							<h3 className="text-lg font-bold text-slate-900">{client.businessName}</h3>
+							<p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+								Client Profile
+							</p>
+						</div>
+					</div>
+					<button
+						onClick={() => onOpenChange(false)}
+						className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+					>
+						<HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} className="rotate-45" />
+					</button>
+				</div>
+
+				<div className="p-6 space-y-6">
+					<div className="grid grid-cols-2 gap-4">
+						<div className="space-y-1">
+							<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+								Business Permit ID
+							</span>
+							<p className="font-mono text-sm font-semibold text-slate-700">
+								{client.businessPermitId}
+							</p>
+						</div>
+						<div className="space-y-1">
+							<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+								Category
+							</span>
+							<p className="text-sm font-semibold text-slate-700">{client.businessCategory}</p>
+						</div>
+					</div>
+
+					<div className="rounded-xl border border-slate-100 bg-slate-50/50 p-4">
+						<h4 className="mb-3 text-xs font-bold uppercase tracking-widest text-slate-500">
+							Recent Activity
+						</h4>
+						<div className="space-y-3">
+							<div className="flex items-start gap-3">
+								<div className="mt-1 h-2 w-2 rounded-full bg-emerald-500" />
+								<div>
+									<p className="text-sm font-medium text-slate-700">Journal Entry Posted</p>
+									<p className="text-xs text-slate-500">JE-2026-0001 • Opening Investment</p>
+								</div>
+								<span className="ml-auto text-[10px] font-medium text-slate-400">Jan 01</span>
+							</div>
+							<div className="flex items-start gap-3">
+								<div className="mt-1 h-2 w-2 rounded-full bg-blue-500" />
+								<div>
+									<p className="text-sm font-medium text-slate-700">Service Rendered</p>
+									<p className="text-xs text-slate-500">JE-2026-0004 • $2,000.00</p>
+								</div>
+								<span className="ml-auto text-[10px] font-medium text-slate-400">Jan 20</span>
+							</div>
+						</div>
+					</div>
+
+					<div className="flex gap-3">
+						<Button variant="outline" className="flex-1" onClick={() => onOpenChange(false)}>
+							Close
+						</Button>
+						<Button className="flex-1 bg-orange-600 hover:bg-orange-700 text-white shadow-lg shadow-orange-200">
+							View Ledger
+						</Button>
+					</div>
+				</div>
+			</div>
+		</div>
+	)
+}
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 export function getAccountTypeClass(type: string) {
@@ -253,6 +391,8 @@ function createEmptyDraft(): COADraft {
 		normalBalance: "Debit",
 		description: "",
 		status: "Active",
+		clientId: "",
+		clientName: "",
 	}
 }
 
@@ -261,13 +401,24 @@ function createEmptyDraft(): COADraft {
 function COAForm({
 	draft,
 	setDraft,
+	clients = DEFAULT_TAX_CLIENTS,
 }: {
 	draft: COADraft
 	setDraft: React.Dispatch<React.SetStateAction<COADraft>>
+	clients?: TaxClient[]
 }) {
+	const handleClientChange = (clientId: string) => {
+		const client = clients.find(c => c.id === clientId)
+		if (client) {
+			setDraft(prev => ({ ...prev, clientId: client.id, clientName: client.businessName }))
+		} else {
+			setDraft(prev => ({ ...prev, clientId: "", clientName: "" }))
+		}
+	}
+
 	return (
 		<div className="space-y-4">
-			<div className="grid gap-3 md:grid-cols-2">
+			<div className="grid grid-cols-2 gap-4">
 				<div className="space-y-2">
 					<label className="text-sm font-medium">Account Number</label>
 					<Input
@@ -279,15 +430,31 @@ function COAForm({
 					/>
 				</div>
 				<div className="space-y-2">
-					<label className="text-sm font-medium">Account Name</label>
-					<Input
-						value={draft.accountName}
-						onChange={event =>
-							setDraft(current => ({ ...current, accountName: event.target.value }))
-						}
-						placeholder="e.g. Cash and Cash Equivalents"
-					/>
+					<label className="text-sm font-medium">Primary Business / Client (Optional)</label>
+					<select
+						value={draft.clientId}
+						onChange={e => handleClientChange(e.target.value)}
+						className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+					>
+						<option value="">None / Corporate</option>
+						{clients.map(c => (
+							<option key={c.id} value={c.id}>
+								{c.businessName}
+							</option>
+						))}
+					</select>
 				</div>
+			</div>
+
+			<div className="space-y-2">
+				<label className="text-sm font-medium">Account Name</label>
+				<Input
+					value={draft.accountName}
+					onChange={event =>
+						setDraft(current => ({ ...current, accountName: event.target.value }))
+					}
+					placeholder="e.g. Cash and Cash Equivalents"
+				/>
 			</div>
 
 			<div className="grid gap-3 md:grid-cols-2">
@@ -446,6 +613,7 @@ export function ChartOfAccountsWorkbench() {
 	const [isEditOpen, setIsEditOpen] = useState(false)
 	const [viewRecord, setViewRecord] = useState<ChartOfAccount | null>(null)
 	const [editingRecord, setEditingRecord] = useState<ChartOfAccount | null>(null)
+	const [selectedClient, setSelectedClient] = useState<TaxClient | null>(null)
 	const [formError, setFormError] = useState<string | null>(null)
 
 	const [draft, setDraft] = useState<COADraft>(createEmptyDraft)
@@ -562,6 +730,8 @@ export function ChartOfAccountsWorkbench() {
 			normalBalance: record.normalBalance,
 			description: record.description,
 			status: record.status,
+			clientId: record.clientId ?? "",
+			clientName: record.clientName ?? "",
 		})
 		setFormError(null)
 		setIsEditOpen(true)
@@ -582,6 +752,8 @@ export function ChartOfAccountsWorkbench() {
 			normalBalance: draft.normalBalance,
 			description: draft.description.trim(),
 			status: draft.status,
+			clientId: draft.clientId,
+			clientName: draft.clientName,
 		}
 
 		setAccounts(previous =>
@@ -615,6 +787,8 @@ export function ChartOfAccountsWorkbench() {
 								normalBalance: editDraft.normalBalance,
 								description: editDraft.description.trim(),
 								status: editDraft.status,
+								clientId: editDraft.clientId,
+								clientName: editDraft.clientName,
 						  }
 						: account,
 				)
@@ -769,7 +943,24 @@ export function ChartOfAccountsWorkbench() {
 											<td className="px-3 py-2 font-mono text-xs font-semibold">
 												{account.accountNumber}
 											</td>
-											<td className="px-3 py-2 font-medium">{account.accountName}</td>
+											<td className="px-3 py-2">
+												<p className="font-medium underline-offset-4">
+													{account.accountName}
+													{account.clientName && (
+														<button
+															onClick={() => {
+																const client = DEFAULT_TAX_CLIENTS.find(
+																	c => c.id === account.clientId
+																)
+																if (client) setSelectedClient(client)
+															}}
+															className="ml-2 inline-flex items-center rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-orange-700 uppercase transition-colors hover:bg-orange-100"
+														>
+															{account.clientName}
+														</button>
+													)}
+												</p>
+											</td>
 											<td className="px-3 py-2">
 												<span
 													className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-medium ${getAccountTypeClass(account.accountType)}`}
@@ -827,6 +1018,12 @@ export function ChartOfAccountsWorkbench() {
 
 				{error ? <p className="text-sm text-rose-600">{error}</p> : null}
 			</div>
+
+			<ClientDetailsOverlay
+				client={selectedClient}
+				open={!!selectedClient}
+				onOpenChange={open => !open && setSelectedClient(null)}
+			/>
 
 			{/* Create modal */}
 			<CreateRecordModal

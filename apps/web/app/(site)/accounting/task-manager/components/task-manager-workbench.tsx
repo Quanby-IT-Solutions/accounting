@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
 	Calendar03Icon,
 	CheckListIcon,
@@ -189,8 +189,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "",
 		description:
 			"Review April 2026 budget vs actual expenditures. Identify variances exceeding 10% and prepare exception report.",
-		relatedModule: "General Ledger",
-		notes: "Coordinate with department heads for variance explanations.",
+		relatedModule: "General Ledger · GL-2026-0001 to GL-2026-0006",
+		notes: "Verify GL-2026-0001 (Initial Investment), GL-2026-0005 (Service Rendered), and GL-2026-0006 (Cash from Client) for revenue performance. Coordinate with department heads for variance explanations.",
 	},
 	{
 		id: "task-002",
@@ -206,8 +206,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "",
 		description:
 			"Conduct Q1 internal audit of general ledger accounts. Verify postings, check for anomalies, and prepare audit findings report.",
-		relatedModule: "General Journal",
-		notes: "Focus on GL-1000 to GL-2999 account range.",
+		relatedModule: "General Journal · JE-2026-0001 to JE-2026-0005",
+		notes: "Audit trail: JE-2026-0001 (Initial Investment), JE-2026-0002 (Furniture), JE-2026-0003 (Rent), JE-2026-0004 (Revenue AR), JE-2026-0005 (Cash Collection). Focus on GL-1000 to GL-2999 account range.",
 	},
 	{
 		id: "task-003",
@@ -223,8 +223,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "04/09/2026",
 		description:
 			"Reconcile March 2026 bank statements against GL cash accounts. Clear all outstanding checks and deposits in transit.",
-		relatedModule: "General Ledger",
-		notes: "3 uncleared checks from February — already escalated to Treasury.",
+		relatedModule: "General Ledger · GL-2026-0001, GL-2026-0006",
+		notes: "Reconciled GL-2026-0001 (Cash opening, account 1000) and GL-2026-0006 (Cash Received from Client). 3 uncleared checks from February — already escalated to Treasury.",
 	},
 	{
 		id: "task-004",
@@ -240,8 +240,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "",
 		description:
 			"Prepare and file BIR Q1 2026 tax returns including ITR, VAT returns, and EWT remittance certificates.",
-		relatedModule: "Tax Management",
-		notes: "Ensure all validated tax records from Tax Management are included.",
+		relatedModule: "Tax Management · TAX-2026-0001 to TAX-2026-0005",
+		notes: "Ensure TAX-2026-0001 (EWT Apex, JE-2026-0002), TAX-2026-0004 (VAT TechCore, GL-2026-0004) are validated before filing. TAX-2026-0005 has an error flag — correct before submission.",
 	},
 	{
 		id: "task-005",
@@ -256,7 +256,7 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		startDate: "03/01/2026",
 		completedDate: "",
 		description: "Prepare FY 2025 audited financial statements for submission to COA.",
-		relatedModule: "General Ledger",
+		relatedModule: "General Ledger · GL-2026-0001 to GL-2026-0006",
 		notes: "Cancelled — deferred pending external auditor schedule confirmation.",
 	},
 	{
@@ -273,8 +273,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "04/04/2026",
 		description:
 			"Review AP aging schedule for March 2026. Identify invoices overdue beyond 30/60/90 days and escalate to Treasury for payment priority.",
-		relatedModule: "General Ledger",
-		notes: "12 invoices flagged as overdue beyond 60 days. Escalation memo sent to Treasury on 04/04.",
+		relatedModule: "General Ledger · GL-2026-0004",
+		notes: "GL-2026-0004 (Payment to Supplier — account 2000). 12 invoices flagged as overdue beyond 60 days. Escalation memo sent to Treasury on 04/04.",
 	},
 	{
 		id: "task-007",
@@ -290,8 +290,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "",
 		description:
 			"Review Chart of Accounts for duplicate or inactive account codes. Deactivate obsolete accounts and update descriptions for consistency with COA 2025 guidelines.",
-		relatedModule: "Chart of Accounts",
-		notes: "Coordinate with GL team before deactivating any account with a balance.",
+		relatedModule: "Chart of Accounts · Accounts 1000–5020",
+		notes: "Review accounts: 1000 (Cash), 1010 (AR), 1500 (PPE), 2000 (AP), 3000 (Govt Equity), 4000–4020 (Revenue), 5000–5020 (Expenses). Coordinate with GL team before deactivating any account with a balance.",
 	},
 	{
 		id: "task-008",
@@ -307,8 +307,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "",
 		description:
 			"Compile Q1 2026 financial performance report covering revenue vs budget, expenditure analysis, and fund utilization rate by department.",
-		relatedModule: "General Ledger",
-		notes: "Draft submitted to Budget Officer on 04/16 for review. Awaiting comments.",
+		relatedModule: "General Ledger · GL-2026-0003, GL-2026-0005",
+		notes: "GL-2026-0003 (Rent/Operations PHP 1,000), GL-2026-0005 (Service Revenue PHP 2,000). Draft submitted to Budget Officer on 04/16 for review. Awaiting comments.",
 	},
 	{
 		id: "task-009",
@@ -324,8 +324,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "04/10/2026",
 		description:
 			"Prepare and distribute BIR Form 2307 (Certificate of Creditable Tax Withheld) for all Expanded Withholding Tax deductions made in March 2026.",
-		relatedModule: "Tax Management",
-		notes: "18 certificates prepared and distributed to suppliers and service providers.",
+		relatedModule: "Tax Management · TAX-2026-0001, TAX-2026-0002",
+		notes: "TAX-2026-0001 (EWT 2% — Apex Office Solutions via JE-2026-0002), TAX-2026-0002 (EWT 15% — Reyes & Associates via JE-2026-0004). 18 certificates prepared and distributed to suppliers and service providers.",
 	},
 	{
 		id: "task-010",
@@ -341,8 +341,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "",
 		description:
 			"Review and approve capital expenditure request CE-2026-004 for purchase of server equipment worth PHP 1,850,000. Validate budget availability and DBM compliance.",
-		relatedModule: "Budget Review",
-		notes: "Budget ceiling for ICT equipment verified. Awaiting technical evaluation from MIS.",
+		relatedModule: "Chart of Accounts · Account 1500 (PPE)",
+		notes: "Maps to COA account 1500 (Property, Plant & Equipment — normal balance Debit). Budget ceiling for ICT equipment verified. Awaiting technical evaluation from MIS.",
 	},
 	{
 		id: "task-011",
@@ -358,8 +358,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "04/15/2026",
 		description:
 			"Post April 15 payroll run to the General Journal. Record gross pay, tax withholding, GSIS, PhilHealth, and Pag-IBIG deductions. Ensure GL balances.",
-		relatedModule: "General Journal",
-		notes: "Payroll for 142 employees posted. Net payroll disbursement: PHP 6,240,500.00.",
+		relatedModule: "General Journal · JE-2026-0003 / Tax Management · TAX-2026-0003",
+		notes: "JE-2026-0003 (Maintenance & Operations payment) is the closest GJ entry. TAX-2026-0003 covers WH tax on LGU Employee Services Fund payroll. Net payroll disbursement: PHP 6,240,500.00.",
 	},
 	{
 		id: "task-012",
@@ -375,8 +375,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "",
 		description:
 			"Complete COA compliance checklist for Q1 2026 covering procurement, disbursements, collections, and financial reports. Prepare response to COA audit observations.",
-		relatedModule: "General Ledger",
-		notes: "COA audit team visit scheduled April 28–30. All documents must be ready by April 27.",
+		relatedModule: "General Ledger · GL-2026-0001 to GL-2026-0006",
+		notes: "All 6 GL entries (GL-2026-0001 to 0006) must be auditable. COA audit team visit scheduled April 28–30. All documents must be ready by April 27.",
 	},
 	{
 		id: "task-013",
@@ -392,8 +392,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "",
 		description:
 			"Process budget re-alignment request from MIS department — transfer PHP 500,000 from training allocation to ICT infrastructure line item. Prepare SAAODB and supporting documents.",
-		relatedModule: "Budget Review",
-		notes: "MIS submitted justification memo on 04/16. DBM approval may be required if re-alignment exceeds 20% of line item.",
+		relatedModule: "Chart of Accounts · Accounts 5010, 1500",
+		notes: "Re-alignment from account 5010 (Maintenance & Operations) to 1500 (PPE/ICT). MIS submitted justification memo on 04/16. DBM approval may be required if re-alignment exceeds 20% of line item.",
 	},
 	{
 		id: "task-014",
@@ -409,8 +409,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "03/14/2026",
 		description:
 			"Reconcile February 2026 BDO bank statement against GL Account 1-01-01-010 (Cash in Bank). Identify outstanding checks and unrecorded credits.",
-		relatedModule: "General Ledger",
-		notes: "Reconciled with PHP 2,140.50 timing difference — deposit in transit cleared by 03/13.",
+		relatedModule: "General Ledger · GL-2026-0001, GL-2026-0006",
+		notes: "Reconciled against GL-2026-0001 (Cash $10,000 debit) and GL-2026-0006 (Cash Received from Client $2,000). PHP 2,140.50 timing difference — deposit in transit cleared by 03/13.",
 	},
 	{
 		id: "task-015",
@@ -426,8 +426,8 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 		completedDate: "04/17/2026",
 		description:
 			"Prepare and e-file BIR Form 2550M (Monthly VAT Return) for March 2026. Compute input vs output VAT and remit VAT due via eFPS.",
-		relatedModule: "Tax Management",
-		notes: "VAT due of PHP 24,000.00 remitted on 04/17 via eFPS. Confirmation number: EFPS-2026-04-0091782.",
+		relatedModule: "Tax Management · TAX-2026-0004",
+		notes: "TAX-2026-0004 (VAT 12% — TechCore Systems, GL-2026-0004, PHP 24,000.00). VAT due remitted on 04/17 via eFPS. Confirmation: EFPS-2026-04-0091782.",
 	},
 ]
 
@@ -1019,18 +1019,21 @@ export function TaskManagerWorkbench() {
 
 	const isLoading = tasksLoading || templatesLoading
 
+	const hasSeededTasks = useRef(false)
+	const hasSeededTemplates = useRef(false)
+
 	// ── Seed defaults on first load (backend has no data yet)
 	useEffect(() => {
-		if (!tasksLoading && tasks.length === 0) {
-			setTasks(DEFAULT_WORKFLOW_TASKS)
-		}
-	}, [tasksLoading]) // eslint-disable-line react-hooks/exhaustive-deps
+		if (hasSeededTasks.current || tasksLoading || tasks.length > 0) return
+		hasSeededTasks.current = true
+		setTasks(DEFAULT_WORKFLOW_TASKS)
+	}, [tasksLoading, tasks.length, setTasks])
 
 	useEffect(() => {
-		if (!templatesLoading && templates.length === 0) {
-			setTemplates(DEFAULT_WORKFLOW_TEMPLATES)
-		}
-	}, [templatesLoading]) // eslint-disable-line react-hooks/exhaustive-deps
+		if (hasSeededTemplates.current || templatesLoading || templates.length > 0) return
+		hasSeededTemplates.current = true
+		setTemplates(DEFAULT_WORKFLOW_TEMPLATES)
+	}, [templatesLoading, templates.length, setTemplates])
 
 	// ── Access check
 	if (!canAccessAnyCapability(role, ["workspace.accounting" as AppCapability])) {

@@ -31,9 +31,12 @@ import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/mo
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
 import {
+	ClientDetailsOverlay,
 	DEFAULT_COA_ACCOUNTS,
+	DEFAULT_TAX_CLIENTS,
 	getAccountTypeClass,
 	type ChartOfAccount,
+	type TaxClient,
 } from "../../chart-of-accounts/components/chart-of-accounts-workbench"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -62,6 +65,8 @@ type GeneralLedgerEntry = {
 	accountCode: string
 	status: string
 	notes: string
+	clientId?: string
+	clientName?: string
 }
 
 type GeneralLedgerMetadata = {
@@ -79,6 +84,8 @@ type GLEntryDraft = {
 	accountCode: string
 	status: string
 	notes: string
+	clientId: string
+	clientName: string
 }
 
 // ─── Default data ─────────────────────────────────────────────────────────────
@@ -97,10 +104,12 @@ const DEFAULT_ENTRIES: GeneralLedgerEntry[] = [
 		description: "Initial Investment",
 		debit: "$10,000",
 		credit: "",
-		journalReference: "J1",
+		journalReference: "JE-2026-0001",
 		accountCode: "1000",
 		status: "Approved",
 		notes: "Opening balance entry.",
+		clientId: "client-004",
+		clientName: "LGU Employee Services Fund",
 	},
 	{
 		id: "gl-default-002",
@@ -109,10 +118,12 @@ const DEFAULT_ENTRIES: GeneralLedgerEntry[] = [
 		description: "Purchase of Desk",
 		debit: "$500",
 		credit: "",
-		journalReference: "J2",
+		journalReference: "JE-2026-0002",
 		accountCode: "1500",
 		status: "Posted",
 		notes: "Office equipment acquisition.",
+		clientId: "client-001",
+		clientName: "Apex Office Solutions, Inc.",
 	},
 	{
 		id: "gl-default-003",
@@ -121,10 +132,12 @@ const DEFAULT_ENTRIES: GeneralLedgerEntry[] = [
 		description: "Monthly Rent Payment",
 		debit: "",
 		credit: "$1,000",
-		journalReference: "J3",
+		journalReference: "JE-2026-0003",
 		accountCode: "5010",
 		status: "Posted",
 		notes: "Monthly office rent.",
+		clientId: "client-005",
+		clientName: "Metro Building Maintenance Co.",
 	},
 	{
 		id: "gl-default-004",
@@ -133,10 +146,12 @@ const DEFAULT_ENTRIES: GeneralLedgerEntry[] = [
 		description: "Payment to Supplier",
 		debit: "",
 		credit: "$500",
-		journalReference: "J3",
+		journalReference: "JE-2026-0003",
 		accountCode: "2000",
 		status: "Posted",
 		notes: "Supplier invoice settlement.",
+		clientId: "client-005",
+		clientName: "Metro Building Maintenance Co.",
 	},
 	{
 		id: "gl-default-005",
@@ -145,10 +160,12 @@ const DEFAULT_ENTRIES: GeneralLedgerEntry[] = [
 		description: "Service Rendered",
 		debit: "$2,000",
 		credit: "",
-		journalReference: "J4",
+		journalReference: "JE-2026-0004",
 		accountCode: "4000",
 		status: "Posted",
 		notes: "Revenue from client services.",
+		clientId: "client-003",
+		clientName: "TechCore Systems Corporation",
 	},
 	{
 		id: "gl-default-006",
@@ -157,10 +174,12 @@ const DEFAULT_ENTRIES: GeneralLedgerEntry[] = [
 		description: "Cash Received from Client",
 		debit: "$2,000",
 		credit: "",
-		journalReference: "J4",
+		journalReference: "JE-2026-0004",
 		accountCode: "1000",
 		status: "Approved",
 		notes: "Cash collection for service rendered.",
+		clientId: "client-003",
+		clientName: "TechCore Systems Corporation",
 	},
 ]
 
@@ -277,6 +296,8 @@ function createEmptyDraft(
 		accountCode: defaultAccountCode,
 		status: "Draft",
 		notes: "",
+		clientId: "",
+		clientName: "",
 	}
 }
 
@@ -328,16 +349,44 @@ function GLEntryForm({
 	draft,
 	setDraft,
 	coaAccounts,
+	clients = DEFAULT_TAX_CLIENTS,
 }: {
 	draft: GLEntryDraft
 	setDraft: React.Dispatch<React.SetStateAction<GLEntryDraft>>
 	coaAccounts: ChartOfAccount[]
+	clients?: TaxClient[]
 }) {
+	const handleClientChange = (clientId: string) => {
+		const client = clients.find(c => c.id === clientId)
+		if (client) {
+			setDraft(prev => ({ ...prev, clientId: client.id, clientName: client.businessName }))
+		} else {
+			setDraft(prev => ({ ...prev, clientId: "", clientName: "" }))
+		}
+	}
+
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
-				<p className="text-muted-foreground text-xs font-medium">Reference Number</p>
-				<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
+			<div className="grid grid-cols-2 gap-4">
+				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+					<p className="text-muted-foreground text-xs font-medium">Reference Number</p>
+					<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
+				</div>
+				<div className="space-y-2">
+					<label className="text-sm font-medium">Business / Client</label>
+					<select
+						value={draft.clientId}
+						onChange={e => handleClientChange(e.target.value)}
+						className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+					>
+						<option value="">Select a client...</option>
+						{clients.map(c => (
+							<option key={c.id} value={c.id}>
+								{c.businessName}
+							</option>
+						))}
+					</select>
+				</div>
 			</div>
 
 			<div className="grid gap-3 md:grid-cols-2">
@@ -546,6 +595,7 @@ export function GeneralLedgerWorkbench() {
 
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<GLStatusFilter>("All")
+	const [clientFilter, setClientFilter] = useState<string>("All")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
 
@@ -553,6 +603,7 @@ export function GeneralLedgerWorkbench() {
 	const [isEditOpen, setIsEditOpen] = useState(false)
 	const [viewRecord, setViewRecord] = useState<GeneralLedgerEntry | null>(null)
 	const [editingRecord, setEditingRecord] = useState<GeneralLedgerEntry | null>(null)
+	const [selectedClient, setSelectedClient] = useState<TaxClient | null>(null)
 	const [formError, setFormError] = useState<string | null>(null)
 
 	const [draft, setDraft] = useState<GLEntryDraft>(() => createEmptyDraft(DEFAULT_ENTRIES, "1000"))
@@ -616,9 +667,12 @@ export function GeneralLedgerWorkbench() {
 						.toLowerCase()
 						.includes(trimmed)
 
-				return matchesSearch && matchesStatusFilter(entry.status, statusFilter)
+				const matchesStatus = matchesStatusFilter(entry.status, statusFilter)
+				const matchesClient = clientFilter === "All" || entry.clientId === clientFilter
+
+				return matchesSearch && matchesStatus && matchesClient
 			})
-	}, [entries, runningBalances, search, statusFilter])
+	}, [entries, runningBalances, search, statusFilter, clientFilter])
 
 	const totalPages = Math.max(1, Math.ceil(filteredEntries.length / pageSize))
 
@@ -702,6 +756,8 @@ export function GeneralLedgerWorkbench() {
 			accountCode: record.accountCode,
 			status: record.status,
 			notes: record.notes,
+			clientId: record.clientId ?? "",
+			clientName: record.clientName ?? "",
 		})
 		setFormError(null)
 		setIsEditOpen(true)
@@ -725,6 +781,8 @@ export function GeneralLedgerWorkbench() {
 			accountCode: draft.accountCode,
 			status: draft.status,
 			notes: draft.notes.trim(),
+			clientId: draft.clientId,
+			clientName: draft.clientName,
 		}
 
 		setEntries(previous => [...previous, nextEntry])
@@ -756,6 +814,8 @@ export function GeneralLedgerWorkbench() {
 							accountCode: editDraft.accountCode,
 							status: editDraft.status,
 							notes: editDraft.notes.trim(),
+							clientId: editDraft.clientId,
+							clientName: editDraft.clientName,
 						}
 					: entry
 			)
@@ -873,42 +933,64 @@ export function GeneralLedgerWorkbench() {
 
 				{/* Main table panel */}
 				<div className="rounded-lg border bg-white p-4">
-					<div className="grid gap-2">
-						<StepperTabs
-							value={statusFilter}
-							onValueChange={value => {
-								setStatusFilter(value as GLStatusFilter)
-								setPage(1)
-							}}
-							items={[
-								{ value: "All", label: "All", count: getStatusCount(entries, "All") },
-								{
-									value: "Draft",
-									label: "Draft / Open",
-									count: getStatusCount(entries, "Draft"),
-								},
-								{
-									value: "Execution",
-									label: "Execution",
-									count: getStatusCount(entries, "Execution"),
-								},
-								{
-									value: "Review",
-									label: "Review",
-									count: getStatusCount(entries, "Review"),
-								},
-								{
-									value: "Approved",
-									label: "Approved / Posted",
-									count: getStatusCount(entries, "Approved"),
-								},
-								{
-									value: "Closed",
-									label: "Closed",
-									count: getStatusCount(entries, "Closed"),
-								},
-							]}
-						/>
+					<div className="grid gap-3">
+						<div className="flex flex-wrap items-center justify-between gap-3">
+							<StepperTabs
+								value={statusFilter}
+								onValueChange={value => {
+									setStatusFilter(value as GLStatusFilter)
+									setPage(1)
+								}}
+								items={[
+									{ value: "All", label: "All", count: getStatusCount(entries, "All") },
+									{
+										value: "Draft",
+										label: "Draft / Open",
+										count: getStatusCount(entries, "Draft"),
+									},
+									{
+										value: "Execution",
+										label: "Execution",
+										count: getStatusCount(entries, "Execution"),
+									},
+									{
+										value: "Review",
+										label: "Review",
+										count: getStatusCount(entries, "Review"),
+									},
+									{
+										value: "Approved",
+										label: "Approved / Posted",
+										count: getStatusCount(entries, "Approved"),
+									},
+									{
+										value: "Closed",
+										label: "Closed",
+										count: getStatusCount(entries, "Closed"),
+									},
+								]}
+							/>
+							<div className="flex items-center gap-2">
+								<span className="text-xs font-semibold text-slate-500 uppercase">
+									Client Filter:
+								</span>
+								<select
+									value={clientFilter}
+									onChange={e => {
+										setClientFilter(e.target.value)
+										setPage(1)
+									}}
+									className="h-8 rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-green-500"
+								>
+									<option value="All">All Clients</option>
+									{DEFAULT_TAX_CLIENTS.map(c => (
+										<option key={c.id} value={c.id}>
+											{c.businessName}
+										</option>
+									))}
+								</select>
+							</div>
+						</div>
 						<Input
 							value={search}
 							onChange={event => {
@@ -971,7 +1053,22 @@ export function GeneralLedgerWorkbench() {
 												</td>
 												<td className="px-3 py-2 text-xs whitespace-nowrap">{entry.date}</td>
 												<td className="px-3 py-2">
-													<p className="font-medium">{entry.description}</p>
+													<p className="font-medium underline-offset-4">
+														{entry.description}
+														{entry.clientName && (
+															<button
+																onClick={() => {
+																	const client = DEFAULT_TAX_CLIENTS.find(
+																		c => c.id === entry.clientId
+																	)
+																	if (client) setSelectedClient(client)
+																}}
+																className="ml-2 inline-flex items-center rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-orange-700 uppercase transition-colors hover:bg-orange-100"
+															>
+																{entry.clientName}
+															</button>
+														)}
+													</p>
 													{entry.notes ? (
 														<p className="text-muted-foreground text-xs">{entry.notes}</p>
 													) : null}
@@ -1063,6 +1160,12 @@ export function GeneralLedgerWorkbench() {
 				{error ? <p className="text-sm text-rose-600">{error}</p> : null}
 			</div>
 
+			<ClientDetailsOverlay
+				client={selectedClient}
+				open={!!selectedClient}
+				onOpenChange={open => !open && setSelectedClient(null)}
+			/>
+
 			{/* Create modal */}
 			<CreateRecordModal
 				open={isCreateOpen}
@@ -1131,6 +1234,8 @@ export function GeneralLedgerWorkbench() {
 								accountCode: viewRecord.accountCode,
 								status: viewRecord.status,
 								notes: viewRecord.notes,
+								clientId: viewRecord.clientId ?? "",
+								clientName: viewRecord.clientName ?? "",
 							}}
 							entries={entries}
 						/>

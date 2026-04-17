@@ -29,8 +29,11 @@ import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/mo
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 
 import {
+	ClientDetailsOverlay,
 	DEFAULT_COA_ACCOUNTS,
+	DEFAULT_TAX_CLIENTS,
 	type ChartOfAccount,
+	type TaxClient,
 } from "../../chart-of-accounts/components/chart-of-accounts-workbench"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -51,6 +54,8 @@ export type JournalEntry = {
 	status: string
 	lines: JournalEntryLine[]
 	postedToGL: boolean
+	clientId?: string
+	clientName?: string
 }
 
 // Mirror of GL entry — used when posting journal lines to the ledger
@@ -81,6 +86,8 @@ type JournalEntryDraft = {
 	date: string
 	narration: string
 	lines: JournalEntryLineDraft[]
+	clientId: string
+	clientName: string
 }
 
 // ─── Default data ─────────────────────────────────────────────────────────────
@@ -93,6 +100,8 @@ export const DEFAULT_JOURNAL_ENTRIES: JournalEntry[] = [
 		narration: "Being the initial cash investment in the business.",
 		status: "Posted",
 		postedToGL: true,
+		clientId: "client-004",
+		clientName: "LGU Employee Services Fund",
 		lines: [
 			{
 				id: "jel-001-1",
@@ -117,6 +126,8 @@ export const DEFAULT_JOURNAL_ENTRIES: JournalEntry[] = [
 		narration: "Being the acquisition of office furniture for operational use.",
 		status: "Posted",
 		postedToGL: true,
+		clientId: "client-001",
+		clientName: "Apex Office Solutions, Inc.",
 		lines: [
 			{
 				id: "jel-002-1",
@@ -141,6 +152,8 @@ export const DEFAULT_JOURNAL_ENTRIES: JournalEntry[] = [
 		narration: "Being the payment of monthly office rent.",
 		status: "Posted",
 		postedToGL: true,
+		clientId: "client-005",
+		clientName: "Metro Building Maintenance Co.",
 		lines: [
 			{
 				id: "jel-003-1",
@@ -165,6 +178,8 @@ export const DEFAULT_JOURNAL_ENTRIES: JournalEntry[] = [
 		narration: "Being revenue earned from service delivery activities.",
 		status: "Approved",
 		postedToGL: false,
+		clientId: "client-003",
+		clientName: "TechCore Systems Corporation",
 		lines: [
 			{
 				id: "jel-004-1",
@@ -189,6 +204,8 @@ export const DEFAULT_JOURNAL_ENTRIES: JournalEntry[] = [
 		narration: "Being cash collected against accounts receivable for services rendered.",
 		status: "Draft",
 		postedToGL: false,
+		clientId: "client-003",
+		clientName: "TechCore Systems Corporation",
 		lines: [
 			{
 				id: "jel-005-1",
@@ -282,6 +299,8 @@ function createEmptyDraft(coaAccounts: ChartOfAccount[]): JournalEntryDraft {
 	return {
 		date: "",
 		narration: "",
+		clientId: DEFAULT_TAX_CLIENTS[0]?.id ?? "",
+		clientName: DEFAULT_TAX_CLIENTS[0]?.businessName ?? "",
 		lines: [
 			createEmptyLineDraft("debit", coaAccounts),
 			createEmptyLineDraft("credit", coaAccounts),
@@ -340,10 +359,12 @@ function JournalEntryForm({
 	draft,
 	setDraft,
 	coaAccounts,
+	clients = DEFAULT_TAX_CLIENTS,
 }: {
 	draft: JournalEntryDraft
 	setDraft: React.Dispatch<React.SetStateAction<JournalEntryDraft>>
 	coaAccounts: ChartOfAccount[]
+	clients?: TaxClient[]
 }) {
 	const { debit: debitTotal, credit: creditTotal, balanced } = getEntryTotals(draft)
 
@@ -362,6 +383,13 @@ function JournalEntryForm({
 				l.id === id ? { ...l, lineType: l.lineType === "debit" ? "credit" : "debit" } : l
 			),
 		}))
+	}
+
+	const handleClientChange = (clientId: string) => {
+		const client = clients.find(c => c.id === clientId)
+		if (client) {
+			setDraft(prev => ({ ...prev, clientId: client.id, clientName: client.businessName }))
+		}
 	}
 
 	function removeLine(id: string) {
@@ -389,14 +417,33 @@ function JournalEntryForm({
 
 	return (
 		<div className="space-y-4">
-			{/* Date */}
-			<div className="space-y-2">
-				<label className="text-sm font-medium">Date</label>
-				<DatePicker
-					value={draft.date}
-					onChange={v => setDraft(p => ({ ...p, date: v }))}
-					placeholder="Select journal entry date"
-				/>
+			{/* Client & Date Row */}
+			<div className="grid grid-cols-2 gap-4">
+				<div className="space-y-1">
+					<label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+						Business / Client
+					</label>
+					<select
+						value={draft.clientId}
+						onChange={e => handleClientChange(e.target.value)}
+						className="flex h-9 w-full rounded-md border border-slate-200 bg-white px-3 py-1 text-sm shadow-sm transition-colors focus:border-green-500 focus:ring-1 focus:ring-green-500"
+					>
+						<option value="">Select a client...</option>
+						{clients.map(c => (
+							<option key={c.id} value={c.id}>
+								{c.businessName}
+							</option>
+						))}
+					</select>
+				</div>
+				<div className="space-y-1">
+					<label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Date</label>
+					<DatePicker
+						value={draft.date}
+						onChange={v => setDraft(p => ({ ...p, date: v }))}
+						placeholder="Select journal entry date"
+					/>
+				</div>
 			</div>
 
 			{/* Lines */}
@@ -690,6 +737,7 @@ export function GeneralJournalWorkbench() {
 
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<JEStatusFilter>("All")
+	const [clientFilter, setClientFilter] = useState<string>("All")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
 
@@ -698,6 +746,7 @@ export function GeneralJournalWorkbench() {
 	const [viewRecord, setViewRecord] = useState<JournalEntry | null>(null)
 	const [editingRecord, setEditingRecord] = useState<JournalEntry | null>(null)
 	const [formError, setFormError] = useState<string | null>(null)
+	const [selectedClient, setSelectedClient] = useState<TaxClient | null>(null)
 
 	const [draft, setDraft] = useState<JournalEntryDraft>(() =>
 		createEmptyDraft(DEFAULT_COA_ACCOUNTS)
@@ -748,6 +797,7 @@ export function GeneralJournalWorkbench() {
 					entry.entryNo,
 					entry.date,
 					entry.narration,
+					entry.clientName || "",
 					entry.status,
 					...entry.lines.map(l => l.particulars),
 					...entry.lines.map(l => l.accountCode),
@@ -755,9 +805,13 @@ export function GeneralJournalWorkbench() {
 					.join(" ")
 					.toLowerCase()
 					.includes(trimmed)
-			return matchesSearch && matchesStatusFilter(entry.status, statusFilter)
+
+			const matchesStatus = matchesStatusFilter(entry.status, statusFilter)
+			const matchesClient = clientFilter === "All" || entry.clientId === clientFilter
+
+			return matchesSearch && matchesStatus && matchesClient
 		})
-	}, [entries, search, statusFilter])
+	}, [entries, search, statusFilter, clientFilter])
 
 	const totalPages = Math.max(1, Math.ceil(filteredEntries.length / pageSize))
 
@@ -833,6 +887,8 @@ export function GeneralJournalWorkbench() {
 		setEditDraft({
 			date: record.date,
 			narration: record.narration,
+			clientId: record.clientId ?? DEFAULT_TAX_CLIENTS[0]?.id ?? "",
+			clientName: record.clientName ?? DEFAULT_TAX_CLIENTS[0]?.businessName ?? "",
 			lines: record.lines.map(l => ({ ...l })),
 		})
 		setFormError(null)
@@ -852,6 +908,8 @@ export function GeneralJournalWorkbench() {
 			narration: draft.narration.trim(),
 			status: "Draft",
 			postedToGL: false,
+			clientId: draft.clientId,
+			clientName: draft.clientName,
 			lines: draft.lines.map(l => ({ ...l, id: crypto.randomUUID() })),
 		}
 		setEntries(prev => [...prev, nextEntry])
@@ -874,6 +932,8 @@ export function GeneralJournalWorkbench() {
 							...e,
 							date: editDraft.date,
 							narration: editDraft.narration.trim(),
+							clientId: editDraft.clientId,
+							clientName: editDraft.clientName,
 							lines: editDraft.lines.map(l => ({ ...l })),
 						}
 					: e
@@ -920,6 +980,8 @@ export function GeneralJournalWorkbench() {
 			debit: line.lineType === "debit" ? line.amount : "",
 			credit: line.lineType === "credit" ? line.amount : "",
 			journalReference: entry.entryNo,
+			clientId: entry.clientId,
+			clientName: entry.clientName,
 			accountCode: line.accountCode,
 			status: "Posted",
 			notes: entry.narration,
@@ -957,6 +1019,21 @@ export function GeneralJournalWorkbench() {
 
 	const headerContent = (
 		<div className="flex flex-wrap items-center justify-end gap-2">
+			<select
+				className="h-9 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 shadow-sm focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500"
+				value={clientFilter}
+				onChange={e => {
+					setClientFilter(e.target.value)
+					setPage(1)
+				}}
+			>
+				<option value="All">All Clients</option>
+				{DEFAULT_TAX_CLIENTS.map(c => (
+					<option key={c.id} value={c.id}>
+						{c.businessName}
+					</option>
+				))}
+			</select>
 			<Button
 				variant="outline"
 				onClick={() => {
@@ -1113,14 +1190,27 @@ export function GeneralJournalWorkbench() {
 												</td>
 												<td className="px-3 py-2 text-xs whitespace-nowrap">{entry.date}</td>
 												<td className="px-3 py-2">
-													<p className="font-medium">{firstDebitName}</p>
+													<p className="font-medium text-slate-900">{firstDebitName}</p>
+													{entry.clientName && (
+														<button
+															onClick={() => {
+																const client = DEFAULT_TAX_CLIENTS.find(
+																	c => c.id === entry.clientId
+																)
+																if (client) setSelectedClient(client)
+															}}
+															className="mt-0.5 text-[10px] font-bold text-orange-600 hover:text-orange-700 hover:underline"
+														>
+															{entry.clientName}
+														</button>
+													)}
 													{firstCreditName && (
-														<p className="text-muted-foreground text-xs italic">
+														<p className="text-muted-foreground mt-0.5 text-xs italic">
 															To {firstCreditName}
 														</p>
 													)}
 													{entry.narration ? (
-														<p className="text-muted-foreground line-clamp-1 text-[10px]">
+														<p className="text-muted-foreground mt-1 line-clamp-1 text-[10px]">
 															({entry.narration})
 														</p>
 													) : null}
@@ -1189,6 +1279,12 @@ export function GeneralJournalWorkbench() {
 				{error ? <p className="text-sm text-rose-600">{error}</p> : null}
 			</div>
 
+			<ClientDetailsOverlay
+				client={selectedClient}
+				open={!!selectedClient}
+				onOpenChange={open => !open && setSelectedClient(null)}
+			/>
+
 			{/* Create modal */}
 			<CreateRecordModal
 				open={isCreateOpen}
@@ -1253,7 +1349,12 @@ export function GeneralJournalWorkbench() {
 					form={null}
 					preview={
 						<JournalEntryPreview
-							record={{ ...viewRecord, lines: viewRecord.lines.map(l => ({ ...l })) }}
+							record={{
+								...viewRecord,
+								clientId: viewRecord.clientId ?? "",
+								clientName: viewRecord.clientName ?? "",
+								lines: viewRecord.lines.map(l => ({ ...l })),
+							}}
 							entryNo={viewRecord.entryNo}
 							coaByNumber={coaByNumber}
 						/>
@@ -1265,3 +1366,4 @@ export function GeneralJournalWorkbench() {
 		</PsmsModulePage>
 	)
 }
+

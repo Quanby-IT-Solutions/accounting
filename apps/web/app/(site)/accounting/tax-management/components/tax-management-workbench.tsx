@@ -41,6 +41,14 @@ export type TaxType =
 
 export type TaxSource = "Accounts Payable" | "Accounts Receivable" | "Payroll" | "Manual"
 
+// Mirrors the `clients` DB table (business_permit_id, business_name, business_category)
+export type TaxClient = {
+	id: string
+	businessPermitId: string
+	businessName: string
+	businessCategory: string
+}
+
 export type TaxRecord = {
 	id: string
 	referenceNo: string
@@ -53,6 +61,8 @@ export type TaxRecord = {
 	dueDate: string
 	status: "Draft" | "For Review" | "Validated" | "Filed" | "Voided"
 	linkedReference: string
+	clientId: string
+	clientName: string
 	notes: string
 	hasError: boolean
 	errorNote: string
@@ -88,6 +98,8 @@ type TaxRecordDraft = {
 	period: string
 	dueDate: string
 	linkedReference: string
+	clientId: string
+	clientName: string
 	notes: string
 }
 
@@ -115,6 +127,40 @@ const TAX_TYPES: TaxType[] = [
 const TAX_SOURCES: TaxSource[] = ["Accounts Payable", "Accounts Receivable", "Payroll", "Manual"]
 
 // ─── Default data ─────────────────────────────────────────────────────────────
+
+// Seeded client list — mirrors the `clients` DB table
+export const DEFAULT_TAX_CLIENTS: TaxClient[] = [
+	{
+		id: "client-001",
+		businessPermitId: "BP-2026-00101",
+		businessName: "Apex Office Solutions, Inc.",
+		businessCategory: "Supplies & Equipment",
+	},
+	{
+		id: "client-002",
+		businessPermitId: "BP-2026-00204",
+		businessName: "Reyes & Associates Law Firm",
+		businessCategory: "Professional Services",
+	},
+	{
+		id: "client-003",
+		businessPermitId: "BP-2026-00317",
+		businessName: "TechCore Systems Corporation",
+		businessCategory: "IT Services",
+	},
+	{
+		id: "client-004",
+		businessPermitId: "BP-2026-00089",
+		businessName: "LGU Employee Services Fund",
+		businessCategory: "Government / Payroll",
+	},
+	{
+		id: "client-005",
+		businessPermitId: "BP-2026-00455",
+		businessName: "Metro Building Maintenance Co.",
+		businessCategory: "Facilities & Maintenance",
+	},
+]
 
 export const DEFAULT_TAX_TEMPLATES: TaxScheduleTemplate[] = [
 	{
@@ -182,8 +228,10 @@ export const DEFAULT_TAX_RECORDS: TaxRecord[] = [
 		period: "Mar 2026",
 		dueDate: "04/10/2026",
 		status: "Validated",
-		linkedReference: "AP-2026-0015",
-		notes: "EWT on purchase of office supplies.",
+		linkedReference: "JE-2026-0002",
+		clientId: "client-001",
+		clientName: "Apex Office Solutions, Inc.",
+		notes: "EWT on purchase of office supplies. Linked to JE-2026-0002 (Acquisition of office furniture/supplies via AP).",
 		hasError: false,
 		errorNote: "",
 	},
@@ -198,8 +246,10 @@ export const DEFAULT_TAX_RECORDS: TaxRecord[] = [
 		period: "Mar 2026",
 		dueDate: "04/10/2026",
 		status: "For Review",
-		linkedReference: "AP-2026-0016",
-		notes: "Professional fee to external auditor.",
+		linkedReference: "JE-2026-0004",
+		clientId: "client-002",
+		clientName: "Reyes & Associates Law Firm",
+		notes: "Professional fee to external auditor/legal counsel. Linked to JE-2026-0004 (Revenue & AR entry for services).",
 		hasError: false,
 		errorNote: "",
 	},
@@ -214,8 +264,10 @@ export const DEFAULT_TAX_RECORDS: TaxRecord[] = [
 		period: "Apr 2026",
 		dueDate: "04/15/2026",
 		status: "Draft",
-		linkedReference: "PAY-2026-0004",
-		notes: "Monthly compensation withholding for payroll cycle April 2026.",
+		linkedReference: "JE-2026-0003",
+		clientId: "client-004",
+		clientName: "LGU Employee Services Fund",
+		notes: "Monthly compensation withholding for payroll cycle April 2026. Linked to JE-2026-0003 (Maintenance and Operations payment).",
 		hasError: false,
 		errorNote: "",
 	},
@@ -230,8 +282,10 @@ export const DEFAULT_TAX_RECORDS: TaxRecord[] = [
 		period: "Mar 2026",
 		dueDate: "04/20/2026",
 		status: "Filed",
-		linkedReference: "AP-2026-0018",
-		notes: "VAT on IT services contract.",
+		linkedReference: "GL-2026-0004",
+		clientId: "client-003",
+		clientName: "TechCore Systems Corporation",
+		notes: "VAT on IT services contract. Linked to GL-2026-0004 (Payment to Supplier — Accounts Payable).",
 		hasError: false,
 		errorNote: "",
 	},
@@ -246,8 +300,10 @@ export const DEFAULT_TAX_RECORDS: TaxRecord[] = [
 		period: "Mar 2026",
 		dueDate: "04/10/2026",
 		status: "Draft",
-		linkedReference: "AP-2026-0020",
-		notes: "Incorrect tax base used — vendor classification mismatch.",
+		linkedReference: "GL-2026-0003",
+		clientId: "client-005",
+		clientName: "Metro Building Maintenance Co.",
+		notes: "Incorrect tax base used — vendor classification mismatch. Linked to GL-2026-0003 (Monthly Rent Payment).",
 		hasError: true,
 		errorNote: "Vendor is classified as professional, not goods supplier. Should apply 15% EWT.",
 	},
@@ -346,6 +402,8 @@ function createEmptyRecordDraft(): TaxRecordDraft {
 		period: "",
 		dueDate: "",
 		linkedReference: "",
+		clientId: "",
+		clientName: "",
 		notes: "",
 	}
 }
@@ -414,10 +472,12 @@ function TaxRecordForm({
 	draft,
 	setDraft,
 	templates,
+	clients,
 }: {
 	draft: TaxRecordDraft
 	setDraft: React.Dispatch<React.SetStateAction<TaxRecordDraft>>
 	templates: TaxScheduleTemplate[]
+	clients: TaxClient[]
 }) {
 	const computedTax = computeTaxAmount(draft.taxableAmount, draft.taxRate)
 	const activeTemplates = templates.filter(
@@ -531,13 +591,39 @@ function TaxRecordForm({
 
 			<div className="space-y-1.5">
 				<label className="text-sm font-medium">
+					Client / Taxpayer{" "}
+					<span className="text-muted-foreground font-normal">(from Clients register)</span>
+				</label>
+				<select
+					value={draft.clientId}
+					onChange={e => {
+						const selected = clients.find(c => c.id === e.target.value)
+						setDraft(prev => ({
+							...prev,
+							clientId: e.target.value,
+							clientName: selected?.businessName ?? "",
+						}))
+					}}
+					className="bg-background h-9 w-full rounded-md border px-2 text-sm"
+				>
+					<option value="">— None / Not applicable —</option>
+					{clients.map(c => (
+						<option key={c.id} value={c.id}>
+							{c.businessName} ({c.businessPermitId})
+						</option>
+					))}
+				</select>
+			</div>
+
+			<div className="space-y-1.5">
+				<label className="text-sm font-medium">
 					Linked Reference{" "}
-					<span className="text-muted-foreground font-normal">(AP / AR / Payroll ref)</span>
+					<span className="text-muted-foreground font-normal">(JE / GL / AP / Payroll ref)</span>
 				</label>
 				<Input
 					value={draft.linkedReference}
 					onChange={e => setDraft(prev => ({ ...prev, linkedReference: e.target.value }))}
-					placeholder="e.g. AP-2026-0015, PAY-2026-0004"
+					placeholder="e.g. JE-2026-0002, GL-2026-0004, PAY-2026-0004"
 				/>
 			</div>
 
@@ -595,6 +681,12 @@ function TaxRecordPreview({ draft }: { draft: TaxRecordDraft }) {
 							<dd className="font-bold text-green-700">{computedTax || "—"}</dd>
 						</div>
 					</div>
+					{draft.clientName && (
+						<div className="flex justify-between border-t pt-2">
+							<dt className="text-muted-foreground">Client</dt>
+							<dd className="font-medium">{draft.clientName}</dd>
+						</div>
+					)}
 					{draft.linkedReference && (
 						<div className="flex justify-between border-t pt-2">
 							<dt className="text-muted-foreground">Linked Ref.</dt>
@@ -825,6 +917,7 @@ export function TaxManagementWorkbench() {
 
 	const hasSeededRecords = useRef(false)
 	const hasSeededTemplates = useRef(false)
+	const hasSeededClients = useRef(false)
 
 	// Persisted state
 	const {
@@ -849,7 +942,18 @@ export function TaxManagementWorkbench() {
 		initialValue: DEFAULT_TAX_TEMPLATES,
 	})
 
-	const isHydrating = isHydratingRecords || isHydratingTemplates
+	// Clients collection — seeded from DEFAULT_TAX_CLIENTS (mirrors `clients` DB table)
+	const {
+		value: clients,
+		setValue: setClients,
+		isHydrating: isHydratingClients,
+	} = useGamCollectionState<TaxClient[]>({
+		moduleKey: "accounting-tax-management",
+		collectionKey: "clients",
+		initialValue: DEFAULT_TAX_CLIENTS,
+	})
+
+	const isHydrating = isHydratingRecords || isHydratingTemplates || isHydratingClients
 
 	// Seed defaults once
 	useEffect(() => {
@@ -863,6 +967,12 @@ export function TaxManagementWorkbench() {
 		hasSeededTemplates.current = true
 		setTemplates(DEFAULT_TAX_TEMPLATES)
 	}, [isHydratingTemplates, templates.length, setTemplates])
+
+	useEffect(() => {
+		if (hasSeededClients.current || isHydratingClients || clients.length > 0) return
+		hasSeededClients.current = true
+		setClients(DEFAULT_TAX_CLIENTS)
+	}, [isHydratingClients, clients.length, setClients])
 
 	// Filtered & paginated records
 	const filteredRecords = useMemo(() => {
@@ -946,6 +1056,8 @@ export function TaxManagementWorkbench() {
 			period: record.period,
 			dueDate: record.dueDate,
 			linkedReference: record.linkedReference,
+			clientId: record.clientId ?? "",
+			clientName: record.clientName ?? "",
 			notes: record.notes,
 		})
 		setFormError(null)
@@ -970,6 +1082,8 @@ export function TaxManagementWorkbench() {
 			dueDate: draft.dueDate,
 			status: "Draft",
 			linkedReference: draft.linkedReference,
+			clientId: draft.clientId,
+			clientName: draft.clientName,
 			notes: draft.notes,
 			hasError: false,
 			errorNote: "",
@@ -1000,6 +1114,8 @@ export function TaxManagementWorkbench() {
 							period: editDraft.period,
 							dueDate: editDraft.dueDate,
 							linkedReference: editDraft.linkedReference,
+							clientId: editDraft.clientId,
+							clientName: editDraft.clientName,
 							notes: editDraft.notes,
 						}
 					: r
@@ -1165,6 +1281,7 @@ export function TaxManagementWorkbench() {
 					"referenceNo",
 					"taxType",
 					"source",
+					"clientName",
 					"taxableAmount",
 					"taxRate",
 					"taxAmount",
@@ -1179,8 +1296,8 @@ export function TaxManagementWorkbench() {
 					"Tax records must have a period, taxable amount, and tax rate.",
 					"Tax amount is auto-computed from taxable amount × rate.",
 					"Tax schedule templates can be applied to auto-fill type and rate.",
-					"Records link to AP, AR, or Payroll reference numbers.",
-					"Error flag marks records with validation issues; can be cleared after correction.",
+					"Select a Client / Taxpayer from the Clients register when applicable.",
+					"Linked Reference should point to the GJ, GL, AP, AR, or Payroll source entry.",
 					"Status workflow: Draft → For Review → Validated → Filed.",
 					"Filed records are locked.",
 				]}
@@ -1296,6 +1413,7 @@ export function TaxManagementWorkbench() {
 										<th className="px-3 py-2 text-left font-semibold">Reference No.</th>
 										<th className="px-3 py-2 text-left font-semibold">Tax Type</th>
 										<th className="px-3 py-2 text-left font-semibold">Source</th>
+										<th className="px-3 py-2 text-left font-semibold">Client / Taxpayer</th>
 										<th className="px-3 py-2 text-left font-semibold">Period</th>
 										<th className="px-3 py-2 text-right font-semibold">Taxable Amount</th>
 										<th className="px-3 py-2 text-right font-semibold">Rate</th>
@@ -1340,6 +1458,9 @@ export function TaxManagementWorkbench() {
 													</span>
 												</td>
 												<td className="px-3 py-2 text-slate-600">{record.source}</td>
+												<td className="px-3 py-2 text-slate-600 max-w-35 truncate" title={record.clientName || "—"}>
+													{record.clientName || "—"}
+												</td>
 												<td className="px-3 py-2 text-slate-600">{record.period}</td>
 												<td className="px-3 py-2 text-right font-mono">{record.taxableAmount}</td>
 												<td className="px-3 py-2 text-right">{record.taxRate}%</td>
@@ -1469,7 +1590,7 @@ export function TaxManagementWorkbench() {
 				title="New Tax Record"
 				description="Enter tax computation details. The tax amount is auto-calculated from the taxable amount and rate."
 				createLabel="Save Tax Record"
-				form={<TaxRecordForm draft={draft} setDraft={setDraft} templates={templates} />}
+				form={<TaxRecordForm draft={draft} setDraft={setDraft} templates={templates} clients={clients} />}
 				preview={<TaxRecordPreview draft={draft} />}
 				onCreate={handleCreate}
 				error={formError}
@@ -1482,7 +1603,7 @@ export function TaxManagementWorkbench() {
 				title="Edit Tax Record"
 				description="Update tax computation details. Changing the taxable amount or rate will recompute the tax due."
 				createLabel="Save Changes"
-				form={<TaxRecordForm draft={editDraft} setDraft={setEditDraft} templates={templates} />}
+				form={<TaxRecordForm draft={editDraft} setDraft={setEditDraft} templates={templates} clients={clients} />}
 				preview={<TaxRecordPreview draft={editDraft} />}
 				onCreate={handleEdit}
 				error={formError}
