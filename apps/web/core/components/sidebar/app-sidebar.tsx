@@ -2,7 +2,7 @@
 
 import Image from "next/image"
 import Link from "next/link"
-import { BookOpen, ClipboardCheck, ClipboardList } from "@hugeicons/core-free-icons"
+import { BookOpen, ClipboardCheck, ClipboardList, TaskAdd01Icon } from "@hugeicons/core-free-icons"
 
 import type { AuthSession } from "@repo/auth"
 import type { AppCapability, AppRole } from "@repo/contracts"
@@ -20,13 +20,14 @@ import {
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
+import { FINANCE_MODULES } from "@/features/finance-core/finance-config"
 
 // Slugs for dedicated static pages (take priority over [module] dynamic route)
 const GL_DEDICATED_SLUG = "general-ledger"
 const COA_DEDICATED_SLUG = "chart-of-accounts"
 const GJ_DEDICATED_SLUG = "general-journal"
 const TAX_DEDICATED_SLUG = "tax-management"
-import { FINANCE_MODULES } from "@/features/finance-core/finance-config"
+const TASK_MANAGER_DEDICATED_SLUG = "task-manager"
 
 import {
 	assetNavItems,
@@ -105,12 +106,28 @@ function getAccountingNavSections(role: AppRole): NavSection[] {
 		sections.push({ label: "Accounting FMIS", items: workspaceItems })
 	}
 
+	// Task Management — own section
+	if (canAccessAnyCapability(role, ["workspace.accounting"])) {
+		sections.push({
+			label: "Task Management",
+			items: [
+				{
+					title: "Task Manager",
+					url: "/accounting/task-manager",
+					icon: TaskAdd01Icon,
+					badge: "TM",
+				},
+			],
+		})
+	}
+
 	for (const [category, modules] of getAccountingModulesByCategory()) {
 		const items = modules
 			.filter(module => module.slug !== GL_DEDICATED_SLUG) // GL has its own dedicated page above
 			.filter(module => module.slug !== COA_DEDICATED_SLUG) // COA has its own dedicated page above
 			.filter(module => module.slug !== GJ_DEDICATED_SLUG) // GJ has its own dedicated page above
 			.filter(module => module.slug !== TAX_DEDICATED_SLUG) // TAX has its own dedicated page above
+			.filter(module => module.slug !== TASK_MANAGER_DEDICATED_SLUG) // TM has its own dedicated page above
 			.filter(module =>
 				canAccessAnyCapability(role, [`module.accounting.${module.slug}` as AppCapability]),
 			)
