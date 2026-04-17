@@ -20,6 +20,10 @@ import {
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
+
+// Slugs for dedicated static pages (take priority over [module] dynamic route)
+const GL_DEDICATED_SLUG = "general-ledger"
+const COA_DEDICATED_SLUG = "chart-of-accounts"
 import { FINANCE_MODULES } from "@/features/finance-core/finance-config"
 
 import {
@@ -48,16 +52,41 @@ function filterNavItemsByRole(items: NavMainItem[], role: AppRole): NavMainItem[
 
 function getAccountingNavSections(role: AppRole): NavSection[] {
 	const sections: NavSection[] = []
-	const workspaceVisible = canAccessAnyCapability(role, ["workspace.accounting"])
-	const workspaceItems = workspaceVisible
-		? [{ title: "Accounting FMIS", url: "/accounting", icon: BookOpen, badge: "FMIS" }]
-		: []
+
+	const workspaceItems: NavMainItem[] = []
+
+	if (canAccessAnyCapability(role, ["workspace.accounting"])) {
+		workspaceItems.push({ title: "Accounting FMIS", url: "/accounting", icon: BookOpen, badge: "FMIS" })
+	}
+
+	// General Ledger — dedicated standalone page
+	if (canAccessAnyCapability(role, ["module.accounting.general-ledger" as AppCapability])) {
+		workspaceItems.push({
+			title: "General Ledger",
+			url: "/accounting/general-ledger",
+			icon: ClipboardList,
+			badge: "GL",
+		})
+	}
+
+	// Chart of Accounts — dedicated standalone page (master data for GL account codes)
+	if (canAccessAnyCapability(role, ["module.accounting.general-ledger" as AppCapability])) {
+		workspaceItems.push({
+			title: "Chart of Accounts",
+			url: "/accounting/chart-of-accounts",
+			icon: ClipboardList,
+			badge: "COA",
+		})
+	}
+
 	if (workspaceItems.length > 0) {
 		sections.push({ label: "Accounting FMIS", items: workspaceItems })
 	}
 
 	for (const [category, modules] of getAccountingModulesByCategory()) {
 		const items = modules
+			.filter(module => module.slug !== GL_DEDICATED_SLUG) // GL has its own dedicated page above
+			.filter(module => module.slug !== COA_DEDICATED_SLUG) // COA has its own dedicated page above
 			.filter(module =>
 				canAccessAnyCapability(role, [`module.accounting.${module.slug}` as AppCapability]),
 			)
