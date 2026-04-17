@@ -1,0 +1,117 @@
+"use client"
+
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
+
+import type { RecordType } from "./ap-types"
+
+const RECORD_TYPES: {
+	type: RecordType
+	label: string
+	description: string
+	badge: string
+	color: string
+	border: string
+	bg: string
+	icon: string
+}[] = [
+	{
+		type: "purchase-order",
+		label: "Purchase Order",
+		description: "Create a new AP purchase order for goods or services from a vendor.",
+		badge: "PO",
+		color: "text-indigo-700",
+		border: "border-indigo-300",
+		bg: "bg-indigo-50 hover:bg-indigo-100",
+		icon: "📋",
+	},
+	{
+		type: "invoice",
+		label: "Invoice / Receipt Match",
+		description: "Register a supplier invoice and match it to received goods or services.",
+		badge: "INV",
+		color: "text-sky-700",
+		border: "border-sky-300",
+		bg: "bg-sky-50 hover:bg-sky-100",
+		icon: "🧾",
+	},
+	{
+		type: "disbursement-voucher",
+		label: "Disbursement Voucher",
+		description: "Create a manual or electronic DV for payment approval and scheduling.",
+		badge: "DV",
+		color: "text-emerald-700",
+		border: "border-emerald-300",
+		bg: "bg-emerald-50 hover:bg-emerald-100",
+		icon: "💳",
+	},
+	{
+		type: "discrepancy",
+		label: "Discrepancy Report",
+		description: "Log a variance or discrepancy found between a PO, invoice, or delivery.",
+		badge: "DISC",
+		color: "text-rose-700",
+		border: "border-rose-300",
+		bg: "bg-rose-50 hover:bg-rose-100",
+		icon: "⚠️",
+	},
+]
+
+export function RecordTypePicker({
+	open,
+	onOpenChange,
+	onSelect,
+}: {
+	open: boolean
+	onOpenChange: (v: boolean) => void
+	onSelect: (type: RecordType) => void
+}) {
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent className="max-w-2xl">
+				<DialogHeader>
+					<DialogTitle className="text-lg font-semibold">Create New AP Record</DialogTitle>
+					<DialogDescription>
+						Select the type of Accounts Payable record you want to create.
+					</DialogDescription>
+				</DialogHeader>
+				<div className="mt-2 grid gap-3 sm:grid-cols-2">
+					{RECORD_TYPES.map(rt => (
+						<button
+							key={rt.type}
+							type="button"
+							onClick={() => {
+								onOpenChange(false)
+								onSelect(rt.type)
+							}}
+							className={`group flex items-start gap-4 rounded-xl border-2 p-4 text-left transition-all duration-150 ${rt.border} ${rt.bg} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40`}
+						>
+							<div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-current/20 bg-white text-xl shadow-sm">
+								{rt.icon}
+							</div>
+							<div className="min-w-0">
+								<div className="flex items-center gap-2">
+									<span className={`font-semibold ${rt.color}`}>{rt.label}</span>
+									<span
+										className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${rt.border} ${rt.color}`}
+									>
+										{rt.badge}
+									</span>
+								</div>
+								<p className="mt-1 text-xs leading-relaxed text-muted-foreground">{rt.description}</p>
+							</div>
+						</button>
+					))}
+				</div>
+				<div className="pt-1 text-center text-xs text-muted-foreground">
+					You can also use the quick-create buttons inside each tab.
+				</div>
+			</DialogContent>
+		</Dialog>
+	)
+}

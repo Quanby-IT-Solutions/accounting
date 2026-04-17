@@ -2,6 +2,7 @@ import { defineRelations, sql } from "drizzle-orm"
 import { index, pgEnum, primaryKey } from "drizzle-orm/pg-core"
 
 import { createTable } from "./utils/table.js"
+import { create } from "node:domain"
 
 // ============================================================================
 // ENUMS
@@ -289,6 +290,18 @@ export const accounts = createTable(
 		primaryKey({ columns: [t.providerId, t.accountId] }),
 		index("account_user_id_idx").on(t.userId),
 	]
+)
+
+export const clients = createTable(
+	"clients", t => ({
+	id: t.text("id").primaryKey(),
+	business_permit_id: t.text("business_permit_id").notNull(),
+	business_name: t.text("business_name").notNull(),
+	business_category: t.text("business_category").notNull(),	
+	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	})
+
 )
 
 export const verifications = createTable(

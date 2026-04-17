@@ -361,6 +361,16 @@ export function AccountingModuleWorkbench({ module }: { module: AccountingModule
 		[rows, module.linkedPages.length],
 	)
 
+	useEffect(() => {
+		if (page > totalPages) setPage(totalPages)
+	}, [page, totalPages])
+
+	useEffect(() => {
+		if (hasSeededDefaults.current || isHydrating || rows.length > 0) return
+		hasSeededDefaults.current = true
+		setRows(module.defaultRows)
+	}, [isHydrating, module.defaultRows, rows.length, setRows])
+
 	if (isSessionLoading) {
 		return (
 			<PsmsModulePage title={module.title} description={module.description}>
@@ -378,16 +388,6 @@ export function AccountingModuleWorkbench({ module }: { module: AccountingModule
 			</PsmsModulePage>
 		)
 	}
-
-	useEffect(() => {
-		if (page > totalPages) setPage(totalPages)
-	}, [page, totalPages])
-
-	useEffect(() => {
-		if (hasSeededDefaults.current || isHydrating || rows.length > 0) return
-		hasSeededDefaults.current = true
-		setRows(module.defaultRows)
-	}, [isHydrating, module.defaultRows, rows.length, setRows])
 
 	function validateDraft(record: AccountingRecordDraft) {
 		if (!record.workItem.trim()) return "Work item is required."
