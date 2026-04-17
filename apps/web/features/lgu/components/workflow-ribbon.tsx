@@ -1,0 +1,35 @@
+"use client"
+
+type WorkflowRibbonProps = {
+	title: string
+	description: string
+	steps: string[]
+	footerNote?: string
+}
+
+export function WorkflowRibbon({
+	title,
+	description,
+	steps,
+	footerNote,
+}: WorkflowRibbonProps) {
+	return (
+		<div className="rounded-2xl border bg-gradient-to-r from-white via-slate-50 to-emerald-50/50 p-4 shadow-sm">
+			<div className="mb-4">
+				<p className="text-sm font-semibold text-slate-900">{title}</p>
+				<p className="mt-1 text-xs text-muted-foreground">{description}</p>
+			</div>
+			<div className="grid gap-3 lg:grid-cols-7">
+				{steps.map((step, index) => (
+					<div key={`${title}-${index + 1}`} className="relative rounded-xl border bg-white p-3">
+						<div className="mb-2 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-primary/10 px-2 text-[11px] font-semibold text-primary">
+							{index + 1}
+						</div>
+						<p className="text-sm font-medium text-slate-800">{step}</p>
+					</div>
+				))}
+			</div>
+			{footerNote ? <p className="mt-3 text-xs text-muted-foreground">{footerNote}</p> : null}
+		</div>
+	)
+}

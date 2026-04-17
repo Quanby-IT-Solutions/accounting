@@ -42,6 +42,13 @@ import type { RisItem, RisRecord, RisStatus } from "./types"
 import { EMPTY_BASIC_FORM, EMPTY_ITEM_DRAFT, formatDateTime, generateRisNo } from "./components/ris-utils"
 import { RisViewModal } from "./components/ris-view-modal"
 import { authClient } from "@/services/better-auth/auth-client"
+import {
+	extractAppRoleOrDefault,
+	extractLegacyAccessRoleOrDefault,
+	extractUserEmail,
+	extractUserId,
+	extractUserName,
+} from "@/core/lib/app-access"
 
 import html2canvas from "html2canvas"
 import jsPDF from "jspdf"
@@ -165,45 +172,6 @@ type IssuedItemLog = {
 	status: "Issued" | "Returned"
 	workflow?: IssuedWorkflow | null
 	batchAllocations: BatchAllocation[]
-}
-
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
-function extractUserId(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("id" in user)) return null
-	const id = (user as { id?: unknown }).id
-	return typeof id === "string" ? id : null
-}
-
-function extractUserEmail(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("email" in user)) return null
-	const email = (user as { email?: unknown }).email
-	return typeof email === "string" ? email : null
-}
-
-function extractUserName(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("name" in user)) return null
-	const name = (user as { name?: unknown }).name
-	return typeof name === "string" ? name : null
-}
-
-function toApprovalRole(
-	role: string,
-): "superadmin" | "accounting" | "supply" | "inspection" | "enduser" {
-	if (
-		role === "superadmin" ||
-		role === "accounting" ||
-		role === "supply" ||
-		role === "inspection" ||
-		role === "enduser"
-	) {
-		return role
-	}
-	return "supply"
 }
 
 // ─── Picking plan utility ─────────────────────────────────────────────────────
@@ -553,13 +521,14 @@ export default function Page() {
 	const { data: splcRows = [] } = useSplcReportsQuery()
 
 	const { data: session } = authClient.useSession()
-	const userRole = extractRole(session?.user) ?? "supply"
+	const userRole = extractAppRoleOrDefault(session?.user)
+	const accessRole = extractLegacyAccessRoleOrDefault(session?.user)
 	const currentUserId = extractUserId(session?.user)
 	const currentUserEmail = extractUserEmail(session?.user)
 	const currentUserName = extractUserName(session?.user)
 	const submitApprovalMutation = useSubmitDocumentApprovalMutation()
 	const actApprovalMutation = useActOnDocumentApprovalMutation()
-	const isEnduser = userRole === "enduser"
+	const isEnduser = accessRole === "enduser"
 
 	useEffect(() => {
 		const normalized = upsertMissingUnitsFromBatches(inventoryUnits, batchLots)
@@ -835,7 +804,7 @@ const previewContent = (
 			purpose: basicForm.purpose.trim(),
 			requestedById: currentUserId ?? undefined,
 			requestedByEmail: currentUserEmail ?? undefined,
-			requestedByRole: userRole,
+			requestedByRole: accessRole,
 			requestedByName: basicForm.requestedByName.trim() || currentUserName || "END USER",
 			requestedByDesignation: basicForm.requestedByDesignation.trim(),
 			requestedByDate: basicForm.requestedByDate,
@@ -1114,7 +1083,7 @@ const previewContent = (
 				documentType: "RIS",
 				documentNo: approveRecord.risNo,
 				action: "approve",
-				actorRole: toApprovalRole(userRole),
+				actorRole: userRole,
 				actorUserId: currentUserId ?? undefined,
 			})
 			if (approval.status !== "Approved") {
@@ -1144,7 +1113,7 @@ const previewContent = (
 				documentType: "RIS",
 				documentNo: target.risNo,
 				action: "return",
-				actorRole: toApprovalRole(userRole),
+				actorRole: userRole,
 				actorUserId: currentUserId ?? undefined,
 			})
 		} catch (error) {
@@ -1399,7 +1368,7 @@ const previewContent = (
 						propertyCardDocs={propertyCardDocs}
 						ppelcDocs={ppelcDocs}
 						pickingPlanPanel={<PickingPlanPanel items={items} lots={batchLots} rules={pickingRules} inventoryItems={inventoryItems} />}
-						role={userRole as "enduser" | "supply" | "superadmin"}
+						role={accessRole as "enduser" | "supply" | "superadmin"}
 					/>
 				}
 				preview={

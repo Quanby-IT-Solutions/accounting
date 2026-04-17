@@ -5,6 +5,7 @@ import { CheckmarkCircle02Icon, NoteIcon, TaskDone01Icon, UserIcon, UserListIcon
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
+import { APP_ROLE_OPTIONS, getAppRoleDefaultPosition, getAppRoleLabel } from "@/core/lib/app-access"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
@@ -26,8 +27,9 @@ import {
 	useUpdateUserMutation,
 	useUsersQuery,
 } from "@/features/users/api/users.hooks"
+import type { V1Inputs } from "@/services/orpc/contract-types"
 
-type Role = "superadmin" | "accounting" | "supply" | "inspection" | "enduser"
+type Role = V1Inputs["users"]["create"]["role"]
 type UserType = "SuperAdmin" | "Admin" | "User" | "Head"
 
 type UserFormState = {
@@ -47,9 +49,9 @@ const DEFAULT_FORM: UserFormState = {
 	name: "",
 	fullname: "",
 	username: "",
-	position: "",
+	position: getAppRoleDefaultPosition("department_user"),
 	userType: "User",
-	role: "enduser",
+	role: "department_user",
 }
 
 export default function Page() {
@@ -96,8 +98,13 @@ export default function Page() {
 			total: users.length,
 			active: users.filter(user => !user.isSuspended).length,
 			inactive: users.filter(user => user.isSuspended).length,
-			superadmin: users.filter(user => user.role === "superadmin").length,
-			accounting: users.filter(user => user.role === "accounting").length,
+			systemAdmin: users.filter(user => user.role === "system_admin").length,
+			financeTeam: users.filter(user =>
+				user.role === "budget_officer" ||
+				user.role === "accounting_officer" ||
+				user.role === "treasury_collections_officer" ||
+				user.role === "internal_auditor",
+			).length,
 		}),
 		[users],
 	)
@@ -255,28 +262,28 @@ export default function Page() {
 						active={statusFilter === "Inactive"}
 					/>
 					<ModuleMetricCard
-						label="Superadmin"
-						value={stats.superadmin}
+						label="System Admin"
+						value={stats.systemAdmin}
 						icon={<HugeiconsIcon icon={TaskDone01Icon} className="size-5" />}
 						onClick={() => {
-							setRoleFilter("superadmin")
+							setRoleFilter("system_admin")
 							setStatusFilter("All")
 							setPage(1)
 						}}
-						tooltipText="Click to filter superadmin users"
-						active={roleFilter === "superadmin"}
+						tooltipText="Click to filter system administrators"
+						active={roleFilter === "system_admin"}
 					/>
 					<ModuleMetricCard
-						label="Accounting"
-						value={stats.accounting}
+						label="Finance Team"
+						value={stats.financeTeam}
 						icon={<HugeiconsIcon icon={TaskDone01Icon} className="size-5" />}
 						onClick={() => {
-							setRoleFilter("accounting")
+							setRoleFilter("accounting_officer")
 							setStatusFilter("All")
 							setPage(1)
 						}}
-						tooltipText="Click to filter accounting users"
-						active={roleFilter === "accounting"}
+						tooltipText="Click to filter accounting officers"
+						active={roleFilter === "accounting_officer"}
 					/>
 				</div>
 				<div className="rounded-xl border p-4">
@@ -312,11 +319,11 @@ export default function Page() {
 						className="h-9 rounded-lg border bg-background px-3 text-sm"
 					>
 						<option value="">All Roles</option>
-						<option value="superadmin">Super Admin</option>
-						<option value="accounting">Accounting</option>
-						<option value="supply">Supply</option>
-						<option value="inspection">Inspection</option>
-						<option value="enduser">End User</option>
+						{APP_ROLE_OPTIONS.map(role => (
+							<option key={role.value} value={role.value}>
+								{role.label}
+							</option>
+						))}
 					</select>
 					<select
 						value={String(perPage)}
@@ -355,8 +362,10 @@ export default function Page() {
 									<td className="px-4 py-3">{user.fullname || user.name}</td>
 									<td className="px-4 py-3">{user.email}</td>
 									<td className="px-4 py-3">{user.username || "-"}</td>
-									<td className="px-4 py-3 capitalize">{user.role}</td>
-									<td className="px-4 py-3">{user.position || "-"}</td>
+									<td className="px-4 py-3">{getAppRoleLabel(user.role as Role)}</td>
+									<td className="px-4 py-3">
+										{user.position || getAppRoleDefaultPosition(user.role as Role)}
+									</td>
 									<td className="px-4 py-3">{user.userType || "-"}</td>
 									<td className="px-4 py-3">{user.isSuspended ? "Inactive" : "Active"}</td>
 									<td className="px-4 py-3 text-center">
@@ -464,14 +473,24 @@ function UserForm({
 			</select>
 			<select
 				value={form.role}
-				onChange={event => setValue("role", event.target.value as Role)}
+				onChange={event => {
+					const nextRole = event.target.value as Role
+					setForm(prev => ({
+						...prev,
+						role: nextRole,
+						position:
+							prev.position.trim().length === 0 || prev.position === getAppRoleDefaultPosition(prev.role)
+								? getAppRoleDefaultPosition(nextRole)
+								: prev.position,
+					}))
+				}}
 				className="h-9 rounded-lg border bg-background px-3 text-sm"
 			>
-				<option value="superadmin">superadmin</option>
-				<option value="accounting">accounting</option>
-				<option value="supply">supply</option>
-				<option value="inspection">inspection</option>
-				<option value="enduser">enduser</option>
+				{APP_ROLE_OPTIONS.map(role => (
+					<option key={role.value} value={role.value}>
+						{role.label}
+					</option>
+				))}
 			</select>
 			{isCreate && (
 				<Input

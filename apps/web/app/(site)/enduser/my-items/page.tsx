@@ -30,6 +30,8 @@ import {
 	moveUnitsToInTransit,
 	type InventoryUnitRecord,
 } from "@/features/gam/workflows/inventory-unit-tracking"
+import { extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { MyItemsFilters } from "./components/my-items-filters"
 import { MyItemsTable } from "./components/my-items-table"
@@ -115,7 +117,7 @@ function generateReturnDeliveryNo() {
 
 export default function Page() {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentUserRole = extractRole(session?.user)
+	const currentUserRole = extractAppRoleOrDefault(session?.user)
 	const currentUserId = extractUserId(session?.user)
 	const currentUserEmail = extractUserEmail(session?.user)
 	const currentUserName = extractUserName(session?.user)
@@ -476,14 +478,14 @@ export default function Page() {
 		)
 	}
 
-	if (currentUserRole !== "enduser") {
+	if (!canAccessRouteUrl(currentUserRole, "/enduser/my-items")) {
 		return (
 			<PsmsModulePage
 				title="My Issued Items"
 				description="Track all items issued to you, including RIS reference, barcode, and batch details."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `enduser` accounts can view this page.
+					Only department-user accounts can view this page.
 				</div>
 			</PsmsModulePage>
 		)

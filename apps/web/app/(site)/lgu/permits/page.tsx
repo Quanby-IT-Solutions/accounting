@@ -19,6 +19,7 @@ import { ModuleHeaderActions } from "@/features/gam/components/module-header-act
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import { WorkflowRibbon } from "@/features/lgu/components/workflow-ribbon"
 import { authClient } from "@/services/better-auth/auth-client"
 
 /* ─── Types ─── */
@@ -810,6 +811,19 @@ export default function Page() {
 	return (
 		<PsmsModulePage title="LGU Permits & Clearances" description="Process and manage permit/clearance applications for the Local Government Unit." headerChildren={headerContent}>
 			<div className="space-y-4">
+				<WorkflowRibbon
+					title="LGU Permit Workflow"
+					description="Application handling stays inside this workspace as a status flow instead of becoming separate sidebar modules."
+					steps={[
+						"Application Submission",
+						"Initial Review",
+						"Evaluation and Processing",
+						"Fee Assessment and Payment",
+						"Approval and Issuance",
+						"Post-Approval Monitoring",
+					]}
+					footerNote="Record Keeping is automatic through the archived permit record and transaction history."
+				/>
 				<div className="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
 					<ModuleMetricCard label="Total Applications" value={metrics.total} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} />
 					<ModuleMetricCard label="Draft" value={metrics.draft} icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />} />

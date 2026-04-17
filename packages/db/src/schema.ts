@@ -10,11 +10,15 @@ import { createTable } from "./utils/table.js"
 export const userTypeEnum = pgEnum("user_type", ["SuperAdmin", "Admin", "User", "Head"])
 
 export const userRoleEnum = pgEnum("user_role", [
-	"superadmin",
-	"accounting",
-	"supply",
-	"inspection",
-	"enduser",
+	"system_admin",
+	"department_user",
+	"budget_officer",
+	"accounting_officer",
+	"treasury_collections_officer",
+	"procurement_bac_officer",
+	"supply_property_officer",
+	"inspection_officer",
+	"internal_auditor",
 ])
 
 export const itemCategoryEnum = pgEnum("item_category", ["Supplies", "Semi-Expendable", "PPE"])
@@ -203,7 +207,7 @@ export const users = createTable("users", t => ({
 	password: t.text("password").default(""),
 	position: t.text("position"),
 	userType: userTypeEnum("user_type").default("User"),
-	role: userRoleEnum("role").default("enduser").notNull(),
+	role: userRoleEnum("role").default("department_user").notNull(),
 	isAdmin: t.boolean("isAdmin"),
 	profile: t.text("profile").default(""),
 	officeId: t.text("officeId").references(() => offices.id),
@@ -405,8 +409,9 @@ export const approvalWorkflowSteps = createTable(
 			.notNull()
 			.references(() => approvalWorkflows.id, { onDelete: "cascade" }),
 		sequenceNo: t.integer("sequence_no").notNull(),
-		approverRole: userRoleEnum("approver_role"),
-		approverUserId: t.text("approver_user_id").references(() => users.id, { onDelete: "set null" }),
+		assigneeRole: userRoleEnum("approver_role"),
+		assigneeUserId: t.text("approver_user_id").references(() => users.id, { onDelete: "set null" }),
+		designationLabel: t.text("designation_label"),
 		minApprovalsRequired: t.integer("min_approvals_required").notNull().default(1),
 		isRequired: t.boolean("is_required").notNull().default(true),
 		canReturn: t.boolean("can_return").notNull().default(true),
@@ -458,8 +463,9 @@ export const documentApprovalSteps = createTable(
 			.notNull()
 			.references(() => documentApprovals.id, { onDelete: "cascade" }),
 		sequenceNo: t.integer("sequence_no").notNull(),
-		approverRole: userRoleEnum("approver_role"),
-		approverUserId: t.text("approver_user_id").references(() => users.id, { onDelete: "set null" }),
+		assigneeRole: userRoleEnum("approver_role"),
+		assigneeUserId: t.text("approver_user_id").references(() => users.id, { onDelete: "set null" }),
+		designationLabel: t.text("designation_label"),
 		status: t.text("status").notNull().default("Pending"), // Pending | Approved | Returned | Rejected | Skipped
 		actionAt: t.timestamp("action_at", { mode: "date" }),
 		actionRemarks: t.text("action_remarks"),

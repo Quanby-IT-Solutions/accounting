@@ -33,6 +33,8 @@ import {
 	type IssuedWorkflow,
 	type SupplyWorkflowAction,
 } from "@/features/gam/workflows/issued-item-workflow"
+import { extractAppRoleOrDefault, extractUserName } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { authClient } from "@/services/better-auth/auth-client"
 
 type BatchAllocation = {
@@ -85,12 +87,6 @@ function formatDateTime(value: string) {
 	})
 }
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
 type AppNotification = {
 	id: string
 	title: string
@@ -98,12 +94,6 @@ type AppNotification = {
 	createdAt: string
 	audience: "all" | "supply" | "enduser"
 	readByRoles: string[]
-}
-
-function extractUserName(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("name" in user)) return null
-	const name = (user as { name?: unknown }).name
-	return typeof name === "string" ? name : null
 }
 
 function daysUntil(expiryDate: string) {
@@ -153,7 +143,7 @@ function mapSupplyActionLabel(action: SupplyWorkflowAction, row: IssuedItemLog) 
 export default function Page() {
 	const router = useRouter()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const userRole = extractRole(session?.user)
+	const userRole = extractAppRoleOrDefault(session?.user)
 	const currentUserName = extractUserName(session?.user) ?? "Supply Officer"
 
 	const { value: rows, setValue: setSupplyRows, isHydrating } = useGamCollectionState<IssuedItemLog[]>({
@@ -532,7 +522,7 @@ export default function Page() {
 	}
 
 	function getRowActions(row: IssuedItemLog): IssuedItemAction[] {
-		if (userRole === "inspection") {
+		if (userRole === "inspection_officer") {
 			return []
 		}
 		const allowedActions = getAllowedSupplyWorkflowActions(
@@ -555,14 +545,14 @@ export default function Page() {
 		)
 	}
 
-	if (userRole !== "supply" && userRole !== "superadmin" && userRole !== "inspection") {
+	if (!canAccessRouteUrl(userRole, "/supply/issued-items")) {
 		return (
 			<PsmsModulePage
 				title="Issued Items Tracker"
 				description="Track all issued items, requester details, barcode data, and allocated batches."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `supply` and `inspection` accounts can view this page.
+					Only supply-property, inspection, and system-admin accounts can view this page.
 				</div>
 			</PsmsModulePage>
 		)

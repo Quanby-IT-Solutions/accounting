@@ -1,15 +1,14 @@
 import { z } from "zod"
 
 import { ApprovalRoleSchema } from "../approval-sequence/approval-sequence.schema.js"
+import { APP_ROLES } from "../../../app-roles.js"
 
-export const NotificationAudienceSchema = z.enum([
+const NotificationAudienceValues = [
 	"all",
-	"superadmin",
-	"accounting",
-	"supply",
-	"inspection",
-	"enduser",
-])
+	...APP_ROLES,
+] as const
+
+export const NotificationAudienceSchema = z.enum(NotificationAudienceValues)
 
 export const AppNotificationSchema = z.object({
 	id: z.string(),

@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
+import { APPROVAL_DESIGNATIONS } from "@repo/contracts"
 
+import { APP_ROLE_OPTIONS, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -15,20 +17,28 @@ import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
 
 type ApprovalDocumentType = V1Inputs["approvalSequence"]["upsert"]["documentType"]
-type ApprovalRole = V1Inputs["approvalSequence"]["upsert"]["steps"][number]["approverRole"]
+type ApprovalRole = V1Inputs["approvalSequence"]["upsert"]["steps"][number]["assigneeRole"]
+type ApprovalDesignation = (typeof APPROVAL_DESIGNATIONS)[number]
 
 const docTypeOptions: ApprovalDocumentType[] = ["PR", "RIS", "IAR", "WMR", "LGU_PERMIT", "LGU_BUDGET"]
-const roleOptions: ApprovalRole[] = ["superadmin", "accounting", "supply", "inspection", "enduser"]
+const roleOptions = APP_ROLE_OPTIONS.filter(option => option.value !== "system_admin")
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
+function getDefaultAssigneeRole(documentType: ApprovalDocumentType): ApprovalRole {
+	if (documentType === "IAR") return "inspection_officer"
+	if (documentType === "LGU_BUDGET") return "budget_officer"
+	if (documentType === "LGU_PERMIT") return "treasury_collections_officer"
+	return "supply_property_officer"
+}
+
+function getDefaultDesignation(sequenceNo: number): ApprovalDesignation {
+	if (sequenceNo <= 1) return "Department Head"
+	if (sequenceNo === 2) return "Finance Head"
+	return "Local Chief Executive"
 }
 
 export default function ApprovalSequencePage() {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentRole = extractRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
 
 	const [documentType, setDocumentType] = useState<ApprovalDocumentType>("PR")
 	const [name, setName] = useState("PR Approval Sequence")
@@ -36,7 +46,8 @@ export default function ApprovalSequencePage() {
 	const [steps, setSteps] = useState<
 		Array<{
 			sequenceNo: number
-			approverRole: ApprovalRole
+			assigneeRole: ApprovalRole
+			designationLabel: ApprovalDesignation
 			minApprovalsRequired: number
 			isRequired: boolean
 			canReturn: boolean
@@ -46,7 +57,8 @@ export default function ApprovalSequencePage() {
 	>([
 		{
 			sequenceNo: 1,
-			approverRole: "supply",
+			assigneeRole: "supply_property_officer",
+			designationLabel: "Department Head",
 			minApprovalsRequired: 1,
 			isRequired: true,
 			canReturn: true,
@@ -76,7 +88,8 @@ export default function ApprovalSequencePage() {
 			setSteps([
 				{
 					sequenceNo: 1,
-					approverRole: documentType === "IAR" ? "inspection" : "supply",
+					assigneeRole: getDefaultAssigneeRole(documentType),
+					designationLabel: getDefaultDesignation(1),
 					minApprovalsRequired: 1,
 					isRequired: true,
 					canReturn: true,
@@ -93,7 +106,8 @@ export default function ApprovalSequencePage() {
 		setSteps(
 			activeSequence.steps.map(step => ({
 				sequenceNo: step.sequenceNo,
-				approverRole: step.approverRole,
+				assigneeRole: step.assigneeRole,
+				designationLabel: (step.designationLabel || getDefaultDesignation(step.sequenceNo)) as ApprovalDesignation,
 				minApprovalsRequired: step.minApprovalsRequired,
 				isRequired: step.isRequired,
 				canReturn: step.canReturn,
@@ -108,7 +122,8 @@ export default function ApprovalSequencePage() {
 			...prev,
 			{
 				sequenceNo: prev.length + 1,
-				approverRole: "supply",
+				assigneeRole: getDefaultAssigneeRole(documentType),
+				designationLabel: getDefaultDesignation(prev.length + 1),
 				minApprovalsRequired: 1,
 				isRequired: true,
 				canReturn: true,
@@ -144,7 +159,8 @@ export default function ApprovalSequencePage() {
 				isActive: true,
 				steps: steps.map((step, index) => ({
 					sequenceNo: index + 1,
-					approverRole: step.approverRole,
+					assigneeRole: step.assigneeRole,
+					designationLabel: step.designationLabel,
 					minApprovalsRequired: Math.max(1, step.minApprovalsRequired),
 					isRequired: step.isRequired,
 					canReturn: step.canReturn,
@@ -186,14 +202,14 @@ export default function ApprovalSequencePage() {
 		)
 	}
 
-	if (currentRole !== "superadmin") {
+	if (currentRole !== "system_admin") {
 		return (
 			<PsmsModulePage
 				title="Approval Sequence"
-				description="Configure role-based approval routing for core documents."
+				description="Configure assignment and designation-based approval routing for core documents."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `superadmin` accounts can manage approval sequence settings.
+					Only `system_admin` accounts can manage approval sequence settings.
 				</div>
 			</PsmsModulePage>
 		)
@@ -202,7 +218,7 @@ export default function ApprovalSequencePage() {
 	return (
 		<PsmsModulePage
 			title="Approval Sequence"
-			description="Manage role-only approval steps for PR, RIS, IAR, and WMR."
+			description="Manage assignee-role and designation approval steps for procurement, permits, and budget workflows."
 		>
 			<div className="space-y-4">
 				<div className="rounded-lg border bg-white p-4">
@@ -246,7 +262,8 @@ export default function ApprovalSequencePage() {
 							<thead className="bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">Step</th>
-									<th className="px-3 py-2 text-left">Role</th>
+									<th className="px-3 py-2 text-left">Assignee Role</th>
+									<th className="px-3 py-2 text-left">Designation</th>
 									<th className="px-3 py-2 text-left">Min Approvals</th>
 									<th className="px-3 py-2 text-left">SLA (hrs)</th>
 									<th className="px-3 py-2 text-left">Flags</th>
@@ -259,14 +276,14 @@ export default function ApprovalSequencePage() {
 										<td className="px-3 py-2">{index + 1}</td>
 										<td className="px-3 py-2">
 											<select
-												value={step.approverRole}
+												value={step.assigneeRole}
 												onChange={event =>
 													setSteps(prev =>
 														prev.map((row, rowIndex) =>
 															rowIndex === index
 																? {
 																		...row,
-																		approverRole: event.target.value as ApprovalRole,
+																		assigneeRole: event.target.value as ApprovalRole,
 																	}
 																: row,
 														),
@@ -275,8 +292,32 @@ export default function ApprovalSequencePage() {
 												className="rounded-md border px-2 py-1 text-xs"
 											>
 												{roleOptions.map(role => (
-													<option key={role} value={role}>
-														{role}
+													<option key={role.value} value={role.value}>
+														{role.label}
+													</option>
+												))}
+											</select>
+										</td>
+										<td className="px-3 py-2">
+											<select
+												value={step.designationLabel}
+												onChange={event =>
+													setSteps(prev =>
+														prev.map((row, rowIndex) =>
+															rowIndex === index
+																? {
+																		...row,
+																		designationLabel: event.target.value as ApprovalDesignation,
+																	}
+																: row,
+														),
+													)
+												}
+												className="rounded-md border px-2 py-1 text-xs"
+											>
+												{APPROVAL_DESIGNATIONS.map(designation => (
+													<option key={designation} value={designation}>
+														{designation}
 													</option>
 												))}
 											</select>

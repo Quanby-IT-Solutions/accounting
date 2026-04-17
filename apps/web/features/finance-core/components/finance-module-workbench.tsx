@@ -11,10 +11,13 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
+import { WorkflowRibbon } from "@/features/lgu/components/workflow-ribbon"
 import { authClient } from "@/services/better-auth/auth-client"
 
 import {
@@ -35,6 +38,7 @@ import {
 	useSetFinanceStatusMutation,
 	useUpdateFinanceRecordMutation,
 } from "../api/use-finance-module"
+import type { AppCapability } from "@repo/contracts"
 
 type StatusFilter = (typeof FINANCE_STATUSES)[number]
 
@@ -529,7 +533,8 @@ function FinanceForm({
 }
 
 export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig }) {
-	const { data: session } = authClient.useSession()
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const preparedByName = extractName(session?.user) ?? module.defaultPreparedDesignation
 	const currentUserId = extractUserId(session?.user) ?? undefined
 
@@ -567,6 +572,24 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 	const [editDraft, setEditDraft] = useState<FinanceLineItemDraft>({ ...EMPTY_LINE_ITEM_DRAFT })
 
 	const [viewRecord, setViewRecord] = useState<FinanceRecord | null>(null)
+
+	if (isSessionLoading) {
+		return (
+			<PsmsModulePage title={module.title} description={module.description}>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (!canAccessAnyCapability(currentRole, [`module.finance_core.${module.slug}` as AppCapability])) {
+		return (
+			<PsmsModulePage title={module.title} description={module.description}>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					You do not have access to this LGU finance module.
+				</div>
+			</PsmsModulePage>
+		)
+	}
 
 	useEffect(() => {
 		setCreateForm(buildEmptyForm(module, preparedByName))
@@ -770,6 +793,19 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 	return (
 		<PsmsModulePage title={module.title} description={module.description} headerChildren={headerContent}>
 			<div className="space-y-4">
+				<WorkflowRibbon
+					title="LGU FMS Process Ribbon"
+					description="Each finance-core module stays inside the same LGU FMIS process, while individual records still move through Draft, For Review, Approved, Released, and Audited states."
+					steps={[
+						"Budget Planning and Preparation",
+						"Budget Allocation",
+						"Fund Release and Disbursement",
+						"Revenue Collection",
+						"Monitoring and Reporting",
+						"Audit and Reconciliation",
+						"Year-End Closing and Audit",
+					]}
+				/>
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
 						label="Total Records"

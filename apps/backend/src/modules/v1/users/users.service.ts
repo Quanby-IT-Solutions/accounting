@@ -59,7 +59,7 @@ export class UsersService {
 				image: createUserDto.image,
 				firstname: createUserDto.firstname,
 				lastname: createUserDto.lastname,
-				role: createUserDto.role || "enduser",
+				role: createUserDto.role || "department_user",
 				phoneNumber: createUserDto.phoneNumber,
 					address: createUserDto.address,
 					nationality: createUserDto.nationality,

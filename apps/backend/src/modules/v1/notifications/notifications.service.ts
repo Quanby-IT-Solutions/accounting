@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common"
 import { and, eq } from "drizzle-orm"
+import { APP_ROLES, isAppRole } from "@repo/contracts"
 
 import { createDBClient } from "@repo/db/client"
 import { gamPageCollections } from "@repo/db/schema"
@@ -19,24 +20,11 @@ const MODULE_KEY = "system-notifications"
 const COLLECTION_KEY = "items"
 
 function isNotificationAudience(value: string): value is NotificationAudience {
-	return (
-		value === "all" ||
-		value === "superadmin" ||
-		value === "accounting" ||
-		value === "supply" ||
-		value === "inspection" ||
-		value === "enduser"
-	)
+	return value === "all" || APP_ROLES.includes(value as (typeof APP_ROLES)[number])
 }
 
 function isNotificationReadRole(value: string): value is NotificationReadRole {
-	return (
-		value === "superadmin" ||
-		value === "accounting" ||
-		value === "supply" ||
-		value === "inspection" ||
-		value === "enduser"
-	)
+	return isAppRole(value)
 }
 
 function normalizeNotifications(payload: unknown): NotificationOutput[] {

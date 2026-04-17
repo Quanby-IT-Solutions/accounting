@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { ApprovalRoleSchema } from "../approval-sequence/approval-sequence.schema.js"
+import { defaultAppRole } from "../../../app-roles.js"
 
 export const DashboardKpiSchema = z.object({
 	key: z.string(),
@@ -141,7 +142,7 @@ export const EnduserMenuDataSchema = z.object({
 })
 
 export const RoleSnapshotInputSchema = z.object({
-	role: ApprovalRoleSchema,
+	role: ApprovalRoleSchema.default(defaultAppRole()),
 })
 
 export const DashboardSnapshotSchema = z.object({

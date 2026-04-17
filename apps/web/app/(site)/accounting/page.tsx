@@ -1,3 +1,5 @@
+"use client"
+
 import Link from "next/link"
 import type { Route } from "next"
 import {
@@ -12,6 +14,9 @@ import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/core/components/ui/card"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { authClient } from "@/services/better-auth/auth-client"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import {
 	ACCOUNTING_MODULES,
@@ -19,7 +24,33 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 
 export default function AccountingPage() {
+	const { data: session, isPending } = authClient.useSession()
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const groupedModules = getAccountingModulesByCategory()
+
+	if (isPending) {
+		return (
+			<PsmsModulePage
+				title="Accounting FMIS Workspace"
+				description="TOR-aligned accounting, treasury, reporting, governance, and collections modules consolidated into one FMIS workspace."
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (!canAccessAnyCapability(currentRole, ["workspace.accounting"])) {
+		return (
+			<PsmsModulePage
+				title="Accounting FMIS Workspace"
+				description="TOR-aligned accounting, treasury, reporting, governance, and collections modules consolidated into one FMIS workspace."
+			>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					Only accounting-designated finance roles and system administrators can access the Accounting FMIS workspace.
+				</div>
+			</PsmsModulePage>
+		)
+	}
 
 	return (
 		<PsmsModulePage

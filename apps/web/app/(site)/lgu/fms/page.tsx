@@ -1,3 +1,5 @@
+"use client"
+
 import Link from "next/link"
 import type { Route } from "next"
 import {
@@ -11,10 +13,41 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { authClient } from "@/services/better-auth/auth-client"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import { FINANCE_MODULES } from "@/features/finance-core/finance-config"
+import { WorkflowRibbon } from "@/features/lgu/components/workflow-ribbon"
 
 export default function Page() {
+	const { data: session, isPending } = authClient.useSession()
+	const currentRole = extractAppRoleOrDefault(session?.user)
+
+	if (isPending) {
+		return (
+			<PsmsModulePage
+				title="LGU Financial Management"
+				description="Finance-core hub for budgeting, releases, collections, expenditures, and audit tracking."
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (!canAccessAnyCapability(currentRole, ["workspace.finance_core"])) {
+		return (
+			<PsmsModulePage
+				title="LGU Financial Management"
+				description="Finance-core hub for budgeting, releases, collections, expenditures, and audit tracking."
+			>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					Only finance-core roles and system administrators can access this LGU FMS workspace.
+				</div>
+			</PsmsModulePage>
+		)
+	}
+
 	return (
 		<PsmsModulePage
 			title="LGU Financial Management"
@@ -29,6 +62,20 @@ export default function Page() {
 			}
 		>
 			<div className="space-y-4">
+				<WorkflowRibbon
+					title="LGU Financial Management System Workflow"
+					description="The FMS stays inside this workspace as a status flow, while records move through transactional states such as Draft, For Review, Approved, Released, and Audited."
+					steps={[
+						"Budget Planning and Preparation",
+						"Budget Allocation",
+						"Fund Release and Disbursement",
+						"Revenue Collection",
+						"Monitoring and Reporting",
+						"Audit and Reconciliation",
+						"Year-End Closing and Audit",
+					]}
+					footerNote="Record Keeping is handled as archived document history and is not exposed as a separate sidebar module."
+				/>
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
 						label="Modules"

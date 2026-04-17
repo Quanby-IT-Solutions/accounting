@@ -8,6 +8,8 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
+import { extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -59,12 +61,6 @@ type InspectionPendingRow = IssuedWorkflowCollectionRow & {
 	requestedByName?: string
 	officeName?: string
 	fundCluster?: string
-}
-
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
 }
 
 const EMPTY_BASIC_FORM = {
@@ -127,7 +123,7 @@ function calcCarryingAmount(totalCost: string, accDepr: string, accImpair: strin
 export default function Page() {
 	const searchParams = useSearchParams()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentRole = extractRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const query = useIiruspReportsQuery()
 	const createMutation = useCreateIiruspReportMutation()
 	const updateMutation = useUpdateIiruspReportMutation()
@@ -854,14 +850,14 @@ export default function Page() {
 		)
 	}
 
-	if (currentRole !== "inspection" && currentRole !== "superadmin") {
+	if (!canAccessRouteUrl(currentRole, "/reports/iirusp")) {
 		return (
 			<PsmsModulePage
 				title="Inventory and Inspection Report of Unserviceable Semi-Expendable Property (IIRUSP)"
 				description="Document unserviceable semi-expendable property for inspection and disposal."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `inspection` and `superadmin` accounts can create IIRUSP reports.
+					Only inspection and system-admin accounts can create IIRUSP reports.
 				</div>
 			</PsmsModulePage>
 		)

@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common"
 import { and, desc, eq, gte, sql } from "drizzle-orm"
 
+import { defaultAppRole, toAppRole, toLegacyAccessRole } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import {
 	documentApprovals,
@@ -16,7 +17,7 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 type SnapshotInput = V1Inputs["dashboard"]["roleSnapshot"]
 type SnapshotOutput = V1Outputs["dashboard"]["roleSnapshot"]
-type DashboardRole = SnapshotInput["role"]
+type DashboardRole = NonNullable<SnapshotInput["role"]>
 type DashboardKpi = SnapshotOutput["kpis"][number]
 type DashboardQueue = SnapshotOutput["queues"][number]
 type DashboardRanking = NonNullable<SnapshotOutput["rankings"]>
@@ -278,9 +279,17 @@ export class DashboardSnapshotService {
 		supplyNearExpiryItems: number
 		submittedRisCount: number
 		viewer: ViewerContext
-		rankings: DashboardRanking
+	rankings: DashboardRanking
 	}): SnapshotOutput {
-		const { generatedAt, issuedRows, availableForRequestCount, supplyNearExpiryItems, submittedRisCount, viewer, rankings } = params
+		const {
+			generatedAt,
+			issuedRows,
+			availableForRequestCount,
+			supplyNearExpiryItems,
+			submittedRisCount,
+			viewer,
+			rankings,
+		} = params
 		const viewerId = viewer.id ?? null
 		const viewerEmail = (viewer.email ?? "").toLowerCase()
 		const myRows = issuedRows.filter(row => {
@@ -374,7 +383,7 @@ export class DashboardSnapshotService {
 			.slice(0, 5)
 
 		return {
-			role: "enduser",
+			role: "department_user",
 			generatedAt,
 			kpis: [
 				{ key: "own_issued_items", label: "My Issued Items", value: ownIssued },
@@ -404,7 +413,7 @@ export class DashboardSnapshotService {
 		const { generatedAt, supplyIssuedRows, nearExpiryItems, submittedRisCount, pendingReturns, rankings } = params
 		const issuedCount = supplyIssuedRows.filter(row => row.status === "Issued").length
 		return {
-			role: "supply",
+			role: "supply_property_officer",
 			generatedAt,
 			kpis: [
 				{ key: "near_expiry_items", label: "Near Expiry Items", value: nearExpiryItems, intent: nearExpiryItems > 0 ? "warn" : "good" },
@@ -424,15 +433,16 @@ export class DashboardSnapshotService {
 	}
 
 	private buildAccountingSnapshot(params: {
+		role: DashboardRole
 		generatedAt: string
 		depreciationMonthly: DashboardDepMonthly[]
 	}): SnapshotOutput {
-		const { generatedAt, depreciationMonthly } = params
+		const { role, generatedAt, depreciationMonthly } = params
 		const latest = depreciationMonthly[depreciationMonthly.length - 1]
 		const monthValue = latest?.value ?? 0
 		const monthItemCount = latest?.itemCount ?? 0
 		return {
-			role: "accounting",
+			role,
 			generatedAt,
 			kpis: [
 				{ key: "month_dep_items", label: "Items Depreciated (Month)", value: monthItemCount, intent: monthItemCount > 0 ? "good" : "neutral" },
@@ -589,14 +599,8 @@ export class DashboardSnapshotService {
 
 	async roleSnapshot(input: SnapshotInput, viewer: ViewerContext = {}): Promise<SnapshotOutput> {
 		const generatedAt = new Date().toISOString()
-		const role: DashboardRole =
-			input.role === "superadmin" ||
-			input.role === "accounting" ||
-			input.role === "supply" ||
-			input.role === "inspection" ||
-			input.role === "enduser"
-				? input.role
-				: "enduser"
+		const role = toAppRole(input.role) ?? defaultAppRole()
+		const legacyRoleBucket = toLegacyAccessRole(role) ?? "enduser"
 
 		const [prCounts, approvalCounts, logCounts, itemCount] = await Promise.all([
 			this.db
@@ -670,12 +674,19 @@ export class DashboardSnapshotService {
 		})
 
 		const accountingSnapshot = this.buildAccountingSnapshot({
+			role: (
+				role === "budget_officer" ||
+				role === "treasury_collections_officer" ||
+				role === "internal_auditor"
+					? role
+					: "accounting_officer"
+			) as DashboardRole,
 			generatedAt,
 			depreciationMonthly,
 		})
 
 		const inspectionSnapshot: DashboardRoleSection = {
-			role: "inspection",
+			role: "inspection_officer",
 			title: "Inspection",
 			kpis: [
 				{ key: "inspection_in_review", label: "Approvals In Review", value: Number(approvalCounts[0]?.inReview ?? 0), intent: "warn" },
@@ -687,20 +698,44 @@ export class DashboardSnapshotService {
 			],
 		}
 
-		if (role === "supply") return supplySnapshot
-		if (role === "enduser") {
+		if (legacyRoleBucket === "supply") {
+			return {
+				...supplySnapshot,
+				role:
+					role === "procurement_bac_officer" || role === "supply_property_officer"
+						? role
+						: "supply_property_officer",
+			}
+		}
+		if (legacyRoleBucket === "enduser") {
 			return {
 				...enduserSnapshot,
+				role: "department_user",
 				enduserMenuData,
 			}
 		}
-		if (role === "accounting") return accountingSnapshot
+		if (legacyRoleBucket === "accounting") return accountingSnapshot
 
-		if (role === "superadmin") {
+		if (role === "system_admin") {
 			const roleSections: DashboardRoleSection[] = [
-				{ role: "supply", title: "Supply", kpis: supplySnapshot.kpis, queues: supplySnapshot.queues },
-				{ role: "enduser", title: "End User", kpis: enduserSnapshot.kpis, queues: enduserSnapshot.queues },
-				{ role: "accounting", title: "Accounting", kpis: accountingSnapshot.kpis, queues: accountingSnapshot.queues },
+				{
+					role: "supply_property_officer",
+					title: "Supply and Property",
+					kpis: supplySnapshot.kpis,
+					queues: supplySnapshot.queues,
+				},
+				{
+					role: "department_user",
+					title: "Department User",
+					kpis: enduserSnapshot.kpis,
+					queues: enduserSnapshot.queues,
+				},
+				{
+					role: "accounting_officer",
+					title: "Accounting",
+					kpis: accountingSnapshot.kpis,
+					queues: accountingSnapshot.queues,
+				},
 				inspectionSnapshot,
 			]
 			return {
@@ -726,7 +761,7 @@ export class DashboardSnapshotService {
 
 		// inspection fallback
 		return {
-			role: "inspection",
+			role: "inspection_officer",
 			generatedAt,
 			kpis: inspectionSnapshot.kpis,
 			queues: inspectionSnapshot.queues,

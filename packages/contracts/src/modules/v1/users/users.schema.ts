@@ -1,6 +1,8 @@
 import { z } from "zod"
 
-export const UserRoleSchema = z.enum(["enduser", "supply", "inspection", "accounting", "superadmin"])
+import { APP_ROLES, defaultAppRole } from "../../../app-roles.js"
+
+export const UserRoleSchema = z.enum(APP_ROLES)
 export const UserTypeSchema = z.enum(["SuperAdmin", "Admin", "User", "Head"])
 const GmailSchema = z.string().email().regex(/^[a-zA-Z0-9._%+-]+@gmail\.com$/i, "Only Gmail addresses are allowed")
 
@@ -18,7 +20,7 @@ export const CreateUserSchema = z.object({
 	position: z.string().optional(),
 	userType: UserTypeSchema.optional(),
 	officeId: z.string().nullable().optional(),
-	role: UserRoleSchema.default("enduser"),
+	role: UserRoleSchema.default(defaultAppRole()),
 	phoneNumber: z.string().optional(),
 	address: z.string().optional(),
 	nationality: z.string().optional(),

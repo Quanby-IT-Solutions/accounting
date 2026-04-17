@@ -23,29 +23,49 @@ import { ForgotPasswordModal } from "./forgot-password-modal"
 
 const QUICK_LOGIN_ACCOUNTS = [
 	{
-		label: "Superadmin",
+		label: "System Admin",
 		name: "Michael Rivera",
-		email: "michael.rivera@HSI.gov.ph",
+		email: "michael.rivera@hsi.gov.ph",
 	},
 	{
-		label: "Supply",
+		label: "Supply Officer",
 		name: "Angela Santos",
-		email: "angela.santos@HSI.gov.ph",
+		email: "angela.santos@hsi.gov.ph",
 	},
 	{
-		label: "Inspection",
+		label: "Inspection Officer",
 		name: "Roberto Dela Cruz",
-		email: "roberto.delacruz@HSI.gov.ph",
+		email: "roberto.delacruz@hsi.gov.ph",
 	},
 	{
-		label: "End User",
+		label: "Department User",
 		name: "Maria Lopez",
-		email: "maria.lopez@HSI.gov.ph",
+		email: "maria.lopez@hsi.gov.ph",
 	},
 	{
-		label: "Accounting",
+		label: "Accounting Officer",
 		name: "Carlos Mendoza",
-		email: "carlos.mendoza@HSI.gov.ph",
+		email: "carlos.mendoza@hsi.gov.ph",
+	},
+	{
+		label: "Budget Officer",
+		name: "Bea Torres",
+		email: "bea.torres@hsi.gov.ph",
+	},
+	{
+		label: "Treasury Officer",
+		name: "Rafael Castro",
+		email: "rafael.castro@hsi.gov.ph",
+	},
+	{
+		label: "Procurement Officer",
+		name: "Lisa Garcia",
+		email: "lisa.garcia@hsi.gov.ph",
+	},
+	{
+		label: "Internal Auditor",
+		name: "Victor Reyes",
+		email: "victor.reyes@hsi.gov.ph",
 	},
 ]
 

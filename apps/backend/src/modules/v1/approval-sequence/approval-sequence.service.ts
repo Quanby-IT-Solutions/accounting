@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common"
 import { and, asc, desc, eq, inArray } from "drizzle-orm"
 
+import { defaultAppRole, toAppRole, type ApprovalDesignation } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import { approvalWorkflows, approvalWorkflowSteps } from "@repo/db/schema"
 
@@ -16,9 +17,22 @@ function toIso(value: Date | null | undefined) {
 	return value?.toISOString() ?? new Date(0).toISOString()
 }
 
+function getDefaultDesignationLabel(sequenceNo: number): ApprovalDesignation {
+	if (sequenceNo <= 1) return "Department Head"
+	if (sequenceNo === 2) return "Finance Head"
+	return "Local Chief Executive"
+}
+
 function normalizeDocType(value: string): DocumentType {
 	const normalized = value.trim().toUpperCase()
-	if (normalized === "PR" || normalized === "RIS" || normalized === "IAR" || normalized === "WMR") {
+	if (
+		normalized === "PR" ||
+		normalized === "RIS" ||
+		normalized === "IAR" ||
+		normalized === "WMR" ||
+		normalized === "LGU_PERMIT" ||
+		normalized === "LGU_BUDGET"
+	) {
 		return normalized
 	}
 	if (normalized === "PURCHASE_REQUEST") return "PR"
@@ -51,7 +65,10 @@ export class ApprovalSequenceService {
 				.map(step => ({
 					id: step.id,
 					sequenceNo: step.sequenceNo,
-					approverRole: step.approverRole ?? "supply",
+					assigneeRole: toAppRole(step.assigneeRole) ?? defaultAppRole(),
+					designationLabel:
+						step.designationLabel ?? getDefaultDesignationLabel(step.sequenceNo),
+					assigneeUserId: step.assigneeUserId,
 					minApprovalsRequired: step.minApprovalsRequired,
 					isRequired: step.isRequired,
 					canReturn: step.canReturn,
@@ -117,7 +134,9 @@ export class ApprovalSequenceService {
 			input.steps.map(step => ({
 				workflowId,
 				sequenceNo: step.sequenceNo,
-				approverRole: step.approverRole,
+				assigneeRole: step.assigneeRole,
+				designationLabel: step.designationLabel ?? getDefaultDesignationLabel(step.sequenceNo),
+				assigneeUserId: step.assigneeUserId ?? null,
 				minApprovalsRequired: step.minApprovalsRequired,
 				isRequired: step.isRequired,
 				canReturn: step.canReturn,

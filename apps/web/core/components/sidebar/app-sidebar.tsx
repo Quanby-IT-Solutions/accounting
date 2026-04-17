@@ -2,8 +2,10 @@
 
 import Image from "next/image"
 import Link from "next/link"
+import { BookOpen, ClipboardCheck, ClipboardList } from "@hugeicons/core-free-icons"
 
 import type { AuthSession } from "@repo/auth"
+import type { AppCapability, AppRole } from "@repo/contracts"
 
 import {
 	Sidebar,
@@ -15,13 +17,15 @@ import {
 	SidebarMenuItem,
 	SidebarRail,
 } from "@/core/components/ui/sidebar"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
+import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
+import { FINANCE_MODULES } from "@/features/finance-core/finance-config"
 
 import {
-	accountingNavItems,
 	assetNavItems,
 	endUserNavItems,
 	inspectionNavItems,
-	lguNavItems,
 	mainNavItems,
 	NavMain,
 	reportNavItems,
@@ -33,119 +37,95 @@ import {
 import { NavSecondary, secondaryNavItems } from "./nav-secondary"
 import { NavUser } from "./nav-user"
 
-type AppRole = "enduser" | "supply" | "inspection" | "accounting" | "superadmin"
-
 type NavSection = {
 	label: string
 	items: NavMainItem[]
 }
 
-const ALL_AUTH_ROLES: AppRole[] = ["enduser", "supply", "inspection", "accounting", "superadmin"]
-
-const navItemAccess: Record<string, AppRole[]> = {
-	"/dashboard": ALL_AUTH_ROLES,
-	"/superadmin/dashboard": ["superadmin"],
-	"/superadmin/approval-sequence": ["superadmin"],
-	"/superadmin/user-management": ["superadmin"],
-	"/superadmin/department": ["superadmin"],
-	"/superadmin/audit-trails": ["superadmin"],
-	"/reports/pr": ["enduser", "supply", "superadmin"],
-	"/reports/ris": ["enduser", "supply", "superadmin"],
-	"/enduser/my-items": ["enduser"],
-	"/enduser/delivery-tracking": ["enduser"],
-	"/enduser/ppmp": ["enduser", "supply"],
-	"/enduser/app": ["enduser", "supply"],
-	"/supply/inventory-item": ["supply", "superadmin"],
-	"/supply/batch-expiry-monitoring": ["supply", "superadmin"],
-	"/supply/depreciation": ["supply", "accounting", "superadmin"],
-	"/inventory/barcode-operations": ["supply", "superadmin"],
-	"/supply/issued-items": ["supply", "inspection"],
-	"/supply/delivery-tracking": ["supply", "superadmin"],
-	"/supply/audit-trails": ["supply", "superadmin"],
-	"/reports/iar": ["supply", "inspection", "accounting", "superadmin"],
-	"/reports/rpci": ["supply", "superadmin"],
-	"/reports/rpcppe": ["inspection", "superadmin"],
-	"/reports/iirup": ["inspection", "superadmin"],
-	"/reports/iirusp": ["inspection", "superadmin"],
-	"/reports/rpcsp": ["inspection", "superadmin"],
-	"/accounting": ["accounting", "superadmin"],
-	"/accounting/general-ledger": ["accounting", "superadmin"],
-	"/accounting/accounts-payable": ["accounting", "superadmin"],
-	"/accounting/accounts-receivable": ["accounting", "superadmin"],
-	"/accounting/finance": ["accounting", "superadmin"],
-	"/accounting/budgeting-and-forecasting": ["accounting", "superadmin"],
-	"/accounting/tax-management": ["accounting", "superadmin"],
-	"/accounting/reconciliation": ["accounting", "superadmin"],
-	"/accounting/billing-and-collections": ["accounting", "superadmin"],
-	"/accounting/financial-reporting-other-reports-generation": ["accounting", "superadmin"],
-	"/reports/compile-reports": ["accounting", "superadmin"],
-	"/reports/wmr": ["supply", "superadmin"],
-	"/asset/asset-property": ["superadmin"],
-	"/asset/depreciation-tracking": ["superadmin"],
-	"/reports/stock-card": ["supply", "superadmin"],
-	"/reports/property-card": ["supply", "superadmin"],
-	"/reports/rsmi": ["supply", "superadmin"],
-	"/reports/ptr": ["supply", "superadmin"],
-	"/reports/ppelc": ["supply", "superadmin"],
-	"/reports/spc": ["supply", "superadmin"],
-	"/reports/splc": ["supply", "superadmin"],
-	"/reports/regspi": ["supply", "superadmin"],
-	"/reports/itr": ["supply", "superadmin"],
-	"/reports/rrsp": ["supply", "superadmin"],
-	"/reports/rspi": ["supply", "superadmin"],
-	"/reports/rlsddsp": ["supply", "superadmin"],
-	"/reports/par": ["supply", "superadmin"],
-	"/reports/ics": ["supply", "superadmin"],
-	"/reports/rlsddp": ["supply", "superadmin"],
-	"/shared/suppliers-directory": ALL_AUTH_ROLES,
-	"/lgu/permits": ["enduser", "supply", "superadmin"],
-	"/lgu/fms": ["enduser", "supply", "superadmin"],
-	"/lgu/fms/budget-proposals": ["enduser", "supply", "superadmin"],
-	"/lgu/fms/budget-allocations": ["enduser", "supply", "superadmin"],
-	"/lgu/fms/fund-releases": ["enduser", "supply", "superadmin"],
-	"/lgu/fms/revenue-collections": ["enduser", "supply", "superadmin"],
-	"/lgu/fms/expenditure-reports": ["enduser", "supply", "superadmin"],
-	"/lgu/fms/audit-reports": ["enduser", "supply", "superadmin"],
+function filterNavItemsByRole(items: NavMainItem[], role: AppRole): NavMainItem[] {
+	return items.filter(item => canAccessRouteUrl(role, item.url))
 }
 
-function filterNavItemsByRole(items: NavMainItem[], role?: string): NavMainItem[] {
-	if (!role) return items
-	return items.filter(item => {
-		const allowedRoles = navItemAccess[item.url]
-		if (!allowedRoles) return true
-		return allowedRoles.includes(role as AppRole)
-	})
+function getAccountingNavSections(role: AppRole): NavSection[] {
+	const sections: NavSection[] = []
+	const workspaceVisible = canAccessAnyCapability(role, ["workspace.accounting"])
+	const workspaceItems = workspaceVisible
+		? [{ title: "Accounting FMIS", url: "/accounting", icon: BookOpen, badge: "FMIS" }]
+		: []
+	if (workspaceItems.length > 0) {
+		sections.push({ label: "Accounting FMIS", items: workspaceItems })
+	}
+
+	for (const [category, modules] of getAccountingModulesByCategory()) {
+		const items = modules
+			.filter(module =>
+				canAccessAnyCapability(role, [`module.accounting.${module.slug}` as AppCapability]),
+			)
+			.map<NavMainItem>(module => ({
+				title: module.shortTitle,
+				url: `/accounting/${module.slug}`,
+				icon: ClipboardList,
+				badge: module.prefix,
+			}))
+		if (items.length > 0) sections.push({ label: category, items })
+	}
+
+	return sections
 }
 
-function extractRole(user: AuthSession["user"] | undefined): string | undefined {
-	if (!user || typeof user !== "object" || !("role" in user)) return undefined
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : undefined
+function getLguSections(role: AppRole): NavSection[] {
+	const items: NavMainItem[] = []
+	if (canAccessAnyCapability(role, ["workspace.lgu_permits"])) {
+		items.push({ title: "Permits & Clearances", url: "/lgu/permits", icon: ClipboardCheck, badge: "LGU" })
+	}
+	if (canAccessAnyCapability(role, ["workspace.finance_core"])) {
+		items.push({ title: "Financial Management", url: "/lgu/fms", icon: BookOpen, badge: "FMS" })
+	}
+	items.push(
+		...FINANCE_MODULES.filter(module =>
+			canAccessAnyCapability(role, [`module.finance_core.${module.slug}` as AppCapability]),
+		).map<NavMainItem>(module => ({
+			title: module.title,
+			url: `/lgu/fms/${module.slug}`,
+			icon: ClipboardList,
+			badge: module.prefix,
+		})),
+	)
+	return items.length > 0 ? [{ label: "LGU Services", items }] : []
 }
 
-function getNavSections(role?: string): NavSection[] {
-	if (role === "enduser") {
+function getNavSections(role: AppRole): NavSection[] {
+	if (role === "department_user") {
 		return [
 			{ label: "End User", items: endUserNavItems },
-			{ label: "LGU Services", items: lguNavItems },
+			{ label: "Shared", items: sharedNavItems },
+			...getLguSections(role),
+		]
+			.map(section => ({ ...section, items: filterNavItemsByRole(section.items, role) }))
+			.filter(section => section.items.length > 0)
+	}
+
+	if (role === "procurement_bac_officer") {
+		return [
+			{ label: "Procurement", items: endUserNavItems },
 			{ label: "Shared", items: sharedNavItems },
 		]
 			.map(section => ({ ...section, items: filterNavItemsByRole(section.items, role) }))
 			.filter(section => section.items.length > 0)
 	}
 
-	if (role === "supply") {
+	if (role === "supply_property_officer") {
 		return [
-			{ label: "Supply", items: supplyNavItems },
-			{ label: "LGU Services", items: lguNavItems },
+			{ label: "Supply and Property", items: supplyNavItems },
 			{ label: "Reports", items: reportNavItems },
 			{ label: "Shared", items: sharedNavItems },
+			{ label: "Asset", items: assetNavItems },
 		]
 			.map(section => ({ ...section, items: filterNavItemsByRole(section.items, role) }))
 			.filter(section => section.items.length > 0)
 	}
 
-	if (role === "inspection") {
+	if (role === "inspection_officer") {
 		return [
 			{ label: "Inspection", items: inspectionNavItems },
 			{ label: "Shared", items: sharedNavItems },
@@ -154,26 +134,34 @@ function getNavSections(role?: string): NavSection[] {
 			.filter(section => section.items.length > 0)
 	}
 
-	if (role === "accounting") {
+	if (
+		role === "budget_officer" ||
+		role === "accounting_officer" ||
+		role === "treasury_collections_officer" ||
+		role === "internal_auditor"
+	) {
 		return [
-			{ label: "Accounting", items: accountingNavItems },
+			{ label: "Overview", items: mainNavItems },
+			{ label: "Reports", items: reportNavItems },
 			{ label: "Shared", items: sharedNavItems },
+			...getAccountingNavSections(role),
+			...getLguSections(role),
 		]
 			.map(section => ({ ...section, items: filterNavItemsByRole(section.items, role) }))
 			.filter(section => section.items.length > 0)
 	}
 
-	if (role === "superadmin") {
+	if (role === "system_admin") {
 		return [
 			{ label: "Administration", items: superadminNavItems },
 			{ label: "End User", items: endUserNavItems },
-			{ label: "Supply", items: supplyNavItems },
+			{ label: "Supply and Property", items: supplyNavItems },
 			{ label: "Inspection", items: inspectionNavItems },
-			{ label: "Accounting", items: accountingNavItems },
 			{ label: "Asset", items: assetNavItems },
-			{ label: "LGU Services", items: lguNavItems },
 			{ label: "Reports", items: reportNavItems },
 			{ label: "Shared", items: sharedNavItems },
+			...getAccountingNavSections(role),
+			...getLguSections(role),
 		]
 			.map(section => ({ ...section, items: filterNavItemsByRole(section.items, role) }))
 			.filter(section => section.items.length > 0)
@@ -185,7 +173,7 @@ function getNavSections(role?: string): NavSection[] {
 }
 
 export function AppSidebar({ session }: { session: AuthSession }) {
-	const userRole = extractRole(session?.user)
+	const userRole = extractAppRoleOrDefault(session?.user)
 	const sections = getNavSections(userRole)
 
 	return (

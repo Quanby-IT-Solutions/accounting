@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
 import { and, asc, desc, eq } from "drizzle-orm"
 
+import { defaultAppRole, toAppRole, type ApprovalDesignation } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import {
 	approvalWorkflowSteps,
@@ -19,6 +20,12 @@ type InboxItemOutput = V1Outputs["documentApprovals"]["inbox"][number]
 
 function toIso(value: Date | null | undefined): string | null {
 	return value?.toISOString() ?? null
+}
+
+function getDefaultDesignationLabel(sequenceNo: number): ApprovalDesignation {
+	if (sequenceNo <= 1) return "Department Head"
+	if (sequenceNo === 2) return "Finance Head"
+	return "Local Chief Executive"
 }
 
 @Injectable()
@@ -63,14 +70,18 @@ export class DocumentApprovalsService {
 			status: doc.status as SummaryOutput["status"],
 			currentSequenceNo: doc.currentSequenceNo,
 			workflowId: doc.workflowId,
-			nextApproverRole: (pendingStep?.approverRole ?? null) as SummaryOutput["nextApproverRole"],
+			nextAssigneeRole: pendingStep?.assigneeRole ? (toAppRole(pendingStep.assigneeRole) ?? defaultAppRole()) : null,
+			nextDesignationLabel:
+				pendingStep?.designationLabel ?? (pendingStep ? getDefaultDesignationLabel(pendingStep.sequenceNo) : null),
 			submittedAt: toIso(doc.submittedAt),
 			finalApprovedAt: toIso(doc.finalApprovedAt),
 			remarks: doc.remarks,
 			steps: steps.map(step => ({
 				id: step.id,
 				sequenceNo: step.sequenceNo,
-				approverRole: step.approverRole as SummaryOutput["steps"][number]["approverRole"],
+				assigneeRole: step.assigneeRole ? (toAppRole(step.assigneeRole) ?? defaultAppRole()) : null,
+				designationLabel: step.designationLabel ?? getDefaultDesignationLabel(step.sequenceNo),
+				assigneeUserId: step.assigneeUserId,
 				status: step.status as SummaryOutput["steps"][number]["status"],
 				actionAt: toIso(step.actionAt),
 				actionRemarks: step.actionRemarks,
@@ -152,8 +163,9 @@ export class DocumentApprovalsService {
 			workflowSteps.map(step => ({
 				documentApprovalId,
 				sequenceNo: step.sequenceNo,
-				approverRole: step.approverRole,
-				approverUserId: step.approverUserId,
+				assigneeRole: step.assigneeRole,
+				assigneeUserId: step.assigneeUserId,
+				designationLabel: step.designationLabel ?? getDefaultDesignationLabel(step.sequenceNo),
 				status: "Pending",
 				createdAt: now,
 				updatedAt: now,
@@ -173,7 +185,8 @@ export class DocumentApprovalsService {
 				currentSequenceNo: documentApprovals.currentSequenceNo,
 				submittedAt: documentApprovals.submittedAt,
 				remarks: documentApprovals.remarks,
-				requiredRole: documentApprovalSteps.approverRole,
+				requiredAssigneeRole: documentApprovalSteps.assigneeRole,
+				designationLabel: documentApprovalSteps.designationLabel,
 				stepStatus: documentApprovalSteps.status,
 				stepSeq: documentApprovalSteps.sequenceNo,
 			})
@@ -188,7 +201,7 @@ export class DocumentApprovalsService {
 			.where(
 				and(
 					eq(documentApprovalSteps.status, "Pending"),
-					eq(documentApprovalSteps.approverRole, input.role),
+					eq(documentApprovalSteps.assigneeRole, input.role),
 				),
 			)
 			.orderBy(desc(documentApprovals.updatedAt))
@@ -200,7 +213,10 @@ export class DocumentApprovalsService {
 			status: row.status as InboxItemOutput["status"],
 			currentSequenceNo: row.currentSequenceNo,
 			pendingAt: toIso(row.submittedAt),
-			requiredRole: row.requiredRole as InboxItemOutput["requiredRole"],
+			requiredAssigneeRole: row.requiredAssigneeRole
+				? (toAppRole(row.requiredAssigneeRole) ?? defaultAppRole())
+				: null,
+			designationLabel: row.designationLabel ?? getDefaultDesignationLabel(row.stepSeq),
 			remarks: row.remarks,
 		}))
 	}
@@ -237,9 +253,15 @@ export class DocumentApprovalsService {
 			throw new BadRequestException("No pending approval step found")
 		}
 
-		if (currentStep.approverRole && currentStep.approverRole !== input.actorRole) {
+		if (currentStep.assigneeRole && currentStep.assigneeRole !== input.actorRole) {
 			throw new ForbiddenException(
-				`Only ${currentStep.approverRole} can act on current sequence (${doc.currentSequenceNo})`,
+				`Only ${currentStep.assigneeRole} can act on current sequence (${doc.currentSequenceNo})`,
+			)
+		}
+
+		if (currentStep.assigneeUserId && currentStep.assigneeUserId !== (input.actorUserId ?? null)) {
+			throw new ForbiddenException(
+				`This approval step is assigned to a different user for sequence ${doc.currentSequenceNo}`,
 			)
 		}
 

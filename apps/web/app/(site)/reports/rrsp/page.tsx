@@ -7,6 +7,8 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -108,16 +110,10 @@ function generateNotificationId() {
 	return `notif-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
 export default function Page() {
 	const searchParams = useSearchParams()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentRole = extractRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const query = useRrspReportsQuery()
 	const createMutation = useCreateRrspReportMutation()
 	const updateMutation = useUpdateRrspReportMutation()
@@ -501,7 +497,7 @@ export default function Page() {
 		)
 	}
 
-	if (currentRole !== "supply" && currentRole !== "superadmin") {
+	if (!canAccessRouteUrl(currentRole, "/reports/rrsp")) {
 		return (
 			<PsmsModulePage
 				title="Receipt of Returned Semi-Expendable Property (RRSP)"
@@ -509,7 +505,7 @@ export default function Page() {
 				headerChildren={headerContent}
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `supply` and `superadmin` accounts can create RRSP reports.
+					Only supply-property and system-admin accounts can create RRSP reports.
 				</div>
 			</PsmsModulePage>
 		)

@@ -17,7 +17,13 @@ import {
 	CommandShortcut,
 } from "@/core/components/ui/command"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
+import { canAccessAnyCapability, extractAppRole } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { env } from "@/env"
+import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
+import { FINANCE_MODULES } from "@/features/finance-core/finance-config"
+import { authClient } from "@/services/better-auth/auth-client"
+import type { AppCapability } from "@repo/contracts"
 
 const OPEN_EVENT = "psms-open-global-search"
 
@@ -28,6 +34,7 @@ type SearchItem = {
 	subtitle?: string
 	href?: string
 	searchText: string
+	capabilities?: AppCapability[]
 }
 
 type RecordSource = {
@@ -44,7 +51,7 @@ type FileSearchResult = {
 	url: string
 }
 
-const PAGE_ITEMS: SearchItem[] = [
+const STATIC_PAGE_ITEMS: SearchItem[] = [
 	{ id: "page-pr", type: "page", title: "Purchase Request", subtitle: "GAM Report Page", href: "/reports/pr", searchText: "purchase request pr reports" },
 	{ id: "page-ris", type: "page", title: "Requisition and Issue Slip", subtitle: "GAM Report Page", href: "/reports/ris", searchText: "requisition issue slip ris reports" },
 	{ id: "page-stock-card", type: "page", title: "Stock Card", subtitle: "GAM Report Page", href: "/reports/stock-card", searchText: "stock card reports" },
@@ -67,24 +74,60 @@ const PAGE_ITEMS: SearchItem[] = [
 	{ id: "page-rspi", type: "page", title: "Report of Semi-Expendable Property Issued", subtitle: "GAM Report Page", href: "/reports/rspi", searchText: "rspi report semi expendable property issued" },
 	{ id: "page-rpcsp", type: "page", title: "Report on the Physical Count of Semi-Expendable Property", subtitle: "GAM Report Page", href: "/reports/rpcsp", searchText: "rpcsp physical count semi expendable property" },
 	{ id: "page-iirusp", type: "page", title: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", subtitle: "GAM Report Page", href: "/reports/iirusp", searchText: "iirusp unserviceable semi expendable property" },
-	{ id: "page-lgu-fms", type: "page", title: "Financial Management", subtitle: "LGU Services", href: "/lgu/fms", searchText: "financial management fms lgu finance budgets funds revenue expenditures audit" },
-	{ id: "page-lgu-fms-budget-proposals", type: "page", title: "Budget Proposals", subtitle: "Financial Management Module", href: "/lgu/fms/budget-proposals", searchText: "budget proposals fms financial management lgu" },
-	{ id: "page-lgu-fms-budget-allocations", type: "page", title: "Budget Allocations", subtitle: "Financial Management Module", href: "/lgu/fms/budget-allocations", searchText: "budget allocations fms financial management lgu" },
-	{ id: "page-lgu-fms-fund-releases", type: "page", title: "Fund Releases", subtitle: "Financial Management Module", href: "/lgu/fms/fund-releases", searchText: "fund releases fms financial management lgu" },
-	{ id: "page-lgu-fms-revenue-collections", type: "page", title: "Revenue Collections", subtitle: "Financial Management Module", href: "/lgu/fms/revenue-collections", searchText: "revenue collections fms financial management lgu" },
-	{ id: "page-lgu-fms-expenditure-reports", type: "page", title: "Expenditure Reports", subtitle: "Financial Management Module", href: "/lgu/fms/expenditure-reports", searchText: "expenditure reports fms financial management lgu" },
-	{ id: "page-lgu-fms-audit-reports", type: "page", title: "Audit Reports", subtitle: "Financial Management Module", href: "/lgu/fms/audit-reports", searchText: "audit reports fms financial management lgu" },
-	{ id: "page-accounting", type: "page", title: "Accounting FMIS Workspace", subtitle: "Accounting Modules", href: "/accounting", searchText: "accounting fmis workspace general ledger accounts payable receivable tax reconciliation billing collections analytics" },
-	{ id: "page-accounting-general-ledger", type: "page", title: "General Ledger Module", subtitle: "Accounting FMIS", href: "/accounting/general-ledger", searchText: "general ledger gl chart accounts journals month end accounting fmis" },
-	{ id: "page-accounting-accounts-payable", type: "page", title: "Accounts Payable Module", subtitle: "Accounting FMIS", href: "/accounting/accounts-payable", searchText: "accounts payable ap invoices vendor payments approvals accounting fmis" },
-	{ id: "page-accounting-accounts-receivable", type: "page", title: "Accounts Receivable Module", subtitle: "Accounting FMIS", href: "/accounting/accounts-receivable", searchText: "accounts receivable ar billing receivables collections invoices accounting fmis" },
-	{ id: "page-accounting-finance", type: "page", title: "Finance Module", subtitle: "Accounting FMIS", href: "/accounting/finance", searchText: "finance treasury cash bank fund releases fmis accounting" },
-	{ id: "page-accounting-budgeting", type: "page", title: "Budgeting and Forecasting Module", subtitle: "Accounting FMIS", href: "/accounting/budgeting-and-forecasting", searchText: "budgeting forecasting budgets allocations proposals app ppmp fmis accounting" },
-	{ id: "page-accounting-tax", type: "page", title: "Tax Management Module", subtitle: "Accounting FMIS", href: "/accounting/tax-management", searchText: "tax management withholding tax compliance payroll accounting fmis" },
-	{ id: "page-accounting-reconciliation", type: "page", title: "Reconciliation Module", subtitle: "Accounting FMIS", href: "/accounting/reconciliation", searchText: "reconciliation bank ledger exceptions matching accounting fmis" },
-	{ id: "page-accounting-reporting", type: "page", title: "Financial Reporting Module", subtitle: "Accounting FMIS", href: "/accounting/financial-reporting-other-reports-generation", searchText: "financial reporting statements reports generation balance sheet income statement compile reports accounting fmis" },
-	{ id: "page-accounting-billing", type: "page", title: "Billing and Collections Module", subtitle: "Accounting FMIS", href: "/accounting/billing-and-collections", searchText: "billing collections revenue accounts receivable accounting fmis" },
 ]
+
+const LGU_PAGE_ITEMS: SearchItem[] = [
+	{
+		id: "page-lgu-permits",
+		type: "page",
+		title: "Permits and Clearances",
+		subtitle: "LGU Services",
+		href: "/lgu/permits",
+		searchText: "lgu permits clearances application review evaluation payment issuance monitoring",
+		capabilities: ["workspace.lgu_permits"],
+	},
+	{
+		id: "page-lgu-fms",
+		type: "page",
+		title: "Financial Management",
+		subtitle: "LGU Services",
+		href: "/lgu/fms",
+		searchText: "financial management fms lgu finance budgets funds revenue expenditures audit",
+		capabilities: ["workspace.finance_core"],
+	},
+	...FINANCE_MODULES.map<SearchItem>(module => ({
+		id: `page-lgu-fms-${module.slug}`,
+		type: "page",
+		title: module.title,
+		subtitle: "Financial Management Module",
+		href: `/lgu/fms/${module.slug}`,
+		searchText: `${module.title} ${module.description} ${module.sourceDocumentTypes.join(" ")} lgu fms finance core`.toLowerCase(),
+		capabilities: [`module.finance_core.${module.slug}` as AppCapability],
+	})),
+]
+
+const ACCOUNTING_PAGE_ITEMS: SearchItem[] = [
+	{
+		id: "page-accounting",
+		type: "page",
+		title: "Accounting FMIS Workspace",
+		subtitle: "Accounting Modules",
+		href: "/accounting",
+		searchText: `accounting fmis workspace ${ACCOUNTING_MODULES.map(module => module.shortTitle).join(" ")}`.toLowerCase(),
+		capabilities: ["workspace.accounting"],
+	},
+	...ACCOUNTING_MODULES.map<SearchItem>(module => ({
+		id: `page-accounting-${module.slug}`,
+		type: "page",
+		title: module.title,
+		subtitle: module.category,
+		href: `/accounting/${module.slug}`,
+		searchText: `${module.title} ${module.shortTitle} ${module.description} ${module.capabilities.join(" ")} ${module.linkedPages.map(link => link.label).join(" ")}`.toLowerCase(),
+		capabilities: [`module.accounting.${module.slug}` as AppCapability],
+	})),
+]
+
+const PAGE_ITEMS: SearchItem[] = [...STATIC_PAGE_ITEMS, ...LGU_PAGE_ITEMS, ...ACCOUNTING_PAGE_ITEMS]
 
 const RECORD_SOURCES: RecordSource[] = [
 	{ label: "Purchase Request", endpoint: "purchase-requests", pageHref: "/reports/pr", identityField: "prNo" },
@@ -165,6 +208,8 @@ export function HeaderSearchCompactTrigger() {
 
 export function HeaderSearch() {
 	const router = useRouter()
+	const { data: session } = authClient.useSession()
+	const currentRole = extractAppRole(session?.user)
 	const [open, setOpen] = useState(false)
 	const [query, setQuery] = useState("")
 	const [records, setRecords] = useState<SearchItem[]>([])
@@ -265,16 +310,29 @@ export function HeaderSearch() {
 	}, [open, query])
 
 	const normalizedQuery = query.trim().toLowerCase()
+	const availablePageItems = useMemo(
+		() =>
+			PAGE_ITEMS.filter(item => {
+				if (item.capabilities?.length) {
+					return canAccessAnyCapability(currentRole, item.capabilities)
+				}
+				if (item.href) {
+					return canAccessRouteUrl(currentRole, item.href)
+				}
+				return true
+			}),
+		[currentRole],
+	)
 
 	const pageResults = useMemo(() => {
-		const sorted = PAGE_ITEMS
+		const sorted = availablePageItems
 			.map(item => ({ item, rank: rankResult(item, normalizedQuery) }))
 			.filter(entry => (normalizedQuery ? entry.rank > 0 : true))
 			.sort((a, b) => b.rank - a.rank)
 			.slice(0, 8)
 			.map(entry => entry.item)
 		return sorted
-	}, [normalizedQuery])
+	}, [availablePageItems, normalizedQuery])
 
 	const recordResults = useMemo(() => {
 		if (!normalizedQuery) return []

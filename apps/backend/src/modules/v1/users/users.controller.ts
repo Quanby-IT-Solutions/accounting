@@ -1,6 +1,7 @@
 import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
+import { defaultAppRole, toAppRole, type AppRole } from "@repo/contracts"
 import { AllowAnonymous } from "@thallesp/nestjs-better-auth"
 
 import { v1 } from "@/config/api-versions.config"
@@ -11,11 +12,8 @@ import { UsersService } from "./users.service"
 export class UsersController {
 	constructor(private readonly usersService: UsersService) {}
 
-	private normalizeRole(role: string | null | undefined): "enduser" | "supply" | "inspection" | "accounting" | "superadmin" {
-		if (role === "supply" || role === "inspection" || role === "accounting" || role === "superadmin") {
-			return role
-		}
-		return "enduser"
+	private normalizeRole(role: string | null | undefined): AppRole {
+		return toAppRole(role) ?? defaultAppRole()
 	}
 
 	@Implement(v1.users.list)

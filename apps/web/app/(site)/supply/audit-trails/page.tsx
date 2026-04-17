@@ -9,6 +9,8 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
+import { extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
@@ -31,12 +33,6 @@ type StockMovement = {
 	remarks?: string
 }
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
 function formatDate(value: string) {
 	if (!value) return "—"
 	return new Date(value).toLocaleDateString("en-PH", {
@@ -55,7 +51,7 @@ function classifyMovement(type: string): MovementTypeFilter {
 
 export default function Page() {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentRole = extractRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const { value: rows, isHydrating } = useGamCollectionState<StockMovement[]>({
 		moduleKey: "supply-inventory-item",
 		collectionKey: "movements-v3",
@@ -107,14 +103,14 @@ export default function Page() {
 		)
 	}
 
-	if (currentRole !== "supply" && currentRole !== "superadmin") {
+	if (!canAccessRouteUrl(currentRole, "/supply/audit-trails")) {
 		return (
 			<PsmsModulePage
 				title="Audit Trails"
 				description="Supply movement trail for inventory receipts, issues, and quantity adjustments."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `supply` and `superadmin` accounts can view this page.
+					Only supply-property and system-admin accounts can view this page.
 				</div>
 			</PsmsModulePage>
 		)

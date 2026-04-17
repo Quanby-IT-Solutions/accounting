@@ -8,6 +8,8 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
+import { extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import {
 	Dialog,
 	DialogContent,
@@ -69,12 +71,6 @@ type InspectionPendingRow = IssuedWorkflowCollectionRow & {
 	fundCluster?: string
 }
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
 const EMPTY_BASIC_FORM = {
 	typeOfPropertyPlantEquipment: "",
 	fundCluster: "",
@@ -115,7 +111,7 @@ export default function Page() {
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentRole = extractRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const query = useRpcppeReportsQuery()
 	const createMutation = useCreateRpcppeReportMutation()
 	const updateMutation = useUpdateRpcppeReportMutation()
@@ -942,7 +938,7 @@ export default function Page() {
 		)
 	}
 
-	if (currentRole !== "inspection" && currentRole !== "superadmin") {
+	if (!canAccessRouteUrl(currentRole, "/reports/rpcppe")) {
 		return (
 			<PsmsModulePage
 				title="Report on the Physical Count of Property, Plant and Equipment (RPCPPE)"
@@ -950,7 +946,7 @@ export default function Page() {
 				headerChildren={headerContent}
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `inspection` and `superadmin` accounts can create RPCPPE reports.
+					Only inspection and system-admin accounts can create RPCPPE reports.
 				</div>
 			</PsmsModulePage>
 		)

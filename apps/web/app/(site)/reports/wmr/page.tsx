@@ -12,6 +12,11 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import {
+	extractAppRoleOrDefault,
+	extractLegacyAccessRoleOrDefault,
+	extractUserId,
+} from "@/core/lib/app-access"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Button } from "@/core/components/ui/button"
@@ -77,33 +82,6 @@ function statusClassName(status: WmrStatus) {
 	if (status === "Cancelled")
 		return "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300"
 	return "bg-slate-100 text-slate-700 dark:bg-slate-700/60 dark:text-slate-300"
-}
-
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
-function extractUserId(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("id" in user)) return null
-	const id = (user as { id?: unknown }).id
-	return typeof id === "string" ? id : null
-}
-
-function toApprovalRole(
-	role: string,
-): "superadmin" | "accounting" | "supply" | "inspection" | "enduser" {
-	if (
-		role === "superadmin" ||
-		role === "accounting" ||
-		role === "supply" ||
-		role === "inspection" ||
-		role === "enduser"
-	) {
-		return role
-	}
-	return "supply"
 }
 
 const inputCls =
@@ -194,7 +172,8 @@ function toWmrRecord(raw: any): WmrRecord {
 export default function Page() {
 	const searchParams = useSearchParams()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentRole = extractRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
+	const accessRole = extractLegacyAccessRoleOrDefault(session?.user)
 	const currentUserId = extractUserId(session?.user) ?? undefined
 	const submitApprovalMutation = useSubmitDocumentApprovalMutation()
 	const actApprovalMutation = useActOnDocumentApprovalMutation()
@@ -621,7 +600,7 @@ export default function Page() {
 					documentType: "WMR",
 					documentNo: target.wmrNo,
 					action: "approve",
-					actorRole: toApprovalRole(currentRole ?? "supply"),
+					actorRole: currentRole,
 					actorUserId: currentUserId,
 					remarks: actionReason.trim() || undefined,
 				})
@@ -631,7 +610,7 @@ export default function Page() {
 					documentType: "WMR",
 					documentNo: target.wmrNo,
 					action: "return",
-					actorRole: toApprovalRole(currentRole ?? "supply"),
+					actorRole: currentRole,
 					actorUserId: currentUserId,
 					remarks: actionReason.trim() || undefined,
 				})
@@ -640,7 +619,7 @@ export default function Page() {
 					documentType: "WMR",
 					documentNo: target.wmrNo,
 					action: "reject",
-					actorRole: toApprovalRole(currentRole ?? "supply"),
+					actorRole: currentRole,
 					actorUserId: currentUserId,
 					remarks: actionReason.trim() || undefined,
 				})
@@ -689,14 +668,14 @@ export default function Page() {
 		)
 	}
 
-	if (currentRole !== "supply" && currentRole !== "superadmin") {
+	if (accessRole !== "supply" && accessRole !== "superadmin") {
 		return (
 			<PsmsModulePage
 				title="Waste Material Report (WMR)"
 				description="Waste Material Report (WMR) for disposal and salvage documentation."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `supply` and `superadmin` accounts can create WMR reports.
+					Only supply-property and system-admin accounts can create WMR reports.
 				</div>
 			</PsmsModulePage>
 		)

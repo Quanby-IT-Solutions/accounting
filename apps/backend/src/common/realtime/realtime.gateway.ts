@@ -1,5 +1,6 @@
 import { Logger } from "@nestjs/common"
 import { WebSocketGateway, WebSocketServer, SubscribeMessage, MessageBody, ConnectedSocket, OnGatewayConnection } from "@nestjs/websockets"
+import { APP_ROLES } from "@repo/contracts"
 import type { Server, Socket } from "socket.io"
 
 import { env } from "@/config/env.config"
@@ -16,7 +17,7 @@ export type AppNotificationEvent = {
 	title: string
 	message: string
 	createdAt: string
-	audience: "all" | "superadmin" | "accounting" | "supply" | "inspection" | "enduser"
+	audience: "all" | (typeof APP_ROLES)[number]
 	readByRoles: string[]
 	deepLink?: string
 	context?: Record<string, unknown>

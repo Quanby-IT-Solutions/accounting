@@ -1,4 +1,5 @@
 import { Injectable, NestInterceptor, type ExecutionContext, type CallHandler } from "@nestjs/common"
+import { APP_ROLES } from "@repo/contracts"
 import { tap } from "rxjs"
 
 import { RealtimeService } from "@/common/realtime/realtime.service"
@@ -60,12 +61,8 @@ function extractLatestNotification(payload: unknown): AppNotificationEvent | nul
 
 	const audienceRaw = String(record.audience ?? "all").trim()
 	const audience =
-		audienceRaw === "superadmin" ||
-		audienceRaw === "accounting" ||
-		audienceRaw === "supply" ||
-		audienceRaw === "inspection" ||
-		audienceRaw === "enduser"
-			? audienceRaw
+		APP_ROLES.includes(audienceRaw as (typeof APP_ROLES)[number])
+			? (audienceRaw as AppNotificationEvent["audience"])
 			: "all"
 
 	const readByRoles = Array.isArray(record.readByRoles)

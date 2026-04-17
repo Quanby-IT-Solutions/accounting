@@ -5,6 +5,7 @@ import { Bell } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
 
+import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { Button } from "@/core/components/ui/button"
 import {
 	Dialog,
@@ -22,6 +23,7 @@ import {
 } from "@/features/notifications/api/use-notifications"
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
+import type { V1Outputs } from "@/services/orpc/contract-types"
 import { onRealtimeNotificationCreated } from "@/services/realtime/socket-client"
 
 interface Notification {
@@ -29,15 +31,9 @@ interface Notification {
 	title: string
 	message: string
 	createdAt: string
-	audience: "all" | "superadmin" | "accounting" | "supply" | "inspection" | "enduser"
+	audience: "all" | NonNullable<V1Outputs["notifications"]["list"][number]["audience"]>
 	readByRoles: string[]
 	deepLink?: string
-}
-
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
 }
 
 function formatTime(value: string) {
@@ -56,14 +52,7 @@ function formatTime(value: string) {
 export function NotificationsModal() {
 	const { data: session } = authClient.useSession()
 	const queryClient = useQueryClient()
-	const userRole =
-		(extractRole(session?.user) as
-			| "superadmin"
-			| "accounting"
-			| "supply"
-			| "inspection"
-			| "enduser"
-			| null) ?? "supply"
+	const userRole = extractAppRoleOrDefault(session?.user)
 
 	const notificationsQuery = useNotificationsQuery(userRole)
 	const markReadMutation = useMarkNotificationReadMutation()

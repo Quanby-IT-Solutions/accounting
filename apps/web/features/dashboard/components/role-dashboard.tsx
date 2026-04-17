@@ -23,37 +23,28 @@ import {
 	ChartTooltipContent,
 	type ChartConfig,
 } from "@/core/components/ui/chart"
+import { extractAppRole, getAppRoleLabel } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
 import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { toLegacyAccessRole } from "@repo/contracts"
 
 import { EnduserDashboard } from "./enduser-dashboard"
 import { SupplyDashboard } from "./supply-dashboard"
 
-type DashboardRole = V1Inputs["dashboard"]["roleSnapshot"]["role"]
+type DashboardRole = NonNullable<V1Inputs["dashboard"]["roleSnapshot"]["role"]>
 
 const roleDescriptionMap: Record<DashboardRole, string> = {
-	enduser: "Track your requests, issued items, and item lifecycle actions.",
-	supply: "Monitor requisitions, issuance workload, returns, and stock risk.",
-	inspection: "Manage inspection queues and disposal decisions.",
-	accounting: "Review depreciation, reconciliation, and period-close readiness.",
-	superadmin: "Review operational health, approval bottlenecks, and activity volume.",
-}
-
-function extractRole(user: unknown): DashboardRole | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const value = (user as { role?: unknown }).role
-	if (
-		value === "enduser" ||
-		value === "supply" ||
-		value === "inspection" ||
-		value === "accounting" ||
-		value === "superadmin"
-	) {
-		return value
-	}
-	return null
+	department_user: "Track requests, issued items, and item lifecycle actions for your office.",
+	supply_property_officer: "Monitor requisitions, issuance workload, returns, and stock risk.",
+	procurement_bac_officer: "Track procurement workloads, supplier coordination, and approval backlogs.",
+	inspection_officer: "Manage inspection queues, acceptance reviews, and disposal decisions.",
+	accounting_officer: "Review depreciation, reconciliation, and period-close readiness.",
+	budget_officer: "Track budget proposals, allocation readiness, and fund release movement.",
+	treasury_collections_officer: "Monitor collections, treasury status, and release utilization.",
+	internal_auditor: "Review audit visibility, BI outputs, and control exceptions.",
+	system_admin: "Review operational health, approval bottlenecks, and cross-module activity volume.",
 }
 
 function extractName(user: unknown): string | null {
@@ -63,10 +54,19 @@ function extractName(user: unknown): string | null {
 }
 
 function roleIcon(role: DashboardRole) {
-	if (role === "enduser") return <HugeiconsIcon icon={UserIcon} className="size-5" />
-	if (role === "supply") return <HugeiconsIcon icon={Building} className="size-5" />
-	if (role === "inspection") return <HugeiconsIcon icon={TaskDone01Icon} className="size-5" />
-	if (role === "accounting") return <HugeiconsIcon icon={ChartLineData01Icon} className="size-5" />
+	if (role === "department_user") return <HugeiconsIcon icon={UserIcon} className="size-5" />
+	if (role === "supply_property_officer" || role === "procurement_bac_officer") {
+		return <HugeiconsIcon icon={Building} className="size-5" />
+	}
+	if (role === "inspection_officer") return <HugeiconsIcon icon={TaskDone01Icon} className="size-5" />
+	if (
+		role === "accounting_officer" ||
+		role === "budget_officer" ||
+		role === "treasury_collections_officer" ||
+		role === "internal_auditor"
+	) {
+		return <HugeiconsIcon icon={ChartLineData01Icon} className="size-5" />
+	}
 	return <HugeiconsIcon icon={Alert02Icon} className="size-5" />
 }
 
@@ -96,9 +96,10 @@ function initials(label: string) {
 export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 	const router = useRouter()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const sessionRole = extractRole(session?.user)
+	const sessionRole = extractAppRole(session?.user)
 	const sessionName = extractName(session?.user)
-	const activeRole = forcedRole ?? sessionRole ?? "enduser"
+	const activeRole = forcedRole ?? sessionRole ?? "department_user"
+	const legacyRoleBucket = toLegacyAccessRole(activeRole) ?? "enduser"
 	const snapshotQuery = useDashboardRoleSnapshotQuery(activeRole, !isSessionLoading)
 
 	const roleLabel = `Welcome back ${sessionName ?? "User"}!`
@@ -149,19 +150,19 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 		},
 	} satisfies ChartConfig
 	const trendChartData =
-		(activeRole === "accounting" || activeRole === "superadmin") && depreciationMonthly.length > 0
+		(legacyRoleBucket === "accounting" || activeRole === "system_admin") && depreciationMonthly.length > 0
 			? depreciationMonthly.slice(-12).map(point => ({
 					label: point.month,
 					value: Number(point.value) || 0,
 					count: Number(point.itemCount) || 0,
 				}))
-			: activeRole === "supply" && mostPurchasedItems.length > 0
+			: legacyRoleBucket === "supply" && mostPurchasedItems.length > 0
 				? mostPurchasedItems.slice(0, 10).map(point => ({
 						label: point.subtitle ?? point.label.slice(0, 12),
 						value: Number(point.value) || 0,
 						count: Number(point.value) || 0,
 					}))
-				: activeRole === "enduser" && mostAvailableItems.length > 0
+				: legacyRoleBucket === "enduser" && mostAvailableItems.length > 0
 					? mostAvailableItems.slice(0, 10).map(point => ({
 							label: point.subtitle ?? point.label.slice(0, 12),
 							value: Number(point.value) || 0,
@@ -198,12 +199,12 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 	}
 
 	// Delegate to specialized Supply Dashboard
-	if (activeRole === "supply") {
+	if (legacyRoleBucket === "supply") {
 		return <SupplyDashboard sessionName={sessionName} />
 	}
 
 	// Delegate to specialized End User Dashboard
-	if (activeRole === "enduser") {
+	if (legacyRoleBucket === "enduser") {
 		return <EnduserDashboard />
 	}
 
@@ -217,7 +218,7 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 				>
 					<div className="text-muted-foreground flex items-center gap-2 text-sm">
 						{roleIcon(activeRole)}
-						<span className="font-medium text-slate-700">Role: {activeRole}</span>
+						<span className="font-medium text-slate-700">Role: {getAppRoleLabel(activeRole)}</span>
 						<Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-700">
 							Realtime
 						</Badge>
@@ -523,7 +524,7 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 				)}
 
 				{/* Note: Supply role is handled by dedicated SupplyDashboard component above */}
-				{(activeRole === "superadmin" || activeRole === "accounting") && (
+				{(activeRole === "system_admin" || legacyRoleBucket === "accounting") && (
 					<div className="grid gap-4 xl:grid-cols-2">
 						<div
 							data-page-enter-item=""
@@ -597,7 +598,7 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 					</div>
 				)}
 
-				{(activeRole === "accounting" || activeRole === "superadmin") && (
+				{(legacyRoleBucket === "accounting" || activeRole === "system_admin") && (
 					<div
 						data-page-enter-item=""
 						data-page-enter-role="card"
@@ -665,7 +666,7 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 					</div>
 				)}
 
-				{activeRole === "superadmin" && roleSections.length > 0 && (
+				{activeRole === "system_admin" && roleSections.length > 0 && (
 					<div
 						data-page-enter-item=""
 						data-page-enter-role="card"

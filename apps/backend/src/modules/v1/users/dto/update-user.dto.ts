@@ -1,6 +1,8 @@
 import { createZodDto } from "nestjs-zod"
 import { z } from "zod"
 
+import { APP_ROLES } from "@repo/contracts"
+
 const updateUserSchema = z.object({
 	email: z.string().email().optional(),
 	name: z.string().min(1).optional(),
@@ -11,7 +13,7 @@ const updateUserSchema = z.object({
 	position: z.string().optional(),
 	userType: z.enum(["SuperAdmin", "Admin", "User", "Head"]).optional(),
 	officeId: z.string().nullable().optional(),
-	role: z.enum(["enduser", "supply", "inspection", "accounting", "superadmin"]).optional(),
+	role: z.enum(APP_ROLES).optional(),
 	phoneNumber: z.string().optional(),
 	address: z.string().optional(),
 	nationality: z.string().optional(),

@@ -7,6 +7,8 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
+import { extractAppRoleOrDefault, extractUserEmail, extractUserId, extractUserName } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
@@ -46,30 +48,6 @@ type ReturnDeliveryRecord = {
 	receiveRemarks?: string
 }
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
-function extractUserId(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("id" in user)) return null
-	const id = (user as { id?: unknown }).id
-	return typeof id === "string" ? id : null
-}
-
-function extractUserEmail(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("email" in user)) return null
-	const email = (user as { email?: unknown }).email
-	return typeof email === "string" ? email : null
-}
-
-function extractUserName(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("name" in user)) return null
-	const name = (user as { name?: unknown }).name
-	return typeof name === "string" ? name : null
-}
-
 function normalize(value: string) {
 	return value.trim().toLowerCase()
 }
@@ -93,7 +71,7 @@ function statusClassName(status: ReturnDeliveryStatus) {
 
 export default function Page() {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentRole = extractRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const currentUserId = extractUserId(session?.user)
 	const currentUserEmail = extractUserEmail(session?.user)
 	const currentUserName = extractUserName(session?.user)
@@ -157,14 +135,14 @@ export default function Page() {
 		)
 	}
 
-	if (currentRole !== "enduser") {
+	if (!canAccessRouteUrl(currentRole, "/enduser/delivery-tracking")) {
 		return (
 			<PsmsModulePage
 				title="Delivery Tracking"
 				description="Track your item returns while they are in transit and when received by Supply."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `enduser` accounts can view this page.
+					Only department-user accounts can view this page.
 				</div>
 			</PsmsModulePage>
 		)

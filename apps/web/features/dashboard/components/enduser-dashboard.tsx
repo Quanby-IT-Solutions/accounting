@@ -892,7 +892,7 @@ function AvailableItemsGrid({ items }: { items: RankedItem[] }) {
 export function EnduserDashboard() {
 	const { data: session } = authClient.useSession()
 	const sessionName = extractName(session?.user)
-	const snapshotQuery = useDashboardRoleSnapshotQuery("enduser")
+	const snapshotQuery = useDashboardRoleSnapshotQuery("department_user")
 
 	const snapshot = snapshotQuery.data
 	const kpis = snapshot?.kpis ?? []

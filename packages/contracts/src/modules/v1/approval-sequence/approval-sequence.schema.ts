@@ -2,18 +2,20 @@ import { z } from "zod"
 
 export const ApprovalDocumentTypeSchema = z.enum(["PR", "RIS", "IAR", "WMR", "LGU_PERMIT", "LGU_BUDGET"])
 
-export const ApprovalRoleSchema = z.enum([
-	"superadmin",
-	"accounting",
-	"supply",
-	"inspection",
-	"enduser",
-])
+import {
+	APP_ROLES,
+	APPROVAL_DESIGNATIONS,
+} from "../../../app-roles.js"
+
+export const ApprovalRoleSchema = z.enum(APP_ROLES)
+export const ApprovalDesignationSchema = z.enum(APPROVAL_DESIGNATIONS)
 
 export const ApprovalSequenceStepSchema = z.object({
 	id: z.number().optional(),
 	sequenceNo: z.number().int().positive(),
-	approverRole: ApprovalRoleSchema,
+	assigneeRole: ApprovalRoleSchema,
+	designationLabel: z.string().min(1),
+	assigneeUserId: z.string().nullable().optional(),
 	minApprovalsRequired: z.number().int().positive().default(1),
 	isRequired: z.boolean().default(true),
 	canReturn: z.boolean().default(true),

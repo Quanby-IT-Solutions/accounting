@@ -25,6 +25,8 @@ import {
 	syncItemsFromUnits,
 	type InventoryUnitRecord,
 } from "@/features/gam/workflows/inventory-unit-tracking"
+import { extractAppRoleOrDefault, extractUserName } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { authClient } from "@/services/better-auth/auth-client"
 
 type ReturnDeliveryStatus = "In Transit" | "Received by Supply" | "Cancelled"
@@ -118,18 +120,6 @@ function generateNotificationId() {
 	return `notif-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
-function extractUserName(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("name" in user)) return null
-	const name = (user as { name?: unknown }).name
-	return typeof name === "string" ? name : null
-}
-
 function formatDateTime(value: string) {
 	if (!value) return "—"
 	return new Date(value).toLocaleString("en-PH", {
@@ -157,7 +147,7 @@ function computeBatchStatus(expiryDate: string | null) {
 
 export default function Page() {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentRole = extractRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const currentUserName = extractUserName(session?.user) ?? "Supply Officer"
 
 	const { value: rows, setValue: setReturnRows, isHydrating } = useGamCollectionState<ReturnDeliveryRecord[]>({
@@ -338,14 +328,14 @@ export default function Page() {
 		)
 	}
 
-	if (currentRole !== "supply" && currentRole !== "superadmin") {
+	if (!canAccessRouteUrl(currentRole, "/supply/delivery-tracking")) {
 		return (
 			<PsmsModulePage
 				title="Return Delivery Tracking"
 				description="Track end-user item returns in transit and receive them into supply custody."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `supply` and `superadmin` accounts can view this page.
+					Only supply-property and system-admin accounts can view this page.
 				</div>
 			</PsmsModulePage>
 		)

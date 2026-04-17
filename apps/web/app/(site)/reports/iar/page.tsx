@@ -21,6 +21,7 @@ import {
 	useUpdateInspectionAndAcceptanceReportMutation,
 } from "@/features/gam/inspection-and-acceptance-reports/api/use-inspection-and-acceptance-reports"
 import { usePurchaseRequestsQuery } from "@/features/gam/purchase-request/api/use-purchase-request"
+import { extractAppRoleOrDefault, extractUserId } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 
 // ─── Inventory types (must stay in sync with supply/inventory-item/page.tsx) ──
@@ -242,39 +243,12 @@ function summarizeItems(tableRows: Record<string, string>[] | undefined) {
 	}
 }
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
-function extractUserId(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("id" in user)) return null
-	const id = (user as { id?: unknown }).id
-	return typeof id === "string" ? id : null
-}
-
-function toApprovalRole(
-	role: string,
-): "superadmin" | "accounting" | "supply" | "inspection" | "enduser" {
-	if (
-		role === "superadmin" ||
-		role === "accounting" ||
-		role === "supply" ||
-		role === "inspection" ||
-		role === "enduser"
-	) {
-		return role
-	}
-	return "inspection"
-}
-
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function Page() {
 	const baseConfig = newReportConfigs["iar"]
 	const { data: session } = authClient.useSession()
-	const userRole = extractRole(session?.user) ?? "inspection"
+	const userRole = extractAppRoleOrDefault(session?.user)
 	const userId = extractUserId(session?.user) ?? undefined
 	const iarQuery = useInspectionAndAcceptanceReportsQuery()
 	const purchaseRequestsQuery = usePurchaseRequestsQuery()
@@ -620,7 +594,7 @@ export default function Page() {
 								documentType: "IAR",
 								documentNo: iarNo,
 								action: "approve",
-								actorRole: toApprovalRole(userRole),
+								actorRole: userRole,
 								actorUserId: userId,
 							})
 							nextStatus = summary.status === "Approved" ? "Approved" : "Submitted"
@@ -629,7 +603,7 @@ export default function Page() {
 								documentType: "IAR",
 								documentNo: iarNo,
 								action: "return",
-								actorRole: toApprovalRole(userRole),
+								actorRole: userRole,
 								actorUserId: userId,
 								remarks: note,
 							})

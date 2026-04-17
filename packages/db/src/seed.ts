@@ -423,7 +423,7 @@ const coreUserRows = [
 		name: "Michael Rivera",
 		firstname: "Michael",
 		lastname: "Rivera",
-		role: "superadmin" as const,
+		role: "system_admin" as const,
 		phoneNumber: "+639170000001",
 		address: "Unit 12 Sampaguita St., Quezon City",
 		nationality: "Filipino",
@@ -440,7 +440,7 @@ const coreUserRows = [
 		name: "Angela Santos",
 		firstname: "Angela",
 		lastname: "Santos",
-		role: "supply" as const,
+		role: "supply_property_officer" as const,
 		phoneNumber: "+639170000002",
 		address: "Block 5 Lot 8, Project 8, Quezon City",
 		nationality: "Filipino",
@@ -457,7 +457,7 @@ const coreUserRows = [
 		name: "Roberto Dela Cruz",
 		firstname: "Roberto",
 		lastname: "Dela Cruz",
-		role: "inspection" as const,
+		role: "inspection_officer" as const,
 		phoneNumber: "+639170000003",
 		address: "No. 24 Mabini St., Pasig City",
 		nationality: "Filipino",
@@ -474,7 +474,7 @@ const coreUserRows = [
 		name: "Maria Lopez",
 		firstname: "Maria",
 		lastname: "Lopez",
-		role: "enduser" as const,
+		role: "department_user" as const,
 		phoneNumber: "+639170000004",
 		address: "Blk 2 Lot 15, Fairview, Quezon City",
 		nationality: "Filipino",
@@ -491,13 +491,81 @@ const coreUserRows = [
 		name: "Carlos Mendoza",
 		firstname: "Carlos",
 		lastname: "Mendoza",
-		role: "accounting" as const,
+		role: "accounting_officer" as const,
 		phoneNumber: "+639170000005",
 		address: "No. 11 Kalayaan Ave., Makati City",
 		nationality: "Filipino",
 		birthdate: "1994-05-05",
 		gender: "Male",
 		position: "Accounting Officer",
+		userType: "Head" as const,
+		isAdmin: false,
+		officeId: officeRows[4]?.id ?? null,
+	},
+	{
+		id: `${DATA_PREFIX}-user-6`,
+		email: "bea.torres@hsi.gov.ph",
+		name: "Bea Torres",
+		firstname: "Bea",
+		lastname: "Torres",
+		role: "budget_officer" as const,
+		phoneNumber: "+639170000006",
+		address: "No. 15 Financial Center, Pasig City",
+		nationality: "Filipino",
+		birthdate: "1990-06-06",
+		gender: "Female",
+		position: "Budget Officer",
+		userType: "Head" as const,
+		isAdmin: false,
+		officeId: officeRows[4]?.id ?? null,
+	},
+	{
+		id: `${DATA_PREFIX}-user-7`,
+		email: "rafael.castro@hsi.gov.ph",
+		name: "Rafael Castro",
+		firstname: "Rafael",
+		lastname: "Castro",
+		role: "treasury_collections_officer" as const,
+		phoneNumber: "+639170000007",
+		address: "No. 18 Treasury Hall, Manila",
+		nationality: "Filipino",
+		birthdate: "1991-07-07",
+		gender: "Male",
+		position: "Treasury and Collections Officer",
+		userType: "Admin" as const,
+		isAdmin: false,
+		officeId: officeRows[4]?.id ?? null,
+	},
+	{
+		id: `${DATA_PREFIX}-user-8`,
+		email: "lisa.garcia@hsi.gov.ph",
+		name: "Lisa Garcia",
+		firstname: "Lisa",
+		lastname: "Garcia",
+		role: "procurement_bac_officer" as const,
+		phoneNumber: "+639170000008",
+		address: "No. 20 Procurement Ave., Quezon City",
+		nationality: "Filipino",
+		birthdate: "1992-08-08",
+		gender: "Female",
+		position: "Procurement / BAC Officer",
+		userType: "Admin" as const,
+		isAdmin: false,
+		officeId: officeRows[1]?.id ?? null,
+	},
+	{
+		id: `${DATA_PREFIX}-user-9`,
+		email: "victor.reyes@hsi.gov.ph",
+		name: "Victor Reyes",
+		firstname: "Victor",
+		lastname: "Reyes",
+		role: "internal_auditor" as const,
+		phoneNumber: "+639170000009",
+		address: "No. 22 Audit Street, Pasig City",
+		nationality: "Filipino",
+		birthdate: "1993-09-09",
+		gender: "Male",
+		position: "Internal Auditor",
 		userType: "Head" as const,
 		isAdmin: false,
 		officeId: officeRows[4]?.id ?? null,
@@ -517,7 +585,7 @@ const generatedSupplyUserRows = Array.from({ length: 4 }, (_, i) => ({
 	name: `${generatedSupplyPeople[i]?.firstname} ${generatedSupplyPeople[i]?.lastname}`,
 	firstname: generatedSupplyPeople[i]?.firstname ?? "Supply",
 	lastname: generatedSupplyPeople[i]?.lastname ?? `Officer${i + 2}`,
-	role: "supply" as const,
+	role: "supply_property_officer" as const,
 	phoneNumber: `+639170001${String(i + 1).padStart(3, "0")}`,
 	address: `${100 + i} Supply Avenue, Quezon City`,
 	nationality: "Filipino",
@@ -541,7 +609,7 @@ const generatedInspectionUserRows = Array.from({ length: 3 }, (_, i) => ({
 	name: `${generatedInspectionPeople[i]?.firstname} ${generatedInspectionPeople[i]?.lastname}`,
 	firstname: generatedInspectionPeople[i]?.firstname ?? "Inspection",
 	lastname: generatedInspectionPeople[i]?.lastname ?? `Officer${i + 2}`,
-	role: "inspection" as const,
+	role: "inspection_officer" as const,
 	phoneNumber: `+639170002${String(i + 1).padStart(3, "0")}`,
 	address: `${200 + i} Inspection Road, Pasig City`,
 	nationality: "Filipino",
@@ -577,7 +645,7 @@ const generatedEnduserRows = Array.from({ length: 15 }, (_, i) => ({
 	name: `${generatedEnduserPeople[i]?.firstname} ${generatedEnduserPeople[i]?.lastname}`,
 	firstname: generatedEnduserPeople[i]?.firstname ?? "End",
 	lastname: generatedEnduserPeople[i]?.lastname ?? `User${i + 2}`,
-	role: "enduser" as const,
+	role: "department_user" as const,
 	phoneNumber: `+639170003${String(i + 1).padStart(3, "0")}`,
 	address: `${300 + i} Service Lane, Quezon City`,
 	nationality: "Filipino",
@@ -589,14 +657,15 @@ const generatedEnduserRows = Array.from({ length: 15 }, (_, i) => ({
 	officeId: officeRows[(i + 3) % officeRows.length]?.id ?? null,
 }))
 
-const userRows = [
-	...coreUserRows,
-	...generatedSupplyUserRows,
-	...generatedInspectionUserRows,
-	...generatedEnduserRows,
-]
+const userRows = [...coreUserRows]
 
-const enduserUsers = userRows.filter(user => user.role === "enduser")
+const enduserUsers = userRows.filter(user => user.role === "department_user")
+
+function toLegacyWorkflowRole(role: string | null | undefined) {
+	if (role === "department_user") return "enduser" as const
+	if (role === "inspection_officer") return "inspection" as const
+	return "supply" as const
+}
 
 type FieldSpec = {
 	key: string
@@ -2551,7 +2620,7 @@ function buildIssuedSeedWorkflow(input: {
 }
 
 const mariaEnduser =
-	enduserUsers.find(user => user.email === "maria.lopez@HSI.gov.ph") ??
+	enduserUsers.find(user => user.email === "maria.lopez@hsi.gov.ph") ??
 	enduserUsers[0] ??
 	userRows[3]
 
@@ -2718,7 +2787,7 @@ const baseIssuedItemRows = Array.from({ length: 24 }, (_, i) => {
 			"Supply Officer",
 		requestedById: enduser?.id ?? null,
 		requestedByEmail: enduser?.email ?? null,
-		requestedByRole: enduser?.role ?? "enduser",
+		requestedByRole: toLegacyWorkflowRole(enduser?.role),
 		requestedByName: enduser?.name ?? "End User",
 		division: userDepartment?.name ?? departmentRows[3]?.name ?? "Department 4",
 		officeName: userOffice?.name ?? officeRows[3]?.name ?? "Office 4",
@@ -3032,9 +3101,9 @@ const workflowNotificationRows = issuedItemRows.slice(0, 24).map((row, i) => ({
 	createdAt: plusDays(-(i + 1)).toISOString(),
 	audience:
 		row.workflow?.ownerRole === "inspection"
-			? ("supply" as const)
+			? ("supply_property_officer" as const)
 			: row.workflow?.ownerRole === "enduser"
-				? ("enduser" as const)
+				? ("department_user" as const)
 				: ("all" as const),
 	readByRoles: [] as string[],
 }))
@@ -3057,7 +3126,7 @@ const roleBroadcastNotificationRows = [
 		title: "Inspection Queue Updated",
 		message: "New RPCSP/RPCPPE items are waiting for inspection action.",
 		createdAt: plusDays(-1).toISOString(),
-		audience: "inspection" as const,
+		audience: "inspection_officer" as const,
 		readByRoles: [] as string[],
 	},
 	{
@@ -3065,7 +3134,7 @@ const roleBroadcastNotificationRows = [
 		title: "Accounting Sync Pending",
 		message: "Monthly depreciation reconciliation items are ready for review.",
 		createdAt: plusDays(-1).toISOString(),
-		audience: "accounting" as const,
+		audience: "accounting_officer" as const,
 		readByRoles: [] as string[],
 	},
 ]
@@ -5999,34 +6068,59 @@ async function bootstrapDatabase() {
 		string,
 		Array<{
 			sequenceNo: number
-			approverRole: "superadmin" | "accounting" | "supply" | "inspection" | "enduser"
+			assigneeRole:
+				| "system_admin"
+				| "accounting_officer"
+				| "budget_officer"
+				| "treasury_collections_officer"
+				| "procurement_bac_officer"
+				| "supply_property_officer"
+				| "inspection_officer"
+				| "department_user"
+				| "internal_auditor"
+			designationLabel: "Department Head" | "Finance Head" | "Local Chief Executive"
 		}>
 	> = {
 		PR: [
-			{ sequenceNo: 1, approverRole: "supply" },
-			{ sequenceNo: 2, approverRole: "accounting" },
+			{ sequenceNo: 1, assigneeRole: "supply_property_officer", designationLabel: "Department Head" },
+			{ sequenceNo: 2, assigneeRole: "accounting_officer", designationLabel: "Finance Head" },
 		],
-		RIS: [{ sequenceNo: 1, approverRole: "supply" }],
+		RIS: [{ sequenceNo: 1, assigneeRole: "supply_property_officer", designationLabel: "Department Head" }],
 		IAR: [
-			{ sequenceNo: 1, approverRole: "inspection" },
-			{ sequenceNo: 2, approverRole: "accounting" },
+			{ sequenceNo: 1, assigneeRole: "inspection_officer", designationLabel: "Department Head" },
+			{ sequenceNo: 2, assigneeRole: "accounting_officer", designationLabel: "Finance Head" },
 		],
 		WMR: [
-			{ sequenceNo: 1, approverRole: "supply" },
-			{ sequenceNo: 2, approverRole: "accounting" },
+			{ sequenceNo: 1, assigneeRole: "supply_property_officer", designationLabel: "Department Head" },
+			{ sequenceNo: 2, assigneeRole: "accounting_officer", designationLabel: "Finance Head" },
+		],
+		LGU_PERMIT: [
+			{ sequenceNo: 1, assigneeRole: "treasury_collections_officer", designationLabel: "Department Head" },
+			{ sequenceNo: 2, assigneeRole: "accounting_officer", designationLabel: "Finance Head" },
+			{ sequenceNo: 3, assigneeRole: "system_admin", designationLabel: "Local Chief Executive" },
+		],
+		LGU_BUDGET: [
+			{ sequenceNo: 1, assigneeRole: "budget_officer", designationLabel: "Department Head" },
+			{ sequenceNo: 2, assigneeRole: "accounting_officer", designationLabel: "Finance Head" },
+			{ sequenceNo: 3, assigneeRole: "system_admin", designationLabel: "Local Chief Executive" },
 		],
 	}
 
 	await db.insert(approvalWorkflowSteps).values(
 		insertedWorkflows.flatMap((workflow, i) => {
 			const templates = workflowStepTemplates[workflow.documentType] ?? [
-				{ sequenceNo: 1, approverRole: "supply" as const },
+				{
+					sequenceNo: 1,
+					assigneeRole: "supply_property_officer" as const,
+					designationLabel: "Department Head" as const,
+				},
 			]
 			return templates.map(template => ({
 				workflowId: workflow.id,
 				sequenceNo: template.sequenceNo,
-				approverRole: template.approverRole,
-				approverUserId,
+				assigneeRole: template.assigneeRole,
+				assigneeUserId: approverUserId,
+				designationLabel: template.designationLabel,
 				minApprovalsRequired: 1,
 				isRequired: true,
 				canReturn: true,
@@ -6040,7 +6134,11 @@ async function bootstrapDatabase() {
 
 	const approvalSeedRows = insertedWorkflows.flatMap((workflow, i) => {
 		const templates = workflowStepTemplates[workflow.documentType] ?? [
-			{ sequenceNo: 1, approverRole: "supply" as const },
+			{
+				sequenceNo: 1,
+				assigneeRole: "supply_property_officer" as const,
+				designationLabel: "Department Head" as const,
+			},
 		]
 		const todayOffset = i + 1
 		return [
@@ -6121,7 +6219,11 @@ async function bootstrapDatabase() {
 	await db.insert(documentApprovalSteps).values(
 		insertedApprovals.flatMap((approval, i) => {
 			const templates = workflowStepTemplates[approval.documentType] ?? [
-				{ sequenceNo: 1, approverRole: "supply" as const },
+				{
+					sequenceNo: 1,
+					assigneeRole: "supply_property_officer" as const,
+					designationLabel: "Department Head" as const,
+				},
 			]
 			return templates.map(template => {
 				let stepStatus: "Pending" | "Approved" | "Returned" = "Pending"
@@ -6135,8 +6237,9 @@ async function bootstrapDatabase() {
 				return {
 					documentApprovalId: approval.id,
 					sequenceNo: template.sequenceNo,
-					approverRole: template.approverRole,
-					approverUserId,
+					assigneeRole: template.assigneeRole,
+					assigneeUserId: approverUserId,
+					designationLabel: template.designationLabel,
 					status: stepStatus,
 					actionAt: stepStatus === "Pending" ? null : plusDays(-(i + 1)),
 					actionRemarks: `seeded ${approval.documentType} step ${template.sequenceNo} (${stepStatus})`,

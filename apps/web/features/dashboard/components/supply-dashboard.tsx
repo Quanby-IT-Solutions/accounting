@@ -616,7 +616,7 @@ function QuickActionsGrid({ queues }: { queues: SupplyQueue[] }) {
 }
 
 export function SupplyDashboard({ sessionName }: SupplyDashboardProps) {
-	const snapshotQuery = useDashboardRoleSnapshotQuery("supply", true)
+	const snapshotQuery = useDashboardRoleSnapshotQuery("supply_property_officer", true)
 
 	if (snapshotQuery.isLoading) {
 		return (

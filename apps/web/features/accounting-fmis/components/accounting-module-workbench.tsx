@@ -10,6 +10,7 @@ import {
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import type { AppCapability } from "@repo/contracts"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -18,10 +19,13 @@ import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Textarea } from "@/core/components/ui/textarea"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import { authClient } from "@/services/better-auth/auth-client"
 
 import type { AccountingModuleDefinition, AccountingModuleRecord } from "../accounting-modules"
 
@@ -288,6 +292,8 @@ function AccountingModulePreview({
 }
 
 export function AccountingModuleWorkbench({ module }: { module: AccountingModuleDefinition }) {
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<AccountingStatusFilter>("All")
 	const [page, setPage] = useState(1)
@@ -354,6 +360,24 @@ export function AccountingModuleWorkbench({ module }: { module: AccountingModule
 		}),
 		[rows, module.linkedPages.length],
 	)
+
+	if (isSessionLoading) {
+		return (
+			<PsmsModulePage title={module.title} description={module.description}>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (!canAccessAnyCapability(currentRole, [`module.accounting.${module.slug}` as AppCapability])) {
+		return (
+			<PsmsModulePage title={module.title} description={module.description}>
+				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+					You do not have access to this accounting module.
+				</div>
+			</PsmsModulePage>
+		)
+	}
 
 	useEffect(() => {
 		if (page > totalPages) setPage(totalPages)

@@ -9,6 +9,13 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import {
+	extractAppRoleOrDefault,
+	extractLegacyAccessRoleOrDefault,
+	extractUserId,
+	extractUserName,
+	getAppRoleDefaultPosition,
+} from "@/core/lib/app-access"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
@@ -69,24 +76,6 @@ function formatDateTime(value: string) {
 	})
 }
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
-function extractUserId(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("id" in user)) return null
-	const id = (user as { id?: unknown }).id
-	return typeof id === "string" ? id : null
-}
-
-function extractName(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("name" in user)) return null
-	const name = (user as { name?: unknown }).name
-	return typeof name === "string" && name.trim().length > 0 ? name.trim() : null
-}
-
 function extractDesignation(user: unknown): string | null {
 	if (!user || typeof user !== "object") return null
 	const keys = ["designation", "position", "positionTitle", "jobTitle", "title"] as const
@@ -98,11 +87,7 @@ function extractDesignation(user: unknown): string | null {
 }
 
 function defaultDesignationByRole(role: string | null) {
-	if (role === "supply") return "Supply Officer"
-	if (role === "inspection") return "Inspection Officer"
-	if (role === "accounting") return "Accounting Officer"
-	if (role === "superadmin") return "System Administrator"
-	return "End User"
+	return getAppRoleDefaultPosition(extractAppRoleOrDefault({ role }))
 }
 
 function mapApprovalStatusToPrStatus(status: string): PrStatus {
@@ -116,9 +101,10 @@ function mapApprovalStatusToPrStatus(status: string): PrStatus {
 export default function Page() {
 	const query = usePurchaseRequestsQuery()
 	const { data: session } = authClient.useSession()
-	const userRole = extractRole(session?.user) ?? "enduser"
+	const userRole = extractAppRoleOrDefault(session?.user)
+	const accessRole = extractLegacyAccessRoleOrDefault(session?.user)
 	const userId = extractUserId(session?.user) ?? undefined
-	const requesterName = extractName(session?.user) ?? "End User"
+	const requesterName = extractUserName(session?.user) ?? "Department User"
 	const requesterDesignation = extractDesignation(session?.user) ?? defaultDesignationByRole(userRole)
 	const { data: apiCatalogItems = [] } = useItemsQuery()
 	const createMutation = useCreatePurchaseRequestMutation()
@@ -131,18 +117,18 @@ export default function Page() {
 
 	const allRecords = query.data ?? []
 	const records = useMemo(() => {
-		if (userRole === "supply") {
+		if (accessRole === "supply") {
 			return allRecords.filter(record => record.status !== "Draft")
 		}
-		if (userRole !== "enduser") {
+		if (accessRole !== "enduser") {
 			return allRecords.filter(record => record.status !== "Draft")
 		}
 		return allRecords
-	}, [allRecords, userRole])
+	}, [accessRole, allRecords])
 
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<PrStatus>(
-		userRole === "supply" ? "Submitted" : "Draft"
+		accessRole === "supply" ? "Submitted" : "Draft"
 	)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [activeTab, setActiveTab] = useState("basic")
@@ -211,12 +197,12 @@ export default function Page() {
 	}, [page, totalPages])
 
 	useEffect(() => {
-		if (userRole === "enduser") {
+		if (accessRole === "enduser") {
 			setStatusFilter("Draft")
 			return
 		}
 		setStatusFilter("Submitted")
-	}, [userRole])
+	}, [accessRole])
 
 	useEffect(() => {
 		setBasicForm(prev => ({
@@ -235,7 +221,7 @@ export default function Page() {
 	}, [editItems])
 
 	function openCreateModal() {
-		if (userRole !== "enduser") {
+		if (accessRole !== "enduser") {
 			toast.error("Only End User can create Purchase Requests.")
 			return
 		}
@@ -357,7 +343,7 @@ export default function Page() {
 
 	async function createPurchaseRequest() {
 		setFormError(null)
-		if (userRole !== "enduser") {
+		if (accessRole !== "enduser") {
 			setFormError("Only End User can create Purchase Requests.")
 			return false
 		}
@@ -417,7 +403,7 @@ export default function Page() {
 			let resolvedStatus = status
 
 			if (status === "Submitted") {
-				if (userRole !== "enduser") {
+				if (accessRole !== "enduser") {
 					toast.error("Only End User can submit Purchase Requests.")
 					return
 				}
@@ -429,7 +415,7 @@ export default function Page() {
 				})
 				resolvedStatus = mapApprovalStatusToPrStatus(approval.status)
 			} else if (status === "Approved") {
-				if (userRole !== "supply") {
+				if (accessRole !== "supply") {
 					toast.error("Only Supply can approve Purchase Requests.")
 					return
 				}
@@ -444,7 +430,7 @@ export default function Page() {
 					documentType: "PR",
 					documentNo: prNo,
 					action: "approve",
-					actorRole: "supply",
+					actorRole: userRole,
 					actorUserId: userId,
 				})
 				// Business rule: Supply approval finalizes PR to Approved.
@@ -793,19 +779,19 @@ export default function Page() {
 													setIsViewOpen(true)
 												}}
 												onEdit={
-													userRole === "enduser" && record.status === "Draft"
+													accessRole === "enduser" && record.status === "Draft"
 														? target => openEditModal(target as unknown as PrRecord)
 														: undefined
 												}
 												onDelete={
-													userRole === "enduser" && record.status === "Draft"
+													accessRole === "enduser" && record.status === "Draft"
 														? target => {
 																void deleteRecord(target.prNo)
 															}
 														: undefined
 												}
 												customActions={[
-													...(record.status === "Draft" && userRole === "enduser"
+													...(record.status === "Draft" && accessRole === "enduser"
 															? [
 																	{
 																		label: "Submit",
@@ -815,7 +801,7 @@ export default function Page() {
 																	},
 															]
 														: []),
-													...(record.status === "Submitted" && userRole === "supply"
+													...(record.status === "Submitted" && accessRole === "supply"
 															? [
 																	{
 																		label: "Approve",

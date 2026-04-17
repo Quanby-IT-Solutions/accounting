@@ -44,7 +44,9 @@ export const DocumentApprovalActionSchema = z.object({
 export const DocumentApprovalStepSchema = z.object({
 	id: z.number(),
 	sequenceNo: z.number(),
-	approverRole: ApprovalRoleSchema.nullable(),
+	assigneeRole: ApprovalRoleSchema.nullable(),
+	designationLabel: z.string().nullable(),
+	assigneeUserId: z.string().nullable().optional(),
 	status: DocumentApprovalStepStatusSchema,
 	actionAt: z.string().nullable(),
 	actionRemarks: z.string().nullable(),
@@ -58,7 +60,8 @@ export const DocumentApprovalSummarySchema = z.object({
 	status: DocumentApprovalStatusSchema,
 	currentSequenceNo: z.number(),
 	workflowId: z.number().nullable(),
-	nextApproverRole: ApprovalRoleSchema.nullable(),
+	nextAssigneeRole: ApprovalRoleSchema.nullable(),
+	nextDesignationLabel: z.string().nullable(),
 	submittedAt: z.string().nullable(),
 	finalApprovedAt: z.string().nullable(),
 	remarks: z.string().nullable(),
@@ -72,7 +75,8 @@ export const DocumentApprovalInboxItemSchema = z.object({
 	status: DocumentApprovalStatusSchema,
 	currentSequenceNo: z.number(),
 	pendingAt: z.string().nullable(),
-	requiredRole: ApprovalRoleSchema.nullable(),
+	requiredAssigneeRole: ApprovalRoleSchema.nullable(),
+	designationLabel: z.string().nullable(),
 	remarks: z.string().nullable(),
 })
 

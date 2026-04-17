@@ -7,6 +7,8 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -73,16 +75,10 @@ function formatDateTime(value: string) {
 	})
 }
 
-function extractRole(user: unknown): string | null {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
 export default function Page() {
 	const searchParams = useSearchParams()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
-	const currentRole = extractRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const query = useItrReportsQuery()
 	const createMutation = useCreateItrReportMutation()
 	const updateMutation = useUpdateItrReportMutation()
@@ -423,7 +419,7 @@ export default function Page() {
 		)
 	}
 
-	if (currentRole !== "supply" && currentRole !== "superadmin") {
+	if (!canAccessRouteUrl(currentRole, "/reports/itr")) {
 		return (
 			<PsmsModulePage
 				title="Inventory Transfer Report (ITR)"
@@ -431,7 +427,7 @@ export default function Page() {
 				headerChildren={headerContent}
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `supply` and `superadmin` accounts can create ITR reports.
+					Only supply-property and system-admin accounts can create ITR reports.
 				</div>
 			</PsmsModulePage>
 		)
