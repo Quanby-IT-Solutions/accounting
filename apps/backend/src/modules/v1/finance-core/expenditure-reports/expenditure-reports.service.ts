@@ -12,6 +12,7 @@ export class ExpenditureReportsService extends FinanceDomainService {
 			prefix: "ER",
 			records: expenditureReportRecords,
 			lineItems: expenditureReportLineItems,
+			extraFieldKeys: ["linkedFundReleaseRef", "linkedPoNo"],
 		})
 	}
 }

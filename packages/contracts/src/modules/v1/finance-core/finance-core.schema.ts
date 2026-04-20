@@ -10,6 +10,21 @@ export const FinanceModuleStatusSchema = z.enum([
 
 export const FinanceQuarterSchema = z.enum(["Q1", "Q2", "Q3", "Q4", "Full Year"])
 
+const financeExtraFieldShape = {
+	sourceProposalRef: z.string().optional(),
+	sourceAllocationRef: z.string().optional(),
+	linkedPrNo: z.string().optional(),
+	collectionSource: z.string().optional(),
+	accountableOffice: z.string().optional(),
+	linkedFundReleaseRef: z.string().optional(),
+	linkedPoNo: z.string().optional(),
+	observationType: z.string().optional(),
+	linkedExpenditureRef: z.string().optional(),
+	resolutionStatus: z.string().optional(),
+}
+
+export const FinanceExtraFieldsSchema = z.object(financeExtraFieldShape)
+
 export const FinanceLineItemSchema = z.object({
 	id: z.string().optional(),
 	lineNo: z.number().optional(),
@@ -36,6 +51,7 @@ export const FinanceRecordSchema = z.object({
 	approvedByDesignation: z.string().optional(),
 	sourceDocumentType: z.string().optional(),
 	sourceDocumentNo: z.string().optional(),
+	...financeExtraFieldShape,
 	status: FinanceModuleStatusSchema,
 	lineItems: z.array(FinanceLineItemSchema),
 	remarks: z.string().optional(),
@@ -67,6 +83,7 @@ export const CreateFinanceRecordSchema = z.object({
 	approvedByDesignation: z.string().optional(),
 	sourceDocumentType: z.string().optional(),
 	sourceDocumentNo: z.string().optional(),
+	...financeExtraFieldShape,
 	remarks: z.string().optional(),
 	lineItems: z
 		.array(
@@ -77,7 +94,7 @@ export const CreateFinanceRecordSchema = z.object({
 				quarter: FinanceQuarterSchema,
 				fundSource: z.string().min(1),
 				remarks: z.string().optional(),
-			}),
+			})
 		)
 		.min(1),
 	createdById: z.string().optional(),
@@ -97,6 +114,7 @@ export const UpdateFinanceRecordSchema = z.object({
 	approvedByDesignation: z.string().optional(),
 	sourceDocumentType: z.string().optional(),
 	sourceDocumentNo: z.string().optional(),
+	...financeExtraFieldShape,
 	remarks: z.string().optional(),
 	lineItems: z
 		.array(
@@ -107,7 +125,7 @@ export const UpdateFinanceRecordSchema = z.object({
 				quarter: FinanceQuarterSchema,
 				fundSource: z.string().min(1),
 				remarks: z.string().optional(),
-			}),
+			})
 		)
 		.min(1)
 		.optional(),
@@ -124,6 +142,7 @@ export type FinanceRecord = z.infer<typeof FinanceRecordSchema>
 export type FinanceLineItem = z.infer<typeof FinanceLineItemSchema>
 export type FinanceModuleStatus = z.infer<typeof FinanceModuleStatusSchema>
 export type FinanceQuarter = z.infer<typeof FinanceQuarterSchema>
+export type FinanceExtraFields = z.infer<typeof FinanceExtraFieldsSchema>
 export type CreateFinanceRecordInput = z.infer<typeof CreateFinanceRecordSchema>
 export type UpdateFinanceRecordInput = z.infer<typeof UpdateFinanceRecordSchema>
 export type ListFinanceRecordsInput = z.infer<typeof ListFinanceRecordsSchema>

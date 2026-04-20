@@ -38,13 +38,18 @@ export type FinanceListInput = V1Inputs["budgetProposals"]["list"]
 export type FinanceCreateInput = V1Inputs["budgetProposals"]["create"]
 export type FinanceUpdateInput = V1Inputs["budgetProposals"]["update"]
 
-export function useFinanceModuleRecordsQuery(moduleKey: FinanceContractKey, input?: FinanceListInput) {
+export function useFinanceModuleRecordsQuery(
+	moduleKey: FinanceContractKey,
+	input?: FinanceListInput,
+	enabled = true
+) {
 	const procedures = getProcedures(moduleKey)
 	return useQuery(
 		procedures.list.queryOptions({
 			input: input ?? {},
 			staleTime: 60 * 1000,
-		}),
+			enabled,
+		})
 	)
 }
 
@@ -56,7 +61,7 @@ export function useCreateFinanceRecordMutation(moduleKey: FinanceContractKey) {
 			onSuccess: () => {
 				void queryClient.invalidateQueries({ queryKey: procedures.key() })
 			},
-		}),
+		})
 	)
 }
 
@@ -68,7 +73,7 @@ export function useUpdateFinanceRecordMutation(moduleKey: FinanceContractKey) {
 			onSuccess: () => {
 				void queryClient.invalidateQueries({ queryKey: procedures.key() })
 			},
-		}),
+		})
 	)
 }
 
@@ -80,7 +85,7 @@ export function useSetFinanceStatusMutation(moduleKey: FinanceContractKey) {
 			onSuccess: () => {
 				void queryClient.invalidateQueries({ queryKey: procedures.key() })
 			},
-		}),
+		})
 	)
 }
 
@@ -92,6 +97,6 @@ export function useDeleteFinanceRecordMutation(moduleKey: FinanceContractKey) {
 			onSuccess: () => {
 				void queryClient.invalidateQueries({ queryKey: procedures.key() })
 			},
-		}),
+		})
 	)
 }

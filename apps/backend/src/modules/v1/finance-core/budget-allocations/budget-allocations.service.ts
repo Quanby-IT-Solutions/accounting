@@ -12,6 +12,7 @@ export class BudgetAllocationsService extends FinanceDomainService {
 			prefix: "BA",
 			records: budgetAllocationRecords,
 			lineItems: budgetAllocationLineItems,
+			extraFieldKeys: ["sourceProposalRef"],
 		})
 	}
 }

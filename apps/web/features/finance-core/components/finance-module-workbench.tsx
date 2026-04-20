@@ -9,38 +9,52 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import type { AppCapability } from "@repo/contracts"
+
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { authClient } from "@/services/better-auth/auth-client"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
-import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { WorkflowRibbon } from "@/features/lgu/components/workflow-ribbon"
-import { authClient } from "@/services/better-auth/auth-client"
 
 import {
-	type FinanceContractKey,
-	type FinanceModuleConfig,
-	FINANCE_FISCAL_YEARS,
-	FINANCE_FUND_SOURCES,
-	FINANCE_QUARTERS,
-	FINANCE_STATUSES,
-} from "../finance-config"
-import {
-	type FinanceQuarter,
-	type FinanceRecord,
-	type FinanceStatus,
 	useCreateFinanceRecordMutation,
 	useDeleteFinanceRecordMutation,
 	useFinanceModuleRecordsQuery,
 	useSetFinanceStatusMutation,
 	useUpdateFinanceRecordMutation,
+	type FinanceQuarter,
+	type FinanceRecord,
+	type FinanceStatus,
 } from "../api/use-finance-module"
-import type { AppCapability } from "@repo/contracts"
+import {
+	FINANCE_FISCAL_YEARS,
+	FINANCE_FUND_SOURCES,
+	FINANCE_QUARTERS,
+	FINANCE_STATUSES,
+	type FinanceModuleConfig,
+	type FinanceModuleExtraFieldConfig,
+} from "../finance-config"
 
 type StatusFilter = (typeof FINANCE_STATUSES)[number]
+
+type FinanceExtraFormState = {
+	sourceProposalRef: string
+	sourceAllocationRef: string
+	linkedPrNo: string
+	collectionSource: string
+	accountableOffice: string
+	linkedFundReleaseRef: string
+	linkedPoNo: string
+	observationType: string
+	linkedExpenditureRef: string
+	resolutionStatus: string
+}
 
 type FinanceFormState = {
 	title: string
@@ -56,7 +70,7 @@ type FinanceFormState = {
 	sourceDocumentType: string
 	sourceDocumentNo: string
 	remarks: string
-}
+} & FinanceExtraFormState
 
 type FinanceLineItemDraft = {
 	id: string
@@ -76,6 +90,19 @@ const EMPTY_LINE_ITEM_DRAFT: FinanceLineItemDraft = {
 	quarter: "Full Year",
 	fundSource: "General Fund",
 	remarks: "",
+}
+
+const EMPTY_EXTRA_FORM_STATE: FinanceExtraFormState = {
+	sourceProposalRef: "",
+	sourceAllocationRef: "",
+	linkedPrNo: "",
+	collectionSource: "",
+	accountableOffice: "",
+	linkedFundReleaseRef: "",
+	linkedPoNo: "",
+	observationType: "",
+	linkedExpenditureRef: "",
+	resolutionStatus: "",
 }
 
 function formatCurrency(value: number) {
@@ -109,6 +136,39 @@ function getErrorMessage(error: unknown) {
 	return "Something went wrong while saving the record."
 }
 
+function updateFinanceFormField<K extends keyof FinanceFormState>(
+	setForm: React.Dispatch<React.SetStateAction<FinanceFormState>>,
+	key: K,
+	value: FinanceFormState[K]
+) {
+	setForm(prev => ({ ...prev, [key]: value }))
+}
+
+function getModuleExtraFieldValues(
+	module: FinanceModuleConfig,
+	data: Partial<Record<keyof FinanceExtraFormState, string | undefined>>
+) {
+	return module.extraFields.map(field => ({
+		...field,
+		value: data[field.key]?.trim() ?? "",
+	}))
+}
+
+function getModuleSourceLines(module: FinanceModuleConfig, record: FinanceRecord) {
+	const sourceLines: string[] = []
+	if (record.sourceDocumentType && record.sourceDocumentNo) {
+		sourceLines.push(`${record.sourceDocumentType} - ${record.sourceDocumentNo}`)
+	}
+
+	for (const field of getModuleExtraFieldValues(module, record)) {
+		if (field.value) {
+			sourceLines.push(`${field.label}: ${field.value}`)
+		}
+	}
+
+	return sourceLines
+}
+
 function buildEmptyForm(module: FinanceModuleConfig, preparedBy: string): FinanceFormState {
 	return {
 		title: "",
@@ -124,6 +184,7 @@ function buildEmptyForm(module: FinanceModuleConfig, preparedBy: string): Financ
 		sourceDocumentType: module.sourceDocumentTypes[0] ?? "",
 		sourceDocumentNo: "",
 		remarks: "",
+		...EMPTY_EXTRA_FORM_STATE,
 	}
 }
 
@@ -142,6 +203,16 @@ function mapRecordToForm(record: FinanceRecord): FinanceFormState {
 		sourceDocumentType: record.sourceDocumentType ?? "",
 		sourceDocumentNo: record.sourceDocumentNo ?? "",
 		remarks: record.remarks ?? "",
+		sourceProposalRef: record.sourceProposalRef ?? "",
+		sourceAllocationRef: record.sourceAllocationRef ?? "",
+		linkedPrNo: record.linkedPrNo ?? "",
+		collectionSource: record.collectionSource ?? "",
+		accountableOffice: record.accountableOffice ?? "",
+		linkedFundReleaseRef: record.linkedFundReleaseRef ?? "",
+		linkedPoNo: record.linkedPoNo ?? "",
+		observationType: record.observationType ?? "",
+		linkedExpenditureRef: record.linkedExpenditureRef ?? "",
+		resolutionStatus: record.resolutionStatus ?? "",
 	}
 }
 
@@ -158,9 +229,20 @@ function mapRecordItemsToDraft(record: FinanceRecord): FinanceLineItemDraft[] {
 }
 
 function getStatusActions(record: FinanceRecord) {
-	if (record.status === "Draft") return [{ label: "Submit for Review", status: "For Review" as const }]
-	if (record.status === "For Review") return [{ label: "Approve", status: "Approved" as const }]
-	if (record.status === "Approved") return [{ label: "Mark Released", status: "Released" as const }]
+	if (record.status === "Draft")
+		return [{ label: "Submit for Review", status: "For Review" as const }]
+	if (record.status === "For Review") {
+		return [
+			{ label: "Approve", status: "Approved" as const },
+			{ label: "Return to Draft", status: "Draft" as const },
+		]
+	}
+	if (record.status === "Approved") {
+		return [
+			{ label: "Mark Released", status: "Released" as const },
+			{ label: "Revise to Draft", status: "Draft" as const },
+		]
+	}
 	if (record.status === "Released") return [{ label: "Mark Audited", status: "Audited" as const }]
 	return []
 }
@@ -193,12 +275,13 @@ function FinancePreview({
 	referenceNo?: string
 }) {
 	const total = items.reduce((sum, item) => sum + Number(item.amount || 0), 0)
+	const extraFieldValues = getModuleExtraFieldValues(module, form)
 
 	return (
 		<div className="rounded-md border bg-white p-6 text-xs">
 			<h4 className="mb-1 text-center text-lg font-bold tracking-wide">LOCAL GOVERNMENT UNIT</h4>
 			<p className="mb-1 text-center text-sm font-semibold">{module.title.toUpperCase()}</p>
-			<p className="mb-4 text-center text-[11px] text-muted-foreground">FY {form.fiscalYear}</p>
+			<p className="text-muted-foreground mb-4 text-center text-[11px]">FY {form.fiscalYear}</p>
 
 			<div className="mb-4 space-y-1">
 				<p>
@@ -215,8 +298,18 @@ function FinancePreview({
 				</p>
 				<p>
 					<span className="font-semibold">REFERENCE NO.:</span>{" "}
-					{referenceNo ? referenceNo : <span className="italic text-slate-600">Auto-generated on save</span>}
+					{referenceNo ? (
+						referenceNo
+					) : (
+						<span className="italic text-slate-600">Auto-generated on save</span>
+					)}
 				</p>
+				{extraFieldValues.map(field => (
+					<p key={field.key}>
+						<span className="font-semibold">{field.label.toUpperCase()}:</span>{" "}
+						{field.value || "___"}
+					</p>
+				))}
 			</div>
 
 			<div className="overflow-x-auto">
@@ -244,7 +337,7 @@ function FinancePreview({
 						))}
 						{items.length === 0 && (
 							<tr>
-								<td className="border p-3 text-center text-muted-foreground" colSpan={6}>
+								<td className="text-muted-foreground border p-3 text-center" colSpan={6}>
 									No line items added yet.
 								</td>
 							</tr>
@@ -287,11 +380,41 @@ function FinanceForm({
 	onRemoveItem: (id: string) => void
 	error: string | null
 }) {
+	const moduleExtraFields = module.extraFields
+
+	const renderExtraFieldInput = (field: FinanceModuleExtraFieldConfig) => {
+		if (field.options && field.options.length > 0) {
+			return (
+				<select
+					value={form[field.key]}
+					onChange={event => updateFinanceFormField(setForm, field.key, event.target.value)}
+					className="w-full rounded-md border px-3 py-2 text-sm"
+				>
+					<option value="">Select {field.label}</option>
+					{field.options.map(option => (
+						<option key={option} value={option}>
+							{option}
+						</option>
+					))}
+				</select>
+			)
+		}
+
+		return (
+			<input
+				value={form[field.key]}
+				onChange={event => updateFinanceFormField(setForm, field.key, event.target.value)}
+				placeholder={field.placeholder ?? field.label}
+				className="w-full rounded-md border px-3 py-2 text-sm"
+			/>
+		)
+	}
+
 	return (
 		<div className="space-y-4">
 			<div className="grid gap-3 md:grid-cols-2">
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">TITLE *</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">TITLE *</label>
 					<input
 						value={form.title}
 						onChange={event => setForm(prev => ({ ...prev, title: event.target.value }))}
@@ -300,7 +423,9 @@ function FinanceForm({
 					/>
 				</div>
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">DEPARTMENT *</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
+						DEPARTMENT *
+					</label>
 					<input
 						value={form.department}
 						onChange={event => setForm(prev => ({ ...prev, department: event.target.value }))}
@@ -312,7 +437,9 @@ function FinanceForm({
 
 			<div className="grid gap-3 md:grid-cols-3">
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">FISCAL YEAR</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
+						FISCAL YEAR
+					</label>
 					<select
 						value={form.fiscalYear}
 						onChange={event => setForm(prev => ({ ...prev, fiscalYear: event.target.value }))}
@@ -326,12 +453,14 @@ function FinanceForm({
 					</select>
 				</div>
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
 						SOURCE DOCUMENT TYPE
 					</label>
 					<select
 						value={form.sourceDocumentType}
-						onChange={event => setForm(prev => ({ ...prev, sourceDocumentType: event.target.value }))}
+						onChange={event =>
+							setForm(prev => ({ ...prev, sourceDocumentType: event.target.value }))
+						}
 						className="w-full rounded-md border px-3 py-2 text-sm"
 					>
 						{module.sourceDocumentTypes.map(type => (
@@ -342,7 +471,9 @@ function FinanceForm({
 					</select>
 				</div>
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">SOURCE DOCUMENT NO.</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
+						SOURCE DOCUMENT NO.
+					</label>
 					<input
 						value={form.sourceDocumentNo}
 						onChange={event => setForm(prev => ({ ...prev, sourceDocumentNo: event.target.value }))}
@@ -352,9 +483,27 @@ function FinanceForm({
 				</div>
 			</div>
 
+			{moduleExtraFields.length > 0 ? (
+				<div className="grid gap-3 md:grid-cols-2">
+					{moduleExtraFields.map(field => (
+						<div key={field.key}>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">
+								{field.label}
+							</label>
+							{renderExtraFieldInput(field)}
+							{field.description ? (
+								<p className="text-muted-foreground mt-1 text-[11px]">{field.description}</p>
+							) : null}
+						</div>
+					))}
+				</div>
+			) : null}
+
 			<div className="grid gap-3 md:grid-cols-2">
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">PREPARED BY</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
+						PREPARED BY
+					</label>
 					<input
 						value={form.preparedBy}
 						readOnly
@@ -362,10 +511,14 @@ function FinanceForm({
 					/>
 				</div>
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">PREPARER DESIGNATION</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
+						PREPARER DESIGNATION
+					</label>
 					<input
 						value={form.preparedByDesignation}
-						onChange={event => setForm(prev => ({ ...prev, preparedByDesignation: event.target.value }))}
+						onChange={event =>
+							setForm(prev => ({ ...prev, preparedByDesignation: event.target.value }))
+						}
 						className="w-full rounded-md border px-3 py-2 text-sm"
 					/>
 				</div>
@@ -373,7 +526,9 @@ function FinanceForm({
 
 			<div className="grid gap-3 md:grid-cols-2">
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">REVIEWED BY</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
+						REVIEWED BY
+					</label>
 					<input
 						value={form.reviewedBy}
 						onChange={event => setForm(prev => ({ ...prev, reviewedBy: event.target.value }))}
@@ -381,10 +536,14 @@ function FinanceForm({
 					/>
 				</div>
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">REVIEWER DESIGNATION</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
+						REVIEWER DESIGNATION
+					</label>
 					<input
 						value={form.reviewedByDesignation}
-						onChange={event => setForm(prev => ({ ...prev, reviewedByDesignation: event.target.value }))}
+						onChange={event =>
+							setForm(prev => ({ ...prev, reviewedByDesignation: event.target.value }))
+						}
 						className="w-full rounded-md border px-3 py-2 text-sm"
 					/>
 				</div>
@@ -392,7 +551,9 @@ function FinanceForm({
 
 			<div className="grid gap-3 md:grid-cols-2">
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">APPROVED BY</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
+						APPROVED BY
+					</label>
 					<input
 						value={form.approvedBy}
 						onChange={event => setForm(prev => ({ ...prev, approvedBy: event.target.value }))}
@@ -400,10 +561,14 @@ function FinanceForm({
 					/>
 				</div>
 				<div>
-					<label className="mb-1 block text-xs font-medium text-muted-foreground">APPROVER DESIGNATION</label>
+					<label className="text-muted-foreground mb-1 block text-xs font-medium">
+						APPROVER DESIGNATION
+					</label>
 					<input
 						value={form.approvedByDesignation}
-						onChange={event => setForm(prev => ({ ...prev, approvedByDesignation: event.target.value }))}
+						onChange={event =>
+							setForm(prev => ({ ...prev, approvedByDesignation: event.target.value }))
+						}
 						className="w-full rounded-md border px-3 py-2 text-sm"
 					/>
 				</div>
@@ -446,7 +611,7 @@ function FinanceForm({
 							))}
 							{items.length === 0 && (
 								<tr>
-									<td className="border p-3 text-center text-muted-foreground" colSpan={7}>
+									<td className="text-muted-foreground border p-3 text-center" colSpan={7}>
 										No line items added yet.
 									</td>
 								</tr>
@@ -481,7 +646,9 @@ function FinanceForm({
 					/>
 					<select
 						value={draft.quarter}
-						onChange={event => setDraft(prev => ({ ...prev, quarter: event.target.value as FinanceQuarter }))}
+						onChange={event =>
+							setDraft(prev => ({ ...prev, quarter: event.target.value as FinanceQuarter }))
+						}
 						className="w-full rounded-md border px-3 py-2 text-sm"
 					>
 						{FINANCE_QUARTERS.map(quarter => (
@@ -513,7 +680,7 @@ function FinanceForm({
 				<button
 					type="button"
 					onClick={onAddItem}
-					className="rounded-md bg-primary px-3 py-2 text-sm text-white"
+					className="bg-primary rounded-md px-3 py-2 text-sm text-white"
 				>
 					Add Line Item
 				</button>
@@ -537,6 +704,9 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const preparedByName = extractName(session?.user) ?? module.defaultPreparedDesignation
 	const currentUserId = extractUserId(session?.user) ?? undefined
+	const canAccessModule = canAccessAnyCapability(currentRole, [
+		`module.finance_core.${module.slug}` as AppCapability,
+	])
 
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("All")
 	const [search, setSearch] = useState("")
@@ -549,10 +719,14 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 			search: search.trim() || undefined,
 			fiscalYear: fiscalYear || undefined,
 		}),
-		[search, fiscalYear],
+		[search, fiscalYear]
 	)
 
-	const { data: records = [], isLoading } = useFinanceModuleRecordsQuery(module.contractKey, queryInput)
+	const { data: records = [], isLoading } = useFinanceModuleRecordsQuery(
+		module.contractKey,
+		queryInput,
+		!isSessionLoading && canAccessModule
+	)
 	const createMutation = useCreateFinanceRecordMutation(module.contractKey)
 	const updateMutation = useUpdateFinanceRecordMutation(module.contractKey)
 	const deleteMutation = useDeleteFinanceRecordMutation(module.contractKey)
@@ -560,7 +734,9 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [createError, setCreateError] = useState<string | null>(null)
-	const [createForm, setCreateForm] = useState<FinanceFormState>(buildEmptyForm(module, preparedByName))
+	const [createForm, setCreateForm] = useState<FinanceFormState>(
+		buildEmptyForm(module, preparedByName)
+	)
 	const [createItems, setCreateItems] = useState<FinanceLineItemDraft[]>([])
 	const [createDraft, setCreateDraft] = useState<FinanceLineItemDraft>({ ...EMPTY_LINE_ITEM_DRAFT })
 
@@ -573,24 +749,6 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 
 	const [viewRecord, setViewRecord] = useState<FinanceRecord | null>(null)
 
-	if (isSessionLoading) {
-		return (
-			<PsmsModulePage title={module.title} description={module.description}>
-				<ModuleLoadingSkeleton />
-			</PsmsModulePage>
-		)
-	}
-
-	if (!canAccessAnyCapability(currentRole, [`module.finance_core.${module.slug}` as AppCapability])) {
-		return (
-			<PsmsModulePage title={module.title} description={module.description}>
-				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					You do not have access to this LGU finance module.
-				</div>
-			</PsmsModulePage>
-		)
-	}
-
 	useEffect(() => {
 		setCreateForm(buildEmptyForm(module, preparedByName))
 	}, [module, preparedByName])
@@ -602,7 +760,7 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 	const totals = useMemo(() => {
 		const totalAmount = records.reduce((sum, record) => sum + Number(record.totalAmount), 0)
 		const approvedCount = records.filter(record =>
-			["Approved", "Released", "Audited"].includes(record.status),
+			["Approved", "Released", "Audited"].includes(record.status)
 		).length
 		return { totalAmount, approvedCount }
 	}, [records])
@@ -621,6 +779,24 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 	useEffect(() => {
 		if (page > totalPages) setPage(totalPages)
 	}, [page, totalPages])
+
+	if (isSessionLoading) {
+		return (
+			<PsmsModulePage title={module.title} description={module.description}>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (!canAccessModule) {
+		return (
+			<PsmsModulePage title={module.title} description={module.description}>
+				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+					You do not have access to this LGU finance module.
+				</div>
+			</PsmsModulePage>
+		)
+	}
 
 	const addCreateItem = () => {
 		if (!createDraft.particulars.trim()) {
@@ -744,6 +920,21 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 		}
 	}
 
+	const recordSchemaColumns = [
+		"id",
+		"referenceNo",
+		"title",
+		"department",
+		"fiscalYear",
+		"status",
+		"sourceDocumentType",
+		"sourceDocumentNo",
+		...module.extraFields.map(field => field.key),
+		"totalAmount",
+		"createdAt",
+		"updatedAt",
+	]
+
 	const headerContent = (
 		<ModuleHeaderActions
 			createLabel={`Create ${module.title.slice(0, -1)}`}
@@ -754,19 +945,7 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 			schemaTables={[
 				{
 					name: `${module.slug.replace(/-/g, "_")}_records`,
-					columns: [
-						"id",
-						"referenceNo",
-						"title",
-						"department",
-						"fiscalYear",
-						"status",
-						"sourceDocumentType",
-						"sourceDocumentNo",
-						"totalAmount",
-						"createdAt",
-						"updatedAt",
-					],
+					columns: recordSchemaColumns,
 				},
 				{
 					name: `${module.slug.replace(/-/g, "_")}_line_items`,
@@ -791,7 +970,11 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 	)
 
 	return (
-		<PsmsModulePage title={module.title} description={module.description} headerChildren={headerContent}>
+		<PsmsModulePage
+			title={module.title}
+			description={module.description}
+			headerChildren={headerContent}
+		>
 			<div className="space-y-4">
 				<WorkflowRibbon
 					title="LGU FMS Process Ribbon"
@@ -832,14 +1015,18 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 				<div className="rounded-lg border bg-white p-4">
 					<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
 						<div>
-							<h3 className="text-sm font-semibold text-foreground">Finance Records</h3>
-							<p className="text-xs text-muted-foreground">
+							<h3 className="text-foreground text-sm font-semibold">Finance Records</h3>
+							<p className="text-muted-foreground text-xs">
 								Track status flow, linked source documents, and total monitored amount.
 							</p>
 						</div>
-						<div className="rounded-lg border border-primary/20 bg-primary/[0.05] px-3 py-2 text-right">
-							<p className="text-[11px] uppercase tracking-wide text-muted-foreground">Tracked Amount</p>
-							<p className="text-sm font-semibold text-foreground">{formatCurrency(totals.totalAmount)}</p>
+						<div className="border-primary/20 bg-primary/5 rounded-lg border px-3 py-2 text-right">
+							<p className="text-muted-foreground text-[11px] uppercase tracking-wide">
+								Tracked Amount
+							</p>
+							<p className="text-foreground text-sm font-semibold">
+								{formatCurrency(totals.totalAmount)}
+							</p>
 						</div>
 					</div>
 
@@ -850,7 +1037,10 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 							items={FINANCE_STATUSES.map(status => ({
 								value: status,
 								label: status,
-								count: status === "All" ? records.length : records.filter(record => record.status === status).length,
+								count:
+									status === "All"
+										? records.length
+										: records.filter(record => record.status === status).length,
 							}))}
 						/>
 						<div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_180px]">
@@ -890,13 +1080,13 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 							<tbody>
 								{isLoading ? (
 									<tr>
-										<td className="px-3 py-6 text-center text-sm text-muted-foreground" colSpan={7}>
+										<td className="text-muted-foreground px-3 py-6 text-center text-sm" colSpan={7}>
 											Loading records...
 										</td>
 									</tr>
 								) : paginatedRecords.length === 0 ? (
 									<tr>
-										<td className="px-3 py-6 text-center text-sm text-muted-foreground" colSpan={7}>
+										<td className="text-muted-foreground px-3 py-6 text-center text-sm" colSpan={7}>
 											No records found for the selected filters.
 										</td>
 									</tr>
@@ -905,16 +1095,22 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 										<tr key={record.referenceNo} className="border-b align-top">
 											<td className="px-3 py-2 font-medium">
 												<div>{record.referenceNo}</div>
-												<div className="text-xs text-muted-foreground">FY {record.fiscalYear}</div>
+												<div className="text-muted-foreground text-xs">FY {record.fiscalYear}</div>
 											</td>
 											<td className="px-3 py-2">
 												<div>{record.title}</div>
-												<div className="text-xs text-muted-foreground">{record.department}</div>
+												<div className="text-muted-foreground text-xs">{record.department}</div>
 											</td>
-											<td className="px-3 py-2 text-xs text-muted-foreground">
-												{record.sourceDocumentType && record.sourceDocumentNo
-													? `${record.sourceDocumentType} - ${record.sourceDocumentNo}`
-													: "—"}
+											<td className="text-muted-foreground px-3 py-2 text-xs">
+												<div className="space-y-1">
+													{getModuleSourceLines(module, record).length > 0 ? (
+														getModuleSourceLines(module, record).map(line => (
+															<div key={`${record.referenceNo}-${line}`}>{line}</div>
+														))
+													) : (
+														<div>—</div>
+													)}
+												</div>
 											</td>
 											<td className="px-3 py-2">
 												<span
@@ -926,7 +1122,7 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 											<td className="px-3 py-2 text-right">
 												{formatCurrency(Number(record.totalAmount))}
 											</td>
-											<td className="px-3 py-2 text-xs text-muted-foreground">
+											<td className="text-muted-foreground px-3 py-2 text-xs">
 												{formatDateTime(record.updatedAt)}
 											</td>
 											<td className="px-3 py-2">

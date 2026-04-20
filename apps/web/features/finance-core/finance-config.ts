@@ -14,6 +14,26 @@ export type FinanceModuleSlug =
 	| "expenditure-reports"
 	| "audit-reports"
 
+export type FinanceModuleExtraFieldKey =
+	| "sourceProposalRef"
+	| "sourceAllocationRef"
+	| "linkedPrNo"
+	| "collectionSource"
+	| "accountableOffice"
+	| "linkedFundReleaseRef"
+	| "linkedPoNo"
+	| "observationType"
+	| "linkedExpenditureRef"
+	| "resolutionStatus"
+
+export type FinanceModuleExtraFieldConfig = {
+	key: FinanceModuleExtraFieldKey
+	label: string
+	placeholder?: string
+	description?: string
+	options?: string[]
+}
+
 export type FinanceModuleConfig = {
 	slug: FinanceModuleSlug
 	contractKey: FinanceContractKey
@@ -24,6 +44,7 @@ export type FinanceModuleConfig = {
 	defaultPreparedDesignation: string
 	defaultReviewedDesignation: string
 	defaultApprovedDesignation: string
+	extraFields: FinanceModuleExtraFieldConfig[]
 }
 
 const CURRENT_YEAR = new Date().getFullYear()
@@ -46,7 +67,14 @@ export const FINANCE_FUND_SOURCES = [
 	"20% Development Fund",
 ]
 
-export const FINANCE_STATUSES = ["All", "Draft", "For Review", "Approved", "Released", "Audited"] as const
+export const FINANCE_STATUSES = [
+	"All",
+	"Draft",
+	"For Review",
+	"Approved",
+	"Released",
+	"Audited",
+] as const
 
 export const FINANCE_QUARTERS = ["Q1", "Q2", "Q3", "Q4", "Full Year"] as const
 
@@ -61,6 +89,7 @@ export const FINANCE_MODULES: FinanceModuleConfig[] = [
 		defaultPreparedDesignation: "Budget Officer",
 		defaultReviewedDesignation: "Finance Head",
 		defaultApprovedDesignation: "Local Chief Executive",
+		extraFields: [],
 	},
 	{
 		slug: "budget-allocations",
@@ -68,10 +97,22 @@ export const FINANCE_MODULES: FinanceModuleConfig[] = [
 		title: "Budget Allocations",
 		description: "Track approved budget distribution by office, program, and fiscal year.",
 		prefix: "BA",
-		sourceDocumentTypes: ["Budget Proposal", "Appropriation Ordinance", "Department Allocation Memo"],
+		sourceDocumentTypes: [
+			"Budget Proposal",
+			"Appropriation Ordinance",
+			"Department Allocation Memo",
+		],
 		defaultPreparedDesignation: "Accounting Officer",
 		defaultReviewedDesignation: "Budget Officer",
 		defaultApprovedDesignation: "Local Chief Executive",
+		extraFields: [
+			{
+				key: "sourceProposalRef",
+				label: "Source Budget Proposal Ref.",
+				placeholder: "e.g. BP-2026-0003",
+				description: "Optional link back to the proposal that funded this allocation.",
+			},
+		],
 	},
 	{
 		slug: "fund-releases",
@@ -83,6 +124,18 @@ export const FINANCE_MODULES: FinanceModuleConfig[] = [
 		defaultPreparedDesignation: "Accounting Officer",
 		defaultReviewedDesignation: "Budget Officer",
 		defaultApprovedDesignation: "Local Chief Executive",
+		extraFields: [
+			{
+				key: "sourceAllocationRef",
+				label: "Source Budget Allocation Ref.",
+				placeholder: "e.g. BA-2026-0002",
+			},
+			{
+				key: "linkedPrNo",
+				label: "Linked PR No.",
+				placeholder: "e.g. GAM-PR-2026-0004",
+			},
+		],
 	},
 	{
 		slug: "revenue-collections",
@@ -94,6 +147,24 @@ export const FINANCE_MODULES: FinanceModuleConfig[] = [
 		defaultPreparedDesignation: "Treasury Officer",
 		defaultReviewedDesignation: "Accounting Officer",
 		defaultApprovedDesignation: "Finance Head",
+		extraFields: [
+			{
+				key: "collectionSource",
+				label: "Collection Source",
+				options: [
+					"Business Permits",
+					"Service Fees",
+					"Market Collections",
+					"Treasury Summary",
+					"Other Local Receipts",
+				],
+			},
+			{
+				key: "accountableOffice",
+				label: "Accountable Office",
+				placeholder: "e.g. Treasury Operations Division",
+			},
+		],
 	},
 	{
 		slug: "expenditure-reports",
@@ -101,10 +172,27 @@ export const FINANCE_MODULES: FinanceModuleConfig[] = [
 		title: "Expenditure Reports",
 		description: "Review utilization, disbursements, and spending performance.",
 		prefix: "ER",
-		sourceDocumentTypes: ["Fund Release", "Purchase Order", "Delivery Receipt", "Disbursement Reference"],
+		sourceDocumentTypes: [
+			"Fund Release",
+			"Purchase Order",
+			"Delivery Receipt",
+			"Disbursement Reference",
+		],
 		defaultPreparedDesignation: "Accounting Officer",
 		defaultReviewedDesignation: "Budget Officer",
 		defaultApprovedDesignation: "Finance Head",
+		extraFields: [
+			{
+				key: "linkedFundReleaseRef",
+				label: "Linked Fund Release Ref.",
+				placeholder: "e.g. FR-2026-0002",
+			},
+			{
+				key: "linkedPoNo",
+				label: "Linked PO No.",
+				placeholder: "e.g. GAM-PO-2026-0003",
+			},
+		],
 	},
 	{
 		slug: "audit-reports",
@@ -112,10 +200,32 @@ export const FINANCE_MODULES: FinanceModuleConfig[] = [
 		title: "Audit Reports",
 		description: "Maintain audit observations, review notes, and exception tracking.",
 		prefix: "AR",
-		sourceDocumentTypes: ["Expenditure Report", "Revenue Collection", "Inventory Observation", "Audit Finding"],
+		sourceDocumentTypes: [
+			"Expenditure Report",
+			"Revenue Collection",
+			"Inventory Observation",
+			"Audit Finding",
+		],
 		defaultPreparedDesignation: "Internal Auditor",
 		defaultReviewedDesignation: "Finance Head",
 		defaultApprovedDesignation: "Local Chief Executive",
+		extraFields: [
+			{
+				key: "observationType",
+				label: "Observation Type",
+				options: ["Compliance", "Financial", "Operational", "Inventory", "Cash Handling"],
+			},
+			{
+				key: "linkedExpenditureRef",
+				label: "Linked Expenditure Ref.",
+				placeholder: "e.g. ER-2026-0003",
+			},
+			{
+				key: "resolutionStatus",
+				label: "Resolution Status",
+				options: ["Open", "In Progress", "Resolved", "Accepted Risk"],
+			},
+		],
 	},
 ]
 

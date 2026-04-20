@@ -12,6 +12,7 @@ export class FundReleasesService extends FinanceDomainService {
 			prefix: "FR",
 			records: fundReleaseRecords,
 			lineItems: fundReleaseLineItems,
+			extraFieldKeys: ["sourceAllocationRef", "linkedPrNo"],
 		})
 	}
 }

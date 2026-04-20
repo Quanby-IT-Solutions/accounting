@@ -12,6 +12,7 @@ export class AuditReportsService extends FinanceDomainService {
 			prefix: "AR",
 			records: auditReportRecords,
 			lineItems: auditReportLineItems,
+			extraFieldKeys: ["observationType", "linkedExpenditureRef", "resolutionStatus"],
 		})
 	}
 }

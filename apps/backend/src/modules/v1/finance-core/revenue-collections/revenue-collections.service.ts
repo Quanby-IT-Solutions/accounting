@@ -12,6 +12,7 @@ export class RevenueCollectionsService extends FinanceDomainService {
 			prefix: "RC",
 			records: revenueCollectionRecords,
 			lineItems: revenueCollectionLineItems,
+			extraFieldKeys: ["collectionSource", "accountableOffice"],
 		})
 	}
 }

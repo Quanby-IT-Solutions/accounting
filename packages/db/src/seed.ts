@@ -12,11 +12,13 @@ import {
 	accounts,
 	approvalWorkflows,
 	approvalWorkflowSteps,
-	buildings,
+	auditReportLineItems,
+	auditReportRecords,
 	budgetAllocationLineItems,
 	budgetAllocationRecords,
 	budgetProposalLineItems,
 	budgetProposalRecords,
+	buildings,
 	compileReports,
 	departments,
 	documentApprovals,
@@ -55,11 +57,13 @@ import {
 	propertyTransferReports,
 	purchaseRequestItems,
 	purchaseRequests,
-	requisitionAndIssueSlipItems,
 	regSpiEntries,
 	regSpiReports,
 	reportOfSuppliesAndMaterialsIssued,
+	requisitionAndIssueSlipItems,
 	requisitionAndIssueSlips,
+	revenueCollectionLineItems,
+	revenueCollectionRecords,
 	rlsddpAttachments,
 	rlsddpReports,
 	rlsddspAttachments,
@@ -70,8 +74,6 @@ import {
 	rpcppeReports,
 	rpcspLines,
 	rpcspReports,
-	revenueCollectionLineItems,
-	revenueCollectionRecords,
 	rrspReportItems,
 	rrspReports,
 	rsmiLines,
@@ -92,8 +94,6 @@ import {
 	verifications,
 	wasteMaterialReportItems,
 	wasteMaterialReports,
-	auditReportLineItems,
-	auditReportRecords,
 } from "./schema.js"
 
 config()
@@ -972,9 +972,11 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 	if (moduleKey === "reports-ppelc") {
 		return Array.from({ length: 5 }, (_, rowIndex) => {
 			const ppeItem = ppeCatalogItems[rowIndex % Math.max(1, ppeCatalogItems.length)]
-			const linkedInventory = inventoryPageItems.find(item => item.itemCode === (ppeItem?.stockNo ?? ""))
-			const acquisitionCost = linkedInventory?.unitCost ?? (12000 + rowIndex * 1800)
-			const qty = Math.max(1, linkedInventory?.quantity ?? (1 + (rowIndex % 2)))
+			const linkedInventory = inventoryPageItems.find(
+				item => item.itemCode === (ppeItem?.stockNo ?? "")
+			)
+			const acquisitionCost = linkedInventory?.unitCost ?? 12000 + rowIndex * 1800
+			const qty = Math.max(1, linkedInventory?.quantity ?? 1 + (rowIndex % 2))
 			const totalCost = acquisitionCost * qty
 			const accumulatedDepreciation = Math.round(totalCost * (0.25 + rowIndex * 0.05))
 			const impairment = Math.round(totalCost * 0.03)
@@ -993,7 +995,9 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 				},
 				tableRows: [
 					{
-						entryDate: plusDays(-(120 + rowIndex * 15)).toISOString().slice(0, 10),
+						entryDate: plusDays(-(120 + rowIndex * 15))
+							.toISOString()
+							.slice(0, 10),
 						reference: `PPELC-REF-${String(rowIndex + 1).padStart(4, "0")}`,
 						qty: String(qty),
 						receiptQty: String(qty),
@@ -1001,7 +1005,8 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 						totalCost: String(totalCost),
 						accumulatedDepreciation: String(accumulatedDepreciation),
 						accumulatedImpairmentLosses: String(impairment),
-						adjustmentsIssuesTransfer: rowIndex % 2 === 0 ? "Transfer adjustment" : "Issue adjustment",
+						adjustmentsIssuesTransfer:
+							rowIndex % 2 === 0 ? "Transfer adjustment" : "Issue adjustment",
 						adjustedCost: String(adjustedCost),
 						repairHistory: rowIndex % 2 === 0 ? "Preventive maintenance" : "No major repair",
 						natureOfRepair: rowIndex % 2 === 0 ? "Calibration" : "Parts replacement",
@@ -1036,8 +1041,11 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 					fundCluster: `101-${rowIndex + 1}`,
 					fromAccountableOfficerAgencyFundCluster: `${fromOfficer} / Supply and Property Office / 101-${rowIndex + 1}`,
 					toAccountableOfficerAgencyFundCluster: `${toOfficer} / End-User Service Desk / 101-${rowIndex + 1}`,
-					ptrDate: plusDays(-(rowIndex + 1)).toISOString().slice(0, 10),
-					transferType: rowIndex % 2 === 0 ? "Transfer to end-user accountability" : "Office reassignment",
+					ptrDate: plusDays(-(rowIndex + 1))
+						.toISOString()
+						.slice(0, 10),
+					transferType:
+						rowIndex % 2 === 0 ? "Transfer to end-user accountability" : "Office reassignment",
 					othersSpecify: "",
 					reasonForTransfer:
 						rowIndex % 2 === 0
@@ -1058,11 +1066,14 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 				},
 				tableRows: [
 					{
-						dateAcquired: plusDays(-(365 + rowIndex * 30)).toISOString().slice(0, 10),
+						dateAcquired: plusDays(-(365 + rowIndex * 30))
+							.toISOString()
+							.slice(0, 10),
 						propertyNo: ppeItem?.stockNo ?? `GAM-STK-${String(rowIndex + 1).padStart(4, "0")}`,
 						description: ppeItem?.description ?? `Property Item ${rowIndex + 1}`,
 						amount: String(amount),
-						conditionOfPpe: rowIndex % 3 === 0 ? "Good" : rowIndex % 3 === 1 ? "Serviceable" : "Fair",
+						conditionOfPpe:
+							rowIndex % 3 === 0 ? "Good" : rowIndex % 3 === 1 ? "Serviceable" : "Fair",
 					},
 				],
 				status: rowIndex % 3 === 0 ? "Approved" : rowIndex % 2 === 0 ? "Submitted" : "Draft",
@@ -1082,7 +1093,8 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 				userRows[3]?.name ??
 				"Accountable Officer"
 			const inspectionOfficer =
-				generatedInspectionUserRows[rowIndex % Math.max(1, generatedInspectionUserRows.length)]?.name ??
+				generatedInspectionUserRows[rowIndex % Math.max(1, generatedInspectionUserRows.length)]
+					?.name ??
 				userRows[2]?.name ??
 				"Inspection Officer"
 			const qty = Math.max(1, Math.min(3, linkedInventory?.quantity ?? 1))
@@ -1090,7 +1102,9 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 			const totalCost = qty * unitCost
 			const accumulatedDepreciation = Math.round(totalCost * (0.25 + rowIndex * 0.04))
 			const carryingAmount = Math.max(0, totalCost - accumulatedDepreciation)
-			const asAt = plusDays(-(rowIndex + 1)).toISOString().slice(0, 10)
+			const asAt = plusDays(-(rowIndex + 1))
+				.toISOString()
+				.slice(0, 10)
 			return {
 				id: `REPORTS-IIRUP-${String(index * 5 + rowIndex + 1).padStart(4, "0")}`,
 				values: {
@@ -1102,7 +1116,9 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 					designation: "End User",
 					station: linkedInventory?.officeWarehouse ?? "Property Storage Room",
 					inventory: `INV-${String(rowIndex + 1).padStart(4, "0")}`,
-					dateAcquired: plusDays(-(365 + rowIndex * 45)).toISOString().slice(0, 10),
+					dateAcquired: plusDays(-(365 + rowIndex * 45))
+						.toISOString()
+						.slice(0, 10),
 					particularsArticles: ppeItem?.description ?? `Unserviceable PPE ${rowIndex + 1}`,
 					propertyNo: ppeItem?.stockNo ?? `GAM-PPE-${rowIndex + 1}`,
 					qty: String(qty),
@@ -1110,7 +1126,8 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 					totalCost: String(totalCost),
 					accumulatedDepreciation: String(accumulatedDepreciation),
 					carryingAmount: String(carryingAmount),
-					remarks: rowIndex % 2 === 0 ? "For disposal after inspection." : "For transfer to auction pool.",
+					remarks:
+						rowIndex % 2 === 0 ? "For disposal after inspection." : "For transfer to auction pool.",
 					disposal: rowIndex % 2 === 0 ? "Recommended" : "Pending",
 					sale: rowIndex % 2 === 0 ? "Not recommended" : "Recommended",
 					transfer: rowIndex % 3 === 0 ? "Possible transfer to training center" : "N/A",
@@ -1125,7 +1142,9 @@ function createWorkbenchRows(moduleKey: string, index: number) {
 					accountableOfficerDesignationFooter: "End User",
 					authorizedOfficialDesignation: "Division Manager",
 					inspectionOfficerSignatory: inspectionOfficer,
-					witnessSignatory: generatedSupplyUserRows[rowIndex % Math.max(1, generatedSupplyUserRows.length)]?.name ?? "Supply Officer",
+					witnessSignatory:
+						generatedSupplyUserRows[rowIndex % Math.max(1, generatedSupplyUserRows.length)]?.name ??
+						"Supply Officer",
 					witnessDispositionDay: String((rowIndex % 28) + 1),
 					witnessDispositionMonth: "March 2026",
 				},
@@ -1223,10 +1242,65 @@ type LguFmsSeedRecord = {
 	lineItems: LguFmsSeedLineItem[]
 }
 
-type FinanceSeedRecord = Omit<LguFmsSeedRecord, "recordType"> & {
+type FinanceModuleExtraSeedFields = {
+	sourceProposalRef?: string
+	sourceAllocationRef?: string
+	linkedPrNo?: string
+	collectionSource?: string
+	accountableOffice?: string
+	linkedFundReleaseRef?: string
+	linkedPoNo?: string
+	observationType?: string
+	linkedExpenditureRef?: string
+	resolutionStatus?: string
+}
+
+type FinanceSeedRecord = Omit<LguFmsSeedRecord, "recordType"> &
+	FinanceModuleExtraSeedFields & {
+		departmentId?: string
+		sourceDocumentType?: string
+		sourceDocumentNo?: string
+	}
+
+type FinanceLineItemTemplate = Omit<LguFmsSeedLineItem, "amount"> & {
+	baseAmount: number
+}
+
+type FinanceSeedSuiteOptions = {
+	prefix: string
+	titleBase: string
 	departmentId?: string
-	sourceDocumentType?: string
-	sourceDocumentNo?: string
+	departmentName: string
+	sourceDocumentType: string
+	sourceDocumentNoPrefix: string
+	preparedBy: string
+	preparedByDesignation: string
+	reviewedBy?: string
+	reviewedByDesignation?: string
+	approvedBy?: string
+	approvedByDesignation?: string
+	createdById: string
+	lineItemTemplates: FinanceLineItemTemplate[]
+	extraFactory?: (context: {
+		index: number
+		fiscalYear: string
+		referenceNo: string
+		status: FinanceSeedRecord["status"]
+	}) => FinanceModuleExtraSeedFields
+}
+
+type FinanceSeedLifecycleStage = {
+	label: string
+	status: FinanceSeedRecord["status"]
+	fiscalYear: string
+	sequenceNo: number
+	multiplier: number
+	createdOffset: number
+	updatedOffset: number
+	submittedOffset?: number
+	approvedOffset?: number
+	releasedOffset?: number
+	auditedOffset?: number
 }
 
 const lguFmsSeedRecords: LguFmsSeedRecord[] = [
@@ -1498,13 +1572,25 @@ const financeFiscalYearRows = financeFiscalYearSeed.map((year, index) => ({
 
 const financeFundSourceRows = [
 	{ code: "GF", name: "General Fund", description: "Primary operating fund" },
-	{ code: "SEF", name: "Special Education Fund (SEF)", description: "Education-specific fund source" },
+	{
+		code: "SEF",
+		name: "Special Education Fund (SEF)",
+		description: "Education-specific fund source",
+	},
 	{ code: "TF", name: "Trust Fund", description: "Trust and special-purpose funds" },
-	{ code: "IRA", name: "Internal Revenue Allotment (IRA)", description: "National tax allotment share" },
+	{
+		code: "IRA",
+		name: "Internal Revenue Allotment (IRA)",
+		description: "National tax allotment share",
+	},
 	{ code: "LR", name: "Local Revenue", description: "Locally-generated revenues and fees" },
 	{ code: "EG", name: "External Grants", description: "Grant and donor-funded sources" },
 	{ code: "CF", name: "Calamity Fund", description: "Emergency and disaster response fund" },
-	{ code: "GAD", name: "Gender and Development (GAD) Fund", description: "GAD-specific fund source" },
+	{
+		code: "GAD",
+		name: "Gender and Development (GAD) Fund",
+		description: "GAD-specific fund source",
+	},
 	{ code: "DF20", name: "20% Development Fund", description: "Development fund allocation" },
 ].map(row => ({
 	...row,
@@ -1513,77 +1599,456 @@ const financeFundSourceRows = [
 	updatedAt: plusDays(-1),
 }))
 
+const financeSeedLifecycleStages: FinanceSeedLifecycleStage[] = [
+	{
+		label: "Planning Draft",
+		status: "Draft" as const,
+		fiscalYear: String(currentFiscalYear - 1),
+		sequenceNo: 1,
+		multiplier: 0.92,
+		createdOffset: -60,
+		updatedOffset: -58,
+	},
+	{
+		label: "Review Submission",
+		status: "For Review" as const,
+		fiscalYear: String(currentFiscalYear - 1),
+		sequenceNo: 2,
+		multiplier: 1,
+		createdOffset: -52,
+		submittedOffset: -48,
+		updatedOffset: -48,
+	},
+	{
+		label: "Approved Cycle",
+		status: "Approved" as const,
+		fiscalYear: String(currentFiscalYear),
+		sequenceNo: 1,
+		multiplier: 1.08,
+		createdOffset: -36,
+		submittedOffset: -32,
+		approvedOffset: -30,
+		updatedOffset: -30,
+	},
+	{
+		label: "Release Cycle",
+		status: "Released" as const,
+		fiscalYear: String(currentFiscalYear),
+		sequenceNo: 2,
+		multiplier: 1.16,
+		createdOffset: -28,
+		submittedOffset: -25,
+		approvedOffset: -23,
+		releasedOffset: -21,
+		updatedOffset: -21,
+	},
+	{
+		label: "Audit Cycle",
+		status: "Audited" as const,
+		fiscalYear: String(currentFiscalYear),
+		sequenceNo: 3,
+		multiplier: 1.24,
+		createdOffset: -20,
+		submittedOffset: -17,
+		approvedOffset: -15,
+		releasedOffset: -13,
+		auditedOffset: -9,
+		updatedOffset: -9,
+	},
+] as const
+
+function buildFinanceSeedLineItems(
+	templates: FinanceLineItemTemplate[],
+	multiplier: number,
+	sequence: number
+) {
+	return templates.map((template, index) => ({
+		accountCode: template.accountCode,
+		particulars: template.particulars,
+		amount: (template.baseAmount * multiplier + sequence * 2500 + index * 375).toFixed(2),
+		quarter: template.quarter,
+		fundSource: template.fundSource,
+		remarks: template.remarks,
+	}))
+}
+
+function createFinanceSeedSuite(options: FinanceSeedSuiteOptions): FinanceSeedRecord[] {
+	return financeSeedLifecycleStages.map((stage, index) => {
+		const sequenceNo = String(stage.sequenceNo).padStart(4, "0")
+		const referenceNo = `${options.prefix}-${stage.fiscalYear}-${sequenceNo}`
+
+		return {
+			referenceNo,
+			title: `${options.titleBase} — ${stage.label}`,
+			departmentId: options.departmentId,
+			departmentName: options.departmentName,
+			fiscalYear: stage.fiscalYear,
+			preparedBy: options.preparedBy,
+			preparedByDesignation: options.preparedByDesignation,
+			reviewedBy: options.reviewedBy,
+			reviewedByDesignation: options.reviewedByDesignation,
+			approvedBy: options.approvedBy,
+			approvedByDesignation: options.approvedByDesignation,
+			sourceDocumentType: options.sourceDocumentType,
+			sourceDocumentNo: `${options.sourceDocumentNoPrefix}-${stage.fiscalYear}-${sequenceNo}`,
+			status: stage.status,
+			remarks: `${options.titleBase} ${stage.status.toLowerCase()} record for FY ${stage.fiscalYear}.`,
+			submittedAt:
+				stage.submittedOffset !== undefined ? plusDays(stage.submittedOffset - index) : undefined,
+			approvedAt:
+				stage.approvedOffset !== undefined ? plusDays(stage.approvedOffset - index) : undefined,
+			releasedAt:
+				stage.releasedOffset !== undefined ? plusDays(stage.releasedOffset - index) : undefined,
+			auditedAt:
+				stage.auditedOffset !== undefined ? plusDays(stage.auditedOffset - index) : undefined,
+			createdById: options.createdById,
+			updatedById:
+				stage.status === "Audited"
+					? primaryUserId
+					: stage.status === "Draft"
+						? options.createdById
+						: approverUserId,
+			createdAt: plusDays(stage.createdOffset - index),
+			updatedAt: plusDays(stage.updatedOffset - index),
+			lineItems: buildFinanceSeedLineItems(options.lineItemTemplates, stage.multiplier, index),
+			...(options.extraFactory?.({
+				index,
+				fiscalYear: stage.fiscalYear,
+				referenceNo,
+				status: stage.status,
+			}) ?? {}),
+		}
+	})
+}
+
+const financeExecutiveName = "Roberto Pascual"
+const financeExecutiveDesignation = "Local Chief Executive"
+const budgetOfficerName = userRows[5]?.name ?? "Bea Torres"
+const budgetOfficerId = userRows[5]?.id ?? primaryUserId
+const accountingOfficerName = userRows[4]?.name ?? "Carlos Mendoza"
+const treasuryOfficerName = userRows[6]?.name ?? "Rafael Castro"
+const treasuryOfficerId = userRows[6]?.id ?? primaryUserId
+const internalAuditorName = userRows[8]?.name ?? "Victor Reyes"
+const internalAuditorId = userRows[8]?.id ?? primaryUserId
+
+const budgetProposalSeedRecords = createFinanceSeedSuite({
+	prefix: "BP",
+	titleBase: "Annual Budget Proposal — General Services Office",
+	departmentId: departmentRows[0]?.id,
+	departmentName: departmentRows[0]?.name ?? "General Services",
+	sourceDocumentType: "APP",
+	sourceDocumentNoPrefix: "APP",
+	preparedBy: budgetOfficerName,
+	preparedByDesignation: "Budget Officer",
+	reviewedBy: accountingOfficerName,
+	reviewedByDesignation: "Accounting Officer",
+	approvedBy: financeExecutiveName,
+	approvedByDesignation: financeExecutiveDesignation,
+	createdById: budgetOfficerId,
+	lineItemTemplates: [
+		{
+			accountCode: "50203010",
+			particulars: "Office Supplies and Materials Expenses",
+			baseAmount: 180000,
+			quarter: "Q1",
+			fundSource: "General Fund",
+			remarks: "Routine office consumables for all sections",
+		},
+		{
+			accountCode: "50203990",
+			particulars: "Other Maintenance and Operating Expenses",
+			baseAmount: 95000,
+			quarter: "Q2",
+			fundSource: "General Fund",
+			remarks: "Minor repair and maintenance support",
+		},
+		{
+			accountCode: "10605030",
+			particulars: "Office Equipment Acquisition",
+			baseAmount: 320000,
+			quarter: "Full Year",
+			fundSource: "20% Development Fund",
+			remarks: "Replacement of aging office devices",
+		},
+	],
+})
+
+const budgetAllocationSeedRecords = createFinanceSeedSuite({
+	prefix: "BA",
+	titleBase: "Budget Allocation — Finance and Accounting",
+	departmentId: departmentRows[1]?.id,
+	departmentName: departmentRows[1]?.name ?? "Finance and Accounting",
+	sourceDocumentType: "Budget Proposal",
+	sourceDocumentNoPrefix: "BP",
+	preparedBy: accountingOfficerName,
+	preparedByDesignation: "Accounting Officer",
+	reviewedBy: budgetOfficerName,
+	reviewedByDesignation: "Budget Officer",
+	approvedBy: financeExecutiveName,
+	approvedByDesignation: financeExecutiveDesignation,
+	createdById: preparerUserId,
+	lineItemTemplates: [
+		{
+			accountCode: "50101010",
+			particulars: "Salaries and Wages - Regular",
+			baseAmount: 420000,
+			quarter: "Q2",
+			fundSource: "General Fund",
+		},
+		{
+			accountCode: "50203010",
+			particulars: "Office Supplies and Materials Expenses",
+			baseAmount: 65000,
+			quarter: "Q2",
+			fundSource: "General Fund",
+		},
+		{
+			accountCode: "50205030",
+			particulars: "Internet Subscription Expense",
+			baseAmount: 24000,
+			quarter: "Q2",
+			fundSource: "Local Revenue",
+		},
+	],
+	extraFactory: ({ index }) => ({
+		sourceProposalRef: budgetProposalSeedRecords[index]?.referenceNo,
+	}),
+})
+
+const fundReleaseSeedRecords = createFinanceSeedSuite({
+	prefix: "FR",
+	titleBase: "Fund Release — ICT Equipment Refresh",
+	departmentId: departmentRows[4]?.id,
+	departmentName: departmentRows[4]?.name ?? "Information Technology",
+	sourceDocumentType: "Purchase Request",
+	sourceDocumentNoPrefix: "GAM-PR",
+	preparedBy: accountingOfficerName,
+	preparedByDesignation: "Accounting Officer",
+	reviewedBy: budgetOfficerName,
+	reviewedByDesignation: "Budget Officer",
+	approvedBy: financeExecutiveName,
+	approvedByDesignation: financeExecutiveDesignation,
+	createdById: preparerUserId,
+	lineItemTemplates: [
+		{
+			accountCode: "10605030",
+			particulars: "Desktop Computer Packages",
+			baseAmount: 450000,
+			quarter: "Q3",
+			fundSource: "General Fund",
+			remarks: "Phase 1 replacement of office workstations",
+		},
+		{
+			accountCode: "10605040",
+			particulars: "Network and Communications Equipment",
+			baseAmount: 185000,
+			quarter: "Q3",
+			fundSource: "Trust Fund",
+			remarks: "Network upgrade for records and finance sections",
+		},
+		{
+			accountCode: "50211990",
+			particulars: "Support Services and Operational Rollout",
+			baseAmount: 72000,
+			quarter: "Q3",
+			fundSource: "General Fund",
+		},
+	],
+	extraFactory: ({ index, fiscalYear }) => ({
+		sourceAllocationRef: budgetAllocationSeedRecords[index]?.referenceNo,
+		linkedPrNo: `GAM-PR-${fiscalYear}-${String(index + 1).padStart(4, "0")}`,
+	}),
+})
+
+const revenueCollectionSources = [
+	"Business Permits",
+	"Service Fees",
+	"Market Collections",
+	"Treasury Summary",
+	"Other Local Receipts",
+]
+
+const revenueCollectionSeedRecords = createFinanceSeedSuite({
+	prefix: "RC",
+	titleBase: "Revenue Collection Summary — Local Receipts",
+	departmentId: departmentRows[1]?.id,
+	departmentName: departmentRows[1]?.name ?? "Finance and Accounting",
+	sourceDocumentType: "Treasury Summary",
+	sourceDocumentNoPrefix: "TR",
+	preparedBy: treasuryOfficerName,
+	preparedByDesignation: "Treasury Officer",
+	reviewedBy: accountingOfficerName,
+	reviewedByDesignation: "Accounting Officer",
+	approvedBy: financeExecutiveName,
+	approvedByDesignation: financeExecutiveDesignation,
+	createdById: treasuryOfficerId,
+	lineItemTemplates: [
+		{
+			accountCode: "40201010",
+			particulars: "Business Tax Collections",
+			baseAmount: 780000,
+			quarter: "Q1",
+			fundSource: "Local Revenue",
+		},
+		{
+			accountCode: "40201040",
+			particulars: "Regulatory Fees",
+			baseAmount: 260000,
+			quarter: "Q1",
+			fundSource: "Local Revenue",
+		},
+		{
+			accountCode: "40202190",
+			particulars: "Other Service Income",
+			baseAmount: 95000,
+			quarter: "Q1",
+			fundSource: "Local Revenue",
+		},
+	],
+	extraFactory: ({ index }) => ({
+		collectionSource: revenueCollectionSources[index % revenueCollectionSources.length],
+		accountableOffice:
+			officeRows[(index + 1) % officeRows.length]?.name ?? "Treasury Operations Division",
+	}),
+})
+
+const expenditureReportSeedRecords = createFinanceSeedSuite({
+	prefix: "ER",
+	titleBase: "Expenditure Report — Operations Management",
+	departmentId: departmentRows[3]?.id,
+	departmentName: departmentRows[3]?.name ?? "Operations Management",
+	sourceDocumentType: "Purchase Order",
+	sourceDocumentNoPrefix: "GAM-PO",
+	preparedBy: accountingOfficerName,
+	preparedByDesignation: "Accounting Officer",
+	reviewedBy: budgetOfficerName,
+	reviewedByDesignation: "Budget Officer",
+	approvedBy: financeExecutiveName,
+	approvedByDesignation: financeExecutiveDesignation,
+	createdById: preparerUserId,
+	lineItemTemplates: [
+		{
+			accountCode: "50211990",
+			particulars: "Fuel, Oil, and Lubricants Expense",
+			baseAmount: 145000,
+			quarter: "Q2",
+			fundSource: "General Fund",
+		},
+		{
+			accountCode: "50203090",
+			particulars: "Other Supplies and Materials Expenses",
+			baseAmount: 87000,
+			quarter: "Q2",
+			fundSource: "General Fund",
+		},
+		{
+			accountCode: "50212990",
+			particulars: "Other Transportation and Delivery Expenses",
+			baseAmount: 56000,
+			quarter: "Q2",
+			fundSource: "General Fund",
+		},
+	],
+	extraFactory: ({ index, fiscalYear }) => ({
+		linkedFundReleaseRef: fundReleaseSeedRecords[index]?.referenceNo,
+		linkedPoNo: `GAM-PO-${fiscalYear}-${String(index + 1).padStart(4, "0")}`,
+	}),
+})
+
+const auditObservationTypes = [
+	"Compliance",
+	"Financial",
+	"Operational",
+	"Inventory",
+	"Cash Handling",
+]
+const auditResolutionStatuses = ["Open", "In Progress", "In Progress", "Resolved", "Resolved"]
+
+const auditReportSeedRecords = createFinanceSeedSuite({
+	prefix: "AR",
+	titleBase: "Audit Observation Summary — Finance and Inventory",
+	departmentId: departmentRows[1]?.id,
+	departmentName: departmentRows[1]?.name ?? "Finance and Accounting",
+	sourceDocumentType: "Expenditure Report",
+	sourceDocumentNoPrefix: "ER",
+	preparedBy: internalAuditorName,
+	preparedByDesignation: "Internal Auditor III",
+	reviewedBy: budgetOfficerName,
+	reviewedByDesignation: "Budget Officer",
+	approvedBy: financeExecutiveName,
+	approvedByDesignation: financeExecutiveDesignation,
+	createdById: internalAuditorId,
+	lineItemTemplates: [
+		{
+			accountCode: "99900010",
+			particulars: "Unliquidated Cash Advance Exposure",
+			baseAmount: 25000,
+			quarter: "Full Year",
+			fundSource: "General Fund",
+			remarks: "Subject to reconciliation and liquidation",
+		},
+		{
+			accountCode: "99900020",
+			particulars: "Inventory Documentation Variance",
+			baseAmount: 18000,
+			quarter: "Full Year",
+			fundSource: "General Fund",
+			remarks: "Pending attachment completion and audit response",
+		},
+		{
+			accountCode: "99900030",
+			particulars: "Unsupported Disbursement Supporting Documents",
+			baseAmount: 12000,
+			quarter: "Full Year",
+			fundSource: "General Fund",
+		},
+	],
+	extraFactory: ({ index }) => ({
+		observationType: auditObservationTypes[index % auditObservationTypes.length],
+		linkedExpenditureRef: expenditureReportSeedRecords[index]?.referenceNo,
+		resolutionStatus: auditResolutionStatuses[index % auditResolutionStatuses.length],
+	}),
+})
+
+const financeCoreSeedRecords = [
+	...budgetProposalSeedRecords,
+	...budgetAllocationSeedRecords,
+	...fundReleaseSeedRecords,
+	...revenueCollectionSeedRecords,
+	...expenditureReportSeedRecords,
+	...auditReportSeedRecords,
+]
+
+function getFinanceChartClassification(referenceNo: string) {
+	if (referenceNo.startsWith("BP-")) return "Budget Proposals"
+	if (referenceNo.startsWith("BA-")) return "Budget Allocations"
+	if (referenceNo.startsWith("FR-")) return "Fund Releases"
+	if (referenceNo.startsWith("RC-")) return "Revenue Collections"
+	if (referenceNo.startsWith("ER-")) return "Expenditure Reports"
+	if (referenceNo.startsWith("AR-")) return "Audit Reports"
+	return "Finance Core"
+}
+
 const financeChartAccountRows = Array.from(
 	new Map(
-		lguFmsSeedRecords.flatMap(record =>
+		[...lguFmsSeedRecords, ...financeCoreSeedRecords].flatMap(record =>
 			record.lineItems.map(item => [
 				item.accountCode,
 				{
 					accountCode: item.accountCode,
 					title: item.particulars,
-					classification: record.recordType,
+					classification:
+						"recordType" in record
+							? record.recordType
+							: getFinanceChartClassification(record.referenceNo),
 					isActive: true,
 					createdAt: plusDays(-30),
 					updatedAt: plusDays(-1),
 				},
-			]),
-		),
-	).values(),
+			])
+		)
+	).values()
 )
-
-const budgetProposalSeedRecords: FinanceSeedRecord[] = [
-	{
-		...lguFmsSeedRecords[0]!,
-		departmentId: departmentRows[0]?.id,
-		sourceDocumentType: "APP",
-		sourceDocumentNo: "APP-2026-0001",
-	},
-]
-
-const budgetAllocationSeedRecords: FinanceSeedRecord[] = [
-	{
-		...lguFmsSeedRecords[1]!,
-		departmentId: departmentRows[1]?.id,
-		sourceDocumentType: "Budget Proposal",
-		sourceDocumentNo: "BP-2026-0001",
-	},
-]
-
-const fundReleaseSeedRecords: FinanceSeedRecord[] = [
-	{
-		...lguFmsSeedRecords[2]!,
-		departmentId: departmentRows[4]?.id,
-		sourceDocumentType: "Purchase Request",
-		sourceDocumentNo: "GAM-PR-0003",
-	},
-]
-
-const revenueCollectionSeedRecords: FinanceSeedRecord[] = [
-	{
-		...lguFmsSeedRecords[3]!,
-		departmentId: departmentRows[1]?.id,
-		sourceDocumentType: "Treasury Summary",
-		sourceDocumentNo: "TR-2026-0001",
-	},
-]
-
-const expenditureReportSeedRecords: FinanceSeedRecord[] = [
-	{
-		...lguFmsSeedRecords[4]!,
-		departmentId: departmentRows[3]?.id,
-		sourceDocumentType: "Purchase Order",
-		sourceDocumentNo: "PO-2026-0001",
-	},
-]
-
-const auditReportSeedRecords: FinanceSeedRecord[] = [
-	{
-		...lguFmsSeedRecords[5]!,
-		departmentId: departmentRows[1]?.id,
-		sourceDocumentType: "Expenditure Report",
-		sourceDocumentNo: "ER-2026-0001",
-	},
-]
 
 const lguFmsRecordRows = lguFmsSeedRecords.map(record => ({
 	referenceNo: record.referenceNo,
@@ -1598,9 +2063,7 @@ const lguFmsRecordRows = lguFmsSeedRecords.map(record => ({
 	approvedBy: record.approvedBy ?? null,
 	approvedByDesignation: record.approvedByDesignation ?? null,
 	status: record.status,
-	totalAmount: record.lineItems
-		.reduce((sum, item) => sum + Number(item.amount), 0)
-		.toFixed(2),
+	totalAmount: record.lineItems.reduce((sum, item) => sum + Number(item.amount), 0).toFixed(2),
 	remarks: record.remarks ?? null,
 	submittedAt: record.submittedAt,
 	approvedAt: record.approvedAt,
@@ -1612,7 +2075,10 @@ const lguFmsRecordRows = lguFmsSeedRecords.map(record => ({
 	updatedAt: record.updatedAt,
 }))
 
-function buildFinanceRecordRows(records: FinanceSeedRecord[]) {
+function buildFinanceRecordRows<TExtra extends Record<string, unknown> = Record<string, never>>(
+	records: FinanceSeedRecord[],
+	buildExtraValues?: (record: FinanceSeedRecord) => TExtra
+) {
 	return records.map(record => ({
 		referenceNo: record.referenceNo,
 		title: record.title,
@@ -1638,19 +2104,41 @@ function buildFinanceRecordRows(records: FinanceSeedRecord[]) {
 		updatedById: record.updatedById,
 		createdAt: record.createdAt,
 		updatedAt: record.updatedAt,
+		...(buildExtraValues ? buildExtraValues(record) : ({} as TExtra)),
 	}))
 }
 
 const budgetProposalRecordRows = buildFinanceRecordRows(budgetProposalSeedRecords)
-const budgetAllocationRecordRows = buildFinanceRecordRows(budgetAllocationSeedRecords)
-const fundReleaseRecordRows = buildFinanceRecordRows(fundReleaseSeedRecords)
-const revenueCollectionRecordRows = buildFinanceRecordRows(revenueCollectionSeedRecords)
-const expenditureReportRecordRows = buildFinanceRecordRows(expenditureReportSeedRecords)
-const auditReportRecordRows = buildFinanceRecordRows(auditReportSeedRecords)
+const budgetAllocationRecordRows = buildFinanceRecordRows(budgetAllocationSeedRecords, record => ({
+	sourceProposalRef: record.sourceProposalRef ?? null,
+}))
+const fundReleaseRecordRows = buildFinanceRecordRows(fundReleaseSeedRecords, record => ({
+	sourceAllocationRef: record.sourceAllocationRef ?? null,
+	linkedPrNo: record.linkedPrNo ?? null,
+}))
+const revenueCollectionRecordRows = buildFinanceRecordRows(
+	revenueCollectionSeedRecords,
+	record => ({
+		collectionSource: record.collectionSource ?? null,
+		accountableOffice: record.accountableOffice ?? null,
+	})
+)
+const expenditureReportRecordRows = buildFinanceRecordRows(
+	expenditureReportSeedRecords,
+	record => ({
+		linkedFundReleaseRef: record.linkedFundReleaseRef ?? null,
+		linkedPoNo: record.linkedPoNo ?? null,
+	})
+)
+const auditReportRecordRows = buildFinanceRecordRows(auditReportSeedRecords, record => ({
+	observationType: record.observationType ?? null,
+	linkedExpenditureRef: record.linkedExpenditureRef ?? null,
+	resolutionStatus: record.resolutionStatus ?? null,
+}))
 
 function buildFinanceLineItemRows(
 	records: FinanceSeedRecord[],
-	recordIdByReferenceNo: Map<string, number>,
+	recordIdByReferenceNo: Map<string, number>
 ) {
 	return records.flatMap(record => {
 		const recordId = recordIdByReferenceNo.get(record.referenceNo)
@@ -1713,7 +2201,10 @@ const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
 	responsibilityCenterCode: `RCC-2026-${String(i + 1).padStart(2, "0")}`,
 	status: purchaseRequestStatuses[i % purchaseRequestStatuses.length],
 	requestedById: userRows[3]?.id ?? primaryUserId,
-	approvedById: purchaseRequestStatuses[i % purchaseRequestStatuses.length] === "Approved" ? approverUserId : null,
+	approvedById:
+		purchaseRequestStatuses[i % purchaseRequestStatuses.length] === "Approved"
+			? approverUserId
+			: null,
 	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
 	remarks:
 		purchaseRequestStatuses[i % purchaseRequestStatuses.length] === "Approved"
@@ -1726,7 +2217,8 @@ const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
 const requisitionAndIssueSlipRows = Array.from({ length: 5 }, (_, i) => ({
 	risNo: `GAM-RIS-2026-${String(i + 1).padStart(4, "0")}`,
 	requestRef: purchaseRequestRows[i]?.prNo ?? purchaseRequestRows[0]?.prNo ?? null,
-	itemName: supplyCatalogItems[i]?.description ?? catalogItems[i]?.description ?? `Requested Item ${i + 1}`,
+	itemName:
+		supplyCatalogItems[i]?.description ?? catalogItems[i]?.description ?? `Requested Item ${i + 1}`,
 	stockOnHand: String(100 + i * 10),
 	quantityIssued: String(5 + i),
 	requisitioner: userRows[3]?.name ?? "Requisitioner",
@@ -1742,11 +2234,12 @@ const requisitionAndIssueSlipRows = Array.from({ length: 5 }, (_, i) => ({
 
 const stockCardRows = Array.from({ length: 5 }, (_, i) => ({
 	stockCardNo: `GAM-SC-2026-${String(i + 1).padStart(4, "0")}`,
-	itemCode: supplyCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `GAM-STK-${String(i + 1).padStart(4, "0")}`,
+	itemCode:
+		supplyCatalogItems[i]?.stockNo ??
+		catalogItems[i]?.stockNo ??
+		`GAM-STK-${String(i + 1).padStart(4, "0")}`,
 	itemName:
-		supplyCatalogItems[i]?.description ??
-		catalogItems[i]?.description ??
-		`Inventory Item ${i + 1}`,
+		supplyCatalogItems[i]?.description ?? catalogItems[i]?.description ?? `Inventory Item ${i + 1}`,
 	warehouse: `Supply Warehouse ${String.fromCharCode(65 + i)}`,
 	receiptQty: String(20 + i),
 	issueQty: String(5 + i),
@@ -1809,7 +2302,11 @@ const inventoryPageItems = catalogItems.slice(0, 15).map((item, i) => {
 				? "IT Equipment Storage"
 				: "Property Storage Room"
 	const computedQuantity =
-		item.category === "Supplies" ? 60 + i * 12 : item.category === "Semi-Expendable" ? 4 + (i % 4) : 2 + (i % 3)
+		item.category === "Supplies"
+			? 60 + i * 12
+			: item.category === "Semi-Expendable"
+				? 4 + (i % 4)
+				: 2 + (i % 3)
 	const computedMinStock =
 		item.category === "Supplies" ? Math.max(8, Math.floor(computedQuantity * 0.2)) : 1
 	const computedUnitCost =
@@ -1820,7 +2317,8 @@ const inventoryPageItems = catalogItems.slice(0, 15).map((item, i) => {
 				: 12000 + i * 1300
 	const quantity = preset?.quantity ?? computedQuantity
 	const minStock = preset?.minStock ?? computedMinStock
-	const stockStatus = quantity <= 0 ? "Out of Stock" : quantity <= minStock ? "Low Stock" : "In Stock"
+	const stockStatus =
+		quantity <= 0 ? "Out of Stock" : quantity <= minStock ? "Low Stock" : "In Stock"
 
 	return {
 		id: `ITEM-${String(i + 1).padStart(4, "0")}`,
@@ -1835,7 +2333,9 @@ const inventoryPageItems = catalogItems.slice(0, 15).map((item, i) => {
 		minStock,
 		stockStatus,
 		lifecycleStatus: "Active",
-		createdAt: plusDays(-(20 + i)).toISOString().slice(0, 10),
+		createdAt: plusDays(-(20 + i))
+			.toISOString()
+			.slice(0, 10),
 		updatedAt: plusDays(-1).toISOString().slice(0, 10),
 	}
 })
@@ -1931,7 +2431,9 @@ const batchMonitoringRows = [
 	},
 ]
 
-const inventoryPageItemByCode = new Map(inventoryPageItems.map(item => [item.itemCode, item] as const))
+const inventoryPageItemByCode = new Map(
+	inventoryPageItems.map(item => [item.itemCode, item] as const)
+)
 
 const propertyCardRows = ppeCatalogItems.slice(0, 7).map((item, i) => {
 	const linkedInventoryItem = inventoryPageItemByCode.get(item.stockNo)
@@ -1945,7 +2447,8 @@ const propertyCardRows = ppeCatalogItems.slice(0, 7).map((item, i) => {
 		propertyNo: item.stockNo,
 		description: item.description,
 		custodian:
-			(generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ?? userRows[3]?.name) ??
+			generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ??
+			userRows[3]?.name ??
 			"Custodian",
 		location: linkedInventoryItem?.officeWarehouse ?? `Property Storage Room ${i + 1}`,
 		actionType: i % 3 === 0 ? "Issue" : i % 3 === 1 ? "Transfer" : "Receipt",
@@ -2028,9 +2531,7 @@ const iarRows = iarData.map((iar, i) => ({
 const icsRows = Array.from({ length: 5 }, (_, i) => ({
 	icsNo: `GAM-ICS-2026-${String(i + 1).padStart(4, "0")}`,
 	itemCode:
-		semiExpendableCatalogItems[i]?.stockNo ??
-		catalogItems[i]?.stockNo ??
-		`GAM-ICS-ITM-${i + 1}`,
+		semiExpendableCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `GAM-ICS-ITM-${i + 1}`,
 	itemName:
 		semiExpendableCatalogItems[i]?.description ??
 		catalogItems[i]?.description ??
@@ -2051,10 +2552,7 @@ const icsRows = Array.from({ length: 5 }, (_, i) => ({
 
 const parRows = Array.from({ length: 5 }, (_, i) => ({
 	parNo: `GAM-PAR-2026-${String(i + 1).padStart(4, "0")}`,
-	propertyNo:
-		ppeCatalogItems[i]?.stockNo ??
-		catalogItems[i]?.stockNo ??
-		`GAM-PPE-${i + 1}`,
+	propertyNo: ppeCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `GAM-PPE-${i + 1}`,
 	description:
 		ppeCatalogItems[i]?.description ??
 		catalogItems[i]?.description ??
@@ -2195,7 +2693,8 @@ const iirupRows = Array.from({ length: 5 }, (_, i) => ({
 }))
 
 const ppelcRows = Array.from({ length: 5 }, (_, i) => {
-	const ppeItem = ppeCatalogItems[i % Math.max(1, ppeCatalogItems.length)] ?? catalogItems[i] ?? null
+	const ppeItem =
+		ppeCatalogItems[i % Math.max(1, ppeCatalogItems.length)] ?? catalogItems[i] ?? null
 	const linkedInventory = ppeItem ? inventoryPageItemByCode.get(ppeItem.stockNo) : undefined
 	const unitCost = linkedInventory?.unitCost ?? 12000 + i * 1100
 	const qty = Math.max(1, Math.min(3, linkedInventory?.quantity ?? 1))
@@ -2227,7 +2726,8 @@ const ppelcRows = Array.from({ length: 5 }, (_, i) => {
 })
 
 const rpcppeRows = Array.from({ length: 5 }, (_, i) => {
-	const ppeItem = ppeCatalogItems[i % Math.max(1, ppeCatalogItems.length)] ?? catalogItems[i] ?? null
+	const ppeItem =
+		ppeCatalogItems[i % Math.max(1, ppeCatalogItems.length)] ?? catalogItems[i] ?? null
 	const linkedInventory = ppeItem ? inventoryPageItemByCode.get(ppeItem.stockNo) : undefined
 	const accountableOfficer =
 		generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ??
@@ -2317,7 +2817,7 @@ const regSpiRows = Array.from({ length: 5 }, (_, i) => {
 		null
 	const linkedInventory = semiItem ? inventoryPageItemByCode.get(semiItem.stockNo) : undefined
 	const quantity = 30 + i
-	const unitCost = linkedInventory?.unitCost ?? (120 + i * 10)
+	const unitCost = linkedInventory?.unitCost ?? 120 + i * 10
 	return {
 		regSpiNo: `GAM-REGSPI-2026-${String(i + 1).padStart(4, "0")}`,
 		entityName: "HSI Asset Management Division",
@@ -2412,7 +2912,7 @@ function buildIssuedSeedWorkflow(input: {
 	const isSupplies = categoryKey.includes("supply")
 	const isSemi = categoryKey.includes("semi")
 	const isPpe = categoryKey.includes("ppe")
-	const closedAt = plusDays(-(input.index % 5 + 1)).toISOString()
+	const closedAt = plusDays(-((input.index % 5) + 1)).toISOString()
 
 	if (isSupplies) {
 		if (input.status === "Returned") {
@@ -2696,7 +3196,8 @@ const baseIssuedItemRows = Array.from({ length: 24 }, (_, i) => {
 		(catalogItem?.category ?? "").toLowerCase() === "supplies" ||
 		inventoryRow.category.toLowerCase().includes("supplies")
 	const nonMariaEnduser =
-		enduserUsers[(i - mariaIssuedScenarios.length) % Math.max(1, enduserUsers.length)] ?? userRows[3]
+		enduserUsers[(i - mariaIssuedScenarios.length) % Math.max(1, enduserUsers.length)] ??
+		userRows[3]
 	const enduser = scenario ? mariaEnduser : nonMariaEnduser
 	const userOffice = officeRows.find(office => office.id === enduser?.officeId)
 	const userDepartment = departmentRows.find(
@@ -2873,9 +3374,12 @@ function resolveIssuedUnitStatus(row: {
 }): SeedUnitStatus {
 	if (row.workflow?.stage === "in_transit") return "in_transit_return"
 	if (row.workflow?.stage === "closed_disposed") return "disposed"
-	if (row.workflow?.stage === "closed_returned" || row.status === "Returned") return "received_return"
-	if (row.endUserActionStatus === "Loss Reported" || row.workflow?.stage === "loss_reported") return "lost"
-	if (row.endUserActionStatus === "Damage Reported" || row.workflow?.stage === "damage_reported") return "damaged"
+	if (row.workflow?.stage === "closed_returned" || row.status === "Returned")
+		return "received_return"
+	if (row.endUserActionStatus === "Loss Reported" || row.workflow?.stage === "loss_reported")
+		return "lost"
+	if (row.endUserActionStatus === "Damage Reported" || row.workflow?.stage === "damage_reported")
+		return "damaged"
 	if (row.endUserActionStatus === "Return Requested") return "in_transit_return"
 	return "issued"
 }
@@ -3110,7 +3614,10 @@ const workflowNotificationRows = issuedItemRows.slice(0, 24).map((row, i) => ({
 
 const returnNotificationRows = returnDeliveryRows.slice(0, 14).map((row, i) => ({
 	id: `notif-return-${String(i + 1).padStart(4, "0")}`,
-	title: row.status === "Received by Supply" ? "Workflow: Return Received" : "Workflow: Return In Transit",
+	title:
+		row.status === "Received by Supply"
+			? "Workflow: Return Received"
+			: "Workflow: Return In Transit",
 	message:
 		row.status === "Received by Supply"
 			? `${row.returnNo} was received by ${row.receivedBy ?? "Supply"}.`
@@ -3181,10 +3688,9 @@ const risCollectionRecords = requisitionAndIssueSlipRows.map((risRow, i) => {
 					requestedQty: issued.issuedQty + 1,
 					stockAvailable: issued.status !== "Returned",
 					issuedQty: issued.issuedQty,
-					remarks:
-						issued.endUserActionStatus
-							? `Issued from ${issued.risNo}; end-user action: ${issued.endUserActionStatus}.`
-							: `Issued from ${issued.risNo}.`,
+					remarks: issued.endUserActionStatus
+						? `Issued from ${issued.risNo}; end-user action: ${issued.endUserActionStatus}.`
+						: `Issued from ${issued.risNo}.`,
 					pickingCriteria:
 						issued.category === "Supplies"
 							? ("FIFO" as const)
@@ -3211,7 +3717,8 @@ const risCollectionRecords = requisitionAndIssueSlipRows.map((risRow, i) => {
 				]
 
 	const hasAnyIssued = risItems.some(item => item.issuedQty > 0)
-	const allReturned = issuedForRis.length > 0 && issuedForRis.every(item => item.status === "Returned")
+	const allReturned =
+		issuedForRis.length > 0 && issuedForRis.every(item => item.status === "Returned")
 	const resolvedStatus =
 		risRow.status === "Approved"
 			? allReturned
@@ -3238,16 +3745,16 @@ const risCollectionRecords = requisitionAndIssueSlipRows.map((risRow, i) => {
 		requestedById: firstIssued?.requestedById ?? undefined,
 		requestedByEmail: firstIssued?.requestedByEmail ?? undefined,
 		requestedByRole: firstIssued?.requestedByRole ?? "enduser",
-		requestedByName: firstIssued?.requestedByName ?? (userRows[3]?.name ?? "End User"),
+		requestedByName: firstIssued?.requestedByName ?? userRows[3]?.name ?? "End User",
 		requestedByDesignation: userRows[3]?.position ?? "Administrative Aide",
 		requestedByDate: risRow.createdAt.toISOString().slice(0, 10),
-		approvedByName: risRow.approver ?? (userRows[1]?.name ?? "Supply Officer"),
+		approvedByName: risRow.approver ?? userRows[1]?.name ?? "Supply Officer",
 		approvedByDesignation: "Administrative Officer V",
 		approvedByDate: risRow.updatedAt.toISOString().slice(0, 10),
-		issuedByName: firstIssued?.issuedBy ?? (userRows[1]?.name ?? "Supply Officer"),
+		issuedByName: firstIssued?.issuedBy ?? userRows[1]?.name ?? "Supply Officer",
 		issuedByDesignation: "Supply Officer",
 		issuedByDate: (risRow.issueDate ?? risRow.updatedAt).toISOString().slice(0, 10),
-		receivedByName: firstIssued?.requestedByName ?? (userRows[3]?.name ?? "End User"),
+		receivedByName: firstIssued?.requestedByName ?? userRows[3]?.name ?? "End User",
 		receivedByDesignation: userRows[3]?.position ?? "Administrative Aide",
 		receivedByDate: risRow.updatedAt.toISOString().slice(0, 10),
 		items: risItems,
@@ -3347,8 +3854,7 @@ const rrspRows = Array.from({ length: 5 }, (_, i) => {
 		semiExpendableCatalogItems[i % Math.max(1, semiExpendableCatalogItems.length)] ??
 		catalogItems[i] ??
 		null
-	const returnedByUser =
-		enduserUsers[i % Math.max(1, enduserUsers.length)] ?? userRows[3] ?? null
+	const returnedByUser = enduserUsers[i % Math.max(1, enduserUsers.length)] ?? userRows[3] ?? null
 	const receivedByUser =
 		generatedSupplyUserRows[i % Math.max(1, generatedSupplyUserRows.length)] ?? userRows[1] ?? null
 	const reportDate = plusDays(-(i + 1))
@@ -3389,10 +3895,7 @@ const rspiRows = Array.from({ length: 5 }, (_, i) => ({
 	certifiedBy: userRows[1]?.name ?? "Supply Officer",
 	postedBy: userRows[4]?.name ?? "Accounting Officer",
 	certificationDate: plusDays(-i),
-	itemCode:
-		supplyCatalogItems[i]?.stockNo ??
-		catalogItems[i]?.stockNo ??
-		`GAM-RSPI-ITM-${i + 1}`,
+	itemCode: supplyCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `GAM-RSPI-ITM-${i + 1}`,
 	itemName:
 		supplyCatalogItems[i]?.description ??
 		catalogItems[i]?.description ??
@@ -3418,7 +3921,7 @@ const rpcspRows = Array.from({ length: 5 }, (_, i) => {
 		generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ??
 		userRows[3]?.name ??
 		"Accountable Officer"
-	const cardQty = Math.max(1, linkedInventory?.quantity ?? (40 + i))
+	const cardQty = Math.max(1, linkedInventory?.quantity ?? 40 + i)
 	const physicalQty = Math.max(0, cardQty - (i % 2))
 	return {
 		rpcspNo: `GAM-RPCSP-2026-${String(i + 1).padStart(4, "0")}`,
@@ -3874,7 +4377,8 @@ const gamCollectionRows = [
 		payload: rlsddpRows.map((row, i) => {
 			const linkedPr = purchaseRequestRows[i % Math.max(1, purchaseRequestRows.length)]
 			const linkedOffice = officeRows[i % Math.max(1, officeRows.length)]
-			const accountable = enduserUsers[i % Math.max(1, enduserUsers.length)]?.name ?? row.accountableOfficer
+			const accountable =
+				enduserUsers[i % Math.max(1, enduserUsers.length)]?.name ?? row.accountableOfficer
 			const linkedPar = parRows[i % Math.max(1, parRows.length)]
 			return {
 				id: `RLSDDP-WB-2026-${String(i + 1).padStart(4, "0")}`,
@@ -3887,7 +4391,9 @@ const gamCollectionRows = [
 					designation: "End User",
 					policeNotified: i % 2 === 0 ? "Yes" : "No",
 					policeNotifiedDate: row.incidentDate?.toISOString().slice(0, 10) ?? "",
-					rlsddpDate: plusDays(-(i + 1)).toISOString().slice(0, 10),
+					rlsddpDate: plusDays(-(i + 1))
+						.toISOString()
+						.slice(0, 10),
 					parNo: linkedPar?.parNo ?? "",
 					parDate: linkedPar?.issuedDate?.toISOString().slice(0, 10) ?? "",
 					statusOfProperty: row.incidentType === "Damage" ? "Damaged" : "Lost",
@@ -3895,7 +4401,9 @@ const gamCollectionRows = [
 					accountableOfficerSignature: accountable,
 					governmentIssuedId: "PhilSys",
 					idNo: `RLSDDP-ID-${String(i + 1).padStart(4, "0")}`,
-					dateIssued: plusDays(-(400 + i)).toISOString().slice(0, 10),
+					dateIssued: plusDays(-(400 + i))
+						.toISOString()
+						.slice(0, 10),
 					immediateSupervisorSignature: userRows[1]?.name ?? "Supply Officer",
 					immediateSupervisorDate: plusDays(-i).toISOString().slice(0, 10),
 					docNo: `DOC-${String(i + 1).padStart(4, "0")}`,
@@ -3911,7 +4419,12 @@ const gamCollectionRows = [
 					location: row.location,
 					narrative: row.narrative,
 				},
-				status: row.status === "Approved" ? "Approved" : row.status === "Submitted" ? "Submitted" : "Draft",
+				status:
+					row.status === "Approved"
+						? "Approved"
+						: row.status === "Submitted"
+							? "Submitted"
+							: "Draft",
 				note: "Initialized from database",
 				updatedAt: row.updatedAt.toISOString(),
 				updatedBy: "supply.officer",
@@ -4691,7 +5204,9 @@ async function cleanup() {
 	const bootstrapBuildingIds = buildingRows.map(row => row.id)
 	const bootstrapOfficeIds = officeRows.map(row => row.id)
 
-	await db.delete(documentApprovalSteps).where(like(documentApprovalSteps.actionRemarks, "Initial%"))
+	await db
+		.delete(documentApprovalSteps)
+		.where(like(documentApprovalSteps.actionRemarks, "Initial%"))
 	await db.delete(documentApprovals).where(like(documentApprovals.documentNo, "GAM-%"))
 	await db.delete(approvalWorkflows).where(like(approvalWorkflows.name, "Workflow%"))
 	await db.delete(inventoryBatches).where(like(inventoryBatches.batchNo, "GAM-%"))
@@ -4771,7 +5286,7 @@ async function cleanup() {
 async function insertFinanceDomainSeed(params: {
 	recordsTable: any
 	lineItemsTable: any
-	recordRows: ReturnType<typeof buildFinanceRecordRows>
+	recordRows: Array<Record<string, unknown>>
 	seedRecords: FinanceSeedRecord[]
 }) {
 	const insertedRecords = await db
@@ -4780,7 +5295,10 @@ async function insertFinanceDomainSeed(params: {
 		.returning({ id: params.recordsTable.id, referenceNo: params.recordsTable.referenceNo })
 
 	const recordIdByReferenceNo = new Map(
-		insertedRecords.map((record: { id: number; referenceNo: string }) => [record.referenceNo, record.id]),
+		insertedRecords.map((record: { id: number; referenceNo: string }) => [
+			record.referenceNo,
+			record.id,
+		])
 	)
 
 	const lineItemRows = buildFinanceLineItemRows(params.seedRecords, recordIdByReferenceNo)
@@ -5092,8 +5610,9 @@ async function bootstrapDatabase() {
 					purchaseRequestRows[i % purchaseRequestRows.length]
 				const linkedOffice = officeRows.find(office => office.id === row.officeId) ?? officeRows[0]
 				const linkedDepartment =
-					departmentRows.find(department => department.id === (linkedOffice?.departmentId ?? null)) ??
-					departmentRows[0]
+					departmentRows.find(
+						department => department.id === (linkedOffice?.departmentId ?? null)
+					) ?? departmentRows[0]
 				return {
 					risNo: row.risNo,
 					purchaseRequestRef: row.requestRef,
@@ -5173,7 +5692,7 @@ async function bootstrapDatabase() {
 			const receiptQty = Math.max(1, Math.floor((linkedInventoryItem?.quantity ?? 3 + i) / 2))
 			const issueQty = Math.max(0, Math.min(receiptQty - 1, 1 + (i % 2)))
 			const balanceQty = Math.max(0, receiptQty - issueQty)
-			const unitCost = linkedInventoryItem?.unitCost ?? (8500 + i * 1200)
+			const unitCost = linkedInventoryItem?.unitCost ?? 8500 + i * 1200
 			return {
 				propertyCardId: row.id,
 				lineNo: 1,
@@ -5182,7 +5701,10 @@ async function bootstrapDatabase() {
 				receiptQty: String(receiptQty),
 				issueTransferDisposalQty: String(issueQty),
 				issueTransferDisposalOfficeOfficer:
-					cardSeed?.custodian ?? generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ?? userRows[3]?.name ?? "Officer",
+					cardSeed?.custodian ??
+					generatedEnduserRows[i % Math.max(1, generatedEnduserRows.length)]?.name ??
+					userRows[3]?.name ??
+					"Officer",
 				balanceQty: String(balanceQty),
 				amount: String(balanceQty * unitCost),
 				remarks: `Linked to inventory item ${cardSeed?.propertyNo ?? "N/A"}`,
@@ -5505,7 +6027,10 @@ async function bootstrapDatabase() {
 				unitCost,
 				daysAgo,
 				accDep: 0,
-				trail: usefulLifeMonths > 0 ? generateDepreciationTrail(unitCost, daysAgo, usefulLifeMonths) : null,
+				trail:
+					usefulLifeMonths > 0
+						? generateDepreciationTrail(unitCost, daysAgo, usefulLifeMonths)
+						: null,
 			}
 		}),
 	]
@@ -5627,7 +6152,10 @@ async function bootstrapDatabase() {
 		insertedRsmi.map((row, i) => ({
 			rsmiId: row.id,
 			lineNo: 1,
-			stockNo: supplyCatalogItems[i]?.stockNo ?? catalogItems[i]?.stockNo ?? `GAM-STK-${String(i + 1).padStart(4, "0")}`,
+			stockNo:
+				supplyCatalogItems[i]?.stockNo ??
+				catalogItems[i]?.stockNo ??
+				`GAM-STK-${String(i + 1).padStart(4, "0")}`,
 			quantity: String(2 + i),
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
@@ -5965,9 +6493,7 @@ async function bootstrapDatabase() {
 			quantity: rrspRows[i]?.acceptedQty ?? String(9 + i),
 			icsNo: icsRows[i]?.icsNo ?? null,
 			endUser:
-				enduserUsers[i % Math.max(1, enduserUsers.length)]?.name ??
-				userRows[3]?.name ??
-				"End User",
+				enduserUsers[i % Math.max(1, enduserUsers.length)]?.name ?? userRows[3]?.name ?? "End User",
 			remarks: "Returned in serviceable condition",
 			createdAt: plusDays(-(i + 1)),
 			updatedAt: plusDays(-(i + 1)),
@@ -6082,20 +6608,38 @@ async function bootstrapDatabase() {
 		}>
 	> = {
 		PR: [
-			{ sequenceNo: 1, assigneeRole: "supply_property_officer", designationLabel: "Department Head" },
+			{
+				sequenceNo: 1,
+				assigneeRole: "supply_property_officer",
+				designationLabel: "Department Head",
+			},
 			{ sequenceNo: 2, assigneeRole: "accounting_officer", designationLabel: "Finance Head" },
 		],
-		RIS: [{ sequenceNo: 1, assigneeRole: "supply_property_officer", designationLabel: "Department Head" }],
+		RIS: [
+			{
+				sequenceNo: 1,
+				assigneeRole: "supply_property_officer",
+				designationLabel: "Department Head",
+			},
+		],
 		IAR: [
 			{ sequenceNo: 1, assigneeRole: "inspection_officer", designationLabel: "Department Head" },
 			{ sequenceNo: 2, assigneeRole: "accounting_officer", designationLabel: "Finance Head" },
 		],
 		WMR: [
-			{ sequenceNo: 1, assigneeRole: "supply_property_officer", designationLabel: "Department Head" },
+			{
+				sequenceNo: 1,
+				assigneeRole: "supply_property_officer",
+				designationLabel: "Department Head",
+			},
 			{ sequenceNo: 2, assigneeRole: "accounting_officer", designationLabel: "Finance Head" },
 		],
 		LGU_PERMIT: [
-			{ sequenceNo: 1, assigneeRole: "treasury_collections_officer", designationLabel: "Department Head" },
+			{
+				sequenceNo: 1,
+				assigneeRole: "treasury_collections_officer",
+				designationLabel: "Department Head",
+			},
 			{ sequenceNo: 2, assigneeRole: "accounting_officer", designationLabel: "Finance Head" },
 			{ sequenceNo: 3, assigneeRole: "system_admin", designationLabel: "Local Chief Executive" },
 		],
@@ -6205,16 +6749,13 @@ async function bootstrapDatabase() {
 		]
 	})
 
-	const insertedApprovals = await db
-		.insert(documentApprovals)
-		.values(approvalSeedRows)
-		.returning({
-			id: documentApprovals.id,
-			documentType: documentApprovals.documentType,
-			status: documentApprovals.status,
-			workflowId: documentApprovals.workflowId,
-			updatedAt: documentApprovals.updatedAt,
-		})
+	const insertedApprovals = await db.insert(documentApprovals).values(approvalSeedRows).returning({
+		id: documentApprovals.id,
+		documentType: documentApprovals.documentType,
+		status: documentApprovals.status,
+		workflowId: documentApprovals.workflowId,
+		updatedAt: documentApprovals.updatedAt,
+	})
 
 	await db.insert(documentApprovalSteps).values(
 		insertedApprovals.flatMap((approval, i) => {
