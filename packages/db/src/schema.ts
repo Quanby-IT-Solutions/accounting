@@ -954,6 +954,8 @@ export const apInvoiceLines = createTable(
 			.references(() => apInvoices.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		description: t.text("description").notNull(),
+		accountCode: t.text("account_code"),
+		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id, { onDelete: "set null" }),
 		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
 		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
 		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -964,6 +966,8 @@ export const apInvoiceLines = createTable(
 	t => [
 		index("ap_invoice_lines_invoice_idx").on(t.invoiceId),
 		index("ap_invoice_lines_invoice_line_idx").on(t.invoiceId, t.lineNo),
+		index("ap_invoice_lines_account_code_idx").on(t.accountCode),
+		index("ap_invoice_lines_tax_type_idx").on(t.taxTypeId),
 	]
 )
 
@@ -1023,6 +1027,8 @@ export const arInvoiceLines = createTable(
 			.references(() => arInvoices.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
 		description: t.text("description").notNull(),
+		accountCode: t.text("account_code"),
+		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id, { onDelete: "set null" }),
 		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
 		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
 		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -1032,6 +1038,8 @@ export const arInvoiceLines = createTable(
 	t => [
 		index("ar_invoice_lines_invoice_idx").on(t.invoiceId),
 		index("ar_invoice_lines_invoice_line_idx").on(t.invoiceId, t.lineNo),
+		index("ar_invoice_lines_account_code_idx").on(t.accountCode),
+		index("ar_invoice_lines_tax_type_idx").on(t.taxTypeId),
 	]
 )
 

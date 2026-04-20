@@ -4,6 +4,7 @@ const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)
 const QuantityStringSchema = z.string().min(1)
+const AccountCodeSchema = z.string().min(1)
 
 export const arInvoiceStatuses = ["Draft", "Sent", "Partially Paid", "Paid", "Overdue"] as const
 export const ArInvoiceStatusSchema = z.enum(arInvoiceStatuses)
@@ -27,6 +28,8 @@ export const ArInvoiceLineSchema = z.object({
 	id: z.number(),
 	lineNo: z.number(),
 	description: z.string(),
+	accountCode: z.string().nullable(),
+	taxTypeId: z.number().int().positive().nullable(),
 	quantity: QuantityStringSchema,
 	unitPrice: MoneyStringSchema,
 	lineTotal: MoneyStringSchema,
@@ -34,6 +37,8 @@ export const ArInvoiceLineSchema = z.object({
 
 export const CreateArInvoiceLineSchema = z.object({
 	description: z.string().min(1),
+	accountCode: AccountCodeSchema.optional(),
+	taxTypeId: z.number().int().positive().optional(),
 	quantity: QuantityStringSchema,
 	unitPrice: MoneyStringSchema,
 })

@@ -44,6 +44,7 @@ import { rspiReportsContract } from "./rspi-reports/rspi-reports.contract.js"
 import { splcReportsContract } from "./splc-reports/splc-reports.contract.js"
 import { suppliersContract } from "./suppliers/suppliers.contract.js"
 import { supplyPurchaseOrdersContract } from "./supply-purchase-orders/supply-purchase-orders.contract.js"
+import { taxManagementContract } from "./tax-management/tax-management.contract.js"
 import {
 	treasuryBankAccountsContract,
 	treasuryBankTransactionsContract,
@@ -80,6 +81,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		glPeriods: glPeriodsContract,
 		glCurrencies: glCurrenciesContract,
 		glAccountBalances: glAccountBalancesContract,
+		taxManagement: taxManagementContract,
 		treasuryBankAccounts: treasuryBankAccountsContract,
 		treasuryBankTransactions: treasuryBankTransactionsContract,
 		treasuryCashPosition: treasuryCashPositionContract,

@@ -1,0 +1,153 @@
+import { z } from "zod"
+
+const DateTimeStringSchema = z.string()
+const MoneyStringSchema = z.string().min(1)
+const MonthPeriodSchema = z.string().regex(/^\d{4}-\d{2}$/)
+
+export const TaxApplicabilitySchema = z.enum(["AP", "AR", "Payroll", "All"])
+export const TaxComputationStatusSchema = z.enum(["Draft", "Filed", "Paid"])
+export const TaxValidationIssueSourceSchema = z.enum(["AP", "AR"])
+
+export const TaxTypeSchema = z.object({
+	id: z.number(),
+	code: z.string(),
+	name: z.string(),
+	rate: MoneyStringSchema,
+	applicability: TaxApplicabilitySchema,
+	isActive: z.boolean(),
+	createdAt: DateTimeStringSchema,
+	updatedAt: DateTimeStringSchema,
+})
+
+export const ListTaxTypesSchema = z.object({
+	search: z.string().optional(),
+	isActive: z.boolean().optional(),
+	applicability: TaxApplicabilitySchema.optional(),
+})
+
+export const CreateTaxTypeSchema = z.object({
+	code: z.string().min(1),
+	name: z.string().min(1),
+	rate: MoneyStringSchema,
+	applicability: TaxApplicabilitySchema,
+	isActive: z.boolean().optional(),
+})
+
+export const UpdateTaxTypeSchema = z.object({
+	id: z.number().int().positive(),
+	code: z.string().min(1),
+	name: z.string().min(1),
+	rate: MoneyStringSchema,
+	applicability: TaxApplicabilitySchema,
+	isActive: z.boolean(),
+})
+
+export const TaxTypeIdSchema = z.object({
+	id: z.number().int().positive(),
+})
+
+export const TaxTemplateSchema = z.object({
+	id: z.number(),
+	name: z.string(),
+	taxTypeId: z.number().int().positive(),
+	taxTypeCode: z.string(),
+	taxTypeName: z.string(),
+	taxRate: MoneyStringSchema,
+	applicability: TaxApplicabilitySchema,
+	applicableAccountCodes: z.array(z.string()),
+	description: z.string().nullable(),
+	isActive: z.boolean(),
+	createdAt: DateTimeStringSchema,
+	updatedAt: DateTimeStringSchema,
+})
+
+export const ListTaxTemplatesSchema = z.object({
+	search: z.string().optional(),
+	isActive: z.boolean().optional(),
+	taxTypeId: z.number().int().positive().optional(),
+})
+
+export const CreateTaxTemplateSchema = z.object({
+	name: z.string().min(1),
+	taxTypeId: z.number().int().positive(),
+	applicableAccountCodes: z.array(z.string().min(1)).min(1),
+	description: z.string().optional(),
+	isActive: z.boolean().optional(),
+})
+
+export const UpdateTaxTemplateSchema = z.object({
+	id: z.number().int().positive(),
+	name: z.string().min(1),
+	taxTypeId: z.number().int().positive(),
+	applicableAccountCodes: z.array(z.string().min(1)).min(1),
+	description: z.string().optional(),
+	isActive: z.boolean(),
+})
+
+export const TaxTemplateIdSchema = z.object({
+	id: z.number().int().positive(),
+})
+
+export const TaxComputationRecordSchema = z.object({
+	id: z.number(),
+	referenceNo: z.string(),
+	period: MonthPeriodSchema,
+	fiscalYear: z.string().nullable(),
+	taxTypeId: z.number().int().positive(),
+	taxTypeCode: z.string(),
+	taxTypeName: z.string(),
+	taxRate: MoneyStringSchema,
+	taxableAmount: MoneyStringSchema,
+	computedTax: MoneyStringSchema,
+	adjustments: MoneyStringSchema,
+	finalTax: MoneyStringSchema,
+	status: TaxComputationStatusSchema,
+	createdAt: DateTimeStringSchema,
+	updatedAt: DateTimeStringSchema,
+})
+
+export const TaxComputationValidationIssueSchema = z.object({
+	source: TaxValidationIssueSourceSchema,
+	invoiceId: z.number().int().positive(),
+	invoiceNo: z.string(),
+	lineId: z.number().int().positive(),
+	lineNo: z.number().int().positive(),
+	accountCode: z.string().nullable(),
+	message: z.string(),
+	expectedTaxTypeId: z.number().int().positive().nullable(),
+	assignedTaxTypeId: z.number().int().positive().nullable(),
+	period: MonthPeriodSchema,
+})
+
+export const TaxComputationResultSchema = z.object({
+	record: TaxComputationRecordSchema,
+	validationIssues: z.array(TaxComputationValidationIssueSchema),
+	matchedLineCount: z.number().int().nonnegative(),
+})
+
+export const ListTaxComputationsSchema = z.object({
+	search: z.string().optional(),
+	status: TaxComputationStatusSchema.optional(),
+	taxTypeId: z.number().int().positive().optional(),
+	period: MonthPeriodSchema.optional(),
+})
+
+export const CreateTaxComputationSchema = z.object({
+	period: MonthPeriodSchema,
+	taxTypeId: z.number().int().positive(),
+	adjustments: MoneyStringSchema.optional(),
+	fiscalYear: z.string().optional(),
+})
+
+export const UpdateTaxComputationStatusSchema = z.object({
+	id: z.number().int().positive(),
+	status: TaxComputationStatusSchema,
+})
+
+export type TaxApplicability = z.infer<typeof TaxApplicabilitySchema>
+export type TaxComputationStatus = z.infer<typeof TaxComputationStatusSchema>
+export type TaxType = z.infer<typeof TaxTypeSchema>
+export type TaxTemplate = z.infer<typeof TaxTemplateSchema>
+export type TaxComputationRecord = z.infer<typeof TaxComputationRecordSchema>
+export type TaxComputationValidationIssue = z.infer<typeof TaxComputationValidationIssueSchema>
+export type TaxComputationResult = z.infer<typeof TaxComputationResultSchema>
