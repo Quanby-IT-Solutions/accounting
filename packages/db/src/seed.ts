@@ -15,6 +15,9 @@ import {
 	apPayments,
 	approvalWorkflows,
 	approvalWorkflowSteps,
+	arInvoiceLines,
+	arInvoices,
+	arPayments,
 	auditReportLineItems,
 	auditReportRecords,
 	budgetAllocationLineItems,
@@ -2813,6 +2816,97 @@ const accountsPayablePaymentSeedTemplates = [
 		recordedById: userRows[4]?.id ?? primaryUserId,
 		createdAt: plusDays(-1),
 		updatedAt: plusDays(-1),
+	},
+] as const
+
+const accountsReceivableInvoiceSeedTemplates = [
+	{
+		invoiceNo: `ARINV-${currentFiscalYear}-0001`,
+		memberCustomerName: "Northern Luzon Members Cooperative",
+		creditLimit: "60000.00",
+		invoiceDate: plusDays(-8),
+		dueDate: plusDays(7),
+		paymentTerms: "Net 15",
+		status: "Sent",
+		amountPaid: "0.00",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-8),
+		updatedAt: plusDays(-6),
+		lineItems: [
+			{
+				description: "Crop insurance premium billing — wet season coverage",
+				quantity: "1.00",
+				unitPrice: "45000.00",
+				lineTotal: "45000.00",
+			},
+			{
+				description: "Policy issuance and enrollment support services",
+				quantity: "1.00",
+				unitPrice: "23500.00",
+				lineTotal: "23500.00",
+			},
+		],
+	},
+	{
+		invoiceNo: `ARINV-${currentFiscalYear}-0002`,
+		memberCustomerName: "Nueva Ecija Provincial Agricultural Federation",
+		creditLimit: "75000.00",
+		invoiceDate: plusDays(-15),
+		dueDate: plusDays(5),
+		paymentTerms: "Net 20",
+		status: "Partially Paid",
+		amountPaid: "25000.00",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-15),
+		updatedAt: plusDays(-2),
+		lineItems: [
+			{
+				description: "Premium assessment for irrigated rice coverage",
+				quantity: "1.00",
+				unitPrice: "40000.00",
+				lineTotal: "40000.00",
+			},
+			{
+				description: "Enrollment processing and beneficiary validation",
+				quantity: "1.00",
+				unitPrice: "20000.00",
+				lineTotal: "20000.00",
+			},
+		],
+	},
+	{
+		invoiceNo: `ARINV-${currentFiscalYear}-0003`,
+		memberCustomerName: "Union of Municipal Water Districts",
+		creditLimit: "100000.00",
+		invoiceDate: plusDays(-35),
+		dueDate: plusDays(-5),
+		paymentTerms: "Net 30",
+		status: "Overdue",
+		amountPaid: "0.00",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-35),
+		updatedAt: plusDays(-3),
+		lineItems: [
+			{
+				description: "Annual receivables billing for agency-led member protection program",
+				quantity: "1.00",
+				unitPrice: "92000.00",
+				lineTotal: "92000.00",
+			},
+		],
+	},
+] as const
+
+const accountsReceivablePaymentSeedTemplates = [
+	{
+		invoiceNo: `ARINV-${currentFiscalYear}-0002`,
+		paymentDate: plusDays(-2),
+		amountPaid: "25000.00",
+		paymentMethod: "Bank Transfer",
+		receiptNo: `OR-${currentFiscalYear}-0001`,
+		recordedById: userRows[4]?.id ?? primaryUserId,
+		createdAt: plusDays(-2),
+		updatedAt: plusDays(-2),
 	},
 ] as const
 
@@ -6388,6 +6482,67 @@ async function bootstrapDatabase() {
 					.toFixed(2),
 				paymentMethod: payment.paymentMethod,
 				bankReference: payment.bankReference,
+				recordedById: payment.recordedById,
+				createdAt: payment.createdAt,
+				updatedAt: payment.updatedAt,
+			}
+		})
+	)
+
+	const insertedArInvoices = await db
+		.insert(arInvoices)
+		.values(
+			accountsReceivableInvoiceSeedTemplates.map(invoice => ({
+				invoiceNo: invoice.invoiceNo,
+				memberCustomerName: invoice.memberCustomerName,
+				creditLimit: invoice.creditLimit,
+				invoiceDate: invoice.invoiceDate,
+				dueDate: invoice.dueDate,
+				paymentTerms: invoice.paymentTerms,
+				totalAmount: invoice.lineItems
+					.reduce((sum, line) => sum + Number(line.lineTotal), 0)
+					.toFixed(2),
+				amountPaid: invoice.amountPaid,
+				status: invoice.status,
+				fiscalYear: invoice.fiscalYear,
+				createdAt: invoice.createdAt,
+				updatedAt: invoice.updatedAt,
+			}))
+		)
+		.returning({ id: arInvoices.id, invoiceNo: arInvoices.invoiceNo })
+	const arInvoiceIdByNo = new Map(
+		insertedArInvoices.map(invoice => [invoice.invoiceNo, invoice.id])
+	)
+
+	await db.insert(arInvoiceLines).values(
+		accountsReceivableInvoiceSeedTemplates.flatMap(invoice => {
+			const invoiceId = arInvoiceIdByNo.get(invoice.invoiceNo)
+			if (!invoiceId) return []
+
+			return invoice.lineItems.map((line, index) => ({
+				invoiceId,
+				lineNo: index + 1,
+				description: line.description,
+				quantity: line.quantity,
+				unitPrice: line.unitPrice,
+				lineTotal: line.lineTotal,
+				createdAt: invoice.createdAt,
+				updatedAt: invoice.updatedAt,
+			}))
+		})
+	)
+
+	await db.insert(arPayments).values(
+		accountsReceivablePaymentSeedTemplates.flatMap(payment => {
+			const invoiceId = arInvoiceIdByNo.get(payment.invoiceNo)
+			if (!invoiceId) return []
+
+			return {
+				paymentDate: payment.paymentDate,
+				invoiceId,
+				amountPaid: payment.amountPaid,
+				paymentMethod: payment.paymentMethod,
+				receiptNo: payment.receiptNo,
 				recordedById: payment.recordedById,
 				createdAt: payment.createdAt,
 				updatedAt: payment.updatedAt,

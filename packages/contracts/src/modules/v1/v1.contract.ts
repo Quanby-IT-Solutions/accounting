@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract"
 
 import { apInvoicesContract } from "./accounts-payable/accounts-payable.contract.js"
+import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
 import { auditReportsContract } from "./audit-reports/audit-reports.contract.js"
 import { budgetAllocationsContract } from "./budget-allocations/budget-allocations.contract.js"
@@ -55,6 +56,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		example: v1Example,
 		users: usersContract,
 		apInvoices: apInvoicesContract,
+		arInvoices: arInvoicesContract,
 		dashboard: dashboardContract,
 		approvalSequence: approvalSequenceContract,
 		documentApprovals: documentApprovalsContract,
