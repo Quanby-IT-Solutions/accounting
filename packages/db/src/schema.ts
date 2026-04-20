@@ -933,6 +933,7 @@ export const apInvoices = createTable(
 		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		status: t.text("status").notNull().default("Pending"),
 		fiscalYear: t.text("fiscal_year"),
+		discrepancyNotes: t.text("discrepancy_notes"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),

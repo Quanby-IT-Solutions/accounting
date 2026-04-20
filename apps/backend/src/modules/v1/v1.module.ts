@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common"
 
+import { AccountsPayableModule } from "./accounts-payable/accounts-payable.module"
 import { ApprovalSequenceModule } from "./approval-sequence/approval-sequence.module"
 import { DashboardSnapshotModule } from "./dashboard-snapshot/dashboard-snapshot.module"
 import { DepartmentsModule } from "./departments/departments.module"
@@ -25,6 +26,7 @@ import { UsersModule } from "./users/users.module"
 		UsersModule,
 		DepartmentsModule,
 		ItemsModule,
+		AccountsPayableModule,
 		FinanceCoreModule,
 		GeneralLedgerModule,
 		GamStateModule,

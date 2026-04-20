@@ -10,6 +10,9 @@ import { and, eq, inArray, like, sql } from "drizzle-orm"
 import { createDBClient } from "./client.js"
 import {
 	accounts,
+	apInvoiceLines,
+	apInvoices,
+	apPayments,
 	approvalWorkflows,
 	approvalWorkflowSteps,
 	auditReportLineItems,
@@ -2740,6 +2743,78 @@ const supplyPurchaseOrderSeedTemplates = [
 		})),
 	},
 ]
+
+const accountsPayableInvoiceSeedTemplates = [
+	{
+		invoiceNo: `APINV-${currentFiscalYear}-0001`,
+		supplierName: supplierSeedRows[0]?.name ?? "ABC Office Supplies, Inc.",
+		poReference: supplyPurchaseOrderSeedTemplates[0]?.poNo ?? `GAM-PO-${currentFiscalYear}-0001`,
+		invoiceDate: plusDays(-6),
+		dueDate: plusDays(10),
+		status: "Pending",
+		fiscalYear: String(currentFiscalYear),
+		discrepancyNotes: null,
+		createdAt: plusDays(-6),
+		updatedAt: plusDays(-4),
+		lineItems: (supplyPurchaseOrderSeedTemplates[0]?.lineItems ?? []).map(line => ({
+			description: line.itemDescription,
+			quantity: line.quantity,
+			unitPrice: line.unitPrice,
+			lineTotal: line.lineTotal,
+			remarks: "Awaiting PO match confirmation.",
+		})),
+	},
+	{
+		invoiceNo: `APINV-${currentFiscalYear}-0002`,
+		supplierName: supplierSeedRows[3]?.name ?? "National Office Traders",
+		poReference: supplyPurchaseOrderSeedTemplates[2]?.poNo ?? `GAM-PO-${currentFiscalYear}-0003`,
+		invoiceDate: plusDays(-14),
+		dueDate: plusDays(-2),
+		status: "Matched",
+		fiscalYear: String(currentFiscalYear),
+		discrepancyNotes: null,
+		createdAt: plusDays(-14),
+		updatedAt: plusDays(-10),
+		lineItems: (supplyPurchaseOrderSeedTemplates[2]?.lineItems ?? []).map(line => ({
+			description: line.itemDescription,
+			quantity: line.quantity,
+			unitPrice: line.unitPrice,
+			lineTotal: line.lineTotal,
+			remarks: "Matched against completed supply PO.",
+		})),
+	},
+	{
+		invoiceNo: `APINV-${currentFiscalYear}-0003`,
+		supplierName: supplierSeedRows[2]?.name ?? "TechPro Solutions, Inc.",
+		poReference: supplyPurchaseOrderSeedTemplates[1]?.poNo ?? `GAM-PO-${currentFiscalYear}-0002`,
+		invoiceDate: plusDays(-9),
+		dueDate: plusDays(1),
+		status: "Paid",
+		fiscalYear: String(currentFiscalYear),
+		discrepancyNotes: null,
+		createdAt: plusDays(-9),
+		updatedAt: plusDays(-1),
+		lineItems: (supplyPurchaseOrderSeedTemplates[1]?.lineItems ?? []).map(line => ({
+			description: line.itemDescription,
+			quantity: line.quantity,
+			unitPrice: line.unitPrice,
+			lineTotal: line.lineTotal,
+			remarks: "Cleared for electronic payment release.",
+		})),
+	},
+] as const
+
+const accountsPayablePaymentSeedTemplates = [
+	{
+		invoiceNo: `APINV-${currentFiscalYear}-0003`,
+		paymentDate: plusDays(-1),
+		paymentMethod: "Electronic",
+		bankReference: `LBP-AP-${currentFiscalYear}-0001`,
+		recordedById: userRows[4]?.id ?? primaryUserId,
+		createdAt: plusDays(-1),
+		updatedAt: plusDays(-1),
+	},
+] as const
 
 const deliveryReceiptSeedTemplates = [
 	{
@@ -6251,6 +6326,72 @@ async function bootstrapDatabase() {
 				createdAt: order.createdAt,
 				updatedAt: order.updatedAt,
 			}))
+		})
+	)
+
+	const insertedApInvoices = await db
+		.insert(apInvoices)
+		.values(
+			accountsPayableInvoiceSeedTemplates.map(invoice => ({
+				invoiceNo: invoice.invoiceNo,
+				supplierId: supplierIdByName.get(invoice.supplierName) ?? null,
+				poReference: invoice.poReference,
+				invoiceDate: invoice.invoiceDate,
+				dueDate: invoice.dueDate,
+				totalAmount: invoice.lineItems
+					.reduce((sum, line) => sum + Number(line.lineTotal), 0)
+					.toFixed(2),
+				status: invoice.status,
+				fiscalYear: invoice.fiscalYear,
+				discrepancyNotes: invoice.discrepancyNotes,
+				createdAt: invoice.createdAt,
+				updatedAt: invoice.updatedAt,
+			}))
+		)
+		.returning({ id: apInvoices.id, invoiceNo: apInvoices.invoiceNo })
+	const apInvoiceIdByNo = new Map(
+		insertedApInvoices.map(invoice => [invoice.invoiceNo, invoice.id])
+	)
+
+	await db.insert(apInvoiceLines).values(
+		accountsPayableInvoiceSeedTemplates.flatMap(invoice => {
+			const invoiceId = apInvoiceIdByNo.get(invoice.invoiceNo)
+			if (!invoiceId) return []
+
+			return invoice.lineItems.map((line, index) => ({
+				invoiceId,
+				lineNo: index + 1,
+				description: line.description,
+				quantity: line.quantity,
+				unitPrice: line.unitPrice,
+				lineTotal: line.lineTotal,
+				remarks: line.remarks,
+				createdAt: invoice.createdAt,
+				updatedAt: invoice.updatedAt,
+			}))
+		})
+	)
+
+	await db.insert(apPayments).values(
+		accountsPayablePaymentSeedTemplates.flatMap(payment => {
+			const invoiceId = apInvoiceIdByNo.get(payment.invoiceNo)
+			const invoiceSeed = accountsPayableInvoiceSeedTemplates.find(
+				invoice => invoice.invoiceNo === payment.invoiceNo
+			)
+			if (!invoiceId || !invoiceSeed) return []
+
+			return {
+				paymentDate: payment.paymentDate,
+				invoiceId,
+				amountPaid: invoiceSeed.lineItems
+					.reduce((sum, line) => sum + Number(line.lineTotal), 0)
+					.toFixed(2),
+				paymentMethod: payment.paymentMethod,
+				bankReference: payment.bankReference,
+				recordedById: payment.recordedById,
+				createdAt: payment.createdAt,
+				updatedAt: payment.updatedAt,
+			}
 		})
 	)
 
