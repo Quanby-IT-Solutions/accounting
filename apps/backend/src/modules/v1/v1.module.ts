@@ -8,6 +8,7 @@ import { ExamplesModule } from "./examples/examples.module"
 import { FinanceCoreModule } from "./finance-core/finance-core.module"
 import { GamDocumentsModule } from "./gam-documents/gam-documents.module"
 import { GamStateModule } from "./gam-state/gam-state.module"
+import { GeneralLedgerModule } from "./general-ledger/general-ledger.module"
 import { HealthModule } from "./health/health.module"
 import { InventoryBatchesModule } from "./inventory-batches/inventory-batches.module"
 import { ItemsModule } from "./items/items.module"
@@ -25,6 +26,7 @@ import { UsersModule } from "./users/users.module"
 		DepartmentsModule,
 		ItemsModule,
 		FinanceCoreModule,
+		GeneralLedgerModule,
 		GamStateModule,
 		GamDocumentsModule,
 		PagesModule,

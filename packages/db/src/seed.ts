@@ -35,6 +35,10 @@ import {
 	gamActivityLogs,
 	gamFieldRegistry,
 	gamPageCollections,
+	glCurrencies,
+	glJournalEntries,
+	glJournalEntryLines,
+	glPeriods,
 	iirupReportItems,
 	iirupReports,
 	iiruspReportItems,
@@ -118,6 +122,8 @@ const financeFiscalYearSeed = [
 	String(currentFiscalYear + 1),
 ]
 const plusDays = (days: number) => new Date(now.getTime() + days * 24 * 60 * 60 * 1000)
+const toUtcDate = (year: number, month: number, day: number) =>
+	new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0))
 
 const departmentCatalog = [
 	{ name: "General Services", deptCode: "GS-01" },
@@ -2036,7 +2042,40 @@ function getFinanceChartClassification(referenceNo: string) {
 	return "Finance Core"
 }
 
-const financeChartAccountRows = Array.from(
+const glSeedChartAccounts = [
+	{
+		accountCode: "10101010",
+		title: "Cash in Bank - Local Currency, Current Account",
+		classification: "Asset",
+	},
+	{ accountCode: "10104040", title: "Accounts Receivable", classification: "Asset" },
+	{
+		accountCode: "10301010",
+		title: "Office Supplies Inventory",
+		classification: "Asset",
+	},
+	{ accountCode: "10605030", title: "Office Equipment", classification: "Asset" },
+	{ accountCode: "20101010", title: "Accounts Payable", classification: "Liability" },
+	{
+		accountCode: "20201010",
+		title: "Due to Officers and Employees",
+		classification: "Liability",
+	},
+	{ accountCode: "30101010", title: "Government Equity", classification: "Equity" },
+	{ accountCode: "40201010", title: "Business Tax Collections", classification: "Revenue" },
+	{
+		accountCode: "50101010",
+		title: "Salaries and Wages - Regular",
+		classification: "Expense",
+	},
+	{
+		accountCode: "50203010",
+		title: "Office Supplies and Materials Expenses",
+		classification: "Expense",
+	},
+] as const
+
+const derivedFinanceChartAccountRows = Array.from(
 	new Map(
 		[...lguFmsSeedRecords, ...financeCoreSeedRecords].flatMap(record =>
 			record.lineItems.map(item => [
@@ -2055,6 +2094,186 @@ const financeChartAccountRows = Array.from(
 			])
 		)
 	).values()
+)
+
+const financeChartAccountRows = Array.from(
+	new Map([
+		...derivedFinanceChartAccountRows.map(row => [row.accountCode, row] as const),
+		...glSeedChartAccounts.map(
+			row =>
+				[
+					row.accountCode,
+					{
+						accountCode: row.accountCode,
+						title: row.title,
+						classification: row.classification,
+						isActive: true,
+						createdAt: plusDays(-30),
+						updatedAt: plusDays(-1),
+					},
+				] as const
+		),
+	]).values()
+)
+
+const glCurrencySeedRows = [
+	{
+		currencyCode: "PHP",
+		name: "Philippine Peso",
+		exchangeRateToPhp: "1.000000",
+		isBase: true,
+		isActive: true,
+		createdAt: plusDays(-30),
+		updatedAt: plusDays(-1),
+	},
+	{
+		currencyCode: "USD",
+		name: "US Dollar",
+		exchangeRateToPhp: "56.250000",
+		isBase: false,
+		isActive: true,
+		createdAt: plusDays(-30),
+		updatedAt: plusDays(-1),
+	},
+	{
+		currencyCode: "EUR",
+		name: "Euro",
+		exchangeRateToPhp: "61.400000",
+		isBase: false,
+		isActive: true,
+		createdAt: plusDays(-30),
+		updatedAt: plusDays(-1),
+	},
+] as const
+
+const glPeriodSeedDefinitions = [
+	{
+		key: "closed",
+		fiscalYear: String(currentFiscalYear),
+		periodNo: 1,
+		label: `January ${currentFiscalYear}`,
+		status: "Closed" as const,
+		closedAt: plusDays(-45),
+		closedById: approverUserId,
+		createdAt: plusDays(-70),
+		updatedAt: plusDays(-45),
+	},
+	{
+		key: "open",
+		fiscalYear: String(currentFiscalYear),
+		periodNo: 2,
+		label: `February ${currentFiscalYear}`,
+		status: "Open" as const,
+		closedAt: null,
+		closedById: null,
+		createdAt: plusDays(-40),
+		updatedAt: plusDays(-3),
+	},
+] as const
+
+const glPeriodLabelByKey = new Map(
+	glPeriodSeedDefinitions.map(period => [period.key, period.label] as const)
+)
+
+const glJournalEntrySeedDefinitions = [
+	{
+		referenceNo: `JE-${currentFiscalYear}-0001`,
+		entryDate: toUtcDate(currentFiscalYear, 1, 15),
+		description: "To record office supplies issued to operations.",
+		periodKey: "closed",
+		currencyCode: "PHP",
+		exchangeRate: "1.000000",
+		status: "Posted" as const,
+		fiscalYear: String(currentFiscalYear),
+		createdById: preparerUserId,
+		createdAt: plusDays(-52),
+		updatedAt: plusDays(-44),
+		lines: [
+			{
+				accountCode: "50203010",
+				debitAmount: "48500.00",
+				creditAmount: "0.00",
+				currencyAmount: "48500.00",
+				remarks: "Office supplies consumed for January operations",
+			},
+			{
+				accountCode: "10101010",
+				debitAmount: "0.00",
+				creditAmount: "48500.00",
+				currencyAmount: "48500.00",
+				remarks: "Cash disbursement through current account",
+			},
+		],
+	},
+	{
+		referenceNo: `JE-${currentFiscalYear}-0002`,
+		entryDate: toUtcDate(currentFiscalYear, 2, 10),
+		description: "To recognize office equipment acquisition on credit.",
+		periodKey: "open",
+		currencyCode: "PHP",
+		exchangeRate: "1.000000",
+		status: "Posted" as const,
+		fiscalYear: String(currentFiscalYear),
+		createdById: preparerUserId,
+		createdAt: plusDays(-28),
+		updatedAt: plusDays(-12),
+		lines: [
+			{
+				accountCode: "10605030",
+				debitAmount: "125000.00",
+				creditAmount: "0.00",
+				currencyAmount: "125000.00",
+				remarks: "Capitalized office equipment acquisition",
+			},
+			{
+				accountCode: "10301010",
+				debitAmount: "15000.00",
+				creditAmount: "0.00",
+				currencyAmount: "15000.00",
+				remarks: "Initial related supplies stocked with the equipment rollout",
+			},
+			{
+				accountCode: "20101010",
+				debitAmount: "0.00",
+				creditAmount: "140000.00",
+				currencyAmount: "140000.00",
+				remarks: "Liability to supplier pending invoice settlement",
+			},
+		],
+	},
+	{
+		referenceNo: `JE-${currentFiscalYear}-0003`,
+		entryDate: toUtcDate(currentFiscalYear, 2, 20),
+		description: "To accrue payroll obligations for late-February processing.",
+		periodKey: "open",
+		currencyCode: "USD",
+		exchangeRate: "56.250000",
+		status: "Draft" as const,
+		fiscalYear: String(currentFiscalYear),
+		createdById: preparerUserId,
+		createdAt: plusDays(-8),
+		updatedAt: plusDays(-2),
+		lines: [
+			{
+				accountCode: "50101010",
+				debitAmount: "84375.00",
+				creditAmount: "0.00",
+				currencyAmount: "1500.00",
+				remarks: "Accrued payroll expense pending final payout schedule",
+			},
+			{
+				accountCode: "20201010",
+				debitAmount: "0.00",
+				creditAmount: "84375.00",
+				currencyAmount: "1500.00",
+				remarks: "Payroll obligation payable to employees",
+			},
+		],
+	},
+] as const
+
+const glJournalLineAccountCodes = Array.from(
+	new Set(glJournalEntrySeedDefinitions.flatMap(entry => entry.lines.map(line => line.accountCode)))
 )
 
 const lguFmsRecordRows = lguFmsSeedRecords.map(record => ({
@@ -5833,6 +6052,67 @@ async function bootstrapDatabase() {
 	await db.insert(financeFiscalYears).values(financeFiscalYearRows)
 	await db.insert(financeFundSources).values(financeFundSourceRows)
 	await db.insert(financeChartAccounts).values(financeChartAccountRows)
+	await db.insert(glCurrencies).values([...glCurrencySeedRows])
+	await db
+		.insert(glPeriods)
+		.values(glPeriodSeedDefinitions.map(({ key: _key, ...period }) => period))
+
+	const glJournalAccountRows = await db
+		.select({ id: financeChartAccounts.id, accountCode: financeChartAccounts.accountCode })
+		.from(financeChartAccounts)
+		.where(inArray(financeChartAccounts.accountCode, glJournalLineAccountCodes))
+	const glJournalAccountIdByCode = new Map(
+		glJournalAccountRows.map(row => [row.accountCode, row.id] as const)
+	)
+
+	for (const accountCode of glJournalLineAccountCodes) {
+		if (!glJournalAccountIdByCode.has(accountCode)) {
+			throw new Error(`Missing seeded GL chart account for ${accountCode}`)
+		}
+	}
+
+	const insertedGlJournalEntries = await db
+		.insert(glJournalEntries)
+		.values(
+			glJournalEntrySeedDefinitions.map(entry => ({
+				entryDate: entry.entryDate,
+				description: entry.description,
+				referenceNo: entry.referenceNo,
+				period: glPeriodLabelByKey.get(entry.periodKey) ?? entry.periodKey,
+				currencyCode: entry.currencyCode,
+				exchangeRate: entry.exchangeRate,
+				status: entry.status,
+				fiscalYear: entry.fiscalYear,
+				createdById: entry.createdById,
+				createdAt: entry.createdAt,
+				updatedAt: entry.updatedAt,
+			}))
+		)
+		.returning({ id: glJournalEntries.id, referenceNo: glJournalEntries.referenceNo })
+	const glJournalEntryIdByReferenceNo = new Map(
+		insertedGlJournalEntries.map(entry => [entry.referenceNo, entry.id] as const)
+	)
+
+	await db.insert(glJournalEntryLines).values(
+		glJournalEntrySeedDefinitions.flatMap(entry => {
+			const entryId = glJournalEntryIdByReferenceNo.get(entry.referenceNo)
+			if (!entryId) {
+				throw new Error(`Missing seeded GL journal entry for ${entry.referenceNo}`)
+			}
+
+			return entry.lines.map((line, index) => ({
+				entryId,
+				lineNo: index + 1,
+				accountId: glJournalAccountIdByCode.get(line.accountCode) ?? null,
+				debitAmount: line.debitAmount,
+				creditAmount: line.creditAmount,
+				currencyAmount: line.currencyAmount,
+				remarks: line.remarks,
+				createdAt: entry.createdAt,
+				updatedAt: entry.updatedAt,
+			}))
+		})
+	)
 
 	await insertFinanceDomainSeed({
 		recordsTable: budgetProposalRecords,

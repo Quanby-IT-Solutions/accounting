@@ -1,1249 +1,1747 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
-import {
-	Calendar03Icon,
-	CheckmarkCircle02Icon,
-	File01Icon,
-	NoteIcon,
-	TimeQuarterPassIcon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { format } from "date-fns"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 import type { AppCapability } from "@repo/contracts"
 
-import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import { Calendar } from "@/core/components/ui/calendar"
 import { Input } from "@/core/components/ui/input"
-import { Popover, PopoverContent, PopoverTrigger } from "@/core/components/ui/popover"
-import { StepperTabs } from "@/core/components/ui/stepper-tabs"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
-import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
-import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
-
+import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import {
-	ClientDetailsOverlay,
-	DEFAULT_COA_ACCOUNTS,
-	DEFAULT_TAX_CLIENTS,
-	getAccountTypeClass,
-	type ChartOfAccount,
-	type TaxClient,
-} from "../../chart-of-accounts/components/chart-of-accounts-workbench"
+	useCloseGlPeriodMutation,
+	useCreateGlChartAccountMutation,
+	useCreateGlCurrencyMutation,
+	useCreateGlJournalEntryMutation,
+	useCreateGlPeriodMutation,
+	useDeactivateGlChartAccountMutation,
+	useDeleteGlCurrencyMutation,
+	useDeleteGlJournalEntryMutation,
+	useGlAccountBalanceTrendQuery,
+	useGlChartAccountsQuery,
+	useGlCurrenciesQuery,
+	useGlJournalEntriesQuery,
+	useGlPeriodsQuery,
+	useOpenGlPeriodMutation,
+	usePostGlJournalEntryMutation,
+	useUpdateGlChartAccountMutation,
+	useUpdateGlCurrencyMutation,
+	useUpdateGlJournalEntryMutation,
+	type GlAccountBalanceTrend,
+	type GlChartAccount,
+	type GlCurrency,
+	type GlJournalEntry,
+	type GlPeriod,
+} from "@/features/general-ledger/api/use-general-ledger"
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+const CHART_ACCOUNT_CLASSIFICATIONS = [
+	"Asset",
+	"Liability",
+	"Equity",
+	"Revenue",
+	"Expense",
+	"Other",
+] as const
 
-const STATUS_OPTIONS = [
-	"Draft",
-	"Open",
-	"In Progress",
-	"Pending Review",
-	"For Approval",
-	"Approved",
-	"Posted",
-	"Closed",
-]
+const JOURNAL_STATUS_OPTIONS = ["All", "Draft", "Posted"] as const
 
-type GLStatusFilter = "All" | "Draft" | "Execution" | "Review" | "Approved" | "Closed"
+type NoticeState = {
+	tone: "success" | "error"
+	message: string
+} | null
 
-type GeneralLedgerEntry = {
-	id: string
-	referenceNo: string
-	date: string
-	description: string
-	debit: string
-	credit: string
-	journalReference: string
+type ChartAccountFormState = {
+	id: number | null
 	accountCode: string
-	status: string
-	notes: string
-	clientId?: string
-	clientName?: string
+	title: string
+	classification: (typeof CHART_ACCOUNT_CLASSIFICATIONS)[number]
+	isActive: boolean
 }
 
-type GeneralLedgerMetadata = {
-	accountName: string
-	accountNumber: string
-	journalPeriod: string
+type CurrencyFormState = {
+	editingCurrencyCode: string | null
+	currencyCode: string
+	name: string
+	exchangeRateToPhp: string
+	isBase: boolean
+	isActive: boolean
 }
 
-type GLEntryDraft = {
-	date: string
+type PeriodFormState = {
+	fiscalYear: string
+	periodNo: string
+	label: string
+}
+
+type JournalLineFormState = {
+	localId: string
+	accountId: string
+	debitAmount: string
+	creditAmount: string
+	remarks: string
+}
+
+type JournalFormState = {
+	id: number | null
+	entryDate: string
 	description: string
-	debit: string
-	credit: string
-	journalReference: string
-	accountCode: string
-	status: string
-	notes: string
-	clientId: string
-	clientName: string
+	periodId: string
+	currencyCode: string
+	lines: JournalLineFormState[]
 }
 
-// ─── Default data ─────────────────────────────────────────────────────────────
-
-const DEFAULT_METADATA: GeneralLedgerMetadata = {
-	accountName: "General Operations Fund",
-	accountNumber: "1000-001",
-	journalPeriod: "2026",
+function extractUserId(user: unknown): string | undefined {
+	if (!user || typeof user !== "object" || !("id" in user)) return undefined
+	const id = (user as { id?: unknown }).id
+	return typeof id === "string" && id.trim().length > 0 ? id.trim() : undefined
 }
 
-const DEFAULT_ENTRIES: GeneralLedgerEntry[] = [
-	{
-		id: "gl-default-001",
-		referenceNo: "GL-2026-0001",
-		date: "01/01/2026",
-		description: "Initial Investment",
-		debit: "$10,000",
-		credit: "",
-		journalReference: "JE-2026-0001",
-		accountCode: "1000",
-		status: "Approved",
-		notes: "Opening balance entry.",
-		clientId: "client-004",
-		clientName: "LGU Employee Services Fund",
-	},
-	{
-		id: "gl-default-002",
-		referenceNo: "GL-2026-0002",
-		date: "01/05/2026",
-		description: "Purchase of Desk",
-		debit: "$500",
-		credit: "",
-		journalReference: "JE-2026-0002",
-		accountCode: "1500",
-		status: "Posted",
-		notes: "Office equipment acquisition.",
-		clientId: "client-001",
-		clientName: "Apex Office Solutions, Inc.",
-	},
-	{
-		id: "gl-default-003",
-		referenceNo: "GL-2026-0003",
-		date: "01/15/2026",
-		description: "Monthly Rent Payment",
-		debit: "",
-		credit: "$1,000",
-		journalReference: "JE-2026-0003",
-		accountCode: "5010",
-		status: "Posted",
-		notes: "Monthly office rent.",
-		clientId: "client-005",
-		clientName: "Metro Building Maintenance Co.",
-	},
-	{
-		id: "gl-default-004",
-		referenceNo: "GL-2026-0004",
-		date: "01/15/2026",
-		description: "Payment to Supplier",
-		debit: "",
-		credit: "$500",
-		journalReference: "JE-2026-0003",
-		accountCode: "2000",
-		status: "Posted",
-		notes: "Supplier invoice settlement.",
-		clientId: "client-005",
-		clientName: "Metro Building Maintenance Co.",
-	},
-	{
-		id: "gl-default-005",
-		referenceNo: "GL-2026-0005",
-		date: "01/20/2026",
-		description: "Service Rendered",
-		debit: "$2,000",
-		credit: "",
-		journalReference: "JE-2026-0004",
-		accountCode: "4000",
-		status: "Posted",
-		notes: "Revenue from client services.",
-		clientId: "client-003",
-		clientName: "TechCore Systems Corporation",
-	},
-	{
-		id: "gl-default-006",
-		referenceNo: "GL-2026-0006",
-		date: "01/25/2026",
-		description: "Cash Received from Client",
-		debit: "$2,000",
-		credit: "",
-		journalReference: "JE-2026-0004",
-		accountCode: "1000",
-		status: "Approved",
-		notes: "Cash collection for service rendered.",
-		clientId: "client-003",
-		clientName: "TechCore Systems Corporation",
-	},
-]
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function parseAmount(value: string): number {
-	const cleaned = value.replace(/[$,]/g, "").trim()
-	const parsed = parseFloat(cleaned)
-	return isFinite(parsed) ? parsed : 0
+function getErrorMessage(error: unknown) {
+	if (error instanceof Error && error.message.trim().length > 0) return error.message
+	return "Something went sideways while talking to the ledger."
 }
 
-function formatCurrency(amount: number): string {
-	return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
+function formatMoney(value: string | number) {
+	const parsed = typeof value === "number" ? value : Number(value)
+	return new Intl.NumberFormat("en-PH", {
+		style: "currency",
+		currency: "PHP",
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+	}).format(Number.isFinite(parsed) ? parsed : 0)
 }
 
-function computeRunningBalances(entries: GeneralLedgerEntry[]): number[] {
-	let running = 0
-	return entries.map(entry => {
-		running += parseAmount(entry.debit) - parseAmount(entry.credit)
-		return running
+function formatDateTime(value: string | null) {
+	if (!value) return "—"
+	const date = new Date(value)
+	if (Number.isNaN(date.getTime())) return value
+	return date.toLocaleString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
 	})
 }
 
-function createReferenceNo(entries: GeneralLedgerEntry[]): string {
-	const highestSuffix = entries.reduce((max, entry) => {
-		const suffix = Number((entry.referenceNo.split("-").pop() ?? "0")!)
-		return Number.isFinite(suffix) && suffix > max ? suffix : max
-	}, 0)
-	return `GL-2026-${String(highestSuffix + 1).padStart(4, "0")}`
+function formatBucketLabel(bucket: string) {
+	const [year, month] = bucket.split("-")
+	if (!year || !month) return bucket
+	const date = new Date(Number(year), Number(month) - 1, 1)
+	return date.toLocaleDateString("en-PH", { month: "short", year: "numeric" })
 }
 
-function suggestJournalRef(entries: GeneralLedgerEntry[]): string {
-	const highestJ = entries.reduce((max, entry) => {
-		const match = /^J(\d+)$/.exec(entry.journalReference)
-		if (match && match[1]) {
-			const n = parseInt(match[1], 10)
-			return n > max ? n : max
-		}
-		return max
-	}, 0)
-	return `J${highestJ + 1}`
-}
-
-// getAccountCodeClass is now imported as getAccountTypeClass from chart-of-accounts-workbench
-// kept as alias for backward compat with old stored type strings
-function getAccountCodeClass(code: string) {
-	return getAccountTypeClass(code)
-}
-
-function getStatusChipClass(status: string) {
+function getStatusBadgeClass(status: string) {
 	const normalized = status.toLowerCase()
-
-	if (["approved", "posted", "integrated"].includes(normalized)) {
-		return "bg-primary/10 text-primary"
+	if (["posted", "open", "active"].includes(normalized)) {
+		return "bg-emerald-100 text-emerald-700"
 	}
-	if (["completed", "closed"].includes(normalized)) {
-		return "bg-slate-100 text-slate-700"
-	}
-	if (["pending review", "for approval"].includes(normalized)) {
+	if (normalized === "draft") {
 		return "bg-amber-100 text-amber-700"
 	}
-	if (["in progress", "open"].includes(normalized)) {
-		return "bg-sky-100 text-sky-700"
+	if (["closed", "inactive"].includes(normalized)) {
+		return "bg-slate-200 text-slate-700"
 	}
-
 	return "bg-slate-100 text-slate-700"
 }
 
-function matchesStatusFilter(status: string, filter: GLStatusFilter): boolean {
-	const normalized = status.toLowerCase()
-
-	if (filter === "All") return true
-	if (filter === "Draft") return normalized === "draft" || normalized === "open"
-	if (filter === "Execution") return normalized === "in progress"
-	if (filter === "Review") return normalized === "pending review" || normalized === "for approval"
-	if (filter === "Approved") {
-		return normalized === "approved" || normalized === "posted" || normalized === "integrated"
-	}
-	if (filter === "Closed") return normalized === "completed" || normalized === "closed"
-	return false
-}
-
-function getStatusCount(entries: GeneralLedgerEntry[], filter: GLStatusFilter): number {
-	if (filter === "All") return entries.length
-	return entries.filter(e => matchesStatusFilter(e.status, filter)).length
-}
-
-function getNextStatusAction(status: string) {
-	const normalized = status.toLowerCase()
-
-	if (normalized === "draft") return { label: "Open Queue", nextStatus: "Open" }
-	if (normalized === "open") return { label: "Start Processing", nextStatus: "In Progress" }
-	if (normalized === "in progress")
-		return { label: "Send for Review", nextStatus: "Pending Review" }
-	if (normalized === "pending review")
-		return { label: "Forward for Approval", nextStatus: "For Approval" }
-	if (normalized === "for approval") return { label: "Approve", nextStatus: "Approved" }
-	if (normalized === "approved") return { label: "Post Entry", nextStatus: "Posted" }
-	if (normalized === "posted") return { label: "Close Entry", nextStatus: "Closed" }
-
-	return null
-}
-
-function createEmptyDraft(
-	entries: GeneralLedgerEntry[],
-	defaultAccountCode = "1000"
-): GLEntryDraft {
+function buildEmptyChartAccountForm(): ChartAccountFormState {
 	return {
-		date: "",
+		id: null,
+		accountCode: "",
+		title: "",
+		classification: "Asset",
+		isActive: true,
+	}
+}
+
+function buildEmptyCurrencyForm(): CurrencyFormState {
+	return {
+		editingCurrencyCode: null,
+		currencyCode: "",
+		name: "",
+		exchangeRateToPhp: "1.000000",
+		isBase: false,
+		isActive: true,
+	}
+}
+
+function buildEmptyPeriodForm(): PeriodFormState {
+	return {
+		fiscalYear: String(new Date().getFullYear()),
+		periodNo: "",
+		label: "",
+	}
+}
+
+function buildEmptyJournalLine(defaultAccountId = ""): JournalLineFormState {
+	return {
+		localId: crypto.randomUUID(),
+		accountId: defaultAccountId,
+		debitAmount: "0.00",
+		creditAmount: "0.00",
+		remarks: "",
+	}
+}
+
+function buildEmptyJournalForm(
+	defaultPeriodId = "",
+	defaultCurrencyCode = "",
+	defaultAccountId = ""
+) {
+	return {
+		id: null,
+		entryDate: new Date().toISOString().slice(0, 10),
 		description: "",
-		debit: "",
-		credit: "",
-		journalReference: suggestJournalRef(entries),
-		accountCode: defaultAccountCode,
-		status: "Draft",
-		notes: "",
-		clientId: "",
-		clientName: "",
+		periodId: defaultPeriodId,
+		currencyCode: defaultCurrencyCode,
+		lines: [buildEmptyJournalLine(defaultAccountId), buildEmptyJournalLine(defaultAccountId)],
+	} satisfies JournalFormState
+}
+
+function mapJournalEntryToForm(
+	entry: GlJournalEntry,
+	fallbackCurrencyCode: string,
+	fallbackPeriodId: string
+): JournalFormState {
+	return {
+		id: entry.id,
+		entryDate: entry.entryDate,
+		description: entry.description,
+		periodId: String(entry.periodId ?? fallbackPeriodId),
+		currencyCode: entry.currencyCode ?? fallbackCurrencyCode,
+		lines: entry.lines.map(line => ({
+			localId: crypto.randomUUID(),
+			accountId: String(line.accountId ?? ""),
+			debitAmount: Number(line.debitAmount) > 0 ? line.currencyAmount : "0.00",
+			creditAmount: Number(line.creditAmount) > 0 ? line.currencyAmount : "0.00",
+			remarks: line.remarks ?? "",
+		})),
 	}
 }
 
-// ─── Date Picker Component ─────────────────────────────────────────────────────
-
-function DatePicker({
-	value,
-	onChange,
-	placeholder = "Pick a date",
-}: {
-	value: string
-	onChange: (value: string) => void
-	placeholder?: string
-}) {
-	const [open, setOpen] = useState(false)
-	const selected = value ? new Date(value) : undefined
-
+function renderNotice(notice: NoticeState) {
+	if (!notice) return null
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger
-				render={
-					<button
-						type="button"
-						className="border-input bg-background hover:bg-accent hover:text-accent-foreground inline-flex h-10 w-full cursor-pointer items-center rounded-md border px-3 text-sm font-normal"
-					/>
-				}
-			>
-				<HugeiconsIcon icon={Calendar03Icon} className="mr-2 size-4 shrink-0 opacity-50" />
-				{value ? format(new Date(value), "MMM dd, yyyy") : placeholder}
-			</PopoverTrigger>
-			<PopoverContent className="w-auto p-0" align="start">
-				<Calendar
-					mode="single"
-					selected={selected}
-					onSelect={date => {
-						onChange(date ? format(date, "MM/dd/yyyy") : "")
-						setOpen(false)
-					}}
-					initialFocus
-				/>
-			</PopoverContent>
-		</Popover>
-	)
-}
-
-// ─── GLEntryForm ──────────────────────────────────────────────────────────────
-
-function GLEntryForm({
-	draft,
-	setDraft,
-	coaAccounts,
-	clients = DEFAULT_TAX_CLIENTS,
-}: {
-	draft: GLEntryDraft
-	setDraft: React.Dispatch<React.SetStateAction<GLEntryDraft>>
-	coaAccounts: ChartOfAccount[]
-	clients?: TaxClient[]
-}) {
-	const handleClientChange = (clientId: string) => {
-		const client = clients.find(c => c.id === clientId)
-		if (client) {
-			setDraft(prev => ({ ...prev, clientId: client.id, clientName: client.businessName }))
-		} else {
-			setDraft(prev => ({ ...prev, clientId: "", clientName: "" }))
-		}
-	}
-
-	return (
-		<div className="space-y-4">
-			<div className="grid grid-cols-2 gap-4">
-				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
-					<p className="text-muted-foreground text-xs font-medium">Reference Number</p>
-					<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
-				</div>
-				<div className="space-y-2">
-					<label className="text-sm font-medium">Business / Client</label>
-					<select
-						value={draft.clientId}
-						onChange={e => handleClientChange(e.target.value)}
-						className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-					>
-						<option value="">Select a client...</option>
-						{clients.map(c => (
-							<option key={c.id} value={c.id}>
-								{c.businessName}
-							</option>
-						))}
-					</select>
-				</div>
-			</div>
-
-			<div className="grid gap-3 md:grid-cols-2">
-				<div className="space-y-2">
-					<label className="text-sm font-medium">Date</label>
-					<DatePicker
-						value={draft.date}
-						onChange={value => setDraft(current => ({ ...current, date: value }))}
-						placeholder="Pick a date"
-					/>
-				</div>
-				<div className="space-y-2">
-					<label className="text-sm font-medium">Journal Reference</label>
-					<Input
-						value={draft.journalReference}
-						onChange={event =>
-							setDraft(current => ({ ...current, journalReference: event.target.value }))
-						}
-						placeholder="J1"
-					/>
-				</div>
-			</div>
-
-			<div className="space-y-2">
-				<label className="text-sm font-medium">Description</label>
-				<Input
-					value={draft.description}
-					onChange={event => setDraft(current => ({ ...current, description: event.target.value }))}
-					placeholder="Transaction description"
-				/>
-			</div>
-
-			<div className="grid gap-3 md:grid-cols-2">
-				<div className="space-y-2">
-					<label className="text-sm font-medium">Debit</label>
-					<Input
-						value={draft.debit}
-						onChange={event => setDraft(current => ({ ...current, debit: event.target.value }))}
-						placeholder="$0"
-					/>
-				</div>
-				<div className="space-y-2">
-					<label className="text-sm font-medium">Credit</label>
-					<Input
-						value={draft.credit}
-						onChange={event => setDraft(current => ({ ...current, credit: event.target.value }))}
-						placeholder="$0"
-					/>
-				</div>
-			</div>
-
-			<div className="grid gap-3 md:grid-cols-2">
-				<div className="space-y-2">
-					<label className="text-sm font-medium">Account Code</label>
-					<select
-						value={draft.accountCode}
-						onChange={event =>
-							setDraft(current => ({ ...current, accountCode: event.target.value }))
-						}
-						className="bg-background h-10 w-full rounded-md border px-3 text-sm"
-					>
-						{coaAccounts
-							.filter(account => account.status === "Active")
-							.map(account => (
-								<option key={account.accountNumber} value={account.accountNumber}>
-									{account.accountNumber} – {account.accountName}
-								</option>
-							))}
-					</select>
-					{coaAccounts.length === 0 ? (
-						<p className="text-muted-foreground text-xs">
-							No accounts defined. Add accounts in Chart of Accounts.
-						</p>
-					) : null}
-				</div>
-				<div className="space-y-2">
-					<label className="text-sm font-medium">Status</label>
-					<select
-						value={draft.status}
-						onChange={event => setDraft(current => ({ ...current, status: event.target.value }))}
-						className="bg-background h-10 w-full rounded-md border px-3 text-sm"
-					>
-						{STATUS_OPTIONS.map(option => (
-							<option key={option} value={option}>
-								{option}
-							</option>
-						))}
-					</select>
-				</div>
-			</div>
-
-			<div className="space-y-2">
-				<label className="text-sm font-medium">Notes</label>
-				<Textarea
-					value={draft.notes}
-					onChange={event => setDraft(current => ({ ...current, notes: event.target.value }))}
-					rows={4}
-					placeholder="Add posting context, reconciliation notes, or dependencies."
-				/>
-			</div>
+		<div
+			className={
+				notice.tone === "success"
+					? "rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
+					: "rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+			}
+		>
+			{notice.message}
 		</div>
 	)
 }
 
-// ─── GLEntryPreview ───────────────────────────────────────────────────────────
-
-function GLEntryPreview({
-	metadata,
-	record,
-	entries,
+function ResourceCard({
+	title,
+	description,
+	children,
 }: {
-	metadata: GeneralLedgerMetadata
-	record: GLEntryDraft & { referenceNo?: string }
-	entries: GeneralLedgerEntry[]
+	title: string
+	description: string
+	children: ReactNode
 }) {
-	const preview = useMemo(() => {
-		const debitAmt = parseAmount(record.debit)
-		const creditAmt = parseAmount(record.credit)
-		const currentNetBalance = entries.reduce(
-			(sum, e) => sum + parseAmount(e.debit) - parseAmount(e.credit),
-			0
-		)
-		const entryBalance = currentNetBalance + debitAmt - creditAmt
-
-		return {
-			debit: debitAmt > 0 ? formatCurrency(debitAmt) : "—",
-			credit: creditAmt > 0 ? formatCurrency(creditAmt) : "—",
-			balance: formatCurrency(entryBalance),
-		}
-	}, [record.debit, record.credit, entries])
-
 	return (
-		<div className="rounded-md border bg-white p-6 text-xs">
-			<h4 className="mb-1 text-center text-base font-bold tracking-wide">
-				FINANCIAL MANAGEMENT INFORMATION SYSTEM
-			</h4>
-			<p className="mb-4 text-center text-sm font-semibold">GENERAL LEDGER</p>
-
-			<div className="mb-4 flex flex-wrap items-start justify-between gap-2 rounded-md border bg-slate-50 p-3">
-				<div className="space-y-1">
-					<p>
-						<span className="font-semibold">Account Name:</span> {metadata.accountName || "___"}
-					</p>
-					<p>
-						<span className="font-semibold">Account Number:</span> {metadata.accountNumber || "___"}
-					</p>
-				</div>
-				<p>
-					<span className="font-semibold">Journal Period:</span> {metadata.journalPeriod || "___"}
-				</p>
+		<div className="rounded-xl border bg-white p-4 shadow-sm">
+			<div className="mb-4 space-y-1">
+				<h3 className="text-base font-semibold text-slate-900">{title}</h3>
+				<p className="text-sm text-slate-500">{description}</p>
 			</div>
+			{children}
+		</div>
+	)
+}
 
-			<div className="mb-4 overflow-hidden rounded-md border">
-				<table className="min-w-full text-[11px]">
-					<thead>
-						<tr className="bg-green-700 text-white">
-							<th className="px-2 py-1.5 text-left font-semibold">No</th>
-							<th className="px-2 py-1.5 text-left font-semibold">Date</th>
-							<th className="px-2 py-1.5 text-left font-semibold">Description</th>
-							<th className="px-2 py-1.5 text-right font-semibold">Debit</th>
-							<th className="px-2 py-1.5 text-right font-semibold">Credit</th>
-							<th className="px-2 py-1.5 text-right font-semibold">Balance</th>
-							<th className="px-2 py-1.5 text-center font-semibold">Journal Ref</th>
-							<th className="px-2 py-1.5 text-left font-semibold">Account Code</th>
-						</tr>
-					</thead>
-					<tbody>
-						<tr className="border-t bg-white">
-							<td className="px-2 py-1.5 text-slate-500">
-								{record.referenceNo ?? <span className="text-slate-400 italic">Auto</span>}
+function ChartAccountsTable({
+	accounts,
+	onEdit,
+	onDeactivate,
+	busyId,
+}: {
+	accounts: GlChartAccount[]
+	onEdit: (account: GlChartAccount) => void
+	onDeactivate: (account: GlChartAccount) => void
+	busyId: number | null
+}) {
+	return (
+		<div className="overflow-x-auto rounded-lg border">
+			<table className="min-w-full divide-y divide-slate-200 text-sm">
+				<thead className="bg-slate-50">
+					<tr>
+						<th className="px-3 py-2 text-left font-medium">Code</th>
+						<th className="px-3 py-2 text-left font-medium">Title</th>
+						<th className="px-3 py-2 text-left font-medium">Classification</th>
+						<th className="px-3 py-2 text-left font-medium">Status</th>
+						<th className="px-3 py-2 text-left font-medium">Updated</th>
+						<th className="px-3 py-2 text-right font-medium">Actions</th>
+					</tr>
+				</thead>
+				<tbody className="divide-y divide-slate-100 bg-white">
+					{accounts.length === 0 ? (
+						<tr>
+							<td className="px-3 py-6 text-center text-sm text-slate-500" colSpan={6}>
+								No chart accounts match the current filter.
 							</td>
-							<td className="px-2 py-1.5">{record.date || "___"}</td>
-							<td className="px-2 py-1.5">{record.description || "___"}</td>
-							<td className="px-2 py-1.5 text-right text-emerald-700">{preview.debit}</td>
-							<td className="px-2 py-1.5 text-right text-rose-700">{preview.credit}</td>
-							<td className="px-2 py-1.5 text-right font-semibold">{preview.balance}</td>
-							<td className="px-2 py-1.5 text-center">{record.journalReference || "—"}</td>
-							<td className="px-2 py-1.5">{record.accountCode || "—"}</td>
 						</tr>
-					</tbody>
-				</table>
-			</div>
-
-			<div className="mb-3 rounded-md border bg-slate-50 p-3">
-				<p className="mb-1 font-semibold">Reference</p>
-				<p className="text-slate-700">
-					{record.referenceNo ?? (
-						<span className="text-slate-400 italic">Auto-generated on save</span>
+					) : (
+						accounts.map(account => (
+							<tr key={account.id}>
+								<td className="px-3 py-2 font-mono text-xs">{account.accountCode}</td>
+								<td className="px-3 py-2 font-medium text-slate-900">{account.title}</td>
+								<td className="px-3 py-2 text-slate-600">{account.classification ?? "—"}</td>
+								<td className="px-3 py-2">
+									<span
+										className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusBadgeClass(account.isActive ? "active" : "inactive")}`}
+									>
+										{account.isActive ? "Active" : "Inactive"}
+									</span>
+								</td>
+								<td className="px-3 py-2 text-slate-500">{formatDateTime(account.updatedAt)}</td>
+								<td className="px-3 py-2">
+									<div className="flex justify-end gap-2">
+										<Button variant="outline" size="sm" onClick={() => onEdit(account)}>
+											Edit
+										</Button>
+										<Button
+											variant="outline"
+											size="sm"
+											disabled={!account.isActive || busyId === account.id}
+											onClick={() => onDeactivate(account)}
+										>
+											Deactivate
+										</Button>
+									</div>
+								</td>
+							</tr>
+						))
 					)}
-				</p>
-			</div>
-
-			<div className="rounded-md border bg-slate-50 p-3">
-				<p className="mb-1 font-semibold">Notes</p>
-				<p className="leading-5 text-slate-700">{record.notes || "No notes provided."}</p>
-			</div>
+				</tbody>
+			</table>
 		</div>
 	)
 }
 
-// ─── GeneralLedgerWorkbench ───────────────────────────────────────────────────
+function JournalEntriesTable({
+	entries,
+	onEdit,
+	onPost,
+	onDelete,
+	busyEntryId,
+}: {
+	entries: GlJournalEntry[]
+	onEdit: (entry: GlJournalEntry) => void
+	onPost: (entry: GlJournalEntry) => void
+	onDelete: (entry: GlJournalEntry) => void
+	busyEntryId: number | null
+}) {
+	return (
+		<div className="overflow-x-auto rounded-lg border">
+			<table className="min-w-full divide-y divide-slate-200 text-sm">
+				<thead className="bg-slate-50">
+					<tr>
+						<th className="px-3 py-2 text-left font-medium">Reference</th>
+						<th className="px-3 py-2 text-left font-medium">Entry</th>
+						<th className="px-3 py-2 text-left font-medium">Period</th>
+						<th className="px-3 py-2 text-left font-medium">Currency</th>
+						<th className="px-3 py-2 text-right font-medium">Debit</th>
+						<th className="px-3 py-2 text-right font-medium">Credit</th>
+						<th className="px-3 py-2 text-left font-medium">Status</th>
+						<th className="px-3 py-2 text-right font-medium">Actions</th>
+					</tr>
+				</thead>
+				<tbody className="divide-y divide-slate-100 bg-white">
+					{entries.length === 0 ? (
+						<tr>
+							<td className="px-3 py-6 text-center text-sm text-slate-500" colSpan={8}>
+								No journal entries found for the selected filters.
+							</td>
+						</tr>
+					) : (
+						entries.map(entry => (
+							<tr key={entry.id}>
+								<td className="px-3 py-3 align-top">
+									<div className="space-y-1">
+										<p className="font-semibold text-slate-900">{entry.referenceNo}</p>
+										<p className="text-xs text-slate-500">{entry.entryDate}</p>
+									</div>
+								</td>
+								<td className="px-3 py-3 align-top">
+									<div className="space-y-2">
+										<p className="font-medium text-slate-900">{entry.description}</p>
+										<ul className="space-y-1 text-xs text-slate-600">
+											{entry.lines.map(line => (
+												<li key={line.id}>
+													<span className="font-mono text-[11px]">{line.accountCode}</span> —{" "}
+													{line.accountTitle}
+													<span className="ml-2 font-medium">
+														{Number(line.debitAmount) > 0 ? "Dr" : "Cr"}{" "}
+														{formatMoney(line.currencyAmount)}
+													</span>
+													{line.remarks ? (
+														<span className="text-slate-400"> · {line.remarks}</span>
+													) : null}
+												</li>
+											))}
+										</ul>
+									</div>
+								</td>
+								<td className="px-3 py-3 align-top text-slate-600">
+									<div className="space-y-1">
+										<p>{entry.period}</p>
+										<p className="text-xs text-slate-500">FY {entry.fiscalYear}</p>
+									</div>
+								</td>
+								<td className="px-3 py-3 align-top text-slate-600">
+									<div className="space-y-1">
+										<p>{entry.currencyCode ?? "PHP"}</p>
+										<p className="text-xs text-slate-500">Rate {entry.exchangeRate}</p>
+									</div>
+								</td>
+								<td className="px-3 py-3 text-right align-top font-medium text-emerald-700">
+									{formatMoney(entry.totalDebit)}
+								</td>
+								<td className="px-3 py-3 text-right align-top font-medium text-rose-700">
+									{formatMoney(entry.totalCredit)}
+								</td>
+								<td className="px-3 py-3 align-top">
+									<span
+										className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusBadgeClass(entry.status)}`}
+									>
+										{entry.status}
+									</span>
+								</td>
+								<td className="px-3 py-3 align-top">
+									<div className="flex justify-end gap-2">
+										<Button
+											variant="outline"
+											size="sm"
+											disabled={entry.status === "Posted"}
+											onClick={() => onEdit(entry)}
+										>
+											Edit
+										</Button>
+										<Button
+											variant="outline"
+											size="sm"
+											disabled={entry.status === "Posted" || busyEntryId === entry.id}
+											onClick={() => onPost(entry)}
+										>
+											Post
+										</Button>
+										<Button
+											variant="outline"
+											size="sm"
+											disabled={entry.status === "Posted" || busyEntryId === entry.id}
+											onClick={() => onDelete(entry)}
+										>
+											Delete
+										</Button>
+									</div>
+								</td>
+							</tr>
+						))
+					)}
+				</tbody>
+			</table>
+		</div>
+	)
+}
 
-export function GeneralLedgerWorkbench() {
+function PeriodsTable({
+	periods,
+	onOpen,
+	onClose,
+	busyId,
+}: {
+	periods: GlPeriod[]
+	onOpen: (period: GlPeriod) => void
+	onClose: (period: GlPeriod) => void
+	busyId: number | null
+}) {
+	return (
+		<div className="overflow-x-auto rounded-lg border">
+			<table className="min-w-full divide-y divide-slate-200 text-sm">
+				<thead className="bg-slate-50">
+					<tr>
+						<th className="px-3 py-2 text-left font-medium">Fiscal Year</th>
+						<th className="px-3 py-2 text-left font-medium">Period</th>
+						<th className="px-3 py-2 text-left font-medium">Label</th>
+						<th className="px-3 py-2 text-left font-medium">Status</th>
+						<th className="px-3 py-2 text-left font-medium">Closed</th>
+						<th className="px-3 py-2 text-right font-medium">Actions</th>
+					</tr>
+				</thead>
+				<tbody className="divide-y divide-slate-100 bg-white">
+					{periods.length === 0 ? (
+						<tr>
+							<td className="px-3 py-6 text-center text-sm text-slate-500" colSpan={6}>
+								No periods have been configured yet.
+							</td>
+						</tr>
+					) : (
+						periods.map(period => (
+							<tr key={period.id}>
+								<td className="px-3 py-2 font-medium">{period.fiscalYear}</td>
+								<td className="px-3 py-2">{period.periodNo}</td>
+								<td className="px-3 py-2">{period.label}</td>
+								<td className="px-3 py-2">
+									<span
+										className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusBadgeClass(period.status)}`}
+									>
+										{period.status}
+									</span>
+								</td>
+								<td className="px-3 py-2 text-slate-500">{formatDateTime(period.closedAt)}</td>
+								<td className="px-3 py-2">
+									<div className="flex justify-end gap-2">
+										{period.status === "Closed" ? (
+											<Button
+												variant="outline"
+												size="sm"
+												disabled={busyId === period.id}
+												onClick={() => onOpen(period)}
+											>
+												Open
+											</Button>
+										) : (
+											<Button
+												variant="outline"
+												size="sm"
+												disabled={busyId === period.id}
+												onClick={() => onClose(period)}
+											>
+												Close
+											</Button>
+										)}
+									</div>
+								</td>
+							</tr>
+						))
+					)}
+				</tbody>
+			</table>
+		</div>
+	)
+}
+
+function CurrenciesTable({
+	currencies,
+	onEdit,
+	onDelete,
+	busyCode,
+}: {
+	currencies: GlCurrency[]
+	onEdit: (currency: GlCurrency) => void
+	onDelete: (currency: GlCurrency) => void
+	busyCode: string | null
+}) {
+	return (
+		<div className="overflow-x-auto rounded-lg border">
+			<table className="min-w-full divide-y divide-slate-200 text-sm">
+				<thead className="bg-slate-50">
+					<tr>
+						<th className="px-3 py-2 text-left font-medium">Code</th>
+						<th className="px-3 py-2 text-left font-medium">Name</th>
+						<th className="px-3 py-2 text-left font-medium">Exchange Rate</th>
+						<th className="px-3 py-2 text-left font-medium">Flags</th>
+						<th className="px-3 py-2 text-left font-medium">Updated</th>
+						<th className="px-3 py-2 text-right font-medium">Actions</th>
+					</tr>
+				</thead>
+				<tbody className="divide-y divide-slate-100 bg-white">
+					{currencies.length === 0 ? (
+						<tr>
+							<td className="px-3 py-6 text-center text-sm text-slate-500" colSpan={6}>
+								No currencies configured yet.
+							</td>
+						</tr>
+					) : (
+						currencies.map(currency => (
+							<tr key={currency.currencyCode}>
+								<td className="px-3 py-2 font-mono text-xs">{currency.currencyCode}</td>
+								<td className="px-3 py-2 font-medium">{currency.name}</td>
+								<td className="px-3 py-2">{currency.exchangeRateToPhp}</td>
+								<td className="px-3 py-2">
+									<div className="flex flex-wrap gap-2">
+										{currency.isBase ? (
+											<Badge className="bg-sky-100 text-sky-700">Base</Badge>
+										) : null}
+										<Badge
+											className={
+												currency.isActive
+													? "bg-emerald-100 text-emerald-700"
+													: "bg-slate-200 text-slate-700"
+											}
+										>
+											{currency.isActive ? "Active" : "Inactive"}
+										</Badge>
+									</div>
+								</td>
+								<td className="px-3 py-2 text-slate-500">{formatDateTime(currency.updatedAt)}</td>
+								<td className="px-3 py-2">
+									<div className="flex justify-end gap-2">
+										<Button variant="outline" size="sm" onClick={() => onEdit(currency)}>
+											Edit
+										</Button>
+										<Button
+											variant="outline"
+											size="sm"
+											disabled={currency.isBase || busyCode === currency.currencyCode}
+											onClick={() => onDelete(currency)}
+										>
+											Delete
+										</Button>
+									</div>
+								</td>
+							</tr>
+						))
+					)}
+				</tbody>
+			</table>
+		</div>
+	)
+}
+
+function TrendTable({ trends }: { trends: GlAccountBalanceTrend[] }) {
+	const buckets = useMemo(
+		() =>
+			Array.from(new Set(trends.flatMap(trend => trend.points.map(point => point.bucket)))).sort(),
+		[trends]
+	)
+
+	return (
+		<div className="overflow-x-auto rounded-lg border">
+			<table className="min-w-full divide-y divide-slate-200 text-sm">
+				<thead className="bg-slate-50">
+					<tr>
+						<th className="px-3 py-2 text-left font-medium">Account</th>
+						<th className="px-3 py-2 text-left font-medium">Classification</th>
+						{buckets.map(bucket => (
+							<th key={bucket} className="px-3 py-2 text-right font-medium">
+								{formatBucketLabel(bucket)}
+							</th>
+						))}
+						<th className="px-3 py-2 text-right font-medium">Current</th>
+					</tr>
+				</thead>
+				<tbody className="divide-y divide-slate-100 bg-white">
+					{trends.length === 0 ? (
+						<tr>
+							<td
+								className="px-3 py-6 text-center text-sm text-slate-500"
+								colSpan={buckets.length + 3}
+							>
+								No posted balance activity found for the selected period.
+							</td>
+						</tr>
+					) : (
+						trends.map(trend => (
+							<tr key={trend.accountId}>
+								<td className="px-3 py-2">
+									<div>
+										<p className="font-semibold text-slate-900">{trend.accountCode}</p>
+										<p className="text-xs text-slate-500">{trend.title}</p>
+									</div>
+								</td>
+								<td className="px-3 py-2 text-slate-600">{trend.classification ?? "—"}</td>
+								{buckets.map(bucket => {
+									const point = trend.points.find(item => item.bucket === bucket)
+									return (
+										<td
+											key={`${trend.accountId}-${bucket}`}
+											className="px-3 py-2 text-right text-xs"
+										>
+											{point ? formatMoney(point.balance) : "—"}
+										</td>
+									)
+								})}
+								<td className="px-3 py-2 text-right font-semibold">
+									{formatMoney(trend.currentBalance)}
+								</td>
+							</tr>
+						))
+					)}
+				</tbody>
+			</table>
+		</div>
+	)
+}
+
+type GeneralLedgerWorkbenchProps = {
+	defaultTab?: "chart-accounts" | "journal-entries" | "periods" | "currencies" | "trend-analysis"
+	title?: string
+	description?: string
+}
+
+export function GeneralLedgerWorkbench({
+	defaultTab = "chart-accounts",
+	title = "General Ledger",
+	description = "Operationalize the TOR General Ledger scope with live chart accounts, posting controls, fiscal periods, currency management, and balance trends.",
+}: GeneralLedgerWorkbenchProps = {}) {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
+	const currentUserId = extractUserId(session?.user)
+	const canAccessModule = canAccessAnyCapability(currentRole, [
+		"module.accounting.general-ledger" as AppCapability,
+	])
+	const queryEnabled = !isSessionLoading && canAccessModule
 
-	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState<GLStatusFilter>("All")
-	const [clientFilter, setClientFilter] = useState<string>("All")
-	const [page, setPage] = useState(1)
-	const [pageSize, setPageSize] = useState(10)
+	const [notice, setNotice] = useState<NoticeState>(null)
 
-	const [isCreateOpen, setIsCreateOpen] = useState(false)
-	const [isEditOpen, setIsEditOpen] = useState(false)
-	const [viewRecord, setViewRecord] = useState<GeneralLedgerEntry | null>(null)
-	const [editingRecord, setEditingRecord] = useState<GeneralLedgerEntry | null>(null)
-	const [selectedClient, setSelectedClient] = useState<TaxClient | null>(null)
-	const [formError, setFormError] = useState<string | null>(null)
+	const [chartSearch, setChartSearch] = useState("")
+	const [chartClassificationFilter, setChartClassificationFilter] = useState("All")
+	const [chartActivityFilter, setChartActivityFilter] = useState<"all" | "active" | "inactive">(
+		"all"
+	)
+	const [chartForm, setChartForm] = useState<ChartAccountFormState>(buildEmptyChartAccountForm())
+	const [busyChartAccountId, setBusyChartAccountId] = useState<number | null>(null)
 
-	const [draft, setDraft] = useState<GLEntryDraft>(() => createEmptyDraft(DEFAULT_ENTRIES, "1000"))
-	const [editDraft, setEditDraft] = useState<GLEntryDraft>(() =>
-		createEmptyDraft(DEFAULT_ENTRIES, "1000")
+	const [currencyForm, setCurrencyForm] = useState<CurrencyFormState>(buildEmptyCurrencyForm())
+	const [busyCurrencyCode, setBusyCurrencyCode] = useState<string | null>(null)
+
+	const [periodForm, setPeriodForm] = useState<PeriodFormState>(buildEmptyPeriodForm())
+	const [busyPeriodId, setBusyPeriodId] = useState<number | null>(null)
+
+	const [journalSearch, setJournalSearch] = useState("")
+	const [journalStatusFilter, setJournalStatusFilter] =
+		useState<(typeof JOURNAL_STATUS_OPTIONS)[number]>("All")
+	const [journalPeriodFilter, setJournalPeriodFilter] = useState("")
+	const [journalForm, setJournalForm] = useState<JournalFormState>(buildEmptyJournalForm())
+	const [busyJournalEntryId, setBusyJournalEntryId] = useState<number | null>(null)
+
+	const [trendClassificationFilter, setTrendClassificationFilter] = useState("All")
+	const [trendStartDate, setTrendStartDate] = useState("")
+	const [trendEndDate, setTrendEndDate] = useState("")
+
+	const allChartAccountsQuery = useGlChartAccountsQuery(undefined, queryEnabled)
+	const chartAccountsQuery = useGlChartAccountsQuery(
+		useMemo(
+			() => ({
+				search: chartSearch.trim() || undefined,
+				classification: chartClassificationFilter === "All" ? undefined : chartClassificationFilter,
+				isActive: chartActivityFilter === "all" ? undefined : chartActivityFilter === "active",
+			}),
+			[chartActivityFilter, chartClassificationFilter, chartSearch]
+		),
+		queryEnabled
+	)
+	const periodsQuery = useGlPeriodsQuery(undefined, queryEnabled)
+	const currenciesQuery = useGlCurrenciesQuery(undefined, queryEnabled)
+	const journalEntriesQuery = useGlJournalEntriesQuery(
+		useMemo(
+			() => ({
+				status: journalStatusFilter === "All" ? undefined : journalStatusFilter,
+				search: journalSearch.trim() || undefined,
+				periodId: journalPeriodFilter ? Number(journalPeriodFilter) : undefined,
+			}),
+			[journalPeriodFilter, journalSearch, journalStatusFilter]
+		),
+		queryEnabled
+	)
+	const trendQuery = useGlAccountBalanceTrendQuery(
+		useMemo(
+			() => ({
+				classification: trendClassificationFilter === "All" ? undefined : trendClassificationFilter,
+				startDate: trendStartDate || undefined,
+				endDate: trendEndDate || undefined,
+			}),
+			[trendClassificationFilter, trendEndDate, trendStartDate]
+		),
+		queryEnabled
 	)
 
-	const hasSeededDefaults = useRef(false)
+	const createChartAccountMutation = useCreateGlChartAccountMutation()
+	const updateChartAccountMutation = useUpdateGlChartAccountMutation()
+	const deactivateChartAccountMutation = useDeactivateGlChartAccountMutation()
 
-	const {
-		value: entries,
-		setValue: setEntries,
-		isHydrating,
-		error,
-		reset,
-	} = useGamCollectionState<GeneralLedgerEntry[]>({
-		moduleKey: "accounting-general-ledger",
-		collectionKey: "entries",
-		initialValue: DEFAULT_ENTRIES,
-	})
+	const createCurrencyMutation = useCreateGlCurrencyMutation()
+	const updateCurrencyMutation = useUpdateGlCurrencyMutation()
+	const deleteCurrencyMutation = useDeleteGlCurrencyMutation()
 
-	const { value: metadata } = useGamCollectionState<GeneralLedgerMetadata>({
-		moduleKey: "accounting-general-ledger",
-		collectionKey: "metadata",
-		initialValue: DEFAULT_METADATA,
-	})
+	const createPeriodMutation = useCreateGlPeriodMutation()
+	const openPeriodMutation = useOpenGlPeriodMutation()
+	const closePeriodMutation = useCloseGlPeriodMutation()
 
-	const { value: coaAccounts } = useGamCollectionState<ChartOfAccount[]>({
-		moduleKey: "accounting-chart-of-accounts",
-		collectionKey: "accounts",
-		initialValue: DEFAULT_COA_ACCOUNTS,
-	})
+	const createJournalMutation = useCreateGlJournalEntryMutation()
+	const updateJournalMutation = useUpdateGlJournalEntryMutation()
+	const postJournalMutation = usePostGlJournalEntryMutation()
+	const deleteJournalMutation = useDeleteGlJournalEntryMutation()
 
-	const coaByNumber = useMemo(
-		() => new Map(coaAccounts.map(a => [a.accountNumber, a])),
-		[coaAccounts]
+	const allChartAccounts = allChartAccountsQuery.data ?? []
+	const chartAccounts = chartAccountsQuery.data ?? []
+	const periods = periodsQuery.data ?? []
+	const currencies = currenciesQuery.data ?? []
+	const journalEntries = journalEntriesQuery.data ?? []
+	const trends = trendQuery.data ?? []
+
+	const activeLedgerAccounts = useMemo(
+		() => allChartAccounts.filter(account => account.isActive),
+		[allChartAccounts]
+	)
+	const defaultAccountId =
+		activeLedgerAccounts[0]?.id?.toString() ?? allChartAccounts[0]?.id?.toString() ?? ""
+	const defaultPeriodId =
+		periods.find(period => period.status === "Open")?.id?.toString() ??
+		periods[0]?.id?.toString() ??
+		""
+	const defaultCurrencyCode =
+		currencies.find(currency => currency.isBase)?.currencyCode ?? currencies[0]?.currencyCode ?? ""
+
+	useEffect(() => {
+		if (!defaultAccountId && !defaultPeriodId && !defaultCurrencyCode) return
+		setJournalForm(current => ({
+			...current,
+			periodId: current.periodId || defaultPeriodId,
+			currencyCode: current.currencyCode || defaultCurrencyCode,
+			lines: current.lines.map(line => ({
+				...line,
+				accountId: line.accountId || defaultAccountId,
+			})),
+		}))
+	}, [defaultAccountId, defaultCurrencyCode, defaultPeriodId])
+
+	const metrics = useMemo(
+		() => ({
+			accounts: `${activeLedgerAccounts.length}/${allChartAccounts.length}`,
+			journals: `${journalEntries.filter(entry => entry.status === "Posted").length} posted`,
+			periods: `${periods.filter(period => period.status === "Open").length} open`,
+			currencies: `${currencies.filter(currency => currency.isActive).length} active`,
+		}),
+		[activeLedgerAccounts.length, allChartAccounts.length, currencies, journalEntries, periods]
 	)
 
-	const runningBalances = useMemo(() => computeRunningBalances(entries), [entries])
+	const journalDraftTotals = useMemo(
+		() =>
+			journalForm.lines.reduce(
+				(sum, line) => ({
+					debit: sum.debit + Number(line.debitAmount || 0),
+					credit: sum.credit + Number(line.creditAmount || 0),
+				}),
+				{ debit: 0, credit: 0 }
+			),
+		[journalForm.lines]
+	)
 
-	const filteredEntries = useMemo(() => {
-		const trimmed = search.trim().toLowerCase()
+	const pageError =
+		allChartAccountsQuery.error ??
+		chartAccountsQuery.error ??
+		periodsQuery.error ??
+		currenciesQuery.error ??
+		journalEntriesQuery.error ??
+		trendQuery.error
 
-		return entries
-			.map((entry, index) => ({ entry, balance: runningBalances[index] ?? 0 }))
-			.filter(({ entry }) => {
-				const matchesSearch =
-					trimmed.length === 0 ||
-					[
-						entry.referenceNo,
-						entry.date,
-						entry.description,
-						entry.debit,
-						entry.credit,
-						entry.journalReference,
-						entry.accountCode,
-						entry.status,
-						entry.notes,
-					]
-						.join(" ")
-						.toLowerCase()
-						.includes(trimmed)
+	const isInitialLoading =
+		queryEnabled &&
+		(allChartAccountsQuery.isLoading ||
+			chartAccountsQuery.isLoading ||
+			periodsQuery.isLoading ||
+			currenciesQuery.isLoading ||
+			journalEntriesQuery.isLoading ||
+			trendQuery.isLoading)
 
-				const matchesStatus = matchesStatusFilter(entry.status, statusFilter)
-				const matchesClient = clientFilter === "All" || entry.clientId === clientFilter
-
-				return matchesSearch && matchesStatus && matchesClient
-			})
-	}, [entries, runningBalances, search, statusFilter, clientFilter])
-
-	const totalPages = Math.max(1, Math.ceil(filteredEntries.length / pageSize))
-
-	const paginatedEntries = useMemo(() => {
-		const start = (page - 1) * pageSize
-		return filteredEntries.slice(start, start + pageSize)
-	}, [filteredEntries, page, pageSize])
-
-	const metrics = useMemo(() => {
-		const totalDebits = entries.reduce((sum, e) => sum + parseAmount(e.debit), 0)
-		const totalCredits = entries.reduce((sum, e) => sum + parseAmount(e.credit), 0)
-		return {
-			total: entries.length,
-			openQueue: entries.filter(e =>
-				["draft", "open", "in progress"].includes(e.status.toLowerCase())
-			).length,
-			pendingApproval: entries.filter(e =>
-				["pending review", "for approval"].includes(e.status.toLowerCase())
-			).length,
-			netBalance: totalDebits - totalCredits,
+	const runAction = async (action: () => Promise<unknown>, successMessage: string) => {
+		setNotice(null)
+		try {
+			await action()
+			setNotice({ tone: "success", message: successMessage })
+			return true
+		} catch (error) {
+			setNotice({ tone: "error", message: getErrorMessage(error) })
+			return false
 		}
-	}, [entries])
+	}
 
-	useEffect(() => {
-		if (page > totalPages) setPage(totalPages)
-	}, [page, totalPages])
+	const resetChartForm = () => setChartForm(buildEmptyChartAccountForm())
+	const resetCurrencyForm = () => setCurrencyForm(buildEmptyCurrencyForm())
+	const resetPeriodForm = () => setPeriodForm(buildEmptyPeriodForm())
+	const resetJournalForm = () =>
+		setJournalForm(buildEmptyJournalForm(defaultPeriodId, defaultCurrencyCode, defaultAccountId))
 
-	useEffect(() => {
-		if (hasSeededDefaults.current || isHydrating || entries.length > 0) return
-		hasSeededDefaults.current = true
-		setEntries(DEFAULT_ENTRIES)
-	}, [isHydrating, entries.length, setEntries])
+	const handleChartAccountSubmit = async () => {
+		if (!chartForm.accountCode.trim() || !chartForm.title.trim()) {
+			setNotice({ tone: "error", message: "Account code and title are required." })
+			return
+		}
+
+		const chartAccountId = chartForm.id
+
+		const ok = chartAccountId
+			? await runAction(
+					() =>
+						updateChartAccountMutation.mutateAsync({
+							id: chartAccountId,
+							accountCode: chartForm.accountCode.trim(),
+							title: chartForm.title.trim(),
+							classification: chartForm.classification,
+							isActive: chartForm.isActive,
+						}),
+					`Updated chart account ${chartForm.accountCode.trim().toUpperCase()}.`
+				)
+			: await runAction(
+					() =>
+						createChartAccountMutation.mutateAsync({
+							accountCode: chartForm.accountCode.trim(),
+							title: chartForm.title.trim(),
+							classification: chartForm.classification,
+							isActive: chartForm.isActive,
+						}),
+					`Created chart account ${chartForm.accountCode.trim().toUpperCase()}.`
+				)
+
+		if (ok) resetChartForm()
+	}
+
+	const handleDeactivateChartAccount = async (account: GlChartAccount) => {
+		if (!window.confirm(`Deactivate chart account ${account.accountCode}?`)) return
+		setBusyChartAccountId(account.id)
+		await runAction(
+			() => deactivateChartAccountMutation.mutateAsync({ id: account.id }),
+			`Deactivated chart account ${account.accountCode}.`
+		)
+		setBusyChartAccountId(null)
+	}
+
+	const handleCurrencySubmit = async () => {
+		if (!currencyForm.currencyCode.trim() || !currencyForm.name.trim()) {
+			setNotice({ tone: "error", message: "Currency code and name are required." })
+			return
+		}
+
+		const editingCurrencyCode = currencyForm.editingCurrencyCode
+
+		const ok = editingCurrencyCode
+			? await runAction(
+					() =>
+						updateCurrencyMutation.mutateAsync({
+							currencyCode: editingCurrencyCode,
+							name: currencyForm.name.trim(),
+							exchangeRateToPhp: currencyForm.exchangeRateToPhp.trim(),
+							isBase: currencyForm.isBase,
+							isActive: currencyForm.isActive,
+						}),
+					`Updated currency ${editingCurrencyCode}.`
+				)
+			: await runAction(
+					() =>
+						createCurrencyMutation.mutateAsync({
+							currencyCode: currencyForm.currencyCode.trim().toUpperCase(),
+							name: currencyForm.name.trim(),
+							exchangeRateToPhp: currencyForm.exchangeRateToPhp.trim(),
+							isBase: currencyForm.isBase,
+							isActive: currencyForm.isActive,
+						}),
+					`Created currency ${currencyForm.currencyCode.trim().toUpperCase()}.`
+				)
+
+		if (ok) resetCurrencyForm()
+	}
+
+	const handleDeleteCurrency = async (currency: GlCurrency) => {
+		if (!window.confirm(`Delete currency ${currency.currencyCode}?`)) return
+		setBusyCurrencyCode(currency.currencyCode)
+		await runAction(
+			() => deleteCurrencyMutation.mutateAsync({ currencyCode: currency.currencyCode }),
+			`Deleted currency ${currency.currencyCode}.`
+		)
+		setBusyCurrencyCode(null)
+	}
+
+	const handlePeriodSubmit = async () => {
+		if (!periodForm.fiscalYear.trim() || !periodForm.periodNo.trim() || !periodForm.label.trim()) {
+			setNotice({ tone: "error", message: "Fiscal year, period number, and label are required." })
+			return
+		}
+
+		const ok = await runAction(
+			() =>
+				createPeriodMutation.mutateAsync({
+					fiscalYear: periodForm.fiscalYear.trim(),
+					periodNo: Number(periodForm.periodNo),
+					label: periodForm.label.trim(),
+				}),
+			`Created period ${periodForm.label.trim()}.`
+		)
+
+		if (ok) resetPeriodForm()
+	}
+
+	const handleOpenPeriod = async (period: GlPeriod) => {
+		setBusyPeriodId(period.id)
+		await runAction(
+			() => openPeriodMutation.mutateAsync({ id: period.id, updatedById: currentUserId }),
+			`Opened period ${period.label}.`
+		)
+		setBusyPeriodId(null)
+	}
+
+	const handleClosePeriod = async (period: GlPeriod) => {
+		if (!window.confirm(`Close ${period.label}? New postings will be blocked.`)) return
+		setBusyPeriodId(period.id)
+		await runAction(
+			() => closePeriodMutation.mutateAsync({ id: period.id, updatedById: currentUserId }),
+			`Closed period ${period.label}.`
+		)
+		setBusyPeriodId(null)
+	}
+
+	const addJournalLine = () => {
+		setJournalForm(current => ({
+			...current,
+			lines: [...current.lines, buildEmptyJournalLine(defaultAccountId)],
+		}))
+	}
+
+	const removeJournalLine = (lineId: string) => {
+		setJournalForm(current => ({
+			...current,
+			lines:
+				current.lines.length <= 2
+					? current.lines
+					: current.lines.filter(line => line.localId !== lineId),
+		}))
+	}
+
+	const updateJournalLine = (
+		lineId: string,
+		key: keyof Omit<JournalLineFormState, "localId">,
+		value: string
+	) => {
+		setJournalForm(current => ({
+			...current,
+			lines: current.lines.map(line =>
+				line.localId === lineId ? { ...line, [key]: value } : line
+			),
+		}))
+	}
+
+	const handleJournalSubmit = async () => {
+		if (!journalForm.entryDate || !journalForm.description.trim() || !journalForm.periodId) {
+			setNotice({ tone: "error", message: "Entry date, description, and period are required." })
+			return
+		}
+
+		if (journalForm.lines.length < 2) {
+			setNotice({ tone: "error", message: "Journal entries need at least two lines." })
+			return
+		}
+
+		const payload = {
+			entryDate: journalForm.entryDate,
+			description: journalForm.description.trim(),
+			periodId: Number(journalForm.periodId),
+			currencyCode: journalForm.currencyCode || undefined,
+			lines: journalForm.lines.map(line => ({
+				accountId: Number(line.accountId),
+				debitAmount: line.debitAmount || "0.00",
+				creditAmount: line.creditAmount || "0.00",
+				remarks: line.remarks.trim() || undefined,
+			})),
+		}
+
+		const journalEntryId = journalForm.id
+
+		const ok = journalEntryId
+			? await runAction(
+					() =>
+						updateJournalMutation.mutateAsync({
+							id: journalEntryId,
+							...payload,
+							updatedById: currentUserId,
+						}),
+					`Updated journal entry ${journalEntryId}.`
+				)
+			: await runAction(
+					() => createJournalMutation.mutateAsync({ ...payload, createdById: currentUserId }),
+					"Created journal entry draft."
+				)
+
+		if (ok) resetJournalForm()
+	}
+
+	const handleEditJournal = (entry: GlJournalEntry) => {
+		setJournalForm(mapJournalEntryToForm(entry, defaultCurrencyCode, defaultPeriodId))
+		setNotice(null)
+	}
+
+	const handlePostJournal = async (entry: GlJournalEntry) => {
+		if (!window.confirm(`Post ${entry.referenceNo}? The entry will become immutable.`)) return
+		setBusyJournalEntryId(entry.id)
+		await runAction(
+			() => postJournalMutation.mutateAsync({ id: entry.id, updatedById: currentUserId }),
+			`Posted journal entry ${entry.referenceNo}.`
+		)
+		setBusyJournalEntryId(null)
+	}
+
+	const handleDeleteJournal = async (entry: GlJournalEntry) => {
+		if (!window.confirm(`Delete draft ${entry.referenceNo}?`)) return
+		setBusyJournalEntryId(entry.id)
+		await runAction(
+			() => deleteJournalMutation.mutateAsync({ id: entry.id }),
+			`Deleted journal entry ${entry.referenceNo}.`
+		)
+		setBusyJournalEntryId(null)
+	}
 
 	if (isSessionLoading) {
 		return (
-			<PsmsModulePage
-				title="General Ledger Module"
-				description="Manage chart-of-accounts posting cycles, month-end close packs, and journal review queues."
-			>
+			<PsmsModulePage title={title} description={description}>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
 	}
 
-	if (!canAccessAnyCapability(currentRole, ["module.accounting.general-ledger" as AppCapability])) {
+	if (!canAccessModule) {
 		return (
-			<PsmsModulePage
-				title="General Ledger Module"
-				description="Manage chart-of-accounts posting cycles, month-end close packs, and journal review queues."
-			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
-					You do not have access to the General Ledger module.
+			<PsmsModulePage title={title} description={description}>
+				<div className="rounded-lg border bg-white p-8 text-sm text-slate-500">
+					You do not have access to the {title} module.
 				</div>
 			</PsmsModulePage>
 		)
 	}
 
-	function validateDraft(record: GLEntryDraft): string | null {
-		if (!record.description.trim()) return "Description is required."
-		if (!record.date.trim()) return "Date is required."
-		if (!record.debit.trim() && !record.credit.trim())
-			return "At least one of Debit or Credit must be provided."
-		return null
-	}
-
-	function openCreateModal() {
-		const firstActive = coaAccounts.find(a => a.status === "Active")?.accountNumber ?? "1000"
-		setDraft(createEmptyDraft(entries, firstActive))
-		setFormError(null)
-		setIsCreateOpen(true)
-	}
-
-	function openEditModal(record: GeneralLedgerEntry) {
-		setEditingRecord(record)
-		setEditDraft({
-			date: record.date,
-			description: record.description,
-			debit: record.debit,
-			credit: record.credit,
-			journalReference: record.journalReference,
-			accountCode: record.accountCode,
-			status: record.status,
-			notes: record.notes,
-			clientId: record.clientId ?? "",
-			clientName: record.clientName ?? "",
-		})
-		setFormError(null)
-		setIsEditOpen(true)
-	}
-
-	function handleCreate() {
-		const validationError = validateDraft(draft)
-		if (validationError) {
-			setFormError(validationError)
-			return
-		}
-
-		const nextEntry: GeneralLedgerEntry = {
-			id: crypto.randomUUID(),
-			referenceNo: createReferenceNo(entries),
-			date: draft.date.trim(),
-			description: draft.description.trim(),
-			debit: draft.debit.trim(),
-			credit: draft.credit.trim(),
-			journalReference: draft.journalReference.trim() || suggestJournalRef(entries),
-			accountCode: draft.accountCode,
-			status: draft.status,
-			notes: draft.notes.trim(),
-			clientId: draft.clientId,
-			clientName: draft.clientName,
-		}
-
-		setEntries(previous => [...previous, nextEntry])
-		setIsCreateOpen(false)
-		const firstActive = coaAccounts.find(a => a.status === "Active")?.accountNumber ?? "1000"
-		setDraft(createEmptyDraft(entries, firstActive))
-		setFormError(null)
-	}
-
-	function handleEdit() {
-		if (!editingRecord) return
-
-		const validationError = validateDraft(editDraft)
-		if (validationError) {
-			setFormError(validationError)
-			return
-		}
-
-		setEntries(previous =>
-			previous.map(entry =>
-				entry.id === editingRecord.id
-					? {
-							...entry,
-							date: editDraft.date.trim(),
-							description: editDraft.description.trim(),
-							debit: editDraft.debit.trim(),
-							credit: editDraft.credit.trim(),
-							journalReference: editDraft.journalReference.trim(),
-							accountCode: editDraft.accountCode,
-							status: editDraft.status,
-							notes: editDraft.notes.trim(),
-							clientId: editDraft.clientId,
-							clientName: editDraft.clientName,
-						}
-					: entry
-			)
-		)
-		setIsEditOpen(false)
-		setEditingRecord(null)
-		setFormError(null)
-	}
-
-	function handleDelete(record: GeneralLedgerEntry) {
-		if (!window.confirm(`Delete ${record.referenceNo}?`)) return
-		setEntries(previous => previous.filter(entry => entry.id !== record.id))
-	}
-
-	function handleStatusAdvance(record: GeneralLedgerEntry, nextStatus: string) {
-		setEntries(previous =>
-			previous.map(entry => (entry.id === record.id ? { ...entry, status: nextStatus } : entry))
+	if (isInitialLoading) {
+		return (
+			<PsmsModulePage title={title} description={description}>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
 		)
 	}
-
-	const headerContent = (
-		<div className="flex flex-wrap items-center justify-end gap-2">
-			<Button variant="outline" onClick={() => setEntries(DEFAULT_ENTRIES)}>
-				Restore Samples
-			</Button>
-			<Button
-				variant="outline"
-				onClick={() => {
-					void reset()
-				}}
-			>
-				Clear Workspace
-			</Button>
-			<ModuleHeaderActions
-				createLabel="Add GL Entry"
-				onCreate={openCreateModal}
-				storyTitle="General Ledger User Stories"
-				story="As the assigned finance owner, I want to manage general ledger entries in one queue so that chart-of-accounts control, journal approvals, and period-end posting activities stay aligned with FMIS standards."
-				regulatoryBasis="Financial TOR — General Ledger module alignment and FMIS posting controls."
-				schemaReference="gam_page_collections (accounting-general-ledger / entries)"
-				schemaColumns={[
-					"id",
-					"referenceNo",
-					"date",
-					"description",
-					"debit",
-					"credit",
-					"journalReference",
-					"accountCode",
-					"status",
-					"notes",
-				]}
-				acceptanceChecks={[
-					"Running balance auto-calculates across all entries in insertion order.",
-					"Search and status filter appear above the GL table.",
-					"Entries can be created, viewed, edited, status-advanced, and deleted.",
-					"Document preview shows a green-header GL table matching the FMIS format.",
-					"Totals row at the bottom of the table sums all debit and credit columns.",
-				]}
-			/>
-		</div>
-	)
 
 	return (
 		<PsmsModulePage
-			title="General Ledger Module"
-			description="Manage chart-of-accounts posting cycles, month-end close packs, and journal review queues. Ensures compliance with regulatory standards and supports real-time data integration from feeder systems."
-			headerChildren={headerContent}
+			title={title}
+			description={description}
+			headerChildren={
+				<div className="flex flex-wrap gap-2">
+					<Button
+						variant="outline"
+						onClick={() =>
+							void Promise.all([allChartAccountsQuery.refetch(), chartAccountsQuery.refetch()])
+						}
+					>
+						Refresh accounts
+					</Button>
+					<Button
+						variant="outline"
+						onClick={() =>
+							void Promise.all([
+								periodsQuery.refetch(),
+								currenciesQuery.refetch(),
+								journalEntriesQuery.refetch(),
+								trendQuery.refetch(),
+							])
+						}
+					>
+						Refresh ledger data
+					</Button>
+				</div>
+			}
 		>
 			<div className="space-y-4">
-				{/* Metric cards */}
-				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
-					<ModuleMetricCard
-						label="Total Entries"
-						value={metrics.total}
-						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Open Queue"
-						value={metrics.openQueue}
-						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Pending Approval"
-						value={metrics.pendingApproval}
-						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Net Balance"
-						value={formatCurrency(metrics.netBalance)}
-						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
-					/>
-				</div>
-
-				{/* Ledger header strip */}
-				<div className="rounded-lg border bg-white p-4">
-					<div className="flex flex-wrap items-center justify-between gap-3">
-						<div className="flex flex-wrap items-center gap-6 text-sm">
-							<div>
-								<span className="text-muted-foreground font-medium">Account Name: </span>
-								<span className="font-semibold">{metadata.accountName}</span>
-							</div>
-							<div>
-								<span className="text-muted-foreground font-medium">Account Number: </span>
-								<span className="font-semibold">{metadata.accountNumber}</span>
-							</div>
-							<div>
-								<span className="text-muted-foreground font-medium">Journal Period: </span>
-								<span className="font-semibold">{metadata.journalPeriod}</span>
-							</div>
-						</div>
-						<Badge variant="default">New FMIS Workspace</Badge>
+				{renderNotice(notice)}
+				{pageError ? (
+					<div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+						{getErrorMessage(pageError)}
 					</div>
+				) : null}
+
+				<div className="grid gap-3 md:grid-cols-4">
+					<ModuleMetricCard label="Accounts" value={metrics.accounts} />
+					<ModuleMetricCard label="Journals" value={metrics.journals} />
+					<ModuleMetricCard label="Open Periods" value={metrics.periods} />
+					<ModuleMetricCard label="Currencies" value={metrics.currencies} />
 				</div>
 
-				{/* Main table panel */}
-				<div className="rounded-lg border bg-white p-4">
-					<div className="grid gap-3">
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<StepperTabs
-								value={statusFilter}
-								onValueChange={value => {
-									setStatusFilter(value as GLStatusFilter)
-									setPage(1)
-								}}
-								items={[
-									{ value: "All", label: "All", count: getStatusCount(entries, "All") },
-									{
-										value: "Draft",
-										label: "Draft / Open",
-										count: getStatusCount(entries, "Draft"),
-									},
-									{
-										value: "Execution",
-										label: "Execution",
-										count: getStatusCount(entries, "Execution"),
-									},
-									{
-										value: "Review",
-										label: "Review",
-										count: getStatusCount(entries, "Review"),
-									},
-									{
-										value: "Approved",
-										label: "Approved / Posted",
-										count: getStatusCount(entries, "Approved"),
-									},
-									{
-										value: "Closed",
-										label: "Closed",
-										count: getStatusCount(entries, "Closed"),
-									},
-								]}
-							/>
-							<div className="flex items-center gap-2">
-								<span className="text-xs font-semibold text-slate-500 uppercase">
-									Client Filter:
-								</span>
+				<Tabs defaultValue={defaultTab} className="space-y-4">
+					<TabsList className="grid w-full grid-cols-5">
+						<TabsTrigger value="chart-accounts">Chart of Accounts</TabsTrigger>
+						<TabsTrigger value="journal-entries">Journal Entries</TabsTrigger>
+						<TabsTrigger value="periods">Periods</TabsTrigger>
+						<TabsTrigger value="currencies">Currencies</TabsTrigger>
+						<TabsTrigger value="trend-analysis">Trend Analysis</TabsTrigger>
+					</TabsList>
+
+					<TabsContent value="chart-accounts" className="space-y-4">
+						<div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+							<ResourceCard
+								title={chartForm.id ? "Edit chart account" : "Create chart account"}
+								description="Maintain the ledger posting matrix and keep inactive accounts out of new journal drafts."
+							>
+								<div className="space-y-3">
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Account code
+										</label>
+										<Input
+											value={chartForm.accountCode}
+											onChange={event =>
+												setChartForm(current => ({ ...current, accountCode: event.target.value }))
+											}
+											placeholder="e.g. 10101010"
+										/>
+									</div>
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">Title</label>
+										<Input
+											value={chartForm.title}
+											onChange={event =>
+												setChartForm(current => ({ ...current, title: event.target.value }))
+											}
+											placeholder="Account title"
+										/>
+									</div>
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Classification
+										</label>
+										<select
+											value={chartForm.classification}
+											onChange={event =>
+												setChartForm(current => ({
+													...current,
+													classification: event.target
+														.value as ChartAccountFormState["classification"],
+												}))
+											}
+											className="h-10 w-full rounded-md border px-3 text-sm"
+										>
+											{CHART_ACCOUNT_CLASSIFICATIONS.map(option => (
+												<option key={option} value={option}>
+													{option}
+												</option>
+											))}
+										</select>
+									</div>
+									<label className="flex items-center gap-2 text-sm text-slate-600">
+										<input
+											type="checkbox"
+											checked={chartForm.isActive}
+											onChange={event =>
+												setChartForm(current => ({ ...current, isActive: event.target.checked }))
+											}
+										/>
+										Active for new postings
+									</label>
+									<div className="flex flex-wrap gap-2">
+										<Button
+											onClick={handleChartAccountSubmit}
+											disabled={
+												createChartAccountMutation.isPending || updateChartAccountMutation.isPending
+											}
+										>
+											{chartForm.id ? "Save account" : "Create account"}
+										</Button>
+										<Button variant="outline" onClick={resetChartForm}>
+											Reset
+										</Button>
+									</div>
+								</div>
+							</ResourceCard>
+
+							<ResourceCard
+								title="Live chart of accounts"
+								description="Filter and review active posting accounts from the shared finance chart."
+							>
+								<div className="mb-4 grid gap-3 md:grid-cols-3">
+									<Input
+										value={chartSearch}
+										onChange={event => setChartSearch(event.target.value)}
+										placeholder="Search accounts"
+									/>
+									<select
+										value={chartClassificationFilter}
+										onChange={event => setChartClassificationFilter(event.target.value)}
+										className="h-10 rounded-md border px-3 text-sm"
+									>
+										<option value="All">All classifications</option>
+										{CHART_ACCOUNT_CLASSIFICATIONS.map(option => (
+											<option key={option} value={option}>
+												{option}
+											</option>
+										))}
+									</select>
+									<select
+										value={chartActivityFilter}
+										onChange={event =>
+											setChartActivityFilter(event.target.value as "all" | "active" | "inactive")
+										}
+										className="h-10 rounded-md border px-3 text-sm"
+									>
+										<option value="all">All statuses</option>
+										<option value="active">Active only</option>
+										<option value="inactive">Inactive only</option>
+									</select>
+								</div>
+								<ChartAccountsTable
+									accounts={chartAccounts}
+									onEdit={account =>
+										setChartForm({
+											id: account.id,
+											accountCode: account.accountCode,
+											title: account.title,
+											classification: (CHART_ACCOUNT_CLASSIFICATIONS.find(
+												option => option === account.classification
+											) ?? "Other") as ChartAccountFormState["classification"],
+											isActive: account.isActive,
+										})
+									}
+									onDeactivate={handleDeactivateChartAccount}
+									busyId={busyChartAccountId}
+								/>
+							</ResourceCard>
+						</div>
+					</TabsContent>
+
+					<TabsContent value="journal-entries" className="space-y-4">
+						<div className="grid gap-4 xl:grid-cols-[420px_minmax(0,1fr)]">
+							<ResourceCard
+								title={journalForm.id ? "Edit journal entry" : "Create journal entry"}
+								description="Draft balanced journals, then post them only when the target period is open."
+							>
+								<div className="space-y-3">
+									<div className="grid gap-3 md:grid-cols-2">
+										<div>
+											<label className="mb-1 block text-xs font-medium text-slate-600">
+												Entry date
+											</label>
+											<input
+												type="date"
+												value={journalForm.entryDate}
+												onChange={event =>
+													setJournalForm(current => ({ ...current, entryDate: event.target.value }))
+												}
+												className="h-10 w-full rounded-md border px-3 text-sm"
+											/>
+										</div>
+										<div>
+											<label className="mb-1 block text-xs font-medium text-slate-600">
+												Period
+											</label>
+											<select
+												value={journalForm.periodId}
+												onChange={event =>
+													setJournalForm(current => ({ ...current, periodId: event.target.value }))
+												}
+												className="h-10 w-full rounded-md border px-3 text-sm"
+											>
+												<option value="">Select period</option>
+												{periods.map(period => (
+													<option key={period.id} value={period.id}>
+														{period.label} ({period.status})
+													</option>
+												))}
+											</select>
+										</div>
+									</div>
+
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Description
+										</label>
+										<Input
+											value={journalForm.description}
+											onChange={event =>
+												setJournalForm(current => ({ ...current, description: event.target.value }))
+											}
+											placeholder="Describe the journal entry"
+										/>
+									</div>
+
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Currency
+										</label>
+										<select
+											value={journalForm.currencyCode}
+											onChange={event =>
+												setJournalForm(current => ({
+													...current,
+													currencyCode: event.target.value,
+												}))
+											}
+											className="h-10 w-full rounded-md border px-3 text-sm"
+										>
+											<option value="">Use base currency</option>
+											{currencies
+												.filter(currency => currency.isActive)
+												.map(currency => (
+													<option key={currency.currencyCode} value={currency.currencyCode}>
+														{currency.currencyCode} — {currency.name}
+													</option>
+												))}
+										</select>
+									</div>
+
+									<div className="space-y-3 rounded-lg border bg-slate-50 p-3">
+										<div className="flex items-center justify-between">
+											<div>
+												<p className="text-sm font-semibold text-slate-900">Journal lines</p>
+												<p className="text-xs text-slate-500">
+													Each line must be debit-only or credit-only.
+												</p>
+											</div>
+											<Button variant="outline" size="sm" onClick={addJournalLine}>
+												Add line
+											</Button>
+										</div>
+
+										<div className="space-y-3">
+											{journalForm.lines.map((line, index) => (
+												<div key={line.localId} className="rounded-md border bg-white p-3">
+													<div className="mb-2 flex items-center justify-between">
+														<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+															Line {index + 1}
+														</p>
+														<Button
+															variant="outline"
+															size="sm"
+															disabled={journalForm.lines.length <= 2}
+															onClick={() => removeJournalLine(line.localId)}
+														>
+															Remove
+														</Button>
+													</div>
+													<div className="grid gap-2 md:grid-cols-2">
+														<select
+															value={line.accountId}
+															onChange={event =>
+																updateJournalLine(line.localId, "accountId", event.target.value)
+															}
+															className="h-10 rounded-md border px-3 text-sm md:col-span-2"
+														>
+															<option value="">Select account</option>
+															{activeLedgerAccounts.map(account => (
+																<option key={account.id} value={account.id}>
+																	{account.accountCode} — {account.title}
+																</option>
+															))}
+														</select>
+														<Input
+															value={line.debitAmount}
+															onChange={event =>
+																updateJournalLine(line.localId, "debitAmount", event.target.value)
+															}
+															placeholder="Debit amount"
+														/>
+														<Input
+															value={line.creditAmount}
+															onChange={event =>
+																updateJournalLine(line.localId, "creditAmount", event.target.value)
+															}
+															placeholder="Credit amount"
+														/>
+													</div>
+													<Textarea
+														value={line.remarks}
+														onChange={event =>
+															updateJournalLine(line.localId, "remarks", event.target.value)
+														}
+														placeholder="Optional line remarks"
+														rows={2}
+													/>
+												</div>
+											))}
+										</div>
+
+										<div className="grid gap-2 md:grid-cols-2">
+											<div className="rounded-md border bg-white px-3 py-2 text-sm">
+												<span className="text-slate-500">Draft debit total:</span>{" "}
+												<span className="font-semibold text-emerald-700">
+													{formatMoney(journalDraftTotals.debit)}
+												</span>
+											</div>
+											<div className="rounded-md border bg-white px-3 py-2 text-sm">
+												<span className="text-slate-500">Draft credit total:</span>{" "}
+												<span className="font-semibold text-rose-700">
+													{formatMoney(journalDraftTotals.credit)}
+												</span>
+											</div>
+										</div>
+									</div>
+
+									<div className="flex flex-wrap gap-2">
+										<Button
+											onClick={handleJournalSubmit}
+											disabled={createJournalMutation.isPending || updateJournalMutation.isPending}
+										>
+											{journalForm.id ? "Save journal" : "Create draft"}
+										</Button>
+										<Button variant="outline" onClick={resetJournalForm}>
+											Reset
+										</Button>
+									</div>
+								</div>
+							</ResourceCard>
+
+							<ResourceCard
+								title="Journal queue"
+								description="Review draft and posted entries. Posting is blocked by the backend when the target period is closed or the entry is out of balance."
+							>
+								<div className="mb-4 grid gap-3 md:grid-cols-3">
+									<Input
+										value={journalSearch}
+										onChange={event => setJournalSearch(event.target.value)}
+										placeholder="Search journal entries"
+									/>
+									<select
+										value={journalStatusFilter}
+										onChange={event =>
+											setJournalStatusFilter(
+												event.target.value as (typeof JOURNAL_STATUS_OPTIONS)[number]
+											)
+										}
+										className="h-10 rounded-md border px-3 text-sm"
+									>
+										{JOURNAL_STATUS_OPTIONS.map(option => (
+											<option key={option} value={option}>
+												{option === "All" ? "All statuses" : option}
+											</option>
+										))}
+									</select>
+									<select
+										value={journalPeriodFilter}
+										onChange={event => setJournalPeriodFilter(event.target.value)}
+										className="h-10 rounded-md border px-3 text-sm"
+									>
+										<option value="">All periods</option>
+										{periods.map(period => (
+											<option key={period.id} value={period.id}>
+												{period.label}
+											</option>
+										))}
+									</select>
+								</div>
+								<JournalEntriesTable
+									entries={journalEntries}
+									onEdit={handleEditJournal}
+									onPost={handlePostJournal}
+									onDelete={handleDeleteJournal}
+									busyEntryId={busyJournalEntryId}
+								/>
+							</ResourceCard>
+						</div>
+					</TabsContent>
+
+					<TabsContent value="periods" className="space-y-4">
+						<div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
+							<ResourceCard
+								title="Create fiscal period"
+								description="Open and close periods to control which ledgers accept new postings."
+							>
+								<div className="space-y-3">
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Fiscal year
+										</label>
+										<Input
+											value={periodForm.fiscalYear}
+											onChange={event =>
+												setPeriodForm(current => ({ ...current, fiscalYear: event.target.value }))
+											}
+											placeholder="2026"
+										/>
+									</div>
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Period no.
+										</label>
+										<Input
+											value={periodForm.periodNo}
+											onChange={event =>
+												setPeriodForm(current => ({ ...current, periodNo: event.target.value }))
+											}
+											placeholder="1"
+										/>
+									</div>
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">Label</label>
+										<Input
+											value={periodForm.label}
+											onChange={event =>
+												setPeriodForm(current => ({ ...current, label: event.target.value }))
+											}
+											placeholder="February 2026"
+										/>
+									</div>
+									<div className="flex flex-wrap gap-2">
+										<Button onClick={handlePeriodSubmit} disabled={createPeriodMutation.isPending}>
+											Create period
+										</Button>
+										<Button variant="outline" onClick={resetPeriodForm}>
+											Reset
+										</Button>
+									</div>
+								</div>
+							</ResourceCard>
+
+							<ResourceCard
+								title="Period control board"
+								description="Toggle periods between open and closed states to enforce posting discipline."
+							>
+								<PeriodsTable
+									periods={periods}
+									onOpen={handleOpenPeriod}
+									onClose={handleClosePeriod}
+									busyId={busyPeriodId}
+								/>
+							</ResourceCard>
+						</div>
+					</TabsContent>
+
+					<TabsContent value="currencies" className="space-y-4">
+						<div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+							<ResourceCard
+								title={currencyForm.editingCurrencyCode ? "Edit currency" : "Create currency"}
+								description="Maintain base and foreign currencies used by the ledger and keep exchange rates current."
+							>
+								<div className="space-y-3">
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Currency code
+										</label>
+										<Input
+											value={currencyForm.currencyCode}
+											disabled={Boolean(currencyForm.editingCurrencyCode)}
+											onChange={event =>
+												setCurrencyForm(current => ({
+													...current,
+													currencyCode: event.target.value.toUpperCase(),
+												}))
+											}
+											placeholder="USD"
+										/>
+									</div>
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">Name</label>
+										<Input
+											value={currencyForm.name}
+											onChange={event =>
+												setCurrencyForm(current => ({ ...current, name: event.target.value }))
+											}
+											placeholder="US Dollar"
+										/>
+									</div>
+									<div>
+										<label className="mb-1 block text-xs font-medium text-slate-600">
+											Exchange rate to PHP
+										</label>
+										<Input
+											value={currencyForm.exchangeRateToPhp}
+											onChange={event =>
+												setCurrencyForm(current => ({
+													...current,
+													exchangeRateToPhp: event.target.value,
+												}))
+											}
+											placeholder="56.250000"
+										/>
+									</div>
+									<label className="flex items-center gap-2 text-sm text-slate-600">
+										<input
+											type="checkbox"
+											checked={currencyForm.isBase}
+											onChange={event =>
+												setCurrencyForm(current => ({ ...current, isBase: event.target.checked }))
+											}
+										/>
+										Base currency
+									</label>
+									<label className="flex items-center gap-2 text-sm text-slate-600">
+										<input
+											type="checkbox"
+											checked={currencyForm.isActive}
+											onChange={event =>
+												setCurrencyForm(current => ({ ...current, isActive: event.target.checked }))
+											}
+										/>
+										Active for use
+									</label>
+									<div className="flex flex-wrap gap-2">
+										<Button
+											onClick={handleCurrencySubmit}
+											disabled={
+												createCurrencyMutation.isPending || updateCurrencyMutation.isPending
+											}
+										>
+											{currencyForm.editingCurrencyCode ? "Save currency" : "Create currency"}
+										</Button>
+										<Button variant="outline" onClick={resetCurrencyForm}>
+											Reset
+										</Button>
+									</div>
+								</div>
+							</ResourceCard>
+
+							<ResourceCard
+								title="Ledger currencies"
+								description="Track active and base currencies that journal entries can use."
+							>
+								<CurrenciesTable
+									currencies={currencies}
+									onEdit={currency =>
+										setCurrencyForm({
+											editingCurrencyCode: currency.currencyCode,
+											currencyCode: currency.currencyCode,
+											name: currency.name,
+											exchangeRateToPhp: currency.exchangeRateToPhp,
+											isBase: currency.isBase,
+											isActive: currency.isActive,
+										})
+									}
+									onDelete={handleDeleteCurrency}
+									busyCode={busyCurrencyCode}
+								/>
+							</ResourceCard>
+						</div>
+					</TabsContent>
+
+					<TabsContent value="trend-analysis" className="space-y-4">
+						<ResourceCard
+							title="Account balance trend analysis"
+							description="Review posted balances over time to support reconciliation and month-end analysis."
+						>
+							<div className="mb-4 grid gap-3 md:grid-cols-3">
 								<select
-									value={clientFilter}
-									onChange={e => {
-										setClientFilter(e.target.value)
-										setPage(1)
-									}}
-									className="h-8 rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-green-500"
+									value={trendClassificationFilter}
+									onChange={event => setTrendClassificationFilter(event.target.value)}
+									className="h-10 rounded-md border px-3 text-sm"
 								>
-									<option value="All">All Clients</option>
-									{DEFAULT_TAX_CLIENTS.map(c => (
-										<option key={c.id} value={c.id}>
-											{c.businessName}
+									<option value="All">All classifications</option>
+									{CHART_ACCOUNT_CLASSIFICATIONS.map(option => (
+										<option key={option} value={option}>
+											{option}
 										</option>
 									))}
 								</select>
+								<input
+									type="date"
+									value={trendStartDate}
+									onChange={event => setTrendStartDate(event.target.value)}
+									className="h-10 rounded-md border px-3 text-sm"
+								/>
+								<input
+									type="date"
+									value={trendEndDate}
+									onChange={event => setTrendEndDate(event.target.value)}
+									className="h-10 rounded-md border px-3 text-sm"
+								/>
 							</div>
-						</div>
-						<Input
-							value={search}
-							onChange={event => {
-								setSearch(event.target.value)
-								setPage(1)
-							}}
-							placeholder="Search by description, journal reference, account code, or status"
-						/>
-					</div>
-
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead>
-								<tr className="bg-green-700 text-white">
-									<th className="px-3 py-2.5 text-left text-xs font-semibold">No</th>
-									<th className="px-3 py-2.5 text-left text-xs font-semibold">Date</th>
-									<th className="px-3 py-2.5 text-left text-xs font-semibold">Description</th>
-									<th className="px-3 py-2.5 text-right text-xs font-semibold">Debit</th>
-									<th className="px-3 py-2.5 text-right text-xs font-semibold">Credit</th>
-									<th className="px-3 py-2.5 text-right text-xs font-semibold">Balance</th>
-									<th className="px-3 py-2.5 text-center text-xs font-semibold">
-										Journal Reference
-									</th>
-									<th className="px-3 py-2.5 text-left text-xs font-semibold">Account Code</th>
-									<th className="px-3 py-2.5 text-left text-xs font-semibold">Status</th>
-									<th className="px-3 py-2.5 text-left text-xs font-semibold">Actions</th>
-								</tr>
-							</thead>
-							<tbody>
-								{isHydrating && entries.length === 0 ? (
-									<tr>
-										<td
-											className="text-muted-foreground px-3 py-6 text-center text-sm"
-											colSpan={10}
-										>
-											Loading General Ledger workspace…
-										</td>
-									</tr>
-								) : paginatedEntries.length === 0 ? (
-									<tr>
-										<td
-											className="text-muted-foreground px-3 py-6 text-center text-sm"
-											colSpan={10}
-										>
-											No entries match the current filters.
-										</td>
-									</tr>
-								) : (
-									paginatedEntries.map(({ entry, balance }, rowIndex) => {
-										const nextAction = getNextStatusAction(entry.status)
-										const globalIndex = (page - 1) * pageSize + rowIndex + 1
-
-										return (
-											<tr
-												key={entry.id}
-												className="border-b align-middle transition-colors hover:bg-slate-50"
-											>
-												<td className="text-muted-foreground px-3 py-2 text-xs font-medium">
-													{globalIndex}
-												</td>
-												<td className="px-3 py-2 text-xs whitespace-nowrap">{entry.date}</td>
-												<td className="px-3 py-2">
-													<p className="font-medium underline-offset-4">
-														{entry.description}
-														{entry.clientName && (
-															<button
-																onClick={() => {
-																	const client = DEFAULT_TAX_CLIENTS.find(
-																		c => c.id === entry.clientId
-																	)
-																	if (client) setSelectedClient(client)
-																}}
-																className="ml-2 inline-flex items-center rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-orange-700 uppercase transition-colors hover:bg-orange-100"
-															>
-																{entry.clientName}
-															</button>
-														)}
-													</p>
-													{entry.notes ? (
-														<p className="text-muted-foreground text-xs">{entry.notes}</p>
-													) : null}
-												</td>
-												<td className="px-3 py-2 text-right font-medium text-emerald-700">
-													{entry.debit || "—"}
-												</td>
-												<td className="px-3 py-2 text-right font-medium text-rose-700">
-													{entry.credit || "—"}
-												</td>
-												<td className="px-3 py-2 text-right font-semibold">
-													{formatCurrency(balance)}
-												</td>
-												<td className="px-3 py-2 text-center text-xs font-medium">
-													{entry.journalReference}
-												</td>
-												<td className="px-3 py-2">
-													<span
-														className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-medium ${getAccountCodeClass(entry.accountCode)}`}
-													>
-														{entry.accountCode}
-													</span>
-												</td>
-												<td className="px-3 py-2">
-													<span
-														className={`inline-flex rounded-full px-2 py-0.5 text-xs ${getStatusChipClass(entry.status)}`}
-													>
-														{entry.status}
-													</span>
-												</td>
-												<td className="px-3 py-2">
-													<DataTableRowActions
-														row={entry}
-														onView={setViewRecord}
-														onEdit={openEditModal}
-														onDelete={handleDelete}
-														customActions={
-															nextAction
-																? [
-																		{
-																			label: nextAction.label,
-																			onClick: target =>
-																				handleStatusAdvance(target, nextAction.nextStatus),
-																		},
-																	]
-																: undefined
-														}
-													/>
-												</td>
-											</tr>
-										)
-									})
-								)}
-							</tbody>
-							{entries.length > 0 ? (
-								<tfoot>
-									<tr className="border-t-2 bg-slate-50 font-semibold">
-										<td className="px-3 py-2 text-xs" colSpan={3}>
-											Totals
-										</td>
-										<td className="px-3 py-2 text-right text-xs text-emerald-700">
-											{formatCurrency(entries.reduce((sum, e) => sum + parseAmount(e.debit), 0))}
-										</td>
-										<td className="px-3 py-2 text-right text-xs text-rose-700">
-											{formatCurrency(entries.reduce((sum, e) => sum + parseAmount(e.credit), 0))}
-										</td>
-										<td className="px-3 py-2 text-right text-xs font-bold">
-											{formatCurrency(metrics.netBalance)}
-										</td>
-										<td colSpan={4} />
-									</tr>
-								</tfoot>
-							) : null}
-						</table>
-					</div>
-
-					<ModulePagination
-						page={page}
-						totalPages={totalPages}
-						onPageChange={setPage}
-						pageSize={pageSize}
-						onPageSizeChange={size => {
-							setPageSize(size)
-							setPage(1)
-						}}
-					/>
-				</div>
-
-				{error ? <p className="text-sm text-rose-600">{error}</p> : null}
+							<TrendTable trends={trends} />
+						</ResourceCard>
+					</TabsContent>
+				</Tabs>
 			</div>
-
-			<ClientDetailsOverlay
-				client={selectedClient}
-				open={!!selectedClient}
-				onOpenChange={open => !open && setSelectedClient(null)}
-			/>
-
-			{/* Create modal */}
-			<CreateRecordModal
-				open={isCreateOpen}
-				onOpenChange={setIsCreateOpen}
-				title="Add GL Entry"
-				description="General Ledger workspace with document-style preview and journal posting flow."
-				createLabel="Create GL Entry"
-				form={<GLEntryForm draft={draft} setDraft={setDraft} coaAccounts={coaAccounts} />}
-				preview={<GLEntryPreview metadata={metadata} record={draft} entries={entries} />}
-				onCreate={handleCreate}
-				onSaveDraft={handleCreate}
-				onReset={() => {
-					const firstActive = coaAccounts.find(a => a.status === "Active")?.accountNumber ?? "1000"
-					setDraft(createEmptyDraft(entries, firstActive))
-					setFormError(null)
-				}}
-				error={formError}
-			/>
-
-			{/* Edit modal */}
-			<CreateRecordModal
-				open={isEditOpen}
-				onOpenChange={open => {
-					setIsEditOpen(open)
-					if (!open) {
-						setEditingRecord(null)
-						setFormError(null)
-					}
-				}}
-				title="Edit GL Entry"
-				description="Update journal entry date, amounts, account code, and workflow status."
-				createLabel="Save Changes"
-				form={<GLEntryForm draft={editDraft} setDraft={setEditDraft} coaAccounts={coaAccounts} />}
-				preview={
-					<GLEntryPreview
-						metadata={metadata}
-						record={{ ...editDraft, referenceNo: editingRecord?.referenceNo }}
-						entries={entries}
-					/>
-				}
-				onCreate={handleEdit}
-				error={formError}
-			/>
-
-			{/* View modal */}
-			{viewRecord ? (
-				<CreateRecordModal
-					open={!!viewRecord}
-					onOpenChange={open => {
-						if (!open) setViewRecord(null)
-					}}
-					title={viewRecord.referenceNo}
-					description="General Ledger Module"
-					createLabel="Close"
-					form={null}
-					preview={
-						<GLEntryPreview
-							metadata={metadata}
-							record={{
-								referenceNo: viewRecord.referenceNo,
-								date: viewRecord.date,
-								description: viewRecord.description,
-								debit: viewRecord.debit,
-								credit: viewRecord.credit,
-								journalReference: viewRecord.journalReference,
-								accountCode: viewRecord.accountCode,
-								status: viewRecord.status,
-								notes: viewRecord.notes,
-								clientId: viewRecord.clientId ?? "",
-								clientName: viewRecord.clientName ?? "",
-							}}
-							entries={entries}
-						/>
-					}
-					onCreate={() => setViewRecord(null)}
-					viewMode
-				/>
-			) : null}
 		</PsmsModulePage>
 	)
 }

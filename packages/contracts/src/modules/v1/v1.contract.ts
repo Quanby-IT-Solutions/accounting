@@ -11,6 +11,13 @@ import { documentApprovalsContract } from "./document-approvals/document-approva
 import { v1Example } from "./examples/v1.example.js"
 import { expenditureReportsContract } from "./expenditure-reports/expenditure-reports.contract.js"
 import { fundReleasesContract } from "./fund-releases/fund-releases.contract.js"
+import {
+	glAccountBalancesContract,
+	glChartAccountsContract,
+	glCurrenciesContract,
+	glJournalEntriesContract,
+	glPeriodsContract,
+} from "./general-ledger/general-ledger.contract.js"
 import { healthContract } from "./health/health.contract.js"
 import { iiruspReportsContract } from "./iirusp-reports/iirusp-reports.contract.js"
 import { inspectionPurchaseOrdersContract } from "./inspection-purchase-orders/inspection-purchase-orders.contract.js"
@@ -58,6 +65,11 @@ export const v1Contract = oc.prefix("/v1").router(
 		revenueCollections: revenueCollectionsContract,
 		expenditureReports: expenditureReportsContract,
 		auditReports: auditReportsContract,
+		glChartAccounts: glChartAccountsContract,
+		glJournalEntries: glJournalEntriesContract,
+		glPeriods: glPeriodsContract,
+		glCurrencies: glCurrenciesContract,
+		glAccountBalances: glAccountBalancesContract,
 		lguFms: lguFmsContract,
 		inventoryBatches: inventoryBatchesContract,
 		suppliers: suppliersContract,
