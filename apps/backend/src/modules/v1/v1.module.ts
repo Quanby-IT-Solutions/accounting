@@ -17,6 +17,7 @@ import { ItemsModule } from "./items/items.module"
 import { NotificationsModule } from "./notifications/notifications.module"
 import { PagesModule } from "./pages/pages.module"
 import { ProcurementOpsModule } from "./procurement-ops/procurement-ops.module"
+import { ReconciliationModule } from "./reconciliation/reconciliation.module"
 import { SuppliersModule } from "./suppliers/suppliers.module"
 import { TaxManagementModule } from "./tax-management/tax-management.module"
 import { TreasuryModule } from "./treasury/treasury.module"
@@ -44,6 +45,7 @@ import { UsersModule } from "./users/users.module"
 		NotificationsModule,
 		SuppliersModule,
 		TaxManagementModule,
+		ReconciliationModule,
 		TreasuryModule,
 	],
 })

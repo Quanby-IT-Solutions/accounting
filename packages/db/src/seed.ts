@@ -71,6 +71,8 @@ import {
 	propertyTransferReports,
 	purchaseRequestItems,
 	purchaseRequests,
+	reconciliationItems,
+	reconciliationSessions,
 	regSpiEntries,
 	regSpiReports,
 	reportOfSuppliesAndMaterialsIssued,
@@ -3079,6 +3081,36 @@ const accountsReceivablePaymentSeedTemplates = [
 	},
 ] as const
 
+function buildReconciliationSeedNotes(params: {
+	note?: string | null
+	sourceEntryMode: "csv" | "manual"
+	sourceFileName?: string | null
+	description?: string | null
+	transactionDate?: Date | null
+	confidence?: "High" | "Medium" | "Low" | null
+	confidenceScore?: number | null
+	internalSource?: "GL" | "Treasury" | "Manual" | null
+	internalDate?: Date | null
+	matchReason?: string | null
+}) {
+	const payload: Record<string, unknown> = {
+		sourceEntryMode: params.sourceEntryMode,
+	}
+
+	if (params.note) payload.note = params.note
+	if (params.sourceFileName) payload.sourceFileName = params.sourceFileName
+	if (params.description) payload.description = params.description
+	if (params.transactionDate)
+		payload.transactionDate = params.transactionDate.toISOString().slice(0, 10)
+	if (params.confidence) payload.confidence = params.confidence
+	if (typeof params.confidenceScore === "number") payload.confidenceScore = params.confidenceScore
+	if (params.internalSource) payload.internalSource = params.internalSource
+	if (params.internalDate) payload.internalDate = params.internalDate.toISOString().slice(0, 10)
+	if (params.matchReason) payload.matchReason = params.matchReason
+
+	return JSON.stringify(payload)
+}
+
 const treasuryBankAccountSeedTemplates = [
 	{
 		accountName: "Treasury Operating Account",
@@ -3164,6 +3196,170 @@ const treasuryBankTransactionSeedTemplates = [
 		isReconciled: false,
 		createdAt: plusDays(-2),
 		updatedAt: plusDays(-2),
+	},
+] as const
+
+const reconciliationSessionSeedTemplates = [
+	{
+		period: formatMonthPeriod(plusDays(-35)),
+		dataSource: "Bank Statement",
+		importDate: plusDays(-22),
+		status: "Completed",
+		completedById: userRows[2]?.id ?? primaryUserId,
+		createdAt: plusDays(-22),
+		updatedAt: plusDays(-20),
+		items: [
+			{
+				externalRef: "RC-2026-0001",
+				internalRef: "RC-2026-0001",
+				amount: "780000.00",
+				matchStatus: "Matched",
+				resolutionNotes: buildReconciliationSeedNotes({
+					sourceEntryMode: "csv",
+					sourceFileName: "march-bank-statement.csv",
+					description: "Business permit collections sweep",
+					transactionDate: plusDays(-18),
+					confidence: "High",
+					confidenceScore: 98,
+					internalSource: "Treasury",
+					internalDate: plusDays(-18),
+					matchReason: "Exact amount, exact date, exact reference",
+				}),
+				createdAt: plusDays(-22),
+				updatedAt: plusDays(-22),
+			},
+			{
+				externalRef: `JE-${currentFiscalYear}-0001`,
+				internalRef: `JE-${currentFiscalYear}-0001`,
+				amount: "48500.00",
+				matchStatus: "Matched",
+				resolutionNotes: buildReconciliationSeedNotes({
+					sourceEntryMode: "csv",
+					sourceFileName: "march-gl-extract.csv",
+					description: "Office supplies disbursement through current account",
+					transactionDate: plusDays(-12),
+					confidence: "High",
+					confidenceScore: 96,
+					internalSource: "GL",
+					internalDate: plusDays(-12),
+					matchReason: "Exact amount, exact date, exact reference",
+				}),
+				createdAt: plusDays(-21),
+				updatedAt: plusDays(-21),
+			},
+			{
+				externalRef: "ADJ-MAR-2026-0001",
+				internalRef: null,
+				amount: "12000.00",
+				matchStatus: "Flagged",
+				resolutionNotes: buildReconciliationSeedNotes({
+					note: "Create GL adjustment note for prior-month bank service charges not yet booked.",
+					sourceEntryMode: "manual",
+					description: "Outstanding service charge memo pending bank advice",
+					transactionDate: plusDays(-17),
+					confidence: "Low",
+					confidenceScore: 40,
+					internalSource: "Manual",
+					matchReason: "Flagged for follow-up or GL adjustment",
+				}),
+				createdAt: plusDays(-20),
+				updatedAt: plusDays(-20),
+			},
+		],
+	},
+	{
+		period: formatMonthPeriod(plusDays(-2)),
+		dataSource: "Treasury Data",
+		importDate: plusDays(-1),
+		status: "InProgress",
+		completedById: null,
+		createdAt: plusDays(-1),
+		updatedAt: plusDays(-1),
+		items: [
+			{
+				externalRef: "RC-2026-0001",
+				internalRef: "RC-2026-0001",
+				amount: "780000.00",
+				matchStatus: "Matched",
+				resolutionNotes: buildReconciliationSeedNotes({
+					sourceEntryMode: "csv",
+					sourceFileName: "april-treasury-export.csv",
+					description: "Business permit collections sweep",
+					transactionDate: plusDays(-18),
+					confidence: "High",
+					confidenceScore: 98,
+					internalSource: "Treasury",
+					internalDate: plusDays(-18),
+					matchReason: "Exact amount, exact date, exact reference",
+				}),
+				createdAt: plusDays(-1),
+				updatedAt: plusDays(-1),
+			},
+			{
+				externalRef: `JE-${currentFiscalYear}-0001`,
+				internalRef: `JE-${currentFiscalYear}-0001`,
+				amount: "48500.00",
+				matchStatus: "Matched",
+				resolutionNotes: buildReconciliationSeedNotes({
+					sourceEntryMode: "csv",
+					sourceFileName: "april-treasury-export.csv",
+					description: "Office supplies disbursement through current account",
+					transactionDate: plusDays(-12),
+					confidence: "High",
+					confidenceScore: 95,
+					internalSource: "GL",
+					internalDate: plusDays(-12),
+					matchReason: "Exact amount, exact date, exact reference",
+				}),
+				createdAt: plusDays(-1),
+				updatedAt: plusDays(-1),
+			},
+			{
+				externalRef: "FR-2026-0001",
+				internalRef: "FR-2026-0001",
+				amount: "185000.00",
+				matchStatus: "Matched",
+				resolutionNotes: buildReconciliationSeedNotes({
+					sourceEntryMode: "csv",
+					sourceFileName: "april-treasury-export.csv",
+					description: "Trust fund release for network upgrade",
+					transactionDate: plusDays(-11),
+					confidence: "High",
+					confidenceScore: 94,
+					internalSource: "Treasury",
+					internalDate: plusDays(-11),
+					matchReason: "Exact amount, exact date, exact reference",
+				}),
+				createdAt: plusDays(-1),
+				updatedAt: plusDays(-1),
+			},
+			{
+				externalRef: "DEP-2026-4040",
+				internalRef: null,
+				amount: "10000.00",
+				matchStatus: "Unmatched",
+				resolutionNotes: buildReconciliationSeedNotes({
+					sourceEntryMode: "manual",
+					description: "Deposit-in-transit still not found in treasury ledger",
+					transactionDate: plusDays(-7),
+				}),
+				createdAt: plusDays(-1),
+				updatedAt: plusDays(-1),
+			},
+			{
+				externalRef: "CHK-2026-2201",
+				internalRef: null,
+				amount: "3500.00",
+				matchStatus: "Unmatched",
+				resolutionNotes: buildReconciliationSeedNotes({
+					sourceEntryMode: "manual",
+					description: "Check clearing line awaiting supporting treasury transaction",
+					transactionDate: plusDays(-3),
+				}),
+				createdAt: plusDays(-1),
+				updatedAt: plusDays(-1),
+			},
+		],
 	},
 ] as const
 
@@ -6918,6 +7114,39 @@ async function bootstrapDatabase() {
 				createdAt: transaction.createdAt,
 				updatedAt: transaction.updatedAt,
 			}
+		})
+	)
+
+	const insertedReconciliationSessions = await db
+		.insert(reconciliationSessions)
+		.values(
+			reconciliationSessionSeedTemplates.map(session => ({
+				period: session.period,
+				dataSource: session.dataSource,
+				importDate: session.importDate,
+				status: session.status,
+				completedById: session.completedById,
+				createdAt: session.createdAt,
+				updatedAt: session.updatedAt,
+			}))
+		)
+		.returning({ id: reconciliationSessions.id })
+
+	await db.insert(reconciliationItems).values(
+		reconciliationSessionSeedTemplates.flatMap((session, sessionIndex) => {
+			const sessionId = insertedReconciliationSessions[sessionIndex]?.id
+			if (!sessionId) return []
+
+			return session.items.map(item => ({
+				sessionId,
+				internalRef: item.internalRef,
+				externalRef: item.externalRef,
+				amount: item.amount,
+				matchStatus: item.matchStatus,
+				resolutionNotes: item.resolutionNotes,
+				createdAt: item.createdAt,
+				updatedAt: item.updatedAt,
+			}))
 		})
 	)
 

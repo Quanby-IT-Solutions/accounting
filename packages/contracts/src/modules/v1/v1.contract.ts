@@ -33,6 +33,10 @@ import { ppelcReportsContract } from "./ppelc-reports/ppelc-reports.contract.js"
 import { propertyCardsContract } from "./property-cards/property-cards.contract.js"
 import { propertyTransferReportsContract } from "./property-transfer-reports/property-transfer-reports.contract.js"
 import { purchaseRequestsContract } from "./purchase-requests/purchase-requests.contract.js"
+import {
+	reconciliationItemsContract,
+	reconciliationSessionsContract,
+} from "./reconciliation/reconciliation.contract.js"
 import { regSpiReportsContract } from "./reg-spi-reports/reg-spi-reports.contract.js"
 import { revenueCollectionsContract } from "./revenue-collections/revenue-collections.contract.js"
 import { rlsddspReportsContract } from "./rlsddsp-reports/rlsddsp-reports.contract.js"
@@ -82,6 +86,8 @@ export const v1Contract = oc.prefix("/v1").router(
 		glCurrencies: glCurrenciesContract,
 		glAccountBalances: glAccountBalancesContract,
 		taxManagement: taxManagementContract,
+		reconciliationSessions: reconciliationSessionsContract,
+		reconciliationItems: reconciliationItemsContract,
 		treasuryBankAccounts: treasuryBankAccountsContract,
 		treasuryBankTransactions: treasuryBankTransactionsContract,
 		treasuryCashPosition: treasuryCashPositionContract,
