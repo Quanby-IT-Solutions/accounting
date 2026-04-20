@@ -20,6 +20,8 @@ import {
 	budgetProposalRecords,
 	buildings,
 	compileReports,
+	deliveryReceiptLines,
+	deliveryReceipts,
 	departments,
 	documentApprovals,
 	documentApprovalSteps,
@@ -39,6 +41,7 @@ import {
 	iiruspReports,
 	inspectionAndAcceptanceReportItems,
 	inspectionAndAcceptanceReports,
+	inspectionPurchaseOrders,
 	inventoryBatches,
 	inventoryCustodianSlips,
 	items,
@@ -46,6 +49,7 @@ import {
 	itrReports,
 	lguFmsLineItems,
 	lguFmsRecords,
+	obligationRequests,
 	offices,
 	ppelcEntries,
 	ppelcReports,
@@ -87,6 +91,9 @@ import {
 	splcEntries,
 	splcReports,
 	stockCards,
+	suppliers,
+	supplyPurchaseOrderLines,
+	supplyPurchaseOrders,
 	todos,
 	twoFactors,
 	userEsigns,
@@ -2213,6 +2220,413 @@ const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
 	createdAt: plusDays(-(i + 1)),
 	updatedAt: plusDays(-(i + 1)),
 }))
+
+const purchaseRequestItemTemplates: Array<
+	Array<{ stockNo: string; unit: string; desc: string; qty: number; unitCost: number }>
+> = [
+	[
+		{
+			stockNo: "GAM-STK-0001",
+			unit: "ream",
+			desc: "Bond Paper, A4, 80gsm",
+			qty: 50,
+			unitCost: 280,
+		},
+		{
+			stockNo: "GAM-STK-0002",
+			unit: "ctg",
+			desc: "Printer Ink Cartridge, HP 680 Black",
+			qty: 10,
+			unitCost: 850,
+		},
+		{
+			stockNo: "GAM-STK-0003",
+			unit: "pcs",
+			desc: "Ballpen, BIC Cristal, Blue",
+			qty: 200,
+			unitCost: 15,
+		},
+	],
+	[
+		{
+			stockNo: "GAM-STK-0001",
+			unit: "ream",
+			desc: "Bond Paper, A4, 80gsm",
+			qty: 100,
+			unitCost: 280,
+		},
+		{
+			stockNo: "GAM-STK-0002",
+			unit: "ctg",
+			desc: "Printer Ink Cartridge, HP 680 Black",
+			qty: 20,
+			unitCost: 850,
+		},
+	],
+	[
+		{
+			stockNo: "GAM-STK-0004",
+			unit: "unit",
+			desc: "Laptop Computer, HP ProBook 450 G9",
+			qty: 3,
+			unitCost: 58000,
+		},
+		{
+			stockNo: "GAM-STK-0005",
+			unit: "unit",
+			desc: "Office Chair, Ergonomic Mesh, Black",
+			qty: 3,
+			unitCost: 8500,
+		},
+	],
+	[
+		{
+			stockNo: "GAM-STK-0003",
+			unit: "pcs",
+			desc: "Ballpen, BIC Cristal, Blue",
+			qty: 500,
+			unitCost: 15,
+		},
+	],
+	[
+		{
+			stockNo: "GAM-STK-0002",
+			unit: "ctg",
+			desc: "Printer Ink Cartridge, HP 680 Black",
+			qty: 15,
+			unitCost: 850,
+		},
+		{
+			stockNo: "GAM-STK-0001",
+			unit: "ream",
+			desc: "Bond Paper, A4, 80gsm",
+			qty: 30,
+			unitCost: 280,
+		},
+	],
+]
+
+function computePurchaseRequestTemplateTotal(items: Array<{ qty: number; unitCost: number }>) {
+	return items.reduce((sum, item) => sum + item.qty * item.unitCost, 0)
+}
+
+const supplierSeedRows = [
+	{
+		name: "ABC Office Supplies, Inc.",
+		tin: "210-000-001-000",
+		philgepsNo: "PHILGEPS-2026-0001",
+		address: "12 Kamias Road, Quezon City",
+		contactPerson: "Anna Bautista",
+		contactNo: "+639171000001",
+		email: "sales@abc-office.test",
+		category: "Office Supplies",
+		status: "Active",
+		notes: "Preferred supplier for paper and office consumables.",
+		createdAt: plusDays(-45),
+		updatedAt: plusDays(-7),
+	},
+	{
+		name: "Metro Office Depot Corporation",
+		tin: "210-000-002-000",
+		philgepsNo: "PHILGEPS-2026-0002",
+		address: "88 Ortigas Avenue, Pasig City",
+		contactPerson: "Luis Navarro",
+		contactNo: "+639171000002",
+		email: "bids@metrodepot.test",
+		category: "Office Supplies",
+		status: "Active",
+		notes: "Standing supplier for bulk supply replenishment.",
+		createdAt: plusDays(-42),
+		updatedAt: plusDays(-6),
+	},
+	{
+		name: "TechPro Solutions, Inc.",
+		tin: "210-000-003-000",
+		philgepsNo: "PHILGEPS-2026-0003",
+		address: "5 Eastwood Avenue, Quezon City",
+		contactPerson: "Marvin Castañeda",
+		contactNo: "+639171000003",
+		email: "publicsector@techpro.test",
+		category: "IT Equipment",
+		status: "Active",
+		notes: "Qualified supplier for laptops and ICT equipment.",
+		createdAt: plusDays(-39),
+		updatedAt: plusDays(-5),
+	},
+	{
+		name: "National Office Traders",
+		tin: "210-000-004-000",
+		philgepsNo: "PHILGEPS-2026-0004",
+		address: "101 Taft Avenue, Manila",
+		contactPerson: "Rica Samson",
+		contactNo: "+639171000004",
+		email: "govsales@nationaloffice.test",
+		category: "Writing Materials",
+		status: "Active",
+		notes: "Framework supplier for writing materials and stationery.",
+		createdAt: plusDays(-36),
+		updatedAt: plusDays(-4),
+	},
+	{
+		name: "Prime Supplies Management Corp.",
+		tin: "210-000-005-000",
+		philgepsNo: "PHILGEPS-2026-0005",
+		address: "32 Mindanao Avenue, Quezon City",
+		contactPerson: "Jessa Reyes",
+		contactNo: "+639171000005",
+		email: "accountmanager@primesupplies.test",
+		category: "Mixed Office Supplies",
+		status: "Active",
+		notes: "Alternate supplier for recurring office consumables.",
+		createdAt: plusDays(-33),
+		updatedAt: plusDays(-3),
+	},
+]
+
+const obligationRequestSeedRows = [
+	{
+		obrNo: `GAM-OBR-${currentFiscalYear}-0001`,
+		prReference: purchaseRequestRows[0]?.prNo ?? "GAM-PR-2026-0001",
+		departmentId: departmentRows[0]?.id ?? null,
+		purpose: purchaseRequestRows[0]?.purpose ?? "Office Supplies Procurement Q1",
+		amount: computePurchaseRequestTemplateTotal(purchaseRequestItemTemplates[0] ?? []).toFixed(2),
+		requiredDate: plusDays(7),
+		status: "Approved",
+		fiscalYear: String(currentFiscalYear),
+		createdById: userRows[3]?.id ?? primaryUserId,
+		createdAt: plusDays(-18),
+		updatedAt: plusDays(-12),
+	},
+	{
+		obrNo: `GAM-OBR-${currentFiscalYear}-0002`,
+		prReference: purchaseRequestRows[1]?.prNo ?? "GAM-PR-2026-0002",
+		departmentId: departmentRows[1]?.id ?? null,
+		purpose: purchaseRequestRows[1]?.purpose ?? "Bond Paper & Ink Restocking",
+		amount: computePurchaseRequestTemplateTotal(purchaseRequestItemTemplates[1] ?? []).toFixed(2),
+		requiredDate: plusDays(10),
+		status: "Submitted",
+		fiscalYear: String(currentFiscalYear),
+		createdById: userRows[3]?.id ?? primaryUserId,
+		createdAt: plusDays(-14),
+		updatedAt: plusDays(-9),
+	},
+	{
+		obrNo: `GAM-OBR-${currentFiscalYear}-0003`,
+		prReference: purchaseRequestRows[2]?.prNo ?? "GAM-PR-2026-0003",
+		departmentId: departmentRows[4]?.id ?? null,
+		purpose: purchaseRequestRows[2]?.purpose ?? "IT Equipment Procurement",
+		amount: computePurchaseRequestTemplateTotal(purchaseRequestItemTemplates[2] ?? []).toFixed(2),
+		requiredDate: plusDays(14),
+		status: "Approved",
+		fiscalYear: String(currentFiscalYear),
+		createdById: userRows[3]?.id ?? primaryUserId,
+		createdAt: plusDays(-13),
+		updatedAt: plusDays(-8),
+	},
+	{
+		obrNo: `GAM-OBR-${currentFiscalYear}-0004`,
+		prReference: purchaseRequestRows[3]?.prNo ?? "GAM-PR-2026-0004",
+		departmentId: departmentRows[0]?.id ?? null,
+		purpose: purchaseRequestRows[3]?.purpose ?? "Writing Materials Procurement",
+		amount: computePurchaseRequestTemplateTotal(purchaseRequestItemTemplates[3] ?? []).toFixed(2),
+		requiredDate: plusDays(4),
+		status: "Closed",
+		fiscalYear: String(currentFiscalYear),
+		createdById: userRows[3]?.id ?? primaryUserId,
+		createdAt: plusDays(-22),
+		updatedAt: plusDays(-6),
+	},
+	{
+		obrNo: `GAM-OBR-${currentFiscalYear}-0005`,
+		prReference: purchaseRequestRows[4]?.prNo ?? "GAM-PR-2026-0005",
+		departmentId: departmentRows[1]?.id ?? null,
+		purpose: purchaseRequestRows[4]?.purpose ?? "Office Supplies Procurement Q2",
+		amount: computePurchaseRequestTemplateTotal(purchaseRequestItemTemplates[4] ?? []).toFixed(2),
+		requiredDate: plusDays(18),
+		status: "Draft",
+		fiscalYear: String(currentFiscalYear),
+		createdById: userRows[3]?.id ?? primaryUserId,
+		createdAt: plusDays(-7),
+		updatedAt: plusDays(-2),
+	},
+]
+
+const supplyPurchaseOrderSeedTemplates = [
+	{
+		poNo: `GAM-PO-${currentFiscalYear}-0001`,
+		prReference: purchaseRequestRows[0]?.prNo ?? "GAM-PR-2026-0001",
+		obrReference: obligationRequestSeedRows[0]?.obrNo ?? `GAM-OBR-${currentFiscalYear}-0001`,
+		supplierName: supplierSeedRows[0]?.name ?? "ABC Office Supplies, Inc.",
+		expectedDeliveryDate: plusDays(5),
+		status: "Pending",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-9),
+		updatedAt: plusDays(-7),
+		lineItems: (purchaseRequestItemTemplates[0] ?? []).map(item => ({
+			itemDescription: item.desc,
+			quantity: item.qty.toFixed(2),
+			unitPrice: item.unitCost.toFixed(2),
+			lineTotal: (item.qty * item.unitCost).toFixed(2),
+		})),
+	},
+	{
+		poNo: `GAM-PO-${currentFiscalYear}-0002`,
+		prReference: purchaseRequestRows[2]?.prNo ?? "GAM-PR-2026-0003",
+		obrReference: obligationRequestSeedRows[2]?.obrNo ?? `GAM-OBR-${currentFiscalYear}-0003`,
+		supplierName: supplierSeedRows[2]?.name ?? "TechPro Solutions, Inc.",
+		expectedDeliveryDate: plusDays(2),
+		status: "In Delivery",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-11),
+		updatedAt: plusDays(-3),
+		lineItems: (purchaseRequestItemTemplates[2] ?? []).map(item => ({
+			itemDescription: item.desc,
+			quantity: item.qty.toFixed(2),
+			unitPrice: item.unitCost.toFixed(2),
+			lineTotal: (item.qty * item.unitCost).toFixed(2),
+		})),
+	},
+	{
+		poNo: `GAM-PO-${currentFiscalYear}-0003`,
+		prReference: purchaseRequestRows[3]?.prNo ?? "GAM-PR-2026-0004",
+		obrReference: obligationRequestSeedRows[3]?.obrNo ?? `GAM-OBR-${currentFiscalYear}-0004`,
+		supplierName: supplierSeedRows[3]?.name ?? "National Office Traders",
+		expectedDeliveryDate: plusDays(-4),
+		status: "Completed",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-19),
+		updatedAt: plusDays(-5),
+		lineItems: (purchaseRequestItemTemplates[3] ?? []).map(item => ({
+			itemDescription: item.desc,
+			quantity: item.qty.toFixed(2),
+			unitPrice: item.unitCost.toFixed(2),
+			lineTotal: (item.qty * item.unitCost).toFixed(2),
+		})),
+	},
+	{
+		poNo: `GAM-PO-${currentFiscalYear}-0004`,
+		prReference: purchaseRequestRows[4]?.prNo ?? "GAM-PR-2026-0005",
+		obrReference: obligationRequestSeedRows[0]?.obrNo ?? `GAM-OBR-${currentFiscalYear}-0001`,
+		supplierName: supplierSeedRows[4]?.name ?? "Prime Supplies Management Corp.",
+		expectedDeliveryDate: plusDays(11),
+		status: "Cancelled",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-8),
+		updatedAt: plusDays(-1),
+		lineItems: (purchaseRequestItemTemplates[4] ?? []).map(item => ({
+			itemDescription: item.desc,
+			quantity: item.qty.toFixed(2),
+			unitPrice: item.unitCost.toFixed(2),
+			lineTotal: (item.qty * item.unitCost).toFixed(2),
+		})),
+	},
+]
+
+const deliveryReceiptSeedTemplates = [
+	{
+		drNo: `GAM-DR-${currentFiscalYear}-0001`,
+		poNo: `GAM-PO-${currentFiscalYear}-0002`,
+		supplierName: supplierSeedRows[2]?.name ?? "TechPro Solutions, Inc.",
+		deliveryDate: plusDays(-1),
+		status: "Draft",
+		createdById: userRows[1]?.id ?? primaryUserId,
+		createdAt: plusDays(-1),
+		updatedAt: plusDays(-1),
+		lineItems: [
+			{
+				itemDescription: "Laptop Computer, HP ProBook 450 G9",
+				quantityReceived: "1.00",
+				condition: "For validation",
+				remarks: "Initial lot received pending full accessory count.",
+			},
+			{
+				itemDescription: "Office Chair, Ergonomic Mesh, Black",
+				quantityReceived: "1.00",
+				condition: "For validation",
+				remarks: "Initial lot received pending assembly check.",
+			},
+		],
+	},
+	{
+		drNo: `GAM-DR-${currentFiscalYear}-0002`,
+		poNo: `GAM-PO-${currentFiscalYear}-0002`,
+		supplierName: supplierSeedRows[2]?.name ?? "TechPro Solutions, Inc.",
+		deliveryDate: plusDays(-1),
+		status: "Confirmed",
+		createdById: userRows[1]?.id ?? primaryUserId,
+		createdAt: plusDays(-1),
+		updatedAt: plusDays(0),
+		lineItems: [
+			{
+				itemDescription: "Laptop Computer, HP ProBook 450 G9",
+				quantityReceived: "2.00",
+				condition: "Good",
+				remarks: "Remaining units delivered complete with chargers.",
+			},
+			{
+				itemDescription: "Office Chair, Ergonomic Mesh, Black",
+				quantityReceived: "2.00",
+				condition: "Good",
+				remarks: "Remaining units assembled and tagged.",
+			},
+		],
+	},
+	{
+		drNo: `GAM-DR-${currentFiscalYear}-0003`,
+		poNo: `GAM-PO-${currentFiscalYear}-0003`,
+		supplierName: supplierSeedRows[3]?.name ?? "National Office Traders",
+		deliveryDate: plusDays(-5),
+		status: "Inspected",
+		createdById: userRows[1]?.id ?? primaryUserId,
+		createdAt: plusDays(-5),
+		updatedAt: plusDays(-3),
+		lineItems: [
+			{
+				itemDescription: "Ballpen, BIC Cristal, Blue",
+				quantityReceived: "500.00",
+				condition: "Good",
+				remarks: "Quantity checked and accepted by supply office.",
+			},
+		],
+	},
+]
+
+const inspectionPurchaseOrderSeedTemplates = [
+	{
+		inspectionPoNo: `GAM-IPO-${currentFiscalYear}-0001`,
+		poNo: `GAM-PO-${currentFiscalYear}-0002`,
+		inspectorName:
+			generatedInspectionUserRows[0]?.name ?? userRows[2]?.name ?? "Inspection Officer",
+		inspectionDate: plusDays(0),
+		findings: "First delivery lot logged; awaiting completion of full ICT equipment set.",
+		status: "Pending Inspection",
+		createdAt: plusDays(-1),
+		updatedAt: plusDays(-1),
+	},
+	{
+		inspectionPoNo: `GAM-IPO-${currentFiscalYear}-0002`,
+		poNo: `GAM-PO-${currentFiscalYear}-0002`,
+		inspectorName:
+			generatedInspectionUserRows[1]?.name ?? userRows[2]?.name ?? "Inspection Officer",
+		inspectionDate: plusDays(0),
+		findings: "Serial numbers, accessories, and packaging are currently under review.",
+		status: "Under Review",
+		createdAt: plusDays(-1),
+		updatedAt: plusDays(0),
+	},
+	{
+		inspectionPoNo: `GAM-IPO-${currentFiscalYear}-0003`,
+		poNo: `GAM-PO-${currentFiscalYear}-0003`,
+		inspectorName:
+			generatedInspectionUserRows[2]?.name ?? userRows[2]?.name ?? "Inspection Officer",
+		inspectionDate: plusDays(-4),
+		findings:
+			"Delivered writing materials matched the purchase order quantities and specifications.",
+		status: "Accepted",
+		createdAt: plusDays(-4),
+		updatedAt: plusDays(-2),
+	},
+]
 
 const requisitionAndIssueSlipRows = Array.from({ length: 5 }, (_, i) => ({
 	risNo: `GAM-RIS-2026-${String(i + 1).padStart(4, "0")}`,
@@ -5322,6 +5736,11 @@ async function bootstrapDatabase() {
 		.values(itemRows)
 		.returning({ id: items.id, stockNo: items.stockNo })
 	const insertedItemByStockNo = new Map(insertedItems.map(item => [item.stockNo, item.id]))
+	const insertedSuppliers = await db
+		.insert(suppliers)
+		.values(supplierSeedRows)
+		.returning({ id: suppliers.id, name: suppliers.name })
+	const supplierIdByName = new Map(insertedSuppliers.map(supplier => [supplier.name, supplier.id]))
 
 	const hashedPassword = await hashPasswordForBetterAuth(PASSWORD)
 
@@ -5486,97 +5905,7 @@ async function bootstrapDatabase() {
 		.returning({ id: purchaseRequests.id })
 	await db.insert(purchaseRequestItems).values(
 		insertedPurchaseRequests.flatMap((row, i) => {
-			// Each PR has specific items matching what it procures
-			const prItemTemplates: Array<
-				Array<{ stockNo: string; unit: string; desc: string; qty: number; unitCost: number }>
-			> = [
-				// PR-0001: Office Supplies Q1
-				[
-					{
-						stockNo: "GAM-STK-0001",
-						unit: "ream",
-						desc: "Bond Paper, A4, 80gsm",
-						qty: 50,
-						unitCost: 280,
-					},
-					{
-						stockNo: "GAM-STK-0002",
-						unit: "ctg",
-						desc: "Printer Ink Cartridge, HP 680 Black",
-						qty: 10,
-						unitCost: 850,
-					},
-					{
-						stockNo: "GAM-STK-0003",
-						unit: "pcs",
-						desc: "Ballpen, BIC Cristal, Blue",
-						qty: 200,
-						unitCost: 15,
-					},
-				],
-				// PR-0002: Bond Paper & Ink Restocking
-				[
-					{
-						stockNo: "GAM-STK-0001",
-						unit: "ream",
-						desc: "Bond Paper, A4, 80gsm",
-						qty: 100,
-						unitCost: 280,
-					},
-					{
-						stockNo: "GAM-STK-0002",
-						unit: "ctg",
-						desc: "Printer Ink Cartridge, HP 680 Black",
-						qty: 20,
-						unitCost: 850,
-					},
-				],
-				// PR-0003: IT Equipment
-				[
-					{
-						stockNo: "GAM-STK-0004",
-						unit: "unit",
-						desc: "Laptop Computer, HP ProBook 450 G9",
-						qty: 3,
-						unitCost: 58000,
-					},
-					{
-						stockNo: "GAM-STK-0005",
-						unit: "unit",
-						desc: "Office Chair, Ergonomic Mesh, Black",
-						qty: 3,
-						unitCost: 8500,
-					},
-				],
-				// PR-0004: Writing Materials
-				[
-					{
-						stockNo: "GAM-STK-0003",
-						unit: "pcs",
-						desc: "Ballpen, BIC Cristal, Blue",
-						qty: 500,
-						unitCost: 15,
-					},
-				],
-				// PR-0005: Office Supplies Q2
-				[
-					{
-						stockNo: "GAM-STK-0002",
-						unit: "ctg",
-						desc: "Printer Ink Cartridge, HP 680 Black",
-						qty: 15,
-						unitCost: 850,
-					},
-					{
-						stockNo: "GAM-STK-0001",
-						unit: "ream",
-						desc: "Bond Paper, A4, 80gsm",
-						qty: 30,
-						unitCost: 280,
-					},
-				],
-			]
-			const items = prItemTemplates[i] ?? [
+			const items = purchaseRequestItemTemplates[i] ?? [
 				{
 					stockNo: `GAM-STK-${String(i + 1).padStart(4, "0")}`,
 					unit: "pcs",
@@ -5601,6 +5930,110 @@ async function bootstrapDatabase() {
 			}))
 		})
 	)
+
+	await db.insert(obligationRequests).values(obligationRequestSeedRows)
+
+	const insertedSupplyPurchaseOrders = await db
+		.insert(supplyPurchaseOrders)
+		.values(
+			supplyPurchaseOrderSeedTemplates.map(order => ({
+				poNo: order.poNo,
+				prReference: order.prReference,
+				obrReference: order.obrReference,
+				supplierId: supplierIdByName.get(order.supplierName) ?? null,
+				totalAmount: order.lineItems
+					.reduce((sum, line) => sum + Number(line.lineTotal), 0)
+					.toFixed(2),
+				expectedDeliveryDate: order.expectedDeliveryDate,
+				status: order.status,
+				fiscalYear: order.fiscalYear,
+				createdAt: order.createdAt,
+				updatedAt: order.updatedAt,
+			}))
+		)
+		.returning({ id: supplyPurchaseOrders.id, poNo: supplyPurchaseOrders.poNo })
+	const supplyPurchaseOrderIdByNo = new Map(
+		insertedSupplyPurchaseOrders.map(order => [order.poNo, order.id])
+	)
+
+	await db.insert(supplyPurchaseOrderLines).values(
+		supplyPurchaseOrderSeedTemplates.flatMap(order => {
+			const poId = supplyPurchaseOrderIdByNo.get(order.poNo)
+			if (!poId) return []
+
+			return order.lineItems.map((line, index) => ({
+				poId,
+				lineNo: index + 1,
+				itemDescription: line.itemDescription,
+				quantity: line.quantity,
+				unitPrice: line.unitPrice,
+				lineTotal: line.lineTotal,
+				createdAt: order.createdAt,
+				updatedAt: order.updatedAt,
+			}))
+		})
+	)
+
+	const insertedDeliveryReceipts = await db
+		.insert(deliveryReceipts)
+		.values(
+			deliveryReceiptSeedTemplates.flatMap(receipt => {
+				const poId = supplyPurchaseOrderIdByNo.get(receipt.poNo)
+				if (!poId) return []
+
+				return {
+					drNo: receipt.drNo,
+					poId,
+					supplierId: supplierIdByName.get(receipt.supplierName) ?? null,
+					deliveryDate: receipt.deliveryDate,
+					status: receipt.status,
+					createdById: receipt.createdById,
+					createdAt: receipt.createdAt,
+					updatedAt: receipt.updatedAt,
+				}
+			})
+		)
+		.returning({ id: deliveryReceipts.id, drNo: deliveryReceipts.drNo })
+	const deliveryReceiptIdByNo = new Map(
+		insertedDeliveryReceipts.map(receipt => [receipt.drNo, receipt.id])
+	)
+
+	await db.insert(deliveryReceiptLines).values(
+		deliveryReceiptSeedTemplates.flatMap(receipt => {
+			const drId = deliveryReceiptIdByNo.get(receipt.drNo)
+			if (!drId) return []
+
+			return receipt.lineItems.map((line, index) => ({
+				drId,
+				lineNo: index + 1,
+				itemDescription: line.itemDescription,
+				quantityReceived: line.quantityReceived,
+				condition: line.condition,
+				remarks: line.remarks,
+				createdAt: receipt.createdAt,
+				updatedAt: receipt.updatedAt,
+			}))
+		})
+	)
+
+	await db.insert(inspectionPurchaseOrders).values(
+		inspectionPurchaseOrderSeedTemplates.flatMap(inspection => {
+			const supplyPoId = supplyPurchaseOrderIdByNo.get(inspection.poNo)
+			if (!supplyPoId) return []
+
+			return {
+				inspectionPoNo: inspection.inspectionPoNo,
+				supplyPoId,
+				inspectorName: inspection.inspectorName,
+				inspectionDate: inspection.inspectionDate,
+				findings: inspection.findings,
+				status: inspection.status,
+				createdAt: inspection.createdAt,
+				updatedAt: inspection.updatedAt,
+			}
+		})
+	)
+
 	const insertedRisRows = await db
 		.insert(requisitionAndIssueSlips)
 		.values(
@@ -6828,6 +7261,13 @@ async function bootstrapDatabase() {
 	console.log("- verifications")
 	console.log("- user_esigns")
 	console.log("- todos")
+	console.log("- suppliers")
+	console.log("- obligation_requests")
+	console.log("- supply_purchase_orders")
+	console.log("- supply_purchase_order_lines")
+	console.log("- delivery_receipts")
+	console.log("- delivery_receipt_lines")
+	console.log("- inspection_purchase_orders")
 	console.log("- purchase_requests")
 	console.log("- purchase_request_items")
 	console.log("- requisition_and_issue_slips")

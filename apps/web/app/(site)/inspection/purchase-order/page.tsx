@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react"
 import {
 	CheckmarkCircle02Icon,
 	File01Icon,
-	NoteIcon,
-	TimeQuarterPassIcon,
+	SearchList01Icon,
+	Task01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -16,121 +17,177 @@ import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
-import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	useCreateInspectionPurchaseOrderMutation,
+	useDeleteInspectionPurchaseOrderMutation,
+	useInspectionPurchaseOrdersQuery,
+	useSetInspectionPurchaseOrderStatusMutation,
+	useUpdateInspectionPurchaseOrderMutation,
+} from "@/features/gam/inspection-purchase-orders/api/use-inspection-purchase-orders"
+import { useSupplyPurchaseOrdersQuery } from "@/features/gam/supply-purchase-orders/api/use-supply-purchase-orders"
 
-type InspectionPOStatus = "Queued" | "Inspected" | "Returned" | "Accepted"
+type InspectionPurchaseOrderStatus = "Pending Inspection" | "Under Review" | "Accepted" | "Rejected"
 
-type InspectionPORow = {
+type InspectionPurchaseOrderRow = {
 	id: string
-	inspectionNo: string
+	inspectionPoNo: string
+	supplyPoNo: string
+	supplierName: string
+	inspectorName: string
+	inspectionDate: string
+	findings: string
+	status: InspectionPurchaseOrderStatus
+	createdAt: string
+	updatedAt: string
+}
+
+type InspectionPurchaseOrderForm = {
+	supplyPoNo: string
+	inspectorName: string
+	inspectionDate: string
+	findings: string
+	status: InspectionPurchaseOrderStatus
+}
+
+type SupplyPurchaseOrderLookup = {
 	poNo: string
-	supplier: string
-	receiptNo: string
-	inspector: string
-	status: InspectionPOStatus
-	remarks: string
+	supplierName: string
+	totalAmount: string
+	expectedDeliveryDate: string
+	status: string
 }
 
-const INITIAL_ROWS: InspectionPORow[] = []
+const INSPECTION_PURCHASE_ORDER_STATUSES: InspectionPurchaseOrderStatus[] = [
+	"Pending Inspection",
+	"Under Review",
+	"Accepted",
+	"Rejected",
+]
 
-function buildEmptyRow(): InspectionPORow {
-	return {
-		id: crypto.randomUUID(),
-		inspectionNo: `IPO-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
-		poNo: "",
-		supplier: "",
-		receiptNo: "",
-		inspector: "",
-		status: "Queued",
-		remarks: "",
-	}
+const EMPTY_FORM: InspectionPurchaseOrderForm = {
+	supplyPoNo: "",
+	inspectorName: "",
+	inspectionDate: new Date().toISOString().slice(0, 10),
+	findings: "",
+	status: "Pending Inspection",
 }
 
-function InspectionPurchaseOrderForm({
+function formatCurrency(value: string) {
+	return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(
+		Number(value || 0)
+	)
+}
+
+function InspectionPurchaseOrderFormPanel({
 	form,
 	setForm,
+	supplyPurchaseOrders,
 }: {
-	form: InspectionPORow
-	setForm: React.Dispatch<React.SetStateAction<InspectionPORow>>
+	form: InspectionPurchaseOrderForm
+	setForm: React.Dispatch<React.SetStateAction<InspectionPurchaseOrderForm>>
+	supplyPurchaseOrders: SupplyPurchaseOrderLookup[]
 }) {
 	return (
 		<div className="space-y-4">
 			<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
-				<p className="text-xs font-medium text-muted-foreground">Inspection Number</p>
-				<p className="text-sm font-semibold text-slate-700">{form.inspectionNo}</p>
+				<p className="text-muted-foreground text-xs font-medium">Inspection PO Number</p>
+				<p className="text-sm italic text-slate-600">Auto-generated on save</p>
+			</div>
+
+			<div className="grid gap-3 md:grid-cols-2">
+				<select
+					value={form.supplyPoNo}
+					onChange={event => setForm(prev => ({ ...prev, supplyPoNo: event.target.value }))}
+					className="bg-background h-10 w-full rounded-md border px-3 text-sm"
+				>
+					<option value="">Select supply purchase order *</option>
+					{supplyPurchaseOrders.map(order => (
+						<option key={order.poNo} value={order.poNo}>
+							{order.poNo} — {order.supplierName}
+						</option>
+					))}
+				</select>
+				<Input
+					value={form.inspectorName}
+					onChange={event => setForm(prev => ({ ...prev, inspectorName: event.target.value }))}
+					placeholder="Inspector name *"
+				/>
 			</div>
 
 			<div className="grid gap-3 md:grid-cols-2">
 				<Input
-					value={form.poNo}
-					onChange={event => setForm(prev => ({ ...prev, poNo: event.target.value }))}
-					placeholder="PO No."
+					type="date"
+					value={form.inspectionDate}
+					onChange={event => setForm(prev => ({ ...prev, inspectionDate: event.target.value }))}
 				/>
-				<Input
-					value={form.receiptNo}
-					onChange={event => setForm(prev => ({ ...prev, receiptNo: event.target.value }))}
-					placeholder="Delivery Receipt No."
-				/>
+				<select
+					value={form.status}
+					onChange={event =>
+						setForm(prev => ({
+							...prev,
+							status: event.target.value as InspectionPurchaseOrderStatus,
+						}))
+					}
+					className="bg-background h-10 w-full rounded-md border px-3 text-sm"
+				>
+					{INSPECTION_PURCHASE_ORDER_STATUSES.map(status => (
+						<option key={status} value={status}>
+							{status}
+						</option>
+					))}
+				</select>
 			</div>
-
-			<div className="grid gap-3 md:grid-cols-2">
-				<Input
-					value={form.supplier}
-					onChange={event => setForm(prev => ({ ...prev, supplier: event.target.value }))}
-					placeholder="Supplier"
-				/>
-				<Input
-					value={form.inspector}
-					onChange={event => setForm(prev => ({ ...prev, inspector: event.target.value }))}
-					placeholder="Inspector"
-				/>
-			</div>
-
-			<select
-				value={form.status}
-				onChange={event => setForm(prev => ({ ...prev, status: event.target.value as InspectionPOStatus }))}
-				className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-			>
-				<option value="Queued">Queued</option>
-				<option value="Inspected">Inspected</option>
-				<option value="Returned">Returned</option>
-				<option value="Accepted">Accepted</option>
-			</select>
 
 			<Textarea
-				value={form.remarks}
-				onChange={event => setForm(prev => ({ ...prev, remarks: event.target.value }))}
-				rows={5}
-				placeholder="Inspection remarks"
+				value={form.findings}
+				onChange={event => setForm(prev => ({ ...prev, findings: event.target.value }))}
+				rows={7}
+				placeholder="Inspection findings, observed issues, or acceptance notes"
 			/>
 		</div>
 	)
 }
 
-function InspectionPurchaseOrderPreview({ form }: { form: InspectionPORow }) {
+function InspectionPurchaseOrderPreview({
+	referenceNumber,
+	form,
+	supplyOrder,
+}: {
+	referenceNumber?: string
+	form: InspectionPurchaseOrderForm
+	supplyOrder?: SupplyPurchaseOrderLookup
+}) {
 	return (
 		<div className="rounded-md border bg-white p-6 text-xs">
-			<h4 className="mb-1 text-center text-lg font-bold tracking-wide">INSPECTION PURCHASE ORDER REVIEW</h4>
-			<p className="mb-4 text-center text-[11px] text-muted-foreground">
-				Inspection-side validation of PO and delivery receipt alignment
+			<h4 className="mb-1 text-center text-lg font-bold tracking-wide">
+				INSPECTION PURCHASE ORDER
+			</h4>
+			<p className="text-muted-foreground mb-4 text-center text-[11px]">
+				Inspection work order tied to a supply purchase order and receiving outcome
 			</p>
 
-			<div className="space-y-1">
+			<div className="grid gap-1 md:grid-cols-2">
 				<p>
-					<span className="font-semibold">INSPECTION NO.:</span> {form.inspectionNo}
+					<span className="font-semibold">INSPECTION PO NO.:</span>{" "}
+					{referenceNumber || "Auto-generated on save"}
 				</p>
 				<p>
-					<span className="font-semibold">PO NO.:</span> {form.poNo || "___"}
+					<span className="font-semibold">SUPPLY PO NO.:</span> {form.supplyPoNo || "___"}
 				</p>
 				<p>
-					<span className="font-semibold">RECEIPT NO.:</span> {form.receiptNo || "___"}
+					<span className="font-semibold">SUPPLIER:</span> {supplyOrder?.supplierName || "___"}
 				</p>
 				<p>
-					<span className="font-semibold">SUPPLIER:</span> {form.supplier || "___"}
+					<span className="font-semibold">PO VALUE:</span>{" "}
+					{supplyOrder ? formatCurrency(supplyOrder.totalAmount) : "___"}
 				</p>
 				<p>
-					<span className="font-semibold">INSPECTOR:</span> {form.inspector || "___"}
+					<span className="font-semibold">INSPECTOR:</span> {form.inspectorName || "___"}
+				</p>
+				<p>
+					<span className="font-semibold">INSPECTION DATE:</span> {form.inspectionDate || "___"}
 				</p>
 				<p>
 					<span className="font-semibold">STATUS:</span> {form.status}
@@ -138,40 +195,63 @@ function InspectionPurchaseOrderPreview({ form }: { form: InspectionPORow }) {
 			</div>
 
 			<div className="mt-4 rounded-md border bg-slate-50 p-3">
-				<p className="mb-2 font-semibold">Remarks</p>
-				<p className="text-[11px] leading-5 text-slate-700">{form.remarks || "No remarks provided."}</p>
+				<p className="mb-2 font-semibold">Findings</p>
+				<p className="whitespace-pre-wrap text-[11px] leading-5 text-slate-700">
+					{form.findings || "No findings entered."}
+				</p>
 			</div>
 		</div>
 	)
 }
 
 export default function Page() {
-	const { value: rows, setValue: setRows, isHydrating, error } = useGamCollectionState({
-		moduleKey: "inspection-purchase-order",
-		collectionKey: "rows",
-		initialValue: INITIAL_ROWS,
-	})
-	const [form, setForm] = useState<InspectionPORow>(buildEmptyRow())
-	const [editForm, setEditForm] = useState<InspectionPORow>(buildEmptyRow())
-	const [editingId, setEditingId] = useState<string | null>(null)
-	const [viewRecord, setViewRecord] = useState<InspectionPORow | null>(null)
+	const query = useInspectionPurchaseOrdersQuery()
+	const supplyPurchaseOrdersQuery = useSupplyPurchaseOrdersQuery()
+	const createMutation = useCreateInspectionPurchaseOrderMutation()
+	const updateMutation = useUpdateInspectionPurchaseOrderMutation()
+	const deleteMutation = useDeleteInspectionPurchaseOrderMutation()
+	const statusMutation = useSetInspectionPurchaseOrderStatusMutation()
+
+	const rows = (query.data ?? []) as InspectionPurchaseOrderRow[]
+	const supplyPurchaseOrders = (supplyPurchaseOrdersQuery.data ?? []) as SupplyPurchaseOrderLookup[]
+	const supplyPurchaseOrderByNo = useMemo(
+		() => new Map(supplyPurchaseOrders.map(order => [order.poNo, order])),
+		[supplyPurchaseOrders]
+	)
+
+	const [form, setForm] = useState<InspectionPurchaseOrderForm>(EMPTY_FORM)
+	const [editForm, setEditForm] = useState<InspectionPurchaseOrderForm>(EMPTY_FORM)
+	const [editingRecord, setEditingRecord] = useState<InspectionPurchaseOrderRow | null>(null)
+	const [viewRecord, setViewRecord] = useState<InspectionPurchaseOrderRow | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [isEditOpen, setIsEditOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState<InspectionPOStatus | "All">("All")
+	const [statusFilter, setStatusFilter] = useState<InspectionPurchaseOrderStatus | "All">("All")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
 
 	const filteredRows = useMemo(() => {
 		return rows.filter(row => {
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			const needle =
-				`${row.inspectionNo} ${row.poNo} ${row.receiptNo} ${row.supplier} ${row.inspector}`.toLowerCase()
-			const matchesSearch = !search.trim() || needle.includes(search.toLowerCase())
-			return matchesStatus && matchesSearch
+			if (statusFilter !== "All" && row.status !== statusFilter) return false
+			if (!search.trim()) return true
+			const needle = search.toLowerCase()
+			const haystack =
+				`${row.inspectionPoNo} ${row.supplyPoNo} ${row.supplierName} ${row.inspectorName}`.toLowerCase()
+			return haystack.includes(needle)
 		})
 	}, [rows, search, statusFilter])
+
+	const metrics = useMemo(
+		() => ({
+			total: rows.length,
+			pending: rows.filter(row => row.status === "Pending Inspection").length,
+			underReview: rows.filter(row => row.status === "Under Review").length,
+			accepted: rows.filter(row => row.status === "Accepted").length,
+			rejected: rows.filter(row => row.status === "Rejected").length,
+		}),
+		[rows]
+	)
 
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
 	const paginatedRows = useMemo(() => {
@@ -183,112 +263,179 @@ export default function Page() {
 		if (page > totalPages) setPage(totalPages)
 	}, [page, totalPages])
 
-	function validate(current: InspectionPORow) {
-		if (!current.poNo.trim()) return "PO number is required."
-		if (!current.supplier.trim()) return "Supplier is required."
+	function validate(current: InspectionPurchaseOrderForm) {
+		if (!current.supplyPoNo.trim()) return "Supply purchase order is required."
+		if (!current.inspectorName.trim()) return "Inspector name is required."
+		if (!current.inspectionDate.trim()) return "Inspection date is required."
 		return null
 	}
 
-	function handleCreate() {
+	function resetCreateForm() {
+		setForm(EMPTY_FORM)
+		setFormError(null)
+	}
+
+	async function handleCreate() {
 		const validationError = validate(form)
 		if (validationError) {
 			setFormError(validationError)
 			return
 		}
 
-		setRows(prev => [form, ...prev])
-		setForm(buildEmptyRow())
-		setFormError(null)
-		setIsCreateOpen(false)
+		try {
+			await createMutation.mutateAsync({
+				supplyPoNo: form.supplyPoNo,
+				inspectorName: form.inspectorName.trim(),
+				inspectionDate: form.inspectionDate,
+				findings: form.findings.trim() || undefined,
+				status: form.status,
+			})
+			toast.success("Inspection purchase order created.")
+			resetCreateForm()
+			setIsCreateOpen(false)
+		} catch (error) {
+			setFormError(
+				error instanceof Error ? error.message : "Failed to create inspection purchase order."
+			)
+		}
 	}
 
-	function handleEdit() {
-		if (!editingId) return
+	function openEdit(record: InspectionPurchaseOrderRow) {
+		setEditingRecord(record)
+		setEditForm({
+			supplyPoNo: record.supplyPoNo,
+			inspectorName: record.inspectorName,
+			inspectionDate: record.inspectionDate,
+			findings: record.findings,
+			status: record.status,
+		})
+		setFormError(null)
+		setIsEditOpen(true)
+	}
+
+	async function handleEdit() {
+		if (!editingRecord) return
 		const validationError = validate(editForm)
 		if (validationError) {
 			setFormError(validationError)
 			return
 		}
 
-		setRows(prev => prev.map(row => (row.id === editingId ? editForm : row)))
-		setEditingId(null)
-		setEditForm(buildEmptyRow())
-		setFormError(null)
-		setIsEditOpen(false)
+		try {
+			await updateMutation.mutateAsync({
+				id: editingRecord.inspectionPoNo,
+				supplyPoNo: editForm.supplyPoNo,
+				inspectorName: editForm.inspectorName.trim(),
+				inspectionDate: editForm.inspectionDate,
+				findings: editForm.findings.trim() || undefined,
+				status: editForm.status,
+			})
+			toast.success("Inspection purchase order updated.")
+			setEditingRecord(null)
+			setIsEditOpen(false)
+			setFormError(null)
+		} catch (error) {
+			setFormError(
+				error instanceof Error ? error.message : "Failed to update inspection purchase order."
+			)
+		}
 	}
 
-	function openEdit(row: InspectionPORow) {
-		setEditingId(row.id)
-		setEditForm(row)
-		setFormError(null)
-		setIsEditOpen(true)
+	async function handleDelete(record: InspectionPurchaseOrderRow) {
+		if (!window.confirm(`Delete ${record.inspectionPoNo}?`)) return
+		try {
+			await deleteMutation.mutateAsync({ id: record.inspectionPoNo })
+			toast.success(`${record.inspectionPoNo} deleted.`)
+		} catch (error) {
+			toast.error(
+				error instanceof Error ? error.message : "Failed to delete inspection purchase order."
+			)
+		}
 	}
 
-	function handleDelete(row: InspectionPORow) {
-		if (!window.confirm(`Delete ${row.inspectionNo}?`)) return
-		setRows(prev => prev.filter(existing => existing.id !== row.id))
+	async function updateStatus(
+		record: InspectionPurchaseOrderRow,
+		status: InspectionPurchaseOrderStatus
+	) {
+		try {
+			await statusMutation.mutateAsync({ id: record.inspectionPoNo, status })
+			toast.success(`${record.inspectionPoNo} moved to ${status}.`)
+		} catch (error) {
+			toast.error(
+				error instanceof Error
+					? error.message
+					: "Failed to update inspection purchase order status."
+			)
+		}
 	}
 
-	function updateStatus(row: InspectionPORow, status: InspectionPOStatus) {
-		setRows(prev => prev.map(existing => (existing.id === row.id ? { ...existing, status } : existing)))
-	}
+	const isLoading = query.isLoading || supplyPurchaseOrdersQuery.isLoading
 
 	const headerContent = (
 		<ModuleHeaderActions
-			createLabel="Create Inspection Record"
+			createLabel="Create Inspection PO"
 			onCreate={() => {
-				setForm(buildEmptyRow())
-				setFormError(null)
+				resetCreateForm()
 				setIsCreateOpen(true)
 			}}
-			storyTitle="Inspection Purchase Order User Stories"
-			story="As an Inspection Officer, I want to review purchase orders with their delivery references so accepted or returned items are documented in the same queue."
-			regulatoryBasis="TOR inspection and receiving control for procurement validation."
-			schemaReference="gam_page_collections (inspection-purchase-order / rows)"
+			storyTitle="Inspection PO User Stories"
+			story="As an Inspection Officer, I want to evaluate delivered purchase orders and record findings against the exact supply PO being reviewed."
+			regulatoryBasis="Procurement Ops T3 requirement for inspection purchase orders linked to supply POs."
+			schemaReference="inspection_purchase_orders"
 			schemaColumns={[
-				"id",
-				"inspectionNo",
-				"poNo",
-				"receiptNo",
-				"supplier",
-				"inspector",
+				"inspection_po_no",
+				"supply_po_id",
+				"inspector_name",
+				"inspection_date",
+				"findings",
 				"status",
-				"remarks",
 			]}
 			acceptanceChecks={[
-				"Inspection metrics and filter tabs sit above the table.",
-				"Create and edit actions open a document-style modal with preview.",
-				"Records can move from queued to inspected to accepted from the actions menu.",
+				"Inspection POs load from the new ORPC-backed procurement module.",
+				"Inspection lifecycle uses Pending Inspection, Under Review, Accepted, and Rejected.",
+				"Each inspection remains linked to an existing supply purchase order.",
 			]}
 		/>
 	)
 
+	if (isLoading && rows.length === 0) {
+		return (
+			<PsmsModulePage
+				title="Inspection Purchase Orders"
+				description="Track inspections and disposition findings for supply purchase orders."
+				headerChildren={headerContent}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
 	return (
 		<PsmsModulePage
 			title="Inspection Purchase Orders"
-			description="Persist inspection-side review of purchase orders and their linked delivery receipts."
+			description="Track inspections and disposition findings for supply purchase orders."
 			headerChildren={headerContent}
 		>
 			<div className="space-y-4">
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
-						label="Inspection Queue"
-						value={rows.length}
+						label="Inspection POs"
+						value={metrics.total}
 						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Queued"
-						value={rows.filter(row => row.status === "Queued").length}
-						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
+						label="Pending"
+						value={metrics.pending}
+						icon={<HugeiconsIcon icon={SearchList01Icon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Inspected"
-						value={rows.filter(row => row.status === "Inspected").length}
-						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
+						label="Under Review"
+						value={metrics.underReview}
+						icon={<HugeiconsIcon icon={Task01Icon} className="size-5" />}
 					/>
 					<ModuleMetricCard
 						label="Accepted"
-						value={rows.filter(row => row.status === "Accepted").length}
+						value={metrics.accepted}
 						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
 					/>
 				</div>
@@ -298,27 +445,15 @@ export default function Page() {
 						<StepperTabs
 							value={statusFilter}
 							onValueChange={value => {
-								setStatusFilter(value as InspectionPOStatus | "All")
+								setStatusFilter(value as InspectionPurchaseOrderStatus | "All")
 								setPage(1)
 							}}
 							items={[
-								{ value: "All", label: "All", count: rows.length },
-								{ value: "Queued", label: "Queued", count: rows.filter(row => row.status === "Queued").length },
-								{
-									value: "Inspected",
-									label: "Inspected",
-									count: rows.filter(row => row.status === "Inspected").length,
-								},
-								{
-									value: "Returned",
-									label: "Returned",
-									count: rows.filter(row => row.status === "Returned").length,
-								},
-								{
-									value: "Accepted",
-									label: "Accepted",
-									count: rows.filter(row => row.status === "Accepted").length,
-								},
+								{ value: "All", label: "All", count: metrics.total },
+								{ value: "Pending Inspection", label: "Pending", count: metrics.pending },
+								{ value: "Under Review", label: "Under Review", count: metrics.underReview },
+								{ value: "Accepted", label: "Accepted", count: metrics.accepted },
+								{ value: "Rejected", label: "Rejected", count: metrics.rejected },
 							]}
 						/>
 						<Input
@@ -327,7 +462,7 @@ export default function Page() {
 								setSearch(event.target.value)
 								setPage(1)
 							}}
-							placeholder="Search inspection number, PO, receipt number, supplier, or inspector"
+							placeholder="Search inspection number, supply PO, supplier, or inspector"
 						/>
 					</div>
 
@@ -335,45 +470,38 @@ export default function Page() {
 						<table className="min-w-full divide-y divide-gray-200 text-sm">
 							<thead className="bg-gray-50">
 								<tr>
-									<th className="px-3 py-2 text-left">Inspection No.</th>
-									<th className="px-3 py-2 text-left">PO / Receipt</th>
-									<th className="px-3 py-2 text-left">Supplier / Inspector</th>
+									<th className="px-3 py-2 text-left">Inspection PO No.</th>
+									<th className="px-3 py-2 text-left">Supply PO / Supplier</th>
+									<th className="px-3 py-2 text-left">Inspector</th>
+									<th className="px-3 py-2 text-left">Inspection Date</th>
 									<th className="px-3 py-2 text-left">Status</th>
-									<th className="px-3 py-2 text-left">Remarks</th>
 									<th className="px-3 py-2 text-left">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
-								{isHydrating && rows.length === 0 ? (
+								{paginatedRows.length === 0 ? (
 									<tr>
-										<td colSpan={6} className="px-3 py-6 text-center text-sm text-muted-foreground">
-											Loading inspection records...
-										</td>
-									</tr>
-								) : paginatedRows.length === 0 ? (
-									<tr>
-										<td colSpan={6} className="px-3 py-6 text-center text-sm text-muted-foreground">
-											No inspection purchase-order records found.
+										<td colSpan={6} className="text-muted-foreground px-3 py-6 text-center">
+											No inspection purchase orders found.
 										</td>
 									</tr>
 								) : (
 									paginatedRows.map(row => (
 										<tr key={row.id} className="border-b align-top">
-											<td className="px-3 py-2 font-medium">{row.inspectionNo}</td>
+											<td className="px-3 py-2 font-medium">{row.inspectionPoNo}</td>
 											<td className="px-3 py-2">
-												<div>{row.poNo}</div>
-												<div className="text-xs text-muted-foreground">{row.receiptNo || "—"}</div>
+												<div>{row.supplyPoNo || "—"}</div>
+												<div className="text-muted-foreground text-xs">
+													{row.supplierName || "—"}
+												</div>
 											</td>
-											<td className="px-3 py-2">
-												<div>{row.supplier}</div>
-												<div className="text-xs text-muted-foreground">{row.inspector || "—"}</div>
-											</td>
+											<td className="px-3 py-2">{row.inspectorName || "—"}</td>
+											<td className="px-3 py-2">{row.inspectionDate || "—"}</td>
 											<td className="px-3 py-2">
 												<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
 													{row.status}
 												</span>
 											</td>
-											<td className="px-3 py-2 text-xs text-muted-foreground">{row.remarks || "—"}</td>
 											<td className="px-3 py-2">
 												<DataTableRowActions
 													row={row}
@@ -381,28 +509,28 @@ export default function Page() {
 													onEdit={openEdit}
 													onDelete={handleDelete}
 													customActions={[
-														...(row.status === "Queued"
+														...(row.status === "Pending Inspection"
 															? [
 																	{
-																		label: "Inspect",
-																		onClick: (target: InspectionPORow) =>
-																			updateStatus(target, "Inspected"),
+																		label: "Start Review",
+																		onClick: (target: InspectionPurchaseOrderRow) =>
+																			void updateStatus(target, "Under Review"),
 																	},
-															  ]
+																]
 															: []),
-														...(row.status === "Inspected"
+														...(row.status === "Under Review"
 															? [
 																	{
 																		label: "Accept",
-																		onClick: (target: InspectionPORow) =>
-																			updateStatus(target, "Accepted"),
+																		onClick: (target: InspectionPurchaseOrderRow) =>
+																			void updateStatus(target, "Accepted"),
 																	},
 																	{
-																		label: "Return",
-																		onClick: (target: InspectionPORow) =>
-																			updateStatus(target, "Returned"),
+																		label: "Reject",
+																		onClick: (target: InspectionPurchaseOrderRow) =>
+																			void updateStatus(target, "Rejected"),
 																	},
-															  ]
+																]
 															: []),
 													]}
 												/>
@@ -426,24 +554,34 @@ export default function Page() {
 					/>
 				</div>
 
-				{error ? <p className="text-sm text-rose-600">{error}</p> : null}
+				{query.error ? (
+					<p className="text-sm text-rose-600">Failed to load inspection purchase orders.</p>
+				) : null}
 			</div>
 
 			<CreateRecordModal
 				open={isCreateOpen}
 				onOpenChange={setIsCreateOpen}
-				title="Create Inspection Record"
-				description="Left is the inspection form, right is the live document preview."
-				createLabel="Create Inspection Record"
-				form={<InspectionPurchaseOrderForm form={form} setForm={setForm} />}
-				preview={<InspectionPurchaseOrderPreview form={form} />}
+				title="Create Inspection Purchase Order"
+				description="Record an inspection work order tied to a supply purchase order."
+				createLabel="Create Inspection PO"
+				form={
+					<InspectionPurchaseOrderFormPanel
+						form={form}
+						setForm={setForm}
+						supplyPurchaseOrders={supplyPurchaseOrders}
+					/>
+				}
+				preview={
+					<InspectionPurchaseOrderPreview
+						form={form}
+						supplyOrder={supplyPurchaseOrderByNo.get(form.supplyPoNo)}
+					/>
+				}
 				onCreate={handleCreate}
-				onSaveDraft={handleCreate}
-				onReset={() => {
-					setForm(buildEmptyRow())
-					setFormError(null)
-				}}
+				onReset={resetCreateForm}
 				error={formError}
+				isLoading={createMutation.isPending}
 			/>
 
 			<CreateRecordModal
@@ -451,17 +589,30 @@ export default function Page() {
 				onOpenChange={open => {
 					setIsEditOpen(open)
 					if (!open) {
-						setEditingId(null)
+						setEditingRecord(null)
 						setFormError(null)
 					}
 				}}
-				title="Edit Inspection Record"
-				description="Update inspection details while keeping the preview in sync."
+				title="Edit Inspection Purchase Order"
+				description="Update the inspection schedule, findings, and disposition."
 				createLabel="Save Changes"
-				form={<InspectionPurchaseOrderForm form={editForm} setForm={setEditForm} />}
-				preview={<InspectionPurchaseOrderPreview form={editForm} />}
+				form={
+					<InspectionPurchaseOrderFormPanel
+						form={editForm}
+						setForm={setEditForm}
+						supplyPurchaseOrders={supplyPurchaseOrders}
+					/>
+				}
+				preview={
+					<InspectionPurchaseOrderPreview
+						referenceNumber={editingRecord?.inspectionPoNo}
+						form={editForm}
+						supplyOrder={supplyPurchaseOrderByNo.get(editForm.supplyPoNo)}
+					/>
+				}
 				onCreate={handleEdit}
 				error={formError}
+				isLoading={updateMutation.isPending}
 			/>
 
 			{viewRecord ? (
@@ -470,11 +621,23 @@ export default function Page() {
 					onOpenChange={open => {
 						if (!open) setViewRecord(null)
 					}}
-					title={viewRecord.inspectionNo}
-					description="Read-only view of the selected inspection record."
+					title={viewRecord.inspectionPoNo}
+					description="Read-only view of the selected inspection purchase order."
 					createLabel="Close"
 					form={null}
-					preview={<InspectionPurchaseOrderPreview form={viewRecord} />}
+					preview={
+						<InspectionPurchaseOrderPreview
+							referenceNumber={viewRecord.inspectionPoNo}
+							form={{
+								supplyPoNo: viewRecord.supplyPoNo,
+								inspectorName: viewRecord.inspectorName,
+								inspectionDate: viewRecord.inspectionDate,
+								findings: viewRecord.findings,
+								status: viewRecord.status,
+							}}
+							supplyOrder={supplyPurchaseOrderByNo.get(viewRecord.supplyPoNo)}
+						/>
+					}
 					onCreate={() => setViewRecord(null)}
 					viewMode
 				/>

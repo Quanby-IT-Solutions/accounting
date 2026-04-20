@@ -1,22 +1,25 @@
 import { oc } from "@orpc/contract"
 
-import { auditReportsContract } from "./audit-reports/audit-reports.contract.js"
-import { departmentsContract } from "./departments/departments.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
+import { auditReportsContract } from "./audit-reports/audit-reports.contract.js"
 import { budgetAllocationsContract } from "./budget-allocations/budget-allocations.contract.js"
 import { budgetProposalsContract } from "./budget-proposals/budget-proposals.contract.js"
 import { dashboardContract } from "./dashboard/dashboard.contract.js"
+import { deliveryReceiptsContract } from "./delivery-receipts/delivery-receipts.contract.js"
+import { departmentsContract } from "./departments/departments.contract.js"
 import { documentApprovalsContract } from "./document-approvals/document-approvals.contract.js"
 import { v1Example } from "./examples/v1.example.js"
 import { expenditureReportsContract } from "./expenditure-reports/expenditure-reports.contract.js"
 import { fundReleasesContract } from "./fund-releases/fund-releases.contract.js"
 import { healthContract } from "./health/health.contract.js"
 import { iiruspReportsContract } from "./iirusp-reports/iirusp-reports.contract.js"
+import { inspectionPurchaseOrdersContract } from "./inspection-purchase-orders/inspection-purchase-orders.contract.js"
 import { inventoryBatchesContract } from "./inventory-batches/inventory-batches.contract.js"
 import { itemsContract } from "./items/items.contract.js"
+import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
 import { lguFmsContract } from "./lgu-fms/lgu-fms.contract.js"
 import { notificationsContract } from "./notifications/notifications.contract.js"
-import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
+import { obligationRequestsContract } from "./obligation-requests/obligation-requests.contract.js"
 import { ppelcReportsContract } from "./ppelc-reports/ppelc-reports.contract.js"
 import { propertyCardsContract } from "./property-cards/property-cards.contract.js"
 import { propertyTransferReportsContract } from "./property-transfer-reports/property-transfer-reports.contract.js"
@@ -31,6 +34,7 @@ import { rrspReportsContract } from "./rrsp-reports/rrsp-reports.contract.js"
 import { rspiReportsContract } from "./rspi-reports/rspi-reports.contract.js"
 import { splcReportsContract } from "./splc-reports/splc-reports.contract.js"
 import { suppliersContract } from "./suppliers/suppliers.contract.js"
+import { supplyPurchaseOrdersContract } from "./supply-purchase-orders/supply-purchase-orders.contract.js"
 import { usersContract } from "./users/users.contract.js"
 
 /**
@@ -60,6 +64,10 @@ export const v1Contract = oc.prefix("/v1").router(
 		propertyCards: propertyCardsContract,
 		propertyTransferReports: propertyTransferReportsContract,
 		purchaseRequests: purchaseRequestsContract,
+		obligationRequests: obligationRequestsContract,
+		supplyPurchaseOrders: supplyPurchaseOrdersContract,
+		inspectionPurchaseOrders: inspectionPurchaseOrdersContract,
+		deliveryReceipts: deliveryReceiptsContract,
 		regSpiReports: regSpiReportsContract,
 		itrReports: itrReportsContract,
 		rspiReports: rspiReportsContract,
