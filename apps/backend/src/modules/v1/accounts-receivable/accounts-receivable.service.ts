@@ -2,7 +2,13 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { and, desc, eq, inArray, isNotNull, lt } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
-import { arInvoiceLines, arInvoices, arPayments } from "@repo/db/schema"
+import {
+	arInvoiceLines,
+	arInvoices,
+	arPayments,
+	financeChartAccounts,
+	taxTypes,
+} from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -105,6 +111,11 @@ function computeCreditLimitWarning(creditLimit: string | number, totalAmount: st
 	return `Invoice total exceeds the credit limit by ₱${(total - limit).toFixed(2)}.`
 }
 
+function normalizeAccountCode(value?: string | null) {
+	const next = value?.trim()
+	return next ? next : null
+}
+
 function deriveInvoiceStatus(
 	currentStatus: ArInvoiceStatus,
 	totalAmount: string | number,
@@ -171,6 +182,8 @@ export class AccountsReceivableService {
 	}
 
 	async create(input: ArInvoiceCreateInput): Promise<ArInvoiceOutput> {
+		await this.validateLineMetadata(input.lineItems)
+
 		const fiscalYear = input.fiscalYear?.trim() || input.invoiceDate.slice(0, 4)
 		const invoiceNo = await this.generateInvoiceNo(fiscalYear)
 		const totalAmount = computeInvoiceTotal(input.lineItems)
@@ -204,6 +217,8 @@ export class AccountsReceivableService {
 					invoiceId: invoice.id,
 					lineNo: index + 1,
 					description: line.description.trim(),
+					accountCode: normalizeAccountCode(line.accountCode),
+					taxTypeId: line.taxTypeId ?? null,
 					quantity: toMoneyString(line.quantity),
 					unitPrice: toMoneyString(line.unitPrice),
 					lineTotal: computeLineTotal(line.quantity, line.unitPrice),
@@ -223,6 +238,8 @@ export class AccountsReceivableService {
 		if (existing.status === "Paid") {
 			throw new BadRequestException("Paid invoices can no longer be edited.")
 		}
+
+		await this.validateLineMetadata(input.lineItems)
 
 		const totalAmount = computeInvoiceTotal(input.lineItems)
 		const fiscalYear = input.fiscalYear?.trim() || input.invoiceDate.slice(0, 4)
@@ -262,6 +279,8 @@ export class AccountsReceivableService {
 					invoiceId: input.id,
 					lineNo: index + 1,
 					description: line.description.trim(),
+					accountCode: normalizeAccountCode(line.accountCode),
+					taxTypeId: line.taxTypeId ?? null,
 					quantity: toMoneyString(line.quantity),
 					unitPrice: toMoneyString(line.unitPrice),
 					lineTotal: computeLineTotal(line.quantity, line.unitPrice),
@@ -492,6 +511,8 @@ export class AccountsReceivableService {
 					id: line.id,
 					lineNo: line.lineNo,
 					description: line.description,
+					accountCode: line.accountCode ?? null,
+					taxTypeId: line.taxTypeId ?? null,
 					quantity: toNumericString(line.quantity),
 					unitPrice: toNumericString(line.unitPrice),
 					lineTotal: toNumericString(line.lineTotal),
@@ -509,6 +530,57 @@ export class AccountsReceivableService {
 				})),
 			}
 		})
+	}
+
+	private async validateLineMetadata(lineItems: ArInvoiceCreateInput["lineItems"]) {
+		const accountCodes = Array.from(
+			new Set(
+				lineItems.flatMap(line => {
+					const accountCode = normalizeAccountCode(line.accountCode)
+					if (line.taxTypeId && !accountCode) {
+						throw new BadRequestException(
+							"Account code is required when assigning a tax type to an AR invoice line."
+						)
+					}
+
+					return accountCode ? [accountCode] : []
+				})
+			)
+		)
+
+		if (accountCodes.length > 0) {
+			const existingAccountCodes = await this.db
+				.select({ accountCode: financeChartAccounts.accountCode })
+				.from(financeChartAccounts)
+				.where(inArray(financeChartAccounts.accountCode, accountCodes))
+
+			const existingCodeSet = new Set(existingAccountCodes.map(row => row.accountCode))
+			const missingAccountCodes = accountCodes.filter(code => !existingCodeSet.has(code))
+			if (missingAccountCodes.length > 0) {
+				throw new BadRequestException(
+					`Unknown AR invoice line account code(s): ${missingAccountCodes.join(", ")}.`
+				)
+			}
+		}
+
+		const taxTypeIds = Array.from(
+			new Set(lineItems.flatMap(line => (line.taxTypeId ? [line.taxTypeId] : [])))
+		)
+
+		if (taxTypeIds.length > 0) {
+			const existingTaxTypes = await this.db
+				.select({ id: taxTypes.id })
+				.from(taxTypes)
+				.where(inArray(taxTypes.id, taxTypeIds))
+
+			const existingTaxTypeSet = new Set(existingTaxTypes.map(row => row.id))
+			const missingTaxTypeIds = taxTypeIds.filter(id => !existingTaxTypeSet.has(id))
+			if (missingTaxTypeIds.length > 0) {
+				throw new BadRequestException(
+					`Unknown AR invoice line tax type id(s): ${missingTaxTypeIds.join(", ")}.`
+				)
+			}
+		}
 	}
 
 	private async getInvoiceRow(id: number) {

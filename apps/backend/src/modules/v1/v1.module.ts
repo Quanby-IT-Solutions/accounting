@@ -18,6 +18,7 @@ import { NotificationsModule } from "./notifications/notifications.module"
 import { PagesModule } from "./pages/pages.module"
 import { ProcurementOpsModule } from "./procurement-ops/procurement-ops.module"
 import { SuppliersModule } from "./suppliers/suppliers.module"
+import { TaxManagementModule } from "./tax-management/tax-management.module"
 import { TreasuryModule } from "./treasury/treasury.module"
 import { UsersModule } from "./users/users.module"
 
@@ -42,6 +43,7 @@ import { UsersModule } from "./users/users.module"
 		DashboardSnapshotModule,
 		NotificationsModule,
 		SuppliersModule,
+		TaxManagementModule,
 		TreasuryModule,
 	],
 })

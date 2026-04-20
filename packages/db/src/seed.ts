@@ -104,6 +104,9 @@ import {
 	suppliers,
 	supplyPurchaseOrderLines,
 	supplyPurchaseOrders,
+	taxComputationRecords,
+	taxScheduleTemplates,
+	taxTypes,
 	todos,
 	treasuryBankAccounts,
 	treasuryBankTransactions,
@@ -132,6 +135,10 @@ const financeFiscalYearSeed = [
 const plusDays = (days: number) => new Date(now.getTime() + days * 24 * 60 * 60 * 1000)
 const toUtcDate = (year: number, month: number, day: number) =>
 	new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0))
+const formatMonthPeriod = (date: Date) =>
+	`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
+const currentTaxPeriod = formatMonthPeriod(now)
+const previousTaxPeriod = formatMonthPeriod(new Date(now.getFullYear(), now.getMonth() - 1, 1))
 
 const departmentCatalog = [
 	{ name: "General Services", deptCode: "GS-01" },
@@ -2124,6 +2131,144 @@ const financeChartAccountRows = Array.from(
 	]).values()
 )
 
+const taxTypeSeedRows = [
+	{
+		code: "EWT-GOODS-1",
+		name: "Expanded Withholding Tax - Goods",
+		rate: "1.0000",
+		applicability: "AP",
+		isActive: true,
+		createdAt: plusDays(-30),
+		updatedAt: plusDays(-4),
+	},
+	{
+		code: "EWT-SERVICES-2",
+		name: "Expanded Withholding Tax - Services",
+		rate: "2.0000",
+		applicability: "AP",
+		isActive: true,
+		createdAt: plusDays(-30),
+		updatedAt: plusDays(-4),
+	},
+	{
+		code: "VAT-OUTPUT-12",
+		name: "Output VAT",
+		rate: "12.0000",
+		applicability: "AR",
+		isActive: true,
+		createdAt: plusDays(-30),
+		updatedAt: plusDays(-3),
+	},
+	{
+		code: "PERCENT-TAX-3",
+		name: "Percentage Tax",
+		rate: "3.0000",
+		applicability: "AR",
+		isActive: true,
+		createdAt: plusDays(-30),
+		updatedAt: plusDays(-3),
+	},
+	{
+		code: "PAYROLL-WHT",
+		name: "Payroll Withholding Tax",
+		rate: "5.0000",
+		applicability: "Payroll",
+		isActive: true,
+		createdAt: plusDays(-30),
+		updatedAt: plusDays(-2),
+	},
+] as const
+
+const taxTemplateSeedRows = [
+	{
+		name: "Purchases - Office and Equipment Withholding",
+		taxTypeCode: "EWT-GOODS-1",
+		applicableAccountCodes: ["50203010", "10605030"],
+		description:
+			"Applies withholding tax to AP lines booked to office supplies and equipment acquisition accounts.",
+		isActive: true,
+		createdAt: plusDays(-20),
+		updatedAt: plusDays(-4),
+	},
+	{
+		name: "Purchases - Contracted Services Withholding",
+		taxTypeCode: "EWT-SERVICES-2",
+		applicableAccountCodes: ["50203990", "50205030"],
+		description: "Reserved for service-based AP transactions subject to expanded withholding tax.",
+		isActive: true,
+		createdAt: plusDays(-20),
+		updatedAt: plusDays(-4),
+	},
+	{
+		name: "Collections - Output VAT Schedule",
+		taxTypeCode: "VAT-OUTPUT-12",
+		applicableAccountCodes: ["40201010", "40201040", "40202190"],
+		description:
+			"Covers receivable lines that contribute to output VAT reporting across core revenue accounts.",
+		isActive: true,
+		createdAt: plusDays(-18),
+		updatedAt: plusDays(-3),
+	},
+	{
+		name: "Collections - Percentage Tax Schedule",
+		taxTypeCode: "PERCENT-TAX-3",
+		applicableAccountCodes: ["40202190"],
+		description: "Alternative AR tax schedule for revenue streams subject to percentage tax.",
+		isActive: true,
+		createdAt: plusDays(-18),
+		updatedAt: plusDays(-3),
+	},
+	{
+		name: "Payroll - Withholding Schedule",
+		taxTypeCode: "PAYROLL-WHT",
+		applicableAccountCodes: ["50101010"],
+		description:
+			"Master-data-only template for payroll withholding. Live payroll computation is not enabled in this release.",
+		isActive: true,
+		createdAt: plusDays(-16),
+		updatedAt: plusDays(-2),
+	},
+] as const
+
+const taxComputationSeedRows = [
+	{
+		period: currentTaxPeriod,
+		taxTypeCode: "EWT-GOODS-1",
+		taxableAmount: "195500.00",
+		computedTax: "1955.00",
+		adjustments: "0.00",
+		finalTax: "1955.00",
+		status: "Draft",
+		fiscalYear: currentTaxPeriod.slice(0, 4),
+		createdAt: plusDays(-2),
+		updatedAt: plusDays(-1),
+	},
+	{
+		period: currentTaxPeriod,
+		taxTypeCode: "VAT-OUTPUT-12",
+		taxableAmount: "108500.00",
+		computedTax: "13020.00",
+		adjustments: "180.00",
+		finalTax: "13200.00",
+		status: "Filed",
+		fiscalYear: currentTaxPeriod.slice(0, 4),
+		createdAt: plusDays(-8),
+		updatedAt: plusDays(-3),
+	},
+	{
+		period: previousTaxPeriod,
+		taxTypeCode: "PERCENT-TAX-3",
+		taxableAmount: "92000.00",
+		computedTax: "2760.00",
+		adjustments: "-60.00",
+		finalTax: "2700.00",
+		status: "Paid",
+		fiscalYear: previousTaxPeriod.slice(0, 4),
+		createdAt: plusDays(-40),
+		updatedAt: plusDays(-27),
+	},
+] as const
+
 const glCurrencySeedRows = [
 	{
 		currencyCode: "PHP",
@@ -2766,6 +2911,13 @@ const accountsPayableInvoiceSeedTemplates = [
 			quantity: line.quantity,
 			unitPrice: line.unitPrice,
 			lineTotal: line.lineTotal,
+			accountCode: "50203010",
+			taxTypeCode:
+				line.itemDescription === "Bond Paper, A4, 80gsm"
+					? "EWT-GOODS-1"
+					: line.itemDescription === "Ballpen, BIC Cristal, Blue"
+						? "EWT-SERVICES-2"
+						: undefined,
 			remarks: "Awaiting PO match confirmation.",
 		})),
 	},
@@ -2785,6 +2937,8 @@ const accountsPayableInvoiceSeedTemplates = [
 			quantity: line.quantity,
 			unitPrice: line.unitPrice,
 			lineTotal: line.lineTotal,
+			accountCode: "50203010",
+			taxTypeCode: "EWT-GOODS-1",
 			remarks: "Matched against completed supply PO.",
 		})),
 	},
@@ -2804,6 +2958,9 @@ const accountsPayableInvoiceSeedTemplates = [
 			quantity: line.quantity,
 			unitPrice: line.unitPrice,
 			lineTotal: line.lineTotal,
+			accountCode: "10605030",
+			taxTypeCode:
+				line.itemDescription === "Laptop Computer, HP ProBook 450 G9" ? "EWT-GOODS-1" : undefined,
 			remarks: "Cleared for electronic payment release.",
 		})),
 	},
@@ -2840,12 +2997,16 @@ const accountsReceivableInvoiceSeedTemplates = [
 				quantity: "1.00",
 				unitPrice: "45000.00",
 				lineTotal: "45000.00",
+				accountCode: "40201010",
+				taxTypeCode: "VAT-OUTPUT-12",
 			},
 			{
 				description: "Policy issuance and enrollment support services",
 				quantity: "1.00",
 				unitPrice: "23500.00",
 				lineTotal: "23500.00",
+				accountCode: "40202190",
+				taxTypeCode: "VAT-OUTPUT-12",
 			},
 		],
 	},
@@ -2867,12 +3028,16 @@ const accountsReceivableInvoiceSeedTemplates = [
 				quantity: "1.00",
 				unitPrice: "40000.00",
 				lineTotal: "40000.00",
+				accountCode: "40201040",
+				taxTypeCode: "VAT-OUTPUT-12",
 			},
 			{
 				description: "Enrollment processing and beneficiary validation",
 				quantity: "1.00",
 				unitPrice: "20000.00",
 				lineTotal: "20000.00",
+				accountCode: "40202190",
+				taxTypeCode: undefined,
 			},
 		],
 	},
@@ -2894,6 +3059,8 @@ const accountsReceivableInvoiceSeedTemplates = [
 				quantity: "1.00",
 				unitPrice: "92000.00",
 				lineTotal: "92000.00",
+				accountCode: "40202190",
+				taxTypeCode: "PERCENT-TAX-3",
 			},
 		],
 	},
@@ -6311,6 +6478,35 @@ async function bootstrapDatabase() {
 	await db.insert(financeFiscalYears).values(financeFiscalYearRows)
 	await db.insert(financeFundSources).values(financeFundSourceRows)
 	await db.insert(financeChartAccounts).values(financeChartAccountRows)
+	const insertedTaxTypes = await db
+		.insert(taxTypes)
+		.values([...taxTypeSeedRows])
+		.returning({ id: taxTypes.id, code: taxTypes.code })
+	const taxTypeIdByCode = new Map(
+		insertedTaxTypes.map(taxType => [taxType.code, taxType.id] as const)
+	)
+	const resolveTaxTypeId = (code: string | undefined) => {
+		if (!code) return null
+
+		const taxTypeId = taxTypeIdByCode.get(code)
+		if (!taxTypeId) {
+			throw new Error(`Missing seeded tax type for code ${code}`)
+		}
+
+		return taxTypeId
+	}
+
+	await db.insert(taxScheduleTemplates).values(
+		taxTemplateSeedRows.map(template => ({
+			name: template.name,
+			taxTypeId: resolveTaxTypeId(template.taxTypeCode),
+			applicableAccountCodes: [...template.applicableAccountCodes],
+			description: template.description,
+			isActive: template.isActive,
+			createdAt: template.createdAt,
+			updatedAt: template.updatedAt,
+		}))
+	)
 	await db.insert(glCurrencies).values([...glCurrencySeedRows])
 	await db
 		.insert(glPeriods)
@@ -6549,6 +6745,8 @@ async function bootstrapDatabase() {
 				quantity: line.quantity,
 				unitPrice: line.unitPrice,
 				lineTotal: line.lineTotal,
+				accountCode: line.accountCode,
+				taxTypeId: resolveTaxTypeId(line.taxTypeCode),
 				remarks: line.remarks,
 				createdAt: invoice.createdAt,
 				updatedAt: invoice.updatedAt,
@@ -6616,6 +6814,8 @@ async function bootstrapDatabase() {
 				quantity: line.quantity,
 				unitPrice: line.unitPrice,
 				lineTotal: line.lineTotal,
+				accountCode: line.accountCode,
+				taxTypeId: resolveTaxTypeId(line.taxTypeCode),
 				createdAt: invoice.createdAt,
 				updatedAt: invoice.updatedAt,
 			}))
@@ -6638,6 +6838,21 @@ async function bootstrapDatabase() {
 				updatedAt: payment.updatedAt,
 			}
 		})
+	)
+
+	await db.insert(taxComputationRecords).values(
+		taxComputationSeedRows.map(record => ({
+			period: record.period,
+			taxTypeId: resolveTaxTypeId(record.taxTypeCode),
+			taxableAmount: record.taxableAmount,
+			computedTax: record.computedTax,
+			adjustments: record.adjustments,
+			finalTax: record.finalTax,
+			status: record.status,
+			fiscalYear: record.fiscalYear,
+			createdAt: record.createdAt,
+			updatedAt: record.updatedAt,
+		}))
 	)
 
 	const insertedTreasuryBankAccounts = await db

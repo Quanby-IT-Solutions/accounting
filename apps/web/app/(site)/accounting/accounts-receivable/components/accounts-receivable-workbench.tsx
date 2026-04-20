@@ -43,12 +43,25 @@ import {
 	ModulePagination,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
+import {
+	useGlChartAccountsQuery,
+	type GlChartAccount,
+} from "@/features/general-ledger/api/use-general-ledger"
+import {
+	useTaxTypesQuery,
+	type TaxType as TaxDefinition,
+} from "@/features/tax-management/api/use-tax-management"
 
 import { RecordModal } from "./record-modal"
+
+type ChartAccountOption = GlChartAccount
+type TaxTypeOption = TaxDefinition
 
 type InvoiceFormLineState = {
 	localId: string
 	description: string
+	accountCode: string
+	taxTypeId: string
 	quantity: string
 	unitPrice: string
 }
@@ -127,6 +140,8 @@ function buildEmptyLine(): InvoiceFormLineState {
 	return {
 		localId: crypto.randomUUID(),
 		description: "",
+		accountCode: "",
+		taxTypeId: "",
 		quantity: "1.00",
 		unitPrice: "0.00",
 	}
@@ -157,6 +172,8 @@ function mapInvoiceToForm(invoice: ArInvoice): InvoiceFormState {
 				? invoice.lineItems.map(line => ({
 						localId: crypto.randomUUID(),
 						description: line.description,
+						accountCode: line.accountCode ?? "",
+						taxTypeId: line.taxTypeId ? String(line.taxTypeId) : "",
 						quantity: line.quantity,
 						unitPrice: line.unitPrice,
 					}))
@@ -196,10 +213,14 @@ function InvoiceFormPanel({
 	form,
 	setForm,
 	creditLimitWarning,
+	chartAccounts,
+	taxTypes,
 }: {
 	form: InvoiceFormState
 	setForm: React.Dispatch<React.SetStateAction<InvoiceFormState>>
 	creditLimitWarning: string | null
+	chartAccounts: ChartAccountOption[]
+	taxTypes: TaxTypeOption[]
 }) {
 	return (
 		<div className="space-y-4">
@@ -336,6 +357,70 @@ function InvoiceFormPanel({
 									placeholder="Description of billed item or service"
 								/>
 							</div>
+							<div className="grid gap-3 md:grid-cols-2">
+								<div className="space-y-1.5">
+									<Label>Chart Account</Label>
+									<Select
+										value={line.accountCode}
+										onValueChange={value =>
+											setForm(prev => ({
+												...prev,
+												lineItems: prev.lineItems.map((currentLine, currentIndex) =>
+													currentIndex === index
+														? { ...currentLine, accountCode: value ?? "" }
+														: currentLine
+												),
+											}))
+										}
+									>
+										<SelectTrigger className="w-full">
+											<SelectValue>
+												<span>{line.accountCode || "Select chart account"}</span>
+											</SelectValue>
+										</SelectTrigger>
+										<SelectContent>
+											{chartAccounts.map(account => (
+												<SelectItem key={account.id} value={account.accountCode}>
+													{account.accountCode} — {account.title}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</div>
+								<div className="space-y-1.5">
+									<Label>Tax Type</Label>
+									<Select
+										value={line.taxTypeId}
+										onValueChange={value =>
+											setForm(prev => ({
+												...prev,
+												lineItems: prev.lineItems.map((currentLine, currentIndex) =>
+													currentIndex === index
+														? { ...currentLine, taxTypeId: value ?? "" }
+														: currentLine
+												),
+											}))
+										}
+									>
+										<SelectTrigger className="w-full">
+											<SelectValue>
+												<span>
+													{taxTypes.find(taxType => String(taxType.id) === line.taxTypeId)?.code ||
+														"No tax type"}
+												</span>
+											</SelectValue>
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="">No tax type</SelectItem>
+											{taxTypes.map(taxType => (
+												<SelectItem key={taxType.id} value={String(taxType.id)}>
+													{taxType.code} — {taxType.name}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</div>
+							</div>
 							<div className="grid gap-3 md:grid-cols-3">
 								<div className="space-y-1.5">
 									<Label>Quantity</Label>
@@ -395,12 +480,14 @@ function InvoicePreview({
 	status,
 	amountPaid,
 	creditLimitWarning,
+	taxTypes,
 }: {
 	form: InvoiceFormState
 	invoiceNo?: string
 	status: ArInvoiceStatus
 	amountPaid: string
 	creditLimitWarning: string | null
+	taxTypes: TaxTypeOption[]
 }) {
 	const totalAmount = computeGrandTotal(form.lineItems)
 	const outstandingBalance = Math.max(Number(totalAmount) - Number(amountPaid || 0), 0).toFixed(2)
@@ -461,7 +548,17 @@ function InvoicePreview({
 					<tbody>
 						{form.lineItems.map(line => (
 							<tr key={line.localId} className="border-t">
-								<td className="px-3 py-2 font-medium">{line.description || "—"}</td>
+								<td className="px-3 py-2">
+									<div className="font-medium">{line.description || "—"}</div>
+									{line.accountCode || line.taxTypeId ? (
+										<div className="text-muted-foreground mt-1 text-xs">
+											{line.accountCode || "No account"}
+											{line.taxTypeId
+												? ` · ${taxTypes.find(taxType => String(taxType.id) === line.taxTypeId)?.code ?? `Tax #${line.taxTypeId}`}`
+												: ""}
+										</div>
+									) : null}
+								</td>
 								<td className="px-3 py-2 text-right">{line.quantity || "0.00"}</td>
 								<td className="px-3 py-2 text-right">{formatCurrency(line.unitPrice || "0")}</td>
 								<td className="px-3 py-2 text-right font-semibold">
@@ -650,6 +747,8 @@ function AgingSection({ bucket, invoices }: { bucket: ArAgingBucket; invoices: A
 
 export function AccountsReceivableWorkbench() {
 	const invoicesQuery = useArInvoicesQuery()
+	const chartAccountsQuery = useGlChartAccountsQuery({ isActive: true })
+	const taxTypesQuery = useTaxTypesQuery({ isActive: true })
 	const createMutation = useCreateArInvoiceMutation()
 	const updateMutation = useUpdateArInvoiceMutation()
 	const setStatusMutation = useSetArInvoiceStatusMutation()
@@ -657,6 +756,12 @@ export function AccountsReceivableWorkbench() {
 	const deleteMutation = useDeleteArInvoiceMutation()
 
 	const invoices = invoicesQuery.data ?? []
+	const chartAccounts = chartAccountsQuery.data ?? []
+	const taxTypes = useMemo(
+		() =>
+			(taxTypesQuery.data ?? []).filter(taxType => ["AR", "All"].includes(taxType.applicability)),
+		[taxTypesQuery.data]
+	)
 
 	const [activeTab, setActiveTab] = useState("invoices")
 	const [search, setSearch] = useState("")
@@ -762,10 +867,14 @@ export function AccountsReceivableWorkbench() {
 		if (form.lineItems.length === 0) return "At least one line item is required."
 		if (
 			form.lineItems.some(
-				line => !line.description.trim() || Number(line.quantity) <= 0 || Number(line.unitPrice) < 0
+				line =>
+					!line.description.trim() ||
+					Number(line.quantity) <= 0 ||
+					Number(line.unitPrice) < 0 ||
+					(Boolean(line.taxTypeId) && !line.accountCode)
 			)
 		) {
-			return "Each line item needs a description, positive quantity, and a valid unit price."
+			return "Each line item needs a description, positive quantity, valid unit price, and an account code when a tax type is assigned."
 		}
 		return null
 	}
@@ -786,6 +895,8 @@ export function AccountsReceivableWorkbench() {
 			fiscalYear: invoiceForm.fiscalYear.trim() || undefined,
 			lineItems: invoiceForm.lineItems.map(line => ({
 				description: line.description.trim(),
+				accountCode: line.accountCode.trim() || undefined,
+				taxTypeId: line.taxTypeId ? Number(line.taxTypeId) : undefined,
 				quantity: Number(line.quantity).toFixed(2),
 				unitPrice: Number(line.unitPrice).toFixed(2),
 			})),
@@ -878,7 +989,8 @@ export function AccountsReceivableWorkbench() {
 		}
 	}
 
-	const isLoading = invoicesQuery.isLoading
+	const isLoading =
+		invoicesQuery.isLoading || chartAccountsQuery.isLoading || taxTypesQuery.isLoading
 
 	if (isLoading && invoices.length === 0) {
 		return (
@@ -1163,6 +1275,8 @@ export function AccountsReceivableWorkbench() {
 						form={invoiceForm}
 						setForm={setInvoiceForm}
 						creditLimitWarning={creditLimitWarning}
+						chartAccounts={chartAccounts}
+						taxTypes={taxTypes}
 					/>
 				}
 				preview={
@@ -1172,6 +1286,7 @@ export function AccountsReceivableWorkbench() {
 						status={editingInvoice?.status ?? "Draft"}
 						amountPaid={editingInvoice?.amountPaid ?? "0.00"}
 						creditLimitWarning={creditLimitWarning}
+						taxTypes={taxTypes}
 					/>
 				}
 				onSave={handleSaveInvoice}

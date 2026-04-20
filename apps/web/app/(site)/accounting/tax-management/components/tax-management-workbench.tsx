@@ -1,725 +1,365 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
 import {
+	AlertCircleIcon,
 	BookmarkCheck01Icon,
-	Calendar03Icon,
 	CheckmarkCircle02Icon,
 	File01Icon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { format } from "date-fns"
+import { toast } from "sonner"
 
 import type { AppCapability } from "@repo/contracts"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
-import { Calendar } from "@/core/components/ui/calendar"
 import { Input } from "@/core/components/ui/input"
-import { Popover, PopoverContent, PopoverTrigger } from "@/core/components/ui/popover"
+import { Label } from "@/core/components/ui/label"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
-import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
-import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import { ModuleMetricCard, ModuleTableShell } from "@/features/gam/components/module-primitives"
+import {
+	useGlChartAccountsQuery,
+	type GlChartAccount,
+} from "@/features/general-ledger/api/use-general-ledger"
+import {
+	useCreateTaxComputationMutation,
+	useCreateTaxTemplateMutation,
+	useCreateTaxTypeMutation,
+	useDeleteTaxTemplateMutation,
+	useDeleteTaxTypeMutation,
+	useSetTaxComputationStatusMutation,
+	useTaxComputationsQuery,
+	useTaxTemplatesQuery,
+	useTaxTypesQuery,
+	useUpdateTaxTemplateMutation,
+	useUpdateTaxTypeMutation,
+	type TaxComputationRecord,
+	type TaxComputationResult,
+	type TaxTemplate,
+	type TaxType,
+} from "@/features/tax-management/api/use-tax-management"
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+const WORKSPACE_TABS = ["types", "templates", "computations"] as const
+const APPLICABILITY_OPTIONS = ["AP", "AR", "Payroll", "All"] as const
+const COMPUTATION_STATUS_FILTERS = ["All", "Draft", "Filed", "Paid"] as const
 
-export type TaxType =
-	| "Withholding Tax"
-	| "VAT"
-	| "Income Tax"
-	| "Expanded Withholding"
-	| "Documentary Stamp"
-	| "Other"
+type WorkspaceTab = (typeof WORKSPACE_TABS)[number]
+type ApplicabilityOption = (typeof APPLICABILITY_OPTIONS)[number]
+type ComputationStatusFilter = (typeof COMPUTATION_STATUS_FILTERS)[number]
 
-export type TaxSource = "Accounts Payable" | "Accounts Receivable" | "Payroll" | "Manual"
-
-// Mirrors the `clients` DB table (business_permit_id, business_name, business_category)
-export type TaxClient = {
-	id: string
-	businessPermitId: string
-	businessName: string
-	businessCategory: string
+type TaxTypeFormState = {
+	code: string
+	name: string
+	rate: string
+	applicability: ApplicabilityOption
+	isActive: boolean
 }
 
-export type TaxRecord = {
-	id: string
-	referenceNo: string
-	taxType: TaxType
-	source: TaxSource
-	taxableAmount: string
-	taxRate: string
-	taxAmount: string
-	period: string
-	dueDate: string
-	status: "Draft" | "For Review" | "Validated" | "Filed" | "Voided"
-	linkedReference: string
-	clientId: string
-	clientName: string
-	notes: string
-	hasError: boolean
-	errorNote: string
-}
-
-export type TaxScheduleTemplate = {
-	id: string
-	templateCode: string
-	templateName: string
-	taxType: TaxType
-	taxRate: string
-	applicableTo: TaxSource[]
+type TaxTemplateFormState = {
+	name: string
+	taxTypeId: string
+	applicableAccountCodes: string[]
 	description: string
-	status: "Active" | "Inactive"
+	isActive: boolean
 }
 
-type TaxStatusFilter =
-	| "All"
-	| "Draft"
-	| "For Review"
-	| "Validated"
-	| "Filed"
-	| "Voided"
-	| "With Errors"
-
-type ActiveTab = "records" | "templates"
-
-type TaxRecordDraft = {
-	taxType: TaxType
-	source: TaxSource
-	taxableAmount: string
-	taxRate: string
+type TaxComputationFormState = {
 	period: string
-	dueDate: string
-	linkedReference: string
-	clientId: string
-	clientName: string
-	notes: string
+	taxTypeId: string
+	adjustments: string
 }
 
-type TaxTemplateDraft = {
-	templateCode: string
-	templateName: string
-	taxType: TaxType
-	taxRate: string
-	applicableTo: TaxSource[]
-	description: string
-	status: "Active" | "Inactive"
+function formatCurrency(value: string | number) {
+	const parsed = typeof value === "number" ? value : Number(value)
+	return new Intl.NumberFormat("en-PH", {
+		style: "currency",
+		currency: "PHP",
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+	}).format(Number.isFinite(parsed) ? parsed : 0)
 }
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const TAX_TYPES: TaxType[] = [
-	"Withholding Tax",
-	"VAT",
-	"Income Tax",
-	"Expanded Withholding",
-	"Documentary Stamp",
-	"Other",
-]
-
-const TAX_SOURCES: TaxSource[] = ["Accounts Payable", "Accounts Receivable", "Payroll", "Manual"]
-
-// ─── Default data ─────────────────────────────────────────────────────────────
-
-// Seeded client list — mirrors the `clients` DB table
-export const DEFAULT_TAX_CLIENTS: TaxClient[] = [
-	{
-		id: "client-001",
-		businessPermitId: "BP-2026-00101",
-		businessName: "Apex Office Solutions, Inc.",
-		businessCategory: "Supplies & Equipment",
-	},
-	{
-		id: "client-002",
-		businessPermitId: "BP-2026-00204",
-		businessName: "Reyes & Associates Law Firm",
-		businessCategory: "Professional Services",
-	},
-	{
-		id: "client-003",
-		businessPermitId: "BP-2026-00317",
-		businessName: "TechCore Systems Corporation",
-		businessCategory: "IT Services",
-	},
-	{
-		id: "client-004",
-		businessPermitId: "BP-2026-00089",
-		businessName: "LGU Employee Services Fund",
-		businessCategory: "Government / Payroll",
-	},
-	{
-		id: "client-005",
-		businessPermitId: "BP-2026-00455",
-		businessName: "Metro Building Maintenance Co.",
-		businessCategory: "Facilities & Maintenance",
-	},
-]
-
-export const DEFAULT_TAX_TEMPLATES: TaxScheduleTemplate[] = [
-	{
-		id: "tpl-001",
-		templateCode: "TPL-EWT-001",
-		templateName: "Expanded Withholding – Professionals",
-		taxType: "Expanded Withholding",
-		taxRate: "15",
-		applicableTo: ["Accounts Payable", "Manual"],
-		description: "15% EWT on professional fees paid to individuals not registering as employees.",
-		status: "Active",
-	},
-	{
-		id: "tpl-002",
-		templateCode: "TPL-EWT-002",
-		templateName: "Expanded Withholding – Suppliers (2%)",
-		taxType: "Expanded Withholding",
-		taxRate: "2",
-		applicableTo: ["Accounts Payable"],
-		description: "2% EWT on purchases of goods from suppliers.",
-		status: "Active",
-	},
-	{
-		id: "tpl-003",
-		templateCode: "TPL-VAT-001",
-		templateName: "VAT – Standard Rate",
-		taxType: "VAT",
-		taxRate: "12",
-		applicableTo: ["Accounts Payable", "Accounts Receivable"],
-		description: "Standard 12% value-added tax applicable to taxable transactions.",
-		status: "Active",
-	},
-	{
-		id: "tpl-004",
-		templateCode: "TPL-WT-PAY",
-		templateName: "Withholding Tax – Compensation",
-		taxType: "Withholding Tax",
-		taxRate: "0",
-		applicableTo: ["Payroll"],
-		description:
-			"Graduated withholding tax on compensation per BIR Table. Rate determined by bracket.",
-		status: "Active",
-	},
-	{
-		id: "tpl-005",
-		templateCode: "TPL-DST-001",
-		templateName: "Documentary Stamp – Loan Documents",
-		taxType: "Documentary Stamp",
-		taxRate: "0.5",
-		applicableTo: ["Manual"],
-		description: "DST of P1 for every P200 of the face value of loan or credit instruments.",
-		status: "Active",
-	},
-]
-
-export const DEFAULT_TAX_RECORDS: TaxRecord[] = [
-	{
-		id: "tax-001",
-		referenceNo: "TAX-2026-0001",
-		taxType: "Expanded Withholding",
-		source: "Accounts Payable",
-		taxableAmount: "PHP 50,000.00",
-		taxRate: "2",
-		taxAmount: "PHP 1,000.00",
-		period: "Mar 2026",
-		dueDate: "04/10/2026",
-		status: "Validated",
-		linkedReference: "JE-2026-0002",
-		clientId: "client-001",
-		clientName: "Apex Office Solutions, Inc.",
-		notes: "EWT on purchase of office supplies. Linked to JE-2026-0002 (Acquisition of office furniture/supplies via AP).",
-		hasError: false,
-		errorNote: "",
-	},
-	{
-		id: "tax-002",
-		referenceNo: "TAX-2026-0002",
-		taxType: "Expanded Withholding",
-		source: "Accounts Payable",
-		taxableAmount: "PHP 80,000.00",
-		taxRate: "15",
-		taxAmount: "PHP 12,000.00",
-		period: "Mar 2026",
-		dueDate: "04/10/2026",
-		status: "For Review",
-		linkedReference: "JE-2026-0004",
-		clientId: "client-002",
-		clientName: "Reyes & Associates Law Firm",
-		notes: "Professional fee to external auditor/legal counsel. Linked to JE-2026-0004 (Revenue & AR entry for services).",
-		hasError: false,
-		errorNote: "",
-	},
-	{
-		id: "tax-003",
-		referenceNo: "TAX-2026-0003",
-		taxType: "Withholding Tax",
-		source: "Payroll",
-		taxableAmount: "PHP 420,000.00",
-		taxRate: "0",
-		taxAmount: "PHP 38,500.00",
-		period: "Apr 2026",
-		dueDate: "04/15/2026",
-		status: "Draft",
-		linkedReference: "JE-2026-0003",
-		clientId: "client-004",
-		clientName: "LGU Employee Services Fund",
-		notes: "Monthly compensation withholding for payroll cycle April 2026. Linked to JE-2026-0003 (Maintenance and Operations payment).",
-		hasError: false,
-		errorNote: "",
-	},
-	{
-		id: "tax-004",
-		referenceNo: "TAX-2026-0004",
-		taxType: "VAT",
-		source: "Accounts Payable",
-		taxableAmount: "PHP 200,000.00",
-		taxRate: "12",
-		taxAmount: "PHP 24,000.00",
-		period: "Mar 2026",
-		dueDate: "04/20/2026",
-		status: "Filed",
-		linkedReference: "GL-2026-0004",
-		clientId: "client-003",
-		clientName: "TechCore Systems Corporation",
-		notes: "VAT on IT services contract. Linked to GL-2026-0004 (Payment to Supplier — Accounts Payable).",
-		hasError: false,
-		errorNote: "",
-	},
-	{
-		id: "tax-005",
-		referenceNo: "TAX-2026-0005",
-		taxType: "Expanded Withholding",
-		source: "Accounts Payable",
-		taxableAmount: "PHP 65,000.00",
-		taxRate: "2",
-		taxAmount: "PHP 1,500.00",
-		period: "Mar 2026",
-		dueDate: "04/10/2026",
-		status: "Draft",
-		linkedReference: "GL-2026-0003",
-		clientId: "client-005",
-		clientName: "Metro Building Maintenance Co.",
-		notes: "Incorrect tax base used — vendor classification mismatch. Linked to GL-2026-0003 (Monthly Rent Payment).",
-		hasError: true,
-		errorNote: "Vendor is classified as professional, not goods supplier. Should apply 15% EWT.",
-	},
-]
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function parseAmount(raw: string): number {
-	if (!raw) return 0
-	const cleaned = raw.replace(/[^0-9.]/g, "")
-	const num = parseFloat(cleaned)
-	return isNaN(num) ? 0 : num
+function formatRate(value: string | number) {
+	const parsed = typeof value === "number" ? value : Number(value)
+	return Number.isFinite(parsed) ? `${parsed}%` : `${value}%`
 }
 
-function formatCurrency(value: number): string {
-	return `PHP ${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+function formatDateTime(value: string | null | undefined) {
+	if (!value) return "—"
+	const parsed = new Date(value)
+	if (Number.isNaN(parsed.getTime())) return value
+	return parsed.toLocaleString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+	})
 }
 
-function computeTaxAmount(taxableAmount: string, taxRate: string): string {
-	const base = parseAmount(taxableAmount)
-	const rate = parseFloat(taxRate) || 0
-	if (base <= 0 || rate <= 0) return ""
-	const tax = (base * rate) / 100
-	return formatCurrency(tax)
+function formatMonthPeriod(value: string) {
+	if (!/^\d{4}-\d{2}$/.test(value)) return value
+	const parsed = new Date(`${value}-01T00:00:00.000Z`)
+	if (Number.isNaN(parsed.getTime())) return value
+	return parsed.toLocaleDateString("en-PH", { year: "numeric", month: "long" })
 }
 
-function createRefNo(records: TaxRecord[]): string {
-	const highest = records.reduce((max, r) => {
-		const match = r.referenceNo.match(/TAX-\d{4}-(\d+)/)
-		const n = match && match[1] ? parseInt(match[1], 10) : 0
-		return Math.max(max, n)
-	}, 0)
-	return `TAX-2026-${String(highest + 1).padStart(4, "0")}`
+function getErrorMessage(error: unknown, fallback: string) {
+	if (error instanceof Error && error.message.trim().length > 0) return error.message
+	return fallback
 }
 
-function createTemplateCode(templates: TaxScheduleTemplate[]): string {
-	const highest = templates.reduce((max, t) => {
-		const match = t.templateCode.match(/TPL-\w+-(\d+)/)
-		const n = match && match[1] ? parseInt(match[1], 10) : 0
-		return Math.max(max, n)
-	}, 0)
-	return `TPL-NEW-${String(highest + 1).padStart(3, "0")}`
-}
-
-function getStatusChipClass(status: string) {
-	switch (status) {
-		case "Filed":
-			return "bg-emerald-100 text-emerald-700"
-		case "Validated":
+function getApplicabilityBadgeClass(applicability: string) {
+	switch (applicability) {
+		case "AP":
 			return "bg-sky-100 text-sky-700"
-		case "For Review":
+		case "AR":
+			return "bg-violet-100 text-violet-700"
+		case "Payroll":
 			return "bg-amber-100 text-amber-700"
-		case "Draft":
-			return "bg-slate-100 text-slate-600"
-		case "Voided":
-			return "bg-slate-200 text-slate-500 line-through"
 		default:
-			return "bg-slate-100 text-slate-600"
+			return "bg-emerald-100 text-emerald-700"
 	}
 }
 
-function getTaxTypeClass(taxType: TaxType) {
-	switch (taxType) {
-		case "Expanded Withholding":
-			return "bg-violet-50 text-violet-700 border-violet-200"
-		case "Withholding Tax":
-			return "bg-blue-50 text-blue-700 border-blue-200"
-		case "VAT":
-			return "bg-amber-50 text-amber-700 border-amber-200"
-		case "Income Tax":
-			return "bg-rose-50 text-rose-700 border-rose-200"
-		case "Documentary Stamp":
-			return "bg-teal-50 text-teal-700 border-teal-200"
+function getComputationStatusBadgeClass(status: string) {
+	switch (status) {
+		case "Paid":
+			return "bg-emerald-100 text-emerald-700"
+		case "Filed":
+			return "bg-sky-100 text-sky-700"
 		default:
-			return "bg-slate-50 text-slate-700 border-slate-200"
+			return "bg-slate-100 text-slate-700"
 	}
 }
 
-function matchesFilter(status: string, hasError: boolean, filter: TaxStatusFilter): boolean {
-	if (filter === "All") return true
-	if (filter === "With Errors") return hasError
-	return status === filter
-}
-
-function getFilterCount(records: TaxRecord[], filter: TaxStatusFilter): number {
-	if (filter === "All") return records.length
-	return records.filter(r => matchesFilter(r.status, r.hasError, filter)).length
-}
-
-function createEmptyRecordDraft(): TaxRecordDraft {
+function buildEmptyTaxTypeForm(): TaxTypeFormState {
 	return {
-		taxType: "Expanded Withholding",
-		source: "Accounts Payable",
-		taxableAmount: "",
-		taxRate: "",
-		period: "",
-		dueDate: "",
-		linkedReference: "",
-		clientId: "",
-		clientName: "",
-		notes: "",
+		code: "",
+		name: "",
+		rate: "0.00",
+		applicability: "AP",
+		isActive: true,
 	}
 }
 
-function createEmptyTemplateDraft(): TaxTemplateDraft {
+function buildEmptyTaxTemplateForm(): TaxTemplateFormState {
 	return {
-		templateCode: "",
-		templateName: "",
-		taxType: "Expanded Withholding",
-		taxRate: "",
-		applicableTo: ["Accounts Payable"],
+		name: "",
+		taxTypeId: "",
+		applicableAccountCodes: [],
 		description: "",
-		status: "Active",
+		isActive: true,
 	}
 }
 
-// ─── DatePicker ───────────────────────────────────────────────────────────────
-
-function DatePicker({
-	value,
-	onChange,
-	placeholder = "Pick a date",
-}: {
-	value: string
-	onChange: (value: string) => void
-	placeholder?: string
-}) {
-	const [open, setOpen] = useState(false)
-	const selected = value ? new Date(value) : undefined
-
-	return (
-		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger
-				render={
-					<button
-						type="button"
-						className="border-input bg-background hover:bg-accent hover:text-accent-foreground inline-flex h-10 w-full cursor-pointer items-center rounded-md border px-3 text-sm font-normal"
-					/>
-				}
-			>
-				<HugeiconsIcon icon={Calendar03Icon} className="mr-2 size-4 shrink-0 opacity-50" />
-				{selected ? (
-					format(selected, "MM/dd/yyyy")
-				) : (
-					<span className="text-muted-foreground">{placeholder}</span>
-				)}
-			</PopoverTrigger>
-			<PopoverContent className="w-auto p-0" align="start">
-				<Calendar
-					mode="single"
-					selected={selected}
-					onSelect={day => {
-						onChange(day ? format(day, "MM/dd/yyyy") : "")
-						setOpen(false)
-					}}
-					initialFocus
-				/>
-			</PopoverContent>
-		</Popover>
-	)
+function buildEmptyTaxComputationForm(): TaxComputationFormState {
+	return {
+		period: new Date().toISOString().slice(0, 7),
+		taxTypeId: "",
+		adjustments: "0.00",
+	}
 }
 
-// ─── TaxRecordForm ────────────────────────────────────────────────────────────
-
-function TaxRecordForm({
-	draft,
-	setDraft,
-	templates,
-	clients,
-}: {
-	draft: TaxRecordDraft
-	setDraft: React.Dispatch<React.SetStateAction<TaxRecordDraft>>
-	templates: TaxScheduleTemplate[]
-	clients: TaxClient[]
-}) {
-	const computedTax = computeTaxAmount(draft.taxableAmount, draft.taxRate)
-	const activeTemplates = templates.filter(
-		t => t.status === "Active" && t.applicableTo.includes(draft.source)
-	)
-
-	function applyTemplate(templateId: string) {
-		const tpl = templates.find(t => t.id === templateId)
-		if (!tpl) return
-		setDraft(prev => ({ ...prev, taxType: tpl.taxType, taxRate: tpl.taxRate }))
+function mapTaxTypeToForm(taxType: TaxType): TaxTypeFormState {
+	return {
+		code: taxType.code,
+		name: taxType.name,
+		rate: taxType.rate,
+		applicability: taxType.applicability,
+		isActive: taxType.isActive,
 	}
+}
 
+function mapTaxTemplateToForm(template: TaxTemplate): TaxTemplateFormState {
+	return {
+		name: template.name,
+		taxTypeId: String(template.taxTypeId),
+		applicableAccountCodes: [...template.applicableAccountCodes],
+		description: template.description ?? "",
+		isActive: template.isActive,
+	}
+}
+
+function TaxTypeForm({
+	form,
+	setForm,
+}: {
+	form: TaxTypeFormState
+	setForm: Dispatch<SetStateAction<TaxTypeFormState>>
+}) {
 	return (
 		<div className="space-y-4">
-			{/* Template quick-apply */}
-			{activeTemplates.length > 0 && (
-				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Apply Tax Schedule Template</label>
-					<select
-						defaultValue=""
-						onChange={e => applyTemplate(e.target.value)}
-						className="bg-background h-9 w-full rounded-md border px-2 text-sm"
-					>
-						<option value="" disabled>
-							— Select a template to auto-fill type &amp; rate —
-						</option>
-						{activeTemplates.map(t => (
-							<option key={t.id} value={t.id}>
-								{t.templateCode} · {t.templateName} ({t.taxRate}%)
-							</option>
-						))}
-					</select>
-				</div>
-			)}
-
 			<div className="grid gap-3 md:grid-cols-2">
 				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Tax Type</label>
-					<select
-						value={draft.taxType}
-						onChange={e => setDraft(prev => ({ ...prev, taxType: e.target.value as TaxType }))}
-						className="bg-background h-9 w-full rounded-md border px-2 text-sm"
-					>
-						{TAX_TYPES.map(t => (
-							<option key={t}>{t}</option>
-						))}
-					</select>
-				</div>
-				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Source</label>
-					<select
-						value={draft.source}
-						onChange={e => setDraft(prev => ({ ...prev, source: e.target.value as TaxSource }))}
-						className="bg-background h-9 w-full rounded-md border px-2 text-sm"
-					>
-						{TAX_SOURCES.map(s => (
-							<option key={s}>{s}</option>
-						))}
-					</select>
-				</div>
-			</div>
-
-			<div className="grid gap-3 md:grid-cols-3">
-				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Taxable Amount</label>
+					<Label>Tax Code</Label>
 					<Input
-						value={draft.taxableAmount}
-						onChange={e => setDraft(prev => ({ ...prev, taxableAmount: e.target.value }))}
-						placeholder="e.g. PHP 50,000.00"
+						value={form.code}
+						onChange={event =>
+							setForm(prev => ({ ...prev, code: event.target.value.toUpperCase() }))
+						}
+						placeholder="e.g. VAT-12"
 					/>
 				</div>
 				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Tax Rate (%)</label>
+					<Label>Tax Name</Label>
+					<Input
+						value={form.name}
+						onChange={event => setForm(prev => ({ ...prev, name: event.target.value }))}
+						placeholder="e.g. Value Added Tax"
+					/>
+				</div>
+			</div>
+
+			<div className="grid gap-3 md:grid-cols-2">
+				<div className="space-y-1.5">
+					<Label>Rate (%)</Label>
 					<Input
 						type="number"
+						step="0.0001"
 						min="0"
-						step="0.01"
-						value={draft.taxRate}
-						onChange={e => setDraft(prev => ({ ...prev, taxRate: e.target.value }))}
-						placeholder="e.g. 2, 12, 15"
+						value={form.rate}
+						onChange={event => setForm(prev => ({ ...prev, rate: event.target.value }))}
+						placeholder="12.0000"
 					/>
 				</div>
 				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Computed Tax Amount</label>
-					<div className="border-input bg-muted inline-flex h-9 w-full items-center rounded-md border px-3 text-sm font-medium text-emerald-700">
-						{computedTax || (
-							<span className="text-muted-foreground font-normal">Auto-calculated</span>
-						)}
-					</div>
-				</div>
-			</div>
-
-			<div className="grid gap-3 md:grid-cols-2">
-				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Tax Period</label>
-					<Input
-						value={draft.period}
-						onChange={e => setDraft(prev => ({ ...prev, period: e.target.value }))}
-						placeholder="e.g. Apr 2026, Q1 2026"
-					/>
-				</div>
-				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Due Date</label>
-					<DatePicker
-						value={draft.dueDate}
-						onChange={v => setDraft(prev => ({ ...prev, dueDate: v }))}
-						placeholder="Select due date"
-					/>
+					<Label>Applicability</Label>
+					<Select
+						value={form.applicability}
+						onValueChange={value =>
+							setForm(prev => ({ ...prev, applicability: value as ApplicabilityOption }))
+						}
+					>
+						<SelectTrigger className="w-full">
+							<SelectValue>
+								<span>{form.applicability || "Select applicability"}</span>
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							{APPLICABILITY_OPTIONS.map(option => (
+								<SelectItem key={option} value={option}>
+									{option}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</div>
 			</div>
 
 			<div className="space-y-1.5">
-				<label className="text-sm font-medium">
-					Client / Taxpayer{" "}
-					<span className="text-muted-foreground font-normal">(from Clients register)</span>
-				</label>
-				<select
-					value={draft.clientId}
-					onChange={e => {
-						const selected = clients.find(c => c.id === e.target.value)
-						setDraft(prev => ({
-							...prev,
-							clientId: e.target.value,
-							clientName: selected?.businessName ?? "",
-						}))
-					}}
-					className="bg-background h-9 w-full rounded-md border px-2 text-sm"
-				>
-					<option value="">— None / Not applicable —</option>
-					{clients.map(c => (
-						<option key={c.id} value={c.id}>
-							{c.businessName} ({c.businessPermitId})
-						</option>
-					))}
-				</select>
-			</div>
-
-			<div className="space-y-1.5">
-				<label className="text-sm font-medium">
-					Linked Reference{" "}
-					<span className="text-muted-foreground font-normal">(JE / GL / AP / Payroll ref)</span>
-				</label>
-				<Input
-					value={draft.linkedReference}
-					onChange={e => setDraft(prev => ({ ...prev, linkedReference: e.target.value }))}
-					placeholder="e.g. JE-2026-0002, GL-2026-0004, PAY-2026-0004"
-				/>
-			</div>
-
-			<div className="space-y-1.5">
-				<label className="text-sm font-medium">Notes / Remarks</label>
-				<Textarea
-					value={draft.notes}
-					onChange={e => setDraft(prev => ({ ...prev, notes: e.target.value }))}
-					rows={2}
-					placeholder="Optional notes or remarks about this tax record."
-				/>
+				<Label>Status</Label>
+				<div className="flex flex-wrap gap-4">
+					<label className="flex items-center gap-2 text-sm">
+						<input
+							type="radio"
+							checked={form.isActive}
+							onChange={() => setForm(prev => ({ ...prev, isActive: true }))}
+						/>
+						Active
+					</label>
+					<label className="flex items-center gap-2 text-sm">
+						<input
+							type="radio"
+							checked={!form.isActive}
+							onChange={() => setForm(prev => ({ ...prev, isActive: false }))}
+						/>
+						Inactive
+					</label>
+				</div>
 			</div>
 		</div>
 	)
 }
 
-// ─── TaxRecordPreview ─────────────────────────────────────────────────────────
-
-function TaxRecordPreview({ draft }: { draft: TaxRecordDraft }) {
-	const computedTax = computeTaxAmount(draft.taxableAmount, draft.taxRate)
+function TaxTypePreview({ form }: { form: TaxTypeFormState }) {
 	return (
-		<div className="space-y-4 text-sm">
-			<div className="rounded-md border bg-white p-4">
-				<h3 className="mb-3 text-xs font-semibold tracking-widest text-green-700 uppercase">
-					Tax Record Preview
-				</h3>
-				<dl className="space-y-2">
-					<div className="flex justify-between">
-						<dt className="text-muted-foreground">Tax Type</dt>
-						<dd className="font-medium">{draft.taxType || "—"}</dd>
-					</div>
-					<div className="flex justify-between">
-						<dt className="text-muted-foreground">Source</dt>
-						<dd className="font-medium">{draft.source || "—"}</dd>
-					</div>
-					<div className="flex justify-between">
-						<dt className="text-muted-foreground">Period</dt>
-						<dd className="font-medium">{draft.period || "—"}</dd>
-					</div>
-					<div className="flex justify-between">
-						<dt className="text-muted-foreground">Due Date</dt>
-						<dd className="font-medium">{draft.dueDate || "—"}</dd>
-					</div>
-					<div className="border-t pt-2">
-						<div className="flex justify-between">
-							<dt className="text-muted-foreground">Taxable Amount</dt>
-							<dd className="font-medium">{draft.taxableAmount || "—"}</dd>
-						</div>
-						<div className="flex justify-between">
-							<dt className="text-muted-foreground">Tax Rate</dt>
-							<dd className="font-medium">{draft.taxRate ? `${draft.taxRate}%` : "—"}</dd>
-						</div>
-						<div className="mt-1 flex justify-between border-t pt-1">
-							<dt className="font-semibold text-green-700">Tax Due</dt>
-							<dd className="font-bold text-green-700">{computedTax || "—"}</dd>
-						</div>
-					</div>
-					{draft.clientName && (
-						<div className="flex justify-between border-t pt-2">
-							<dt className="text-muted-foreground">Client</dt>
-							<dd className="font-medium">{draft.clientName}</dd>
-						</div>
-					)}
-					{draft.linkedReference && (
-						<div className="flex justify-between border-t pt-2">
-							<dt className="text-muted-foreground">Linked Ref.</dt>
-							<dd className="font-medium">{draft.linkedReference}</dd>
-						</div>
-					)}
-				</dl>
+		<div className="space-y-4 p-6">
+			<div className="space-y-1">
+				<h3 className="text-lg font-semibold tracking-tight">Tax Type Preview</h3>
+				<p className="text-muted-foreground text-xs">
+					Review the code, applicability, and rate before saving.
+				</p>
 			</div>
-			{draft.notes && (
-				<div className="rounded-md border bg-amber-50 p-3 text-xs text-amber-700">
-					<p className="mb-0.5 font-semibold">Notes</p>
-					<p>{draft.notes}</p>
+			<div className="space-y-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm">
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Code</span>
+					<span className="font-mono text-xs">{form.code || "—"}</span>
 				</div>
-			)}
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Name</span>
+					<span>{form.name || "—"}</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Rate</span>
+					<span>{formatRate(form.rate || 0)}</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Applicability</span>
+					<span
+						className={`rounded-full px-2 py-0.5 text-xs font-semibold ${getApplicabilityBadgeClass(form.applicability)}`}
+					>
+						{form.applicability}
+					</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Status</span>
+					<span className={form.isActive ? "text-emerald-700" : "text-slate-500"}>
+						{form.isActive ? "Active" : "Inactive"}
+					</span>
+				</div>
+			</div>
 		</div>
 	)
 }
-
-// ─── TaxTemplateForm ──────────────────────────────────────────────────────────
 
 function TaxTemplateForm({
-	draft,
-	setDraft,
+	form,
+	setForm,
+	taxTypes,
+	chartAccounts,
 }: {
-	draft: TaxTemplateDraft
-	setDraft: React.Dispatch<React.SetStateAction<TaxTemplateDraft>>
+	form: TaxTemplateFormState
+	setForm: Dispatch<SetStateAction<TaxTemplateFormState>>
+	taxTypes: TaxType[]
+	chartAccounts: GlChartAccount[]
 }) {
-	function toggleSource(source: TaxSource) {
-		setDraft(prev => ({
+	const [accountSearch, setAccountSearch] = useState("")
+	const filteredAccounts = useMemo(() => {
+		const search = accountSearch.trim().toLowerCase()
+		if (!search) return chartAccounts
+		return chartAccounts.filter(account =>
+			[account.accountCode, account.title, account.classification ?? ""]
+				.join(" ")
+				.toLowerCase()
+				.includes(search)
+		)
+	}, [accountSearch, chartAccounts])
+
+	const selectedTaxType = taxTypes.find(taxType => String(taxType.id) === form.taxTypeId)
+
+	function toggleAccountCode(accountCode: string) {
+		setForm(prev => ({
 			...prev,
-			applicableTo: prev.applicableTo.includes(source)
-				? prev.applicableTo.filter(s => s !== source)
-				: [...prev.applicableTo, source],
+			applicableAccountCodes: prev.applicableAccountCodes.includes(accountCode)
+				? prev.applicableAccountCodes.filter(code => code !== accountCode)
+				: [...prev.applicableAccountCodes, accountCode],
 		}))
 	}
 
@@ -727,291 +367,743 @@ function TaxTemplateForm({
 		<div className="space-y-4">
 			<div className="grid gap-3 md:grid-cols-2">
 				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Template Code</label>
+					<Label>Template Name</Label>
 					<Input
-						value={draft.templateCode}
-						onChange={e => setDraft(prev => ({ ...prev, templateCode: e.target.value }))}
-						placeholder="e.g. TPL-EWT-003"
+						value={form.name}
+						onChange={event => setForm(prev => ({ ...prev, name: event.target.value }))}
+						placeholder="e.g. VAT on supplies"
 					/>
 				</div>
 				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Template Name</label>
-					<Input
-						value={draft.templateName}
-						onChange={e => setDraft(prev => ({ ...prev, templateName: e.target.value }))}
-						placeholder="e.g. EWT – Rental Payments"
-					/>
-				</div>
-			</div>
-
-			<div className="grid gap-3 md:grid-cols-2">
-				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Tax Type</label>
-					<select
-						value={draft.taxType}
-						onChange={e => setDraft(prev => ({ ...prev, taxType: e.target.value as TaxType }))}
-						className="bg-background h-9 w-full rounded-md border px-2 text-sm"
+					<Label>Tax Type</Label>
+					<Select
+						value={form.taxTypeId}
+						onValueChange={value => setForm(prev => ({ ...prev, taxTypeId: value ?? "" }))}
 					>
-						{TAX_TYPES.map(t => (
-							<option key={t}>{t}</option>
-						))}
-					</select>
-				</div>
-				<div className="space-y-1.5">
-					<label className="text-sm font-medium">Tax Rate (%)</label>
-					<Input
-						type="number"
-						min="0"
-						step="0.01"
-						value={draft.taxRate}
-						onChange={e => setDraft(prev => ({ ...prev, taxRate: e.target.value }))}
-						placeholder="e.g. 2, 12, 15"
-					/>
+						<SelectTrigger className="w-full">
+							<SelectValue>
+								<span>
+									{selectedTaxType
+										? `${selectedTaxType.code} · ${selectedTaxType.name}`
+										: "Select tax type"}
+								</span>
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							{taxTypes.map(taxType => (
+								<SelectItem key={taxType.id} value={String(taxType.id)}>
+									{taxType.code} · {taxType.name}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</div>
 			</div>
 
-			<div className="space-y-1.5">
-				<label className="text-sm font-medium">Applicable To</label>
-				<div className="flex flex-wrap gap-2">
-					{TAX_SOURCES.map(source => (
-						<button
-							key={source}
-							type="button"
-							onClick={() => toggleSource(source)}
-							className={`rounded border px-3 py-1 text-xs font-medium transition-colors ${
-								draft.applicableTo.includes(source)
-									? "border-green-600 bg-green-700 text-white"
-									: "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
-							}`}
-						>
-							{source}
-						</button>
-					))}
+			{selectedTaxType ? (
+				<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-700">
+					This template will compute <strong>{selectedTaxType.name}</strong> at{" "}
+					<strong>{formatRate(selectedTaxType.rate)}</strong> for{" "}
+					<strong>{selectedTaxType.applicability}</strong>
+					-mapped transactions.
 				</div>
-				{draft.applicableTo.length === 0 && (
-					<p className="text-xs text-rose-600">Select at least one source.</p>
-				)}
+			) : null}
+
+			<div className="space-y-1.5">
+				<Label>Applicable Chart Accounts</Label>
+				<Input
+					value={accountSearch}
+					onChange={event => setAccountSearch(event.target.value)}
+					placeholder="Filter account codes or titles"
+				/>
+				<div className="max-h-72 space-y-2 overflow-y-auto rounded-lg border bg-slate-50 p-3">
+					{filteredAccounts.length === 0 ? (
+						<p className="text-muted-foreground text-sm">No chart accounts match your search.</p>
+					) : (
+						filteredAccounts.map(account => {
+							const checked = form.applicableAccountCodes.includes(account.accountCode)
+							return (
+								<label
+									key={account.id}
+									className="flex cursor-pointer items-start gap-3 rounded-md border bg-white px-3 py-2 text-sm"
+								>
+									<input
+										type="checkbox"
+										checked={checked}
+										onChange={() => toggleAccountCode(account.accountCode)}
+										className="mt-0.5"
+									/>
+									<div className="min-w-0 flex-1">
+										<div className="font-mono text-xs font-semibold text-slate-700">
+											{account.accountCode}
+										</div>
+										<div className="truncate text-slate-700">{account.title}</div>
+										{account.classification ? (
+											<div className="text-muted-foreground text-xs">{account.classification}</div>
+										) : null}
+									</div>
+								</label>
+							)
+						})
+					)}
+				</div>
+				<p className="text-muted-foreground text-xs">
+					Selected {form.applicableAccountCodes.length} account
+					{form.applicableAccountCodes.length === 1 ? "" : "s"}.
+				</p>
 			</div>
 
 			<div className="space-y-1.5">
-				<label className="text-sm font-medium">Description</label>
+				<Label>Description</Label>
 				<Textarea
-					value={draft.description}
-					onChange={e => setDraft(prev => ({ ...prev, description: e.target.value }))}
-					rows={2}
-					placeholder="Describe when and how this tax template applies."
+					value={form.description}
+					onChange={event => setForm(prev => ({ ...prev, description: event.target.value }))}
+					rows={4}
+					placeholder="Explain what transactions this template should capture."
 				/>
 			</div>
 
 			<div className="space-y-1.5">
-				<label className="text-sm font-medium">Status</label>
-				<div className="flex gap-3">
-					{(["Active", "Inactive"] as const).map(s => (
-						<label key={s} className="flex cursor-pointer items-center gap-2 text-sm">
-							<input
-								type="radio"
-								name="templateStatus"
-								value={s}
-								checked={draft.status === s}
-								onChange={() => setDraft(prev => ({ ...prev, status: s }))}
-							/>
-							{s}
-						</label>
-					))}
+				<Label>Status</Label>
+				<div className="flex flex-wrap gap-4">
+					<label className="flex items-center gap-2 text-sm">
+						<input
+							type="radio"
+							checked={form.isActive}
+							onChange={() => setForm(prev => ({ ...prev, isActive: true }))}
+						/>
+						Active
+					</label>
+					<label className="flex items-center gap-2 text-sm">
+						<input
+							type="radio"
+							checked={!form.isActive}
+							onChange={() => setForm(prev => ({ ...prev, isActive: false }))}
+						/>
+						Inactive
+					</label>
 				</div>
 			</div>
 		</div>
 	)
 }
 
-// ─── TaxTemplatePreview ───────────────────────────────────────────────────────
-
-function TaxTemplatePreview({ draft }: { draft: TaxTemplateDraft }) {
+function TaxTemplatePreview({
+	form,
+	taxTypes,
+}: {
+	form: TaxTemplateFormState
+	taxTypes: TaxType[]
+}) {
+	const selectedTaxType = taxTypes.find(taxType => String(taxType.id) === form.taxTypeId)
 	return (
-		<div className="space-y-4 text-sm">
-			<div className="rounded-md border bg-white p-4">
-				<h3 className="mb-3 text-xs font-semibold tracking-widest text-green-700 uppercase">
-					Template Preview
-				</h3>
-				<dl className="space-y-2">
-					<div className="flex justify-between">
-						<dt className="text-muted-foreground">Code</dt>
-						<dd className="font-mono font-medium">{draft.templateCode || "—"}</dd>
-					</div>
-					<div className="flex justify-between">
-						<dt className="text-muted-foreground">Name</dt>
-						<dd className="font-medium">{draft.templateName || "—"}</dd>
-					</div>
-					<div className="flex justify-between">
-						<dt className="text-muted-foreground">Tax Type</dt>
-						<dd className="font-medium">{draft.taxType}</dd>
-					</div>
-					<div className="flex justify-between">
-						<dt className="text-muted-foreground">Rate</dt>
-						<dd className="font-medium">{draft.taxRate ? `${draft.taxRate}%` : "—"}</dd>
-					</div>
-					<div className="border-t pt-2">
-						<dt className="text-muted-foreground mb-1">Applicable To</dt>
-						<dd className="flex flex-wrap gap-1">
-							{draft.applicableTo.length === 0 ? (
-								<span className="text-muted-foreground">None selected</span>
-							) : (
-								draft.applicableTo.map(s => (
-									<span
-										key={s}
-										className="rounded bg-green-100 px-1.5 py-0.5 text-xs text-green-700"
-									>
-										{s}
-									</span>
-								))
-							)}
-						</dd>
-					</div>
-					<div className="flex justify-between border-t pt-2">
-						<dt className="text-muted-foreground">Status</dt>
-						<dd
-							className={`rounded px-1.5 py-0.5 text-xs font-medium ${draft.status === "Active" ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-500"}`}
-						>
-							{draft.status}
-						</dd>
-					</div>
-				</dl>
+		<div className="space-y-4 p-6">
+			<div className="space-y-1">
+				<h3 className="text-lg font-semibold tracking-tight">Template Preview</h3>
+				<p className="text-muted-foreground text-xs">
+					Confirm the mapped tax type and account coverage before saving.
+				</p>
 			</div>
-			{draft.description && (
-				<div className="rounded-md border bg-slate-50 p-3 text-xs text-slate-600">
-					<p>{draft.description}</p>
+			<div className="space-y-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm">
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Template</span>
+					<span>{form.name || "—"}</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Tax Type</span>
+					<span>{selectedTaxType ? `${selectedTaxType.code} · ${selectedTaxType.name}` : "—"}</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Rate</span>
+					<span>{selectedTaxType ? formatRate(selectedTaxType.rate) : "—"}</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Accounts</span>
+					<span>{form.applicableAccountCodes.length}</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Status</span>
+					<span className={form.isActive ? "text-emerald-700" : "text-slate-500"}>
+						{form.isActive ? "Active" : "Inactive"}
+					</span>
+				</div>
+			</div>
+			{form.applicableAccountCodes.length > 0 ? (
+				<div className="rounded-lg border bg-white p-4">
+					<p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+						Selected Accounts
+					</p>
+					<div className="flex flex-wrap gap-2">
+						{form.applicableAccountCodes.map(accountCode => (
+							<span
+								key={accountCode}
+								className="rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700"
+							>
+								{accountCode}
+							</span>
+						))}
+					</div>
+				</div>
+			) : null}
+			{form.description.trim() ? (
+				<div className="rounded-lg border bg-slate-50 px-4 py-3 text-sm text-slate-600">
+					{form.description}
+				</div>
+			) : null}
+		</div>
+	)
+}
+
+function TaxComputationForm({
+	form,
+	setForm,
+	taxTypes,
+}: {
+	form: TaxComputationFormState
+	setForm: Dispatch<SetStateAction<TaxComputationFormState>>
+	taxTypes: TaxType[]
+}) {
+	const selectedTaxType = taxTypes.find(taxType => String(taxType.id) === form.taxTypeId)
+	return (
+		<div className="space-y-4">
+			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-700">
+				The computation engine aggregates AP/AR invoice lines matched by template account codes and
+				flags missing or mismatched tax assignments for review.
+			</div>
+			<div className="grid gap-3 md:grid-cols-2">
+				<div className="space-y-1.5">
+					<Label>Period</Label>
+					<Input
+						type="month"
+						value={form.period}
+						onChange={event => setForm(prev => ({ ...prev, period: event.target.value }))}
+					/>
+				</div>
+				<div className="space-y-1.5">
+					<Label>Tax Type</Label>
+					<Select
+						value={form.taxTypeId}
+						onValueChange={value => setForm(prev => ({ ...prev, taxTypeId: value ?? "" }))}
+					>
+						<SelectTrigger className="w-full">
+							<SelectValue>
+								<span>
+									{selectedTaxType
+										? `${selectedTaxType.code} · ${selectedTaxType.name}`
+										: "Select active tax type"}
+								</span>
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							{taxTypes.map(taxType => (
+								<SelectItem key={taxType.id} value={String(taxType.id)}>
+									{taxType.code} · {taxType.name}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+			</div>
+
+			<div className="space-y-1.5">
+				<Label>Adjustments</Label>
+				<Input
+					type="number"
+					step="0.01"
+					value={form.adjustments}
+					onChange={event => setForm(prev => ({ ...prev, adjustments: event.target.value }))}
+					placeholder="0.00"
+				/>
+				<p className="text-muted-foreground text-xs">
+					Use negative values for deductions or positive values for manual add-ons.
+				</p>
+			</div>
+
+			{selectedTaxType ? (
+				<div className="rounded-lg border bg-slate-50 px-4 py-3 text-sm text-slate-700">
+					<div className="flex items-center justify-between gap-3">
+						<span className="font-semibold">Selected Tax</span>
+						<span>{selectedTaxType.code}</span>
+					</div>
+					<div className="mt-2 flex items-center justify-between gap-3">
+						<span className="font-semibold">Rate</span>
+						<span>{formatRate(selectedTaxType.rate)}</span>
+					</div>
+					<div className="mt-2 flex items-center justify-between gap-3">
+						<span className="font-semibold">Applicability</span>
+						<span>{selectedTaxType.applicability}</span>
+					</div>
+				</div>
+			) : null}
+		</div>
+	)
+}
+
+function TaxComputationPreview({
+	form,
+	taxTypes,
+}: {
+	form: TaxComputationFormState
+	taxTypes: TaxType[]
+}) {
+	const selectedTaxType = taxTypes.find(taxType => String(taxType.id) === form.taxTypeId)
+	return (
+		<div className="space-y-4 p-6">
+			<div className="space-y-1">
+				<h3 className="text-lg font-semibold tracking-tight">Computation Preview</h3>
+				<p className="text-muted-foreground text-xs">
+					This will compute a draft tax record for the selected month and tax type.
+				</p>
+			</div>
+			<div className="space-y-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm">
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Period</span>
+					<span>{form.period ? formatMonthPeriod(form.period) : "—"}</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Tax Type</span>
+					<span>{selectedTaxType ? `${selectedTaxType.code} · ${selectedTaxType.name}` : "—"}</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Rate</span>
+					<span>{selectedTaxType ? formatRate(selectedTaxType.rate) : "—"}</span>
+				</div>
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-semibold text-slate-700">Adjustments</span>
+					<span>{formatCurrency(form.adjustments || 0)}</span>
+				</div>
+			</div>
+			<div className="rounded-lg border bg-white px-4 py-3 text-xs text-slate-500">
+				If matching lines are missing tax assignments, the computation will still save the draft and
+				surface validation issues for cleanup.
+			</div>
+		</div>
+	)
+}
+
+function LastComputationSummary({ result }: { result: TaxComputationResult }) {
+	return (
+		<div className="space-y-4 rounded-lg border bg-white p-4">
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div>
+					<h3 className="text-base font-semibold">Latest Computation Result</h3>
+					<p className="text-muted-foreground text-xs">
+						{result.record.referenceNo} · {result.record.taxTypeCode} ·{" "}
+						{formatMonthPeriod(result.record.period)}
+					</p>
+				</div>
+				<div className="flex flex-wrap gap-2 text-xs">
+					<span className="rounded-full bg-slate-100 px-2 py-1 font-medium text-slate-700">
+						Matched lines: {result.matchedLineCount}
+					</span>
+					<span
+						className={`rounded-full px-2 py-1 font-medium ${result.validationIssues.length > 0 ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700"}`}
+					>
+						Validation issues: {result.validationIssues.length}
+					</span>
+				</div>
+			</div>
+
+			<div className="grid gap-3 md:grid-cols-4">
+				<div className="rounded-lg border bg-slate-50 px-3 py-2">
+					<p className="text-muted-foreground text-xs">Taxable Amount</p>
+					<p className="text-sm font-semibold">{formatCurrency(result.record.taxableAmount)}</p>
+				</div>
+				<div className="rounded-lg border bg-slate-50 px-3 py-2">
+					<p className="text-muted-foreground text-xs">Computed Tax</p>
+					<p className="text-sm font-semibold">{formatCurrency(result.record.computedTax)}</p>
+				</div>
+				<div className="rounded-lg border bg-slate-50 px-3 py-2">
+					<p className="text-muted-foreground text-xs">Adjustments</p>
+					<p className="text-sm font-semibold">{formatCurrency(result.record.adjustments)}</p>
+				</div>
+				<div className="rounded-lg border bg-slate-50 px-3 py-2">
+					<p className="text-muted-foreground text-xs">Final Tax Due</p>
+					<p className="text-sm font-semibold text-emerald-700">
+						{formatCurrency(result.record.finalTax)}
+					</p>
+				</div>
+			</div>
+
+			{result.validationIssues.length === 0 ? (
+				<div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+					No validation issues were found in the matched AP/AR transactions for this computation.
+				</div>
+			) : (
+				<div className="space-y-3">
+					<div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
+						Review the flagged lines below before marking this computation as Filed.
+					</div>
+					<ModuleTableShell>
+						<table className="min-w-180 w-full border-collapse text-sm">
+							<thead>
+								<tr className="border-b bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+									<th className="px-3 py-2.5">Source</th>
+									<th className="px-3 py-2.5">Invoice</th>
+									<th className="px-3 py-2.5">Line</th>
+									<th className="px-3 py-2.5">Account</th>
+									<th className="px-3 py-2.5">Issue</th>
+								</tr>
+							</thead>
+							<tbody>
+								{result.validationIssues.map(issue => (
+									<tr
+										key={`${issue.source}-${issue.invoiceId}-${issue.lineId}`}
+										className="border-b last:border-0"
+									>
+										<td className="px-3 py-2.5 font-medium">{issue.source}</td>
+										<td className="px-3 py-2.5 font-mono text-xs">{issue.invoiceNo}</td>
+										<td className="px-3 py-2.5">Line {issue.lineNo}</td>
+										<td className="px-3 py-2.5 font-mono text-xs">{issue.accountCode ?? "—"}</td>
+										<td className="px-3 py-2.5 text-slate-600">{issue.message}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</ModuleTableShell>
 				</div>
 			)}
 		</div>
 	)
 }
 
-// ─── Main Workbench ───────────────────────────────────────────────────────────
-
 export function TaxManagementWorkbench() {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
+	const queryEnabled = !isSessionLoading
 
-	// UI state
-	const [activeTab, setActiveTab] = useState<ActiveTab>("records")
-	const [statusFilter, setStatusFilter] = useState<TaxStatusFilter>("All")
+	const taxTypesQuery = useTaxTypesQuery(undefined, queryEnabled)
+	const taxTemplatesQuery = useTaxTemplatesQuery(undefined, queryEnabled)
+	const taxComputationsQuery = useTaxComputationsQuery(undefined, queryEnabled)
+	const chartAccountsQuery = useGlChartAccountsQuery({ isActive: true }, queryEnabled)
+
+	const createTaxTypeMutation = useCreateTaxTypeMutation()
+	const updateTaxTypeMutation = useUpdateTaxTypeMutation()
+	const deleteTaxTypeMutation = useDeleteTaxTypeMutation()
+	const createTaxTemplateMutation = useCreateTaxTemplateMutation()
+	const updateTaxTemplateMutation = useUpdateTaxTemplateMutation()
+	const deleteTaxTemplateMutation = useDeleteTaxTemplateMutation()
+	const createTaxComputationMutation = useCreateTaxComputationMutation()
+	const setTaxComputationStatusMutation = useSetTaxComputationStatusMutation()
+
+	const taxTypes = taxTypesQuery.data ?? []
+	const taxTemplates = taxTemplatesQuery.data ?? []
+	const taxComputations = taxComputationsQuery.data ?? []
+	const chartAccounts = chartAccountsQuery.data ?? []
+	const eligibleComputationTaxTypes = useMemo(
+		() => taxTypes.filter(taxType => taxType.isActive && taxType.applicability !== "Payroll"),
+		[taxTypes]
+	)
+
+	const [activeTab, setActiveTab] = useState<WorkspaceTab>("types")
 	const [search, setSearch] = useState("")
-	const [page, setPage] = useState(1)
-	const pageSize = 10
+	const [computationStatusFilter, setComputationStatusFilter] =
+		useState<ComputationStatusFilter>("All")
+	const [lastComputationResult, setLastComputationResult] = useState<TaxComputationResult | null>(
+		null
+	)
 
-	const [isCreateOpen, setIsCreateOpen] = useState(false)
-	const [isEditOpen, setIsEditOpen] = useState(false)
-	const [editingRecord, setEditingRecord] = useState<TaxRecord | null>(null)
-	const [formError, setFormError] = useState<string | null>(null)
+	const [isTaxTypeModalOpen, setIsTaxTypeModalOpen] = useState(false)
+	const [editingTaxType, setEditingTaxType] = useState<TaxType | null>(null)
+	const [taxTypeForm, setTaxTypeForm] = useState<TaxTypeFormState>(buildEmptyTaxTypeForm())
+	const [taxTypeError, setTaxTypeError] = useState<string | null>(null)
 
-	const [isCreateTemplateOpen, setIsCreateTemplateOpen] = useState(false)
-	const [isEditTemplateOpen, setIsEditTemplateOpen] = useState(false)
-	const [editingTemplate, setEditingTemplate] = useState<TaxScheduleTemplate | null>(null)
-	const [templateFormError, setTemplateFormError] = useState<string | null>(null)
+	const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false)
+	const [editingTemplate, setEditingTemplate] = useState<TaxTemplate | null>(null)
+	const [templateForm, setTemplateForm] = useState<TaxTemplateFormState>(
+		buildEmptyTaxTemplateForm()
+	)
+	const [templateError, setTemplateError] = useState<string | null>(null)
 
-	const [draft, setDraft] = useState<TaxRecordDraft>(createEmptyRecordDraft)
-	const [editDraft, setEditDraft] = useState<TaxRecordDraft>(createEmptyRecordDraft)
-	const [templateDraft, setTemplateDraft] = useState<TaxTemplateDraft>(createEmptyTemplateDraft)
-	const [editTemplateDraft, setEditTemplateDraft] =
-		useState<TaxTemplateDraft>(createEmptyTemplateDraft)
+	const [isComputationModalOpen, setIsComputationModalOpen] = useState(false)
+	const [computationForm, setComputationForm] = useState<TaxComputationFormState>(
+		buildEmptyTaxComputationForm()
+	)
+	const [computationError, setComputationError] = useState<string | null>(null)
 
-	const hasSeededRecords = useRef(false)
-	const hasSeededTemplates = useRef(false)
-	const hasSeededClients = useRef(false)
+	const filteredTaxTypes = useMemo(() => {
+		const needle = search.trim().toLowerCase()
+		if (!needle) return taxTypes
+		return taxTypes.filter(taxType =>
+			[taxType.code, taxType.name, taxType.applicability].join(" ").toLowerCase().includes(needle)
+		)
+	}, [search, taxTypes])
 
-	// Persisted state
-	const {
-		value: records,
-		setValue: setRecords,
-		isHydrating: isHydratingRecords,
-		reset: resetRecords,
-	} = useGamCollectionState<TaxRecord[]>({
-		moduleKey: "accounting-tax-management",
-		collectionKey: "records",
-		initialValue: DEFAULT_TAX_RECORDS,
-	})
+	const filteredTaxTemplates = useMemo(() => {
+		const needle = search.trim().toLowerCase()
+		if (!needle) return taxTemplates
+		return taxTemplates.filter(template =>
+			[
+				template.name,
+				template.taxTypeCode,
+				template.taxTypeName,
+				template.description ?? "",
+				...template.applicableAccountCodes,
+			]
+				.join(" ")
+				.toLowerCase()
+				.includes(needle)
+		)
+	}, [search, taxTemplates])
 
-	const {
-		value: templates,
-		setValue: setTemplates,
-		isHydrating: isHydratingTemplates,
-		reset: resetTemplates,
-	} = useGamCollectionState<TaxScheduleTemplate[]>({
-		moduleKey: "accounting-tax-management",
-		collectionKey: "templates",
-		initialValue: DEFAULT_TAX_TEMPLATES,
-	})
-
-	// Clients collection — seeded from DEFAULT_TAX_CLIENTS (mirrors `clients` DB table)
-	const {
-		value: clients,
-		setValue: setClients,
-		isHydrating: isHydratingClients,
-	} = useGamCollectionState<TaxClient[]>({
-		moduleKey: "accounting-tax-management",
-		collectionKey: "clients",
-		initialValue: DEFAULT_TAX_CLIENTS,
-	})
-
-	const isHydrating = isHydratingRecords || isHydratingTemplates || isHydratingClients
-
-	// Seed defaults once
-	useEffect(() => {
-		if (hasSeededRecords.current || isHydratingRecords || records.length > 0) return
-		hasSeededRecords.current = true
-		setRecords(DEFAULT_TAX_RECORDS)
-	}, [isHydratingRecords, records.length, setRecords])
-
-	useEffect(() => {
-		if (hasSeededTemplates.current || isHydratingTemplates || templates.length > 0) return
-		hasSeededTemplates.current = true
-		setTemplates(DEFAULT_TAX_TEMPLATES)
-	}, [isHydratingTemplates, templates.length, setTemplates])
-
-	useEffect(() => {
-		if (hasSeededClients.current || isHydratingClients || clients.length > 0) return
-		hasSeededClients.current = true
-		setClients(DEFAULT_TAX_CLIENTS)
-	}, [isHydratingClients, clients.length, setClients])
-
-	// Filtered & paginated records
-	const filteredRecords = useMemo(() => {
-		const q = search.trim().toLowerCase()
-		return records.filter(r => {
-			const matchSearch =
-				q.length === 0 ||
-				[r.referenceNo, r.taxType, r.source, r.period, r.linkedReference, r.notes, r.status]
-					.join(" ")
-					.toLowerCase()
-					.includes(q)
-			return matchSearch && matchesFilter(r.status, r.hasError, statusFilter)
+	const filteredTaxComputations = useMemo(() => {
+		const needle = search.trim().toLowerCase()
+		return taxComputations.filter(record => {
+			if (computationStatusFilter !== "All" && record.status !== computationStatusFilter) {
+				return false
+			}
+			if (!needle) return true
+			return [
+				record.referenceNo,
+				record.taxTypeCode,
+				record.taxTypeName,
+				record.period,
+				record.status,
+			]
+				.join(" ")
+				.toLowerCase()
+				.includes(needle)
 		})
-	}, [records, search, statusFilter])
+	}, [computationStatusFilter, search, taxComputations])
 
-	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
-	const paginatedRecords = useMemo(() => {
-		const start = (page - 1) * pageSize
-		return filteredRecords.slice(start, start + pageSize)
-	}, [filteredRecords, page, pageSize])
+	const metrics = useMemo(
+		() => ({
+			taxTypes: taxTypes.length,
+			activeTaxTypes: taxTypes.filter(taxType => taxType.isActive).length,
+			activeTemplates: taxTemplates.filter(template => template.isActive).length,
+			draftComputations: taxComputations.filter(record => record.status === "Draft").length,
+			latestIssues: lastComputationResult?.validationIssues.length ?? 0,
+		}),
+		[lastComputationResult?.validationIssues.length, taxComputations, taxTemplates, taxTypes]
+	)
 
-	useEffect(() => {
-		if (page > totalPages) setPage(totalPages)
-	}, [page, totalPages])
+	const isLoading =
+		taxTypesQuery.isLoading ||
+		taxTemplatesQuery.isLoading ||
+		taxComputationsQuery.isLoading ||
+		chartAccountsQuery.isLoading
 
-	// Metrics
-	const metrics = useMemo(() => {
-		const total = records.length
-		const filed = records.filter(r => r.status === "Filed").length
-		const pending = records.filter(r => r.status === "Draft" || r.status === "For Review").length
-		const withErrors = records.filter(r => r.hasError).length
-		return { total, filed, pending, withErrors }
-	}, [records])
+	function resetTaxTypeModal() {
+		setEditingTaxType(null)
+		setTaxTypeForm(buildEmptyTaxTypeForm())
+		setTaxTypeError(null)
+	}
 
-	if (isSessionLoading || isHydrating) {
+	function openCreateTaxType() {
+		resetTaxTypeModal()
+		setIsTaxTypeModalOpen(true)
+	}
+
+	function openEditTaxType(taxType: TaxType) {
+		setEditingTaxType(taxType)
+		setTaxTypeForm(mapTaxTypeToForm(taxType))
+		setTaxTypeError(null)
+		setIsTaxTypeModalOpen(true)
+	}
+
+	function validateTaxTypeForm(form: TaxTypeFormState) {
+		if (!form.code.trim()) return "Tax code is required."
+		if (!form.name.trim()) return "Tax name is required."
+		if (form.rate.trim().length === 0) return "Tax rate is required."
+		if (Number(form.rate) < 0 || Number.isNaN(Number(form.rate))) {
+			return "Tax rate must be a valid non-negative number."
+		}
+		return null
+	}
+
+	async function handleSaveTaxType() {
+		const validationError = validateTaxTypeForm(taxTypeForm)
+		if (validationError) {
+			setTaxTypeError(validationError)
+			return
+		}
+
+		const payload = {
+			code: taxTypeForm.code.trim().toUpperCase(),
+			name: taxTypeForm.name.trim(),
+			rate: Number(taxTypeForm.rate).toFixed(4),
+			applicability: taxTypeForm.applicability,
+			isActive: taxTypeForm.isActive,
+		}
+
+		try {
+			if (editingTaxType) {
+				await updateTaxTypeMutation.mutateAsync({ id: editingTaxType.id, ...payload })
+				toast.success(`${editingTaxType.code} updated.`)
+			} else {
+				await createTaxTypeMutation.mutateAsync(payload)
+				toast.success("Tax type created.")
+			}
+			setIsTaxTypeModalOpen(false)
+			resetTaxTypeModal()
+		} catch (error) {
+			setTaxTypeError(getErrorMessage(error, "Failed to save tax type."))
+		}
+	}
+
+	async function handleDeleteTaxType(taxType: TaxType) {
+		if (!window.confirm(`Delete tax type ${taxType.code}?`)) return
+		try {
+			await deleteTaxTypeMutation.mutateAsync({ id: taxType.id })
+			toast.success(`${taxType.code} deleted.`)
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Failed to delete tax type."))
+		}
+	}
+
+	function resetTemplateModal() {
+		setEditingTemplate(null)
+		setTemplateForm(buildEmptyTaxTemplateForm())
+		setTemplateError(null)
+	}
+
+	function openCreateTemplate() {
+		resetTemplateModal()
+		setIsTemplateModalOpen(true)
+	}
+
+	function openEditTemplate(template: TaxTemplate) {
+		setEditingTemplate(template)
+		setTemplateForm(mapTaxTemplateToForm(template))
+		setTemplateError(null)
+		setIsTemplateModalOpen(true)
+	}
+
+	function validateTemplateForm(form: TaxTemplateFormState) {
+		if (!form.name.trim()) return "Template name is required."
+		if (!form.taxTypeId) return "Tax type is required."
+		if (form.applicableAccountCodes.length === 0) {
+			return "Select at least one chart account for this template."
+		}
+		return null
+	}
+
+	async function handleSaveTemplate() {
+		const validationError = validateTemplateForm(templateForm)
+		if (validationError) {
+			setTemplateError(validationError)
+			return
+		}
+
+		const payload = {
+			name: templateForm.name.trim(),
+			taxTypeId: Number(templateForm.taxTypeId),
+			applicableAccountCodes: [...templateForm.applicableAccountCodes],
+			description: templateForm.description.trim() || undefined,
+			isActive: templateForm.isActive,
+		}
+
+		try {
+			if (editingTemplate) {
+				await updateTaxTemplateMutation.mutateAsync({ id: editingTemplate.id, ...payload })
+				toast.success(`${editingTemplate.name} updated.`)
+			} else {
+				await createTaxTemplateMutation.mutateAsync(payload)
+				toast.success("Tax template created.")
+			}
+			setIsTemplateModalOpen(false)
+			resetTemplateModal()
+		} catch (error) {
+			setTemplateError(getErrorMessage(error, "Failed to save tax template."))
+		}
+	}
+
+	async function handleDeleteTemplate(template: TaxTemplate) {
+		if (!window.confirm(`Delete template ${template.name}?`)) return
+		try {
+			await deleteTaxTemplateMutation.mutateAsync({ id: template.id })
+			toast.success(`${template.name} deleted.`)
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Failed to delete tax template."))
+		}
+	}
+
+	function resetComputationModal() {
+		setComputationForm(buildEmptyTaxComputationForm())
+		setComputationError(null)
+	}
+
+	function openComputeTax() {
+		resetComputationModal()
+		setIsComputationModalOpen(true)
+	}
+
+	function validateComputationForm(form: TaxComputationFormState) {
+		if (!form.period) return "Computation period is required."
+		if (!form.taxTypeId) return "Choose a tax type to compute."
+		if (Number.isNaN(Number(form.adjustments))) {
+			return "Adjustments must be a valid number."
+		}
+		return null
+	}
+
+	async function handleRunComputation() {
+		const validationError = validateComputationForm(computationForm)
+		if (validationError) {
+			setComputationError(validationError)
+			return
+		}
+
+		try {
+			const result = await createTaxComputationMutation.mutateAsync({
+				period: computationForm.period,
+				taxTypeId: Number(computationForm.taxTypeId),
+				adjustments: Number(computationForm.adjustments || 0).toFixed(2),
+			})
+			setLastComputationResult(result)
+			setIsComputationModalOpen(false)
+			resetComputationModal()
+			toast.success(`${result.record.referenceNo} computed.`)
+			if (result.validationIssues.length > 0) {
+				toast.warning(`${result.validationIssues.length} validation issue(s) require review.`)
+			}
+		} catch (error) {
+			setComputationError(getErrorMessage(error, "Failed to compute tax record."))
+		}
+	}
+
+	async function handleAdvanceComputation(
+		record: TaxComputationRecord,
+		nextStatus: TaxComputationRecord["status"]
+	) {
+		try {
+			const updated = await setTaxComputationStatusMutation.mutateAsync({
+				id: record.id,
+				status: nextStatus,
+			})
+			setLastComputationResult(current =>
+				current && current.record.id === updated.id ? { ...current, record: updated } : current
+			)
+			toast.success(`${updated.referenceNo} marked ${nextStatus}.`)
+		} catch (error) {
+			toast.error(getErrorMessage(error, `Failed to move computation to ${nextStatus}.`))
+		}
+	}
+
+	const headerAction =
+		activeTab === "types" ? (
+			<Button type="button" onClick={openCreateTaxType}>
+				+ New Tax Type
+			</Button>
+		) : activeTab === "templates" ? (
+			<Button type="button" onClick={openCreateTemplate}>
+				+ New Template
+			</Button>
+		) : (
+			<Button
+				type="button"
+				onClick={openComputeTax}
+				disabled={eligibleComputationTaxTypes.length === 0}
+			>
+				+ Compute Tax
+			</Button>
+		)
+
+	if (isSessionLoading || (isLoading && taxTypes.length === 0 && taxTemplates.length === 0)) {
 		return (
 			<PsmsModulePage
 				title="Tax Management"
-				description="Manage tax obligations, schedules, and compliance across AP, AR, and Payroll."
+				description="Manage tax types, schedule templates, and computed tax obligations across AP and AR."
 			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
@@ -1022,7 +1114,7 @@ export function TaxManagementWorkbench() {
 		return (
 			<PsmsModulePage
 				title="Tax Management"
-				description="Manage tax obligations, schedules, and compliance across AP, AR, and Payroll."
+				description="Manage tax types, schedule templates, and computed tax obligations across AP and AR."
 			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to the Tax Management module.
@@ -1031,608 +1123,404 @@ export function TaxManagementWorkbench() {
 		)
 	}
 
-	// ── Record handlers ──────────────────────────────────────────────────────
-
-	function validateRecord(d: TaxRecordDraft): string | null {
-		if (!d.period) return "Tax period is required."
-		if (!d.taxableAmount) return "Taxable amount is required."
-		if (!d.taxRate) return "Tax rate is required."
-		return null
-	}
-
-	function openCreate() {
-		setDraft(createEmptyRecordDraft())
-		setFormError(null)
-		setIsCreateOpen(true)
-	}
-
-	function openEdit(record: TaxRecord) {
-		setEditingRecord(record)
-		setEditDraft({
-			taxType: record.taxType,
-			source: record.source,
-			taxableAmount: record.taxableAmount,
-			taxRate: record.taxRate,
-			period: record.period,
-			dueDate: record.dueDate,
-			linkedReference: record.linkedReference,
-			clientId: record.clientId ?? "",
-			clientName: record.clientName ?? "",
-			notes: record.notes,
-		})
-		setFormError(null)
-		setIsEditOpen(true)
-	}
-
-	function handleCreate() {
-		const err = validateRecord(draft)
-		if (err) {
-			setFormError(err)
-			return
-		}
-		const newRecord: TaxRecord = {
-			id: crypto.randomUUID(),
-			referenceNo: createRefNo(records),
-			taxType: draft.taxType,
-			source: draft.source,
-			taxableAmount: draft.taxableAmount,
-			taxRate: draft.taxRate,
-			taxAmount: computeTaxAmount(draft.taxableAmount, draft.taxRate),
-			period: draft.period,
-			dueDate: draft.dueDate,
-			status: "Draft",
-			linkedReference: draft.linkedReference,
-			clientId: draft.clientId,
-			clientName: draft.clientName,
-			notes: draft.notes,
-			hasError: false,
-			errorNote: "",
-		}
-		setRecords(prev => [...prev, newRecord])
-		setIsCreateOpen(false)
-		setDraft(createEmptyRecordDraft())
-		setFormError(null)
-	}
-
-	function handleEdit() {
-		if (!editingRecord) return
-		const err = validateRecord(editDraft)
-		if (err) {
-			setFormError(err)
-			return
-		}
-		setRecords(prev =>
-			prev.map(r =>
-				r.id === editingRecord.id
-					? {
-							...r,
-							taxType: editDraft.taxType,
-							source: editDraft.source,
-							taxableAmount: editDraft.taxableAmount,
-							taxRate: editDraft.taxRate,
-							taxAmount: computeTaxAmount(editDraft.taxableAmount, editDraft.taxRate),
-							period: editDraft.period,
-							dueDate: editDraft.dueDate,
-							linkedReference: editDraft.linkedReference,
-							clientId: editDraft.clientId,
-							clientName: editDraft.clientName,
-							notes: editDraft.notes,
-						}
-					: r
-			)
-		)
-		setIsEditOpen(false)
-		setEditingRecord(null)
-		setFormError(null)
-	}
-
-	function handleDelete(record: TaxRecord) {
-		if (record.status === "Filed") {
-			alert("Cannot delete a filed tax record.")
-			return
-		}
-		if (!window.confirm(`Delete ${record.referenceNo}?`)) return
-		setRecords(prev => prev.filter(r => r.id !== record.id))
-	}
-
-	function handleStatusAdvance(record: TaxRecord, nextStatus: TaxRecord["status"]) {
-		setRecords(prev => prev.map(r => (r.id === record.id ? { ...r, status: nextStatus } : r)))
-	}
-
-	function handleClearError(record: TaxRecord) {
-		setRecords(prev =>
-			prev.map(r => (r.id === record.id ? { ...r, hasError: false, errorNote: "" } : r))
-		)
-	}
-
-	function getRecordCustomActions(record: TaxRecord) {
-		const actions: { label: string; onClick: (row: TaxRecord) => void }[] = []
-		if (record.status === "Draft") {
-			actions.push({
-				label: "Submit for Review",
-				onClick: r => handleStatusAdvance(r, "For Review"),
-			})
-		}
-		if (record.status === "For Review") {
-			actions.push({ label: "Validate", onClick: r => handleStatusAdvance(r, "Validated") })
-			actions.push({ label: "Return to Draft", onClick: r => handleStatusAdvance(r, "Draft") })
-		}
-		if (record.status === "Validated") {
-			actions.push({ label: "Mark as Filed", onClick: r => handleStatusAdvance(r, "Filed") })
-			actions.push({ label: "Return to Draft", onClick: r => handleStatusAdvance(r, "Draft") })
-		}
-		if (record.hasError) {
-			actions.push({ label: "Clear Error Flag", onClick: r => handleClearError(r) })
-		}
-		if (record.status !== "Filed" && record.status !== "Voided") {
-			actions.push({ label: "Void", onClick: r => handleStatusAdvance(r, "Voided") })
-		}
-		return actions
-	}
-
-	// ── Template handlers ────────────────────────────────────────────────────
-
-	function validateTemplate(d: TaxTemplateDraft): string | null {
-		if (!d.templateCode.trim()) return "Template code is required."
-		if (!d.templateName.trim()) return "Template name is required."
-		if (!d.taxRate) return "Tax rate is required."
-		if (d.applicableTo.length === 0) return "Select at least one applicable source."
-		return null
-	}
-
-	function openCreateTemplate() {
-		setTemplateDraft({ ...createEmptyTemplateDraft(), templateCode: createTemplateCode(templates) })
-		setTemplateFormError(null)
-		setIsCreateTemplateOpen(true)
-	}
-
-	function openEditTemplate(tpl: TaxScheduleTemplate) {
-		setEditingTemplate(tpl)
-		setEditTemplateDraft({
-			templateCode: tpl.templateCode,
-			templateName: tpl.templateName,
-			taxType: tpl.taxType,
-			taxRate: tpl.taxRate,
-			applicableTo: [...tpl.applicableTo],
-			description: tpl.description,
-			status: tpl.status,
-		})
-		setTemplateFormError(null)
-		setIsEditTemplateOpen(true)
-	}
-
-	function handleCreateTemplate() {
-		const err = validateTemplate(templateDraft)
-		if (err) {
-			setTemplateFormError(err)
-			return
-		}
-		const newTemplate: TaxScheduleTemplate = {
-			id: crypto.randomUUID(),
-			templateCode: templateDraft.templateCode.trim(),
-			templateName: templateDraft.templateName.trim(),
-			taxType: templateDraft.taxType,
-			taxRate: templateDraft.taxRate,
-			applicableTo: templateDraft.applicableTo,
-			description: templateDraft.description.trim(),
-			status: templateDraft.status,
-		}
-		setTemplates(prev => [...prev, newTemplate])
-		setIsCreateTemplateOpen(false)
-		setTemplateDraft(createEmptyTemplateDraft())
-		setTemplateFormError(null)
-	}
-
-	function handleEditTemplate() {
-		if (!editingTemplate) return
-		const err = validateTemplate(editTemplateDraft)
-		if (err) {
-			setTemplateFormError(err)
-			return
-		}
-		setTemplates(prev =>
-			prev.map(t =>
-				t.id === editingTemplate.id
-					? {
-							...t,
-							templateCode: editTemplateDraft.templateCode.trim(),
-							templateName: editTemplateDraft.templateName.trim(),
-							taxType: editTemplateDraft.taxType,
-							taxRate: editTemplateDraft.taxRate,
-							applicableTo: editTemplateDraft.applicableTo,
-							description: editTemplateDraft.description.trim(),
-							status: editTemplateDraft.status,
-						}
-					: t
-			)
-		)
-		setIsEditTemplateOpen(false)
-		setEditingTemplate(null)
-		setTemplateFormError(null)
-	}
-
-	function handleDeleteTemplate(tpl: TaxScheduleTemplate) {
-		if (!window.confirm(`Delete template ${tpl.templateCode}?`)) return
-		setTemplates(prev => prev.filter(t => t.id !== tpl.id))
-	}
-
-	// ── Render ───────────────────────────────────────────────────────────────
-
-	const headerContent = (
-		<div className="flex flex-wrap items-center justify-end gap-2">
-			<Button
-				variant="outline"
-				onClick={() => {
-					void resetRecords()
-					void resetTemplates()
-				}}
-			>
-				Clear Workspace
-			</Button>
-			<ModuleHeaderActions
-				createLabel={activeTab === "templates" ? "New Tax Template" : "New Tax Record"}
-				onCreate={activeTab === "templates" ? openCreateTemplate : openCreate}
-				storyTitle="Tax Management User Stories"
-				story="As the accounting officer, I want to manage tax obligations accurately, apply tax schedule templates, and track compliance status across Accounts Payable, Receivable, and Payroll so that all tax filings are timely and error-free."
-				regulatoryBasis="Financial TOR §g — Tax Management enables accurate calculation and management of tax obligations, supports various tax types, taxable income computations, error validation, and integration of tax schedule templates with AP, AR, and payroll data."
-				schemaReference="gam_page_collections (accounting-tax-management / records, templates)"
-				schemaColumns={[
-					"id",
-					"referenceNo",
-					"taxType",
-					"source",
-					"clientName",
-					"taxableAmount",
-					"taxRate",
-					"taxAmount",
-					"period",
-					"dueDate",
-					"status",
-					"linkedReference",
-					"hasError",
-					"errorNote",
-				]}
-				acceptanceChecks={[
-					"Tax records must have a period, taxable amount, and tax rate.",
-					"Tax amount is auto-computed from taxable amount × rate.",
-					"Tax schedule templates can be applied to auto-fill type and rate.",
-					"Select a Client / Taxpayer from the Clients register when applicable.",
-					"Linked Reference should point to the GJ, GL, AP, AR, or Payroll source entry.",
-					"Status workflow: Draft → For Review → Validated → Filed.",
-					"Filed records are locked.",
-				]}
-			/>
-		</div>
-	)
-
 	return (
 		<PsmsModulePage
 			title="Tax Management"
-			description="Accurately calculate and manage tax obligations across Accounts Payable, Receivable, and Payroll. Apply tax schedule templates, validate computations, and track compliance filing status."
-			headerChildren={headerContent}
+			description="Maintain tax master data, map schedule templates to chart accounts, and compute tax due from AP/AR activity."
+			headerChildren={headerAction}
 		>
 			<div className="space-y-4">
-				{/* Metrics */}
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
-						label="Total Records"
-						value={metrics.total}
+						label="Tax Types"
+						value={metrics.activeTaxTypes}
 						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Filed"
-						value={metrics.filed}
-						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
+						label="Active Templates"
+						value={metrics.activeTemplates}
+						icon={<HugeiconsIcon icon={BookmarkCheck01Icon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Pending / Review"
-						value={metrics.pending}
+						label="Draft Computations"
+						value={metrics.draftComputations}
 						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="With Errors"
-						value={metrics.withErrors}
-						icon={<HugeiconsIcon icon={BookmarkCheck01Icon} className="size-5" />}
+						label="Latest Issues"
+						value={metrics.latestIssues}
+						icon={<HugeiconsIcon icon={AlertCircleIcon} className="size-5" />}
 					/>
 				</div>
 
-				{/* Tab switcher */}
-				<div className="flex gap-2 border-b pb-0">
-					{(["records", "templates"] as ActiveTab[]).map(tab => (
-						<button
-							key={tab}
-							type="button"
-							onClick={() => setActiveTab(tab)}
-							className={`-mb-px border-b-2 px-4 pb-2 text-sm font-medium capitalize transition-colors ${
-								activeTab === tab
-									? "border-green-700 text-green-700"
-									: "border-transparent text-slate-500 hover:text-slate-700"
-							}`}
-						>
-							{tab === "records" ? "Tax Records" : "Schedule Templates"}
-							{tab === "records" && (
-								<span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-xs">
-									{records.length}
-								</span>
-							)}
-							{tab === "templates" && (
-								<span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-xs">
-									{templates.length}
-								</span>
-							)}
-						</button>
-					))}
-				</div>
+				<Tabs value={activeTab} onValueChange={value => setActiveTab(value as WorkspaceTab)}>
+					<TabsList className="border-border/70 bg-muted/30 flex h-auto flex-wrap gap-1 rounded-xl border p-1.5">
+						{WORKSPACE_TABS.map(tab => (
+							<TabsTrigger
+								key={tab}
+								value={tab}
+								className="data-[state=active]:bg-primary rounded-lg px-4 py-2 text-sm font-medium capitalize transition-colors data-[state=active]:text-white"
+							>
+								{tab === "types"
+									? `Tax Types (${metrics.taxTypes})`
+									: tab === "templates"
+										? `Templates (${taxTemplates.length})`
+										: `Computations (${taxComputations.length})`}
+							</TabsTrigger>
+						))}
+					</TabsList>
 
-				{/* ── Records Tab ── */}
-				{activeTab === "records" && (
-					<div className="rounded-lg border bg-white p-4">
-						<div className="mb-3 grid gap-2">
-							<StepperTabs
-								value={statusFilter}
-								onValueChange={v => {
-									setStatusFilter(v as TaxStatusFilter)
-									setPage(1)
-								}}
-								items={[
-									{ value: "All", label: "All", count: getFilterCount(records, "All") },
-									{ value: "Draft", label: "Draft", count: getFilterCount(records, "Draft") },
-									{
-										value: "For Review",
-										label: "For Review",
-										count: getFilterCount(records, "For Review"),
-									},
-									{
-										value: "Validated",
-										label: "Validated",
-										count: getFilterCount(records, "Validated"),
-									},
-									{ value: "Filed", label: "Filed", count: getFilterCount(records, "Filed") },
-									{ value: "Voided", label: "Voided", count: getFilterCount(records, "Voided") },
-									{
-										value: "With Errors",
-										label: "With Errors",
-										count: getFilterCount(records, "With Errors"),
-									},
-								]}
-							/>
+					<TabsContent value="types" className="space-y-4">
+						<div className="rounded-lg border bg-white p-4">
 							<Input
 								value={search}
-								onChange={e => {
-									setSearch(e.target.value)
-									setPage(1)
-								}}
-								placeholder="Search by reference, tax type, source, period…"
+								onChange={event => setSearch(event.target.value)}
+								placeholder="Search by code, name, or applicability"
 							/>
-						</div>
-
-						<div className="overflow-x-auto">
-							<table className="min-w-full text-xs">
-								<thead>
-									<tr className="border-b bg-green-700 text-white">
-										<th className="px-3 py-2 text-left font-semibold">Reference No.</th>
-										<th className="px-3 py-2 text-left font-semibold">Tax Type</th>
-										<th className="px-3 py-2 text-left font-semibold">Source</th>
-										<th className="px-3 py-2 text-left font-semibold">Client / Taxpayer</th>
-										<th className="px-3 py-2 text-left font-semibold">Period</th>
-										<th className="px-3 py-2 text-right font-semibold">Taxable Amount</th>
-										<th className="px-3 py-2 text-right font-semibold">Rate</th>
-										<th className="px-3 py-2 text-right font-semibold">Tax Amount</th>
-										<th className="px-3 py-2 text-left font-semibold">Due Date</th>
-										<th className="px-3 py-2 text-left font-semibold">Status</th>
-										<th className="px-3 py-2 text-left font-semibold">Linked Ref.</th>
-										<th className="w-10 px-3 py-2" />
-									</tr>
-								</thead>
-								<tbody>
-									{paginatedRecords.length === 0 ? (
-										<tr>
-											<td colSpan={11} className="text-muted-foreground px-3 py-6 text-center">
-												No tax records found.
-											</td>
+							<ModuleTableShell>
+								<table className="min-w-160 w-full border-collapse text-sm">
+									<thead>
+										<tr className="border-b bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+											<th className="px-3 py-2.5">Code</th>
+											<th className="px-3 py-2.5">Name</th>
+											<th className="px-3 py-2.5">Rate</th>
+											<th className="px-3 py-2.5">Applicability</th>
+											<th className="px-3 py-2.5">Status</th>
+											<th className="px-3 py-2.5">Updated</th>
+											<th className="px-3 py-2.5 text-right">Actions</th>
 										</tr>
-									) : (
-										paginatedRecords.map(record => (
-											<tr
-												key={record.id}
-												className={`border-b last:border-0 hover:bg-slate-50 ${record.hasError ? "bg-rose-50/40" : ""}`}
-											>
-												<td className="px-3 py-2 font-mono font-medium">
-													<div className="flex items-center gap-1">
+									</thead>
+									<tbody>
+										{filteredTaxTypes.length === 0 ? (
+											<tr>
+												<td colSpan={7} className="text-muted-foreground px-3 py-8 text-center">
+													No tax types found.
+												</td>
+											</tr>
+										) : (
+											filteredTaxTypes.map(taxType => (
+												<tr key={taxType.id} className="border-b last:border-0 hover:bg-slate-50">
+													<td className="px-3 py-2.5 font-mono text-xs font-semibold text-slate-700">
+														{taxType.code}
+													</td>
+													<td className="px-3 py-2.5 font-medium">{taxType.name}</td>
+													<td className="px-3 py-2.5">{formatRate(taxType.rate)}</td>
+													<td className="px-3 py-2.5">
+														<span
+															className={`rounded-full px-2 py-0.5 text-xs font-semibold ${getApplicabilityBadgeClass(taxType.applicability)}`}
+														>
+															{taxType.applicability}
+														</span>
+													</td>
+													<td className="px-3 py-2.5">
+														<span
+															className={`rounded-full px-2 py-0.5 text-xs font-semibold ${taxType.isActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}
+														>
+															{taxType.isActive ? "Active" : "Inactive"}
+														</span>
+													</td>
+													<td className="px-3 py-2.5 text-slate-500">
+														{formatDateTime(taxType.updatedAt)}
+													</td>
+													<td className="px-3 py-2.5 text-right">
+														<DataTableRowActions
+															row={taxType}
+															onEdit={openEditTaxType}
+															onDelete={handleDeleteTaxType}
+														/>
+													</td>
+												</tr>
+											))
+										)}
+									</tbody>
+								</table>
+							</ModuleTableShell>
+						</div>
+					</TabsContent>
+
+					<TabsContent value="templates" className="space-y-4">
+						<div className="rounded-lg border bg-white p-4">
+							<Input
+								value={search}
+								onChange={event => setSearch(event.target.value)}
+								placeholder="Search template name, tax type, or account code"
+							/>
+							<ModuleTableShell>
+								<table className="min-w-190 w-full border-collapse text-sm">
+									<thead>
+										<tr className="border-b bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+											<th className="px-3 py-2.5">Template</th>
+											<th className="px-3 py-2.5">Tax Type</th>
+											<th className="px-3 py-2.5">Rate</th>
+											<th className="px-3 py-2.5">Accounts</th>
+											<th className="px-3 py-2.5">Status</th>
+											<th className="px-3 py-2.5">Updated</th>
+											<th className="px-3 py-2.5 text-right">Actions</th>
+										</tr>
+									</thead>
+									<tbody>
+										{filteredTaxTemplates.length === 0 ? (
+											<tr>
+												<td colSpan={7} className="text-muted-foreground px-3 py-8 text-center">
+													No templates found.
+												</td>
+											</tr>
+										) : (
+											filteredTaxTemplates.map(template => (
+												<tr key={template.id} className="border-b last:border-0 hover:bg-slate-50">
+													<td className="px-3 py-2.5">
+														<div className="font-medium">{template.name}</div>
+														{template.description ? (
+															<div className="text-muted-foreground mt-1 max-w-96 text-xs">
+																{template.description}
+															</div>
+														) : null}
+													</td>
+													<td className="px-3 py-2.5">
+														<div className="font-mono text-xs font-semibold text-slate-700">
+															{template.taxTypeCode}
+														</div>
+														<div className="text-slate-600">{template.taxTypeName}</div>
+													</td>
+													<td className="px-3 py-2.5">{formatRate(template.taxRate)}</td>
+													<td className="px-3 py-2.5">
+														<div className="flex flex-wrap gap-1">
+															{template.applicableAccountCodes.slice(0, 4).map(accountCode => (
+																<span
+																	key={accountCode}
+																	className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700"
+																>
+																	{accountCode}
+																</span>
+															))}
+															{template.applicableAccountCodes.length > 4 ? (
+																<span className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700">
+																	+{template.applicableAccountCodes.length - 4} more
+																</span>
+															) : null}
+														</div>
+													</td>
+													<td className="px-3 py-2.5">
+														<span
+															className={`rounded-full px-2 py-0.5 text-xs font-semibold ${template.isActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}
+														>
+															{template.isActive ? "Active" : "Inactive"}
+														</span>
+													</td>
+													<td className="px-3 py-2.5 text-slate-500">
+														{formatDateTime(template.updatedAt)}
+													</td>
+													<td className="px-3 py-2.5 text-right">
+														<DataTableRowActions
+															row={template}
+															onEdit={openEditTemplate}
+															onDelete={handleDeleteTemplate}
+														/>
+													</td>
+												</tr>
+											))
+										)}
+									</tbody>
+								</table>
+							</ModuleTableShell>
+						</div>
+					</TabsContent>
+
+					<TabsContent value="computations" className="space-y-4">
+						<div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+							Payroll-only tax types can be maintained as master data, but computation is currently
+							live for AP and AR transactions only.
+						</div>
+
+						{lastComputationResult ? (
+							<LastComputationSummary result={lastComputationResult} />
+						) : null}
+
+						<div className="rounded-lg border bg-white p-4">
+							<div className="space-y-3">
+								<StepperTabs
+									value={computationStatusFilter}
+									onValueChange={value =>
+										setComputationStatusFilter(value as ComputationStatusFilter)
+									}
+									items={COMPUTATION_STATUS_FILTERS.map(status => ({
+										value: status,
+										label: status,
+										count:
+											status === "All"
+												? taxComputations.length
+												: taxComputations.filter(record => record.status === status).length,
+									}))}
+								/>
+								<Input
+									value={search}
+									onChange={event => setSearch(event.target.value)}
+									placeholder="Search reference, tax type, period, or status"
+								/>
+							</div>
+							<ModuleTableShell>
+								<table className="min-w-200 w-full border-collapse text-sm">
+									<thead>
+										<tr className="border-b bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+											<th className="px-3 py-2.5">Reference</th>
+											<th className="px-3 py-2.5">Period</th>
+											<th className="px-3 py-2.5">Tax Type</th>
+											<th className="px-3 py-2.5 text-right">Taxable</th>
+											<th className="px-3 py-2.5 text-right">Computed</th>
+											<th className="px-3 py-2.5 text-right">Adjustments</th>
+											<th className="px-3 py-2.5 text-right">Final</th>
+											<th className="px-3 py-2.5">Status</th>
+											<th className="px-3 py-2.5">Updated</th>
+											<th className="px-3 py-2.5 text-right">Actions</th>
+										</tr>
+									</thead>
+									<tbody>
+										{filteredTaxComputations.length === 0 ? (
+											<tr>
+												<td colSpan={10} className="text-muted-foreground px-3 py-8 text-center">
+													No tax computations found.
+												</td>
+											</tr>
+										) : (
+											filteredTaxComputations.map(record => (
+												<tr key={record.id} className="border-b last:border-0 hover:bg-slate-50">
+													<td className="px-3 py-2.5 font-mono text-xs font-semibold text-slate-700">
 														{record.referenceNo}
-														{record.hasError && (
-															<span
-																title={record.errorNote}
-																className="cursor-help rounded bg-rose-100 px-1 text-[10px] font-semibold text-rose-700"
-															>
-																ERR
-															</span>
-														)}
-													</div>
-												</td>
-												<td className="px-3 py-2">
-													<span
-														className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${getTaxTypeClass(record.taxType)}`}
-													>
-														{record.taxType}
-													</span>
-												</td>
-												<td className="px-3 py-2 text-slate-600">{record.source}</td>
-												<td className="px-3 py-2 text-slate-600 max-w-35 truncate" title={record.clientName || "—"}>
-													{record.clientName || "—"}
-												</td>
-												<td className="px-3 py-2 text-slate-600">{record.period}</td>
-												<td className="px-3 py-2 text-right font-mono">{record.taxableAmount}</td>
-												<td className="px-3 py-2 text-right">{record.taxRate}%</td>
-												<td className="px-3 py-2 text-right font-mono font-medium text-emerald-700">
-													{record.taxAmount}
-												</td>
-												<td className="px-3 py-2 text-slate-500">{record.dueDate || "—"}</td>
-												<td className="px-3 py-2">
-													<span
-														className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${getStatusChipClass(record.status)}`}
-													>
-														{record.status}
-													</span>
-												</td>
-												<td className="px-3 py-2 font-mono text-slate-500">
-													{record.linkedReference || "—"}
-												</td>
-												<td className="px-3 py-2">
-													<DataTableRowActions
-														row={record}
-														onEdit={() => openEdit(record)}
-														onDelete={() => handleDelete(record)}
-														customActions={getRecordCustomActions(record)}
-													/>
-												</td>
-											</tr>
-										))
-									)}
-								</tbody>
-							</table>
+													</td>
+													<td className="px-3 py-2.5">{formatMonthPeriod(record.period)}</td>
+													<td className="px-3 py-2.5">
+														<div className="font-mono text-xs font-semibold text-slate-700">
+															{record.taxTypeCode}
+														</div>
+														<div className="text-slate-600">{record.taxTypeName}</div>
+													</td>
+													<td className="px-3 py-2.5 text-right font-semibold">
+														{formatCurrency(record.taxableAmount)}
+													</td>
+													<td className="px-3 py-2.5 text-right">
+														{formatCurrency(record.computedTax)}
+													</td>
+													<td className="px-3 py-2.5 text-right">
+														{formatCurrency(record.adjustments)}
+													</td>
+													<td className="px-3 py-2.5 text-right font-semibold text-emerald-700">
+														{formatCurrency(record.finalTax)}
+													</td>
+													<td className="px-3 py-2.5">
+														<span
+															className={`rounded-full px-2 py-0.5 text-xs font-semibold ${getComputationStatusBadgeClass(record.status)}`}
+														>
+															{record.status}
+														</span>
+													</td>
+													<td className="px-3 py-2.5 text-slate-500">
+														{formatDateTime(record.updatedAt)}
+													</td>
+													<td className="px-3 py-2.5 text-right">
+														<DataTableRowActions
+															row={record}
+															onEdit={undefined}
+															onDelete={undefined}
+															customActions={[
+																...(record.status === "Draft"
+																	? [
+																			{
+																				label: "Mark Filed",
+																				onClick: (target: TaxComputationRecord) =>
+																					void handleAdvanceComputation(target, "Filed"),
+																			},
+																		]
+																	: []),
+																...(record.status === "Filed"
+																	? [
+																			{
+																				label: "Mark Paid",
+																				onClick: (target: TaxComputationRecord) =>
+																					void handleAdvanceComputation(target, "Paid"),
+																			},
+																		]
+																	: []),
+															]}
+														/>
+													</td>
+												</tr>
+											))
+										)}
+									</tbody>
+								</table>
+							</ModuleTableShell>
 						</div>
+					</TabsContent>
+				</Tabs>
 
-						<ModulePagination
-							page={page}
-							totalPages={totalPages}
-							pageSize={pageSize}
-							onPageChange={setPage}
-						/>
-					</div>
-				)}
-
-				{/* ── Templates Tab ── */}
-				{activeTab === "templates" && (
-					<div className="rounded-lg border bg-white p-4">
-						<Input
-							value={search}
-							onChange={e => setSearch(e.target.value)}
-							placeholder="Search templates by code, name, or tax type…"
-							className="mb-3"
-						/>
-						<div className="overflow-x-auto">
-							<table className="min-w-full text-xs">
-								<thead>
-									<tr className="border-b bg-green-700 text-white">
-										<th className="px-3 py-2 text-left font-semibold">Code</th>
-										<th className="px-3 py-2 text-left font-semibold">Template Name</th>
-										<th className="px-3 py-2 text-left font-semibold">Tax Type</th>
-										<th className="px-3 py-2 text-right font-semibold">Rate</th>
-										<th className="px-3 py-2 text-left font-semibold">Applicable To</th>
-										<th className="px-3 py-2 text-left font-semibold">Status</th>
-										<th className="w-10 px-3 py-2" />
-									</tr>
-								</thead>
-								<tbody>
-									{templates
-										.filter(t => {
-											const q = search.trim().toLowerCase()
-											return (
-												q.length === 0 ||
-												[t.templateCode, t.templateName, t.taxType, t.description]
-													.join(" ")
-													.toLowerCase()
-													.includes(q)
-											)
-										})
-										.map(tpl => (
-											<tr key={tpl.id} className="border-b last:border-0 hover:bg-slate-50">
-												<td className="px-3 py-2 font-mono font-medium">{tpl.templateCode}</td>
-												<td className="px-3 py-2 font-medium">{tpl.templateName}</td>
-												<td className="px-3 py-2">
-													<span
-														className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${getTaxTypeClass(tpl.taxType)}`}
-													>
-														{tpl.taxType}
-													</span>
-												</td>
-												<td className="px-3 py-2 text-right font-mono">{tpl.taxRate}%</td>
-												<td className="px-3 py-2">
-													<div className="flex flex-wrap gap-1">
-														{tpl.applicableTo.map(s => (
-															<span
-																key={s}
-																className="rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-600"
-															>
-																{s}
-															</span>
-														))}
-													</div>
-												</td>
-												<td className="px-3 py-2">
-													<span
-														className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tpl.status === "Active" ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-500"}`}
-													>
-														{tpl.status}
-													</span>
-												</td>
-												<td className="px-3 py-2">
-													<DataTableRowActions
-														row={tpl}
-														onEdit={() => openEditTemplate(tpl)}
-														onDelete={() => handleDeleteTemplate(tpl)}
-													/>
-												</td>
-											</tr>
-										))}
-								</tbody>
-							</table>
-						</div>
-					</div>
-				)}
+				{taxTypesQuery.error || taxTemplatesQuery.error || taxComputationsQuery.error ? (
+					<p className="text-sm text-rose-600">
+						Some tax management data failed to load. Refresh the page or try again in a moment.
+					</p>
+				) : null}
 			</div>
 
-			{/* ── Create Tax Record Modal ── */}
 			<CreateRecordModal
-				open={isCreateOpen}
-				onOpenChange={setIsCreateOpen}
-				title="New Tax Record"
-				description="Enter tax computation details. The tax amount is auto-calculated from the taxable amount and rate."
-				createLabel="Save Tax Record"
-				form={<TaxRecordForm draft={draft} setDraft={setDraft} templates={templates} clients={clients} />}
-				preview={<TaxRecordPreview draft={draft} />}
-				onCreate={handleCreate}
-				error={formError}
+				open={isTaxTypeModalOpen}
+				onOpenChange={open => {
+					setIsTaxTypeModalOpen(open)
+					if (!open) resetTaxTypeModal()
+				}}
+				title={editingTaxType ? `Edit ${editingTaxType.code}` : "Create Tax Type"}
+				description="Define a reusable tax type with an applicability scope and rate."
+				createLabel={editingTaxType ? "Save Changes" : "Create Tax Type"}
+				form={<TaxTypeForm form={taxTypeForm} setForm={setTaxTypeForm} />}
+				preview={<TaxTypePreview form={taxTypeForm} />}
+				onCreate={handleSaveTaxType}
+				error={taxTypeError}
+				isLoading={createTaxTypeMutation.isPending || updateTaxTypeMutation.isPending}
 			/>
 
-			{/* ── Edit Tax Record Modal ── */}
 			<CreateRecordModal
-				open={isEditOpen}
-				onOpenChange={setIsEditOpen}
-				title="Edit Tax Record"
-				description="Update tax computation details. Changing the taxable amount or rate will recompute the tax due."
-				createLabel="Save Changes"
-				form={<TaxRecordForm draft={editDraft} setDraft={setEditDraft} templates={templates} clients={clients} />}
-				preview={<TaxRecordPreview draft={editDraft} />}
-				onCreate={handleEdit}
-				error={formError}
+				open={isTemplateModalOpen}
+				onOpenChange={open => {
+					setIsTemplateModalOpen(open)
+					if (!open) resetTemplateModal()
+				}}
+				title={editingTemplate ? `Edit ${editingTemplate.name}` : "Create Tax Template"}
+				description="Map a tax type to one or more GL account codes so computations can aggregate AP/AR activity."
+				createLabel={editingTemplate ? "Save Changes" : "Create Template"}
+				form={
+					<TaxTemplateForm
+						form={templateForm}
+						setForm={setTemplateForm}
+						taxTypes={taxTypes}
+						chartAccounts={chartAccounts}
+					/>
+				}
+				preview={<TaxTemplatePreview form={templateForm} taxTypes={taxTypes} />}
+				onCreate={handleSaveTemplate}
+				error={templateError}
+				isLoading={createTaxTemplateMutation.isPending || updateTaxTemplateMutation.isPending}
 			/>
 
-			{/* ── Create Template Modal ── */}
 			<CreateRecordModal
-				open={isCreateTemplateOpen}
-				onOpenChange={setIsCreateTemplateOpen}
-				title="New Tax Schedule Template"
-				description="Define a reusable tax template that can be applied to new tax records to auto-fill type and rate."
-				createLabel="Save Template"
-				form={<TaxTemplateForm draft={templateDraft} setDraft={setTemplateDraft} />}
-				preview={<TaxTemplatePreview draft={templateDraft} />}
-				onCreate={handleCreateTemplate}
-				error={templateFormError}
-			/>
-
-			{/* ── Edit Template Modal ── */}
-			<CreateRecordModal
-				open={isEditTemplateOpen}
-				onOpenChange={setIsEditTemplateOpen}
-				title="Edit Tax Schedule Template"
-				description="Update this tax schedule template. Changes will apply when the template is next used on a record."
-				createLabel="Save Changes"
-				form={<TaxTemplateForm draft={editTemplateDraft} setDraft={setEditTemplateDraft} />}
-				preview={<TaxTemplatePreview draft={editTemplateDraft} />}
-				onCreate={handleEditTemplate}
-				error={templateFormError}
+				open={isComputationModalOpen}
+				onOpenChange={open => {
+					setIsComputationModalOpen(open)
+					if (!open) resetComputationModal()
+				}}
+				title="Compute Tax"
+				description="Generate or refresh a draft tax computation for a given month and tax type."
+				createLabel="Run Computation"
+				form={
+					<TaxComputationForm
+						form={computationForm}
+						setForm={setComputationForm}
+						taxTypes={eligibleComputationTaxTypes}
+					/>
+				}
+				preview={
+					<TaxComputationPreview form={computationForm} taxTypes={eligibleComputationTaxTypes} />
+				}
+				onCreate={handleRunComputation}
+				error={computationError}
+				isLoading={createTaxComputationMutation.isPending}
 			/>
 		</PsmsModulePage>
 	)

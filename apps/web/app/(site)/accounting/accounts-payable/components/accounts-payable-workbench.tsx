@@ -43,6 +43,14 @@ import {
 } from "@/features/gam/components/module-primitives"
 import { useSuppliersQuery } from "@/features/gam/suppliers/api/use-suppliers"
 import { useSupplyPurchaseOrdersQuery } from "@/features/gam/supply-purchase-orders/api/use-supply-purchase-orders"
+import {
+	useGlChartAccountsQuery,
+	type GlChartAccount,
+} from "@/features/general-ledger/api/use-general-ledger"
+import {
+	useTaxTypesQuery,
+	type TaxType as TaxDefinition,
+} from "@/features/tax-management/api/use-tax-management"
 
 import { RecordModal } from "./record-modal"
 
@@ -50,10 +58,14 @@ type SupplierOption = NonNullable<ReturnType<typeof useSuppliersQuery>["data"]>[
 type PurchaseOrderOption = NonNullable<
 	ReturnType<typeof useSupplyPurchaseOrdersQuery>["data"]
 >[number]
+type ChartAccountOption = GlChartAccount
+type TaxTypeOption = TaxDefinition
 
 type InvoiceFormLineState = {
 	localId: string
 	description: string
+	accountCode: string
+	taxTypeId: string
 	quantity: string
 	unitPrice: string
 	remarks: string
@@ -124,6 +136,8 @@ function buildEmptyLine(): InvoiceFormLineState {
 	return {
 		localId: crypto.randomUUID(),
 		description: "",
+		accountCode: "",
+		taxTypeId: "",
 		quantity: "1.00",
 		unitPrice: "0.00",
 		remarks: "",
@@ -153,6 +167,8 @@ function mapInvoiceToForm(invoice: ApInvoice): InvoiceFormState {
 				? invoice.lineItems.map(line => ({
 						localId: crypto.randomUUID(),
 						description: line.description,
+						accountCode: line.accountCode ?? "",
+						taxTypeId: line.taxTypeId ? String(line.taxTypeId) : "",
 						quantity: line.quantity,
 						unitPrice: line.unitPrice,
 						remarks: line.remarks ?? "",
@@ -185,6 +201,8 @@ function mapPurchaseOrderToLines(purchaseOrder: PurchaseOrderOption) {
 		? purchaseOrder.lineItems.map(line => ({
 				localId: crypto.randomUUID(),
 				description: line.itemDescription,
+				accountCode: "",
+				taxTypeId: "",
 				quantity: line.quantity,
 				unitPrice: line.unitPrice,
 				remarks: "",
@@ -217,11 +235,15 @@ function InvoiceFormPanel({
 	setForm,
 	suppliers,
 	purchaseOrders,
+	chartAccounts,
+	taxTypes,
 }: {
 	form: InvoiceFormState
 	setForm: React.Dispatch<React.SetStateAction<InvoiceFormState>>
 	suppliers: SupplierOption[]
 	purchaseOrders: PurchaseOrderOption[]
+	chartAccounts: ChartAccountOption[]
+	taxTypes: TaxTypeOption[]
 }) {
 	return (
 		<div className="space-y-4">
@@ -374,6 +396,70 @@ function InvoiceFormPanel({
 									placeholder="Goods or services description"
 								/>
 							</div>
+							<div className="grid gap-3 md:grid-cols-2">
+								<div className="space-y-1.5">
+									<Label>Chart Account</Label>
+									<Select
+										value={line.accountCode}
+										onValueChange={value =>
+											setForm(prev => ({
+												...prev,
+												lineItems: prev.lineItems.map((currentLine, currentIndex) =>
+													currentIndex === index
+														? { ...currentLine, accountCode: value ?? "" }
+														: currentLine
+												),
+											}))
+										}
+									>
+										<SelectTrigger className="w-full">
+											<SelectValue>
+												<span>{line.accountCode || "Select chart account"}</span>
+											</SelectValue>
+										</SelectTrigger>
+										<SelectContent>
+											{chartAccounts.map(account => (
+												<SelectItem key={account.id} value={account.accountCode}>
+													{account.accountCode} — {account.title}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</div>
+								<div className="space-y-1.5">
+									<Label>Tax Type</Label>
+									<Select
+										value={line.taxTypeId}
+										onValueChange={value =>
+											setForm(prev => ({
+												...prev,
+												lineItems: prev.lineItems.map((currentLine, currentIndex) =>
+													currentIndex === index
+														? { ...currentLine, taxTypeId: value ?? "" }
+														: currentLine
+												),
+											}))
+										}
+									>
+										<SelectTrigger className="w-full">
+											<SelectValue>
+												<span>
+													{taxTypes.find(taxType => String(taxType.id) === line.taxTypeId)?.code ||
+														"No tax type"}
+												</span>
+											</SelectValue>
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="">No tax type</SelectItem>
+											{taxTypes.map(taxType => (
+												<SelectItem key={taxType.id} value={String(taxType.id)}>
+													{taxType.code} — {taxType.name}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</div>
+							</div>
 							<div className="grid gap-3 md:grid-cols-3">
 								<div className="space-y-1.5">
 									<Label>Quantity</Label>
@@ -451,12 +537,14 @@ function InvoicePreview({
 	invoiceNo,
 	status,
 	discrepancyNotes,
+	taxTypes,
 }: {
 	form: InvoiceFormState
 	supplierName: string
 	invoiceNo?: string
 	status: ApInvoiceStatus
 	discrepancyNotes?: string | null
+	taxTypes: TaxTypeOption[]
 }) {
 	const totalAmount = computeGrandTotal(form.lineItems)
 
@@ -514,6 +602,14 @@ function InvoicePreview({
 							<tr key={line.localId} className="border-t">
 								<td className="px-3 py-2">
 									<div className="font-medium">{line.description || "—"}</div>
+									{line.accountCode || line.taxTypeId ? (
+										<div className="text-muted-foreground mt-1 text-xs">
+											{line.accountCode || "No account"}
+											{line.taxTypeId
+												? ` · ${taxTypes.find(taxType => String(taxType.id) === line.taxTypeId)?.code ?? `Tax #${line.taxTypeId}`}`
+												: ""}
+										</div>
+									) : null}
 									{line.remarks ? (
 										<div className="text-muted-foreground mt-1 text-xs">{line.remarks}</div>
 									) : null}
@@ -618,6 +714,8 @@ export function AccountsPayableWorkbench() {
 	const invoicesQuery = useApInvoicesQuery()
 	const suppliersQuery = useSuppliersQuery({ status: "Active" })
 	const purchaseOrdersQuery = useSupplyPurchaseOrdersQuery()
+	const chartAccountsQuery = useGlChartAccountsQuery({ isActive: true })
+	const taxTypesQuery = useTaxTypesQuery({ isActive: true })
 	const createMutation = useCreateApInvoiceMutation()
 	const updateMutation = useUpdateApInvoiceMutation()
 	const setStatusMutation = useSetApInvoiceStatusMutation()
@@ -629,6 +727,12 @@ export function AccountsPayableWorkbench() {
 	const purchaseOrders = useMemo(
 		() => (purchaseOrdersQuery.data ?? []).filter(order => order.status !== "Cancelled"),
 		[purchaseOrdersQuery.data]
+	)
+	const chartAccounts = chartAccountsQuery.data ?? []
+	const taxTypes = useMemo(
+		() =>
+			(taxTypesQuery.data ?? []).filter(taxType => ["AP", "All"].includes(taxType.applicability)),
+		[taxTypesQuery.data]
 	)
 	const supplierById = useMemo(
 		() => new Map(suppliers.map(supplier => [String(supplier.id), supplier.name])),
@@ -715,10 +819,14 @@ export function AccountsPayableWorkbench() {
 		if (form.lineItems.length === 0) return "At least one line item is required."
 		if (
 			form.lineItems.some(
-				line => !line.description.trim() || Number(line.quantity) <= 0 || Number(line.unitPrice) < 0
+				line =>
+					!line.description.trim() ||
+					Number(line.quantity) <= 0 ||
+					Number(line.unitPrice) < 0 ||
+					(Boolean(line.taxTypeId) && !line.accountCode)
 			)
 		) {
-			return "Each line item needs a description, positive quantity, and a valid unit price."
+			return "Each line item needs a description, positive quantity, valid unit price, and an account code when a tax type is assigned."
 		}
 		return null
 	}
@@ -738,6 +846,8 @@ export function AccountsPayableWorkbench() {
 			fiscalYear: invoiceForm.fiscalYear.trim() || undefined,
 			lineItems: invoiceForm.lineItems.map(line => ({
 				description: line.description.trim(),
+				accountCode: line.accountCode.trim() || undefined,
+				taxTypeId: line.taxTypeId ? Number(line.taxTypeId) : undefined,
 				quantity: Number(line.quantity).toFixed(2),
 				unitPrice: Number(line.unitPrice).toFixed(2),
 				remarks: line.remarks.trim() || undefined,
@@ -850,7 +960,11 @@ export function AccountsPayableWorkbench() {
 	}
 
 	const isLoading =
-		invoicesQuery.isLoading || suppliersQuery.isLoading || purchaseOrdersQuery.isLoading
+		invoicesQuery.isLoading ||
+		suppliersQuery.isLoading ||
+		purchaseOrdersQuery.isLoading ||
+		chartAccountsQuery.isLoading ||
+		taxTypesQuery.isLoading
 
 	if (isLoading && invoices.length === 0) {
 		return (
@@ -1082,6 +1196,8 @@ export function AccountsPayableWorkbench() {
 						setForm={setInvoiceForm}
 						suppliers={suppliers}
 						purchaseOrders={purchaseOrders}
+						chartAccounts={chartAccounts}
+						taxTypes={taxTypes}
 					/>
 				}
 				preview={
@@ -1091,6 +1207,7 @@ export function AccountsPayableWorkbench() {
 						invoiceNo={editingInvoice?.invoiceNo}
 						status={editingInvoice?.status ?? "Pending"}
 						discrepancyNotes={editingInvoice?.discrepancyNotes}
+						taxTypes={taxTypes}
 					/>
 				}
 				onSave={handleSaveInvoice}

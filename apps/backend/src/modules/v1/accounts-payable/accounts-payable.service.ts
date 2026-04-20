@@ -6,9 +6,11 @@ import {
 	apInvoiceLines,
 	apInvoices,
 	apPayments,
+	financeChartAccounts,
 	suppliers,
 	supplyPurchaseOrderLines,
 	supplyPurchaseOrders,
+	taxTypes,
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -68,6 +70,11 @@ function computeInvoiceTotal(lineItems: Array<{ quantity: string; unitPrice: str
 
 function normalizeDescription(value: string) {
 	return value.trim().toLowerCase().replace(/\s+/g, " ")
+}
+
+function normalizeAccountCode(value?: string | null) {
+	const next = value?.trim()
+	return next ? next : null
 }
 
 function buildComparableLines(
@@ -135,6 +142,7 @@ export class AccountsPayableService {
 	async create(input: ApInvoiceCreateInput): Promise<ApInvoiceOutput> {
 		await this.getSupplierRow(input.supplierId)
 		await this.ensurePurchaseOrderReference(input.poReference, input.supplierId)
+		await this.validateLineMetadata(input.lineItems)
 
 		const fiscalYear = input.fiscalYear?.trim() || input.invoiceDate.slice(0, 4)
 		const invoiceNo = await this.generateInvoiceNo(fiscalYear)
@@ -168,6 +176,8 @@ export class AccountsPayableService {
 					invoiceId: invoice.id,
 					lineNo: index + 1,
 					description: line.description.trim(),
+					accountCode: normalizeAccountCode(line.accountCode),
+					taxTypeId: line.taxTypeId ?? null,
 					quantity: toNumber(line.quantity).toFixed(2),
 					unitPrice: toNumber(line.unitPrice).toFixed(2),
 					lineTotal: computeLineTotal(line.quantity, line.unitPrice),
@@ -191,6 +201,7 @@ export class AccountsPayableService {
 
 		await this.getSupplierRow(input.supplierId)
 		await this.ensurePurchaseOrderReference(input.poReference, input.supplierId)
+		await this.validateLineMetadata(input.lineItems)
 
 		const totalAmount = computeInvoiceTotal(input.lineItems)
 		const fiscalYear = input.fiscalYear?.trim() || input.invoiceDate.slice(0, 4)
@@ -221,6 +232,8 @@ export class AccountsPayableService {
 					invoiceId: input.id,
 					lineNo: index + 1,
 					description: line.description.trim(),
+					accountCode: normalizeAccountCode(line.accountCode),
+					taxTypeId: line.taxTypeId ?? null,
 					quantity: toNumber(line.quantity).toFixed(2),
 					unitPrice: toNumber(line.unitPrice).toFixed(2),
 					lineTotal: computeLineTotal(line.quantity, line.unitPrice),
@@ -388,6 +401,8 @@ export class AccountsPayableService {
 				id: line.id,
 				lineNo: line.lineNo,
 				description: line.description,
+				accountCode: line.accountCode ?? null,
+				taxTypeId: line.taxTypeId ?? null,
 				quantity: toNumericString(line.quantity),
 				unitPrice: toNumericString(line.unitPrice),
 				lineTotal: toNumericString(line.lineTotal),
@@ -430,6 +445,57 @@ export class AccountsPayableService {
 		}
 
 		return purchaseOrder
+	}
+
+	private async validateLineMetadata(lineItems: ApInvoiceCreateInput["lineItems"]) {
+		const accountCodes = Array.from(
+			new Set(
+				lineItems.flatMap(line => {
+					const accountCode = normalizeAccountCode(line.accountCode)
+					if (line.taxTypeId && !accountCode) {
+						throw new BadRequestException(
+							"Account code is required when assigning a tax type to an AP invoice line."
+						)
+					}
+
+					return accountCode ? [accountCode] : []
+				})
+			)
+		)
+
+		if (accountCodes.length > 0) {
+			const existingAccountCodes = await this.db
+				.select({ accountCode: financeChartAccounts.accountCode })
+				.from(financeChartAccounts)
+				.where(inArray(financeChartAccounts.accountCode, accountCodes))
+
+			const existingCodeSet = new Set(existingAccountCodes.map(row => row.accountCode))
+			const missingAccountCodes = accountCodes.filter(code => !existingCodeSet.has(code))
+			if (missingAccountCodes.length > 0) {
+				throw new BadRequestException(
+					`Unknown AP invoice line account code(s): ${missingAccountCodes.join(", ")}.`
+				)
+			}
+		}
+
+		const taxTypeIds = Array.from(
+			new Set(lineItems.flatMap(line => (line.taxTypeId ? [line.taxTypeId] : [])))
+		)
+
+		if (taxTypeIds.length > 0) {
+			const existingTaxTypes = await this.db
+				.select({ id: taxTypes.id })
+				.from(taxTypes)
+				.where(inArray(taxTypes.id, taxTypeIds))
+
+			const existingTaxTypeSet = new Set(existingTaxTypes.map(row => row.id))
+			const missingTaxTypeIds = taxTypeIds.filter(id => !existingTaxTypeSet.has(id))
+			if (missingTaxTypeIds.length > 0) {
+				throw new BadRequestException(
+					`Unknown AP invoice line tax type id(s): ${missingTaxTypeIds.join(", ")}.`
+				)
+			}
+		}
 	}
 
 	private async ensurePurchaseOrderMatch(invoice: ApInvoiceRow) {
