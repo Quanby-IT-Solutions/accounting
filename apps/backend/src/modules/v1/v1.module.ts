@@ -18,6 +18,7 @@ import { NotificationsModule } from "./notifications/notifications.module"
 import { PagesModule } from "./pages/pages.module"
 import { ProcurementOpsModule } from "./procurement-ops/procurement-ops.module"
 import { SuppliersModule } from "./suppliers/suppliers.module"
+import { TreasuryModule } from "./treasury/treasury.module"
 import { UsersModule } from "./users/users.module"
 
 @Module({
@@ -41,6 +42,7 @@ import { UsersModule } from "./users/users.module"
 		DashboardSnapshotModule,
 		NotificationsModule,
 		SuppliersModule,
+		TreasuryModule,
 	],
 })
 export class V1Module {}

@@ -61,6 +61,8 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 			"internal_auditor",
 		],
 	},
+	"/accounting/treasury": { capabilities: ["module.accounting.finance"] },
+	"/accounting/finance": { capabilities: ["module.accounting.finance"] },
 	"/asset/asset-property": { capabilities: ["asset.property"] },
 	"/asset/depreciation-tracking": { capabilities: ["asset.depreciation"] },
 	"/shared/suppliers-directory": { capabilities: ["workspace.shared_suppliers"] },

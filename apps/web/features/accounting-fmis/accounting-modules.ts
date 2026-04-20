@@ -1,3 +1,5 @@
+import type { AppCapability } from "@repo/contracts"
+
 export type AccountingModuleCategory =
 	| "Core Accounting"
 	| "Treasury, Tax, and Collections"
@@ -31,13 +33,12 @@ export type AccountingModuleDefinition = {
 	description: string
 	coverage: "new" | "hybrid" | "linked"
 	capabilities: string[]
+	accessCapability?: AppCapability
 	linkedPages: AccountingModuleLink[]
 	defaultRows: AccountingModuleRecord[]
 }
 
-function makeRows(
-	rows: Array<Omit<AccountingModuleRecord, "id">>,
-): AccountingModuleRecord[] {
+function makeRows(rows: Array<Omit<AccountingModuleRecord, "id">>): AccountingModuleRecord[] {
 	return rows.map((row, index) => ({
 		id: `${row.referenceNo}-${index + 1}`,
 		...row,
@@ -96,9 +97,21 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 			"Payment due-date monitoring",
 		],
 		linkedPages: [
-			{ label: "Supply Purchase Orders", href: "/supply/purchase-order", note: "Procurement source documents" },
-			{ label: "Delivery Receipts", href: "/supply/delivery-receipts", note: "Receiving confirmation" },
-			{ label: "Inspection Purchase Orders", href: "/inspection/purchase-order", note: "Inspection alignment" },
+			{
+				label: "Supply Purchase Orders",
+				href: "/supply/purchase-order",
+				note: "Procurement source documents",
+			},
+			{
+				label: "Delivery Receipts",
+				href: "/supply/delivery-receipts",
+				note: "Receiving confirmation",
+			},
+			{
+				label: "Inspection Purchase Orders",
+				href: "/inspection/purchase-order",
+				note: "Inspection alignment",
+			},
 		],
 		defaultRows: makeRows([
 			{
@@ -136,7 +149,11 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 			"Collection status visibility",
 		],
 		linkedPages: [
-			{ label: "Revenue Collections", href: "/lgu/fms/revenue-collections", note: "Collection-side monitoring" },
+			{
+				label: "Revenue Collections",
+				href: "/lgu/fms/revenue-collections",
+				note: "Collection-side monitoring",
+			},
 		],
 		defaultRows: makeRows([
 			{
@@ -160,21 +177,26 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		]),
 	},
 	{
-		slug: "finance",
-		title: "Finance Module",
-		shortTitle: "Finance and Treasury",
+		slug: "treasury",
+		title: "Treasury Module",
+		shortTitle: "Treasury",
 		prefix: "FIN",
 		category: "Treasury, Tax, and Collections",
 		description:
 			"Provide treasury visibility over cash position, bank balances, fund releases, and short-term financing actions.",
 		coverage: "hybrid",
+		accessCapability: "module.accounting.finance",
 		capabilities: [
 			"Cash position monitoring",
 			"Fund release watchlist",
 			"Bank account oversight log",
 		],
 		linkedPages: [
-			{ label: "Fund Releases", href: "/lgu/fms/fund-releases", note: "Release records and status flow" },
+			{
+				label: "Fund Releases",
+				href: "/lgu/fms/fund-releases",
+				note: "Release records and status flow",
+			},
 		],
 		defaultRows: makeRows([
 			{
@@ -213,7 +235,11 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		],
 		linkedPages: [
 			{ label: "Asset Property", href: "/asset/asset-property", note: "Core property register" },
-			{ label: "Depreciation Tracking", href: "/asset/depreciation-tracking", note: "Depreciation schedules" },
+			{
+				label: "Depreciation Tracking",
+				href: "/asset/depreciation-tracking",
+				note: "Depreciation schedules",
+			},
 			{ label: "Manage Asset", href: "/superadmin/manage-asset", note: "Governance and setup" },
 		],
 		defaultRows: makeRows([
@@ -253,7 +279,11 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		],
 		linkedPages: [
 			{ label: "Budget Proposals", href: "/lgu/fms/budget-proposals", note: "Proposal records" },
-			{ label: "Budget Allocations", href: "/lgu/fms/budget-allocations", note: "Allocation approvals" },
+			{
+				label: "Budget Allocations",
+				href: "/lgu/fms/budget-allocations",
+				note: "Allocation approvals",
+			},
 			{ label: "PPMP", href: "/enduser/ppmp", note: "Department planning input" },
 			{ label: "APP", href: "/enduser/app", note: "Annual procurement plan alignment" },
 		],
@@ -323,11 +353,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		description:
 			"Import and compare bank, billing, and ledger datasets to identify unmatched items and drive resolution workflows.",
 		coverage: "new",
-		capabilities: [
-			"Recon item queue",
-			"Exception ownership",
-			"Resolution aging overview",
-		],
+		capabilities: ["Recon item queue", "Exception ownership", "Resolution aging overview"],
 		linkedPages: [],
 		defaultRows: makeRows([
 			{
@@ -366,7 +392,11 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		],
 		linkedPages: [
 			{ label: "Dashboard", href: "/dashboard", note: "Operational summary pages" },
-			{ label: "Superadmin Dashboard", href: "/superadmin/dashboard", note: "Administrative snapshot" },
+			{
+				label: "Superadmin Dashboard",
+				href: "/superadmin/dashboard",
+				note: "Administrative snapshot",
+			},
 		],
 		defaultRows: makeRows([
 			{
@@ -404,7 +434,11 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 			"Cross-links to operational report workbenches",
 		],
 		linkedPages: [
-			{ label: "Compile Reports", href: "/reports/compile-reports", note: "Current report packaging" },
+			{
+				label: "Compile Reports",
+				href: "/reports/compile-reports",
+				note: "Current report packaging",
+			},
 			{ label: "RSMI", href: "/reports/rsmi", note: "Supply and materials issued" },
 			{ label: "IAR", href: "/reports/iar", note: "Inspection and acceptance reporting" },
 		],
@@ -438,13 +472,13 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		description:
 			"Automate finance task routing, monitor pending actions, and enforce approval steps across accounting operations.",
 		coverage: "linked",
-		capabilities: [
-			"Approval workflow linkage",
-			"Task aging register",
-			"Escalation watchlist",
-		],
+		capabilities: ["Approval workflow linkage", "Task aging register", "Escalation watchlist"],
 		linkedPages: [
-			{ label: "Approval Sequence", href: "/superadmin/approval-sequence", note: "Workflow definitions" },
+			{
+				label: "Approval Sequence",
+				href: "/superadmin/approval-sequence",
+				note: "Workflow definitions",
+			},
 			{ label: "Manage Task", href: "/superadmin/manage-task", note: "Operational task board" },
 		],
 		defaultRows: makeRows([
@@ -477,13 +511,13 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		description:
 			"Handle finance user provisioning, role assignments, permission reviews, and controlled access to sensitive modules.",
 		coverage: "linked",
-		capabilities: [
-			"Access request register",
-			"Role review tracker",
-			"Privilege change notes",
-		],
+		capabilities: ["Access request register", "Role review tracker", "Privilege change notes"],
 		linkedPages: [
-			{ label: "User Management", href: "/superadmin/user-management", note: "Current identity controls" },
+			{
+				label: "User Management",
+				href: "/superadmin/user-management",
+				note: "Current identity controls",
+			},
 		],
 		defaultRows: makeRows([
 			{
@@ -598,8 +632,16 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 			"Control review checkpoints",
 		],
 		linkedPages: [
-			{ label: "Superadmin Audit Trails", href: "/superadmin/audit-trails", note: "System-wide traceability" },
-			{ label: "Supply Audit Trails", href: "/supply/audit-trails", note: "Operational event logs" },
+			{
+				label: "Superadmin Audit Trails",
+				href: "/superadmin/audit-trails",
+				note: "System-wide traceability",
+			},
+			{
+				label: "Supply Audit Trails",
+				href: "/supply/audit-trails",
+				note: "Operational event logs",
+			},
 		],
 		defaultRows: makeRows([
 			{
@@ -676,7 +718,11 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 			{ label: "PPMP", href: "/enduser/ppmp", note: "Department procurement planning" },
 			{ label: "APP", href: "/enduser/app", note: "Annual procurement planning" },
 			{ label: "Purchase Request", href: "/reports/pr", note: "Requisition source" },
-			{ label: "Supply Purchase Order", href: "/supply/purchase-order", note: "Operational PO page" },
+			{
+				label: "Supply Purchase Order",
+				href: "/supply/purchase-order",
+				note: "Operational PO page",
+			},
 			{ label: "Suppliers Directory", href: "/shared/suppliers-directory", note: "Vendor list" },
 		],
 		defaultRows: makeRows([
@@ -715,7 +761,11 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 			"Receipt and collection follow-up",
 		],
 		linkedPages: [
-			{ label: "Revenue Collections", href: "/lgu/fms/revenue-collections", note: "Collection-side register" },
+			{
+				label: "Revenue Collections",
+				href: "/lgu/fms/revenue-collections",
+				note: "Collection-side register",
+			},
 		],
 		defaultRows: makeRows([
 			{
@@ -741,7 +791,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 ]
 
 export const ACCOUNTING_MODULES_BY_SLUG = new Map(
-	ACCOUNTING_MODULES.map(module => [module.slug, module]),
+	ACCOUNTING_MODULES.map(module => [module.slug, module])
 )
 
 export function getAccountingModuleBySlug(slug: string) {
@@ -762,7 +812,7 @@ export function getAccountingModulesByCategory() {
 				"Reporting and Analytics": [],
 				"Governance and Controls": [],
 				"Procurement and Assets": [],
-			},
-		),
+			}
+		)
 	) as Array<[AccountingModuleCategory, AccountingModuleDefinition[]]>
 }

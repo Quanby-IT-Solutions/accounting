@@ -22,13 +22,6 @@ import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
 import { FINANCE_MODULES } from "@/features/finance-core/finance-config"
 
-// Slugs for dedicated static pages (take priority over [module] dynamic route)
-const GL_DEDICATED_SLUG = "general-ledger"
-const COA_DEDICATED_SLUG = "chart-of-accounts"
-const GJ_DEDICATED_SLUG = "general-journal"
-const TAX_DEDICATED_SLUG = "tax-management"
-const TASK_MANAGER_DEDICATED_SLUG = "task-manager"
-
 import {
 	assetNavItems,
 	endUserNavItems,
@@ -43,6 +36,13 @@ import {
 } from "./nav-main"
 import { NavSecondary, secondaryNavItems } from "./nav-secondary"
 import { NavUser } from "./nav-user"
+
+// Slugs for dedicated static pages (take priority over [module] dynamic route)
+const GL_DEDICATED_SLUG = "general-ledger"
+const COA_DEDICATED_SLUG = "chart-of-accounts"
+const GJ_DEDICATED_SLUG = "general-journal"
+const TAX_DEDICATED_SLUG = "tax-management"
+const TASK_MANAGER_DEDICATED_SLUG = "task-manager"
 
 type NavSection = {
 	label: string
@@ -59,7 +59,12 @@ function getAccountingNavSections(role: AppRole): NavSection[] {
 	const workspaceItems: NavMainItem[] = []
 
 	if (canAccessAnyCapability(role, ["workspace.accounting"])) {
-		workspaceItems.push({ title: "Accounting FMIS", url: "/accounting", icon: BookOpen, badge: "FMIS" })
+		workspaceItems.push({
+			title: "Accounting FMIS",
+			url: "/accounting",
+			icon: BookOpen,
+			badge: "FMIS",
+		})
 	}
 
 	// General Ledger — dedicated standalone page
@@ -129,7 +134,10 @@ function getAccountingNavSections(role: AppRole): NavSection[] {
 			.filter(module => module.slug !== TAX_DEDICATED_SLUG) // TAX has its own dedicated page above
 			.filter(module => module.slug !== TASK_MANAGER_DEDICATED_SLUG) // TM has its own dedicated page above
 			.filter(module =>
-				canAccessAnyCapability(role, [`module.accounting.${module.slug}` as AppCapability]),
+				canAccessAnyCapability(role, [
+					(module.accessCapability ??
+						(`module.accounting.${module.slug}` as AppCapability)) as AppCapability,
+				])
 			)
 			.map<NavMainItem>(module => ({
 				title: module.shortTitle,
@@ -146,20 +154,25 @@ function getAccountingNavSections(role: AppRole): NavSection[] {
 function getLguSections(role: AppRole): NavSection[] {
 	const items: NavMainItem[] = []
 	if (canAccessAnyCapability(role, ["workspace.lgu_permits"])) {
-		items.push({ title: "Permits & Clearances", url: "/lgu/permits", icon: ClipboardCheck, badge: "LGU" })
+		items.push({
+			title: "Permits & Clearances",
+			url: "/lgu/permits",
+			icon: ClipboardCheck,
+			badge: "LGU",
+		})
 	}
 	if (canAccessAnyCapability(role, ["workspace.finance_core"])) {
 		items.push({ title: "Financial Management", url: "/lgu/fms", icon: BookOpen, badge: "FMS" })
 	}
 	items.push(
 		...FINANCE_MODULES.filter(module =>
-			canAccessAnyCapability(role, [`module.finance_core.${module.slug}` as AppCapability]),
+			canAccessAnyCapability(role, [`module.finance_core.${module.slug}` as AppCapability])
 		).map<NavMainItem>(module => ({
 			title: module.title,
 			url: `/lgu/fms/${module.slug}`,
 			icon: ClipboardList,
 			badge: module.prefix,
-		})),
+		}))
 	)
 	return items.length > 0 ? [{ label: "LGU Services", items }] : []
 }

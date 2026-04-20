@@ -105,6 +105,8 @@ import {
 	supplyPurchaseOrderLines,
 	supplyPurchaseOrders,
 	todos,
+	treasuryBankAccounts,
+	treasuryBankTransactions,
 	twoFactors,
 	userEsigns,
 	users,
@@ -2905,6 +2907,94 @@ const accountsReceivablePaymentSeedTemplates = [
 		paymentMethod: "Bank Transfer",
 		receiptNo: `OR-${currentFiscalYear}-0001`,
 		recordedById: userRows[4]?.id ?? primaryUserId,
+		createdAt: plusDays(-2),
+		updatedAt: plusDays(-2),
+	},
+] as const
+
+const treasuryBankAccountSeedTemplates = [
+	{
+		accountName: "Treasury Operating Account",
+		bankName: "Land Bank of the Philippines",
+		accountNo: `LBP-${currentFiscalYear}-0001`,
+		currencyCode: "PHP",
+		currentBalance: "1586500.00",
+		lastStatementDate: plusDays(-1),
+		status: "Active",
+		createdAt: plusDays(-30),
+		updatedAt: plusDays(-1),
+	},
+	{
+		accountName: "Trust Fund Settlement Account",
+		bankName: "Development Bank of the Philippines",
+		accountNo: `DBP-${currentFiscalYear}-0001`,
+		currencyCode: "PHP",
+		currentBalance: "545000.00",
+		lastStatementDate: plusDays(-2),
+		status: "Active",
+		createdAt: plusDays(-25),
+		updatedAt: plusDays(-2),
+	},
+] as const
+
+const treasuryBankTransactionSeedTemplates = [
+	{
+		bankAccountNo: `LBP-${currentFiscalYear}-0001`,
+		transactionDate: plusDays(-18),
+		description: "Business permit collections sweep",
+		debitAmount: "0.00",
+		creditAmount: "780000.00",
+		referenceNo: "RC-2026-0001",
+		glAccountCode: "40201010",
+		isReconciled: true,
+		createdAt: plusDays(-18),
+		updatedAt: plusDays(-18),
+	},
+	{
+		bankAccountNo: `LBP-${currentFiscalYear}-0001`,
+		transactionDate: plusDays(-12),
+		description: "Office supplies disbursement through current account",
+		debitAmount: "48500.00",
+		creditAmount: "0.00",
+		referenceNo: `JE-${currentFiscalYear}-0001`,
+		glAccountCode: "10101010",
+		isReconciled: true,
+		createdAt: plusDays(-12),
+		updatedAt: plusDays(-12),
+	},
+	{
+		bankAccountNo: `LBP-${currentFiscalYear}-0001`,
+		transactionDate: plusDays(-9),
+		description: "Midyear operations fuel settlement",
+		debitAmount: "145000.00",
+		creditAmount: "0.00",
+		referenceNo: "ER-2026-0001",
+		glAccountCode: "50211990",
+		isReconciled: false,
+		createdAt: plusDays(-9),
+		updatedAt: plusDays(-9),
+	},
+	{
+		bankAccountNo: `DBP-${currentFiscalYear}-0001`,
+		transactionDate: plusDays(-11),
+		description: "Trust fund release for network upgrade",
+		debitAmount: "0.00",
+		creditAmount: "185000.00",
+		referenceNo: "FR-2026-0001",
+		glAccountCode: "10605040",
+		isReconciled: false,
+		createdAt: plusDays(-11),
+		updatedAt: plusDays(-11),
+	},
+	{
+		bankAccountNo: `DBP-${currentFiscalYear}-0001`,
+		transactionDate: plusDays(-2),
+		description: "Imported deposit batch from statement upload",
+		debitAmount: "0.00",
+		creditAmount: "120000.00",
+		referenceNo: null,
+		glAccountCode: null,
+		isReconciled: false,
 		createdAt: plusDays(-2),
 		updatedAt: plusDays(-2),
 	},
@@ -6546,6 +6636,72 @@ async function bootstrapDatabase() {
 				recordedById: payment.recordedById,
 				createdAt: payment.createdAt,
 				updatedAt: payment.updatedAt,
+			}
+		})
+	)
+
+	const insertedTreasuryBankAccounts = await db
+		.insert(treasuryBankAccounts)
+		.values(
+			treasuryBankAccountSeedTemplates.map(account => ({
+				accountName: account.accountName,
+				bankName: account.bankName,
+				accountNo: account.accountNo,
+				currencyCode: account.currencyCode,
+				currentBalance: account.currentBalance,
+				lastStatementDate: account.lastStatementDate,
+				status: account.status,
+				createdAt: account.createdAt,
+				updatedAt: account.updatedAt,
+			}))
+		)
+		.returning({ id: treasuryBankAccounts.id, accountNo: treasuryBankAccounts.accountNo })
+	const treasuryBankAccountIdByNo = new Map(
+		insertedTreasuryBankAccounts.map(account => [account.accountNo, account.id] as const)
+	)
+
+	const treasuryGlAccountCodes = Array.from(
+		new Set(
+			treasuryBankTransactionSeedTemplates.flatMap(transaction =>
+				transaction.glAccountCode ? [transaction.glAccountCode] : []
+			)
+		)
+	)
+	const treasuryGlAccountRows =
+		treasuryGlAccountCodes.length > 0
+			? await db
+					.select({ id: financeChartAccounts.id, accountCode: financeChartAccounts.accountCode })
+					.from(financeChartAccounts)
+					.where(inArray(financeChartAccounts.accountCode, treasuryGlAccountCodes))
+			: []
+	const treasuryGlAccountIdByCode = new Map(
+		treasuryGlAccountRows.map(account => [account.accountCode, account.id] as const)
+	)
+
+	for (const accountCode of treasuryGlAccountCodes) {
+		if (!treasuryGlAccountIdByCode.has(accountCode)) {
+			throw new Error(`Missing seeded Treasury chart account for ${accountCode}`)
+		}
+	}
+
+	await db.insert(treasuryBankTransactions).values(
+		treasuryBankTransactionSeedTemplates.flatMap(transaction => {
+			const bankAccountId = treasuryBankAccountIdByNo.get(transaction.bankAccountNo)
+			if (!bankAccountId) return []
+
+			return {
+				bankAccountId,
+				transactionDate: transaction.transactionDate,
+				description: transaction.description,
+				debitAmount: transaction.debitAmount,
+				creditAmount: transaction.creditAmount,
+				referenceNo: transaction.referenceNo,
+				glAccountId: transaction.glAccountCode
+					? (treasuryGlAccountIdByCode.get(transaction.glAccountCode) ?? null)
+					: null,
+				isReconciled: transaction.isReconciled,
+				createdAt: transaction.createdAt,
+				updatedAt: transaction.updatedAt,
 			}
 		})
 	)
