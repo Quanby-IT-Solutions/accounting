@@ -2,7 +2,6 @@ import { defineRelations, sql } from "drizzle-orm"
 import { index, pgEnum, primaryKey } from "drizzle-orm/pg-core"
 
 import { createTable } from "./utils/table.js"
-import { create } from "node:domain"
 
 // ============================================================================
 // ENUMS
@@ -47,7 +46,9 @@ function createFinanceRecordTable(tableName: string) {
 			id: t.serial("id").primaryKey(),
 			referenceNo: t.text("reference_no").notNull().unique(),
 			title: t.text("title").notNull(),
-			departmentId: t.text("department_id").references(() => departments.id, { onDelete: "set null" }),
+			departmentId: t
+				.text("department_id")
+				.references(() => departments.id, { onDelete: "set null" }),
 			departmentName: t.text("department_name").notNull(),
 			fiscalYear: t.text("fiscal_year").notNull(),
 			preparedBy: t.text("prepared_by").notNull(),
@@ -75,7 +76,7 @@ function createFinanceRecordTable(tableName: string) {
 			index(`${tableName}_fiscal_year_idx`).on(t.fiscalYear),
 			index(`${tableName}_department_idx`).on(t.departmentName),
 			index(`${tableName}_source_doc_idx`).on(t.sourceDocumentType, t.sourceDocumentNo),
-		],
+		]
 	)
 }
 
@@ -83,7 +84,7 @@ function createFinanceLineItemsTable(
 	tableName: string,
 	recordsTable: {
 		id: unknown
-	},
+	}
 ) {
 	return createTable(
 		tableName,
@@ -107,7 +108,7 @@ function createFinanceLineItemsTable(
 			index(`${tableName}_record_idx`).on(t.recordId),
 			index(`${tableName}_record_line_idx`).on(t.recordId, t.lineNo),
 			index(`${tableName}_account_idx`).on(t.accountCode),
-		],
+		]
 	)
 }
 
@@ -184,14 +185,19 @@ export const inventoryBatches = createTable("inventory_batches", t => ({
 
 	// Requirement 2.10: Monthly depreciation audit trail
 	// JSON array of { period, runDate, monthlyDepreciation, accumulatedToDate, bookValue, postedBy }
-	depreciationTrail: t.jsonb("depreciation_trail").$type<Array<{
-		period: string
-		runDate: string
-		monthlyDepreciation: number
-		accumulatedToDate: number
-		bookValue: number
-		postedBy: string
-	}>>().default([]),
+	depreciationTrail: t
+		.jsonb("depreciation_trail")
+		.$type<
+			Array<{
+				period: string
+				runDate: string
+				monthlyDepreciation: number
+				accumulatedToDate: number
+				bookValue: number
+				postedBy: string
+			}>
+		>()
+		.default([]),
 
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -226,6 +232,12 @@ export const users = createTable("users", t => ({
 	twoFactorEnabled: t.boolean("two_factor_enabled").default(false).notNull(),
 	lastSeen: t.timestamp("last_seen", { mode: "date" }),
 	isSuspended: t.boolean("is_suspended").default(false).notNull(),
+	failedLoginCount: t.integer("failed_login_count").notNull().default(0),
+	lockedAt: t.timestamp("locked_at", { mode: "date" }),
+	lastLoginAt: t.timestamp("last_login_at", { mode: "date" }),
+	dormantFlaggedAt: t.timestamp("dormant_flagged_at", { mode: "date" }),
+	passwordExpiresAt: t.timestamp("password_expires_at", { mode: "date" }),
+	mustChangePassword: t.boolean("must_change_password").notNull().default(true),
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
@@ -292,17 +304,14 @@ export const accounts = createTable(
 	]
 )
 
-export const clients = createTable(
-	"clients", t => ({
+export const clients = createTable("clients", t => ({
 	id: t.text("id").primaryKey(),
 	business_permit_id: t.text("business_permit_id").notNull(),
 	business_name: t.text("business_name").notNull(),
-	business_category: t.text("business_category").notNull(),	
+	business_category: t.text("business_category").notNull(),
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-	})
-
-)
+}))
 
 export const verifications = createTable(
 	"verifications",
@@ -515,7 +524,7 @@ export const financeFundSources = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("finance_fund_sources_name_idx").on(t.name)],
+	t => [index("finance_fund_sources_name_idx").on(t.name)]
 )
 
 export const financeChartAccounts = createTable(
@@ -529,43 +538,238 @@ export const financeChartAccounts = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("finance_chart_accounts_title_idx").on(t.title)],
+	t => [index("finance_chart_accounts_title_idx").on(t.title)]
 )
 
 export const budgetProposalRecords = createFinanceRecordTable("budget_proposal_records")
 export const budgetProposalLineItems = createFinanceLineItemsTable(
 	"budget_proposal_line_items",
-	budgetProposalRecords,
+	budgetProposalRecords
 )
 
-export const budgetAllocationRecords = createFinanceRecordTable("budget_allocation_records")
+export const budgetAllocationRecords = createTable(
+	"budget_allocation_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		title: t.text("title").notNull(),
+		departmentId: t
+			.text("department_id")
+			.references(() => departments.id, { onDelete: "set null" }),
+		departmentName: t.text("department_name").notNull(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		preparedBy: t.text("prepared_by").notNull(),
+		preparedByDesignation: t.text("prepared_by_designation"),
+		reviewedBy: t.text("reviewed_by"),
+		reviewedByDesignation: t.text("reviewed_by_designation"),
+		approvedBy: t.text("approved_by"),
+		approvedByDesignation: t.text("approved_by_designation"),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceDocumentNo: t.text("source_document_no"),
+		sourceProposalRef: t.text("source_proposal_ref"),
+		status: lguFmsStatusEnum("status").notNull().default("Draft"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		submittedAt: t.timestamp("submitted_at", { mode: "date" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
+		releasedAt: t.timestamp("released_at", { mode: "date" }),
+		auditedAt: t.timestamp("audited_at", { mode: "date" }),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("budget_allocation_records_status_idx").on(t.status),
+		index("budget_allocation_records_fiscal_year_idx").on(t.fiscalYear),
+		index("budget_allocation_records_department_idx").on(t.departmentName),
+		index("budget_allocation_records_source_doc_idx").on(t.sourceDocumentType, t.sourceDocumentNo),
+	]
+)
 export const budgetAllocationLineItems = createFinanceLineItemsTable(
 	"budget_allocation_line_items",
-	budgetAllocationRecords,
+	budgetAllocationRecords
 )
 
-export const fundReleaseRecords = createFinanceRecordTable("fund_release_records")
+export const fundReleaseRecords = createTable(
+	"fund_release_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		title: t.text("title").notNull(),
+		departmentId: t
+			.text("department_id")
+			.references(() => departments.id, { onDelete: "set null" }),
+		departmentName: t.text("department_name").notNull(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		preparedBy: t.text("prepared_by").notNull(),
+		preparedByDesignation: t.text("prepared_by_designation"),
+		reviewedBy: t.text("reviewed_by"),
+		reviewedByDesignation: t.text("reviewed_by_designation"),
+		approvedBy: t.text("approved_by"),
+		approvedByDesignation: t.text("approved_by_designation"),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceDocumentNo: t.text("source_document_no"),
+		sourceAllocationRef: t.text("source_allocation_ref"),
+		linkedPrNo: t.text("linked_pr_no"),
+		status: lguFmsStatusEnum("status").notNull().default("Draft"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		submittedAt: t.timestamp("submitted_at", { mode: "date" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
+		releasedAt: t.timestamp("released_at", { mode: "date" }),
+		auditedAt: t.timestamp("audited_at", { mode: "date" }),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("fund_release_records_status_idx").on(t.status),
+		index("fund_release_records_fiscal_year_idx").on(t.fiscalYear),
+		index("fund_release_records_department_idx").on(t.departmentName),
+		index("fund_release_records_source_doc_idx").on(t.sourceDocumentType, t.sourceDocumentNo),
+	]
+)
 export const fundReleaseLineItems = createFinanceLineItemsTable(
 	"fund_release_line_items",
-	fundReleaseRecords,
+	fundReleaseRecords
 )
 
-export const revenueCollectionRecords = createFinanceRecordTable("revenue_collection_records")
+export const revenueCollectionRecords = createTable(
+	"revenue_collection_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		title: t.text("title").notNull(),
+		departmentId: t
+			.text("department_id")
+			.references(() => departments.id, { onDelete: "set null" }),
+		departmentName: t.text("department_name").notNull(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		preparedBy: t.text("prepared_by").notNull(),
+		preparedByDesignation: t.text("prepared_by_designation"),
+		reviewedBy: t.text("reviewed_by"),
+		reviewedByDesignation: t.text("reviewed_by_designation"),
+		approvedBy: t.text("approved_by"),
+		approvedByDesignation: t.text("approved_by_designation"),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceDocumentNo: t.text("source_document_no"),
+		collectionSource: t.text("collection_source"),
+		accountableOffice: t.text("accountable_office"),
+		status: lguFmsStatusEnum("status").notNull().default("Draft"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		submittedAt: t.timestamp("submitted_at", { mode: "date" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
+		releasedAt: t.timestamp("released_at", { mode: "date" }),
+		auditedAt: t.timestamp("audited_at", { mode: "date" }),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("revenue_collection_records_status_idx").on(t.status),
+		index("revenue_collection_records_fiscal_year_idx").on(t.fiscalYear),
+		index("revenue_collection_records_department_idx").on(t.departmentName),
+		index("revenue_collection_records_source_doc_idx").on(t.sourceDocumentType, t.sourceDocumentNo),
+	]
+)
 export const revenueCollectionLineItems = createFinanceLineItemsTable(
 	"revenue_collection_line_items",
-	revenueCollectionRecords,
+	revenueCollectionRecords
 )
 
-export const expenditureReportRecords = createFinanceRecordTable("expenditure_report_records")
+export const expenditureReportRecords = createTable(
+	"expenditure_report_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		title: t.text("title").notNull(),
+		departmentId: t
+			.text("department_id")
+			.references(() => departments.id, { onDelete: "set null" }),
+		departmentName: t.text("department_name").notNull(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		preparedBy: t.text("prepared_by").notNull(),
+		preparedByDesignation: t.text("prepared_by_designation"),
+		reviewedBy: t.text("reviewed_by"),
+		reviewedByDesignation: t.text("reviewed_by_designation"),
+		approvedBy: t.text("approved_by"),
+		approvedByDesignation: t.text("approved_by_designation"),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceDocumentNo: t.text("source_document_no"),
+		linkedFundReleaseRef: t.text("linked_fund_release_ref"),
+		linkedPoNo: t.text("linked_po_no"),
+		status: lguFmsStatusEnum("status").notNull().default("Draft"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		submittedAt: t.timestamp("submitted_at", { mode: "date" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
+		releasedAt: t.timestamp("released_at", { mode: "date" }),
+		auditedAt: t.timestamp("audited_at", { mode: "date" }),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("expenditure_report_records_status_idx").on(t.status),
+		index("expenditure_report_records_fiscal_year_idx").on(t.fiscalYear),
+		index("expenditure_report_records_department_idx").on(t.departmentName),
+		index("expenditure_report_records_source_doc_idx").on(t.sourceDocumentType, t.sourceDocumentNo),
+	]
+)
 export const expenditureReportLineItems = createFinanceLineItemsTable(
 	"expenditure_report_line_items",
-	expenditureReportRecords,
+	expenditureReportRecords
 )
 
-export const auditReportRecords = createFinanceRecordTable("audit_report_records")
+export const auditReportRecords = createTable(
+	"audit_report_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		title: t.text("title").notNull(),
+		departmentId: t
+			.text("department_id")
+			.references(() => departments.id, { onDelete: "set null" }),
+		departmentName: t.text("department_name").notNull(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		preparedBy: t.text("prepared_by").notNull(),
+		preparedByDesignation: t.text("prepared_by_designation"),
+		reviewedBy: t.text("reviewed_by"),
+		reviewedByDesignation: t.text("reviewed_by_designation"),
+		approvedBy: t.text("approved_by"),
+		approvedByDesignation: t.text("approved_by_designation"),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceDocumentNo: t.text("source_document_no"),
+		observationType: t.text("observation_type"),
+		linkedExpenditureRef: t.text("linked_expenditure_ref"),
+		resolutionStatus: t.text("resolution_status"),
+		status: lguFmsStatusEnum("status").notNull().default("Draft"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		submittedAt: t.timestamp("submitted_at", { mode: "date" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
+		releasedAt: t.timestamp("released_at", { mode: "date" }),
+		auditedAt: t.timestamp("audited_at", { mode: "date" }),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("audit_report_records_status_idx").on(t.status),
+		index("audit_report_records_fiscal_year_idx").on(t.fiscalYear),
+		index("audit_report_records_department_idx").on(t.departmentName),
+		index("audit_report_records_source_doc_idx").on(t.sourceDocumentType, t.sourceDocumentNo),
+	]
+)
 export const auditReportLineItems = createFinanceLineItemsTable(
 	"audit_report_line_items",
-	auditReportRecords,
+	auditReportRecords
 )
 
 export const lguFmsRecords = createTable(
@@ -624,6 +828,866 @@ export const lguFmsLineItems = createTable(
 	t => [
 		index("lgu_fms_line_items_record_idx").on(t.recordId),
 		index("lgu_fms_line_items_record_line_idx").on(t.recordId, t.lineNo),
+	]
+)
+
+// ============================================================================
+// FMIS EXPANSION FOUNDATION TABLES
+// ============================================================================
+
+export const glCurrencies = createTable(
+	"gl_currencies",
+	t => ({
+		currencyCode: t.text("currency_code").primaryKey(),
+		name: t.text("name").notNull(),
+		exchangeRateToPhp: t
+			.numeric("exchange_rate_to_php", { precision: 16, scale: 6 })
+			.notNull()
+			.default("1"),
+		isBase: t.boolean("is_base").notNull().default(false),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("gl_currencies_active_idx").on(t.isActive)]
+)
+
+export const glPeriods = createTable(
+	"gl_periods",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		periodNo: t.integer("period_no").notNull(),
+		label: t.text("label").notNull(),
+		status: t.text("status").notNull().default("Open"),
+		closedAt: t.timestamp("closed_at", { mode: "date" }),
+		closedById: t.text("closed_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("gl_periods_fiscal_period_idx").on(t.fiscalYear, t.periodNo),
+		index("gl_periods_status_idx").on(t.status),
+	]
+)
+
+export const glJournalEntries = createTable(
+	"gl_journal_entries",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		entryDate: t.timestamp("entry_date", { mode: "date" }).notNull(),
+		description: t.text("description").notNull(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		period: t.text("period").notNull(),
+		currencyCode: t.text("currency_code").references(() => glCurrencies.currencyCode),
+		exchangeRate: t.numeric("exchange_rate", { precision: 16, scale: 6 }).notNull().default("1"),
+		status: t.text("status").notNull().default("Draft"),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("gl_journal_entries_status_idx").on(t.status),
+		index("gl_journal_entries_period_idx").on(t.period),
+		index("gl_journal_entries_fiscal_year_idx").on(t.fiscalYear),
+	]
+)
+
+export const glJournalEntryLines = createTable(
+	"gl_journal_entry_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		entryId: t
+			.integer("entry_id")
+			.notNull()
+			.references(() => glJournalEntries.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		accountId: t.integer("account_id").references(() => financeChartAccounts.id),
+		debitAmount: t.numeric("debit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		creditAmount: t.numeric("credit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		currencyAmount: t
+			.numeric("currency_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("gl_journal_entry_lines_entry_idx").on(t.entryId),
+		index("gl_journal_entry_lines_entry_line_idx").on(t.entryId, t.lineNo),
+		index("gl_journal_entry_lines_account_idx").on(t.accountId),
+	]
+)
+
+export const apInvoices = createTable(
+	"ap_invoices",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		invoiceNo: t.text("invoice_no").notNull().unique(),
+		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+		poReference: t.text("po_reference"),
+		invoiceDate: t.timestamp("invoice_date", { mode: "date" }),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		status: t.text("status").notNull().default("Pending"),
+		fiscalYear: t.text("fiscal_year"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ap_invoices_status_idx").on(t.status),
+		index("ap_invoices_supplier_idx").on(t.supplierId),
+		index("ap_invoices_due_date_idx").on(t.dueDate),
+	]
+)
+
+export const apInvoiceLines = createTable(
+	"ap_invoice_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => apInvoices.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		description: t.text("description").notNull(),
+		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
+		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
+		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ap_invoice_lines_invoice_idx").on(t.invoiceId),
+		index("ap_invoice_lines_invoice_line_idx").on(t.invoiceId, t.lineNo),
+	]
+)
+
+export const apPayments = createTable(
+	"ap_payments",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		paymentDate: t.timestamp("payment_date", { mode: "date" }),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => apInvoices.id, { onDelete: "cascade" }),
+		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
+		paymentMethod: t.text("payment_method"),
+		bankReference: t.text("bank_reference"),
+		recordedById: t.text("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ap_payments_invoice_idx").on(t.invoiceId),
+		index("ap_payments_date_idx").on(t.paymentDate),
+	]
+)
+
+export const arInvoices = createTable(
+	"ar_invoices",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		invoiceNo: t.text("invoice_no").notNull().unique(),
+		memberCustomerName: t.text("member_customer_name").notNull(),
+		creditLimit: t.numeric("credit_limit", { precision: 16, scale: 2 }).notNull().default("0"),
+		invoiceDate: t.timestamp("invoice_date", { mode: "date" }),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		paymentTerms: t.text("payment_terms"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
+		status: t.text("status").notNull().default("Draft"),
+		fiscalYear: t.text("fiscal_year"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ar_invoices_status_idx").on(t.status),
+		index("ar_invoices_due_date_idx").on(t.dueDate),
+		index("ar_invoices_fiscal_year_idx").on(t.fiscalYear),
+	]
+)
+
+export const arInvoiceLines = createTable(
+	"ar_invoice_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => arInvoices.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		description: t.text("description").notNull(),
+		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
+		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
+		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ar_invoice_lines_invoice_idx").on(t.invoiceId),
+		index("ar_invoice_lines_invoice_line_idx").on(t.invoiceId, t.lineNo),
+	]
+)
+
+export const arPayments = createTable(
+	"ar_payments",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		paymentDate: t.timestamp("payment_date", { mode: "date" }),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => arInvoices.id, { onDelete: "cascade" }),
+		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
+		paymentMethod: t.text("payment_method"),
+		receiptNo: t.text("receipt_no"),
+		recordedById: t.text("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ar_payments_invoice_idx").on(t.invoiceId),
+		index("ar_payments_date_idx").on(t.paymentDate),
+	]
+)
+
+export const treasuryBankAccounts = createTable(
+	"treasury_bank_accounts",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		accountName: t.text("account_name").notNull(),
+		bankName: t.text("bank_name").notNull(),
+		accountNo: t.text("account_no").notNull(),
+		currencyCode: t
+			.text("currency_code")
+			.references(() => glCurrencies.currencyCode, { onDelete: "set null" }),
+		currentBalance: t
+			.numeric("current_balance", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		lastStatementDate: t.timestamp("last_statement_date", { mode: "date" }),
+		status: t.text("status").notNull().default("Active"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("treasury_bank_accounts_status_idx").on(t.status),
+		index("treasury_bank_accounts_bank_name_idx").on(t.bankName),
+	]
+)
+
+export const treasuryBankTransactions = createTable(
+	"treasury_bank_transactions",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		bankAccountId: t
+			.integer("bank_account_id")
+			.notNull()
+			.references(() => treasuryBankAccounts.id, { onDelete: "cascade" }),
+		transactionDate: t.timestamp("transaction_date", { mode: "date" }).notNull(),
+		description: t.text("description").notNull(),
+		debitAmount: t.numeric("debit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		creditAmount: t.numeric("credit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		referenceNo: t.text("reference_no"),
+		glAccountId: t
+			.integer("gl_account_id")
+			.references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		isReconciled: t.boolean("is_reconciled").notNull().default(false),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("treasury_bank_transactions_account_idx").on(t.bankAccountId),
+		index("treasury_bank_transactions_date_idx").on(t.transactionDate),
+		index("treasury_bank_transactions_reconciled_idx").on(t.isReconciled),
+	]
+)
+
+export const taxTypes = createTable(
+	"tax_types",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		code: t.text("code").notNull().unique(),
+		name: t.text("name").notNull(),
+		rate: t.numeric("rate", { precision: 10, scale: 4 }).notNull().default("0"),
+		applicability: t.text("applicability").notNull().default("All"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("tax_types_active_idx").on(t.isActive)]
+)
+
+export const taxScheduleTemplates = createTable(
+	"tax_schedule_templates",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		name: t.text("name").notNull(),
+		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id),
+		applicableAccountCodes: t
+			.text("applicable_account_codes")
+			.array()
+			.notNull()
+			.default(sql`ARRAY[]::text[]`),
+		description: t.text("description"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("tax_schedule_templates_tax_type_idx").on(t.taxTypeId),
+		index("tax_schedule_templates_active_idx").on(t.isActive),
+	]
+)
+
+export const taxComputationRecords = createTable(
+	"tax_computation_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		period: t.text("period").notNull(),
+		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id),
+		taxableAmount: t.numeric("taxable_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		computedTax: t.numeric("computed_tax", { precision: 16, scale: 2 }).notNull().default("0"),
+		adjustments: t.numeric("adjustments", { precision: 16, scale: 2 }).notNull().default("0"),
+		finalTax: t.numeric("final_tax", { precision: 16, scale: 2 }).notNull().default("0"),
+		status: t.text("status").notNull().default("Draft"),
+		fiscalYear: t.text("fiscal_year"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("tax_computation_records_period_idx").on(t.period),
+		index("tax_computation_records_tax_type_idx").on(t.taxTypeId),
+		index("tax_computation_records_status_idx").on(t.status),
+	]
+)
+
+export const reconciliationSessions = createTable(
+	"reconciliation_sessions",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		period: t.text("period").notNull(),
+		dataSource: t.text("data_source").notNull(),
+		importDate: t.timestamp("import_date", { mode: "date" }).defaultNow().notNull(),
+		status: t.text("status").notNull().default("InProgress"),
+		completedById: t.text("completed_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("reconciliation_sessions_period_idx").on(t.period),
+		index("reconciliation_sessions_status_idx").on(t.status),
+	]
+)
+
+export const reconciliationItems = createTable(
+	"reconciliation_items",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		sessionId: t
+			.integer("session_id")
+			.notNull()
+			.references(() => reconciliationSessions.id, { onDelete: "cascade" }),
+		internalRef: t.text("internal_ref"),
+		externalRef: t.text("external_ref"),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		matchStatus: t.text("match_status").notNull().default("Unmatched"),
+		resolutionNotes: t.text("resolution_notes"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("reconciliation_items_session_idx").on(t.sessionId),
+		index("reconciliation_items_match_status_idx").on(t.matchStatus),
+	]
+)
+
+export const billingRecords = createTable(
+	"billing_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		billNo: t.text("bill_no").notNull().unique(),
+		payeeName: t.text("payee_name").notNull(),
+		fundCode: t.text("fund_code").notNull(),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		amountCollected: t
+			.numeric("amount_collected", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		paymentReferenceNo: t.text("payment_reference_no"),
+		status: t.text("status").notNull().default("Draft"),
+		fiscalYear: t.text("fiscal_year"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("billing_records_status_idx").on(t.status),
+		index("billing_records_due_date_idx").on(t.dueDate),
+		index("billing_records_fund_code_idx").on(t.fundCode),
+	]
+)
+
+export const billingRecordLines = createTable(
+	"billing_record_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		billingRecordId: t
+			.integer("billing_record_id")
+			.notNull()
+			.references(() => billingRecords.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		description: t.text("description").notNull(),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("billing_record_lines_record_idx").on(t.billingRecordId),
+		index("billing_record_lines_record_line_idx").on(t.billingRecordId, t.lineNo),
+	]
+)
+
+export const billingCollections = createTable(
+	"billing_collections",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		billingRecordId: t
+			.integer("billing_record_id")
+			.notNull()
+			.references(() => billingRecords.id, { onDelete: "cascade" }),
+		collectionDate: t.timestamp("collection_date", { mode: "date" }),
+		amountCollected: t
+			.numeric("amount_collected", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		paymentMethod: t.text("payment_method"),
+		receiptNo: t.text("receipt_no"),
+		recordedById: t.text("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("billing_collections_record_idx").on(t.billingRecordId),
+		index("billing_collections_date_idx").on(t.collectionDate),
+	]
+)
+
+export const biDashboardWidgets = createTable(
+	"bi_dashboard_widgets",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		userId: t
+			.text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		widgetType: t.text("widget_type").notNull(),
+		title: t.text("title").notNull(),
+		config: t
+			.jsonb("config")
+			.$type<Record<string, unknown>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+		positionOrder: t.integer("position_order").notNull().default(0),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("bi_dashboard_widgets_user_idx").on(t.userId),
+		index("bi_dashboard_widgets_active_idx").on(t.isActive),
+	]
+)
+
+export const biKpiDefinitions = createTable(
+	"bi_kpi_definitions",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		name: t.text("name").notNull(),
+		metricType: t.text("metric_type").notNull(),
+		targetValue: t.numeric("target_value", { precision: 16, scale: 2 }).notNull().default("0"),
+		unit: t.text("unit"),
+		description: t.text("description"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("bi_kpi_definitions_active_idx").on(t.isActive)]
+)
+
+export const biAnnotations = createTable(
+	"bi_annotations",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		widgetId: t
+			.integer("widget_id")
+			.references(() => biDashboardWidgets.id, { onDelete: "set null" }),
+		kpiId: t.integer("kpi_id").references(() => biKpiDefinitions.id, { onDelete: "set null" }),
+		userId: t
+			.text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		comment: t.text("comment").notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("bi_annotations_widget_idx").on(t.widgetId),
+		index("bi_annotations_kpi_idx").on(t.kpiId),
+		index("bi_annotations_user_idx").on(t.userId),
+	]
+)
+
+export const obligationRequests = createTable(
+	"obligation_requests",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		obrNo: t.text("obr_no").notNull().unique(),
+		prReference: t.text("pr_reference"),
+		departmentId: t
+			.text("department_id")
+			.references(() => departments.id, { onDelete: "set null" }),
+		purpose: t.text("purpose").notNull(),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		requiredDate: t.timestamp("required_date", { mode: "date" }),
+		status: t.text("status").notNull().default("Draft"),
+		fiscalYear: t.text("fiscal_year"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("obligation_requests_status_idx").on(t.status),
+		index("obligation_requests_department_idx").on(t.departmentId),
+		index("obligation_requests_fiscal_year_idx").on(t.fiscalYear),
+	]
+)
+
+export const supplyPurchaseOrders = createTable(
+	"supply_purchase_orders",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		poNo: t.text("po_no").notNull().unique(),
+		prReference: t.text("pr_reference"),
+		obrReference: t.text("obr_reference"),
+		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		expectedDeliveryDate: t.timestamp("expected_delivery_date", { mode: "date" }),
+		status: t.text("status").notNull().default("Pending"),
+		fiscalYear: t.text("fiscal_year"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("supply_purchase_orders_status_idx").on(t.status),
+		index("supply_purchase_orders_supplier_idx").on(t.supplierId),
+		index("supply_purchase_orders_fiscal_year_idx").on(t.fiscalYear),
+	]
+)
+
+export const supplyPurchaseOrderLines = createTable(
+	"supply_purchase_order_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		poId: t
+			.integer("po_id")
+			.notNull()
+			.references(() => supplyPurchaseOrders.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		itemDescription: t.text("item_description").notNull(),
+		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
+		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
+		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("supply_purchase_order_lines_po_idx").on(t.poId),
+		index("supply_purchase_order_lines_po_line_idx").on(t.poId, t.lineNo),
+	]
+)
+
+export const inspectionPurchaseOrders = createTable(
+	"inspection_purchase_orders",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		inspectionPoNo: t.text("inspection_po_no").notNull().unique(),
+		supplyPoId: t
+			.integer("supply_po_id")
+			.notNull()
+			.references(() => supplyPurchaseOrders.id, { onDelete: "cascade" }),
+		inspectorName: t.text("inspector_name"),
+		inspectionDate: t.timestamp("inspection_date", { mode: "date" }),
+		findings: t.text("findings"),
+		status: t.text("status").notNull().default("PendingInspection"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("inspection_purchase_orders_supply_po_idx").on(t.supplyPoId),
+		index("inspection_purchase_orders_status_idx").on(t.status),
+	]
+)
+
+export const deliveryReceipts = createTable(
+	"delivery_receipts",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		drNo: t.text("dr_no").notNull().unique(),
+		poId: t
+			.integer("po_id")
+			.notNull()
+			.references(() => supplyPurchaseOrders.id, { onDelete: "cascade" }),
+		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+		deliveryDate: t.timestamp("delivery_date", { mode: "date" }),
+		status: t.text("status").notNull().default("Draft"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("delivery_receipts_po_idx").on(t.poId),
+		index("delivery_receipts_status_idx").on(t.status),
+	]
+)
+
+export const deliveryReceiptLines = createTable(
+	"delivery_receipt_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		drId: t
+			.integer("dr_id")
+			.notNull()
+			.references(() => deliveryReceipts.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		itemDescription: t.text("item_description").notNull(),
+		quantityReceived: t
+			.numeric("quantity_received", { precision: 14, scale: 2 })
+			.notNull()
+			.default("0"),
+		condition: t.text("condition"),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("delivery_receipt_lines_dr_idx").on(t.drId),
+		index("delivery_receipt_lines_dr_line_idx").on(t.drId, t.lineNo),
+	]
+)
+
+export const assetRecords = createTable(
+	"asset_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		assetTag: t.text("asset_tag").notNull().unique(),
+		description: t.text("description").notNull(),
+		classification: t.text("classification"),
+		acquisitionDate: t.timestamp("acquisition_date", { mode: "date" }),
+		acquisitionCost: t
+			.numeric("acquisition_cost", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		usefulLifeMonths: t.integer("useful_life_months"),
+		linkedDrNo: t.text("linked_dr_no"),
+		status: t.text("status").notNull().default("Acquired"),
+		currentHolderId: t
+			.text("current_holder_id")
+			.references(() => users.id, { onDelete: "set null" }),
+		currentOfficeId: t
+			.text("current_office_id")
+			.references(() => offices.id, { onDelete: "set null" }),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("asset_records_status_idx").on(t.status),
+		index("asset_records_holder_idx").on(t.currentHolderId),
+		index("asset_records_office_idx").on(t.currentOfficeId),
+	]
+)
+
+export const assetLifecycleEvents = createTable(
+	"asset_lifecycle_events",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		assetId: t
+			.integer("asset_id")
+			.notNull()
+			.references(() => assetRecords.id, { onDelete: "cascade" }),
+		eventType: t.text("event_type").notNull(),
+		eventDate: t.timestamp("event_date", { mode: "date" }).notNull(),
+		fromHolderId: t.text("from_holder_id").references(() => users.id, { onDelete: "set null" }),
+		toHolderId: t.text("to_holder_id").references(() => users.id, { onDelete: "set null" }),
+		fromOfficeId: t.text("from_office_id").references(() => offices.id, { onDelete: "set null" }),
+		toOfficeId: t.text("to_office_id").references(() => offices.id, { onDelete: "set null" }),
+		reason: t.text("reason"),
+		condition: t.text("condition"),
+		recordedById: t.text("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("asset_lifecycle_events_asset_idx").on(t.assetId),
+		index("asset_lifecycle_events_event_type_idx").on(t.eventType),
+		index("asset_lifecycle_events_event_date_idx").on(t.eventDate),
+	]
+)
+
+export const assetDisposalRecords = createTable(
+	"asset_disposal_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		assetId: t
+			.integer("asset_id")
+			.notNull()
+			.references(() => assetRecords.id, { onDelete: "cascade" }),
+		disposalMethod: t.text("disposal_method"),
+		disposalDate: t.timestamp("disposal_date", { mode: "date" }),
+		appraisedValue: t
+			.numeric("appraised_value", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		disposalProceeds: t
+			.numeric("disposal_proceeds", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+		inspectionConfirmedById: t
+			.text("inspection_confirmed_by_id")
+			.references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("asset_disposal_records_asset_idx").on(t.assetId),
+		index("asset_disposal_records_date_idx").on(t.disposalDate),
+	]
+)
+
+export const systemConfigEntries = createTable(
+	"system_config_entries",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		configKey: t.text("config_key").notNull().unique(),
+		configValue: t.text("config_value"),
+		configGroup: t.text("config_group"),
+		label: t.text("label"),
+		description: t.text("description"),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("system_config_entries_group_idx").on(t.configGroup)]
+)
+
+export const referenceTableEntries = createTable(
+	"reference_table_entries",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		tableName: t.text("table_name").notNull(),
+		entryCode: t.text("entry_code").notNull(),
+		entryLabel: t.text("entry_label").notNull(),
+		sortOrder: t.integer("sort_order").notNull().default(0),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("reference_table_entries_table_idx").on(t.tableName),
+		index("reference_table_entries_active_idx").on(t.isActive),
+	]
+)
+
+export const integrationConfigs = createTable(
+	"integration_configs",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		systemName: t.text("system_name").notNull(),
+		endpointUrl: t.text("endpoint_url").notNull(),
+		authMethod: t.text("auth_method").notNull(),
+		authConfig: t
+			.jsonb("auth_config")
+			.$type<Record<string, unknown>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+		lastSyncAt: t.timestamp("last_sync_at", { mode: "date" }),
+		lastSyncStatus: t.text("last_sync_status"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("integration_configs_system_idx").on(t.systemName),
+		index("integration_configs_active_idx").on(t.isActive),
+	]
+)
+
+export const integrationApiLogs = createTable(
+	"integration_api_logs",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		integrationId: t
+			.integer("integration_id")
+			.notNull()
+			.references(() => integrationConfigs.id, { onDelete: "cascade" }),
+		calledAt: t.timestamp("called_at", { mode: "date" }).defaultNow().notNull(),
+		direction: t.text("direction").notNull(),
+		statusCode: t.integer("status_code"),
+		payloadSummary: t.text("payload_summary"),
+		durationMs: t.integer("duration_ms"),
+	}),
+	t => [
+		index("integration_api_logs_integration_idx").on(t.integrationId),
+		index("integration_api_logs_called_at_idx").on(t.calledAt),
+		index("integration_api_logs_status_code_idx").on(t.statusCode),
+	]
+)
+
+export const securityEvents = createTable(
+	"security_events",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		userId: t.text("user_id").references(() => users.id, { onDelete: "set null" }),
+		eventType: t.text("event_type").notNull(),
+		ipAddress: t.text("ip_address"),
+		terminalId: t.text("terminal_id"),
+		occurredAt: t.timestamp("occurred_at", { mode: "date" }).defaultNow().notNull(),
+		details: t
+			.jsonb("details")
+			.$type<Record<string, unknown>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+	}),
+	t => [
+		index("security_events_user_idx").on(t.userId),
+		index("security_events_event_type_idx").on(t.eventType),
+		index("security_events_occurred_at_idx").on(t.occurredAt),
+	]
+)
+
+export const passwordHistory = createTable(
+	"password_history",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		userId: t
+			.text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		passwordHash: t.text("password_hash").notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("password_history_user_idx").on(t.userId),
+		index("password_history_created_at_idx").on(t.createdAt),
 	]
 )
 
@@ -2156,6 +3220,44 @@ export const schema = Object.assign(
 		expenditureReportLineItems,
 		auditReportRecords,
 		auditReportLineItems,
+		glCurrencies,
+		glPeriods,
+		glJournalEntries,
+		glJournalEntryLines,
+		apInvoices,
+		apInvoiceLines,
+		apPayments,
+		arInvoices,
+		arInvoiceLines,
+		arPayments,
+		treasuryBankAccounts,
+		treasuryBankTransactions,
+		taxTypes,
+		taxScheduleTemplates,
+		taxComputationRecords,
+		reconciliationSessions,
+		reconciliationItems,
+		billingRecords,
+		billingRecordLines,
+		billingCollections,
+		biDashboardWidgets,
+		biKpiDefinitions,
+		biAnnotations,
+		obligationRequests,
+		supplyPurchaseOrders,
+		supplyPurchaseOrderLines,
+		inspectionPurchaseOrders,
+		deliveryReceipts,
+		deliveryReceiptLines,
+		assetRecords,
+		assetLifecycleEvents,
+		assetDisposalRecords,
+		systemConfigEntries,
+		referenceTableEntries,
+		integrationConfigs,
+		integrationApiLogs,
+		securityEvents,
+		passwordHistory,
 		lguFmsRecords,
 		lguFmsLineItems,
 		purchaseRequests,
