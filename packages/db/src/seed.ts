@@ -1,6 +1,6 @@
 /**
  * Complete database bootstrap data (expanded users and inventory items; 2FA intentionally left empty)
- * Run with: pnpm --filter @repo/db seed
+ * Run with: pnpm db:seed (repo root) or pnpm --filter @repo/db seed
  */
 
 import { randomBytes, randomUUID, scrypt as scryptCallback, type ScryptOptions } from "node:crypto"
@@ -126,6 +126,7 @@ import {
 	treasuryBankTransactions,
 	twoFactors,
 	userEsigns,
+	userRoleEnum,
 	users,
 	verifications,
 	wasteMaterialReportItems,
@@ -614,6 +615,13 @@ const coreUserRows = [
 		officeId: officeRows[4]?.id ?? null,
 	},
 ]
+
+const seededCoreRoles = new Set<string>(coreUserRows.map(user => user.role))
+const missingSeedRoles = userRoleEnum.enumValues.filter(role => !seededCoreRoles.has(role))
+
+if (missingSeedRoles.length > 0) {
+	throw new Error(`Seed script is missing core users for role(s): ${missingSeedRoles.join(", ")}`)
+}
 
 const generatedSupplyPeople = [
 	{ firstname: "Jerome", lastname: "Valdez", gender: "Male" },
