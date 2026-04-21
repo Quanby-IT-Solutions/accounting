@@ -19,7 +19,7 @@ function asString(value: unknown): string | null {
 }
 
 function mapAuthCodeToMessage(code: string): string | null {
-	if (code === "INVALID_EMAIL_OR_PASSWORD") return "Invalid email or password"
+	if (code === "INVALID_EMAIL_OR_PASSWORD") return "Invalid username and/or password"
 	if (code === "INVALID_EMAIL") return "Not a valid email"
 	if (code === "EMAIL_NOT_VERIFIED") return "Email is not verified"
 	if (code === "INTERNAL_SERVER_ERROR") return "Internal server error. Please try again."
@@ -60,7 +60,7 @@ function getAuthErrorMessage(error: unknown, fallback: string): string {
 	if (statusText) return statusText
 
 	const status = typeof record.status === "number" ? record.status : null
-	if (status === 401) return "Invalid email or password"
+	if (status === 401) return "Invalid username and/or password"
 	if (status === 400) return "Please check your input and try again"
 	if (status === 500) return "Internal server error. Please try again."
 
@@ -95,14 +95,14 @@ export function useLoginMutation() {
 			}
 			return result
 		},
-		onSuccess: async (result) => {
+		onSuccess: async result => {
 			const rawResult = asRecord((result as any)?.data)
 			if (rawResult?.twoFactorRedirect === true) {
 				return
 			}
 
 			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
-			
+
 			router.push("/dashboard" as Route)
 
 			router.refresh()

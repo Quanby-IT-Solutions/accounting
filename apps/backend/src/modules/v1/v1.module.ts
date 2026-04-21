@@ -23,6 +23,7 @@ import { NotificationsModule } from "./notifications/notifications.module"
 import { PagesModule } from "./pages/pages.module"
 import { ProcurementOpsModule } from "./procurement-ops/procurement-ops.module"
 import { ReconciliationModule } from "./reconciliation/reconciliation.module"
+import { SecurityEventsModule } from "./security-events/security-events.module"
 import { SuppliersModule } from "./suppliers/suppliers.module"
 import { SystemConfigurabilityModule } from "./system-configurability/system-configurability.module"
 import { TaxManagementModule } from "./tax-management/tax-management.module"
@@ -53,6 +54,7 @@ import { UsersModule } from "./users/users.module"
 		DocumentApprovalsModule,
 		DashboardSnapshotModule,
 		NotificationsModule,
+		SecurityEventsModule,
 		SuppliersModule,
 		SystemConfigurabilityModule,
 		TaxManagementModule,

@@ -4,10 +4,7 @@ import { z } from "zod"
 import { APP_ROLES, defaultAppRole } from "@repo/contracts"
 
 const createUserSchema = z.object({
-	email: z
-		.string()
-		.email()
-		.regex(/^[a-zA-Z0-9._%+-]+@gmail\.com$/i, "Only Gmail addresses are allowed"),
+	email: z.string().email(),
 	password: z.string().min(8, "Password must be at least 8 characters"),
 	name: z.string().min(1, "Name is required"),
 	image: z.string().optional(),

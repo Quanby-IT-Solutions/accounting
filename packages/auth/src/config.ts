@@ -1,14 +1,59 @@
+import { existsSync } from "node:fs"
+import { resolve } from "node:path"
 import { createEnv } from "@t3-oss/env-core"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
+import { APIError, createAuthMiddleware } from "better-auth/api"
 import { openAPI, twoFactor } from "better-auth/plugins"
-import { existsSync } from "node:fs"
-import { resolve } from "node:path"
+import { eq } from "drizzle-orm"
 import nodemailer from "nodemailer"
 import { z } from "zod"
 
 import { createDBClient } from "@repo/db/client"
-import { accounts, sessions, twoFactors, users, verifications } from "@repo/db/schema"
+import {
+	accounts,
+	securityEvents,
+	sessions,
+	twoFactors,
+	users,
+	verifications,
+} from "@repo/db/schema"
+
+const LOCKOUT_THRESHOLD = 3
+const SESSION_IDLE_TIMEOUT_SECONDS = 30 * 60
+const SESSION_REFRESH_SECONDS = 5 * 60
+type HeaderLike = { get(name: string): string | null } | undefined
+
+function buildGenericInvalidCredentialsError() {
+	return new APIError("UNAUTHORIZED", {
+		code: "INVALID_EMAIL_OR_PASSWORD",
+		message: "Invalid username and/or password",
+	})
+}
+
+function extractEmailFromBody(body: unknown) {
+	if (!body || typeof body !== "object") return null
+
+	const email = (body as Record<string, unknown>).email
+	if (typeof email !== "string") return null
+
+	const normalized = email.trim().toLowerCase()
+	return normalized.length > 0 ? normalized : null
+}
+
+function extractRequestIp(headers?: HeaderLike) {
+	if (!headers) return null
+
+	const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+	const realIp = headers.get("x-real-ip")?.trim()
+	const cfIp = headers.get("cf-connecting-ip")?.trim()
+	return forwarded || realIp || cfIp || null
+}
+
+function extractTerminalId(headers?: HeaderLike) {
+	if (!headers) return null
+	return headers.get("x-terminal-id")?.trim() || headers.get("user-agent")?.trim() || null
+}
 
 /**
  * Type-safe environment variable validation for Auth package
@@ -50,6 +95,41 @@ export const AUTH_BASE_PATH = "/auth"
  */
 export function createAuth(): ReturnType<typeof betterAuth> {
 	const db = createDBClient()
+
+	const logSecurityEvent = async (
+		eventType: string,
+		userId: string | null,
+		ipAddress: string | null,
+		terminalId: string | null,
+		details: Record<string, unknown> = {}
+	) => {
+		await db.insert(securityEvents).values({
+			userId,
+			eventType,
+			ipAddress,
+			terminalId,
+			occurredAt: new Date(),
+			details: JSON.parse(JSON.stringify(details)) as Record<string, unknown>,
+		})
+	}
+
+	const findUserByEmail = async (email: string) => {
+		const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1)
+		return user ?? null
+	}
+
+	const buildUserEventDetails = (user: {
+		id: string
+		name: string
+		email: string
+		role: string
+	}) => ({
+		userId: user.id,
+		userName: user.name,
+		email: user.email,
+		role: user.role,
+	})
+
 	const resolveLogoPath = () => {
 		if (process.env.LOGO_PATH) {
 			return process.env.LOGO_PATH
@@ -91,6 +171,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		secret: authEnv.BETTER_AUTH_SECRET,
 		emailAndPassword: {
 			enabled: true,
+			minPasswordLength: 8,
 			requireEmailVerification: false,
 		},
 		socialProviders: {
@@ -106,7 +187,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 					type: "string",
 					required: false,
 					defaultValue: "department_user",
-					input: true,
+					input: false,
 				},
 				firstname: {
 					type: "string",
@@ -116,11 +197,138 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 					type: "string",
 					required: false,
 				},
+				isSuspended: {
+					type: "boolean",
+					required: false,
+					defaultValue: false,
+					input: false,
+				},
+				failedLoginCount: {
+					type: "number",
+					required: false,
+					defaultValue: 0,
+					input: false,
+				},
+				lockedAt: {
+					type: "date",
+					required: false,
+					input: false,
+				},
+				lastLoginAt: {
+					type: "date",
+					required: false,
+					input: false,
+				},
+				dormantFlaggedAt: {
+					type: "date",
+					required: false,
+					input: false,
+				},
+				passwordExpiresAt: {
+					type: "date",
+					required: false,
+					input: false,
+				},
+				mustChangePassword: {
+					type: "boolean",
+					required: false,
+					defaultValue: true,
+					input: false,
+				},
 			},
 		},
 		session: {
-			updateAge: 24 * 60 * 60, // 24 hours
-			expiresIn: 7 * 24 * 60 * 60, // 7 days
+			updateAge: SESSION_REFRESH_SECONDS,
+			expiresIn: SESSION_IDLE_TIMEOUT_SECONDS,
+		},
+		hooks: {
+			before: createAuthMiddleware(async ctx => {
+				if (ctx.path !== "/sign-in/email") return
+
+				const email = extractEmailFromBody(ctx.body)
+				if (!email) return
+
+				const user = await findUserByEmail(email)
+				if (!user) return
+
+				const ipAddress = extractRequestIp(ctx.headers)
+				const terminalId = extractTerminalId(ctx.headers)
+
+				if (user.isSuspended || user.lockedAt) {
+					await logSecurityEvent("failed_login", user.id, ipAddress, terminalId, {
+						...buildUserEventDetails(user),
+						reason: user.lockedAt ? "locked" : "suspended",
+					})
+					throw buildGenericInvalidCredentialsError()
+				}
+			}),
+			after: createAuthMiddleware(async ctx => {
+				if (ctx.path !== "/sign-in/email") return
+
+				const email = extractEmailFromBody(ctx.body)
+				if (!email) return
+
+				const ipAddress = extractRequestIp(ctx.headers)
+				const terminalId = extractTerminalId(ctx.headers)
+				const user = await findUserByEmail(email)
+				const returned = ctx.context.returned
+
+				if (returned instanceof APIError) {
+					if (user && !user.lockedAt && !user.isSuspended) {
+						const nextFailedLoginCount = (user.failedLoginCount ?? 0) + 1
+						const shouldLock = nextFailedLoginCount >= LOCKOUT_THRESHOLD
+						const lockedAt = shouldLock ? new Date() : (user.lockedAt ?? null)
+
+						await db
+							.update(users)
+							.set({
+								failedLoginCount: nextFailedLoginCount,
+								lockedAt,
+								updatedAt: new Date(),
+							})
+							.where(eq(users.id, user.id))
+
+						await logSecurityEvent("failed_login", user.id, ipAddress, terminalId, {
+							...buildUserEventDetails(user),
+							failedLoginCount: nextFailedLoginCount,
+						})
+
+						if (shouldLock && !user.lockedAt) {
+							await logSecurityEvent("account_locked", user.id, ipAddress, terminalId, {
+								...buildUserEventDetails(user),
+								failedLoginCount: nextFailedLoginCount,
+							})
+						}
+					} else {
+						await logSecurityEvent("failed_login", user?.id ?? null, ipAddress, terminalId, {
+							...(user ? buildUserEventDetails(user) : {}),
+							email,
+							reason: user ? "locked-or-suspended" : "user-not-found",
+						})
+					}
+
+					ctx.context.returned = buildGenericInvalidCredentialsError()
+					return
+				}
+
+				if (!user) return
+
+				const now = new Date()
+				await db
+					.update(users)
+					.set({
+						failedLoginCount: 0,
+						lockedAt: null,
+						lastLoginAt: now,
+						dormantFlaggedAt: null,
+						updatedAt: now,
+					})
+					.where(eq(users.id, user.id))
+
+				await logSecurityEvent("successful_login", user.id, ipAddress, terminalId, {
+					...buildUserEventDetails(user),
+				})
+			}),
 		},
 		trustedOrigins: authEnv.BETTER_AUTH_TRUSTED_ORIGINS?.split(",") ?? [],
 		plugins: [
@@ -132,7 +340,10 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 					sendOTP: async ({ user, otp }, ctx) => {
 						const body = (ctx?.body as Record<string, unknown> | undefined) ?? {}
 						const rawPurpose = typeof body.purpose === "string" ? body.purpose : undefined
-						const purpose = rawPurpose === "enable" || rawPurpose === "disable" || rawPurpose === "login" ? rawPurpose : null
+						const purpose =
+							rawPurpose === "enable" || rawPurpose === "disable" || rawPurpose === "login"
+								? rawPurpose
+								: null
 						const isAccountSecurityAction = Boolean(body.trustDevice)
 
 						const resolvedPurpose = purpose ?? (isAccountSecurityAction ? "enable" : "login")

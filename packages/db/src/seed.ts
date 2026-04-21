@@ -5,7 +5,7 @@
 
 import { randomBytes, randomUUID, scrypt as scryptCallback, type ScryptOptions } from "node:crypto"
 import { config } from "dotenv"
-import { and, eq, inArray, like, sql } from "drizzle-orm"
+import { and, eq, inArray, like, or, sql } from "drizzle-orm"
 
 import { createDBClient } from "./client.js"
 import {
@@ -69,6 +69,7 @@ import {
 	lguFmsRecords,
 	obligationRequests,
 	offices,
+	passwordHistory,
 	ppelcEntries,
 	ppelcReports,
 	propertyAcknowledgementReceiptItems,
@@ -106,6 +107,7 @@ import {
 	rsmiRecapitulationSupplyRows,
 	rspiLines,
 	rspiReports,
+	securityEvents,
 	sessions,
 	spcEntries,
 	spcReports,
@@ -145,6 +147,7 @@ const financeFiscalYearSeed = [
 	String(currentFiscalYear + 1),
 ]
 const plusDays = (days: number) => new Date(now.getTime() + days * 24 * 60 * 60 * 1000)
+
 const toUtcDate = (year: number, month: number, day: number) =>
 	new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0))
 const formatMonthPeriod = (date: Date) =>
@@ -698,6 +701,391 @@ const generatedEnduserRows = Array.from({ length: 15 }, (_, i) => ({
 }))
 
 const userRows = [...coreUserRows]
+
+const userSecurityStateById = {
+	[`${DATA_PREFIX}-user-1`]: {
+		failedLoginCount: 0,
+		lockedAt: null,
+		lastLoginAt: plusDays(-1),
+		dormantFlaggedAt: null,
+		passwordExpiresAt: plusDays(35),
+		mustChangePassword: false,
+		isSuspended: false,
+	},
+	[`${DATA_PREFIX}-user-2`]: {
+		failedLoginCount: 0,
+		lockedAt: null,
+		lastLoginAt: plusDays(-2),
+		dormantFlaggedAt: null,
+		passwordExpiresAt: plusDays(28),
+		mustChangePassword: false,
+		isSuspended: false,
+	},
+	[`${DATA_PREFIX}-user-3`]: {
+		failedLoginCount: 3,
+		lockedAt: plusDays(-1),
+		lastLoginAt: plusDays(-14),
+		dormantFlaggedAt: null,
+		passwordExpiresAt: plusDays(20),
+		mustChangePassword: false,
+		isSuspended: false,
+	},
+	[`${DATA_PREFIX}-user-4`]: {
+		failedLoginCount: 0,
+		lockedAt: null,
+		lastLoginAt: plusDays(-120),
+		dormantFlaggedAt: plusDays(-2),
+		passwordExpiresAt: plusDays(-5),
+		mustChangePassword: true,
+		isSuspended: true,
+	},
+	[`${DATA_PREFIX}-user-5`]: {
+		failedLoginCount: 0,
+		lockedAt: null,
+		lastLoginAt: plusDays(-61),
+		dormantFlaggedAt: null,
+		passwordExpiresAt: plusDays(-1),
+		mustChangePassword: true,
+		isSuspended: false,
+	},
+	[`${DATA_PREFIX}-user-6`]: {
+		failedLoginCount: 0,
+		lockedAt: null,
+		lastLoginAt: plusDays(-4),
+		dormantFlaggedAt: null,
+		passwordExpiresAt: plusDays(40),
+		mustChangePassword: false,
+		isSuspended: false,
+	},
+	[`${DATA_PREFIX}-user-7`]: {
+		failedLoginCount: 0,
+		lockedAt: null,
+		lastLoginAt: plusDays(-3),
+		dormantFlaggedAt: null,
+		passwordExpiresAt: plusDays(45),
+		mustChangePassword: false,
+		isSuspended: false,
+	},
+	[`${DATA_PREFIX}-user-8`]: {
+		failedLoginCount: 0,
+		lockedAt: null,
+		lastLoginAt: plusDays(-18),
+		dormantFlaggedAt: null,
+		passwordExpiresAt: plusDays(12),
+		mustChangePassword: false,
+		isSuspended: true,
+	},
+	[`${DATA_PREFIX}-user-9`]: {
+		failedLoginCount: 0,
+		lockedAt: null,
+		lastLoginAt: plusDays(-6),
+		dormantFlaggedAt: null,
+		passwordExpiresAt: plusDays(55),
+		mustChangePassword: false,
+		isSuspended: false,
+	},
+} satisfies Partial<
+	Record<
+		string & {},
+		{
+			failedLoginCount: number
+			lockedAt: Date | null
+			lastLoginAt: Date | null
+			dormantFlaggedAt: Date | null
+			passwordExpiresAt: Date
+			mustChangePassword: boolean
+			isSuspended: boolean
+		}
+	>
+>
+
+const securityEventSeedRows = [
+	{
+		eventType: "account_change",
+		userId: `${DATA_PREFIX}-user-1`,
+		ipAddress: "10.99.0.11",
+		terminalId: "seed-terminal-admin-01",
+		occurredAt: plusDays(-60),
+		details: {
+			userName: "Michael Rivera",
+			email: "michael.rivera@hsi.gov.ph",
+			role: "system_admin",
+			action: "created",
+		},
+	},
+	{
+		eventType: "successful_login",
+		userId: `${DATA_PREFIX}-user-1`,
+		ipAddress: "10.99.0.11",
+		terminalId: "seed-terminal-admin-01",
+		occurredAt: plusDays(-1),
+		details: {
+			userName: "Michael Rivera",
+			email: "michael.rivera@hsi.gov.ph",
+			role: "system_admin",
+		},
+	},
+	{
+		eventType: "password_change",
+		userId: `${DATA_PREFIX}-user-1`,
+		ipAddress: "10.99.0.11",
+		terminalId: "seed-terminal-admin-01",
+		occurredAt: plusDays(-25),
+		details: {
+			userName: "Michael Rivera",
+			email: "michael.rivera@hsi.gov.ph",
+			role: "system_admin",
+			initiatedBy: "Michael Rivera",
+			action: "self-service",
+		},
+	},
+	{
+		eventType: "role_changed",
+		userId: `${DATA_PREFIX}-user-2`,
+		ipAddress: "10.99.0.21",
+		terminalId: "seed-terminal-supply-01",
+		occurredAt: plusDays(-40),
+		details: {
+			userName: "Angela Santos",
+			email: "angela.santos@hsi.gov.ph",
+			role: "supply_property_officer",
+			oldRole: "department_user",
+			newRole: "supply_property_officer",
+		},
+	},
+	{
+		eventType: "account_change",
+		userId: `${DATA_PREFIX}-user-2`,
+		ipAddress: "10.99.0.21",
+		terminalId: "seed-terminal-supply-01",
+		occurredAt: plusDays(-10),
+		details: {
+			userName: "Angela Santos",
+			email: "angela.santos@hsi.gov.ph",
+			role: "supply_property_officer",
+			action: "updated",
+			changedFields: ["position"],
+		},
+	},
+	{
+		eventType: "successful_login",
+		userId: `${DATA_PREFIX}-user-2`,
+		ipAddress: "10.99.0.21",
+		terminalId: "seed-terminal-supply-01",
+		occurredAt: plusDays(-2),
+		details: {
+			userName: "Angela Santos",
+			email: "angela.santos@hsi.gov.ph",
+			role: "supply_property_officer",
+		},
+	},
+	{
+		eventType: "failed_login",
+		userId: `${DATA_PREFIX}-user-3`,
+		ipAddress: "10.99.0.31",
+		terminalId: "seed-terminal-inspection-01",
+		occurredAt: new Date(now.getTime() - 26 * 60 * 60 * 1000),
+		details: {
+			userName: "Roberto Dela Cruz",
+			email: "roberto.delacruz@hsi.gov.ph",
+			role: "inspection_officer",
+			failedLoginCount: 1,
+		},
+	},
+	{
+		eventType: "failed_login",
+		userId: `${DATA_PREFIX}-user-3`,
+		ipAddress: "10.99.0.31",
+		terminalId: "seed-terminal-inspection-01",
+		occurredAt: new Date(now.getTime() - 25 * 60 * 60 * 1000),
+		details: {
+			userName: "Roberto Dela Cruz",
+			email: "roberto.delacruz@hsi.gov.ph",
+			role: "inspection_officer",
+			failedLoginCount: 2,
+		},
+	},
+	{
+		eventType: "failed_login",
+		userId: `${DATA_PREFIX}-user-3`,
+		ipAddress: "10.99.0.31",
+		terminalId: "seed-terminal-inspection-01",
+		occurredAt: new Date(now.getTime() - 24 * 60 * 60 * 1000),
+		details: {
+			userName: "Roberto Dela Cruz",
+			email: "roberto.delacruz@hsi.gov.ph",
+			role: "inspection_officer",
+			failedLoginCount: 3,
+		},
+	},
+	{
+		eventType: "account_locked",
+		userId: `${DATA_PREFIX}-user-3`,
+		ipAddress: "10.99.0.31",
+		terminalId: "seed-terminal-inspection-01",
+		occurredAt: plusDays(-1),
+		details: {
+			userName: "Roberto Dela Cruz",
+			email: "roberto.delacruz@hsi.gov.ph",
+			role: "inspection_officer",
+			failedLoginCount: 3,
+		},
+	},
+	{
+		eventType: "dormant_account_flagged",
+		userId: `${DATA_PREFIX}-user-4`,
+		ipAddress: "10.99.0.41",
+		terminalId: "seed-terminal-enduser-01",
+		occurredAt: plusDays(-2),
+		details: {
+			userName: "Maria Lopez",
+			email: "maria.lopez@hsi.gov.ph",
+			role: "department_user",
+			reason: "Inactive for 90 days or more",
+		},
+	},
+	{
+		eventType: "account_deactivated",
+		userId: `${DATA_PREFIX}-user-4`,
+		ipAddress: "10.99.0.41",
+		terminalId: "seed-terminal-enduser-01",
+		occurredAt: plusDays(-2),
+		details: {
+			userName: "Maria Lopez",
+			email: "maria.lopez@hsi.gov.ph",
+			role: "department_user",
+			action: "deactivated",
+		},
+	},
+	{
+		eventType: "failed_login",
+		userId: `${DATA_PREFIX}-user-4`,
+		ipAddress: "10.99.0.41",
+		terminalId: "seed-terminal-enduser-01",
+		occurredAt: plusDays(-1),
+		details: {
+			userName: "Maria Lopez",
+			email: "maria.lopez@hsi.gov.ph",
+			role: "department_user",
+			reason: "locked-or-suspended",
+		},
+	},
+	{
+		eventType: "account_expired",
+		userId: `${DATA_PREFIX}-user-5`,
+		ipAddress: "10.99.0.51",
+		terminalId: "seed-terminal-accounting-01",
+		occurredAt: plusDays(-1),
+		details: {
+			userName: "Carlos Mendoza",
+			email: "carlos.mendoza@hsi.gov.ph",
+			role: "accounting_officer",
+			passwordExpiresAt: plusDays(-1).toISOString(),
+		},
+	},
+	{
+		eventType: "failed_login",
+		userId: null,
+		ipAddress: "10.99.0.99",
+		terminalId: "seed-terminal-unknown-01",
+		occurredAt: new Date(now.getTime() - 12 * 60 * 60 * 1000),
+		details: {
+			email: "unknown.user@hsi.gov.ph",
+			reason: "user-not-found",
+		},
+	},
+	{
+		eventType: "successful_login",
+		userId: `${DATA_PREFIX}-user-6`,
+		ipAddress: "10.99.0.61",
+		terminalId: "seed-terminal-budget-01",
+		occurredAt: plusDays(-4),
+		details: {
+			userName: "Bea Torres",
+			email: "bea.torres@hsi.gov.ph",
+			role: "budget_officer",
+		},
+	},
+	{
+		eventType: "password_change",
+		userId: `${DATA_PREFIX}-user-7`,
+		ipAddress: "10.99.0.71",
+		terminalId: "seed-terminal-treasury-01",
+		occurredAt: plusDays(-7),
+		details: {
+			userName: "Rafael Castro",
+			email: "rafael.castro@hsi.gov.ph",
+			role: "treasury_collections_officer",
+			initiatedBy: "System Administrator",
+			action: "admin-reset",
+		},
+	},
+	{
+		eventType: "account_change",
+		userId: `${DATA_PREFIX}-user-7`,
+		ipAddress: "10.99.0.71",
+		terminalId: "seed-terminal-treasury-01",
+		occurredAt: plusDays(-3),
+		details: {
+			userName: "Rafael Castro",
+			email: "rafael.castro@hsi.gov.ph",
+			role: "treasury_collections_officer",
+			action: "updated",
+			changedFields: ["phoneNumber"],
+		},
+	},
+	{
+		eventType: "role_assignment_expired",
+		userId: `${DATA_PREFIX}-user-8`,
+		ipAddress: "10.99.0.81",
+		terminalId: "seed-terminal-procurement-01",
+		occurredAt: plusDays(-12),
+		details: {
+			userName: "Lisa Garcia",
+			email: "lisa.garcia@hsi.gov.ph",
+			role: "procurement_bac_officer",
+			reason: "Temporary elevated approval role expired",
+		},
+	},
+	{
+		eventType: "account_deleted",
+		userId: null,
+		ipAddress: "10.99.0.15",
+		terminalId: "seed-terminal-admin-archive-01",
+		occurredAt: plusDays(-20),
+		details: {
+			userName: "Archived User",
+			email: "archived.user@hsi.gov.ph",
+			role: "department_user",
+			action: "deleted",
+		},
+	},
+	{
+		eventType: "permission_snapshot",
+		userId: `${DATA_PREFIX}-user-1`,
+		ipAddress: "10.99.0.11",
+		terminalId: "seed-terminal-admin-01",
+		occurredAt: plusDays(-5),
+		details: {
+			userName: "Michael Rivera",
+			email: "michael.rivera@hsi.gov.ph",
+			role: "system_admin",
+			snapshotName: "Q2 access review",
+		},
+	},
+	{
+		eventType: "successful_login",
+		userId: `${DATA_PREFIX}-user-9`,
+		ipAddress: "10.99.0.91",
+		terminalId: "seed-terminal-audit-01",
+		occurredAt: plusDays(-6),
+		details: {
+			userName: "Victor Reyes",
+			email: "victor.reyes@hsi.gov.ph",
+			role: "internal_auditor",
+		},
+	},
+] satisfies Array<typeof securityEvents.$inferInsert>
 
 const enduserUsers = userRows.filter(user => user.role === "department_user")
 
@@ -6824,6 +7212,15 @@ async function cleanup() {
 		.where(inArray(gamPageCollections.moduleKey, gamCollectionModuleKeys))
 	await db.delete(gamFieldRegistry).where(inArray(gamFieldRegistry.moduleKey, pageModuleKeys))
 	await db.delete(todos).where(inArray(todos.authorId, bootstrapUserIds))
+	await db
+		.delete(securityEvents)
+		.where(
+			or(
+				inArray(securityEvents.userId, bootstrapUserIds),
+				like(securityEvents.terminalId, "seed-terminal-%")
+			)
+		)
+	await db.delete(passwordHistory).where(inArray(passwordHistory.userId, bootstrapUserIds))
 	await db.delete(verifications).where(like(verifications.identifier, `${DATA_PREFIX}:%`))
 	await db.delete(sessions).where(inArray(sessions.userId, bootstrapUserIds))
 	await db.delete(twoFactors).where(inArray(twoFactors.userId, bootstrapUserIds))
@@ -6889,33 +7286,51 @@ async function bootstrapDatabase() {
 	const hashedPassword = await hashPasswordForBetterAuth(PASSWORD)
 
 	await db.insert(users).values(
-		userRows.map((user, i) => ({
-			id: user.id,
-			email: user.email,
-			name: user.name,
-			fullname: user.name,
-			username: user.email.split("@")[0] ?? user.id,
-			position: user.position,
-			userType: user.userType,
-			role: user.role,
-			isAdmin: user.isAdmin,
-			profile: `profile ${i + 1}`,
-			officeId: user.officeId,
-			firstname: user.firstname,
-			lastname: user.lastname,
-			image: `https://picsum.photos/HSI-user/${user.id}/200/200`,
-			phoneNumber: user.phoneNumber,
-			address: user.address,
-			nationality: user.nationality,
-			birthdate: user.birthdate,
-			gender: user.gender,
-			emailVerified: true,
-			twoFactorEnabled: false,
-			lastSeen: plusDays(-i),
-			isSuspended: false,
-			createdAt: plusDays(-(30 + i)),
-			updatedAt: plusDays(-(i + 1)),
-		}))
+		userRows.map((user, i) => {
+			const securityState = userSecurityStateById[user.id] ?? {
+				failedLoginCount: 0,
+				lockedAt: null,
+				lastLoginAt: plusDays(-(i + 1)),
+				dormantFlaggedAt: null,
+				passwordExpiresAt: plusDays(60 - i),
+				mustChangePassword: false,
+				isSuspended: false,
+			}
+
+			return {
+				id: user.id,
+				email: user.email,
+				name: user.name,
+				fullname: user.name,
+				username: user.email.split("@")[0] ?? user.id,
+				position: user.position,
+				userType: user.userType,
+				role: user.role,
+				isAdmin: user.isAdmin,
+				profile: `profile ${i + 1}`,
+				officeId: user.officeId,
+				firstname: user.firstname,
+				lastname: user.lastname,
+				image: `https://picsum.photos/HSI-user/${user.id}/200/200`,
+				phoneNumber: user.phoneNumber,
+				address: user.address,
+				nationality: user.nationality,
+				birthdate: user.birthdate,
+				gender: user.gender,
+				emailVerified: true,
+				twoFactorEnabled: false,
+				lastSeen: securityState.lastLoginAt ?? plusDays(-i),
+				isSuspended: securityState.isSuspended,
+				failedLoginCount: securityState.failedLoginCount,
+				lockedAt: securityState.lockedAt,
+				lastLoginAt: securityState.lastLoginAt,
+				dormantFlaggedAt: securityState.dormantFlaggedAt,
+				passwordExpiresAt: securityState.passwordExpiresAt,
+				mustChangePassword: securityState.mustChangePassword,
+				createdAt: plusDays(-(30 + i)),
+				updatedAt: plusDays(-(i + 1)),
+			}
+		})
 	)
 
 	await db.insert(accounts).values(
@@ -6928,6 +7343,14 @@ async function bootstrapDatabase() {
 			scope: "initial:full",
 			createdAt: plusDays(-(30 + i)),
 			updatedAt: plusDays(-(i + 1)),
+		}))
+	)
+
+	await db.insert(passwordHistory).values(
+		userRows.map((user, i) => ({
+			userId: user.id,
+			passwordHash: hashedPassword,
+			createdAt: plusDays(-(30 + i)),
 		}))
 	)
 
@@ -6964,6 +7387,7 @@ async function bootstrapDatabase() {
 		}))
 	)
 
+	await db.insert(securityEvents).values(securityEventSeedRows)
 	await db.insert(todos).values(
 		Array.from({ length: 5 }, (_, i) => ({
 			title: `Todo ${i + 1}`,

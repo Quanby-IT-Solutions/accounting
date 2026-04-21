@@ -4,12 +4,12 @@ import { APP_ROLES, defaultAppRole } from "../../../app-roles.js"
 
 export const UserRoleSchema = z.enum(APP_ROLES)
 export const UserTypeSchema = z.enum(["SuperAdmin", "Admin", "User", "Head"])
-const GmailSchema = z.string().email().regex(/^[a-zA-Z0-9._%+-]+@gmail\.com$/i, "Only Gmail addresses are allowed")
+const EmailSchema = z.string().email()
 
 export const UserStatusSchema = z.enum(["active", "inactive"])
 
 export const CreateUserSchema = z.object({
-	email: GmailSchema,
+	email: EmailSchema,
 	password: z.string().min(8),
 	name: z.string().min(1),
 	image: z.string().optional(),
@@ -47,6 +47,12 @@ export const UpdateUserSchema = z.object({
 	gender: z.string().optional(),
 	image: z.string().nullable().optional(),
 	isSuspended: z.boolean().optional(),
+	failedLoginCount: z.number().int().nonnegative().optional(),
+	lockedAt: z.coerce.date().nullable().optional(),
+	lastLoginAt: z.coerce.date().nullable().optional(),
+	dormantFlaggedAt: z.coerce.date().nullable().optional(),
+	passwordExpiresAt: z.coerce.date().nullable().optional(),
+	mustChangePassword: z.boolean().optional(),
 })
 
 export const UserIdSchema = z.object({
@@ -73,6 +79,12 @@ export const UserSchema = z.object({
 	image: z.string().nullable(),
 	emailVerified: z.boolean(),
 	isSuspended: z.boolean(),
+	failedLoginCount: z.number().int().nonnegative(),
+	lockedAt: z.date().nullable(),
+	lastLoginAt: z.date().nullable(),
+	dormantFlaggedAt: z.date().nullable(),
+	passwordExpiresAt: z.date().nullable(),
+	mustChangePassword: z.boolean(),
 	createdAt: z.date(),
 	updatedAt: z.date(),
 })
@@ -84,7 +96,11 @@ export const UserListQuerySchema = z.object({
 export const ResetPasswordSchema = z.object({
 	id: z.string(),
 	newPassword: z.string().min(8),
+	currentPassword: z.string().min(1).optional(),
 	initiatedBy: z.string().optional(),
+	forceChangeOnNextLogin: z.boolean().optional(),
+	clearMustChangePassword: z.boolean().optional(),
+	reason: z.string().optional(),
 })
 
 export const ForgotPasswordRequestSchema = z.object({

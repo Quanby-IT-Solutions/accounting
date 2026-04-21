@@ -3,6 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
+import type { V1Inputs } from "@/services/orpc/contract-types"
+
+type SecurityEventsFilter = V1Inputs["securityEvents"]["list"]
+type SecurityReportsFilter = V1Inputs["securityEvents"]["securityReports"]
 
 /**
  * Query hook for fetching all users.
@@ -35,6 +39,24 @@ export function useUserEsignQuery(id: string) {
 			input: { id },
 			enabled: !!id,
 			staleTime: 60 * 1000,
+		})
+	)
+}
+
+export function useSecurityEventsQuery(filters: SecurityEventsFilter) {
+	return useQuery(
+		orpc.securityEvents.list.queryOptions({
+			input: filters,
+			staleTime: 30 * 1000,
+		})
+	)
+}
+
+export function useSecurityReportsQuery(filters: SecurityReportsFilter) {
+	return useQuery(
+		orpc.securityEvents.securityReports.queryOptions({
+			input: filters,
+			staleTime: 30 * 1000,
 		})
 	)
 }

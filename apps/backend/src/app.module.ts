@@ -1,17 +1,18 @@
 import { Module } from "@nestjs/common"
 import { ConfigModule } from "@nestjs/config"
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core"
+import { ScheduleModule } from "@nestjs/schedule"
 import { AuthModule } from "@thallesp/nestjs-better-auth"
 import { ZodSerializerInterceptor, ZodValidationPipe } from "nestjs-zod"
 
-import { CollectionRealtimeInterceptor } from "@/common/interceptors/collection-realtime.interceptor"
 import { getAuth } from "@repo/auth"
 
 import { HttpExceptionFilter } from "@/common/filters/http-exception.filter"
+import { CollectionRealtimeInterceptor } from "@/common/interceptors/collection-realtime.interceptor"
 import { RealtimeModule } from "@/common/realtime/realtime.module"
-import { V1Module } from "@/modules/v1/v1.module"
 import { S3Module } from "@/modules/s3/s3.module"
 import { UploadModule } from "@/modules/upload/upload.module"
+import { V1Module } from "@/modules/v1/v1.module"
 
 import { ORPCCommonModule } from "./common/orpc/orpc.module"
 import { env } from "./config/env.config"
@@ -24,6 +25,7 @@ import { env } from "./config/env.config"
 			envFilePath: ".env",
 			load: [() => env],
 		}),
+		ScheduleModule.forRoot(),
 		// Authentication (controllers disabled - we register versioned routes in setupBetterAuth)
 		AuthModule.forRoot({ auth: getAuth(), disableControllers: true }),
 		// oRPC setup

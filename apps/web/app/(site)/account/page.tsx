@@ -6,10 +6,15 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { PageHeader } from "@/core/components/page-header"
-import { PasswordStrength, isPasswordValid } from "@/core/components/ui/password-strength"
 import { Avatar, AvatarFallback, AvatarImage } from "@/core/components/ui/avatar"
 import { Button } from "@/core/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/core/components/ui/card"
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "@/core/components/ui/card"
 import {
 	Dialog,
 	DialogContent,
@@ -21,8 +26,10 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/core/components/ui/input-otp"
 import { Label } from "@/core/components/ui/label"
+import { isPasswordValid, PasswordStrength } from "@/core/components/ui/password-strength"
+import { isPasswordExpired } from "@/core/lib/security-policy"
+import { authClient } from "@/services/better-auth/auth-client"
 import { PasswordInput } from "@/features/auth/components/password-input"
-import { env } from "@/env"
 import {
 	useResetPasswordMutation,
 	useSetUserEsignMutation,
@@ -32,7 +39,7 @@ import {
 } from "@/features/users/api/users.hooks"
 import { AvatarUploadField } from "@/features/users/components/avatar-upload-field"
 import { SignatureField } from "@/features/users/components/signature-field"
-import { authClient } from "@/services/better-auth/auth-client"
+import { env } from "@/env"
 
 export default function AccountPage() {
 	const router = useRouter()
@@ -48,6 +55,7 @@ export default function AccountPage() {
 	const [avatarCleared, setAvatarCleared] = useState(false)
 	const [signatureFile, setSignatureFile] = useState<File | null>(null)
 	const [signatureCleared, setSignatureCleared] = useState(false)
+	const [currentPassword, setCurrentPassword] = useState("")
 	const [newPassword, setNewPassword] = useState("")
 	const [confirmPassword, setConfirmPassword] = useState("")
 	const [enableTwoFactorModalOpen, setEnableTwoFactorModalOpen] = useState(false)
@@ -59,6 +67,8 @@ export default function AccountPage() {
 	const [isDisablingTwoFactor, setIsDisablingTwoFactor] = useState(false)
 
 	const twoFactorEnabled = Boolean((session?.user as any)?.twoFactorEnabled)
+	const passwordExpired = isPasswordExpired(user?.passwordExpiresAt)
+	const requiresPasswordChange = Boolean(user?.mustChangePassword) || passwordExpired
 
 	const uploadFileByFolder = async (file: File, folder: "profile" | "signatures") => {
 		const formData = new FormData()
@@ -138,6 +148,10 @@ export default function AccountPage() {
 
 	const handleChangePassword = async () => {
 		if (!user) return
+		if (!currentPassword.trim()) {
+			toast.error("Current password is required")
+			return
+		}
 		if (newPassword !== confirmPassword) {
 			toast.error("Passwords do not match")
 			return
@@ -146,12 +160,16 @@ export default function AccountPage() {
 			toast.error("Password does not meet requirements")
 			return
 		}
-			try {
-				await resetPasswordMutation.mutateAsync({
-					id: user.id,
-					newPassword,
-					initiatedBy: user.name || "Account Owner",
-				})
+		try {
+			await resetPasswordMutation.mutateAsync({
+				id: user.id,
+				currentPassword,
+				newPassword,
+				initiatedBy: user.name || "Account Owner",
+				clearMustChangePassword: true,
+				reason: "account-security",
+			})
+			setCurrentPassword("")
 			setNewPassword("")
 			setConfirmPassword("")
 			toast.success("Password changed successfully")
@@ -176,7 +194,9 @@ export default function AccountPage() {
 			}
 			toast.success("Verification code sent to your email")
 		} catch (sendError) {
-			toast.error(sendError instanceof Error ? sendError.message : "Failed to send verification code")
+			toast.error(
+				sendError instanceof Error ? sendError.message : "Failed to send verification code"
+			)
 		} finally {
 			setIsSendingTwoFactorCode(false)
 		}
@@ -244,6 +264,14 @@ export default function AccountPage() {
 		<div className="flex flex-1 flex-col gap-4 p-4 pt-4">
 			<PageHeader title="Account" description="Manage your avatar and security settings." />
 
+			{requiresPasswordChange ? (
+				<div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+					{user.mustChangePassword
+						? "Your account is marked for a required password update. Change it below to keep access current."
+						: "Your password has expired. Update it below to keep your account active."}
+				</div>
+			) : null}
+
 			<div className="grid auto-rows-fr gap-4 md:grid-cols-2 xl:grid-cols-3">
 				<Card className="border-border/70 md:col-span-2 xl:col-span-2">
 					<CardHeader className="pb-2">
@@ -251,24 +279,22 @@ export default function AccountPage() {
 						<CardDescription>Your core profile details are read-only.</CardDescription>
 					</CardHeader>
 					<CardContent className="grid gap-4">
-						<div className="relative overflow-hidden rounded-2xl border border-border bg-gradient-to-r from-muted/40 via-muted/10 to-transparent p-5">
+						<div className="border-border bg-linear-to-r from-muted/40 via-muted/10 relative overflow-hidden rounded-2xl border to-transparent p-5">
 							<div className="absolute inset-0 opacity-35">
-								<Image
-									src="/bcs.png"
-									alt="HSI"
-									fill
-									className="object-cover"
-								/>
+								<Image src="/bcs.png" alt="HSI" fill className="object-cover" />
 							</div>
-							<div className="absolute -right-12 -bottom-12 h-36 w-36 rounded-full bg-primary/15 blur-2xl" />
+							<div className="bg-primary/15 absolute -bottom-12 -right-12 h-36 w-36 rounded-full blur-2xl" />
 							<div className="relative flex items-center gap-4">
 								<button
 									type="button"
 									className="group rounded-full"
 									onClick={() => document.getElementById("account-avatar-picker")?.click()}
 								>
-									<Avatar className="size-16 ring-primary/30 ring-2 transition-all group-hover:scale-[1.03]">
-										<AvatarImage src={(avatarCleared ? null : user.image) ?? undefined} alt={user.name} />
+									<Avatar className="ring-primary/30 size-16 ring-2 transition-all group-hover:scale-[1.03]">
+										<AvatarImage
+											src={(avatarCleared ? null : user.image) ?? undefined}
+											alt={user.name}
+										/>
 										<AvatarFallback>{user.name.slice(0, 2).toUpperCase()}</AvatarFallback>
 									</Avatar>
 								</button>
@@ -287,7 +313,9 @@ export default function AccountPage() {
 								<div>
 									<p className="text-lg font-semibold leading-tight">{user.name}</p>
 									<p className="text-muted-foreground text-sm">{user.email}</p>
-									<p className="text-xs text-muted-foreground mt-1">Tap profile photo to change avatar</p>
+									<p className="text-muted-foreground mt-1 text-xs">
+										Tap profile photo to change avatar
+									</p>
 								</div>
 							</div>
 						</div>
@@ -329,7 +357,11 @@ export default function AccountPage() {
 							}}
 							disabled={updateUserMutation.isPending}
 						/>
-						<Button className="w-full sm:w-fit" onClick={handleSaveAvatar} disabled={updateUserMutation.isPending}>
+						<Button
+							className="w-full sm:w-fit"
+							onClick={handleSaveAvatar}
+							disabled={updateUserMutation.isPending}
+						>
 							{updateUserMutation.isPending ? "Saving Avatar..." : "Save Avatar"}
 						</Button>
 					</CardContent>
@@ -343,9 +375,15 @@ export default function AccountPage() {
 						</CardDescription>
 					</CardHeader>
 					<CardContent className="grid gap-4">
-						<div className="rounded-lg border border-border bg-muted/20 p-3 text-sm">
+						<div className="border-border bg-muted/20 rounded-lg border p-3 text-sm">
 							Status:{" "}
-							<span className={twoFactorEnabled ? "font-semibold text-emerald-500" : "font-semibold text-muted-foreground"}>
+							<span
+								className={
+									twoFactorEnabled
+										? "font-semibold text-emerald-500"
+										: "text-muted-foreground font-semibold"
+								}
+							>
 								{twoFactorEnabled ? "Enabled" : "Disabled"}
 							</span>
 						</div>
@@ -378,7 +416,9 @@ export default function AccountPage() {
 				<Card className="border-border/70 md:col-span-2 xl:col-span-2">
 					<CardHeader className="pb-2">
 						<CardTitle>E-Signature</CardTitle>
-						<CardDescription>Draw or upload your clean signature for forms and approvals.</CardDescription>
+						<CardDescription>
+							Draw or upload your clean signature for forms and approvals.
+						</CardDescription>
 					</CardHeader>
 					<CardContent className="grid gap-4">
 						<SignatureField
@@ -408,9 +448,19 @@ export default function AccountPage() {
 				<Card className="border-border/70">
 					<CardHeader className="pb-2">
 						<CardTitle>Change Password</CardTitle>
-						<CardDescription>Set a new password for your account using two secure fields.</CardDescription>
+						<CardDescription>
+							Set a new password for your account using two secure fields.
+						</CardDescription>
 					</CardHeader>
 					<CardContent className="grid gap-4">
+						<div className="grid gap-1.5">
+							<Label htmlFor="current-password">Current Password</Label>
+							<PasswordInput
+								id="current-password"
+								value={currentPassword}
+								onChange={e => setCurrentPassword(e.target.value)}
+							/>
+						</div>
 						<div className="grid gap-1.5">
 							<Label htmlFor="new-password">New Password</Label>
 							<PasswordInput
@@ -428,12 +478,16 @@ export default function AccountPage() {
 							/>
 						</div>
 						{newPassword && (
-							<div className="rounded-md border border-muted bg-muted/20 p-3">
+							<div className="border-muted bg-muted/20 rounded-md border p-3">
 								<PasswordStrength password={newPassword} />
 							</div>
 						)}
 						<div>
-							<Button className="w-full sm:w-fit" onClick={handleChangePassword} disabled={resetPasswordMutation.isPending}>
+							<Button
+								className="w-full sm:w-fit"
+								onClick={handleChangePassword}
+								disabled={resetPasswordMutation.isPending}
+							>
 								{resetPasswordMutation.isPending ? "Updating..." : "Update Password"}
 							</Button>
 						</div>
@@ -448,12 +502,12 @@ export default function AccountPage() {
 					if (!open) setEnableTwoFactorCode("")
 				}}
 			>
-				<DialogContent className="w-[min(440px,calc(100vw-2rem))] !max-w-none">
+				<DialogContent className="max-w-none! w-[min(440px,calc(100vw-2rem))]">
 					<DialogHeader>
 						<DialogTitle>Enable Two-Factor Authentication</DialogTitle>
-					<DialogDescription>
-						A 6-digit code was sent to your email. Enter it to enable 2FA for login.
-					</DialogDescription>
+						<DialogDescription>
+							A 6-digit code was sent to your email. Enter it to enable 2FA for login.
+						</DialogDescription>
 					</DialogHeader>
 					<div className="grid gap-4">
 						<div className="grid gap-2">
@@ -479,7 +533,11 @@ export default function AccountPage() {
 						>
 							{isSendingTwoFactorCode ? "Sending..." : "Resend Code"}
 						</Button>
-						<Button type="button" onClick={handleEnableTwoFactor} disabled={isEnablingTwoFactor || enableTwoFactorCode.length !== 6}>
+						<Button
+							type="button"
+							onClick={handleEnableTwoFactor}
+							disabled={isEnablingTwoFactor || enableTwoFactorCode.length !== 6}
+						>
 							{isEnablingTwoFactor ? "Enabling..." : "Verify & Enable"}
 						</Button>
 					</DialogFooter>
@@ -493,12 +551,10 @@ export default function AccountPage() {
 					if (!open) setDisableTwoFactorPassword("")
 				}}
 			>
-				<DialogContent className="w-[min(440px,calc(100vw-2rem))] !max-w-none">
+				<DialogContent className="max-w-none! w-[min(440px,calc(100vw-2rem))]">
 					<DialogHeader>
 						<DialogTitle>Disable Two-Factor Authentication</DialogTitle>
-						<DialogDescription>
-							Enter your current password to disable 2FA.
-						</DialogDescription>
+						<DialogDescription>Enter your current password to disable 2FA.</DialogDescription>
 					</DialogHeader>
 					<div className="grid gap-2">
 						<Label htmlFor="disable-2fa-password">Current Password</Label>
@@ -510,10 +566,18 @@ export default function AccountPage() {
 						/>
 					</div>
 					<DialogFooter>
-						<Button variant="outline" onClick={() => setDisableTwoFactorModalOpen(false)} disabled={isDisablingTwoFactor}>
+						<Button
+							variant="outline"
+							onClick={() => setDisableTwoFactorModalOpen(false)}
+							disabled={isDisablingTwoFactor}
+						>
 							Cancel
 						</Button>
-						<Button variant="destructive" onClick={handleDisableTwoFactor} disabled={isDisablingTwoFactor}>
+						<Button
+							variant="destructive"
+							onClick={handleDisableTwoFactor}
+							disabled={isDisablingTwoFactor}
+						>
 							{isDisablingTwoFactor ? "Disabling..." : "Disable 2FA"}
 						</Button>
 					</DialogFooter>

@@ -71,6 +71,7 @@ import { rpcppeReportsContract } from "./rpcppe-reports/rpcppe-reports.contract.
 import { rpcspReportsContract } from "./rpcsp-reports/rpcsp-reports.contract.js"
 import { rrspReportsContract } from "./rrsp-reports/rrsp-reports.contract.js"
 import { rspiReportsContract } from "./rspi-reports/rspi-reports.contract.js"
+import { securityEventsContract } from "./security-events/security-events.contract.js"
 import { splcReportsContract } from "./splc-reports/splc-reports.contract.js"
 import { suppliersContract } from "./suppliers/suppliers.contract.js"
 import { supplyPurchaseOrdersContract } from "./supply-purchase-orders/supply-purchase-orders.contract.js"
@@ -116,6 +117,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		approvalSequence: approvalSequenceContract,
 		documentApprovals: documentApprovalsContract,
 		notifications: notificationsContract,
+		securityEvents: securityEventsContract,
 		departments: departmentsContract,
 		items: itemsContract,
 		budgetProposals: budgetProposalsContract,

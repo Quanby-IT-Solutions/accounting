@@ -1,12 +1,15 @@
 import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
-import { defaultAppRole, toAppRole, type AppRole } from "@repo/contracts"
 import { AllowAnonymous } from "@thallesp/nestjs-better-auth"
+
+import { defaultAppRole, toAppRole, type AppRole } from "@repo/contracts"
 
 import { v1 } from "@/config/api-versions.config"
 
 import { UsersService } from "./users.service"
+
+type UserRecord = Awaited<ReturnType<UsersService["findOne"]>>
 
 @Controller()
 export class UsersController {
@@ -16,36 +19,46 @@ export class UsersController {
 		return toAppRole(role) ?? defaultAppRole()
 	}
 
+	private toContractUser(user: UserRecord) {
+		return {
+			id: user.id,
+			email: user.email,
+			name: user.name,
+			firstname: user.firstname ?? null,
+			lastname: user.lastname ?? null,
+			fullname: user.fullname ?? null,
+			username: user.username ?? null,
+			position: user.position ?? null,
+			userType: user.userType ?? null,
+			officeId: user.officeId ?? null,
+			role: this.normalizeRole(user.role),
+			phoneNumber: user.phoneNumber ?? null,
+			address: user.address ?? null,
+			nationality: user.nationality ?? null,
+			birthdate: user.birthdate ?? null,
+			gender: user.gender ?? null,
+			image: user.image ?? null,
+			emailVerified: user.emailVerified,
+			isSuspended: user.isSuspended,
+			failedLoginCount: user.failedLoginCount,
+			lockedAt: user.lockedAt ?? null,
+			lastLoginAt: user.lastLoginAt ?? null,
+			dormantFlaggedAt: user.dormantFlaggedAt ?? null,
+			passwordExpiresAt: user.passwordExpiresAt ?? null,
+			mustChangePassword: user.mustChangePassword,
+			createdAt: user.createdAt,
+			updatedAt: user.updatedAt,
+		}
+	}
+
 	@Implement(v1.users.list)
 	async listUsers() {
 		return implement(v1.users.list).handler(async ({ input }) => {
 			const users = input?.role
 				? await this.usersService.findByRole(input.role)
 				: await this.usersService.findAll()
-			
-			return users.map(user => ({
-				id: user.id,
-				email: user.email,
-				name: user.name,
-				firstname: user.firstname,
-				lastname: user.lastname,
-				fullname: user.fullname,
-				username: user.username,
-				position: user.position,
-				userType: user.userType,
-				officeId: user.officeId,
-				role: this.normalizeRole(user.role),
-				phoneNumber: user.phoneNumber,
-					address: user.address,
-					nationality: user.nationality,
-					birthdate: user.birthdate,
-					gender: user.gender,
-					image: user.image,
-				emailVerified: user.emailVerified,
-				isSuspended: user.isSuspended,
-				createdAt: user.createdAt,
-				updatedAt: user.updatedAt,
-			}))
+
+			return users.map(user => this.toContractUser(user))
 		})
 	}
 
@@ -53,31 +66,7 @@ export class UsersController {
 	async getUser() {
 		return implement(v1.users.get).handler(async ({ input }) => {
 			const user = await this.usersService.findOne(input.id)
-			if (!user) throw new Error('User not found')
-			
-			return {
-				id: user.id,
-				email: user.email,
-				name: user.name,
-				firstname: user.firstname,
-				lastname: user.lastname,
-				fullname: user.fullname,
-				username: user.username,
-				position: user.position,
-				userType: user.userType,
-				officeId: user.officeId,
-				role: this.normalizeRole(user.role),
-				phoneNumber: user.phoneNumber,
-					address: user.address,
-					nationality: user.nationality,
-					birthdate: user.birthdate,
-					gender: user.gender,
-					image: user.image,
-				emailVerified: user.emailVerified,
-				isSuspended: user.isSuspended,
-				createdAt: user.createdAt,
-				updatedAt: user.updatedAt,
-			}
+			return this.toContractUser(user)
 		})
 	}
 
@@ -85,30 +74,7 @@ export class UsersController {
 	async createUser() {
 		return implement(v1.users.create).handler(async ({ input }) => {
 			const user = await this.usersService.create(input)
-			
-			return {
-				id: user.id!,
-				email: user.email!,
-				name: user.name!,
-				firstname: user.firstname ?? null,
-				lastname: user.lastname ?? null,
-				fullname: user.fullname ?? null,
-				username: user.username ?? null,
-				position: user.position ?? null,
-				userType: user.userType ?? null,
-				officeId: user.officeId ?? null,
-				role: this.normalizeRole(user.role),
-				phoneNumber: user.phoneNumber ?? null,
-					address: user.address ?? null,
-					nationality: user.nationality ?? null,
-					birthdate: user.birthdate ?? null,
-					gender: user.gender ?? null,
-					image: user.image ?? null,
-				emailVerified: user.emailVerified!,
-				isSuspended: user.isSuspended!,
-				createdAt: user.createdAt!,
-				updatedAt: user.updatedAt!,
-			}
+			return this.toContractUser(user as UserRecord)
 		})
 	}
 
@@ -116,31 +82,7 @@ export class UsersController {
 	async updateUser() {
 		return implement(v1.users.update).handler(async ({ input }) => {
 			const user = await this.usersService.update(input.id, input)
-			if (!user) throw new Error('User not found')
-			
-			return {
-				id: user.id,
-				email: user.email,
-				name: user.name,
-				firstname: user.firstname,
-				lastname: user.lastname,
-				fullname: user.fullname,
-				username: user.username,
-				position: user.position,
-				userType: user.userType,
-				officeId: user.officeId,
-				role: this.normalizeRole(user.role),
-				phoneNumber: user.phoneNumber,
-					address: user.address,
-					nationality: user.nationality,
-					birthdate: user.birthdate,
-					gender: user.gender,
-					image: user.image,
-				emailVerified: user.emailVerified,
-				isSuspended: user.isSuspended,
-				createdAt: user.createdAt,
-				updatedAt: user.updatedAt,
-			}
+			return this.toContractUser(user)
 		})
 	}
 
@@ -154,7 +96,13 @@ export class UsersController {
 	@Implement(v1.users.resetPassword)
 	async resetPassword() {
 		return implement(v1.users.resetPassword).handler(async ({ input }) => {
-			return this.usersService.resetPassword(input.id, input.newPassword, input.initiatedBy)
+			return this.usersService.resetPassword(input.id, input.newPassword, {
+				currentPassword: input.currentPassword,
+				initiatedBy: input.initiatedBy,
+				forceChangeOnNextLogin: input.forceChangeOnNextLogin,
+				clearMustChangePassword: input.clearMustChangePassword,
+				reason: input.reason,
+			})
 		})
 	}
 

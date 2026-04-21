@@ -21,6 +21,12 @@ const updateUserSchema = z.object({
 	gender: z.string().optional(),
 	image: z.string().nullable().optional(),
 	isSuspended: z.boolean().optional(),
+	failedLoginCount: z.number().int().nonnegative().optional(),
+	lockedAt: z.coerce.date().nullable().optional(),
+	lastLoginAt: z.coerce.date().nullable().optional(),
+	dormantFlaggedAt: z.coerce.date().nullable().optional(),
+	passwordExpiresAt: z.coerce.date().nullable().optional(),
+	mustChangePassword: z.boolean().optional(),
 })
 
 export class UpdateUserDto extends createZodDto(updateUserSchema) {}

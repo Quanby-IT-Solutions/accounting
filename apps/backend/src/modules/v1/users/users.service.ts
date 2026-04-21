@@ -1,32 +1,196 @@
-import { Injectable, BadRequestException, ConflictException, NotFoundException } from "@nestjs/common"
-import { and, eq, desc } from "drizzle-orm"
-import { randomBytes } from "crypto"
+import {
+	BadRequestException,
+	ConflictException,
+	Injectable,
+	NotFoundException,
+} from "@nestjs/common"
+import { randomBytes, randomUUID } from "node:crypto"
+import { and, desc, eq } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
 import { createDBClient } from "@repo/db/client"
-import { users, accounts, verifications, userEsigns } from "@repo/db/schema"
+import { accounts, passwordHistory, userEsigns, users, verifications } from "@repo/db/schema"
 
+import { SecurityEventsService } from "../security-events/security-events.service"
 import { CreateUserDto, UpdateUserDto } from "./dto"
 import { EmailService } from "./email.service"
+
+const PASSWORD_HISTORY_LIMIT = 5
+const PASSWORD_EXPIRY_DAYS = 60
+const COMMON_PASSWORDS = new Set([
+	"11111111",
+	"12345678",
+	"123456789",
+	"1234567890",
+	"aaaaaaaa",
+	"admin123",
+	"asdfgh",
+	"letmein",
+	"password",
+	"password123",
+	"qwerty",
+	"qwerty123",
+	"welcome123",
+])
+
+type PasswordResetOptions = {
+	currentPassword?: string
+	initiatedBy?: string
+	forceChangeOnNextLogin?: boolean
+	clearMustChangePassword?: boolean
+	reason?: string
+}
 
 @Injectable()
 export class UsersService {
 	private readonly db = createDBClient()
 
-	constructor(private readonly emailService: EmailService) {}
+	constructor(
+		private readonly emailService: EmailService,
+		private readonly securityEventsService: SecurityEventsService
+	) {}
 
 	private async hashPassword(password: string): Promise<string> {
 		const authContext = await getAuth().$context
 		return authContext.password.hash(password)
 	}
 
+	private createPasswordExpiryDate(baseDate = new Date()) {
+		return new Date(baseDate.getTime() + PASSWORD_EXPIRY_DAYS * 24 * 60 * 60 * 1000)
+	}
+
+	private buildUserSecurityDetails(user: {
+		id: string
+		name: string
+		email: string
+		role: string
+	}) {
+		return {
+			userId: user.id,
+			userName: user.name,
+			email: user.email,
+			role: user.role,
+		}
+	}
+
+	private extractPasswordPolicyViolations(
+		password: string,
+		user?: { email?: string; name?: string }
+	) {
+		const violations: string[] = []
+		const normalized = password.trim().toLowerCase()
+
+		if (password.length < 8) violations.push("Password must be at least 8 characters long")
+		if (!/[A-Z]/.test(password))
+			violations.push("Password must include at least one uppercase letter")
+		if (!/[a-z]/.test(password))
+			violations.push("Password must include at least one lowercase letter")
+		if (!/[0-9]/.test(password)) violations.push("Password must include at least one number")
+		if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
+			violations.push("Password must include at least one special character")
+		}
+		if (COMMON_PASSWORDS.has(normalized)) {
+			violations.push("Password is too common and easy to guess")
+		}
+		if (/^(.)\1+$/.test(password)) {
+			violations.push("Password cannot be a repeated single character pattern")
+		}
+		if (/012345|123456|234567|345678|456789|567890|abcdef|qwerty/i.test(password)) {
+			violations.push("Password cannot use common sequential patterns")
+		}
+
+		const emailLocalPart = user?.email?.split("@")[0]?.trim().toLowerCase()
+		if (emailLocalPart && emailLocalPart.length >= 4 && normalized.includes(emailLocalPart)) {
+			violations.push("Password cannot contain your email address")
+		}
+
+		const nameTokens = (user?.name ?? "")
+			.toLowerCase()
+			.split(/\s+/)
+			.filter(token => token.length >= 4)
+		if (nameTokens.some(token => normalized.includes(token))) {
+			violations.push("Password cannot contain your name")
+		}
+
+		return violations
+	}
+
+	private async assertPasswordPolicy(password: string, user?: { email?: string; name?: string }) {
+		const violations = this.extractPasswordPolicyViolations(password, user)
+		if (violations.length > 0) {
+			throw new BadRequestException(violations.join("; "))
+		}
+	}
+
+	private async getCredentialAccount(userId: string) {
+		const [account] = await this.db
+			.select()
+			.from(accounts)
+			.where(and(eq(accounts.userId, userId), eq(accounts.providerId, "credential")))
+			.limit(1)
+		return account ?? null
+	}
+
+	private async getRecentPasswordHashes(userId: string, currentPasswordHash?: string | null) {
+		const historyRows = await this.db
+			.select({ passwordHash: passwordHistory.passwordHash })
+			.from(passwordHistory)
+			.where(eq(passwordHistory.userId, userId))
+			.orderBy(desc(passwordHistory.createdAt))
+			.limit(PASSWORD_HISTORY_LIMIT)
+
+		const hashes = historyRows.map(row => row.passwordHash)
+		if (currentPasswordHash && !hashes.includes(currentPasswordHash)) {
+			hashes.unshift(currentPasswordHash)
+		}
+		return hashes.slice(0, PASSWORD_HISTORY_LIMIT)
+	}
+
+	private async ensurePasswordNotReused(
+		userId: string,
+		password: string,
+		currentPasswordHash?: string | null
+	) {
+		const authContext = await getAuth().$context
+		const recentHashes = await this.getRecentPasswordHashes(userId, currentPasswordHash)
+
+		for (const previousHash of recentHashes) {
+			const matches = await authContext.password.verify({
+				hash: previousHash,
+				password,
+			})
+			if (matches) {
+				throw new BadRequestException("Password cannot match any of your last 5 passwords")
+			}
+		}
+	}
+
+	private async verifyCurrentPassword(userId: string, currentPassword: string) {
+		const authContext = await getAuth().$context
+		const credentialAccount = await this.getCredentialAccount(userId)
+
+		if (!credentialAccount?.password) {
+			throw new BadRequestException("Current password could not be verified")
+		}
+
+		const isValid = await authContext.password.verify({
+			hash: credentialAccount.password,
+			password: currentPassword,
+		})
+
+		if (!isValid) {
+			throw new BadRequestException("Current password is incorrect")
+		}
+
+		return credentialAccount
+	}
+
 	/**
 	 * Create a new user with hashed password
 	 */
 	async create(createUserDto: CreateUserDto) {
-		// Check if user already exists
 		const existingUsers = await this.db
-			.select()
+			.select({ id: users.id })
 			.from(users)
 			.where(eq(users.email, createUserDto.email))
 			.limit(1)
@@ -35,59 +199,78 @@ export class UsersService {
 			throw new ConflictException("User with this email already exists")
 		}
 
-		// Store the plain password temporarily for email
+		await this.assertPasswordPolicy(createUserDto.password, {
+			email: createUserDto.email,
+			name: createUserDto.name,
+		})
+
 		const plainPassword = createUserDto.password
-
-		// Hash password with Better Auth's hasher (scrypt by default)
 		const hashedPassword = await this.hashPassword(createUserDto.password)
+		const userId = randomUUID()
+		const passwordExpiresAt = this.createPasswordExpiryDate()
 
-		// Generate a unique ID (better-auth format)
-		const userId = crypto.randomUUID()
-
-		// Create user
-		const [newUser] = await this.db
-			.insert(users)
-			.values({
-				id: userId,
-				email: createUserDto.email,
-				name: createUserDto.name,
-				fullname: createUserDto.fullname,
-				username: createUserDto.username,
-				position: createUserDto.position,
-				userType: createUserDto.userType,
-				officeId: createUserDto.officeId ?? null,
-				image: createUserDto.image,
-				firstname: createUserDto.firstname,
-				lastname: createUserDto.lastname,
-				role: createUserDto.role || "department_user",
-				phoneNumber: createUserDto.phoneNumber,
+		const newUser = await this.db.transaction(async tx => {
+			const [createdUser] = await tx
+				.insert(users)
+				.values({
+					id: userId,
+					email: createUserDto.email,
+					name: createUserDto.name,
+					fullname: createUserDto.fullname,
+					username: createUserDto.username,
+					position: createUserDto.position,
+					userType: createUserDto.userType,
+					officeId: createUserDto.officeId ?? null,
+					image: createUserDto.image,
+					firstname: createUserDto.firstname,
+					lastname: createUserDto.lastname,
+					role: createUserDto.role || "department_user",
+					phoneNumber: createUserDto.phoneNumber,
 					address: createUserDto.address,
 					nationality: createUserDto.nationality,
 					birthdate: createUserDto.birthdate,
 					gender: createUserDto.gender,
 					emailVerified: false,
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			})
-			.returning()
+					isSuspended: false,
+					failedLoginCount: 0,
+					lockedAt: null,
+					lastLoginAt: null,
+					dormantFlaggedAt: null,
+					passwordExpiresAt,
+					mustChangePassword: true,
+					createdAt: new Date(),
+					updatedAt: new Date(),
+				})
+				.returning()
 
-		// Store the hashed password in accounts table (better-auth pattern)
-		// Note: composite primary key is (providerId, accountId)
-		await this.db.insert(accounts).values({
-			accountId: userId, // Better Auth convention for credential accounts
-			providerId: "credential", // credential provider for email/password auth
-			userId,
-			password: hashedPassword,
+			await tx.insert(accounts).values({
+				accountId: userId,
+				providerId: "credential",
+				userId,
+				password: hashedPassword,
+			})
+
+			await tx.insert(passwordHistory).values({
+				userId,
+				passwordHash: hashedPassword,
+				createdAt: new Date(),
+			})
+
+			return createdUser
 		})
 
-		// Send welcome email with plain password
-		await this.emailService.sendWelcomeEmail(
-			createUserDto.email,
-			createUserDto.name,
-			plainPassword
-		)
+		await this.emailService.sendWelcomeEmail(createUserDto.email, createUserDto.name, plainPassword)
+		await this.securityEventsService.log("account_change", userId, null, null, {
+			...this.buildUserSecurityDetails({
+				id: userId,
+				name: createUserDto.name,
+				email: createUserDto.email,
+				role: createUserDto.role || "department_user",
+			}),
+			action: "created",
+			passwordExpiresAt: passwordExpiresAt.toISOString(),
+		})
 
-		// Return user without password
 		return {
 			...newUser,
 			password: undefined,
@@ -132,11 +315,9 @@ export class UsersService {
 	/**
 	 * Update a user
 	 */
-	async update(id: string, updateUserDto: UpdateUserDto) {
-		// Check if user exists
-		await this.findOne(id)
+	async update(id: string, updateUserDto: UpdateUserDto & { id?: string }) {
+		const currentUser = await this.findOne(id)
 
-		// If email is being updated, check for conflicts
 		if (updateUserDto.email) {
 			const existingUsers = await this.db
 				.select()
@@ -149,14 +330,66 @@ export class UsersService {
 			}
 		}
 
+		const { id: _ignoredId, ...changes } = updateUserDto
 		const [updatedUser] = await this.db
 			.update(users)
 			.set({
-				...updateUserDto,
+				...changes,
 				updatedAt: new Date(),
 			})
 			.where(eq(users.id, id))
 			.returning()
+
+		const detailsBase = this.buildUserSecurityDetails({
+			id: updatedUser.id,
+			name: updatedUser.name,
+			email: updatedUser.email,
+			role: updatedUser.role,
+		})
+
+		if (currentUser.role !== updatedUser.role) {
+			await this.securityEventsService.log("role_changed", updatedUser.id, null, null, {
+				...detailsBase,
+				oldRole: currentUser.role,
+				newRole: updatedUser.role,
+			})
+		}
+
+		if (currentUser.isSuspended !== updatedUser.isSuspended) {
+			await this.securityEventsService.log(
+				updatedUser.isSuspended ? "account_deactivated" : "account_change",
+				updatedUser.id,
+				null,
+				null,
+				{
+					...detailsBase,
+					action: updatedUser.isSuspended ? "deactivated" : "reactivated",
+				}
+			)
+		}
+
+		if (!currentUser.lockedAt && updatedUser.lockedAt) {
+			await this.securityEventsService.log("account_locked", updatedUser.id, null, null, {
+				...detailsBase,
+				reason: "Locked from user management",
+			})
+		} else if (currentUser.lockedAt && !updatedUser.lockedAt) {
+			await this.securityEventsService.log("account_change", updatedUser.id, null, null, {
+				...detailsBase,
+				action: "unlocked",
+			})
+		}
+
+		const changedFields = Object.keys(changes).filter(
+			key => !["role", "isSuspended", "lockedAt"].includes(key)
+		)
+		if (changedFields.length > 0) {
+			await this.securityEventsService.log("account_change", updatedUser.id, null, null, {
+				...detailsBase,
+				action: "updated",
+				changedFields,
+			})
+		}
 
 		return updatedUser
 	}
@@ -165,8 +398,12 @@ export class UsersService {
 	 * Delete a user
 	 */
 	async remove(id: string) {
-		// Check if user exists
-		await this.findOne(id)
+		const user = await this.findOne(id)
+
+		await this.securityEventsService.log("account_deleted", user.id, null, null, {
+			...this.buildUserSecurityDetails(user),
+			action: "deleted",
+		})
 
 		await this.db.delete(users).where(eq(users.id, id))
 
@@ -183,45 +420,72 @@ export class UsersService {
 		return await this.db
 			.select()
 			.from(users)
-			.where(eq(users.role, role as any))
+			.where(eq(users.role, role as (typeof users.$inferSelect)["role"]))
 			.orderBy(desc(users.createdAt))
 	}
 
 	/**
-	 * Reset user password
+	 * Reset or change a user's password
 	 */
-	async resetPassword(
-		id: string,
-		newPassword: string,
-		initiatedBy: string = "System Administrator"
-	) {
-		// Check if user exists
+	async resetPassword(id: string, newPassword: string, options: PasswordResetOptions = {}) {
 		const user = await this.findOne(id)
-
 		const authContext = await getAuth().$context
+		const initiatedBy = options.initiatedBy ?? "System Administrator"
+		const credentialAccount = options.currentPassword
+			? await this.verifyCurrentPassword(id, options.currentPassword)
+			: await this.getCredentialAccount(id)
+
+		await this.assertPasswordPolicy(newPassword, {
+			email: user.email,
+			name: user.name,
+		})
+		await this.ensurePasswordNotReused(id, newPassword, credentialAccount?.password)
+
 		const hashedPassword = await authContext.password.hash(newPassword)
+		const shouldForceChangeOnNextLogin =
+			options.forceChangeOnNextLogin ??
+			(!options.currentPassword && !options.clearMustChangePassword)
+		const shouldClearMustChangePassword = options.clearMustChangePassword ?? false
+		const passwordExpiresAt = this.createPasswordExpiryDate()
 
-		const credentialAccount = await this.db
-			.select({ accountId: accounts.accountId })
-			.from(accounts)
-			.where(and(eq(accounts.userId, id), eq(accounts.providerId, "credential")))
-			.limit(1)
+		await this.db.transaction(async tx => {
+			if (!credentialAccount) {
+				await tx.insert(accounts).values({
+					accountId: user.id,
+					providerId: "credential",
+					userId: user.id,
+					password: hashedPassword,
+				})
+			} else {
+				await authContext.internalAdapter.updatePassword(user.id, hashedPassword)
+			}
 
-		// If credential account doesn't exist, create one
-		if (credentialAccount.length === 0) {
-			await this.db.insert(accounts).values({
-				accountId: user.id,
-				providerId: "credential",
+			await tx.insert(passwordHistory).values({
 				userId: user.id,
-				password: hashedPassword,
+				passwordHash: hashedPassword,
+				createdAt: new Date(),
 			})
-		} else {
-			// Use Better Auth internal adapter update path to keep auth behavior consistent
-			await authContext.internalAdapter.updatePassword(user.id, hashedPassword)
-		}
 
-		// Send password reset notification email
+			await tx
+				.update(users)
+				.set({
+					passwordExpiresAt,
+					mustChangePassword: shouldClearMustChangePassword ? false : shouldForceChangeOnNextLogin,
+					failedLoginCount: 0,
+					lockedAt: null,
+					updatedAt: new Date(),
+				})
+				.where(eq(users.id, user.id))
+		})
+
 		await this.emailService.sendPasswordResetEmail(user.email, user.name, initiatedBy)
+		await this.securityEventsService.log("password_change", user.id, null, null, {
+			...this.buildUserSecurityDetails(user),
+			initiatedBy,
+			action: options.reason ?? (options.currentPassword ? "self-service" : "admin-reset"),
+			forceChangeOnNextLogin: shouldForceChangeOnNextLogin,
+			passwordExpiresAt: passwordExpiresAt.toISOString(),
+		})
 
 		return {
 			message: "Password reset successfully",
@@ -238,7 +502,7 @@ export class UsersService {
 
 		const token = randomBytes(32).toString("hex")
 		const identifier = `password-reset:${email.toLowerCase()}`
-		const expiresAt = new Date(Date.now() + 1000 * 60 * 15) // 15 minutes
+		const expiresAt = new Date(Date.now() + 1000 * 60 * 15)
 
 		await this.db.delete(verifications).where(eq(verifications.identifier, identifier))
 		await this.db.insert(verifications).values({
@@ -282,7 +546,11 @@ export class UsersService {
 			throw new NotFoundException("User not found")
 		}
 
-		await this.resetPassword(user.id, newPassword, "Account Owner")
+		await this.resetPassword(user.id, newPassword, {
+			initiatedBy: "Account Owner",
+			clearMustChangePassword: true,
+			reason: "forgot-password",
+		})
 		await this.db
 			.delete(verifications)
 			.where(and(eq(verifications.identifier, identifier), eq(verifications.value, token)))
