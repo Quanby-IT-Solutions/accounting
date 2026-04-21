@@ -264,7 +264,7 @@ function getWidgetDisplayValue(
 	dashboard: BiDashboard,
 	kpis: BiKpiSnapshot[],
 	annotations: BiAnnotation[]
-) {
+): { value: string; helper: string } {
 	const metricKey = extractMetricKey(widget)
 	const onTrackKpis = kpis.filter(kpi => kpi.status === "On Track").length
 	const metricMap: Record<string, { value: string; helper: string }> = {
@@ -342,11 +342,15 @@ function getWidgetDisplayValue(
 		},
 	}
 
-	const fallback = metricMap[metricKey] ?? metricMap.approvedBudget
-	if (widget.widgetType === "health") return metricMap.healthScore
-	if (widget.widgetType === "forecast") return metricMap.projectedEndingCash
-	if (widget.widgetType === "kpi-monitor") return metricMap.onTrackKpis
-	if (widget.widgetType === "annotation-feed") return metricMap.annotationCount
+	const defaultDisplay = metricMap.approvedBudget ?? {
+		value: "—",
+		helper: "Metric unavailable.",
+	}
+	const fallback = metricMap[metricKey] ?? defaultDisplay
+	if (widget.widgetType === "health") return metricMap.healthScore ?? defaultDisplay
+	if (widget.widgetType === "forecast") return metricMap.projectedEndingCash ?? defaultDisplay
+	if (widget.widgetType === "kpi-monitor") return metricMap.onTrackKpis ?? defaultDisplay
+	if (widget.widgetType === "annotation-feed") return metricMap.annotationCount ?? defaultDisplay
 	return fallback
 }
 
@@ -842,7 +846,10 @@ export function BiAnalyticsWorkbench() {
 			description="Real-time monitoring, KPI management, predictive analytics, financial health evaluation, and collaborative annotations for management decision-making."
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Select value={fiscalYear} onValueChange={setFiscalYear}>
+					<Select
+						value={fiscalYear}
+						onValueChange={value => setFiscalYear(value ?? String(currentYear))}
+					>
 						<SelectTrigger className="w-35 bg-white">
 							<SelectValue />
 						</SelectTrigger>
@@ -1039,9 +1046,9 @@ export function BiAnalyticsWorkbench() {
 									</ModuleSearchFilterRow>
 
 									<ModuleTableShell className="mt-0">
-										<table className="w-full min-w-180 border-collapse text-sm">
+										<table className="min-w-180 w-full border-collapse text-sm">
 											<thead>
-												<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+												<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 													<th className="px-4 py-3">Title</th>
 													<th className="px-4 py-3">Type</th>
 													<th className="px-4 py-3">Metric</th>
@@ -1116,10 +1123,14 @@ export function BiAnalyticsWorkbench() {
 											<Select
 												value={widgetForm.widgetType}
 												onValueChange={value =>
-													setWidgetForm(prev => ({
-														...prev,
-														widgetType: value as WidgetFormState["widgetType"],
-													}))
+													setWidgetForm(prev =>
+														value
+															? {
+																	...prev,
+																	widgetType: value as WidgetFormState["widgetType"],
+																}
+															: prev
+													)
 												}
 											>
 												<SelectTrigger>
@@ -1139,7 +1150,10 @@ export function BiAnalyticsWorkbench() {
 											<Select
 												value={widgetForm.metricKey}
 												onValueChange={value =>
-													setWidgetForm(prev => ({ ...prev, metricKey: value }))
+													setWidgetForm(prev => ({
+														...prev,
+														metricKey: value ?? prev.metricKey,
+													}))
 												}
 											>
 												<SelectTrigger>
@@ -1220,9 +1234,9 @@ export function BiAnalyticsWorkbench() {
 									</ModuleSearchFilterRow>
 
 									<ModuleTableShell className="mt-0">
-										<table className="w-full min-w-240 border-collapse text-sm">
+										<table className="min-w-240 w-full border-collapse text-sm">
 											<thead>
-												<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+												<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 													<th className="px-4 py-3">KPI</th>
 													<th className="px-4 py-3">Target</th>
 													<th className="px-4 py-3">Current</th>
@@ -1305,6 +1319,7 @@ export function BiAnalyticsWorkbench() {
 											<Select
 												value={kpiForm.metricType}
 												onValueChange={value => {
+													if (!value) return
 													const selectedOption = KPI_METRIC_OPTIONS.find(
 														option => option.value === value
 													)
@@ -1488,9 +1503,9 @@ export function BiAnalyticsWorkbench() {
 							</CardHeader>
 							<CardContent>
 								<ModuleTableShell className="mt-0">
-									<table className="w-full min-w-220 border-collapse text-sm">
+									<table className="min-w-220 w-full border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 												<th className="px-4 py-3">Month</th>
 												<th className="px-4 py-3 text-right">Revenue</th>
 												<th className="px-4 py-3 text-right">Expenditure</th>
@@ -1612,9 +1627,9 @@ export function BiAnalyticsWorkbench() {
 									</CardHeader>
 									<CardContent>
 										<ModuleTableShell className="mt-0">
-											<table className="w-full min-w-220 border-collapse text-sm">
+											<table className="min-w-220 w-full border-collapse text-sm">
 												<thead>
-													<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+													<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 														<th className="px-4 py-3">Department</th>
 														<th className="px-4 py-3 text-right">Budget</th>
 														<th className="px-4 py-3 text-right">Actual</th>
@@ -1672,7 +1687,10 @@ export function BiAnalyticsWorkbench() {
 												<Select
 													value={annotationForm.widgetId}
 													onValueChange={value =>
-														setAnnotationForm(prev => ({ ...prev, widgetId: value }))
+														setAnnotationForm(prev => ({
+															...prev,
+															widgetId: value ?? NO_LINK_VALUE,
+														}))
 													}
 												>
 													<SelectTrigger>
@@ -1693,7 +1711,10 @@ export function BiAnalyticsWorkbench() {
 												<Select
 													value={annotationForm.kpiId}
 													onValueChange={value =>
-														setAnnotationForm(prev => ({ ...prev, kpiId: value }))
+														setAnnotationForm(prev => ({
+															...prev,
+															kpiId: value ?? NO_LINK_VALUE,
+														}))
 													}
 												>
 													<SelectTrigger>

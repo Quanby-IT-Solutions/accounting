@@ -84,7 +84,7 @@ export function AssetAcquisitionWorkbench() {
 					asset.description,
 					asset.classification,
 					asset.linkedDrNo,
-					asset.referenceNo,
+					asset.latestEvent?.referenceNo ?? "",
 					asset.currentHolderName,
 					asset.currentOfficeName,
 				]

@@ -1,5 +1,11 @@
 import { oc } from "@orpc/contract"
 
+import {
+	accountsMaintenanceChartAccountsContract,
+	accountsMaintenanceCostCentersContract,
+	accountsMaintenanceFiscalYearsContract,
+	accountsMaintenanceFundSourcesContract,
+} from "./accounts-maintenance/accounts-maintenance.contract.js"
 import { apInvoicesContract } from "./accounts-payable/accounts-payable.contract.js"
 import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
@@ -39,6 +45,10 @@ import {
 import { healthContract } from "./health/health.contract.js"
 import { iiruspReportsContract } from "./iirusp-reports/iirusp-reports.contract.js"
 import { inspectionPurchaseOrdersContract } from "./inspection-purchase-orders/inspection-purchase-orders.contract.js"
+import {
+	integrationApiLogsContract,
+	integrationConfigsContract,
+} from "./integration-capabilities/integration-capabilities.contract.js"
 import { inventoryBatchesContract } from "./inventory-batches/inventory-batches.contract.js"
 import { itemsContract } from "./items/items.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
@@ -64,6 +74,10 @@ import { rspiReportsContract } from "./rspi-reports/rspi-reports.contract.js"
 import { splcReportsContract } from "./splc-reports/splc-reports.contract.js"
 import { suppliersContract } from "./suppliers/suppliers.contract.js"
 import { supplyPurchaseOrdersContract } from "./supply-purchase-orders/supply-purchase-orders.contract.js"
+import {
+	referenceTableEntriesContract,
+	systemConfigEntriesContract,
+} from "./system-configurability/system-configurability.contract.js"
 import { taxManagementContract } from "./tax-management/tax-management.contract.js"
 import {
 	treasuryBankAccountsContract,
@@ -88,6 +102,10 @@ export const v1Contract = oc.prefix("/v1").router(
 		assetLifecycleEvents: assetLifecycleEventsContract,
 		assetDisposals: assetDisposalsContract,
 		assetAuditTrail: assetAuditTrailContract,
+		accountsMaintenanceChartAccounts: accountsMaintenanceChartAccountsContract,
+		accountsMaintenanceCostCenters: accountsMaintenanceCostCentersContract,
+		accountsMaintenanceFiscalYears: accountsMaintenanceFiscalYearsContract,
+		accountsMaintenanceFundSources: accountsMaintenanceFundSourcesContract,
 		biDashboard: biDashboardContract,
 		biDashboardWidgets: biDashboardWidgetsContract,
 		biKpis: biKpisContract,
@@ -120,6 +138,8 @@ export const v1Contract = oc.prefix("/v1").router(
 		treasuryReleaseUtilization: treasuryReleaseUtilizationContract,
 		lguFms: lguFmsContract,
 		inventoryBatches: inventoryBatchesContract,
+		integrationConfigs: integrationConfigsContract,
+		integrationApiLogs: integrationApiLogsContract,
 		suppliers: suppliersContract,
 		propertyCards: propertyCardsContract,
 		propertyTransferReports: propertyTransferReportsContract,
@@ -137,6 +157,8 @@ export const v1Contract = oc.prefix("/v1").router(
 		iiruspReports: iiruspReportsContract,
 		rpciReports: rpciReportsContract,
 		rpcppeReports: rpcppeReportsContract,
+		systemConfigEntries: systemConfigEntriesContract,
+		referenceTableEntries: referenceTableEntriesContract,
 		rrspReports: rrspReportsContract,
 		ppelcReports: ppelcReportsContract,
 	})

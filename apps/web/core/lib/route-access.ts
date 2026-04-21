@@ -11,7 +11,16 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/superadmin/approval-sequence": { roles: ["system_admin"] },
 	"/superadmin/user-management": { roles: ["system_admin"] },
 	"/superadmin/department": { roles: ["system_admin"] },
+	"/superadmin/accounts-maintenance": {
+		capabilities: ["module.accounting.accounts-maintenance"],
+	},
 	"/superadmin/audit-trails": { roles: ["system_admin"] },
+	"/settings": {
+		capabilities: [
+			"module.accounting.system-configurability",
+			"module.accounting.integration-capabilities",
+		],
+	},
 	"/reports/pr": { capabilities: ["procurement.pr"] },
 	"/reports/ris": { capabilities: ["procurement.ris"] },
 	"/enduser/ppmp": { capabilities: ["planning.ppmp"] },

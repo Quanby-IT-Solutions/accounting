@@ -1,5 +1,5 @@
-import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { GovernanceSettingsWorkbench } from "@/features/governance/settings/governance-settings-workbench"
 
 export default function Page() {
-	return <PsmsModulePage title="Settings" description="Manage your PSMS preferences and account settings." />
+	return <GovernanceSettingsWorkbench />
 }

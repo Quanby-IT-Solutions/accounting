@@ -58,6 +58,8 @@ import {
 	inspectionAndAcceptanceReportItems,
 	inspectionAndAcceptanceReports,
 	inspectionPurchaseOrders,
+	integrationApiLogs,
+	integrationConfigs,
 	inventoryBatches,
 	inventoryCustodianSlips,
 	items,
@@ -79,6 +81,7 @@ import {
 	purchaseRequests,
 	reconciliationItems,
 	reconciliationSessions,
+	referenceTableEntries,
 	regSpiEntries,
 	regSpiReports,
 	reportOfSuppliesAndMaterialsIssued,
@@ -112,6 +115,7 @@ import {
 	suppliers,
 	supplyPurchaseOrderLines,
 	supplyPurchaseOrders,
+	systemConfigEntries,
 	taxComputationRecords,
 	taxScheduleTemplates,
 	taxTypes,
@@ -1634,6 +1638,206 @@ const financeFundSourceRows = [
 	createdAt: plusDays(-30),
 	updatedAt: plusDays(-1),
 }))
+
+const systemConfigEntryRows = [
+	{
+		configKey: "accounting.default-fiscal-year",
+		configValue: String(currentFiscalYear),
+		configGroup: "accounting",
+		label: "Default Fiscal Year",
+		description: "Preselect the active fiscal year across governance and accounting workbenches.",
+		updatedById: primaryUserId,
+		createdAt: plusDays(-25),
+		updatedAt: plusDays(-3),
+	},
+	{
+		configKey: "accounting.require-budget-clearance",
+		configValue: "true",
+		configGroup: "accounting",
+		label: "Require Budget Clearance",
+		description:
+			"Block downstream posting when a source document has not completed budget clearance.",
+		updatedById: primaryUserId,
+		createdAt: plusDays(-24),
+		updatedAt: plusDays(-3),
+	},
+	{
+		configKey: "integration.sync-window-minutes",
+		configValue: "30",
+		configGroup: "integration",
+		label: "Connector Sync Window (Minutes)",
+		description: "Default cadence used by monitoring jobs to review outbound connector health.",
+		updatedById: primaryUserId,
+		createdAt: plusDays(-22),
+		updatedAt: plusDays(-2),
+	},
+	{
+		configKey: "general.default-currency",
+		configValue: "PHP",
+		configGroup: "general",
+		label: "Default Currency",
+		description:
+			"Fallback currency label used for seeded financial dashboards and generated documents.",
+		updatedById: primaryUserId,
+		createdAt: plusDays(-21),
+		updatedAt: plusDays(-1),
+	},
+]
+
+const referenceTableEntryRows = [
+	{
+		tableName: "voucher_status",
+		entryCode: "DRAFT",
+		entryLabel: "Draft",
+		sortOrder: 10,
+		isActive: true,
+		createdById: primaryUserId,
+		createdAt: plusDays(-20),
+		updatedAt: plusDays(-2),
+	},
+	{
+		tableName: "voucher_status",
+		entryCode: "POSTED",
+		entryLabel: "Posted",
+		sortOrder: 20,
+		isActive: true,
+		createdById: primaryUserId,
+		createdAt: plusDays(-20),
+		updatedAt: plusDays(-2),
+	},
+	{
+		tableName: "voucher_status",
+		entryCode: "VOID",
+		entryLabel: "Voided",
+		sortOrder: 30,
+		isActive: true,
+		createdById: primaryUserId,
+		createdAt: plusDays(-20),
+		updatedAt: plusDays(-2),
+	},
+	{
+		tableName: "document_priority",
+		entryCode: "NORMAL",
+		entryLabel: "Normal Priority",
+		sortOrder: 10,
+		isActive: true,
+		createdById: primaryUserId,
+		createdAt: plusDays(-18),
+		updatedAt: plusDays(-1),
+	},
+	{
+		tableName: "document_priority",
+		entryCode: "URGENT",
+		entryLabel: "Urgent Priority",
+		sortOrder: 20,
+		isActive: true,
+		createdById: primaryUserId,
+		createdAt: plusDays(-18),
+		updatedAt: plusDays(-1),
+	},
+	{
+		tableName: "fund_cluster",
+		entryCode: "101",
+		entryLabel: "Regular Agency Fund",
+		sortOrder: 10,
+		isActive: true,
+		createdById: primaryUserId,
+		createdAt: plusDays(-17),
+		updatedAt: plusDays(-1),
+	},
+	{
+		tableName: "fund_cluster",
+		entryCode: "163",
+		entryLabel: "Trust Receipts Fund",
+		sortOrder: 20,
+		isActive: true,
+		createdById: primaryUserId,
+		createdAt: plusDays(-17),
+		updatedAt: plusDays(-1),
+	},
+]
+
+const integrationConfigRows = [
+	{
+		systemName: "Payroll Information System",
+		endpointUrl: "https://payroll.hsi.gov.ph/api/v1/fmis",
+		authMethod: "Bearer",
+		authConfig: {
+			tokenHint: "seeded-demo-token",
+			scope: "payroll:journal",
+		},
+		lastSyncAt: plusDays(-2),
+		lastSyncStatus: "Success",
+		isActive: true,
+		createdAt: plusDays(-16),
+		updatedAt: plusDays(-2),
+	},
+	{
+		systemName: "LandBank Payment Gateway",
+		endpointUrl: "https://gateway.landbank.example.gov.ph/api/payments",
+		authMethod: "mTLS",
+		authConfig: {
+			clientId: "HSI-FMIS",
+			certificateAlias: "seeded-landbank-cert",
+		},
+		lastSyncAt: plusDays(-5),
+		lastSyncStatus: "Needs Attention",
+		isActive: true,
+		createdAt: plusDays(-16),
+		updatedAt: plusDays(-5),
+	},
+]
+
+const integrationApiLogSeedTemplates = [
+	{
+		systemName: "Payroll Information System",
+		calledAt: plusDays(-8),
+		direction: "outbound",
+		statusCode: 200,
+		payloadSummary: "Published 24 payroll disbursement acknowledgements.",
+		durationMs: 412,
+	},
+	{
+		systemName: "Payroll Information System",
+		calledAt: plusDays(-6),
+		direction: "inbound",
+		statusCode: 202,
+		payloadSummary: "Received a queued payroll journal export batch for posting.",
+		durationMs: 633,
+	},
+	{
+		systemName: "Payroll Information System",
+		calledAt: plusDays(-2),
+		direction: "outbound",
+		statusCode: 200,
+		payloadSummary: "Connector health check completed without posting exceptions.",
+		durationMs: 295,
+	},
+	{
+		systemName: "LandBank Payment Gateway",
+		calledAt: plusDays(-9),
+		direction: "outbound",
+		statusCode: 200,
+		payloadSummary: "Submitted 18 supplier payment instructions for settlement.",
+		durationMs: 541,
+	},
+	{
+		systemName: "LandBank Payment Gateway",
+		calledAt: plusDays(-5),
+		direction: "outbound",
+		statusCode: 504,
+		payloadSummary: "Gateway timeout encountered during status polling retry window.",
+		durationMs: 1480,
+	},
+	{
+		systemName: "LandBank Payment Gateway",
+		calledAt: plusDays(-1),
+		direction: "inbound",
+		statusCode: 200,
+		payloadSummary: "Settlement confirmation batch received for prior-day payment run.",
+		durationMs: 488,
+	},
+]
 
 const financeSeedLifecycleStages: FinanceSeedLifecycleStage[] = [
 	{
@@ -6773,6 +6977,33 @@ async function bootstrapDatabase() {
 	await db.insert(financeFiscalYears).values(financeFiscalYearRows)
 	await db.insert(financeFundSources).values(financeFundSourceRows)
 	await db.insert(financeChartAccounts).values(financeChartAccountRows)
+	await db.insert(systemConfigEntries).values(systemConfigEntryRows)
+	await db.insert(referenceTableEntries).values(referenceTableEntryRows)
+	const insertedIntegrationConfigs = await db
+		.insert(integrationConfigs)
+		.values(integrationConfigRows)
+		.returning({ id: integrationConfigs.id, systemName: integrationConfigs.systemName })
+	const integrationIdBySystemName = new Map(
+		insertedIntegrationConfigs.map(config => [config.systemName, config.id] as const)
+	)
+	await db.insert(integrationApiLogs).values(
+		integrationApiLogSeedTemplates.map(log => {
+			const integrationId = integrationIdBySystemName.get(log.systemName)
+
+			if (!integrationId) {
+				throw new Error(`Missing seeded integration config for ${log.systemName}`)
+			}
+
+			return {
+				integrationId,
+				calledAt: log.calledAt,
+				direction: log.direction,
+				statusCode: log.statusCode,
+				payloadSummary: log.payloadSummary,
+				durationMs: log.durationMs,
+			}
+		})
+	)
 	const insertedTaxTypes = await db
 		.insert(taxTypes)
 		.values([...taxTypeSeedRows])
@@ -7549,150 +7780,162 @@ async function bootstrapDatabase() {
 		])
 		.returning({ id: assetRecords.id, assetTag: assetRecords.assetTag })
 	const assetIdByTag = new Map(insertedAssetRecords.map(asset => [asset.assetTag, asset.id]))
+	const getRequiredAssetId = (assetTag: string) => {
+		const assetId = assetIdByTag.get(assetTag)
+		if (!assetId) {
+			throw new Error(`Missing seeded asset record for ${assetTag}`)
+		}
 
-	await db.insert(assetLifecycleEvents).values(
-		[
-			{
-				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0001`),
-				eventType: "Acquisition",
-				eventDate: acquiredOnlyDate,
-				fromHolderId: null,
-				toHolderId: null,
-				fromOfficeId: null,
-				toOfficeId: supplyOfficeId,
-				reason: "Received, tagged, and staged in the supply office.",
-				condition: "Brand new",
-				recordedById: supplyOfficerId,
-				remarks: JSON.stringify({ text: "Initial acquisition baseline." }),
-				createdAt: acquiredOnlyDate,
-				updatedAt: acquiredOnlyDate,
-			},
-			{
-				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0002`),
-				eventType: "Acquisition",
-				eventDate: issuedAssetAcquiredDate,
-				fromHolderId: null,
-				toHolderId: null,
-				fromOfficeId: null,
-				toOfficeId: supplyOfficeId,
-				reason: "Delivered and accepted by the supply office.",
-				condition: "Brand new",
-				recordedById: supplyOfficerId,
-				remarks: JSON.stringify({ text: "Prepared for end-user issuance." }),
-				createdAt: issuedAssetAcquiredDate,
-				updatedAt: issuedAssetAcquiredDate,
-			},
-			{
-				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0002`),
-				eventType: "Issuance",
-				eventDate: issuedAssetIssuedDate,
-				fromHolderId: null,
-				toHolderId: endUserId,
-				fromOfficeId: supplyOfficeId,
-				toOfficeId: endUserOfficeId,
-				reason: "Issued to the end-user service desk for day-to-day operations.",
-				condition: "Good working condition",
-				recordedById: supplyOfficerId,
-				remarks: JSON.stringify({ text: "Accountability transferred to end user." }),
-				createdAt: issuedAssetIssuedDate,
-				updatedAt: issuedAssetIssuedDate,
-			},
-			{
-				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
-				eventType: "Acquisition",
-				eventDate: disposedAssetAcquiredDate,
-				fromHolderId: null,
-				toHolderId: null,
-				fromOfficeId: null,
-				toOfficeId: supplyOfficeId,
-				reason: "Delivered to the central supply office and tagged.",
-				condition: "Brand new",
-				recordedById: supplyOfficerId,
-				remarks: JSON.stringify({ text: "Seeded acquisition for lifecycle demo." }),
-				createdAt: disposedAssetAcquiredDate,
-				updatedAt: disposedAssetAcquiredDate,
-			},
-			{
-				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
-				eventType: "Issuance",
-				eventDate: disposedAssetIssuedDate,
-				fromHolderId: null,
-				toHolderId: endUserId,
-				fromOfficeId: supplyOfficeId,
-				toOfficeId: endUserOfficeId,
-				reason: "Issued for operational desktop use.",
-				condition: "Good working condition",
-				recordedById: supplyOfficerId,
-				remarks: JSON.stringify({ text: "Initial custody assigned to end user." }),
-				createdAt: disposedAssetIssuedDate,
-				updatedAt: disposedAssetIssuedDate,
-			},
-			{
-				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
-				eventType: "Transfer",
-				eventDate: disposedAssetTransferDate,
-				fromHolderId: endUserId,
-				toHolderId: accountingOfficerId,
-				fromOfficeId: endUserOfficeId,
-				toOfficeId: ictOfficeId,
-				reason: "Transferred to ICT asset control for a workstation refresh cycle.",
-				condition: "Serviceable",
-				recordedById: supplyOfficerId,
-				remarks: JSON.stringify({ text: "Custody reassigned after office realignment." }),
-				createdAt: disposedAssetTransferDate,
-				updatedAt: disposedAssetTransferDate,
-			},
-			{
-				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
-				eventType: "Pullout",
-				eventDate: disposedAssetPulloutDate,
-				fromHolderId: accountingOfficerId,
-				toHolderId: null,
-				fromOfficeId: ictOfficeId,
-				toOfficeId: supplyOfficeId,
-				reason: "Pulled out after repeated motherboard failures during inspection.",
-				condition: "Unserviceable",
-				recordedById: inspectionOfficerId,
-				remarks: JSON.stringify({
-					text: "Removed from active use for disposal committee evaluation.",
-					expectedReturnDate: disposedAssetReturnDate.toISOString().slice(0, 10),
-				}),
-				createdAt: disposedAssetPulloutDate,
-				updatedAt: disposedAssetPulloutDate,
-			},
-			{
-				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
-				eventType: "Return",
-				eventDate: disposedAssetReturnDate,
-				fromHolderId: null,
-				toHolderId: null,
-				fromOfficeId: supplyOfficeId,
-				toOfficeId: supplyOfficeId,
-				reason:
-					"Inspection completed and asset returned to custodial storage pending final action.",
-				condition: "Beyond economical repair",
-				recordedById: inspectionOfficerId,
-				remarks: JSON.stringify({ text: "Ready for disposal processing." }),
-				createdAt: disposedAssetReturnDate,
-				updatedAt: disposedAssetReturnDate,
-			},
-			{
-				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
-				eventType: "Disposal",
-				eventDate: disposedAssetDate,
-				fromHolderId: null,
-				toHolderId: null,
-				fromOfficeId: supplyOfficeId,
-				toOfficeId: null,
-				reason: "Approved for write-off after inspection and disposal committee review.",
-				condition: "Condemned",
-				recordedById: approvingOfficerId,
-				remarks: JSON.stringify({ text: "Lifecycle closed through disposal." }),
-				createdAt: disposedAssetDate,
-				updatedAt: disposedAssetDate,
-			},
-		].flatMap(event => (event.assetId ? [event] : []))
+		return assetId
+	}
+
+	type AssetLifecycleEventInsert = typeof assetLifecycleEvents.$inferInsert
+	const assetLifecycleSeedRows: AssetLifecycleEventInsert[] = [
+		{
+			assetId: getRequiredAssetId(`GAM-ASSET-${currentFiscalYear}-0001`),
+			eventType: "Acquisition",
+			eventDate: acquiredOnlyDate,
+			fromHolderId: null,
+			toHolderId: null,
+			fromOfficeId: null,
+			toOfficeId: supplyOfficeId,
+			reason: "Received, tagged, and staged in the supply office.",
+			condition: "Brand new",
+			recordedById: supplyOfficerId,
+			remarks: JSON.stringify({ text: "Initial acquisition baseline." }),
+			createdAt: acquiredOnlyDate,
+			updatedAt: acquiredOnlyDate,
+		},
+		{
+			assetId: getRequiredAssetId(`GAM-ASSET-${currentFiscalYear}-0002`),
+			eventType: "Acquisition",
+			eventDate: issuedAssetAcquiredDate,
+			fromHolderId: null,
+			toHolderId: null,
+			fromOfficeId: null,
+			toOfficeId: supplyOfficeId,
+			reason: "Delivered and accepted by the supply office.",
+			condition: "Brand new",
+			recordedById: supplyOfficerId,
+			remarks: JSON.stringify({ text: "Prepared for end-user issuance." }),
+			createdAt: issuedAssetAcquiredDate,
+			updatedAt: issuedAssetAcquiredDate,
+		},
+		{
+			assetId: getRequiredAssetId(`GAM-ASSET-${currentFiscalYear}-0002`),
+			eventType: "Issuance",
+			eventDate: issuedAssetIssuedDate,
+			fromHolderId: null,
+			toHolderId: endUserId,
+			fromOfficeId: supplyOfficeId,
+			toOfficeId: endUserOfficeId,
+			reason: "Issued to the end-user service desk for day-to-day operations.",
+			condition: "Good working condition",
+			recordedById: supplyOfficerId,
+			remarks: JSON.stringify({ text: "Accountability transferred to end user." }),
+			createdAt: issuedAssetIssuedDate,
+			updatedAt: issuedAssetIssuedDate,
+		},
+		{
+			assetId: getRequiredAssetId(`GAM-ASSET-${currentFiscalYear}-0003`),
+			eventType: "Acquisition",
+			eventDate: disposedAssetAcquiredDate,
+			fromHolderId: null,
+			toHolderId: null,
+			fromOfficeId: null,
+			toOfficeId: supplyOfficeId,
+			reason: "Delivered to the central supply office and tagged.",
+			condition: "Brand new",
+			recordedById: supplyOfficerId,
+			remarks: JSON.stringify({ text: "Seeded acquisition for lifecycle demo." }),
+			createdAt: disposedAssetAcquiredDate,
+			updatedAt: disposedAssetAcquiredDate,
+		},
+		{
+			assetId: getRequiredAssetId(`GAM-ASSET-${currentFiscalYear}-0003`),
+			eventType: "Issuance",
+			eventDate: disposedAssetIssuedDate,
+			fromHolderId: null,
+			toHolderId: endUserId,
+			fromOfficeId: supplyOfficeId,
+			toOfficeId: endUserOfficeId,
+			reason: "Issued for operational desktop use.",
+			condition: "Good working condition",
+			recordedById: supplyOfficerId,
+			remarks: JSON.stringify({ text: "Initial custody assigned to end user." }),
+			createdAt: disposedAssetIssuedDate,
+			updatedAt: disposedAssetIssuedDate,
+		},
+		{
+			assetId: getRequiredAssetId(`GAM-ASSET-${currentFiscalYear}-0003`),
+			eventType: "Transfer",
+			eventDate: disposedAssetTransferDate,
+			fromHolderId: endUserId,
+			toHolderId: accountingOfficerId,
+			fromOfficeId: endUserOfficeId,
+			toOfficeId: ictOfficeId,
+			reason: "Transferred to ICT asset control for a workstation refresh cycle.",
+			condition: "Serviceable",
+			recordedById: supplyOfficerId,
+			remarks: JSON.stringify({ text: "Custody reassigned after office realignment." }),
+			createdAt: disposedAssetTransferDate,
+			updatedAt: disposedAssetTransferDate,
+		},
+		{
+			assetId: getRequiredAssetId(`GAM-ASSET-${currentFiscalYear}-0003`),
+			eventType: "Pullout",
+			eventDate: disposedAssetPulloutDate,
+			fromHolderId: accountingOfficerId,
+			toHolderId: null,
+			fromOfficeId: ictOfficeId,
+			toOfficeId: supplyOfficeId,
+			reason: "Pulled out after repeated motherboard failures during inspection.",
+			condition: "Unserviceable",
+			recordedById: inspectionOfficerId,
+			remarks: JSON.stringify({
+				text: "Removed from active use for disposal committee evaluation.",
+				expectedReturnDate: disposedAssetReturnDate.toISOString().slice(0, 10),
+			}),
+			createdAt: disposedAssetPulloutDate,
+			updatedAt: disposedAssetPulloutDate,
+		},
+		{
+			assetId: getRequiredAssetId(`GAM-ASSET-${currentFiscalYear}-0003`),
+			eventType: "Return",
+			eventDate: disposedAssetReturnDate,
+			fromHolderId: null,
+			toHolderId: null,
+			fromOfficeId: supplyOfficeId,
+			toOfficeId: supplyOfficeId,
+			reason: "Inspection completed and asset returned to custodial storage pending final action.",
+			condition: "Beyond economical repair",
+			recordedById: inspectionOfficerId,
+			remarks: JSON.stringify({ text: "Ready for disposal processing." }),
+			createdAt: disposedAssetReturnDate,
+			updatedAt: disposedAssetReturnDate,
+		},
+		{
+			assetId: getRequiredAssetId(`GAM-ASSET-${currentFiscalYear}-0003`),
+			eventType: "Disposal",
+			eventDate: disposedAssetDate,
+			fromHolderId: null,
+			toHolderId: null,
+			fromOfficeId: supplyOfficeId,
+			toOfficeId: null,
+			reason: "Approved for write-off after inspection and disposal committee review.",
+			condition: "Condemned",
+			recordedById: approvingOfficerId,
+			remarks: JSON.stringify({ text: "Lifecycle closed through disposal." }),
+			createdAt: disposedAssetDate,
+			updatedAt: disposedAssetDate,
+		},
+	]
+	const assetLifecycleInsertRows = assetLifecycleSeedRows.filter(
+		(event): event is AssetLifecycleEventInsert & { assetId: number } =>
+			typeof event.assetId === "number"
 	)
+
+	await db.insert(assetLifecycleEvents).values(assetLifecycleInsertRows)
 
 	const disposedAssetId = assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`)
 	if (disposedAssetId) {

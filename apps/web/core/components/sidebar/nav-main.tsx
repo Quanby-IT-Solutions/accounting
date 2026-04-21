@@ -325,6 +325,7 @@ export const superadminNavItems: NavMainItem[] = [
 	{ title: "Approval Sequence", url: "/superadmin/approval-sequence", icon: ClipboardCheck },
 	{ title: "User Management", url: "/superadmin/user-management", icon: User },
 	{ title: "Department", url: "/superadmin/department", icon: Building },
+	{ title: "Accounts Maintenance", url: "/superadmin/accounts-maintenance", icon: ClipboardList },
 	{ title: "Audit Trails", url: "/superadmin/audit-trails", icon: Award },
 ]
 

@@ -26,8 +26,9 @@ export function AssetLifecycleWorkbench() {
 	const assets = assetsQuery.data ?? []
 
 	useEffect(() => {
-		if (!selectedAssetTag && assets.length > 0) {
-			setSelectedAssetTag(assets[0].assetTag)
+		const firstAsset = assets[0]
+		if (!selectedAssetTag && firstAsset) {
+			setSelectedAssetTag(firstAsset.assetTag)
 		}
 	}, [assets, selectedAssetTag])
 

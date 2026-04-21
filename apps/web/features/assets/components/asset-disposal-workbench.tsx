@@ -16,6 +16,7 @@ type DisposalFormState = {
 	assetTag: string
 	disposalDate: string
 	disposalMethod: string
+	appraisedValue: string
 	proceeds: string
 	reason: string
 	remarks: string
@@ -29,6 +30,7 @@ function initialForm(): DisposalFormState {
 		assetTag: "",
 		disposalDate: new Date().toISOString().slice(0, 10),
 		disposalMethod: "Public Auction",
+		appraisedValue: "0.00",
 		proceeds: "0.00",
 		reason: "",
 		remarks: "",
@@ -70,7 +72,6 @@ export function AssetDisposalWorkbench() {
 					disposal.assetTag,
 					disposal.assetDescription,
 					disposal.disposalMethod,
-					disposal.reason,
 					disposal.remarks,
 					disposal.referenceNo,
 				]
@@ -80,7 +81,10 @@ export function AssetDisposalWorkbench() {
 			})
 	}, [disposalsQuery.data, methodFilter, search])
 
-	const totalProceeds = disposals.reduce((sum, disposal) => sum + Number(disposal.proceeds ?? 0), 0)
+	const totalProceeds = disposals.reduce(
+		(sum, disposal) => sum + Number(disposal.disposalProceeds ?? 0),
+		0
+	)
 	const disposedAssetCount = new Set(disposals.map(disposal => disposal.assetTag)).size
 	const disposalMethods = [
 		...new Set((disposalsQuery.data ?? []).map(disposal => disposal.disposalMethod)),
@@ -96,13 +100,14 @@ export function AssetDisposalWorkbench() {
 
 	const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault()
+		const combinedRemarks = [form.reason.trim(), form.remarks.trim()].filter(Boolean).join(" — ")
 		await createMutation.mutateAsync({
 			assetTag: form.assetTag,
 			disposalDate: form.disposalDate,
 			disposalMethod: form.disposalMethod,
-			proceeds: form.proceeds,
-			reason: form.reason || undefined,
-			remarks: form.remarks || undefined,
+			appraisedValue: form.appraisedValue,
+			disposalProceeds: form.proceeds,
+			remarks: combinedRemarks || undefined,
 		})
 		setIsModalOpen(false)
 	}
@@ -124,6 +129,18 @@ export function AssetDisposalWorkbench() {
 		>
 			<div className="space-y-5">
 				<div className="grid gap-4 md:grid-cols-3">
+					<label className="space-y-2 text-sm">
+						<span className="text-foreground font-medium">Appraised value</span>
+						<input
+							inputMode="decimal"
+							value={form.appraisedValue}
+							onChange={event =>
+								setForm(current => ({ ...current, appraisedValue: event.target.value }))
+							}
+							className={INPUT_CLASSNAME}
+							placeholder="0.00"
+						/>
+					</label>
 					<div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
 						<p className="text-muted-foreground text-sm">Disposable assets</p>
 						<p className="text-foreground mt-2 text-2xl font-semibold">
@@ -216,11 +233,9 @@ export function AssetDisposalWorkbench() {
 										</td>
 										<td className="text-muted-foreground px-3 py-3">{disposal.disposalMethod}</td>
 										<td className="text-foreground px-3 py-3 text-right">
-											{formatCurrency(disposal.proceeds)}
+											{formatCurrency(disposal.disposalProceeds)}
 										</td>
-										<td className="text-muted-foreground px-3 py-3">
-											{disposal.reason || disposal.remarks || "—"}
-										</td>
+										<td className="text-muted-foreground px-3 py-3">{disposal.remarks || "—"}</td>
 									</tr>
 								))}
 								{!disposalsQuery.isLoading && disposals.length === 0 ? (

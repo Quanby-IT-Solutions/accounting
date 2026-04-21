@@ -98,26 +98,6 @@ const MODE_LABELS: Record<
 		showCondition: true,
 		showExpectedReturnDate: true,
 	},
-	Acquisition: {
-		button: "Record acquisition",
-		empty: "Acquisitions are created from the acquisition workbench.",
-		highlight: "Initial acquisition entries are managed elsewhere.",
-		reasonLabel: "Notes",
-		showHolder: false,
-		showOffice: false,
-		showCondition: false,
-		showExpectedReturnDate: false,
-	},
-	Disposal: {
-		button: "Record disposal",
-		empty: "Disposals are captured in the disposal workbench.",
-		highlight: "Final disposal documentation lives in the disposal page.",
-		reasonLabel: "Notes",
-		showHolder: false,
-		showOffice: false,
-		showCondition: false,
-		showExpectedReturnDate: false,
-	},
 }
 
 function initialForm(users: Array<{ id: string; role: string }>): EventFormState {
@@ -175,9 +155,7 @@ export function AssetEventWorkbench({ mode, title, description }: AssetEventWork
 	const labels = MODE_LABELS[mode]
 	const referencesQuery = useAssetReferencesQuery()
 	const assetsQuery = useAssetsQuery()
-	const eventsQuery = useAssetLifecycleEventsQuery(
-		mode === "Acquisition" || mode === "Disposal" ? undefined : { eventType: mode }
-	)
+	const eventsQuery = useAssetLifecycleEventsQuery({ eventType: mode })
 	const createMutation = useCreateAssetLifecycleEventMutation()
 
 	const references = referencesQuery.data
@@ -255,16 +233,14 @@ export function AssetEventWorkbench({ mode, title, description }: AssetEventWork
 			title={title}
 			description={description}
 			headerChildren={
-				mode === "Acquisition" || mode === "Disposal" ? null : (
-					<button
-						type="button"
-						onClick={openModal}
-						className="bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
-						disabled={eligibleAssets.length === 0 || referencesQuery.isLoading}
-					>
-						+ {labels.button}
-					</button>
-				)
+				<button
+					type="button"
+					onClick={openModal}
+					className="bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
+					disabled={eligibleAssets.length === 0 || referencesQuery.isLoading}
+				>
+					+ {labels.button}
+				</button>
 			}
 		>
 			<div className="space-y-5">

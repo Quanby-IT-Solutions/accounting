@@ -547,6 +547,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		shortTitle: "System Configurability",
 		prefix: "CFG",
 		category: "Governance and Controls",
+		accessCapability: "module.accounting.system-configurability",
 		description:
 			"Maintain organization structures, parameters, lookups, and configurable behaviors without bespoke code changes.",
 		coverage: "linked",
@@ -588,6 +589,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		shortTitle: "Integration Capabilities",
 		prefix: "INT",
 		category: "Governance and Controls",
+		accessCapability: "module.accounting.integration-capabilities",
 		description:
 			"Track interface readiness, payload mapping, and exception handling for FMIS integrations with ERP, HR, banking, or payroll systems.",
 		coverage: "new",
@@ -596,7 +598,13 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 			"Mapping and exception queue",
 			"Integration readiness register",
 		],
-		linkedPages: [],
+		linkedPages: [
+			{
+				label: "Settings",
+				href: "/settings",
+				note: "Connector registry, auth config, and API log monitoring",
+			},
+		],
 		defaultRows: makeRows([
 			{
 				referenceNo: "INT-2026-0001",
@@ -671,6 +679,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		shortTitle: "Accounts Maintenance",
 		prefix: "ACM",
 		category: "Core Accounting",
+		accessCapability: "module.accounting.accounts-maintenance",
 		description:
 			"Maintain the chart of accounts, account attributes, validity windows, and ledger code governance for downstream posting.",
 		coverage: "new",
@@ -679,7 +688,18 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 			"Change impact notes",
 			"Posting readiness controls",
 		],
-		linkedPages: [],
+		linkedPages: [
+			{
+				label: "Accounts Maintenance",
+				href: "/superadmin/accounts-maintenance",
+				note: "Govern chart accounts, cost centers, fiscal years, and fund sources",
+			},
+			{
+				label: "Chart of Accounts",
+				href: "/accounting/chart-of-accounts",
+				note: "General Ledger-facing account master view",
+			},
+		],
 		defaultRows: makeRows([
 			{
 				referenceNo: "ACM-2026-0001",

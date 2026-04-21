@@ -14,8 +14,8 @@ import {
 	expenditureReportRecords,
 	fundReleaseLineItems,
 	fundReleaseRecords,
-	reasuryBankAccounts,
 	revenueCollectionRecords,
+	treasuryBankAccounts,
 	treasuryBankTransactions,
 	users,
 } from "@repo/db/schema"
@@ -326,6 +326,34 @@ function displayUserName(user: UserNameRow | undefined) {
 	if (user.username?.trim()) return user.username.trim()
 	if (user.email?.trim()) return user.email.trim()
 	return user.id
+}
+
+function toWidgetConfigRecord(
+	value: Record<string, unknown> | null | undefined
+): BiWidgetOutput["config"] {
+	const normalized: BiWidgetOutput["config"] = {}
+
+	if (!value) return normalized
+
+	for (const [key, entry] of Object.entries(value)) {
+		if (
+			typeof entry === "string" ||
+			typeof entry === "number" ||
+			typeof entry === "boolean" ||
+			entry === null
+		) {
+			normalized[key] = entry
+			continue
+		}
+
+		if (typeof entry === "undefined") {
+			continue
+		}
+
+		normalized[key] = JSON.stringify(entry)
+	}
+
+	return normalized
 }
 
 function pickSignalStatus(score: number): SignalStatus {
@@ -1161,7 +1189,7 @@ export class BiAnalyticsService {
 			userId: row.userId,
 			widgetType: row.widgetType as WidgetType,
 			title: row.title,
-			config: row.config,
+			config: toWidgetConfigRecord(row.config),
 			positionOrder: row.positionOrder,
 			isActive: row.isActive,
 			createdAt: toTimestamp(row.createdAt),

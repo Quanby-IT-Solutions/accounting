@@ -4,7 +4,12 @@ import { useMemo, useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 
-import { useAssetAuditTrailQuery, useAssetReferencesQuery, useAssetsQuery } from "../api/use-assets"
+import {
+	useAssetAuditTrailQuery,
+	useAssetReferencesQuery,
+	useAssetsQuery,
+	type AssetAuditTrailListInput,
+} from "../api/use-assets"
 import {
 	downloadCsv,
 	eventTone,
@@ -17,9 +22,20 @@ import {
 const INPUT_CLASSNAME =
 	"w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
 
+type AssetAuditTrailEventType = NonNullable<NonNullable<AssetAuditTrailListInput>["eventType"]>
+
+const EVENT_TYPE_OPTIONS: readonly AssetAuditTrailEventType[] = [
+	"Acquisition",
+	"Issuance",
+	"Transfer",
+	"Return",
+	"Pullout",
+	"Disposal",
+]
+
 export function AssetAuditTrailWorkbench() {
 	const [assetTagFilter, setAssetTagFilter] = useState("")
-	const [eventTypeFilter, setEventTypeFilter] = useState("")
+	const [eventTypeFilter, setEventTypeFilter] = useState<"" | AssetAuditTrailEventType>("")
 	const [userFilter, setUserFilter] = useState("")
 	const [search, setSearch] = useState("")
 	const [dateFrom, setDateFrom] = useState("")
@@ -27,11 +43,11 @@ export function AssetAuditTrailWorkbench() {
 
 	const assetsQuery = useAssetsQuery()
 	const referencesQuery = useAssetReferencesQuery()
-	const queryInput = useMemo(
+	const queryInput = useMemo<AssetAuditTrailListInput>(
 		() => ({
 			assetTag: assetTagFilter || undefined,
 			eventType: eventTypeFilter || undefined,
-			recordedById: userFilter || undefined,
+			userId: userFilter || undefined,
 			search: search || undefined,
 			dateFrom: dateFrom || undefined,
 			dateTo: dateTo || undefined,
@@ -139,17 +155,19 @@ export function AssetAuditTrailWorkbench() {
 						</select>
 						<select
 							value={eventTypeFilter}
-							onChange={event => setEventTypeFilter(event.target.value)}
+							onChange={event =>
+								setEventTypeFilter(
+									event.target.value ? (event.target.value as AssetAuditTrailEventType) : ""
+								)
+							}
 							className={INPUT_CLASSNAME}
 						>
 							<option value="">All event types</option>
-							{["Acquisition", "Issuance", "Transfer", "Return", "Pullout", "Disposal"].map(
-								type => (
-									<option key={type} value={type}>
-										{type}
-									</option>
-								)
-							)}
+							{EVENT_TYPE_OPTIONS.map(type => (
+								<option key={type} value={type}>
+									{type}
+								</option>
+							))}
 						</select>
 						<select
 							value={userFilter}

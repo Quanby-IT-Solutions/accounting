@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common"
 
+import { AccountsMaintenanceModule } from "./accounts-maintenance/accounts-maintenance.module"
 import { AccountsPayableModule } from "./accounts-payable/accounts-payable.module"
 import { AccountsReceivableModule } from "./accounts-receivable/accounts-receivable.module"
 import { ApprovalSequenceModule } from "./approval-sequence/approval-sequence.module"
@@ -15,6 +16,7 @@ import { GamDocumentsModule } from "./gam-documents/gam-documents.module"
 import { GamStateModule } from "./gam-state/gam-state.module"
 import { GeneralLedgerModule } from "./general-ledger/general-ledger.module"
 import { HealthModule } from "./health/health.module"
+import { IntegrationCapabilitiesModule } from "./integration-capabilities/integration-capabilities.module"
 import { InventoryBatchesModule } from "./inventory-batches/inventory-batches.module"
 import { ItemsModule } from "./items/items.module"
 import { NotificationsModule } from "./notifications/notifications.module"
@@ -22,6 +24,7 @@ import { PagesModule } from "./pages/pages.module"
 import { ProcurementOpsModule } from "./procurement-ops/procurement-ops.module"
 import { ReconciliationModule } from "./reconciliation/reconciliation.module"
 import { SuppliersModule } from "./suppliers/suppliers.module"
+import { SystemConfigurabilityModule } from "./system-configurability/system-configurability.module"
 import { TaxManagementModule } from "./tax-management/tax-management.module"
 import { TreasuryModule } from "./treasury/treasury.module"
 import { UsersModule } from "./users/users.module"
@@ -31,6 +34,7 @@ import { UsersModule } from "./users/users.module"
 		ExamplesModule,
 		HealthModule,
 		UsersModule,
+		AccountsMaintenanceModule,
 		AssetAccountabilityModule,
 		DepartmentsModule,
 		ItemsModule,
@@ -50,8 +54,10 @@ import { UsersModule } from "./users/users.module"
 		DashboardSnapshotModule,
 		NotificationsModule,
 		SuppliersModule,
+		SystemConfigurabilityModule,
 		TaxManagementModule,
 		ReconciliationModule,
+		IntegrationCapabilitiesModule,
 		TreasuryModule,
 	],
 })
