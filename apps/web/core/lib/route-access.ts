@@ -64,6 +64,9 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/accounting/billing-collections": {
 		capabilities: ["module.accounting.billing-and-collections"],
 	},
+	"/accounting/bi-analytics": {
+		capabilities: ["module.accounting.business-intelligence-and-analytics"],
+	},
 	"/accounting/treasury": { capabilities: ["module.accounting.finance"] },
 	"/accounting/finance": { capabilities: ["module.accounting.finance"] },
 	"/asset/asset-property": { capabilities: ["asset.property"] },

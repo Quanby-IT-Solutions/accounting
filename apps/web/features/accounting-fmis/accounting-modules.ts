@@ -377,7 +377,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		]),
 	},
 	{
-		slug: "business-intelligence-and-analytics",
+		slug: "bi-analytics",
 		title: "Business Intelligence and Analytics Module",
 		shortTitle: "BI and Analytics",
 		prefix: "BI",
@@ -385,6 +385,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		description:
 			"Deliver executive dashboards, financial insights, forecast indicators, and analytics packs for decision-makers.",
 		coverage: "hybrid",
+		accessCapability: "module.accounting.business-intelligence-and-analytics",
 		capabilities: [
 			"Dashboard publishing register",
 			"Analytics backlog",

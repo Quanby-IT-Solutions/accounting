@@ -3,6 +3,7 @@ import { Module } from "@nestjs/common"
 import { AccountsPayableModule } from "./accounts-payable/accounts-payable.module"
 import { AccountsReceivableModule } from "./accounts-receivable/accounts-receivable.module"
 import { ApprovalSequenceModule } from "./approval-sequence/approval-sequence.module"
+import { BiAnalyticsModule } from "./bi-analytics/bi-analytics.module"
 import { BillingCollectionsModule } from "./billing-collections/billing-collections.module"
 import { DashboardSnapshotModule } from "./dashboard-snapshot/dashboard-snapshot.module"
 import { DepartmentsModule } from "./departments/departments.module"
@@ -33,6 +34,7 @@ import { UsersModule } from "./users/users.module"
 		ItemsModule,
 		AccountsPayableModule,
 		AccountsReceivableModule,
+		BiAnalyticsModule,
 		BillingCollectionsModule,
 		FinanceCoreModule,
 		GeneralLedgerModule,
