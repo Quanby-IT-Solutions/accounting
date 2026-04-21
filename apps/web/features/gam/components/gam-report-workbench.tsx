@@ -20,8 +20,6 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { IcsPreview } from "@/features/gam/components/ics-preview"
 import { IirupPreview } from "@/features/gam/components/iirup-preview"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
-import { ParPreview } from "@/features/gam/components/par-preview"
-import { RlsddpPreview } from "@/features/gam/components/rlsddp-preview"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -30,11 +28,13 @@ import {
 	ModuleSection,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
+import { ParPreview } from "@/features/gam/components/par-preview"
 import { PPELCPreview } from "@/features/gam/components/ppelc-preview"
 import { PropertyCardPreview } from "@/features/gam/components/property-card-preview"
 import { PtrPreview } from "@/features/gam/components/ptr-preview"
 import { RISForm } from "@/features/gam/components/ris-form"
 import { RISPreview } from "@/features/gam/components/ris-preview"
+import { RlsddpPreview } from "@/features/gam/components/rlsddp-preview"
 import { SplcEntryForm } from "@/features/gam/components/splc-entry-form"
 import { SplcPreview } from "@/features/gam/components/splc-preview"
 import { StockCardPreview } from "@/features/gam/components/stock-card-preview"
@@ -104,7 +104,11 @@ type IssuedItemRow = {
 	id: string
 	category: string
 	status: "Issued" | "Returned"
-	endUserActionStatus?: "Return Requested" | "Disposal Requested" | "Loss Reported" | "Damage Reported"
+	endUserActionStatus?:
+		| "Return Requested"
+		| "Disposal Requested"
+		| "Loss Reported"
+		| "Damage Reported"
 	endUserActionAt?: string
 	endUserActionNote?: string
 	workflow?: Partial<IssuedWorkflow> | null
@@ -2004,8 +2008,12 @@ export function GamReportWorkbench({
 				}
 				actionReason={actionReason}
 				onActionReasonChange={setActionReason}
-				onExportPdf={viewMode && editingRowId && onExport ? () => logExport("PDF", editingRowId) : undefined}
-				onExportXlsx={viewMode && editingRowId && onExport ? () => logExport("XLSX", editingRowId) : undefined}
+				onExportPdf={
+					viewMode && editingRowId && onExport ? () => logExport("PDF", editingRowId) : undefined
+				}
+				onExportXlsx={
+					viewMode && editingRowId && onExport ? () => logExport("XLSX", editingRowId) : undefined
+				}
 				onApprove={
 					viewMode && editingRowId
 						? () => {
@@ -2245,7 +2253,7 @@ export function GamReportWorkbench({
 															key={section.label}
 															className="flex flex-col rounded-lg border border-slate-200 bg-slate-50 p-5 shadow-sm"
 														>
-															<h4 className="mb-5 text-xs font-bold tracking-wider text-slate-500 uppercase">
+															<h4 className="mb-5 text-xs font-bold uppercase tracking-wider text-slate-500">
 																{section.label}
 															</h4>
 															<div className="flex-1 space-y-4">
@@ -2321,12 +2329,12 @@ export function GamReportWorkbench({
 													{tableFields.map(field => (
 														<th
 															key={`table-header-${field.id}`}
-															className="px-4 py-3 text-left text-xs font-semibold tracking-wider text-slate-500 uppercase"
+															className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500"
 														>
 															{field.label}
 														</th>
 													))}
-													<th className="w-24 px-4 py-3 text-center text-xs font-semibold tracking-wider text-slate-500 uppercase">
+													<th className="w-24 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
 														Action
 													</th>
 												</tr>
@@ -2339,7 +2347,7 @@ export function GamReportWorkbench({
 																No items added
 															</span>
 															<span className="mt-1 block text-sm text-slate-500">
-																Click "Add Row" below to input details.
+																Click &quot;Add Row&quot; below to input details.
 															</span>
 														</td>
 													</tr>
@@ -2363,7 +2371,7 @@ export function GamReportWorkbench({
 																	onClick={() =>
 																		setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
 																	}
-																	className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:ring-2 focus:ring-rose-500 focus:ring-offset-1 focus:outline-none"
+																	className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-1"
 																>
 																	Remove
 																</button>
@@ -2382,7 +2390,7 @@ export function GamReportWorkbench({
 											onClick={() =>
 												setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
 											}
-											className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 focus:ring-2 focus:ring-slate-900 focus:ring-offset-1 focus:outline-none"
+											className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-1"
 										>
 											+ Add Row
 										</button>

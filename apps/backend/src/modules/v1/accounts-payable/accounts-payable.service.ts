@@ -26,15 +26,7 @@ type ApInvoiceRecordPaymentInput = V1Inputs["apInvoices"]["recordPayment"]
 type ApInvoiceRow = typeof apInvoices.$inferSelect
 type ApInvoiceLineRow = typeof apInvoiceLines.$inferSelect
 type ApPaymentRow = typeof apPayments.$inferSelect
-type SupplyPurchaseOrderRow = typeof supplyPurchaseOrders.$inferSelect
 type SupplyPurchaseOrderLineRow = typeof supplyPurchaseOrderLines.$inferSelect
-
-type ComparableLine = {
-	description: string
-	quantity: number
-	unitPrice: number
-	lineTotal: number
-}
 
 function toDateInput(value?: string | null) {
 	if (!value || value.trim().length === 0) return null

@@ -1,16 +1,25 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { ChevronDown, ChevronRight, Money03Icon, NoteIcon, ReceiptDollarIcon } from "@hugeicons/core-free-icons"
+import {
+	ChevronDown,
+	ChevronRight,
+	Money03Icon,
+	NoteIcon,
+	ReceiptDollarIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
-import { useDepreciableBatchesQuery, useBulkUpdateDepreciationMutation } from "@/features/gam/inventory-batches/api/use-inventory-batches"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	useBulkUpdateDepreciationMutation,
+	useDepreciableBatchesQuery,
+} from "@/features/gam/inventory-batches/api/use-inventory-batches"
 import {
 	calculateDepreciation,
 	formatCurrency,
@@ -19,7 +28,7 @@ import {
 	getRemainingLifeColor,
 	type DepreciationScheduleEntry,
 } from "@/lib/depreciation-calculator"
-import { isDepreciable, getStandardUsefulLife } from "@/lib/gam-useful-life-standards"
+import { getStandardUsefulLife, isDepreciable } from "@/lib/gam-useful-life-standards"
 
 type DepAsset = {
 	id: string
@@ -149,7 +158,10 @@ export default function Page() {
 	// ── Inventory Batch Depreciation (Requirement 2.10) ──────────────────────
 	const { data: inventoryBatches, isLoading: batchesLoading } = useDepreciableBatchesQuery()
 	const bulkUpdateDepreciation = useBulkUpdateDepreciationMutation()
-	const [expandedRow, setExpandedRow] = useState<{ batchId: number; mode: "schedule" | "trail" } | null>(null)
+	const [expandedRow, setExpandedRow] = useState<{
+		batchId: number
+		mode: "schedule" | "trail"
+	} | null>(null)
 	const [batchesAutoRanAt, setBatchesAutoRanAt] = useState<string | null>(null)
 
 	/**
@@ -172,7 +184,7 @@ export default function Page() {
 				const unitCost = Number(batch.unitCost)
 				const usefulLifeMonths = batch.estimatedUsefulLifeMonths!
 				const acquisitionDate = new Date(batch.acquisitionDate!)
-				const residualValue = unitCost * 0.10 // GAM default: 10% salvage value
+				const residualValue = unitCost * 0.1 // GAM default: 10% salvage value
 
 				const result = calculateDepreciation(unitCost, acquisitionDate, usefulLifeMonths)
 
@@ -195,7 +207,7 @@ export default function Page() {
 					isFullyDepreciated: result.isFullyDepreciated,
 					storedAccumulated: Number(batch.accumulatedDepreciation),
 					storedBookValue: Number(batch.bookValue),
-				trail: (batch.depreciationTrail ?? []) as TrailEntry[],
+					trail: (batch.depreciationTrail ?? []) as TrailEntry[],
 				}
 			})
 	}, [inventoryBatches])
@@ -230,7 +242,7 @@ export default function Page() {
 			})),
 		})
 		setBatchesAutoRanAt(new Date().toISOString())
-	// eslint-disable-next-line react-hooks/exhaustive-deps
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [computedBatchRecords])
 
 	const batchTotals = useMemo(() => {
@@ -241,7 +253,7 @@ export default function Page() {
 				acc.book += rec.bookValue
 				return acc
 			},
-			{ acquisition: 0, accumulated: 0, book: 0 },
+			{ acquisition: 0, accumulated: 0, book: 0 }
 		)
 	}, [computedBatchRecords])
 
@@ -279,7 +291,7 @@ export default function Page() {
 				acc.book += asset.bookValue
 				return acc
 			},
-			{ acquisition: 0, accumulated: 0, book: 0 },
+			{ acquisition: 0, accumulated: 0, book: 0 }
 		)
 	}, [assets])
 
@@ -311,7 +323,7 @@ export default function Page() {
 					accumulatedDepreciation: nextAccumulated,
 					bookValue: Math.max(asset.residualValue, asset.acquisitionCost - nextAccumulated),
 				}
-			}),
+			})
 		)
 
 		setRuns(prev => [
@@ -424,13 +436,16 @@ export default function Page() {
 
 				const delta = adjustment.type === "Increase Depreciation" ? amount : -amount
 				const maxDepreciable = asset.acquisitionCost - asset.residualValue
-				const nextAccumulated = Math.min(maxDepreciable, Math.max(0, asset.accumulatedDepreciation + delta))
+				const nextAccumulated = Math.min(
+					maxDepreciable,
+					Math.max(0, asset.accumulatedDepreciation + delta)
+				)
 				return {
 					...asset,
 					accumulatedDepreciation: nextAccumulated,
 					bookValue: Math.max(asset.residualValue, asset.acquisitionCost - nextAccumulated),
 				}
-			}),
+			})
 		)
 
 		setRuns(prev => [
@@ -473,22 +488,26 @@ export default function Page() {
 			}
 		>
 			<div className="space-y-4">
-
 				{/* ── Automated Inventory Batch Depreciation (Requirement 2.10) ──────── */}
 				<div className="rounded-lg border bg-white p-4">
 					<div className="mb-3 flex items-center justify-between">
 						<div>
 							<h2 className="text-sm font-semibold">Automated Inventory Depreciation</h2>
 							<p className="text-[11px] text-slate-500">
-								Straight-line method — (Acquisition Cost − Residual) ÷ Useful Life Months · GAM Volume II
+								Straight-line method — (Acquisition Cost − Residual) ÷ Useful Life Months · GAM
+								Volume II
 							</p>
 						</div>
 						<div className="flex items-center gap-2">
 							{batchesLoading && (
-								<span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] text-blue-600">Loading…</span>
+								<span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] text-blue-600">
+									Loading…
+								</span>
 							)}
 							{bulkUpdateDepreciation.isPending && (
-								<span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] text-amber-600">Syncing…</span>
+								<span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] text-amber-600">
+									Syncing…
+								</span>
 							)}
 							{batchesAutoRanAt && !bulkUpdateDepreciation.isPending && (
 								<span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-700">
@@ -520,12 +539,17 @@ export default function Page() {
 					{/* Help strip */}
 					<div className="mb-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2">
 						<p className="text-[10px] text-blue-700">
-							💡 Depreciation is automatically calculated each time you open this page. Semi-Expendable and PPE items with a defined useful life are included. Residual value defaults to 10% of acquisition cost per GAM standards.
+							💡 Depreciation is automatically calculated each time you open this page.
+							Semi-Expendable and PPE items with a defined useful life are included. Residual value
+							defaults to 10% of acquisition cost per GAM standards.
 						</p>
 					</div>
 
 					{computedBatchRecords.length === 0 && !batchesLoading && (
-						<p className="text-center text-sm text-slate-400">No depreciable inventory batches found. Register Semi-Expendable or PPE items with an acquisition date and useful life to see them here.</p>
+						<p className="text-center text-sm text-slate-400">
+							No depreciable inventory batches found. Register Semi-Expendable or PPE items with an
+							acquisition date and useful life to see them here.
+						</p>
 					)}
 
 					{computedBatchRecords.length > 0 && (
@@ -546,18 +570,30 @@ export default function Page() {
 								<tbody className="divide-y divide-gray-100">
 									{computedBatchRecords.map(rec => {
 										const lifeColor = getRemainingLifeColor(rec.remainingMonths)
-										const currentMode = expandedRow?.batchId === rec.batchId ? expandedRow.mode : null
-										const schedule = currentMode === "schedule"
-											? generateDepreciationSchedule(rec.unitCost, rec.residualValue, rec.usefulLifeMonths, rec.acquisitionDate)
-											: []
+										const currentMode =
+											expandedRow?.batchId === rec.batchId ? expandedRow.mode : null
+										const schedule =
+											currentMode === "schedule"
+												? generateDepreciationSchedule(
+														rec.unitCost,
+														rec.residualValue,
+														rec.usefulLifeMonths,
+														rec.acquisitionDate
+													)
+												: []
 
 										return (
 											<>
-												<tr key={rec.batchId} className={`border-b ${rec.isFullyDepreciated ? "bg-gray-50" : ""}`}>
+												<tr
+													key={rec.batchId}
+													className={`border-b ${rec.isFullyDepreciated ? "bg-gray-50" : ""}`}
+												>
 													<td className="px-3 py-2">
 														<p className="font-medium">{rec.description}</p>
 														<p className="text-[10px] text-slate-400">{rec.stockNo}</p>
-														{rec.batchNo && <p className="text-[10px] text-slate-400">Batch: {rec.batchNo}</p>}
+														{rec.batchNo && (
+															<p className="text-[10px] text-slate-400">Batch: {rec.batchNo}</p>
+														)}
 														<p className="text-[10px] text-slate-400">
 															Acq: {rec.acquisitionDate.toLocaleDateString("en-PH")}
 														</p>
@@ -566,8 +602,12 @@ export default function Page() {
 														<span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
 															{rec.category}
 														</span>
-														<p className="mt-1 text-[10px] text-slate-400">{rec.usefulLifeMonths} mos. life</p>
-														<p className="text-[10px] text-slate-400">{formatCurrency(rec.monthlyRate)}/mo</p>
+														<p className="mt-1 text-[10px] text-slate-400">
+															{rec.usefulLifeMonths} mos. life
+														</p>
+														<p className="text-[10px] text-slate-400">
+															{formatCurrency(rec.monthlyRate)}/mo
+														</p>
 													</td>
 													<td className="px-3 py-2 text-right font-mono text-xs">
 														{formatCurrency(rec.unitCost)}
@@ -581,10 +621,14 @@ export default function Page() {
 															<div className="h-1.5 w-full rounded-full bg-gray-200">
 																<div
 																	className={`h-1.5 rounded-full ${rec.isFullyDepreciated ? "bg-gray-400" : "bg-amber-400"}`}
-																	style={{ width: `${Math.min(100, rec.percentDepreciated).toFixed(1)}%` }}
+																	style={{
+																		width: `${Math.min(100, rec.percentDepreciated).toFixed(1)}%`,
+																	}}
 																/>
 															</div>
-															<p className="text-[10px] text-slate-400">{rec.percentDepreciated.toFixed(1)}% depreciated</p>
+															<p className="text-[10px] text-slate-400">
+																{rec.percentDepreciated.toFixed(1)}% depreciated
+															</p>
 														</div>
 													</td>
 													<td className="px-3 py-2 text-right font-mono text-xs font-semibold">
@@ -594,7 +638,9 @@ export default function Page() {
 														)}
 													</td>
 													<td className="px-3 py-2">
-														<span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${lifeColor.bg} ${lifeColor.text}`}>
+														<span
+															className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${lifeColor.bg} ${lifeColor.text}`}
+														>
 															{formatRemainingLife(rec.remainingMonths)}
 														</span>
 													</td>
@@ -604,7 +650,9 @@ export default function Page() {
 																Fully Depreciated
 															</span>
 														) : (
-															<span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${rec.remainingMonths <= 0 ? "bg-red-50 text-red-600" : rec.remainingMonths <= 12 ? "bg-yellow-50 text-yellow-700" : "bg-green-50 text-green-700"}`}>
+															<span
+																className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${rec.remainingMonths <= 0 ? "bg-red-50 text-red-600" : rec.remainingMonths <= 12 ? "bg-yellow-50 text-yellow-700" : "bg-green-50 text-green-700"}`}
+															>
 																Active
 															</span>
 														)}
@@ -612,17 +660,35 @@ export default function Page() {
 													<td className="px-3 py-2 text-center">
 														<div className="flex items-center justify-center gap-1">
 															<button
-																onClick={() => setExpandedRow(currentMode === "schedule" ? null : { batchId: rec.batchId, mode: "schedule" })}
+																onClick={() =>
+																	setExpandedRow(
+																		currentMode === "schedule"
+																			? null
+																			: { batchId: rec.batchId, mode: "schedule" }
+																	)
+																}
 																className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 ${currentMode === "schedule" ? "border-blue-400 bg-blue-50 text-blue-700" : ""}`}
 															>
-																<HugeiconsIcon icon={currentMode === "schedule" ? ChevronDown : ChevronRight} className="size-3" />
+																<HugeiconsIcon
+																	icon={currentMode === "schedule" ? ChevronDown : ChevronRight}
+																	className="size-3"
+																/>
 																Schedule
 															</button>
 															<button
-																onClick={() => setExpandedRow(currentMode === "trail" ? null : { batchId: rec.batchId, mode: "trail" })}
+																onClick={() =>
+																	setExpandedRow(
+																		currentMode === "trail"
+																			? null
+																			: { batchId: rec.batchId, mode: "trail" }
+																	)
+																}
 																className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 ${currentMode === "trail" ? "border-emerald-400 bg-emerald-50 text-emerald-700" : ""} ${rec.trail.length === 0 ? "opacity-40" : ""}`}
 															>
-																<HugeiconsIcon icon={currentMode === "trail" ? ChevronDown : ChevronRight} className="size-3" />
+																<HugeiconsIcon
+																	icon={currentMode === "trail" ? ChevronDown : ChevronRight}
+																	className="size-3"
+																/>
 																Trail ({rec.trail.length})
 															</button>
 														</div>
@@ -646,16 +712,24 @@ export default function Page() {
 																		<table className="min-w-full text-[10px]">
 																			<thead>
 																				<tr className="border-b text-slate-500">
-																					<th className="py-1 pr-4 text-left font-medium">Period</th>
+																					<th className="py-1 pr-4 text-left font-medium">
+																						Period
+																					</th>
 																					<th className="py-1 pr-4 text-left font-medium">Month</th>
-																					<th className="py-1 pr-4 text-right font-medium">Monthly Dep.</th>
-																					<th className="py-1 pr-4 text-right font-medium">Accumulated</th>
-																					<th className="py-1 text-right font-medium">Book Value</th>
+																					<th className="py-1 pr-4 text-right font-medium">
+																						Monthly Dep.
+																					</th>
+																					<th className="py-1 pr-4 text-right font-medium">
+																						Accumulated
+																					</th>
+																					<th className="py-1 text-right font-medium">
+																						Book Value
+																					</th>
 																				</tr>
 																			</thead>
 																			<tbody>
 																				{schedule.map((entry: DepreciationScheduleEntry) => {
-																					const entryDate = new Date(entry.period + "-01")
+																					const entryDate = new Date(`${entry.period}-01`)
 																					const isPast = entryDate <= new Date()
 																					const isCurrent =
 																						entryDate.getFullYear() === new Date().getFullYear() &&
@@ -665,11 +739,19 @@ export default function Page() {
 																							key={entry.period}
 																							className={`border-b ${isCurrent ? "bg-blue-50 font-medium" : isPast ? "text-slate-600" : "text-slate-400"}`}
 																						>
-																							<td className="py-1 pr-4 font-mono">{entry.period}</td>
+																							<td className="py-1 pr-4 font-mono">
+																								{entry.period}
+																							</td>
 																							<td className="py-1 pr-4">{entry.monthNumber}</td>
-																							<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.monthlyDepreciation)}</td>
-																							<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.accumulatedDepreciation)}</td>
-																							<td className="py-1 text-right font-mono font-medium">{formatCurrency(entry.bookValue)}</td>
+																							<td className="py-1 pr-4 text-right font-mono">
+																								{formatCurrency(entry.monthlyDepreciation)}
+																							</td>
+																							<td className="py-1 pr-4 text-right font-mono">
+																								{formatCurrency(entry.accumulatedDepreciation)}
+																							</td>
+																							<td className="py-1 text-right font-mono font-medium">
+																								{formatCurrency(entry.bookValue)}
+																							</td>
 																						</tr>
 																					)
 																				})}
@@ -691,34 +773,61 @@ export default function Page() {
 																		</p>
 																	</div>
 																	{rec.trail.length === 0 ? (
-																		<p className="text-[10px] text-slate-400 italic">No entries.</p>
+																		<p className="text-[10px] italic text-slate-400">No entries.</p>
 																	) : (
 																		<div className="overflow-x-auto">
 																			<table className="min-w-full text-[10px]">
 																				<thead>
 																					<tr className="border-b text-slate-500">
-																						<th className="py-1 pr-4 text-left font-medium">Period</th>
-																						<th className="py-1 pr-4 text-left font-medium">Run Date</th>
-																						<th className="py-1 pr-4 text-right font-medium">Monthly Dep.</th>
-																						<th className="py-1 pr-4 text-right font-medium">Accumulated</th>
-																						<th className="py-1 pr-4 text-right font-medium">Book Value</th>
-																						<th className="py-1 text-left font-medium">Posted By</th>
+																						<th className="py-1 pr-4 text-left font-medium">
+																							Period
+																						</th>
+																						<th className="py-1 pr-4 text-left font-medium">
+																							Run Date
+																						</th>
+																						<th className="py-1 pr-4 text-right font-medium">
+																							Monthly Dep.
+																						</th>
+																						<th className="py-1 pr-4 text-right font-medium">
+																							Accumulated
+																						</th>
+																						<th className="py-1 pr-4 text-right font-medium">
+																							Book Value
+																						</th>
+																						<th className="py-1 text-left font-medium">
+																							Posted By
+																						</th>
 																					</tr>
 																				</thead>
 																				<tbody>
 																					{[...rec.trail].reverse().map((entry, idx) => (
-																						<tr key={entry.period} className={`border-b ${idx === 0 ? "bg-emerald-50 font-medium" : "text-slate-600"}`}>
+																						<tr
+																							key={entry.period}
+																							className={`border-b ${idx === 0 ? "bg-emerald-50 font-medium" : "text-slate-600"}`}
+																						>
 																							<td className="py-1 pr-4 font-mono">
 																								{entry.period}
 																								{idx === 0 && (
-																									<span className="ml-1 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-semibold text-emerald-700">latest</span>
+																									<span className="ml-1 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-semibold text-emerald-700">
+																										latest
+																									</span>
 																								)}
 																							</td>
-																							<td className="py-1 pr-4">{new Date(entry.runDate).toLocaleDateString()}</td>
-																							<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.monthlyDepreciation)}</td>
-																							<td className="py-1 pr-4 text-right font-mono">{formatCurrency(entry.accumulatedToDate)}</td>
-																							<td className="py-1 pr-4 text-right font-mono font-medium">{formatCurrency(entry.bookValue)}</td>
-																							<td className="py-1 text-slate-500">{entry.postedBy}</td>
+																							<td className="py-1 pr-4">
+																								{new Date(entry.runDate).toLocaleDateString()}
+																							</td>
+																							<td className="py-1 pr-4 text-right font-mono">
+																								{formatCurrency(entry.monthlyDepreciation)}
+																							</td>
+																							<td className="py-1 pr-4 text-right font-mono">
+																								{formatCurrency(entry.accumulatedToDate)}
+																							</td>
+																							<td className="py-1 pr-4 text-right font-mono font-medium">
+																								{formatCurrency(entry.bookValue)}
+																							</td>
+																							<td className="py-1 text-slate-500">
+																								{entry.postedBy}
+																							</td>
 																						</tr>
 																					))}
 																				</tbody>
@@ -755,7 +864,10 @@ export default function Page() {
 							placeholder="Search property no, asset, category"
 						/>
 						<div className="rounded-md border px-3 py-2 text-sm">
-							Period State: <span className={periodLocked ? "text-emerald-700" : "text-amber-700"}>{periodLocked ? "Locked" : "Open"}</span>
+							Period State:{" "}
+							<span className={periodLocked ? "text-emerald-700" : "text-amber-700"}>
+								{periodLocked ? "Locked" : "Open"}
+							</span>
 						</div>
 					</div>
 
@@ -778,7 +890,10 @@ export default function Page() {
 					</div>
 
 					<div className="mt-3 flex flex-wrap gap-2">
-						<button onClick={runDepreciation} className="rounded-md bg-primary px-3 py-2 text-sm text-white">
+						<button
+							onClick={runDepreciation}
+							className="bg-primary rounded-md px-3 py-2 text-sm text-white"
+						>
 							Run Depreciation
 						</button>
 						<button onClick={lockPeriod} className="rounded-md border px-3 py-2 text-sm">
@@ -807,7 +922,9 @@ export default function Page() {
 						</select>
 						<select
 							value={adjustment.type}
-							onChange={event => setAdjustment(prev => ({ ...prev, type: event.target.value as AdjustmentType }))}
+							onChange={event =>
+								setAdjustment(prev => ({ ...prev, type: event.target.value as AdjustmentType }))
+							}
 							className="rounded-md border px-3 py-2 text-sm"
 						>
 							<option value="Increase Depreciation">Increase Depreciation</option>
@@ -824,7 +941,9 @@ export default function Page() {
 						/>
 						<input
 							value={adjustment.approvedBy}
-							onChange={event => setAdjustment(prev => ({ ...prev, approvedBy: event.target.value }))}
+							onChange={event =>
+								setAdjustment(prev => ({ ...prev, approvedBy: event.target.value }))
+							}
 							className="rounded-md border px-3 py-2 text-sm"
 							placeholder="Approved by"
 						/>
@@ -836,7 +955,10 @@ export default function Page() {
 						/>
 					</div>
 					<div className="mt-3">
-						<button onClick={applyAdjustment} className="rounded-md bg-primary px-3 py-2 text-sm text-white">
+						<button
+							onClick={applyAdjustment}
+							className="bg-primary rounded-md px-3 py-2 text-sm text-white"
+						>
 							Apply Adjustment
 						</button>
 					</div>
@@ -860,18 +982,24 @@ export default function Page() {
 									<tr key={asset.id} className="border-b">
 										<td className="px-3 py-2">
 											<p>{asset.assetName}</p>
-											<p className="text-xs text-muted-foreground">{asset.propertyNo}</p>
-											<p className="text-xs text-muted-foreground">Start: {asset.startDate}</p>
+											<p className="text-muted-foreground text-xs">{asset.propertyNo}</p>
+											<p className="text-muted-foreground text-xs">Start: {asset.startDate}</p>
 										</td>
-										<td className="px-3 py-2 text-xs text-muted-foreground">
+										<td className="text-muted-foreground px-3 py-2 text-xs">
 											<p>{asset.method}</p>
 											<p>{asset.usefulLifeYears} years</p>
 											<p>{asset.category}</p>
 										</td>
-										<td className="px-3 py-2 text-right">{formatCurrency(asset.acquisitionCost)}</td>
-										<td className="px-3 py-2 text-right">{formatCurrency(asset.accumulatedDepreciation)}</td>
+										<td className="px-3 py-2 text-right">
+											{formatCurrency(asset.acquisitionCost)}
+										</td>
+										<td className="px-3 py-2 text-right">
+											{formatCurrency(asset.accumulatedDepreciation)}
+										</td>
 										<td className="px-3 py-2 text-right">{formatCurrency(asset.bookValue)}</td>
-										<td className="px-3 py-2 text-xs text-muted-foreground">{formatCurrency(getMonthlyDepreciation(asset))}</td>
+										<td className="text-muted-foreground px-3 py-2 text-xs">
+											{formatCurrency(getMonthlyDepreciation(asset))}
+										</td>
 									</tr>
 								))}
 							</tbody>
@@ -894,16 +1022,22 @@ export default function Page() {
 					<div className="rounded-lg border bg-white p-4">
 						<h2 className="text-sm font-semibold">Run History</h2>
 						<div className="mt-2 space-y-2 text-xs">
-							{runs.length === 0 && <p className="text-muted-foreground">No depreciation runs yet.</p>}
+							{runs.length === 0 && (
+								<p className="text-muted-foreground">No depreciation runs yet.</p>
+							)}
 							{paginatedRuns.map(run => (
 								<div key={run.id} className="rounded-md border p-2">
 									<p className="font-medium">{run.id}</p>
 									<p className="text-muted-foreground">Period: {run.period}</p>
 									<p className="text-muted-foreground">Assets: {run.assetCount}</p>
-									<p className="text-muted-foreground">Total Dep: {formatCurrency(run.totalDepreciation)}</p>
+									<p className="text-muted-foreground">
+										Total Dep: {formatCurrency(run.totalDepreciation)}
+									</p>
 									<p className="text-muted-foreground">Run Date: {formatDateTime(run.runDate)}</p>
 									<p className="text-muted-foreground">Posted By: {run.postedBy}</p>
-									<p className={run.locked ? "text-emerald-700" : "text-amber-700"}>{run.locked ? "Locked" : "Open"}</p>
+									<p className={run.locked ? "text-emerald-700" : "text-amber-700"}>
+										{run.locked ? "Locked" : "Open"}
+									</p>
 								</div>
 							))}
 						</div>
@@ -924,14 +1058,13 @@ export default function Page() {
 						<div className="mt-2 space-y-2 text-xs">
 							{exportTrail.length === 0 && <p className="text-muted-foreground">No exports yet.</p>}
 							{exportTrail.map(entry => (
-								<div key={entry} className="rounded-md border p-2 text-muted-foreground">
+								<div key={entry} className="text-muted-foreground rounded-md border p-2">
 									{entry}
 								</div>
 							))}
 						</div>
 					</div>
 				</div>
-
 			</div>
 
 			<CreateRecordModal
@@ -950,13 +1083,17 @@ export default function Page() {
 					<div className="grid gap-2 md:grid-cols-2">
 						<input
 							value={createForm.propertyNo}
-							onChange={event => setCreateForm(prev => ({ ...prev, propertyNo: event.target.value }))}
+							onChange={event =>
+								setCreateForm(prev => ({ ...prev, propertyNo: event.target.value }))
+							}
 							className="rounded-md border px-3 py-2 text-sm"
 							placeholder="Property number"
 						/>
 						<input
 							value={createForm.assetName}
-							onChange={event => setCreateForm(prev => ({ ...prev, assetName: event.target.value }))}
+							onChange={event =>
+								setCreateForm(prev => ({ ...prev, assetName: event.target.value }))
+							}
 							className="rounded-md border px-3 py-2 text-sm"
 							placeholder="Asset name"
 						/>
@@ -970,7 +1107,9 @@ export default function Page() {
 							type="number"
 							min={1}
 							value={createForm.usefulLifeYears}
-							onChange={event => setCreateForm(prev => ({ ...prev, usefulLifeYears: event.target.value }))}
+							onChange={event =>
+								setCreateForm(prev => ({ ...prev, usefulLifeYears: event.target.value }))
+							}
 							className="rounded-md border px-3 py-2 text-sm"
 							placeholder="Useful life (years)"
 						/>
@@ -979,7 +1118,9 @@ export default function Page() {
 							min={0}
 							step="0.01"
 							value={createForm.acquisitionCost}
-							onChange={event => setCreateForm(prev => ({ ...prev, acquisitionCost: event.target.value }))}
+							onChange={event =>
+								setCreateForm(prev => ({ ...prev, acquisitionCost: event.target.value }))
+							}
 							className="rounded-md border px-3 py-2 text-sm"
 							placeholder="Acquisition cost"
 						/>
@@ -988,14 +1129,18 @@ export default function Page() {
 							min={0}
 							step="0.01"
 							value={createForm.residualValue}
-							onChange={event => setCreateForm(prev => ({ ...prev, residualValue: event.target.value }))}
+							onChange={event =>
+								setCreateForm(prev => ({ ...prev, residualValue: event.target.value }))
+							}
 							className="rounded-md border px-3 py-2 text-sm"
 							placeholder="Residual value"
 						/>
 						<input
 							type="date"
 							value={createForm.startDate}
-							onChange={event => setCreateForm(prev => ({ ...prev, startDate: event.target.value }))}
+							onChange={event =>
+								setCreateForm(prev => ({ ...prev, startDate: event.target.value }))
+							}
 							className="rounded-md border px-3 py-2 text-sm"
 						/>
 					</div>
@@ -1034,7 +1179,7 @@ export default function Page() {
 								Number(createForm.acquisitionCost) > Number(createForm.residualValue)
 									? formatCurrency(
 											(Number(createForm.acquisitionCost) - Number(createForm.residualValue)) /
-												(Number(createForm.usefulLifeYears) * 12),
+												(Number(createForm.usefulLifeYears) * 12)
 										)
 									: formatCurrency(0)}
 							</p>

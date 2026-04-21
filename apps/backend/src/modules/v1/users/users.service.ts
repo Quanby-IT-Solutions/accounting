@@ -256,6 +256,10 @@ export class UsersService {
 				createdAt: new Date(),
 			})
 
+			if (!createdUser) {
+				throw new ConflictException("Failed to create user")
+			}
+
 			return createdUser
 		})
 
@@ -271,17 +275,14 @@ export class UsersService {
 			passwordExpiresAt: passwordExpiresAt.toISOString(),
 		})
 
-		return {
-			...newUser,
-			password: undefined,
-		}
+		return newUser
 	}
 
 	/**
 	 * Get all users
 	 */
 	async findAll() {
-		return await this.db.select().from(users).orderBy(desc(users.createdAt))
+		return this.db.select().from(users).orderBy(desc(users.createdAt))
 	}
 
 	/**
@@ -330,7 +331,8 @@ export class UsersService {
 			}
 		}
 
-		const { id: _ignoredId, ...changes } = updateUserDto
+		const changes = { ...updateUserDto }
+		delete changes.id
 		const [updatedUser] = await this.db
 			.update(users)
 			.set({
@@ -339,6 +341,10 @@ export class UsersService {
 			})
 			.where(eq(users.id, id))
 			.returning()
+
+		if (!updatedUser) {
+			throw new NotFoundException(`User with ID ${id} not found`)
+		}
 
 		const detailsBase = this.buildUserSecurityDetails({
 			id: updatedUser.id,
@@ -417,7 +423,7 @@ export class UsersService {
 	 * Get users by role
 	 */
 	async findByRole(role: string) {
-		return await this.db
+		return this.db
 			.select()
 			.from(users)
 			.where(eq(users.role, role as (typeof users.$inferSelect)["role"]))

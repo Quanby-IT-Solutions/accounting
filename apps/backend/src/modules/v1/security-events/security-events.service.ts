@@ -7,7 +7,6 @@ import {
 	APP_ROLES,
 	ROLE_CAPABILITY_MAP,
 	type AppCapability,
-	type AppRole,
 } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import { securityEvents, users } from "@repo/db/schema"

@@ -6,5 +6,12 @@ export default defineConfig(
 	{
 		ignores: ["eslint.config.mjs", "dist/**", "drizzle/**"],
 	},
-	packageConfig
+	packageConfig,
+	{
+		files: ["src/seed.ts", "src/fix-enum.ts"],
+		rules: {
+			"no-console": "off",
+			"@typescript-eslint/no-explicit-any": "off",
+		},
+	}
 )

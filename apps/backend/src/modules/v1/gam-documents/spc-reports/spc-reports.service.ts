@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
 import { desc, eq } from "drizzle-orm"
-import type { Response } from "express"
 import * as ExcelJS from "exceljs"
+import type { Response } from "express"
 import PDFDocument from "pdfkit"
 
 import { createDBClient } from "@repo/db/client"
@@ -46,7 +46,11 @@ interface SpcCreateInput {
 
 function fmtDate(val: Date | string | null | undefined): string {
 	if (!val) return "-"
-	try { return new Date(val).toLocaleDateString("en-PH") } catch { return String(val) }
+	try {
+		return new Date(val).toLocaleDateString("en-PH")
+	} catch {
+		return String(val)
+	}
 }
 
 function fmtCurrency(val: string | number | null | undefined): string {
@@ -72,26 +76,17 @@ export class SpcReportsService {
 
 	// ── List ──────────────────────────────────────────────────────────────────
 	async list() {
-		const reports = await this.db
-			.select()
-			.from(spcReports)
-			.orderBy(desc(spcReports.createdAt))
+		const reports = await this.db.select().from(spcReports).orderBy(desc(spcReports.createdAt))
 		const entries = await this.db.select().from(spcEntries)
 		return reports.map(r => ({
 			...r,
-			entries: entries
-				.filter(e => e.spcId === r.id)
-				.sort((a, b) => a.lineNo - b.lineNo),
+			entries: entries.filter(e => e.spcId === r.id).sort((a, b) => a.lineNo - b.lineNo),
 		}))
 	}
 
 	// ── Get single ────────────────────────────────────────────────────────────
 	async get(id: number) {
-		const [row] = await this.db
-			.select()
-			.from(spcReports)
-			.where(eq(spcReports.id, id))
-			.limit(1)
+		const [row] = await this.db.select().from(spcReports).where(eq(spcReports.id, id)).limit(1)
 		if (!row) throw new NotFoundException("SPC Report not found")
 		const entries = await this.db
 			.select()
@@ -113,7 +108,9 @@ export class SpcReportsService {
 
 	// ── Create ────────────────────────────────────────────────────────────────
 	async create(payload: Record<string, unknown>) {
-		const { entries, ...reportFields } = payload as unknown as SpcCreateInput & { entries?: SpcEntryInput[] }
+		const { entries, ...reportFields } = payload as unknown as SpcCreateInput & {
+			entries?: SpcEntryInput[]
+		}
 		if (!reportFields.spcNo?.trim()) throw new BadRequestException("spcNo is required")
 		if (!reportFields.itemCode?.trim()) throw new BadRequestException("itemCode is required")
 		if (!reportFields.itemName?.trim()) throw new BadRequestException("itemName is required")
@@ -165,7 +162,7 @@ export class SpcReportsService {
 					remarks: entry.remarks ?? null,
 					createdAt: now,
 					updatedAt: now,
-				})),
+				}))
 			)
 		}
 		return this.get(created.id)
@@ -174,7 +171,9 @@ export class SpcReportsService {
 	// ── Update ────────────────────────────────────────────────────────────────
 	async update(id: number, payload: Record<string, unknown>) {
 		const existingReport = await this.get(id)
-		const { entries, ...reportFields } = payload as Partial<SpcCreateInput> & { entries?: SpcEntryInput[] }
+		const { entries, ...reportFields } = payload as Partial<SpcCreateInput> & {
+			entries?: SpcEntryInput[]
+		}
 		const now = new Date()
 		const rawInventoryItemId = (payload as Record<string, unknown>).inventoryItemId
 		const inventoryItemId =
@@ -182,7 +181,7 @@ export class SpcReportsService {
 				? rawInventoryItemId
 				: reportFields.itemCode !== undefined
 					? await this.resolveInventoryItemId(reportFields.itemCode)
-					: (existingReport as { inventoryItemId?: number | null }).inventoryItemId ?? null
+					: ((existingReport as { inventoryItemId?: number | null }).inventoryItemId ?? null)
 		const [updated] = await this.db
 			.update(spcReports)
 			.set({
@@ -196,11 +195,21 @@ export class SpcReportsService {
 				...(reportFields.unitCost !== undefined && { unitCost: String(reportFields.unitCost) }),
 				...(reportFields.onHandQty !== undefined && { onHandQty: String(reportFields.onHandQty) }),
 				...(reportFields.status !== undefined && { status: reportFields.status }),
-				...(reportFields.entityName !== undefined && { entityName: reportFields.entityName ?? null }),
-				...(reportFields.fundCluster !== undefined && { fundCluster: reportFields.fundCluster ?? null }),
-				...(reportFields.semiExpendableProperty !== undefined && { semiExpendableProperty: reportFields.semiExpendableProperty ?? null }),
-				...(reportFields.semiExpendablePropertyNumber !== undefined && { semiExpendablePropertyNumber: reportFields.semiExpendablePropertyNumber ?? null }),
-				...(reportFields.description !== undefined && { description: reportFields.description ?? null }),
+				...(reportFields.entityName !== undefined && {
+					entityName: reportFields.entityName ?? null,
+				}),
+				...(reportFields.fundCluster !== undefined && {
+					fundCluster: reportFields.fundCluster ?? null,
+				}),
+				...(reportFields.semiExpendableProperty !== undefined && {
+					semiExpendableProperty: reportFields.semiExpendableProperty ?? null,
+				}),
+				...(reportFields.semiExpendablePropertyNumber !== undefined && {
+					semiExpendablePropertyNumber: reportFields.semiExpendablePropertyNumber ?? null,
+				}),
+				...(reportFields.description !== undefined && {
+					description: reportFields.description ?? null,
+				}),
 				updatedAt: now,
 			})
 			.where(eq(spcReports.id, id))
@@ -225,7 +234,7 @@ export class SpcReportsService {
 						remarks: entry.remarks ?? null,
 						createdAt: now,
 						updatedAt: now,
-					})),
+					}))
 				)
 			}
 		}
@@ -234,9 +243,10 @@ export class SpcReportsService {
 	}
 
 	// ── Update status ─────────────────────────────────────────────────────────
-	async updateStatus(id: number, status: string, note?: string) {
+	async updateStatus(id: number, status: string, _note?: string) {
 		const allowed = ["Draft", "Submitted", "Approved", "Closed", "Returned", "Cancelled"]
-		if (!allowed.includes(status)) throw new BadRequestException(`Invalid status. Allowed: ${allowed.join(", ")}`)
+		if (!allowed.includes(status))
+			throw new BadRequestException(`Invalid status. Allowed: ${allowed.join(", ")}`)
 		await this.get(id)
 		const [updated] = await this.db
 			.update(spcReports)
@@ -264,7 +274,10 @@ export class SpcReportsService {
 		doc.pipe(res)
 
 		// Title
-		doc.fontSize(14).font("Helvetica-Bold").text("SEMI-EXPENDABLE PROPERTY CARD", { align: "center" })
+		doc
+			.fontSize(14)
+			.font("Helvetica-Bold")
+			.text("SEMI-EXPENDABLE PROPERTY CARD", { align: "center" })
 		doc.fontSize(10).font("Helvetica").text("(SPC)", { align: "center" })
 		doc.moveDown(0.5)
 		doc.fontSize(9)
@@ -308,7 +321,18 @@ export class SpcReportsService {
 
 			// Table headers
 			const colX = [40, 95, 155, 205, 255, 305, 355, 405, 455, 505]
-			const headers = ["Date", "Ref", "Rcpt Qty", "Unit Cost", "Total", "Item No", "Issue Qty", "Office/Officer", "Bal Qty", "Amount"]
+			const headers = [
+				"Date",
+				"Ref",
+				"Rcpt Qty",
+				"Unit Cost",
+				"Total",
+				"Item No",
+				"Issue Qty",
+				"Office/Officer",
+				"Bal Qty",
+				"Amount",
+			]
 			doc.fontSize(7).font("Helvetica-Bold")
 			headers.forEach((h, i) => {
 				doc.text(h, colX[i] ?? 40, doc.y, { width: 50, continued: i < headers.length - 1 })
@@ -360,7 +384,10 @@ export class SpcReportsService {
 	async exportExcel(id: number, res: Response) {
 		const report = await this.get(id)
 
-		res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+		res.setHeader(
+			"Content-Type",
+			"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+		)
 		res.setHeader("Content-Disposition", `attachment; filename="SPC-${report.spcNo}.xlsx"`)
 
 		const wb = new ExcelJS.Workbook()
@@ -410,15 +437,27 @@ export class SpcReportsService {
 		// Entries table
 		ws.addRow(["ENTRIES"]).getCell(1).font = { bold: true, size: 11 }
 		const headerRow = ws.addRow([
-			"Date", "Reference", "Receipt Qty", "Receipt Unit Cost", "Receipt Total Cost",
-			"Item No.", "Issue / Transfer / Disposal Qty",
+			"Date",
+			"Reference",
+			"Receipt Qty",
+			"Receipt Unit Cost",
+			"Receipt Total Cost",
+			"Item No.",
+			"Issue / Transfer / Disposal Qty",
 			"Issue / Transfer / Disposal Office / Officer",
-			"Balance Qty", "Amount", "Remarks",
+			"Balance Qty",
+			"Amount",
+			"Remarks",
 		])
 		headerRow.eachCell(cell => {
 			cell.font = { bold: true, color: { argb: "FFFFFFFF" } }
 			cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF16A34A" } }
-			cell.border = { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } }
+			cell.border = {
+				top: { style: "thin" },
+				bottom: { style: "thin" },
+				left: { style: "thin" },
+				right: { style: "thin" },
+			}
 			cell.alignment = { horizontal: "center", wrapText: true }
 		})
 
@@ -437,7 +476,12 @@ export class SpcReportsService {
 				entry.remarks ?? "",
 			])
 			row.eachCell(cell => {
-				cell.border = { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } }
+				cell.border = {
+					top: { style: "thin" },
+					bottom: { style: "thin" },
+					left: { style: "thin" },
+					right: { style: "thin" },
+				}
 			})
 			// Currency formatting for cost/amount columns
 			row.getCell(4).numFmt = "₱#,##0.00"
@@ -447,8 +491,17 @@ export class SpcReportsService {
 
 		// Column widths
 		ws.columns = [
-			{ width: 14 }, { width: 18 }, { width: 12 }, { width: 18 }, { width: 18 },
-			{ width: 12 }, { width: 28 }, { width: 35 }, { width: 12 }, { width: 15 }, { width: 20 },
+			{ width: 14 },
+			{ width: 18 },
+			{ width: 12 },
+			{ width: 18 },
+			{ width: 18 },
+			{ width: 12 },
+			{ width: 28 },
+			{ width: 35 },
+			{ width: 12 },
+			{ width: 15 },
+			{ width: 20 },
 		]
 
 		await wb.xlsx.write(res)

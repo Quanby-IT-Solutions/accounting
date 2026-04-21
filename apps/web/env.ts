@@ -20,7 +20,11 @@ export const env = createEnv({
 	 * Server-side environment variables
 	 * These are only available on the server and will NOT be exposed to the client
 	 */
-	server: {},
+	server: {
+		API_BASE_URL: z.url().optional(),
+		BACKEND_URL: z.url().optional(),
+		API_VERSION: z.string().optional(),
+	},
 
 	/**
 	 * Client-side environment variables
@@ -40,6 +44,9 @@ export const env = createEnv({
 	runtimeEnv: {
 		// Server Configuration
 		NODE_ENV: process.env.NODE_ENV,
+		API_BASE_URL: process.env.API_BASE_URL,
+		BACKEND_URL: process.env.BACKEND_URL,
+		API_VERSION: process.env.API_VERSION,
 
 		// Client-side variables
 		NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,

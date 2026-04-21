@@ -375,7 +375,7 @@ importers:
         version: 5.10.4
       better-auth:
         specifier: 'catalog:'
-        version: 1.4.12(better-sqlite3@12.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@types/mssql@9.1.8)(@types/pg@8.16.0)(better-sqlite3@12.5.0)(gel@2.2.0)(mssql@11.0.1)(pg@8.16.3))(next@16.1.1(@babel/core@7.28.4)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.16.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+        version: 1.4.12(better-sqlite3@12.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@types/mssql@9.1.8)(@types/pg@8.16.0)(better-sqlite3@12.5.0)(gel@2.2.0)(mssql@11.0.1)(pg@8.16.3))(next@16.1.1(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.16.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -520,7 +520,10 @@ importers:
         version: 0.13.10(typescript@5.9.3)(zod@4.3.5)
       better-auth:
         specifier: 'catalog:'
-        version: 1.4.12(better-sqlite3@12.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@types/mssql@9.1.8)(@types/pg@8.16.0)(better-sqlite3@12.5.0)(gel@2.2.0)(mssql@11.0.1)(pg@8.16.3))(next@16.1.1(@babel/core@7.28.4)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.16.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+        version: 1.4.12(better-sqlite3@12.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@types/mssql@9.1.8)(@types/pg@8.16.0)(better-sqlite3@12.5.0)(gel@2.2.0)(mssql@11.0.1)(pg@8.16.3))(next@16.1.1(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.16.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 1.0.0-beta.9-e89174b(@types/mssql@9.1.8)(@types/pg@8.16.0)(better-sqlite3@12.5.0)(gel@2.2.0)(mssql@11.0.1)(pg@8.16.3)
       nodemailer:
         specifier: ^8.0.1
         version: 8.0.1
@@ -12593,6 +12596,28 @@ snapshots:
   bcryptjs@3.0.3: {}
 
   better-auth@1.4.12(better-sqlite3@12.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@types/mssql@9.1.8)(@types/pg@8.16.0)(better-sqlite3@12.5.0)(gel@2.2.0)(mssql@11.0.1)(pg@8.16.3))(next@16.1.1(@babel/core@7.28.4)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.16.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3):
+    dependencies:
+      '@better-auth/core': 1.4.12(@better-auth/utils@0.3.0)(@better-fetch/fetch@1.1.21)(better-call@1.1.7(zod@4.3.5))(jose@6.1.3)(kysely@0.28.9)(nanostores@1.1.0)
+      '@better-auth/telemetry': 1.4.12(@better-auth/core@1.4.12(@better-auth/utils@0.3.0)(@better-fetch/fetch@1.1.21)(better-call@1.1.7(zod@4.3.5))(jose@6.1.3)(kysely@0.28.9)(nanostores@1.1.0))
+      '@better-auth/utils': 0.3.0
+      '@better-fetch/fetch': 1.1.21
+      '@noble/ciphers': 2.1.1
+      '@noble/hashes': 2.0.1
+      better-call: 1.1.7(zod@4.3.5)
+      defu: 6.1.4
+      jose: 6.1.3
+      kysely: 0.28.9
+      nanostores: 1.1.0
+      zod: 4.3.5
+    optionalDependencies:
+      better-sqlite3: 12.5.0
+      drizzle-orm: 1.0.0-beta.9-e89174b(@types/mssql@9.1.8)(@types/pg@8.16.0)(better-sqlite3@12.5.0)(gel@2.2.0)(mssql@11.0.1)(pg@8.16.3)
+      next: 16.1.1(@babel/core@7.28.4)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+      pg: 8.16.3
+      react: 19.2.3
+      react-dom: 19.2.3(react@19.2.3)
+
+  better-auth@1.4.12(better-sqlite3@12.5.0)(drizzle-orm@1.0.0-beta.9-e89174b(@types/mssql@9.1.8)(@types/pg@8.16.0)(better-sqlite3@12.5.0)(gel@2.2.0)(mssql@11.0.1)(pg@8.16.3))(next@16.1.1(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.16.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3):
     dependencies:
       '@better-auth/core': 1.4.12(@better-auth/utils@0.3.0)(@better-fetch/fetch@1.1.21)(better-call@1.1.7(zod@4.3.5))(jose@6.1.3)(kysely@0.28.9)(nanostores@1.1.0)
       '@better-auth/telemetry': 1.4.12(@better-auth/core@1.4.12(@better-auth/utils@0.3.0)(@better-fetch/fetch@1.1.21)(better-call@1.1.7(zod@4.3.5))(jose@6.1.3)(kysely@0.28.9)(nanostores@1.1.0))

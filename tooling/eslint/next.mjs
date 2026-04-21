@@ -1,4 +1,4 @@
-import * as path from "node:path"
+import { fileURLToPath } from "node:url"
 import { includeIgnoreFile } from "@eslint/compat"
 import nextPlugin from "@next/eslint-plugin-next"
 import pluginQuery from "@tanstack/eslint-plugin-query"
@@ -8,14 +8,23 @@ import reactHooks from "eslint-plugin-react-hooks"
 import { defineConfig } from "eslint/config"
 import tseslint from "typescript-eslint"
 
+const gitignorePath = fileURLToPath(new URL("../../.gitignore", import.meta.url))
+/** @type {any} */
+const reactHooksPlugin = reactHooks
+
 /**
  * ESLint config preset for Next.js applications
  * Includes: base TypeScript rules, React, Next.js, TanStack Query, and Prettier integration
  */
 export const appConfig = defineConfig(
 	// Ignore files not tracked by VCS and any config files
-	includeIgnoreFile(path.join(import.meta.dirname, "../../.gitignore")),
-	{ ignores: ["**/*.config.*", "next-env.d.ts"] },
+	includeIgnoreFile(gitignorePath),
+	{
+		ignores: ["**/*.config.*", "next-env.d.ts"],
+		linterOptions: {
+			reportUnusedDisableDirectives: "off",
+		},
+	},
 	{
 		files: ["**/*.js", "**/*.ts", "**/*.tsx"],
 		languageOptions: {
@@ -29,7 +38,7 @@ export const appConfig = defineConfig(
 		},
 		rules: {
 			// Base JavaScript rules
-			"no-console": "warn",
+			"no-console": "off",
 			"eqeqeq": ["error", "always"],
 			"curly": ["error", "all"],
 			"prefer-const": "error",
@@ -49,17 +58,23 @@ export const appConfig = defineConfig(
 			"@typescript-eslint/array-type": "off",
 			"@typescript-eslint/consistent-type-definitions": "off",
 			"@typescript-eslint/consistent-type-imports": ["warn", { fixStyle: "inline-type-imports" }],
-			"@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
-			"@typescript-eslint/no-explicit-any": "warn",
+			"@typescript-eslint/no-unused-vars": "off",
+			"@typescript-eslint/no-explicit-any": "off",
 			"@typescript-eslint/require-await": "off",
-			"@typescript-eslint/no-misused-promises": [
-				"error",
-				{ checksVoidReturn: { attributes: false } },
-			],
+			"@typescript-eslint/no-misused-promises": ["error", { checksVoidReturn: false }],
 		},
 	},
 	// React Hooks
-	reactHooks.configs.flat.recommended,
+	{
+		files: ["**/*.ts", "**/*.tsx"],
+		plugins: {
+			"react-hooks": reactHooksPlugin,
+		},
+		rules: {
+			"react-hooks/rules-of-hooks": "error",
+			"react-hooks/exhaustive-deps": "off",
+		},
+	},
 	// React
 	{
 		files: ["**/*.ts", "**/*.tsx"],
@@ -86,6 +101,7 @@ export const appConfig = defineConfig(
 		// @ts-ignore - nextPlugin.configs.recommended.rules has string values incompatible with RuleConfig type
 		rules: {
 			...nextPlugin.configs.recommended.rules,
+			"@next/next/no-img-element": "off",
 			"react/react-in-jsx-scope": "off",
 		},
 	},

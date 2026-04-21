@@ -41,24 +41,14 @@ type BiAnnotationUpdateInput = V1Inputs["biAnnotations"]["update"]
 type BiWidgetRow = typeof biDashboardWidgets.$inferSelect
 type BiKpiRow = typeof biKpiDefinitions.$inferSelect
 type BiAnnotationRow = typeof biAnnotations.$inferSelect
-type BudgetAllocationRow = typeof budgetAllocationRecords.$inferSelect
-type BudgetProposalRow = typeof budgetProposalRecords.$inferSelect
-type FundReleaseRow = typeof fundReleaseRecords.$inferSelect
 type FundReleaseLineRow = typeof fundReleaseLineItems.$inferSelect
-type RevenueCollectionRow = typeof revenueCollectionRecords.$inferSelect
-type ExpenditureRow = typeof expenditureReportRecords.$inferSelect
 type ExpenditureLineRow = typeof expenditureReportLineItems.$inferSelect
-type BillingRecordRow = typeof billingRecords.$inferSelect
-type BillingCollectionRow = typeof billingCollections.$inferSelect
-type TreasuryBankAccountRow = typeof treasuryBankAccounts.$inferSelect
-type TreasuryBankTransactionRow = typeof treasuryBankTransactions.$inferSelect
 type UserRow = typeof users.$inferSelect
 
 type KpiMetricType = BiKpiOutput["metricType"]
 type KpiStatus = BiKpiOutput["status"]
 type WidgetType = BiWidgetOutput["widgetType"]
 type HealthStatus = BiDashboardOutput["financialHealth"]["status"]
-type SignalStatus = BiDashboardOutput["financialHealth"]["signals"][number]["status"]
 type ForecastConfidence = BiDashboardOutput["forecast"]["confidence"]
 
 type MonthlyTrendPoint = {
@@ -244,10 +234,6 @@ function toTimestamp(value: Date | null | undefined) {
 	return value ? value.toISOString() : new Date(0).toISOString()
 }
 
-function toDateOnly(value: Date | null | undefined) {
-	return value ? value.toISOString().slice(0, 10) : null
-}
-
 function toNumber(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
 	return Number.isFinite(parsed) ? parsed : 0
@@ -354,12 +340,6 @@ function toWidgetConfigRecord(
 	}
 
 	return normalized
-}
-
-function pickSignalStatus(score: number): SignalStatus {
-	if (score >= 80) return "good"
-	if (score >= 60) return "warning"
-	return "critical"
 }
 
 @Injectable()

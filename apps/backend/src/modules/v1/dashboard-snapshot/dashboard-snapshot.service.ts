@@ -18,8 +18,6 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 type SnapshotInput = V1Inputs["dashboard"]["roleSnapshot"]
 type SnapshotOutput = V1Outputs["dashboard"]["roleSnapshot"]
 type DashboardRole = NonNullable<SnapshotInput["role"]>
-type DashboardKpi = SnapshotOutput["kpis"][number]
-type DashboardQueue = SnapshotOutput["queues"][number]
 type DashboardRanking = NonNullable<SnapshotOutput["rankings"]>
 type DashboardRoleSection = NonNullable<SnapshotOutput["roleSections"]>[number]
 type DashboardDepMonthly = NonNullable<SnapshotOutput["depreciationMonthly"]>[number]
@@ -52,7 +50,9 @@ const NEAR_EXPIRY_DAYS = 30
 
 function toArray(payload: unknown): Record<string, unknown>[] {
 	return Array.isArray(payload)
-		? payload.filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
+		? payload.filter(
+				(row): row is Record<string, unknown> => typeof row === "object" && row !== null
+			)
 		: []
 }
 
@@ -78,14 +78,13 @@ function monthLabel(value: Date) {
 function normalizeIssuedRows(rows: Record<string, unknown>[]): IssuedItemRow[] {
 	return rows.map(row => {
 		const workflow = (row.workflow as Record<string, unknown> | undefined) ?? {}
-		const batchAllocationsRaw = Array.isArray(row.batchAllocations)
-			? row.batchAllocations
-			: []
+		const batchAllocationsRaw = Array.isArray(row.batchAllocations) ? row.batchAllocations : []
 		const batchAllocations = batchAllocationsRaw
-			.filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null)
+			.filter(
+				(entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null
+			)
 			.map(entry => ({
-				expiryDate:
-					typeof entry.expiryDate === "string" ? entry.expiryDate : undefined,
+				expiryDate: typeof entry.expiryDate === "string" ? entry.expiryDate : undefined,
 			}))
 
 		return {
@@ -121,7 +120,12 @@ export class DashboardSnapshotService {
 		const [collection] = await this.db
 			.select({ payload: gamPageCollections.payload })
 			.from(gamPageCollections)
-			.where(and(eq(gamPageCollections.moduleKey, moduleKey), eq(gamPageCollections.collectionKey, collectionKey)))
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, moduleKey),
+					eq(gamPageCollections.collectionKey, collectionKey)
+				)
+			)
 			.limit(1)
 		return toArray(collection?.payload)
 	}
@@ -203,8 +207,8 @@ export class DashboardSnapshotService {
 				purchaseRequests,
 				and(
 					eq(purchaseRequests.id, purchaseRequestItems.purchaseRequestId),
-					gte(purchaseRequests.createdAt, start),
-				),
+					gte(purchaseRequests.createdAt, start)
+				)
 			)
 			.leftJoin(items, eq(items.id, purchaseRequestItems.itemId))
 
@@ -249,9 +253,8 @@ export class DashboardSnapshotService {
 			for (const entry of row.trail) {
 				if (!entry || typeof entry !== "object") continue
 				const typed = entry as { period?: string; runDate?: string; monthlyDepreciation?: number }
-				const period = typeof typed.period === "string" && typed.period.trim().length > 0
-					? typed.period
-					: null
+				const period =
+					typeof typed.period === "string" && typed.period.trim().length > 0 ? typed.period : null
 				const runDate = toDate(typed.runDate ?? null)
 				const month = period ?? (runDate ? monthLabel(runDate) : null)
 				if (!month) continue
@@ -279,7 +282,7 @@ export class DashboardSnapshotService {
 		supplyNearExpiryItems: number
 		submittedRisCount: number
 		viewer: ViewerContext
-	rankings: DashboardRanking
+		rankings: DashboardRanking
 	}): SnapshotOutput {
 		const {
 			generatedAt,
@@ -327,7 +330,8 @@ export class DashboardSnapshotService {
 			.map(row => {
 				let activityType: DashboardActivityItem["type"] = "issued"
 				if (row.endUserActionStatus === "Return Requested") activityType = "return-requested"
-				else if (row.endUserActionStatus === "Disposal Requested") activityType = "disposal-requested"
+				else if (row.endUserActionStatus === "Disposal Requested")
+					activityType = "disposal-requested"
 				else if (row.endUserActionStatus === "Loss Reported") activityType = "lost-reported"
 				else if (row.endUserActionStatus === "Damage Reported") activityType = "damage-reported"
 				else if (row.status === "Returned") activityType = "return-received"
@@ -370,11 +374,15 @@ export class DashboardSnapshotService {
 				const expiryDate = row.batchAllocations.find(a => a.expiryDate)?.expiryDate
 				return {
 					id: row.id,
-					type: (hasExpired ? "disposal-request" : "return-request") as DashboardActionRequired["type"],
+					type: (hasExpired
+						? "disposal-request"
+						: "return-request") as DashboardActionRequired["type"],
 					itemId: row.id,
 					stockNo: row.stockNo,
 					description: row.description,
-					reason: hasExpired ? "Item has expired and needs disposal" : "Item is nearing expiry, consider return",
+					reason: hasExpired
+						? "Item has expired and needs disposal"
+						: "Item is nearing expiry, consider return",
 					urgency: (hasExpired ? "critical" : "high") as DashboardActionRequired["urgency"],
 					expiryDate,
 					href: "/enduser/my-items",
@@ -387,14 +395,47 @@ export class DashboardSnapshotService {
 			generatedAt,
 			kpis: [
 				{ key: "own_issued_items", label: "My Issued Items", value: ownIssued },
-				{ key: "own_near_expiry", label: "My Near Expiry", value: ownNearExpiry, intent: ownNearExpiry > 0 ? "warn" : "good" },
-				{ key: "available_for_request", label: "Available for Request", value: availableForRequestCount, intent: availableForRequestCount > 0 ? "good" : "warn" },
-				{ key: "my_pending_actions", label: "Pending Actions", value: myPendingActions, intent: myPendingActions > 0 ? "warn" : "good" },
+				{
+					key: "own_near_expiry",
+					label: "My Near Expiry",
+					value: ownNearExpiry,
+					intent: ownNearExpiry > 0 ? "warn" : "good",
+				},
+				{
+					key: "available_for_request",
+					label: "Available for Request",
+					value: availableForRequestCount,
+					intent: availableForRequestCount > 0 ? "good" : "warn",
+				},
+				{
+					key: "my_pending_actions",
+					label: "Pending Actions",
+					value: myPendingActions,
+					intent: myPendingActions > 0 ? "warn" : "good",
+				},
 			],
 			queues: [
-				{ key: "my_requests", title: "My Open Item Requests", count: myPendingActions, href: "/enduser/my-items", description: "Return/disposal/lost/damaged requests waiting on Supply." },
-				{ key: "ris_submitted", title: "Submitted RIS", count: submittedRisCount, href: "/reports/ris", description: "Requisition requests awaiting processing." },
-				{ key: "near_expiry_supply", title: "Near Expiry Inventory", count: supplyNearExpiryItems, href: "/supply/batch-expiry-monitoring", description: "Inventory items currently near expiry." },
+				{
+					key: "my_requests",
+					title: "My Open Item Requests",
+					count: myPendingActions,
+					href: "/enduser/my-items",
+					description: "Return/disposal/lost/damaged requests waiting on Supply.",
+				},
+				{
+					key: "ris_submitted",
+					title: "Submitted RIS",
+					count: submittedRisCount,
+					href: "/reports/ris",
+					description: "Requisition requests awaiting processing.",
+				},
+				{
+					key: "near_expiry_supply",
+					title: "Near Expiry Inventory",
+					count: supplyNearExpiryItems,
+					href: "/supply/batch-expiry-monitoring",
+					description: "Inventory items currently near expiry.",
+				},
 			],
 			rankings,
 			myRecentActivity,
@@ -410,21 +451,59 @@ export class DashboardSnapshotService {
 		pendingReturns: number
 		rankings: DashboardRanking
 	}): SnapshotOutput {
-		const { generatedAt, supplyIssuedRows, nearExpiryItems, submittedRisCount, pendingReturns, rankings } = params
+		const {
+			generatedAt,
+			supplyIssuedRows,
+			nearExpiryItems,
+			submittedRisCount,
+			pendingReturns,
+			rankings,
+		} = params
 		const issuedCount = supplyIssuedRows.filter(row => row.status === "Issued").length
 		return {
 			role: "supply_property_officer",
 			generatedAt,
 			kpis: [
-				{ key: "near_expiry_items", label: "Near Expiry Items", value: nearExpiryItems, intent: nearExpiryItems > 0 ? "warn" : "good" },
+				{
+					key: "near_expiry_items",
+					label: "Near Expiry Items",
+					value: nearExpiryItems,
+					intent: nearExpiryItems > 0 ? "warn" : "good",
+				},
 				{ key: "issued_items", label: "Issued Items", value: issuedCount },
-				{ key: "most_purchase_items", label: "Top Purchased (90d)", value: rankings.mostPurchasedItems.length },
-				{ key: "most_available_items", label: "Top Available", value: rankings.mostAvailableItems.length },
+				{
+					key: "most_purchase_items",
+					label: "Top Purchased (90d)",
+					value: rankings.mostPurchasedItems.length,
+				},
+				{
+					key: "most_available_items",
+					label: "Top Available",
+					value: rankings.mostAvailableItems.length,
+				},
 			],
 			queues: [
-				{ key: "ris_queue", title: "RIS Approval Queue", count: submittedRisCount, href: "/reports/ris", description: "Submitted requisitions awaiting issue quantity and approval." },
-				{ key: "delivery_queue", title: "Return Delivery Queue", count: pendingReturns, href: "/supply/delivery-tracking", description: "In-transit returns waiting for receipt confirmation." },
-				{ key: "issued_tracker", title: "Issued Items Tracker", count: issuedCount, href: "/supply/issued-items", description: "Track issued item lifecycle actions." },
+				{
+					key: "ris_queue",
+					title: "RIS Approval Queue",
+					count: submittedRisCount,
+					href: "/reports/ris",
+					description: "Submitted requisitions awaiting issue quantity and approval.",
+				},
+				{
+					key: "delivery_queue",
+					title: "Return Delivery Queue",
+					count: pendingReturns,
+					href: "/supply/delivery-tracking",
+					description: "In-transit returns waiting for receipt confirmation.",
+				},
+				{
+					key: "issued_tracker",
+					title: "Issued Items Tracker",
+					count: issuedCount,
+					href: "/supply/issued-items",
+					description: "Track issued item lifecycle actions.",
+				},
 			],
 			rankings,
 			myRecentActivity: [],
@@ -445,13 +524,35 @@ export class DashboardSnapshotService {
 			role,
 			generatedAt,
 			kpis: [
-				{ key: "month_dep_items", label: "Items Depreciated (Month)", value: monthItemCount, intent: monthItemCount > 0 ? "good" : "neutral" },
-				{ key: "month_dep_value", label: "Depreciation Value (Month)", value: monthValue, intent: monthValue > 0 ? "good" : "neutral" },
+				{
+					key: "month_dep_items",
+					label: "Items Depreciated (Month)",
+					value: monthItemCount,
+					intent: monthItemCount > 0 ? "good" : "neutral",
+				},
+				{
+					key: "month_dep_value",
+					label: "Depreciation Value (Month)",
+					value: monthValue,
+					intent: monthValue > 0 ? "good" : "neutral",
+				},
 				{ key: "tracked_months", label: "Tracked Months", value: depreciationMonthly.length },
 			],
 			queues: [
-				{ key: "depreciation_queue", title: "Depreciation Tracking", count: depreciationMonthly.length, href: "/supply/depreciation", description: "Monthly depreciation ledger entries by period." },
-				{ key: "compile_reports", title: "Compile Reports", count: depreciationMonthly.length, href: "/reports/compile-reports", description: "Accounting review and period packaging." },
+				{
+					key: "depreciation_queue",
+					title: "Depreciation Tracking",
+					count: depreciationMonthly.length,
+					href: "/supply/depreciation",
+					description: "Monthly depreciation ledger entries by period.",
+				},
+				{
+					key: "compile_reports",
+					title: "Compile Reports",
+					count: depreciationMonthly.length,
+					href: "/reports/compile-reports",
+					description: "Accounting review and period packaging.",
+				},
 			],
 			depreciationMonthly,
 			myRecentActivity: [],
@@ -616,15 +717,20 @@ export class DashboardSnapshotService {
 					returned: sql<number>`count(*) filter (where ${documentApprovals.status} = 'Returned')`,
 				})
 				.from(documentApprovals),
-			this.db
-				.select({ total: sql<number>`count(*)` })
-				.from(gamActivityLogs),
-			this.db
-				.select({ total: sql<number>`count(*)` })
-				.from(items),
+			this.db.select({ total: sql<number>`count(*)` }).from(gamActivityLogs),
+			this.db.select({ total: sql<number>`count(*)` }).from(items),
 		])
 
-		const [prRowsRaw, supplyIssuedRowsRaw, returnRowsRaw, risRowsRaw, nearExpirySummary, availableItems, mostPurchasedItems, depreciationMonthly] = await Promise.all([
+		const [
+			prRowsRaw,
+			supplyIssuedRowsRaw,
+			returnRowsRaw,
+			risRowsRaw,
+			nearExpirySummary,
+			availableItems,
+			mostPurchasedItems,
+			depreciationMonthly,
+		] = await Promise.all([
 			this.getCollectionRows("enduser-request-item", "rows"),
 			this.getCollectionRows("supply-issued-items", "rows"),
 			this.getCollectionRows("return-delivery-tracking", "rows"),
@@ -637,9 +743,13 @@ export class DashboardSnapshotService {
 
 		const supplyIssuedRows = normalizeIssuedRows(supplyIssuedRowsRaw)
 		const pendingReturns = returnRowsRaw.filter(
-			row => normalizeStatus(row.status) === "In Transit" || normalizeStatus(row.deliveryStatus) === "In Transit",
+			row =>
+				normalizeStatus(row.status) === "In Transit" ||
+				normalizeStatus(row.deliveryStatus) === "In Transit"
 		).length
-		const submittedRisCount = risRowsRaw.filter(row => normalizeStatus(row.status) === "Submitted").length
+		const submittedRisCount = risRowsRaw.filter(
+			row => normalizeStatus(row.status) === "Submitted"
+		).length
 
 		const rankings: DashboardRanking = {
 			mostPurchasedItems,
@@ -674,13 +784,11 @@ export class DashboardSnapshotService {
 		})
 
 		const accountingSnapshot = this.buildAccountingSnapshot({
-			role: (
-				role === "budget_officer" ||
-				role === "treasury_collections_officer" ||
-				role === "internal_auditor"
-					? role
-					: "accounting_officer"
-			) as DashboardRole,
+			role: (role === "budget_officer" ||
+			role === "treasury_collections_officer" ||
+			role === "internal_auditor"
+				? role
+				: "accounting_officer") as DashboardRole,
 			generatedAt,
 			depreciationMonthly,
 		})
@@ -689,12 +797,34 @@ export class DashboardSnapshotService {
 			role: "inspection_officer",
 			title: "Inspection",
 			kpis: [
-				{ key: "inspection_in_review", label: "Approvals In Review", value: Number(approvalCounts[0]?.inReview ?? 0), intent: "warn" },
-				{ key: "inspection_returns", label: "Returned Approvals", value: Number(approvalCounts[0]?.returned ?? 0), intent: "danger" },
+				{
+					key: "inspection_in_review",
+					label: "Approvals In Review",
+					value: Number(approvalCounts[0]?.inReview ?? 0),
+					intent: "warn",
+				},
+				{
+					key: "inspection_returns",
+					label: "Returned Approvals",
+					value: Number(approvalCounts[0]?.returned ?? 0),
+					intent: "danger",
+				},
 			],
 			queues: [
-				{ key: "rpcsp_queue", title: "RPCSP Queue", count: 0, href: "/reports/rpcsp", description: "Semi-expendable physical count queue." },
-				{ key: "rpcppe_queue", title: "RPCPPE Queue", count: 0, href: "/reports/rpcppe", description: "PPE physical count queue." },
+				{
+					key: "rpcsp_queue",
+					title: "RPCSP Queue",
+					count: 0,
+					href: "/reports/rpcsp",
+					description: "Semi-expendable physical count queue.",
+				},
+				{
+					key: "rpcppe_queue",
+					title: "RPCPPE Queue",
+					count: 0,
+					href: "/reports/rpcppe",
+					description: "PPE physical count queue.",
+				},
 			],
 		}
 
@@ -743,13 +873,35 @@ export class DashboardSnapshotService {
 				generatedAt,
 				kpis: [
 					{ key: "catalog_items", label: "Catalog Items", value: Number(itemCount[0]?.total ?? 0) },
-					{ key: "submitted_pr", label: "Submitted PR", value: Number(prCounts[0]?.submitted ?? 0), intent: "warn" },
-					{ key: "approved_pr", label: "Approved PR", value: Number(prCounts[0]?.approved ?? 0), intent: "good" },
+					{
+						key: "submitted_pr",
+						label: "Submitted PR",
+						value: Number(prCounts[0]?.submitted ?? 0),
+						intent: "warn",
+					},
+					{
+						key: "approved_pr",
+						label: "Approved PR",
+						value: Number(prCounts[0]?.approved ?? 0),
+						intent: "good",
+					},
 					{ key: "activity_logs", label: "Activity Logs", value: Number(logCounts[0]?.total ?? 0) },
 				],
 				queues: [
-					{ key: "approval_sequence", title: "Approval Sequence", count: Number(approvalCounts[0]?.inReview ?? 0), href: "/superadmin/approval-sequence", description: "Role-based approval routing status." },
-					{ key: "audit_trails", title: "Audit Trails", count: Number(logCounts[0]?.total ?? 0), href: "/superadmin/audit-trails", description: "System-wide activities and events." },
+					{
+						key: "approval_sequence",
+						title: "Approval Sequence",
+						count: Number(approvalCounts[0]?.inReview ?? 0),
+						href: "/superadmin/approval-sequence",
+						description: "Role-based approval routing status.",
+					},
+					{
+						key: "audit_trails",
+						title: "Audit Trails",
+						count: Number(logCounts[0]?.total ?? 0),
+						href: "/superadmin/audit-trails",
+						description: "System-wide activities and events.",
+					},
 				],
 				rankings,
 				depreciationMonthly,

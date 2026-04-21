@@ -34,11 +34,7 @@ type TreasuryReleaseUtilizationInput = NonNullable<V1Inputs["treasuryReleaseUtil
 
 type TreasuryBankAccountRow = typeof treasuryBankAccounts.$inferSelect
 type TreasuryBankTransactionRow = typeof treasuryBankTransactions.$inferSelect
-type FinanceChartAccountRow = typeof financeChartAccounts.$inferSelect
 type FundReleaseRow = typeof fundReleaseRecords.$inferSelect
-type FundReleaseLineRow = typeof fundReleaseLineItems.$inferSelect
-type ExpenditureReportRow = typeof expenditureReportRecords.$inferSelect
-type ExpenditureReportLineRow = typeof expenditureReportLineItems.$inferSelect
 
 type ParsedStatementRow = {
 	transactionDate: string

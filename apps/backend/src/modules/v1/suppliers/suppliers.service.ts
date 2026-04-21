@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common"
-import { asc, desc, eq, ilike, or } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { suppliers } from "@repo/db/schema"
@@ -9,21 +9,19 @@ export class SuppliersService {
 	private readonly db = createDBClient()
 
 	async findAll(params?: { search?: string; status?: string; category?: string }) {
-		const rows = await this.db
-			.select()
-			.from(suppliers)
-			.orderBy(asc(suppliers.name))
+		const rows = await this.db.select().from(suppliers).orderBy(asc(suppliers.name))
 
 		let filtered = rows
 
 		if (params?.search?.trim()) {
 			const q = params.search.trim().toLowerCase()
-			filtered = filtered.filter(s =>
-				s.name.toLowerCase().includes(q) ||
-				(s.tin ?? "").toLowerCase().includes(q) ||
-				(s.philgepsNo ?? "").toLowerCase().includes(q) ||
-				(s.contactPerson ?? "").toLowerCase().includes(q) ||
-				(s.email ?? "").toLowerCase().includes(q)
+			filtered = filtered.filter(
+				s =>
+					s.name.toLowerCase().includes(q) ||
+					(s.tin ?? "").toLowerCase().includes(q) ||
+					(s.philgepsNo ?? "").toLowerCase().includes(q) ||
+					(s.contactPerson ?? "").toLowerCase().includes(q) ||
+					(s.email ?? "").toLowerCase().includes(q)
 			)
 		}
 
@@ -89,7 +87,7 @@ export class SuppliersService {
 			category?: string | null
 			status?: string
 			notes?: string | null
-		},
+		}
 	) {
 		await this.findOne(id)
 

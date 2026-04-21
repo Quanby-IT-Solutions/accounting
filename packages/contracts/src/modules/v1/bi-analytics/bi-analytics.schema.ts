@@ -1,6 +1,5 @@
 import { z } from "zod"
 
-const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const MonthKeySchema = z.string().regex(/^\d{4}-\d{2}$/)
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)

@@ -1,16 +1,14 @@
 "use client"
 
 import * as React from "react"
-import type {
-	ColumnDef,
-	SortingState,
-} from "@tanstack/react-table"
 import {
 	flexRender,
 	getCoreRowModel,
 	getPaginationRowModel,
 	getSortedRowModel,
 	useReactTable,
+	type ColumnDef,
+	type SortingState,
 } from "@tanstack/react-table"
 
 import {
@@ -21,6 +19,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/core/components/ui/table"
+
 import { DataTablePagination } from "./data-table-pagination"
 
 interface DataTableProps<TData, TValue> {

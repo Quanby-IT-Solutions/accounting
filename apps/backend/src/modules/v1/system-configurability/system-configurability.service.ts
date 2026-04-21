@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, asc, desc, eq, ilike, or } from "drizzle-orm"
+import { and, asc, eq, ilike, or } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { referenceTableEntries, systemConfigEntries } from "@repo/db/schema"

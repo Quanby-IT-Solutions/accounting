@@ -31,12 +31,8 @@ export const getSession = cache(async (): Promise<AuthSession | null> => {
 		}
 
 		const session = await response.json()
-		
-		console.log("Session from backend:", JSON.stringify(session, null, 2))
-		
 		return session
 	} catch (error) {
-		console.error("Failed to fetch session:", error)
 		// Return null instead of throwing to prevent app crash
 		// This allows the app to work in unauthenticated state
 		return null

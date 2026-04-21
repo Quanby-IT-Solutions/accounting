@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common"
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
+import { eq, or, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { inventoryBatches, items } from "@repo/db/schema"
@@ -55,7 +55,8 @@ export class InventoryBatchesService {
 		}
 		if (depreciableOnly) {
 			filtered = filtered.filter(
-				row => row.estimatedUsefulLifeMonths !== null &&
+				row =>
+					row.estimatedUsefulLifeMonths !== null &&
 					row.estimatedUsefulLifeMonths > 0 &&
 					row.acquisitionDate !== null &&
 					Number(row.unitCost) > 0
@@ -96,43 +97,48 @@ export class InventoryBatchesService {
 			})
 			.from(inventoryBatches)
 			.innerJoin(items, eq(inventoryBatches.itemId, items.id))
-			.where(or(
-				eq(inventoryBatches.batchNo, trimmed),
-				eq(items.stockNo, trimmed),
-				// Supports serialized unit barcodes like:
-				// - BC-{ITEMCODE}-{SEQ}
-				// - BC-{ITEMCODE}-{BATCHNO}-{SEQ}
-				// - BC-{item4}-{batch4}-{seq4} (compact format)
-				// by checking whether scanned code embeds known stock no / batch no.
-				sql`${trimmed} LIKE CONCAT('BC-', ${items.stockNo}, '-%')`,
-				sql`${trimmed} LIKE CONCAT('BC-', ${items.stockNo}, '-', ${inventoryBatches.batchNo}, '-%')`,
-				sql`${trimmed} LIKE CONCAT('BC-', RIGHT(REPLACE(${items.stockNo}, '-', ''), 4), '-%')`,
-				sql`${trimmed} LIKE CONCAT(
+			.where(
+				or(
+					eq(inventoryBatches.batchNo, trimmed),
+					eq(items.stockNo, trimmed),
+					// Supports serialized unit barcodes like:
+					// - BC-{ITEMCODE}-{SEQ}
+					// - BC-{ITEMCODE}-{BATCHNO}-{SEQ}
+					// - BC-{item4}-{batch4}-{seq4} (compact format)
+					// by checking whether scanned code embeds known stock no / batch no.
+					sql`${trimmed} LIKE CONCAT('BC-', ${items.stockNo}, '-%')`,
+					sql`${trimmed} LIKE CONCAT('BC-', ${items.stockNo}, '-', ${inventoryBatches.batchNo}, '-%')`,
+					sql`${trimmed} LIKE CONCAT('BC-', RIGHT(REPLACE(${items.stockNo}, '-', ''), 4), '-%')`,
+					sql`${trimmed} LIKE CONCAT(
 					'BC-',
 					RIGHT(REPLACE(${items.stockNo}, '-', ''), 4),
 					'-',
 					RIGHT(REPLACE(${inventoryBatches.batchNo}, '-', ''), 4),
 					'-%'
 				)`,
-				// Fallback contains checks for legacy barcode variants.
-				sql`${trimmed} LIKE CONCAT('%', ${items.stockNo}, '%')`,
-				sql`${trimmed} LIKE CONCAT('%', ${inventoryBatches.batchNo}, '%')`,
-				// If scanner sends wildcard-like chars, compare safely as literal.
-				sql`${items.stockNo} LIKE ${escapedCode} ESCAPE '\\'`,
-				sql`${inventoryBatches.batchNo} LIKE ${escapedCode} ESCAPE '\\'`,
-			))
+					// Fallback contains checks for legacy barcode variants.
+					sql`${trimmed} LIKE CONCAT('%', ${items.stockNo}, '%')`,
+					sql`${trimmed} LIKE CONCAT('%', ${inventoryBatches.batchNo}, '%')`,
+					// If scanner sends wildcard-like chars, compare safely as literal.
+					sql`${items.stockNo} LIKE ${escapedCode} ESCAPE '\\'`,
+					sql`${inventoryBatches.batchNo} LIKE ${escapedCode} ESCAPE '\\'`
+				)
+			)
 	}
 
 	/**
 	 * Update accumulated depreciation and book value for a batch.
 	 * Appends a new depreciation trail entry for the period if not already present.
 	 */
-	async updateDepreciation(batchId: number, params: {
-		accumulatedDepreciation: number
-		bookValue: number
-		period?: string
-		monthlyDepreciation?: number
-	}) {
+	async updateDepreciation(
+		batchId: number,
+		params: {
+			accumulatedDepreciation: number
+			bookValue: number
+			period?: string
+			monthlyDepreciation?: number
+		}
+	) {
 		const now = new Date()
 
 		const [current] = await this.db
@@ -146,14 +152,17 @@ export class InventoryBatchesService {
 		if (params.period && params.monthlyDepreciation !== undefined) {
 			const alreadyPosted = currentTrail.some(e => e.period === params.period)
 			if (!alreadyPosted) {
-				newTrail = [...currentTrail, {
-					period: params.period,
-					runDate: now.toISOString(),
-					monthlyDepreciation: Math.round(params.monthlyDepreciation * 100) / 100,
-					accumulatedToDate: Math.round(params.accumulatedDepreciation * 100) / 100,
-					bookValue: Math.round(params.bookValue * 100) / 100,
-					postedBy: "system.auto",
-				}]
+				newTrail = [
+					...currentTrail,
+					{
+						period: params.period,
+						runDate: now.toISOString(),
+						monthlyDepreciation: Math.round(params.monthlyDepreciation * 100) / 100,
+						accumulatedToDate: Math.round(params.accumulatedDepreciation * 100) / 100,
+						bookValue: Math.round(params.bookValue * 100) / 100,
+						postedBy: "system.auto",
+					},
+				]
 			}
 		}
 
@@ -180,13 +189,15 @@ export class InventoryBatchesService {
 	 * Bulk update depreciation for multiple batches.
 	 * Appends a trail entry per period for each batch that lacks it.
 	 */
-	async bulkUpdateDepreciation(updates: Array<{
-		batchId: number
-		accumulatedDepreciation: number
-		bookValue: number
-		period?: string
-		monthlyDepreciation?: number
-	}>) {
+	async bulkUpdateDepreciation(
+		updates: Array<{
+			batchId: number
+			accumulatedDepreciation: number
+			bookValue: number
+			period?: string
+			monthlyDepreciation?: number
+		}>
+	) {
 		const now = new Date()
 
 		const results = await Promise.all(
@@ -202,14 +213,17 @@ export class InventoryBatchesService {
 				if (update.period && update.monthlyDepreciation !== undefined) {
 					const alreadyPosted = currentTrail.some(e => e.period === update.period)
 					if (!alreadyPosted) {
-						newTrail = [...currentTrail, {
-							period: update.period,
-							runDate: now.toISOString(),
-							monthlyDepreciation: Math.round(update.monthlyDepreciation * 100) / 100,
-							accumulatedToDate: Math.round(update.accumulatedDepreciation * 100) / 100,
-							bookValue: Math.round(update.bookValue * 100) / 100,
-							postedBy: "system.auto",
-						}]
+						newTrail = [
+							...currentTrail,
+							{
+								period: update.period,
+								runDate: now.toISOString(),
+								monthlyDepreciation: Math.round(update.monthlyDepreciation * 100) / 100,
+								accumulatedToDate: Math.round(update.accumulatedDepreciation * 100) / 100,
+								bookValue: Math.round(update.bookValue * 100) / 100,
+								postedBy: "system.auto",
+							},
+						]
 					}
 				}
 

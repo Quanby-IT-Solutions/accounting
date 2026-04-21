@@ -248,10 +248,13 @@ export class WasteMaterialReportsService {
 
 	// ── Create report + items ────────────────────────────────────────────────
 	async create(payload: Record<string, unknown>) {
-		const { items, ...reportFields } = (payload as unknown) as WmrCreateInput & { items?: WmrItemInput[] }
+		const { items, ...reportFields } = payload as unknown as WmrCreateInput & {
+			items?: WmrItemInput[]
+		}
 
 		if (!reportFields.wmrNo?.trim()) throw new BadRequestException("wmrNo is required")
-		if (!reportFields.sourceProcess?.trim()) throw new BadRequestException("sourceProcess is required")
+		if (!reportFields.sourceProcess?.trim())
+			throw new BadRequestException("sourceProcess is required")
 		if (!reportFields.wasteType?.trim()) throw new BadRequestException("wasteType is required")
 		if (!reportFields.disposition?.trim()) throw new BadRequestException("disposition is required")
 
@@ -293,7 +296,7 @@ export class WasteMaterialReportsService {
 					amount: String(item.amount ?? "0"),
 					createdAt: now,
 					updatedAt: now,
-				})),
+				}))
 			)
 		}
 
@@ -304,22 +307,32 @@ export class WasteMaterialReportsService {
 	async update(id: number, payload: Record<string, unknown>) {
 		await this.get(id) // ensure exists
 
-		const { items, ...reportFields } = payload as Partial<WmrCreateInput> & { items?: WmrItemInput[] }
+		const { items, ...reportFields } = payload as Partial<WmrCreateInput> & {
+			items?: WmrItemInput[]
+		}
 		const now = new Date()
 
 		const [updated] = await this.db
 			.update(wasteMaterialReports)
 			.set({
-				...(reportFields.schoolStorageName !== undefined && { schoolStorageName: reportFields.schoolStorageName }),
+				...(reportFields.schoolStorageName !== undefined && {
+					schoolStorageName: reportFields.schoolStorageName,
+				}),
 				...(reportFields.reportDate !== undefined && {
 					reportDate: reportFields.reportDate ? new Date(reportFields.reportDate as string) : null,
 				}),
-				...(reportFields.sourceProcess !== undefined && { sourceProcess: reportFields.sourceProcess }),
+				...(reportFields.sourceProcess !== undefined && {
+					sourceProcess: reportFields.sourceProcess,
+				}),
 				...(reportFields.wasteType !== undefined && { wasteType: reportFields.wasteType }),
 				...(reportFields.quantity !== undefined && { quantity: String(reportFields.quantity) }),
-				...(reportFields.assessedValue !== undefined && { assessedValue: String(reportFields.assessedValue) }),
+				...(reportFields.assessedValue !== undefined && {
+					assessedValue: String(reportFields.assessedValue),
+				}),
 				...(reportFields.disposition !== undefined && { disposition: reportFields.disposition }),
-				...(reportFields.referenceDoc !== undefined && { referenceDoc: reportFields.referenceDoc ?? null }),
+				...(reportFields.referenceDoc !== undefined && {
+					referenceDoc: reportFields.referenceDoc ?? null,
+				}),
 				...(reportFields.status !== undefined && { status: reportFields.status }),
 				updatedAt: now,
 			})
@@ -346,7 +359,7 @@ export class WasteMaterialReportsService {
 						amount: String(item.amount ?? "0"),
 						createdAt: now,
 						updatedAt: now,
-					})),
+					}))
 				)
 			}
 		}
@@ -358,7 +371,7 @@ export class WasteMaterialReportsService {
 	}
 
 	// ── Update status only ────────────────────────────────────────────────────
-	async updateStatus(id: number, status: string, note?: string) {
+	async updateStatus(id: number, status: string, _note?: string) {
 		const allowed = ["Draft", "Submitted", "Approved", "Closed", "Returned", "Cancelled"]
 		if (!allowed.includes(status)) {
 			throw new BadRequestException(`Invalid status. Allowed: ${allowed.join(", ")}`)

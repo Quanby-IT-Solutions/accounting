@@ -9,27 +9,22 @@ export class ItemsService {
 	private readonly db = createDBClient()
 
 	async list(search?: string) {
-		const query = this.db.select().from(items).orderBy(asc(items.stockNo))
+		const trimmedSearch = search?.trim()
 
-		if (search && search.trim().length > 0) {
-			const searchTerm = `%${search.trim()}%`
-			query.where(
-				or(
-					ilike(items.stockNo, searchTerm),
-					ilike(items.description, searchTerm)
-				)
-			)
+		if (trimmedSearch) {
+			const searchTerm = `%${trimmedSearch}%`
+			return this.db
+				.select()
+				.from(items)
+				.where(or(ilike(items.stockNo, searchTerm), ilike(items.description, searchTerm)))
+				.orderBy(asc(items.stockNo))
 		}
 
-		return await query
+		return this.db.select().from(items).orderBy(asc(items.stockNo))
 	}
 
 	async get(id: number) {
-		const [item] = await this.db
-			.select()
-			.from(items)
-			.where(eq(items.id, id))
-			.limit(1)
+		const [item] = await this.db.select().from(items).where(eq(items.id, id)).limit(1)
 
 		if (!item) {
 			throw new NotFoundException(`Item with ID ${id} not found`)
@@ -75,10 +70,7 @@ export class ItemsService {
 	}
 
 	async delete(id: number): Promise<void> {
-		const [item] = await this.db
-			.delete(items)
-			.where(eq(items.id, id))
-			.returning()
+		const [item] = await this.db.delete(items).where(eq(items.id, id)).returning()
 
 		if (!item) {
 			throw new NotFoundException(`Item with ID ${id} not found`)

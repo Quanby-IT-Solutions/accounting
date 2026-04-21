@@ -25,7 +25,6 @@ type ReconciliationItemUpdateInput = V1Inputs["reconciliationItems"]["updateMatc
 
 type ReconciliationSessionRow = typeof reconciliationSessions.$inferSelect
 type ReconciliationItemRow = typeof reconciliationItems.$inferSelect
-type TreasuryTransactionRow = typeof treasuryBankTransactions.$inferSelect
 
 type ImportedReconciliationRow = {
 	transactionDate: string

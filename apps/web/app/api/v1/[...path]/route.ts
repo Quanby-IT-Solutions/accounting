@@ -1,28 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server"
 
-function buildBackendBaseUrl() {
-	const rawBase =
-		process.env.API_BASE_URL ??
-		process.env.NEXT_PUBLIC_API_BASE_URL ??
-		process.env.BACKEND_URL ??
-		""
-	const rawVersion = process.env.API_VERSION ?? process.env.NEXT_PUBLIC_API_VERSION ?? "v1"
-	const base = rawBase.replace(/\/+$/, "")
-
-	if (!base) {
-		throw new Error(
-			"Missing API base URL. Set API_BASE_URL or NEXT_PUBLIC_API_BASE_URL in web env."
-		)
-	}
-
-	const version = rawVersion.replace(/^\/+|\/+$/g, "")
-	const apiBase = /\/api$/i.test(base) ? base : `${base}/api`
-	return `${apiBase}/${version}`
-}
+import { buildVersionedBackendApiBase } from "@/app/api/_lib/backend-url"
 
 async function proxy(request: NextRequest, params: { path: string[] }) {
 	try {
-		const backendBase = buildBackendBaseUrl()
+		const backendBase = buildVersionedBackendApiBase()
 		const path = params.path.join("/")
 		const query = request.nextUrl.search ?? ""
 		const backendUrl = `${backendBase}/${path}${query}`
@@ -60,23 +42,37 @@ async function proxy(request: NextRequest, params: { path: string[] }) {
 	}
 }
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+export async function GET(
+	request: NextRequest,
+	{ params }: { params: Promise<{ path: string[] }> }
+) {
 	return proxy(request, await params)
 }
 
-export async function POST(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+export async function POST(
+	request: NextRequest,
+	{ params }: { params: Promise<{ path: string[] }> }
+) {
 	return proxy(request, await params)
 }
 
-export async function PUT(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+export async function PUT(
+	request: NextRequest,
+	{ params }: { params: Promise<{ path: string[] }> }
+) {
 	return proxy(request, await params)
 }
 
-export async function PATCH(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+export async function PATCH(
+	request: NextRequest,
+	{ params }: { params: Promise<{ path: string[] }> }
+) {
 	return proxy(request, await params)
 }
 
-export async function DELETE(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+export async function DELETE(
+	request: NextRequest,
+	{ params }: { params: Promise<{ path: string[] }> }
+) {
 	return proxy(request, await params)
 }
-

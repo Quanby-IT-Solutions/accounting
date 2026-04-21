@@ -105,7 +105,10 @@ export function buildUnitBarcode(itemCode: string, batchNo: string, sequence: nu
 	return `BC-${shortBarcodeToken(itemCode)}-${shortBarcodeToken(batchNo)}-${pad4(sequence)}`
 }
 
-export function normalizeInventoryUnit(row: Partial<InventoryUnitRecord>, index: number): InventoryUnitRecord {
+export function normalizeInventoryUnit(
+	row: Partial<InventoryUnitRecord>,
+	index: number
+): InventoryUnitRecord {
 	const itemCode = normalizeToken(row.itemCode ?? "UNKNOWN")
 	const batchNo = normalizeToken(row.batchNo ?? "UNBATCHED")
 	const sequence = Math.max(1, parseTrailingSequence(row.unitId ?? "") || index + 1)
@@ -161,7 +164,7 @@ export function upsertMissingUnitsFromBatches(
 	batches: InventoryBatchLike[]
 ): InventoryUnitRecord[] {
 	const normalizedUnits = normalizeUnits(existingUnits)
-	let nextUnits = [...normalizedUnits]
+	const nextUnits = [...normalizedUnits]
 	const now = new Date().toISOString()
 
 	for (const batch of batches) {
@@ -169,7 +172,9 @@ export function upsertMissingUnitsFromBatches(
 		if (expectedAvailable <= 0) continue
 
 		const scoped = nextUnits.filter(
-			unit => unit.itemCode === normalizeToken(batch.itemCode) && unit.batchNo === normalizeToken(batch.batchNo)
+			unit =>
+				unit.itemCode === normalizeToken(batch.itemCode) &&
+				unit.batchNo === normalizeToken(batch.batchNo)
 		)
 		const scopedAvailable = scoped.filter(unit => unit.status === "available")
 		if (scopedAvailable.length >= expectedAvailable) continue
@@ -210,7 +215,9 @@ export function deriveIssuedQuantity(units: InventoryUnitRecord[], itemCode: str
 	return units.filter(
 		unit =>
 			unit.itemCode === key &&
-			(unit.status === "issued" || unit.status === "in_transit_return" || unit.status === "received_return")
+			(unit.status === "issued" ||
+				unit.status === "in_transit_return" ||
+				unit.status === "received_return")
 	).length
 }
 
@@ -255,7 +262,9 @@ export function issueUnitsByPolicy(
 	const ordered = sortUnitsByPolicy(available, input.policy)
 	const selected = ordered.slice(0, requiredQty)
 	if (selected.length < requiredQty) {
-		throw new Error(`Insufficient serialized stock for ${key}. Required ${requiredQty}, available ${selected.length}.`)
+		throw new Error(
+			`Insufficient serialized stock for ${key}. Required ${requiredQty}, available ${selected.length}.`
+		)
 	}
 	const issuedAt = input.issuedAt ?? new Date().toISOString()
 	const selectedSet = new Set(selected.map(unit => unit.unitId))
@@ -264,13 +273,13 @@ export function issueUnitsByPolicy(
 		units.map(unit =>
 			selectedSet.has(unit.unitId)
 				? {
-					...unit,
-					status: "issued",
-					issuedTo: input.issuedTo ?? null,
-					issuedAt,
-					returnState: "none",
-					updatedAt: issuedAt,
-				}
+						...unit,
+						status: "issued",
+						issuedTo: input.issuedTo ?? null,
+						issuedAt,
+						returnState: "none",
+						updatedAt: issuedAt,
+					}
 				: unit
 		)
 	)
@@ -306,11 +315,11 @@ export function moveUnitsToInTransit(
 		units.map(unit =>
 			targetSet.has(unit.unitId)
 				? {
-					...unit,
-					status: "in_transit_return",
-					returnState: "in_transit",
-					updatedAt: at,
-				}
+						...unit,
+						status: "in_transit_return",
+						returnState: "in_transit",
+						updatedAt: at,
+					}
 				: unit
 		)
 	)
@@ -326,13 +335,13 @@ export function receiveReturnedUnitsToAvailable(
 		units.map(unit =>
 			targetSet.has(unit.unitId)
 				? {
-					...unit,
-					status: "available",
-					issuedTo: null,
-					issuedAt: null,
-					returnState: "received",
-					updatedAt: receivedAt,
-				}
+						...unit,
+						status: "available",
+						issuedTo: null,
+						issuedAt: null,
+						returnState: "received",
+						updatedAt: receivedAt,
+					}
 				: unit
 		)
 	)
@@ -379,15 +388,13 @@ export function syncBatchOnHandFromUnits<T extends InventoryBatchLike>(
 	})
 }
 
-export function getInventoryAlertReasons(
-	input: {
-		itemCode: string
-		minStock: number
-		units: InventoryUnitRecord[]
-		physicalCounts: PhysicalCountLike[]
-		now?: Date
-	}
-) {
+export function getInventoryAlertReasons(input: {
+	itemCode: string
+	minStock: number
+	units: InventoryUnitRecord[]
+	physicalCounts: PhysicalCountLike[]
+	now?: Date
+}) {
 	const now = input.now ?? new Date()
 	const key = normalizeToken(input.itemCode)
 	const itemUnits = input.units.filter(unit => unit.itemCode === key)
@@ -401,7 +408,8 @@ export function getInventoryAlertReasons(
 	}
 
 	const expiredCount = availableUnits.filter(
-		unit => Boolean(unit.expiryDate) && new Date(unit.expiryDate as string).getTime() < now.getTime()
+		unit =>
+			Boolean(unit.expiryDate) && new Date(unit.expiryDate as string).getTime() < now.getTime()
 	).length
 	if (expiredCount > 0) {
 		reasons.push(`Expired units: ${expiredCount}`)

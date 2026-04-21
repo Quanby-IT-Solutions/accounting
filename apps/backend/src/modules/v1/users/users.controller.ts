@@ -74,7 +74,7 @@ export class UsersController {
 	async createUser() {
 		return implement(v1.users.create).handler(async ({ input }) => {
 			const user = await this.usersService.create(input)
-			return this.toContractUser(user as UserRecord)
+			return this.toContractUser(user)
 		})
 	}
 

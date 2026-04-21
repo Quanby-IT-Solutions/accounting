@@ -361,7 +361,20 @@ export default function Page() {
 		setCreateOpen(true)
 	}
 
-	function openEdit(user: UserRecord) {
+	function openEdit(
+		user: Pick<
+			UserRecord,
+			| "id"
+			| "email"
+			| "name"
+			| "fullname"
+			| "username"
+			| "position"
+			| "userType"
+			| "role"
+			| "isSuspended"
+		>
+	) {
 		setEditId(user.id)
 		setForm({
 			email: user.email,

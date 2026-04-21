@@ -30,7 +30,7 @@ export function StepperTabs({ items, value, onValueChange, className }: StepperT
 			<div
 				role="tablist"
 				aria-orientation="horizontal"
-				className="relative flex min-w-max items-center gap-2 rounded-xl border border-border/70 bg-gradient-to-r from-muted/35 via-background to-muted/25 p-2"
+				className="border-border/70 bg-linear-to-r from-muted/35 via-background to-muted/25 relative flex min-w-max items-center gap-2 rounded-xl border p-2"
 			>
 				{items.map((item, index) => {
 					const isActive = item.value === value
@@ -45,16 +45,16 @@ export function StepperTabs({ items, value, onValueChange, className }: StepperT
 								onClick={() => onValueChange(item.value)}
 								className={cn(
 									"group inline-flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-all duration-200",
-									"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
+									"focus-visible:ring-primary/35 focus-visible:outline-none focus-visible:ring-2",
 									"disabled:cursor-not-allowed disabled:opacity-60",
 									isActive
-										? "border-primary/40 bg-primary/[0.12] text-primary shadow-sm shadow-primary/10"
-										: "border-border/70 bg-background/80 text-muted-foreground hover:-translate-y-0.5 hover:border-border hover:bg-background hover:text-foreground"
+										? "border-primary/40 bg-primary/12 text-primary shadow-primary/10 shadow-sm"
+										: "border-border/70 bg-background/80 text-muted-foreground hover:border-border hover:bg-background hover:text-foreground hover:-translate-y-0.5"
 								)}
 							>
 								<span
 									className={cn(
-										"inline-flex h-5.5 w-5.5 items-center justify-center rounded-full text-[11px] font-semibold transition-colors",
+										"h-5.5 w-5.5 inline-flex items-center justify-center rounded-full text-[11px] font-semibold transition-colors",
 										isComplete
 											? "bg-emerald-100 text-emerald-700"
 											: isActive
@@ -64,7 +64,7 @@ export function StepperTabs({ items, value, onValueChange, className }: StepperT
 								>
 									{isComplete ? "✓" : index + 1}
 								</span>
-								<span className="font-medium whitespace-nowrap">{item.label}</span>
+								<span className="whitespace-nowrap font-medium">{item.label}</span>
 								{typeof item.count === "number" ? (
 									<span
 										className={cn(
@@ -78,14 +78,16 @@ export function StepperTabs({ items, value, onValueChange, className }: StepperT
 									</span>
 								) : null}
 								{item.hint ? (
-									<span className="hidden text-xs text-muted-foreground/90 md:inline">{item.hint}</span>
+									<span className="text-muted-foreground/90 hidden text-xs md:inline">
+										{item.hint}
+									</span>
 								) : null}
 							</button>
 
 							{index < items.length - 1 ? (
 								<div
 									className={cn(
-										"h-px min-w-7 flex-1 rounded-full bg-border/70 transition-colors",
+										"bg-border/70 h-px min-w-7 flex-1 rounded-full transition-colors",
 										isComplete ? "bg-emerald-300/80" : undefined
 									)}
 								/>

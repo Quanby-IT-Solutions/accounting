@@ -1,7 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import type { Dispatch, SetStateAction } from "react"
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
 import { ChartAverageIcon, File01Icon, NoteIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
@@ -18,14 +17,14 @@ import {
 	DialogTrigger,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import {
 	useCreateDepartmentMutation,
 	useDeleteDepartmentMutation,
 	useDepartmentsQuery,
 	useUpdateDepartmentMutation,
 } from "@/features/departments/api/departments.hooks"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
 type DepartmentForm = {
 	id: string
@@ -56,8 +55,10 @@ export default function Page() {
 
 	const departments = departmentsQuery.data ?? []
 	const filteredDepartments = useMemo(() => {
-		if (codeFilter === "With Code") return departments.filter(row => (row.deptCode ?? "").trim().length > 0)
-		if (codeFilter === "Without Code") return departments.filter(row => (row.deptCode ?? "").trim().length === 0)
+		if (codeFilter === "With Code")
+			return departments.filter(row => (row.deptCode ?? "").trim().length > 0)
+		if (codeFilter === "Without Code")
+			return departments.filter(row => (row.deptCode ?? "").trim().length === 0)
 		return departments
 	}, [departments, codeFilter])
 	const stats = useMemo(
@@ -66,14 +67,14 @@ export default function Page() {
 			withCode: departments.filter(row => (row.deptCode ?? "").trim().length > 0).length,
 			withoutCode: departments.filter(row => (row.deptCode ?? "").trim().length === 0).length,
 		}),
-		[departments],
+		[departments]
 	)
 	const total = filteredDepartments.length
 	const totalPages = Math.max(1, Math.ceil(total / perPage))
 	const safePage = Math.min(page, totalPages)
 	const pageDepartments = useMemo(
 		() => filteredDepartments.slice((safePage - 1) * perPage, safePage * perPage),
-		[filteredDepartments, perPage, safePage],
+		[filteredDepartments, perPage, safePage]
 	)
 
 	function resetForm() {
@@ -143,7 +144,10 @@ export default function Page() {
 
 	if (departmentsQuery.isLoading) {
 		return (
-			<PsmsModulePage title="Departments" description="Manage departments and organizational units.">
+			<PsmsModulePage
+				title="Departments"
+				description="Manage departments and organizational units."
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -155,7 +159,9 @@ export default function Page() {
 			description="Manage departments and organizational units."
 			headerChildren={
 				<Dialog open={createOpen} onOpenChange={setCreateOpen}>
-					<DialogTrigger render={<Button type="button" onClick={openCreate} />}>Create Department</DialogTrigger>
+					<DialogTrigger render={<Button type="button" onClick={openCreate} />}>
+						Create Department
+					</DialogTrigger>
 					<DialogContent className="max-w-xl">
 						<DialogHeader>
 							<DialogTitle>Create Department</DialogTitle>
@@ -210,86 +216,97 @@ export default function Page() {
 					/>
 				</div>
 				<div className="rounded-xl border p-4">
-				<div className="mb-4 grid gap-3 md:grid-cols-2">
-					<Input
-						value={search}
-						onChange={event => {
-							setSearch(event.target.value)
-							setPage(1)
-						}}
-						placeholder="Search department id, name, code"
-					/>
-					<select
-						value={String(perPage)}
-						onChange={event => {
-							setPerPage(Number(event.target.value))
-							setPage(1)
-						}}
-						className="h-9 rounded-lg border bg-background px-3 text-sm"
+					<div className="mb-4 grid gap-3 md:grid-cols-2">
+						<Input
+							value={search}
+							onChange={event => {
+								setSearch(event.target.value)
+								setPage(1)
+							}}
+							placeholder="Search department id, name, code"
+						/>
+						<select
+							value={String(perPage)}
+							onChange={event => {
+								setPerPage(Number(event.target.value))
+								setPage(1)
+							}}
+							className="bg-background h-9 rounded-lg border px-3 text-sm"
+						>
+							<option value="10">10 per page</option>
+							<option value="20">20 per page</option>
+							<option value="50">50 per page</option>
+						</select>
+					</div>
+
+					<div
+						key={`${codeFilter}-${search}-${page}`}
+						className="animate-in fade-in-0 slide-in-from-bottom-1 overflow-x-auto rounded-lg border duration-200"
 					>
-						<option value="10">10 per page</option>
-						<option value="20">20 per page</option>
-						<option value="50">50 per page</option>
-					</select>
-				</div>
-
-				<div
-					key={`${codeFilter}-${search}-${page}`}
-					className="overflow-x-auto rounded-lg border animate-in fade-in-0 slide-in-from-bottom-1 duration-200"
-				>
-					<table className="min-w-full border-collapse">
-						<thead>
-							<tr className="border-b bg-muted/40 text-left text-sm">
-								<th className="px-4 py-3">Department Name</th>
-								<th className="px-4 py-3">ID</th>
-								<th className="px-4 py-3">Code</th>
-								<th className="px-4 py-3 text-center">Actions</th>
-							</tr>
-						</thead>
-						<tbody>
-							{pageDepartments.map(row => (
-								<tr key={row.id} className="border-b text-sm hover:bg-muted/30">
-									<td className="px-4 py-3">{row.name}</td>
-									<td className="px-4 py-3">{row.id}</td>
-									<td className="px-4 py-3">{row.deptCode ?? "-"}</td>
-									<td className="px-4 py-3 text-center">
-										<DataTableRowActions
-											row={row}
-											onView={() => openEdit(row)}
-											onEdit={() => openEdit(row)}
-											onDelete={() => void onDelete(row.id)}
-										/>
-									</td>
+						<table className="min-w-full border-collapse">
+							<thead>
+								<tr className="bg-muted/40 border-b text-left text-sm">
+									<th className="px-4 py-3">Department Name</th>
+									<th className="px-4 py-3">ID</th>
+									<th className="px-4 py-3">Code</th>
+									<th className="px-4 py-3 text-center">Actions</th>
 								</tr>
-							))}
-							{pageDepartments.length === 0 && (
-								<tr>
-									<td colSpan={4} className="px-4 py-8 text-center text-sm text-muted-foreground">
-										No departments found.
-									</td>
-								</tr>
-							)}
-						</tbody>
-					</table>
-				</div>
+							</thead>
+							<tbody>
+								{pageDepartments.map(row => (
+									<tr key={row.id} className="hover:bg-muted/30 border-b text-sm">
+										<td className="px-4 py-3">{row.name}</td>
+										<td className="px-4 py-3">{row.id}</td>
+										<td className="px-4 py-3">{row.deptCode ?? "-"}</td>
+										<td className="px-4 py-3 text-center">
+											<DataTableRowActions
+												row={row}
+												onView={() => openEdit(row)}
+												onEdit={() => openEdit(row)}
+												onDelete={() => void onDelete(row.id)}
+											/>
+										</td>
+									</tr>
+								))}
+								{pageDepartments.length === 0 && (
+									<tr>
+										<td colSpan={4} className="text-muted-foreground px-4 py-8 text-center text-sm">
+											No departments found.
+										</td>
+									</tr>
+								)}
+							</tbody>
+						</table>
+					</div>
 
-				<div className="mt-3 flex items-center justify-between text-sm">
-					<p>
-						Showing {(safePage - 1) * perPage + (pageDepartments.length ? 1 : 0)} to {(safePage - 1) * perPage + pageDepartments.length} of {total}
-					</p>
-					<div className="flex items-center gap-2">
-						<Button type="button" variant="outline" disabled={safePage <= 1} onClick={() => setPage(prev => Math.max(1, prev - 1))}>
-							Previous
-						</Button>
-						<span>
-							Page {safePage} of {totalPages}
-						</span>
-						<Button type="button" variant="outline" disabled={safePage >= totalPages} onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}>
-							Next
-						</Button>
+					<div className="mt-3 flex items-center justify-between text-sm">
+						<p>
+							Showing {(safePage - 1) * perPage + (pageDepartments.length ? 1 : 0)} to{" "}
+							{(safePage - 1) * perPage + pageDepartments.length} of {total}
+						</p>
+						<div className="flex items-center gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								disabled={safePage <= 1}
+								onClick={() => setPage(prev => Math.max(1, prev - 1))}
+							>
+								Previous
+							</Button>
+							<span>
+								Page {safePage} of {totalPages}
+							</span>
+							<Button
+								type="button"
+								variant="outline"
+								disabled={safePage >= totalPages}
+								onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}
+							>
+								Next
+							</Button>
+						</div>
 					</div>
 				</div>
-			</div>
 			</div>
 
 			<Dialog open={editOpen} onOpenChange={setEditOpen}>
@@ -333,8 +350,16 @@ function DepartmentFormFields({
 				placeholder="Department ID"
 				disabled={!isCreate}
 			/>
-			<Input value={form.name} onChange={event => setValue("name", event.target.value)} placeholder="Department Name" />
-			<Input value={form.deptCode} onChange={event => setValue("deptCode", event.target.value)} placeholder="Department Code (optional)" />
+			<Input
+				value={form.name}
+				onChange={event => setValue("name", event.target.value)}
+				placeholder="Department Name"
+			/>
+			<Input
+				value={form.deptCode}
+				onChange={event => setValue("deptCode", event.target.value)}
+				placeholder="Department Code (optional)"
+			/>
 		</div>
 	)
 }

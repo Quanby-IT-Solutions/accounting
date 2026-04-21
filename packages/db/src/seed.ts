@@ -702,7 +702,17 @@ const generatedEnduserRows = Array.from({ length: 15 }, (_, i) => ({
 
 const userRows = [...coreUserRows]
 
-const userSecurityStateById = {
+type UserSecurityState = {
+	failedLoginCount: number
+	lockedAt: Date | null
+	lastLoginAt: Date | null
+	dormantFlaggedAt: Date | null
+	passwordExpiresAt: Date | null
+	mustChangePassword: boolean
+	isSuspended: boolean
+}
+
+const userSecurityStateById: Record<string, UserSecurityState> = {
 	[`${DATA_PREFIX}-user-1`]: {
 		failedLoginCount: 0,
 		lockedAt: null,

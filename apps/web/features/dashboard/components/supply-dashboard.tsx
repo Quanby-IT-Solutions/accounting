@@ -4,26 +4,31 @@ import { useMemo } from "react"
 import { useRouter } from "next/navigation"
 import {
 	Alert02Icon,
-	Clock02Icon,
-	TaskDone01Icon,
 	ChartLineData01Icon,
+	Clock02Icon,
 	PackageIcon,
 	ShoppingCart01Icon,
+	TaskDone01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Area, AreaChart, CartesianGrid, XAxis, Bar, BarChart } from "recharts"
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis } from "recharts"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Avatar, AvatarFallback } from "@/core/components/ui/avatar"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/components/ui/card"
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/core/components/ui/chart"
+import {
+	ChartContainer,
+	ChartTooltip,
+	ChartTooltipContent,
+	type ChartConfig,
+} from "@/core/components/ui/chart"
 import { Progress } from "@/core/components/ui/progress"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
+import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
 type DashboardRole = V1Inputs["dashboard"]["roleSnapshot"]["role"]
 
@@ -84,12 +89,14 @@ function kpiIntentClass(intent?: "neutral" | "good" | "warn" | "danger"): string
 }
 
 function kpiBgClass(intent?: "neutral" | "good" | "warn" | "danger"): string {
-	if (intent === "good") return "bg-gradient-to-br from-emerald-50 to-teal-50/50 border-emerald-200/60 dark:from-emerald-950/30 dark:to-teal-950/30 dark:border-emerald-800/40"
-	if (intent === "warn") return "bg-gradient-to-br from-amber-50 to-orange-50/50 border-amber-200/60 dark:from-amber-950/30 dark:to-orange-950/30 dark:border-amber-800/40"
-	if (intent === "danger") return "bg-gradient-to-br from-rose-50 to-pink-50/50 border-rose-200/60 dark:from-rose-950/30 dark:to-pink-950/30 dark:border-rose-800/40"
-	return "bg-gradient-to-br from-slate-50 to-gray-50/50 border-slate-200/60 dark:from-slate-900/50 dark:to-gray-900/50 dark:border-slate-700/60"
+	if (intent === "good")
+		return "bg-linear-to-br from-emerald-50 to-teal-50/50 border-emerald-200/60 dark:from-emerald-950/30 dark:to-teal-950/30 dark:border-emerald-800/40"
+	if (intent === "warn")
+		return "bg-linear-to-br from-amber-50 to-orange-50/50 border-amber-200/60 dark:from-amber-950/30 dark:to-orange-950/30 dark:border-amber-800/40"
+	if (intent === "danger")
+		return "bg-linear-to-br from-rose-50 to-pink-50/50 border-rose-200/60 dark:from-rose-950/30 dark:to-pink-950/30 dark:border-rose-800/40"
+	return "bg-linear-to-br from-slate-50 to-gray-50/50 border-slate-200/60 dark:from-slate-900/50 dark:to-gray-900/50 dark:border-slate-700/60"
 }
-
 function getRankEmoji(index: number): string {
 	if (index === 0) return "🥇"
 	if (index === 1) return "🥈"
@@ -106,8 +113,18 @@ function SupplyHeroSection({
 	generatedAt?: string
 	queueTotal: number
 }) {
-	const statusColor = queueTotal > 5 ? "from-rose-500 to-orange-500" : queueTotal > 2 ? "from-amber-500 to-yellow-500" : "from-emerald-500 to-teal-500"
-	const statusText = queueTotal > 5 ? "Attention Needed" : queueTotal > 2 ? "Moderate Activity" : "Operating Normally"
+	const statusColor =
+		queueTotal > 5
+			? "from-rose-500 to-orange-500"
+			: queueTotal > 2
+				? "from-amber-500 to-yellow-500"
+				: "from-emerald-500 to-teal-500"
+	const statusText =
+		queueTotal > 5
+			? "Attention Needed"
+			: queueTotal > 2
+				? "Moderate Activity"
+				: "Operating Normally"
 	const statusIcon = queueTotal > 5 ? Alert02Icon : queueTotal > 2 ? Clock02Icon : TaskDone01Icon
 
 	const formattedDate = useMemo(() => {
@@ -126,12 +143,12 @@ function SupplyHeroSection({
 	}, [generatedAt])
 
 	return (
-		<div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-r from-white via-slate-50 to-emerald-50/50 p-6 shadow-sm transition-colors duration-200 dark:border-slate-700 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900">
+		<div className="bg-linear-to-r relative overflow-hidden rounded-2xl border border-slate-200 from-white via-slate-50 to-emerald-50/50 p-6 shadow-sm transition-colors duration-200 dark:border-slate-700 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900">
 			<div className="absolute inset-0 bg-[url('/grid-pattern.svg')] opacity-[0.03] dark:opacity-[0.05]" />
 			<div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
 				<div className="space-y-2">
 					<div className="flex items-center gap-3">
-						<div className="flex size-12 shrink-0 place-items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 shadow-lg ring-1 ring-white/20 dark:ring-white/10">
+						<div className="bg-linear-to-br flex size-12 shrink-0 place-items-center justify-center rounded-xl from-emerald-500 to-cyan-500 shadow-lg ring-1 ring-white/20 dark:ring-white/10">
 							<HugeiconsIcon icon={PackageIcon} className="size-6 text-white drop-shadow-sm" />
 						</div>
 						<div>
@@ -146,12 +163,17 @@ function SupplyHeroSection({
 				</div>
 
 				<div className="flex items-center gap-4">
-					<div className={`flex items-center gap-2 rounded-full ${statusColor} px-4 py-2 text-slate-900 shadow-md dark:text-white`}>
+					<div
+						className={`flex items-center gap-2 rounded-full ${statusColor} px-4 py-2 text-slate-900 shadow-md dark:text-white`}
+					>
 						<HugeiconsIcon icon={statusIcon} className="size-4" />
 						<span className="text-sm font-semibold">{statusText}</span>
 					</div>
 					{formattedDate && (
-						<Badge variant="outline" className="border-slate-300 bg-white text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">
+						<Badge
+							variant="outline"
+							className="border-slate-300 bg-white text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300"
+						>
 							Updated {formattedDate}
 						</Badge>
 					)}
@@ -190,7 +212,9 @@ function SupplyKPICards({ kpis }: { kpis: SupplyKpi[] }) {
 										{typeof kpi.value === "number" ? kpi.value.toLocaleString() : kpi.value}
 									</p>
 								</div>
-								<div className={`flex size-10 shrink-0 place-items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50`}>
+								<div
+									className={`flex size-10 shrink-0 place-items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50`}
+								>
 									<HugeiconsIcon icon={Icon} className={`size-5 ${kpiIntentClass(kpi.intent)}`} />
 								</div>
 							</div>
@@ -231,17 +255,18 @@ function InventoryIntelligencePanel({
 
 	return (
 		<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-			<CardHeader className="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+			<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 				<div className="flex items-center justify-between">
 					<div>
 						<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
 							Inventory Intelligence
 						</CardTitle>
-						<p className="text-xs text-muted-foreground">
-							Purchase trends and top movers
-						</p>
+						<p className="text-muted-foreground text-xs">Purchase trends and top movers</p>
 					</div>
-					<Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
+					<Badge
+						variant="outline"
+						className="border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
+					>
 						<HugeiconsIcon icon={ChartLineData01Icon} className="mr-1 size-3" />
 						Live Data
 					</Badge>
@@ -283,8 +308,8 @@ function InventoryIntelligencePanel({
 								key={item.key}
 								className="group flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/30 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/30"
 							>
-								<div className="flex items-center gap-3 min-w-0">
-									<span className="flex size-8 shrink-0 place-items-center justify-center rounded-full bg-gradient-to-br from-amber-100 to-orange-100 text-sm font-bold text-amber-700 dark:from-amber-900/50 dark:to-orange-900/50 dark:text-amber-400">
+								<div className="flex min-w-0 items-center gap-3">
+									<span className="bg-linear-to-br flex size-8 shrink-0 place-items-center justify-center rounded-full from-amber-100 to-orange-100 text-sm font-bold text-amber-700 dark:from-amber-900/50 dark:to-orange-900/50 dark:text-amber-400">
 										{getRankEmoji(index)}
 									</span>
 									<div className="min-w-0">
@@ -292,7 +317,7 @@ function InventoryIntelligencePanel({
 											{item.label}
 										</p>
 										{item.subtitle && (
-											<p className="text-xs text-muted-foreground">{item.subtitle}</p>
+											<p className="text-muted-foreground text-xs">{item.subtitle}</p>
 										)}
 									</div>
 								</div>
@@ -302,7 +327,7 @@ function InventoryIntelligencePanel({
 							</div>
 						))}
 						{mostPurchasedItems.length === 0 && (
-							<p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
+							<p className="text-muted-foreground rounded-md border border-dashed p-4 text-center text-xs">
 								No purchase activity in the last 90 days
 							</p>
 						)}
@@ -313,13 +338,7 @@ function InventoryIntelligencePanel({
 	)
 }
 
-function ActionQueuePanel({
-	queues,
-	kpis,
-}: {
-	queues: SupplyQueue[]
-	kpis: SupplyKpi[]
-}) {
+function ActionQueuePanel({ queues, kpis }: { queues: SupplyQueue[]; kpis: SupplyKpi[] }) {
 	const router = useRouter()
 	const queueIcons: Record<string, any> = {
 		ris_queue: ShoppingCart01Icon,
@@ -347,22 +366,32 @@ function ActionQueuePanel({
 		return Math.max(0, Math.min(100, score))
 	}, [kpis, queues])
 
-	const healthStatus = healthScore >= 80 ? "Excellent" : healthScore >= 60 ? "Good" : healthScore >= 40 ? "Fair" : "Critical"
-	const healthColor = healthScore >= 80 ? "from-emerald-500 to-teal-500" : healthScore >= 60 ? "from-amber-500 to-orange-500" : "from-rose-500 to-red-500"
+	const healthStatus =
+		healthScore >= 80
+			? "Excellent"
+			: healthScore >= 60
+				? "Good"
+				: healthScore >= 40
+					? "Fair"
+					: "Critical"
+	const healthColor =
+		healthScore >= 80
+			? "from-emerald-500 to-teal-500"
+			: healthScore >= 60
+				? "from-amber-500 to-orange-500"
+				: "from-rose-500 to-red-500"
 	const healthBgColor = healthScore >= 80 ? "#10b981" : healthScore >= 60 ? "#f59e0b" : "#f43f5e"
 
 	return (
 		<div className="space-y-4">
 			<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-				<CardHeader className="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+				<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 					<div className="flex items-center justify-between">
 						<div>
 							<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
 								Action Required
 							</CardTitle>
-							<p className="text-xs text-muted-foreground">
-								Priority queues needing attention
-							</p>
+							<p className="text-muted-foreground text-xs">Priority queues needing attention</p>
 						</div>
 						<Badge className="dark:bg-slate-700 dark:text-slate-300">{queues.length}</Badge>
 					</div>
@@ -378,7 +407,7 @@ function ActionQueuePanel({
 									key={queue.key}
 									className={`group relative overflow-hidden rounded-xl border p-4 transition-all duration-200 ${
 										hasItems
-											? "border-amber-200 bg-gradient-to-br from-amber-50/50 to-orange-50/30 hover:border-amber-300 hover:shadow-md dark:border-amber-800 dark:from-amber-950/30 dark:to-orange-950/20 dark:hover:border-amber-700"
+											? "bg-linear-to-br border-amber-200 from-amber-50/50 to-orange-50/30 hover:border-amber-300 hover:shadow-md dark:border-amber-800 dark:from-amber-950/30 dark:to-orange-950/20 dark:hover:border-amber-700"
 											: "border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-slate-600"
 									}`}
 								>
@@ -388,18 +417,24 @@ function ActionQueuePanel({
 										</div>
 									)}
 									<div className="flex items-start justify-between gap-3">
-										<div className="flex items-start gap-3 flex-1">
-											<div className={`flex size-10 shrink-0 place-items-center justify-center rounded-lg shadow-sm ring-1 ${
-												hasItems ? "bg-amber-100 ring-amber-200/50 dark:bg-amber-900/40 dark:ring-amber-800/30" : "bg-white ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50"
-											}`}>
+										<div className="flex flex-1 items-start gap-3">
+											<div
+												className={`flex size-10 shrink-0 place-items-center justify-center rounded-lg shadow-sm ring-1 ${
+													hasItems
+														? "bg-amber-100 ring-amber-200/50 dark:bg-amber-900/40 dark:ring-amber-800/30"
+														: "bg-white ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50"
+												}`}
+											>
 												<HugeiconsIcon
 													icon={Icon}
 													className={`size-5 ${hasItems ? "text-amber-700 dark:text-amber-400" : "text-slate-600 dark:text-slate-300"}`}
 												/>
 											</div>
 											<div className="min-w-0 flex-1">
-												<p className="font-semibold text-slate-800 dark:text-slate-100">{queue.title}</p>
-												<p className="mt-1 text-xs text-muted-foreground">
+												<p className="font-semibold text-slate-800 dark:text-slate-100">
+													{queue.title}
+												</p>
+												<p className="text-muted-foreground mt-1 text-xs">
 													{queue.description ?? "No description"}
 												</p>
 											</div>
@@ -407,14 +442,22 @@ function ActionQueuePanel({
 										<div className="flex flex-col items-end gap-2">
 											<Badge
 												variant={hasItems ? "default" : "outline"}
-												className={hasItems ? "bg-amber-500 text-white hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500" : "dark:border-slate-600 dark:text-slate-300"}
+												className={
+													hasItems
+														? "bg-amber-500 text-white hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500"
+														: "dark:border-slate-600 dark:text-slate-300"
+												}
 											>
 												{queue.count}
 											</Badge>
 											<Button
 												size="sm"
 												variant={hasItems ? "default" : "outline"}
-												className={hasItems ? "bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500" : "dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"}
+												className={
+													hasItems
+														? "bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500"
+														: "dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
+												}
 												onClick={() => router.push(queue.href as never)}
 											>
 												Process
@@ -427,8 +470,10 @@ function ActionQueuePanel({
 						{queues.length === 0 && (
 							<div className="flex flex-col items-center justify-center py-8 text-center">
 								<HugeiconsIcon icon={TaskDone01Icon} className="mb-3 size-12 text-emerald-500" />
-								<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">All Caught Up!</p>
-								<p className="text-xs text-muted-foreground">No pending actions</p>
+								<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+									All Caught Up!
+								</p>
+								<p className="text-muted-foreground text-xs">No pending actions</p>
 							</div>
 						)}
 					</div>
@@ -436,20 +481,16 @@ function ActionQueuePanel({
 			</Card>
 
 			{/* Supply Chain Health Score Card */}
-			<Card className="border-slate-200 bg-gradient-to-br from-slate-50 to-white shadow-sm dark:border-slate-700 dark:from-slate-800 dark:to-slate-900">
+			<Card className="bg-linear-to-br border-slate-200 from-slate-50 to-white shadow-sm dark:border-slate-700 dark:from-slate-800 dark:to-slate-900">
 				<CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-700">
 					<div className="flex items-center justify-between">
 						<div>
 							<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
 								Supply Health
 							</CardTitle>
-							<p className="text-xs text-muted-foreground">
-								Overall operational status
-							</p>
+							<p className="text-muted-foreground text-xs">Overall operational status</p>
 						</div>
-						<Badge className={`${healthColor} text-white border-0`}>
-							{healthStatus}
-						</Badge>
+						<Badge className={`${healthColor} border-0 text-white`}>{healthStatus}</Badge>
 					</div>
 				</CardHeader>
 				<CardContent className="p-4">
@@ -463,17 +504,21 @@ function ActionQueuePanel({
 							/>
 							<div className="relative grid size-20 place-items-center rounded-full bg-white shadow-inner dark:bg-slate-800">
 								<div className="text-center">
-									<p className={`text-xl font-bold ${healthScore >= 80 ? "text-emerald-600 dark:text-emerald-400" : healthScore >= 60 ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}`}>
+									<p
+										className={`text-xl font-bold ${healthScore >= 80 ? "text-emerald-600 dark:text-emerald-400" : healthScore >= 60 ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}`}
+									>
 										{healthScore}
 									</p>
-									<p className="text-[9px] text-muted-foreground">score</p>
+									<p className="text-muted-foreground text-[9px]">score</p>
 								</div>
 							</div>
 						</div>
 						<div className="flex-1 space-y-2">
 							<div className="grid grid-cols-2 gap-2">
 								<div className="rounded-lg bg-emerald-50 p-2 text-center dark:bg-emerald-950/30">
-									<p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Stock</p>
+									<p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+										Stock
+									</p>
 									<p className="text-[10px] text-emerald-600 dark:text-emerald-500">Monitored</p>
 								</div>
 								<div className="rounded-lg bg-blue-50 p-2 text-center dark:bg-blue-950/30">
@@ -481,12 +526,12 @@ function ActionQueuePanel({
 									<p className="text-[10px] text-blue-600 dark:text-blue-500">Active</p>
 								</div>
 							</div>
-							<p className="text-xs text-muted-foreground">
+							<p className="text-muted-foreground text-xs">
 								{healthScore >= 80
 									? "Operations running smoothly"
 									: healthScore >= 60
-									? "Some attention needed"
-									: "Immediate action required"}
+										? "Some attention needed"
+										: "Immediate action required"}
 							</p>
 						</div>
 					</div>
@@ -497,23 +542,37 @@ function ActionQueuePanel({
 }
 
 function ExpiryWatchSection({ nearExpiryCount }: { nearExpiryCount: number }) {
-	const expiryPercent = Math.min(100, Math.round((nearExpiryCount / Math.max(1, nearExpiryCount + 10)) * 100))
-	const expiryColor = nearExpiryCount > 10 ? "text-rose-500" : nearExpiryCount > 5 ? "text-amber-500" : "text-emerald-500"
-	const expiryBgColor = nearExpiryCount > 10 ? "#f43f5e" : nearExpiryCount > 5 ? "#f59e0b" : "#10b981"
+	const expiryPercent = Math.min(
+		100,
+		Math.round((nearExpiryCount / Math.max(1, nearExpiryCount + 10)) * 100)
+	)
+	const expiryColor =
+		nearExpiryCount > 10
+			? "text-rose-500"
+			: nearExpiryCount > 5
+				? "text-amber-500"
+				: "text-emerald-500"
+	const expiryBgColor =
+		nearExpiryCount > 10 ? "#f43f5e" : nearExpiryCount > 5 ? "#f59e0b" : "#10b981"
 
 	return (
 		<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-			<CardHeader className="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+			<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 				<div className="flex items-center justify-between">
 					<div>
 						<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
 							Expiry Watch
 						</CardTitle>
-						<p className="text-xs text-muted-foreground">
-							Items approaching expiration
-						</p>
+						<p className="text-muted-foreground text-xs">Items approaching expiration</p>
 					</div>
-					<Badge variant={nearExpiryCount > 0 ? "default" : "outline"} className={nearExpiryCount > 0 ? "bg-amber-500 dark:bg-amber-600" : "dark:border-slate-600 dark:text-slate-300"}>
+					<Badge
+						variant={nearExpiryCount > 0 ? "default" : "outline"}
+						className={
+							nearExpiryCount > 0
+								? "bg-amber-500 dark:bg-amber-600"
+								: "dark:border-slate-600 dark:text-slate-300"
+						}
+					>
 						<HugeiconsIcon icon={Clock02Icon} className="mr-1 size-3" />
 						{nearExpiryCount} items
 					</Badge>
@@ -530,20 +589,26 @@ function ExpiryWatchSection({ nearExpiryCount }: { nearExpiryCount: number }) {
 						/>
 						<div className="relative grid size-24 place-items-center rounded-full bg-white dark:bg-slate-800">
 							<div className="text-center">
-								<p className={`text-2xl font-bold ${expiryColor} dark:text-emerald-400`}>{expiryPercent}%</p>
-								<p className="text-[10px] text-muted-foreground">at risk</p>
+								<p className={`text-2xl font-bold ${expiryColor} dark:text-emerald-400`}>
+									{expiryPercent}%
+								</p>
+								<p className="text-muted-foreground text-[10px]">at risk</p>
 							</div>
 						</div>
 					</div>
 					<div className="flex-1 space-y-2">
 						<div className="space-y-1">
 							<div className="flex items-center justify-between text-xs">
-								<span className="text-slate-600 dark:text-slate-400">Near Expiry (&lt;30 days)</span>
-								<span className={`font-semibold ${expiryColor} dark:text-emerald-400`}>{nearExpiryCount}</span>
+								<span className="text-slate-600 dark:text-slate-400">
+									Near Expiry (&lt;30 days)
+								</span>
+								<span className={`font-semibold ${expiryColor} dark:text-emerald-400`}>
+									{nearExpiryCount}
+								</span>
 							</div>
 							<Progress value={expiryPercent} className="h-2" />
 						</div>
-						<p className="text-xs text-muted-foreground">
+						<p className="text-muted-foreground text-xs">
 							{nearExpiryCount > 0
 								? "Review batches expiring soon and consider redistribution or disposal."
 								: "All inventory is within safe expiry ranges."}
@@ -561,17 +626,17 @@ function QuickActionsGrid({ queues }: { queues: SupplyQueue[] }) {
 
 	return (
 		<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-			<CardHeader className="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+			<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 				<div className="flex items-center justify-between">
 					<div>
 						<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
 							Quick Actions
 						</CardTitle>
-						<p className="text-xs text-muted-foreground">
-							Navigate to key workflows
-						</p>
+						<p className="text-muted-foreground text-xs">Navigate to key workflows</p>
 					</div>
-					<Badge variant="outline" className="dark:border-slate-600 dark:text-slate-300">Quick Open</Badge>
+					<Badge variant="outline" className="dark:border-slate-600 dark:text-slate-300">
+						Quick Open
+					</Badge>
 				</div>
 			</CardHeader>
 			<CardContent className="p-4">
@@ -585,19 +650,24 @@ function QuickActionsGrid({ queues }: { queues: SupplyQueue[] }) {
 								<p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
 									{queue.title}
 								</p>
-								<p className="truncate text-xs text-muted-foreground">
+								<p className="text-muted-foreground truncate text-xs">
 									{queue.description ?? "Open queue details"}
 								</p>
 							</div>
 							<div className="ml-2 flex shrink-0 items-center gap-2">
-								<Badge variant={queue.count > 0 ? "default" : "outline"} className="shrink-0 dark:bg-slate-700 dark:text-slate-300">
+								<Badge
+									variant={queue.count > 0 ? "default" : "outline"}
+									className="shrink-0 dark:bg-slate-700 dark:text-slate-300"
+								>
 									{queue.count}
 								</Badge>
 								<Button
 									size="sm"
 									variant="outline"
-									className="shrink-0 group-hover:bg-cyan-500 group-hover:text-white group-hover:border-cyan-500 dark:border-slate-600 dark:text-slate-300 dark:group-hover:bg-cyan-600 dark:group-hover:text-white"
-									onClick={() => router.push((queueByHref[queue.href]?.href ?? "/dashboard") as never)}
+									className="shrink-0 group-hover:border-cyan-500 group-hover:bg-cyan-500 group-hover:text-white dark:border-slate-600 dark:text-slate-300 dark:group-hover:bg-cyan-600 dark:group-hover:text-white"
+									onClick={() =>
+										router.push((queueByHref[queue.href]?.href ?? "/dashboard") as never)
+									}
 								>
 									Open
 								</Button>
@@ -605,7 +675,7 @@ function QuickActionsGrid({ queues }: { queues: SupplyQueue[] }) {
 						</div>
 					))}
 					{queues.length === 0 && (
-						<p className="col-span-full rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
+						<p className="text-muted-foreground col-span-full rounded-md border border-dashed p-4 text-center text-xs">
 							No quick actions available
 						</p>
 					)}
@@ -620,10 +690,7 @@ export function SupplyDashboard({ sessionName }: SupplyDashboardProps) {
 
 	if (snapshotQuery.isLoading) {
 		return (
-			<PsmsModulePage
-				title="Supply Dashboard"
-				description="Loading supply chain command center..."
-			>
+			<PsmsModulePage title="Supply Dashboard" description="Loading supply chain command center...">
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -631,10 +698,7 @@ export function SupplyDashboard({ sessionName }: SupplyDashboardProps) {
 
 	if (snapshotQuery.error) {
 		return (
-			<PsmsModulePage
-				title="Supply Dashboard"
-				description="Error loading supply snapshot"
-			>
+			<PsmsModulePage title="Supply Dashboard" description="Error loading supply snapshot">
 				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
 					Failed to load supply dashboard: {snapshotQuery.error.message}
 				</div>
@@ -696,17 +760,20 @@ export function SupplyDashboard({ sessionName }: SupplyDashboardProps) {
 				{/* Additional Rankings - Most Available Items */}
 				{mostAvailableItems.length > 0 && (
 					<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-						<CardHeader className="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+						<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 							<div className="flex items-center justify-between">
 								<div>
 									<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
 										📦 Stock Availability - Top Items
 									</CardTitle>
-									<p className="text-xs text-muted-foreground">
+									<p className="text-muted-foreground text-xs">
 										Items with highest available quantity
 									</p>
 								</div>
-								<Badge variant="outline" className="border-cyan-300 bg-cyan-50 text-cyan-700 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-400">
+								<Badge
+									variant="outline"
+									className="border-cyan-300 bg-cyan-50 text-cyan-700 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-400"
+								>
 									{mostAvailableItems.length} items
 								</Badge>
 							</div>
@@ -716,13 +783,16 @@ export function SupplyDashboard({ sessionName }: SupplyDashboardProps) {
 								{mostAvailableItems.slice(0, 8).map((item, index) => (
 									<div
 										key={item.key}
-										className="group rounded-lg border border-slate-200 bg-gradient-to-br from-cyan-50/50 to-blue-50/30 p-3 transition-all duration-200 hover:border-cyan-300 hover:shadow-md dark:border-slate-700 dark:from-cyan-950/20 dark:to-blue-950/20 dark:hover:border-cyan-700"
+										className="bg-linear-to-br group rounded-lg border border-slate-200 from-cyan-50/50 to-blue-50/30 p-3 transition-all duration-200 hover:border-cyan-300 hover:shadow-md dark:border-slate-700 dark:from-cyan-950/20 dark:to-blue-950/20 dark:hover:border-cyan-700"
 									>
 										<div className="mb-2 flex items-center justify-between">
 											<span className="flex size-6 place-items-center justify-center rounded-full bg-cyan-500 text-xs font-bold text-white">
 												{index + 1}
 											</span>
-											<Badge variant="outline" className="text-xs dark:border-slate-600 dark:text-slate-300">
+											<Badge
+												variant="outline"
+												className="text-xs dark:border-slate-600 dark:text-slate-300"
+											>
 												In Stock
 											</Badge>
 										</div>
@@ -730,9 +800,7 @@ export function SupplyDashboard({ sessionName }: SupplyDashboardProps) {
 											{item.label}
 										</p>
 										{item.subtitle && (
-											<p className="mt-1 truncate text-xs text-muted-foreground">
-												{item.subtitle}
-											</p>
+											<p className="text-muted-foreground mt-1 truncate text-xs">{item.subtitle}</p>
 										)}
 										<p className="mt-2 text-xs text-cyan-700 dark:text-cyan-400">
 											Available: <span className="font-bold">{item.value.toLocaleString()}</span>

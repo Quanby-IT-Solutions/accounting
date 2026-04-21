@@ -3,6 +3,7 @@
 import { useRef } from "react"
 import html2canvas from "html2canvas"
 import jsPDF from "jspdf"
+
 import { Button } from "@/core/components/ui/button"
 import {
 	Dialog,
@@ -11,8 +12,9 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
-import { RisDocumentPreview } from "./ris-document-preview"
+
 import type { RisRecord } from "../types"
+import { RisDocumentPreview } from "./ris-document-preview"
 
 interface RisViewModalProps {
 	record: RisRecord | null
@@ -36,10 +38,12 @@ export function RisViewModal({ record, open, onOpenChange }: RisViewModalProps) 
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="flex max-h-[92vh] w-[min(1100px,calc(100vw-2rem))] !max-w-none sm:!max-w-none flex-col overflow-hidden p-0">
-				<DialogHeader className="px-6 pt-6 pb-2">
+			<DialogContent className="max-w-none! flex max-h-[92vh] w-[min(1100px,calc(100vw-2rem))] flex-col overflow-hidden p-0">
+				<DialogHeader className="px-6 pb-2 pt-6">
 					<DialogTitle>RIS Details</DialogTitle>
-					<DialogDescription>Read-only view of the selected Requisition and Issue Slip.</DialogDescription>
+					<DialogDescription>
+						Read-only view of the selected Requisition and Issue Slip.
+					</DialogDescription>
 				</DialogHeader>
 				<div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
 					<div className="flex justify-end pb-3">
@@ -76,11 +80,11 @@ export function RisViewModal({ record, open, onOpenChange }: RisViewModalProps) 
 								items={record.items}
 							/>
 						) : (
-							<p className="text-sm text-muted-foreground">Select a record to view.</p>
+							<p className="text-muted-foreground text-sm">Select a record to view.</p>
 						)}
 					</div>
 				</div>
-				<div className="border-t bg-white px-6 py-4 flex justify-end">
+				<div className="flex justify-end border-t bg-white px-6 py-4">
 					<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
 						Close
 					</Button>

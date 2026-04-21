@@ -1,7 +1,15 @@
 import { Logger } from "@nestjs/common"
-import { WebSocketGateway, WebSocketServer, SubscribeMessage, MessageBody, ConnectedSocket, OnGatewayConnection } from "@nestjs/websockets"
-import { APP_ROLES } from "@repo/contracts"
+import {
+	ConnectedSocket,
+	MessageBody,
+	OnGatewayConnection,
+	SubscribeMessage,
+	WebSocketGateway,
+	WebSocketServer,
+} from "@nestjs/websockets"
 import type { Server, Socket } from "socket.io"
+
+import { APP_ROLES } from "@repo/contracts"
 
 import { env } from "@/config/env.config"
 
@@ -50,16 +58,20 @@ export class RealtimeGateway implements OnGatewayConnection {
 
 	handleConnection(client: Socket) {
 		const role = String(client.handshake.auth?.role ?? client.handshake.query?.role ?? "").trim()
-		const userId = String(client.handshake.auth?.userId ?? client.handshake.query?.userId ?? "").trim()
+		const userId = String(
+			client.handshake.auth?.userId ?? client.handshake.query?.userId ?? ""
+		).trim()
 
 		if (role) {
-			client.join(`role:${role}`)
+			void client.join(`role:${role}`)
 		}
 		if (userId) {
-			client.join(`user:${userId}`)
+			void client.join(`user:${userId}`)
 		}
 
-		this.logger.debug(`Realtime client connected: ${client.id} role=${role || "n/a"} userId=${userId || "n/a"}`)
+		this.logger.debug(
+			`Realtime client connected: ${client.id} role=${role || "n/a"} userId=${userId || "n/a"}`
+		)
 	}
 
 	@SubscribeMessage(SUBSCRIBE_EVENT)
@@ -74,14 +86,14 @@ export class RealtimeGateway implements OnGatewayConnection {
 	) {
 		const role = String(body?.role ?? "").trim()
 		const userId = String(body?.userId ?? "").trim()
-		if (role) client.join(`role:${role}`)
-		if (userId) client.join(`user:${userId}`)
+		if (role) void client.join(`role:${role}`)
+		if (userId) void client.join(`user:${userId}`)
 
 		for (const collection of body?.collections ?? []) {
 			const moduleKey = String(collection?.moduleKey ?? "").trim()
 			if (!moduleKey) continue
 			const key = String(collection?.collectionKey ?? "*").trim() || "*"
-			client.join(collectionRoom(moduleKey, key))
+			void client.join(collectionRoom(moduleKey, key))
 		}
 
 		return { ok: true }
@@ -89,7 +101,9 @@ export class RealtimeGateway implements OnGatewayConnection {
 
 	emitCollectionUpdated(event: CollectionUpdatedEvent) {
 		this.server.emit(COLLECTION_EVENT, event)
-		this.server.to(collectionRoom(event.moduleKey, event.collectionKey)).emit(COLLECTION_EVENT, event)
+		this.server
+			.to(collectionRoom(event.moduleKey, event.collectionKey))
+			.emit(COLLECTION_EVENT, event)
 		this.server.to(collectionWildcardRoom(event.moduleKey)).emit(COLLECTION_EVENT, event)
 	}
 

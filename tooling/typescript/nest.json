@@ -28,7 +28,6 @@
 		"moduleResolution": "bundler",
 		"resolvePackageJsonExports": true,
 		"allowSyntheticDefaultImports": true,
-		"baseUrl": "./",
 
 		/* Emit / Output */
 		"declaration": true,
