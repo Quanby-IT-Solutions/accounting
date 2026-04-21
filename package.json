@@ -15,7 +15,7 @@
 		"db:studio": "turbo -F @repo/db studio",
 		"db:generate": "turbo -F @repo/db generate",
 		"db:migrate": "turbo -F @repo/db migrate",
-		"db:seed": "pnpm db:migrate && pnpm --filter @repo/db seed",
+		"db:seed": "pnpm --filter @repo/db push && pnpm --filter @repo/db seed",
 		"dev": "turbo watch dev --continue",
 		"dev:web": "turbo watch dev -F @repo/web...",
 		"dev:mobile": "turbo watch dev -F @repo/mobile...",

@@ -24,8 +24,11 @@ cp apps/backend/.env.example apps/backend/.env
 cp apps/web/.env.example apps/web/.env
 cp packages/db/.env.example packages/db/.env
 
-# Push database schema
+# Push database schema only
 pnpm db:push
+
+# Or push schema and seed demo data for all roles
+pnpm db:seed
 
 # Build packages (required for first run)
 pnpm build
@@ -81,15 +84,16 @@ pnpm dev
 
 ## Scripts
 
-| Command           | Description                |
-| ----------------- | -------------------------- |
-| `pnpm dev`        | Start all apps in dev mode |
-| `pnpm build`      | Build all apps             |
-| `pnpm lint`       | Run ESLint                 |
-| `pnpm typecheck`  | Run TypeScript checks      |
-| `pnpm format:fix` | Format code with Prettier  |
-| `pnpm db:push`    | Push schema to database    |
-| `pnpm db:studio`  | Open Drizzle Studio        |
+| Command           | Description                                        |
+| ----------------- | -------------------------------------------------- |
+| `pnpm dev`        | Start all apps in dev mode                         |
+| `pnpm build`      | Build all apps                                     |
+| `pnpm lint`       | Run ESLint                                         |
+| `pnpm typecheck`  | Run TypeScript checks                              |
+| `pnpm format:fix` | Format code with Prettier                          |
+| `pnpm db:push`    | Push schema to database                            |
+| `pnpm db:seed`    | Push schema and seed demo users/data for all roles |
+| `pnpm db:studio`  | Open Drizzle Studio                                |
 
 ## Shared Packages
 
