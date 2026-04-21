@@ -20,6 +20,9 @@ import {
 	arPayments,
 	auditReportLineItems,
 	auditReportRecords,
+	billingCollections,
+	billingRecordLines,
+	billingRecords,
 	budgetAllocationLineItems,
 	budgetAllocationRecords,
 	budgetProposalLineItems,
@@ -3078,6 +3081,98 @@ const accountsReceivablePaymentSeedTemplates = [
 		recordedById: userRows[4]?.id ?? primaryUserId,
 		createdAt: plusDays(-2),
 		updatedAt: plusDays(-2),
+	},
+] as const
+
+const billingRecordSeedTemplates = [
+	{
+		billNo: `BILL-${currentFiscalYear}-0001`,
+		payeeName: "Northern Luzon Members Cooperative",
+		fundCode: "GF",
+		dueDate: plusDays(10),
+		paymentReferenceNo: `PRN-GF-${currentFiscalYear}-0001`,
+		status: "Sent",
+		amountCollected: "0.00",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-8),
+		updatedAt: plusDays(-6),
+		lineItems: [
+			{
+				description: "April cycle member billing for wet-season protection coverage",
+				amount: "32000.00",
+			},
+			{
+				description: "Policy issuance and account servicing fees",
+				amount: "8000.00",
+			},
+		],
+	},
+	{
+		billNo: `BILL-${currentFiscalYear}-0002`,
+		payeeName: "Nueva Ecija Provincial Agricultural Federation",
+		fundCode: "TRUST",
+		dueDate: plusDays(4),
+		paymentReferenceNo: `PRN-TRUST-${currentFiscalYear}-0001`,
+		status: "Partially Paid",
+		amountCollected: "18000.00",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-15),
+		updatedAt: plusDays(-2),
+		lineItems: [
+			{
+				description: "Special billing for irrigated rice insurance premiums",
+				amount: "30000.00",
+			},
+			{
+				description: "Beneficiary enrollment and validation services",
+				amount: "18000.00",
+			},
+		],
+	},
+	{
+		billNo: `BILL-${currentFiscalYear}-0003`,
+		payeeName: "Union of Municipal Water Districts",
+		fundCode: "SEF",
+		dueDate: plusDays(-6),
+		paymentReferenceNo: `PRN-SEF-${currentFiscalYear}-0001`,
+		status: "Overdue",
+		amountCollected: "15000.00",
+		fiscalYear: String(currentFiscalYear),
+		createdAt: plusDays(-32),
+		updatedAt: plusDays(-1),
+		lineItems: [
+			{
+				description: "Quarterly billing for inter-agency protection program subscriptions",
+				amount: "42000.00",
+			},
+			{
+				description: "Collections escalation and account handling fees",
+				amount: "23000.00",
+			},
+		],
+	},
+] as const
+
+const billingCollectionSeedTemplates = [
+	{
+		billNo: `BILL-${currentFiscalYear}-0002`,
+		collectionDate: plusDays(-2),
+		amountCollected: "18000.00",
+		paymentMethod: "Bank Transfer",
+		receiptNo: `BC-OR-${currentFiscalYear}-0001`,
+		recordedById: userRows[4]?.id ?? primaryUserId,
+		createdAt: plusDays(-2),
+		updatedAt: plusDays(-2),
+	},
+	{
+		billNo: `BILL-${currentFiscalYear}-0003`,
+		collectionDate: plusDays(-12),
+		amountCollected: "15000.00",
+		paymentMethod: "Cash",
+		receiptNo: `BC-OR-${currentFiscalYear}-0002`,
+		recordedById: userRows[4]?.id ?? primaryUserId,
+		createdAt: plusDays(-12),
+		updatedAt: plusDays(-12),
 	},
 ] as const
 
@@ -7032,6 +7127,64 @@ async function bootstrapDatabase() {
 				recordedById: payment.recordedById,
 				createdAt: payment.createdAt,
 				updatedAt: payment.updatedAt,
+			}
+		})
+	)
+
+	const insertedBillingRecords = await db
+		.insert(billingRecords)
+		.values(
+			billingRecordSeedTemplates.map(record => ({
+				billNo: record.billNo,
+				payeeName: record.payeeName,
+				fundCode: record.fundCode,
+				totalAmount: record.lineItems
+					.reduce((sum, line) => sum + Number(line.amount), 0)
+					.toFixed(2),
+				amountCollected: record.amountCollected,
+				dueDate: record.dueDate,
+				paymentReferenceNo: record.paymentReferenceNo,
+				status: record.status,
+				fiscalYear: record.fiscalYear,
+				createdAt: record.createdAt,
+				updatedAt: record.updatedAt,
+			}))
+		)
+		.returning({ id: billingRecords.id, billNo: billingRecords.billNo })
+	const billingRecordIdByNo = new Map(
+		insertedBillingRecords.map(record => [record.billNo, record.id])
+	)
+
+	await db.insert(billingRecordLines).values(
+		billingRecordSeedTemplates.flatMap(record => {
+			const billingRecordId = billingRecordIdByNo.get(record.billNo)
+			if (!billingRecordId) return []
+
+			return record.lineItems.map((line, index) => ({
+				billingRecordId,
+				lineNo: index + 1,
+				description: line.description,
+				amount: line.amount,
+				createdAt: record.createdAt,
+				updatedAt: record.updatedAt,
+			}))
+		})
+	)
+
+	await db.insert(billingCollections).values(
+		billingCollectionSeedTemplates.flatMap(collection => {
+			const billingRecordId = billingRecordIdByNo.get(collection.billNo)
+			if (!billingRecordId) return []
+
+			return {
+				billingRecordId,
+				collectionDate: collection.collectionDate,
+				amountCollected: collection.amountCollected,
+				paymentMethod: collection.paymentMethod,
+				receiptNo: collection.receiptNo,
+				recordedById: collection.recordedById,
+				createdAt: collection.createdAt,
+				updatedAt: collection.updatedAt,
 			}
 		})
 	)

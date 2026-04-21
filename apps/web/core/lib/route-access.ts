@@ -61,6 +61,9 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 			"internal_auditor",
 		],
 	},
+	"/accounting/billing-collections": {
+		capabilities: ["module.accounting.billing-and-collections"],
+	},
 	"/accounting/treasury": { capabilities: ["module.accounting.finance"] },
 	"/accounting/finance": { capabilities: ["module.accounting.finance"] },
 	"/asset/asset-property": { capabilities: ["asset.property"] },

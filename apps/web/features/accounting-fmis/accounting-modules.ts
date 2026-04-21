@@ -747,11 +747,12 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		]),
 	},
 	{
-		slug: "billing-and-collections",
+		slug: "billing-collections",
 		title: "Billing and Collections Module",
 		shortTitle: "Billing and Collections",
 		prefix: "BC",
 		category: "Treasury, Tax, and Collections",
+		accessCapability: "module.accounting.billing-and-collections",
 		description:
 			"Manage billing cycles, collection queues, receipt follow-through, and customer payment visibility for receivables operations.",
 		coverage: "hybrid",

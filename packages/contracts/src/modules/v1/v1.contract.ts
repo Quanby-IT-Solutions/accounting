@@ -4,6 +4,10 @@ import { apInvoicesContract } from "./accounts-payable/accounts-payable.contract
 import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
 import { auditReportsContract } from "./audit-reports/audit-reports.contract.js"
+import {
+	billingCollectionsContract,
+	billingRecordsContract,
+} from "./billing-collections/billing-collections.contract.js"
 import { budgetAllocationsContract } from "./budget-allocations/budget-allocations.contract.js"
 import { budgetProposalsContract } from "./budget-proposals/budget-proposals.contract.js"
 import { dashboardContract } from "./dashboard/dashboard.contract.js"
@@ -68,6 +72,8 @@ export const v1Contract = oc.prefix("/v1").router(
 		users: usersContract,
 		apInvoices: apInvoicesContract,
 		arInvoices: arInvoicesContract,
+		billingRecords: billingRecordsContract,
+		billingCollections: billingCollectionsContract,
 		dashboard: dashboardContract,
 		approvalSequence: approvalSequenceContract,
 		documentApprovals: documentApprovalsContract,

@@ -182,7 +182,7 @@ export const accountingNavItems: NavMainItem[] = [
 	{ title: "Reconciliation", url: "/accounting/reconciliation", icon: ClipboardList, badge: "REC" },
 	{
 		title: "Billing & Collections",
-		url: "/accounting/billing-and-collections",
+		url: "/accounting/billing-collections",
 		icon: ClipboardList,
 		badge: "BC",
 	},
