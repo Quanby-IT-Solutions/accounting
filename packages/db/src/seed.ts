@@ -18,6 +18,9 @@ import {
 	arInvoiceLines,
 	arInvoices,
 	arPayments,
+	assetDisposalRecords,
+	assetLifecycleEvents,
+	assetRecords,
 	auditReportLineItems,
 	auditReportRecords,
 	billingCollections,
@@ -6603,6 +6606,7 @@ async function cleanup() {
 		.delete(inspectionAndAcceptanceReports)
 		.where(like(inspectionAndAcceptanceReports.iarNo, "GAM-%"))
 	await db.delete(items).where(like(items.stockNo, "GAM-STK-%"))
+	await db.delete(assetRecords).where(like(assetRecords.assetTag, "GAM-ASSET-%"))
 	await db.delete(propertyCards).where(like(propertyCards.propertyCardNo, "GAM-%"))
 	await db.delete(stockCards).where(like(stockCards.stockCardNo, "GAM-%"))
 	await db.delete(requisitionAndIssueSlips).where(like(requisitionAndIssueSlips.risNo, "GAM-%"))
@@ -7475,6 +7479,236 @@ async function bootstrapDatabase() {
 			}
 		})
 	)
+
+	const supplyOfficeId = officeRows[0]?.id ?? null
+	const endUserOfficeId = officeRows[3]?.id ?? supplyOfficeId
+	const ictOfficeId = officeRows[4]?.id ?? supplyOfficeId
+	const supplyOfficerId = userRows[1]?.id ?? primaryUserId
+	const inspectionOfficerId = userRows[2]?.id ?? primaryUserId
+	const endUserId = userRows[3]?.id ?? primaryUserId
+	const accountingOfficerId = userRows[4]?.id ?? primaryUserId
+	const approvingOfficerId = userRows[0]?.id ?? primaryUserId
+	const acquiredOnlyDate = plusDays(-14)
+	const issuedAssetAcquiredDate = plusDays(-45)
+	const issuedAssetIssuedDate = plusDays(-32)
+	const disposedAssetAcquiredDate = plusDays(-420)
+	const disposedAssetIssuedDate = plusDays(-390)
+	const disposedAssetTransferDate = plusDays(-260)
+	const disposedAssetPulloutDate = plusDays(-24)
+	const disposedAssetReturnDate = plusDays(-20)
+	const disposedAssetDate = plusDays(-6)
+
+	const insertedAssetRecords = await db
+		.insert(assetRecords)
+		.values([
+			{
+				assetTag: `GAM-ASSET-${currentFiscalYear}-0001`,
+				description: "Conference Table 8-Seater",
+				classification: "Furniture & Fixtures",
+				acquisitionDate: acquiredOnlyDate,
+				acquisitionCost: "85000.00",
+				usefulLifeMonths: 120,
+				linkedDrNo: `GAM-DR-${currentFiscalYear}-0001`,
+				status: "Acquired",
+				currentHolderId: null,
+				currentOfficeId: supplyOfficeId,
+				createdById: supplyOfficerId,
+				createdAt: acquiredOnlyDate,
+				updatedAt: acquiredOnlyDate,
+			},
+			{
+				assetTag: `GAM-ASSET-${currentFiscalYear}-0002`,
+				description: "Laptop Computer, HP ProBook 450 G9",
+				classification: "ICT Equipment",
+				acquisitionDate: issuedAssetAcquiredDate,
+				acquisitionCost: "62000.00",
+				usefulLifeMonths: 60,
+				linkedDrNo: `GAM-DR-${currentFiscalYear}-0002`,
+				status: "Issued",
+				currentHolderId: endUserId,
+				currentOfficeId: endUserOfficeId,
+				createdById: supplyOfficerId,
+				createdAt: issuedAssetAcquiredDate,
+				updatedAt: issuedAssetIssuedDate,
+			},
+			{
+				assetTag: `GAM-ASSET-${currentFiscalYear}-0003`,
+				description: "Dell OptiPlex 3090 Desktop Computer",
+				classification: "ICT Equipment",
+				acquisitionDate: disposedAssetAcquiredDate,
+				acquisitionCost: "54000.00",
+				usefulLifeMonths: 60,
+				linkedDrNo: `GAM-DR-${currentFiscalYear}-0003`,
+				status: "Disposed",
+				currentHolderId: null,
+				currentOfficeId: supplyOfficeId,
+				createdById: supplyOfficerId,
+				createdAt: disposedAssetAcquiredDate,
+				updatedAt: disposedAssetDate,
+			},
+		])
+		.returning({ id: assetRecords.id, assetTag: assetRecords.assetTag })
+	const assetIdByTag = new Map(insertedAssetRecords.map(asset => [asset.assetTag, asset.id]))
+
+	await db.insert(assetLifecycleEvents).values(
+		[
+			{
+				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0001`),
+				eventType: "Acquisition",
+				eventDate: acquiredOnlyDate,
+				fromHolderId: null,
+				toHolderId: null,
+				fromOfficeId: null,
+				toOfficeId: supplyOfficeId,
+				reason: "Received, tagged, and staged in the supply office.",
+				condition: "Brand new",
+				recordedById: supplyOfficerId,
+				remarks: JSON.stringify({ text: "Initial acquisition baseline." }),
+				createdAt: acquiredOnlyDate,
+				updatedAt: acquiredOnlyDate,
+			},
+			{
+				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0002`),
+				eventType: "Acquisition",
+				eventDate: issuedAssetAcquiredDate,
+				fromHolderId: null,
+				toHolderId: null,
+				fromOfficeId: null,
+				toOfficeId: supplyOfficeId,
+				reason: "Delivered and accepted by the supply office.",
+				condition: "Brand new",
+				recordedById: supplyOfficerId,
+				remarks: JSON.stringify({ text: "Prepared for end-user issuance." }),
+				createdAt: issuedAssetAcquiredDate,
+				updatedAt: issuedAssetAcquiredDate,
+			},
+			{
+				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0002`),
+				eventType: "Issuance",
+				eventDate: issuedAssetIssuedDate,
+				fromHolderId: null,
+				toHolderId: endUserId,
+				fromOfficeId: supplyOfficeId,
+				toOfficeId: endUserOfficeId,
+				reason: "Issued to the end-user service desk for day-to-day operations.",
+				condition: "Good working condition",
+				recordedById: supplyOfficerId,
+				remarks: JSON.stringify({ text: "Accountability transferred to end user." }),
+				createdAt: issuedAssetIssuedDate,
+				updatedAt: issuedAssetIssuedDate,
+			},
+			{
+				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
+				eventType: "Acquisition",
+				eventDate: disposedAssetAcquiredDate,
+				fromHolderId: null,
+				toHolderId: null,
+				fromOfficeId: null,
+				toOfficeId: supplyOfficeId,
+				reason: "Delivered to the central supply office and tagged.",
+				condition: "Brand new",
+				recordedById: supplyOfficerId,
+				remarks: JSON.stringify({ text: "Seeded acquisition for lifecycle demo." }),
+				createdAt: disposedAssetAcquiredDate,
+				updatedAt: disposedAssetAcquiredDate,
+			},
+			{
+				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
+				eventType: "Issuance",
+				eventDate: disposedAssetIssuedDate,
+				fromHolderId: null,
+				toHolderId: endUserId,
+				fromOfficeId: supplyOfficeId,
+				toOfficeId: endUserOfficeId,
+				reason: "Issued for operational desktop use.",
+				condition: "Good working condition",
+				recordedById: supplyOfficerId,
+				remarks: JSON.stringify({ text: "Initial custody assigned to end user." }),
+				createdAt: disposedAssetIssuedDate,
+				updatedAt: disposedAssetIssuedDate,
+			},
+			{
+				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
+				eventType: "Transfer",
+				eventDate: disposedAssetTransferDate,
+				fromHolderId: endUserId,
+				toHolderId: accountingOfficerId,
+				fromOfficeId: endUserOfficeId,
+				toOfficeId: ictOfficeId,
+				reason: "Transferred to ICT asset control for a workstation refresh cycle.",
+				condition: "Serviceable",
+				recordedById: supplyOfficerId,
+				remarks: JSON.stringify({ text: "Custody reassigned after office realignment." }),
+				createdAt: disposedAssetTransferDate,
+				updatedAt: disposedAssetTransferDate,
+			},
+			{
+				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
+				eventType: "Pullout",
+				eventDate: disposedAssetPulloutDate,
+				fromHolderId: accountingOfficerId,
+				toHolderId: null,
+				fromOfficeId: ictOfficeId,
+				toOfficeId: supplyOfficeId,
+				reason: "Pulled out after repeated motherboard failures during inspection.",
+				condition: "Unserviceable",
+				recordedById: inspectionOfficerId,
+				remarks: JSON.stringify({
+					text: "Removed from active use for disposal committee evaluation.",
+					expectedReturnDate: disposedAssetReturnDate.toISOString().slice(0, 10),
+				}),
+				createdAt: disposedAssetPulloutDate,
+				updatedAt: disposedAssetPulloutDate,
+			},
+			{
+				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
+				eventType: "Return",
+				eventDate: disposedAssetReturnDate,
+				fromHolderId: null,
+				toHolderId: null,
+				fromOfficeId: supplyOfficeId,
+				toOfficeId: supplyOfficeId,
+				reason:
+					"Inspection completed and asset returned to custodial storage pending final action.",
+				condition: "Beyond economical repair",
+				recordedById: inspectionOfficerId,
+				remarks: JSON.stringify({ text: "Ready for disposal processing." }),
+				createdAt: disposedAssetReturnDate,
+				updatedAt: disposedAssetReturnDate,
+			},
+			{
+				assetId: assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`),
+				eventType: "Disposal",
+				eventDate: disposedAssetDate,
+				fromHolderId: null,
+				toHolderId: null,
+				fromOfficeId: supplyOfficeId,
+				toOfficeId: null,
+				reason: "Approved for write-off after inspection and disposal committee review.",
+				condition: "Condemned",
+				recordedById: approvingOfficerId,
+				remarks: JSON.stringify({ text: "Lifecycle closed through disposal." }),
+				createdAt: disposedAssetDate,
+				updatedAt: disposedAssetDate,
+			},
+		].flatMap(event => (event.assetId ? [event] : []))
+	)
+
+	const disposedAssetId = assetIdByTag.get(`GAM-ASSET-${currentFiscalYear}-0003`)
+	if (disposedAssetId) {
+		await db.insert(assetDisposalRecords).values({
+			assetId: disposedAssetId,
+			disposalMethod: "Write-off",
+			disposalDate: disposedAssetDate,
+			appraisedValue: "3500.00",
+			disposalProceeds: "0.00",
+			approvedById: approvingOfficerId,
+			inspectionConfirmedById: inspectionOfficerId,
+			createdAt: disposedAssetDate,
+			updatedAt: disposedAssetDate,
+		})
+	}
+
 	const insertedIars = await db
 		.insert(inspectionAndAcceptanceReports)
 		.values(

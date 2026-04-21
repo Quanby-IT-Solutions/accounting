@@ -3,6 +3,12 @@ import { oc } from "@orpc/contract"
 import { apInvoicesContract } from "./accounts-payable/accounts-payable.contract.js"
 import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
+import {
+	assetAuditTrailContract,
+	assetDisposalsContract,
+	assetLifecycleEventsContract,
+	assetsContract,
+} from "./assets/assets.contract.js"
 import { auditReportsContract } from "./audit-reports/audit-reports.contract.js"
 import {
 	biAnnotationsContract,
@@ -78,6 +84,10 @@ export const v1Contract = oc.prefix("/v1").router(
 		users: usersContract,
 		apInvoices: apInvoicesContract,
 		arInvoices: arInvoicesContract,
+		assets: assetsContract,
+		assetLifecycleEvents: assetLifecycleEventsContract,
+		assetDisposals: assetDisposalsContract,
+		assetAuditTrail: assetAuditTrailContract,
 		biDashboard: biDashboardContract,
 		biDashboardWidgets: biDashboardWidgetsContract,
 		biKpis: biKpisContract,
