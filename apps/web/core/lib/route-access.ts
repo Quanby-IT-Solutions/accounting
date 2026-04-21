@@ -70,6 +70,12 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 			"internal_auditor",
 		],
 	},
+	"/lgu/fms/budget-planning-preparation": { roles: ["budget_officer"] },
+	"/lgu/fms/fund-release-disbursement": { roles: ["budget_officer"] },
+	"/lgu/fms/monitoring-reporting": { roles: ["budget_officer", "accounting_officer"] },
+	"/lgu/fms/revenue-collection": { roles: ["accounting_officer"] },
+	"/lgu/fms/audit-reconciliation": { roles: ["accounting_officer"] },
+	"/lgu/fms/year-end-closing": { roles: ["accounting_officer"] },
 	"/accounting/billing-collections": {
 		capabilities: ["module.accounting.billing-and-collections"],
 	},

@@ -13,7 +13,6 @@ import {
 } from "@/core/components/ui/breadcrumb"
 import { Separator } from "@/core/components/ui/separator"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/core/components/ui/sidebar"
-import { requiresPasswordChange } from "@/core/lib/security-policy"
 import { getSession } from "@/services/better-auth/auth-server"
 
 export default async function RootLayout({
@@ -25,10 +24,6 @@ export default async function RootLayout({
 
 	if (!session) {
 		redirect("/login")
-	}
-
-	if (requiresPasswordChange(session.user)) {
-		redirect("/force-password-change")
 	}
 
 	return (

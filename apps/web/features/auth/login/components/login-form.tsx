@@ -29,13 +29,8 @@ const QUICK_LOGIN_ACCOUNTS = [
 	},
 	{
 		label: "Inspection Officer",
-		name: "Roberto Dela Cruz",
-		email: "roberto.delacruz@hsi.gov.ph",
-	},
-	{
-		label: "Department User",
-		name: "Maria Lopez",
-		email: "maria.lopez@hsi.gov.ph",
+		name: "Nestor Aquino",
+		email: "nestor.aquino@HSI.gov.ph",
 	},
 	{
 		label: "Accounting Officer",

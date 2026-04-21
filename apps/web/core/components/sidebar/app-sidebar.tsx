@@ -49,16 +49,28 @@ type NavSection = {
 	items: NavMainItem[]
 }
 
+type AccountingNavSectionOptions = {
+	includeWorkspaceLink?: boolean
+}
+
+type LguSectionOptions = {
+	includeFinanceWorkspaceLink?: boolean
+}
+
 function filterNavItemsByRole(items: NavMainItem[], role: AppRole): NavMainItem[] {
 	return items.filter(item => canAccessRouteUrl(role, item.url))
 }
 
-function getAccountingNavSections(role: AppRole): NavSection[] {
+function getAccountingNavSections(
+	role: AppRole,
+	options: AccountingNavSectionOptions = {},
+): NavSection[] {
 	const sections: NavSection[] = []
+	const { includeWorkspaceLink = true } = options
 
 	const workspaceItems: NavMainItem[] = []
 
-	if (canAccessAnyCapability(role, ["workspace.accounting"])) {
+	if (includeWorkspaceLink && canAccessAnyCapability(role, ["workspace.accounting"])) {
 		workspaceItems.push({
 			title: "Accounting FMIS",
 			url: "/accounting",
@@ -151,8 +163,9 @@ function getAccountingNavSections(role: AppRole): NavSection[] {
 	return sections
 }
 
-function getLguSections(role: AppRole): NavSection[] {
+function getLguSections(role: AppRole, options: LguSectionOptions = {}): NavSection[] {
 	const items: NavMainItem[] = []
+	const { includeFinanceWorkspaceLink = true } = options
 	if (canAccessAnyCapability(role, ["workspace.lgu_permits"])) {
 		items.push({
 			title: "Permits & Clearances",
@@ -161,8 +174,50 @@ function getLguSections(role: AppRole): NavSection[] {
 			badge: "LGU",
 		})
 	}
-	if (canAccessAnyCapability(role, ["workspace.finance_core"])) {
+	if (includeFinanceWorkspaceLink && canAccessAnyCapability(role, ["workspace.finance_core"])) {
 		items.push({ title: "Financial Management", url: "/lgu/fms", icon: BookOpen, badge: "FMS" })
+	}
+	if (role === "budget_officer") {
+		items.push({
+			title: "Budget Planning & Preparation",
+			url: "/lgu/fms/budget-planning-preparation",
+			icon: ClipboardList,
+			badge: "BPP",
+		})
+		items.push({
+			title: "Fund Release & Disbursement",
+			url: "/lgu/fms/fund-release-disbursement",
+			icon: ClipboardList,
+			badge: "FRD",
+		})
+	}
+	if (role === "budget_officer" || role === "accounting_officer") {
+		items.push({
+			title: "Monitoring & Reporting",
+			url: "/lgu/fms/monitoring-reporting",
+			icon: ClipboardList,
+			badge: "MR",
+		})
+	}
+	if (role === "accounting_officer") {
+		items.push({
+			title: "Revenue Collection",
+			url: "/lgu/fms/revenue-collection",
+			icon: ClipboardList,
+			badge: "RC",
+		})
+		items.push({
+			title: "Audit & Reconciliation",
+			url: "/lgu/fms/audit-reconciliation",
+			icon: ClipboardList,
+			badge: "AR",
+		})
+		items.push({
+			title: "Year-End Closing & Audit",
+			url: "/lgu/fms/year-end-closing",
+			icon: ClipboardList,
+			badge: "YEC",
+		})
 	}
 	items.push(
 		...FINANCE_MODULES.filter(module =>
@@ -223,12 +278,16 @@ function getNavSections(role: AppRole): NavSection[] {
 		role === "treasury_collections_officer" ||
 		role === "internal_auditor"
 	) {
+		const accountingReportNavItems = reportNavItems.filter(
+			item => item.url !== "/reports/compile-reports"
+		)
+
 		return [
 			{ label: "Overview", items: mainNavItems },
-			{ label: "Reports", items: reportNavItems },
+			{ label: "Reports", items: accountingReportNavItems },
 			{ label: "Shared", items: sharedNavItems },
-			...getAccountingNavSections(role),
-			...getLguSections(role),
+			...getAccountingNavSections(role, { includeWorkspaceLink: false }),
+			...getLguSections(role, { includeFinanceWorkspaceLink: false }),
 		]
 			.map(section => ({ ...section, items: filterNavItemsByRole(section.items, role) }))
 			.filter(section => section.items.length > 0)
