@@ -1,5 +1,6 @@
 "use client"
 
+import { useMemo } from "react"
 import Link from "next/link"
 import type { Route } from "next"
 import {
@@ -18,8 +19,42 @@ import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-
 import { authClient } from "@/services/better-auth/auth-client"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import { useFinanceModuleRecordsQuery } from "@/features/finance-core/api/use-finance-module"
 import { WorkflowRibbon } from "@/features/lgu/components/workflow-ribbon"
+
+type PlanningPpmpRecord = {
+	ppmpNo: string
+	endUserUnit: string
+	fiscalYear: string
+	status: string
+}
+
+type PlanningAppItem = {
+	pmoEndUser: string
+	ppmpReferenceNo?: string
+}
+
+type PlanningAppRecord = {
+	appNo: string
+	fiscalYear: string
+	status: string
+	items: PlanningAppItem[]
+}
+
+function normalizeDepartmentName(value: string | null | undefined) {
+	return (value ?? "")
+		.toLowerCase()
+		.replace(/\b(division|office|unit|department)\b/g, "")
+		.replace(/[^a-z0-9]+/g, " ")
+		.trim()
+}
+
+function departmentNamesMatch(left: string | null | undefined, right: string | null | undefined) {
+	const normalizedLeft = normalizeDepartmentName(left)
+	const normalizedRight = normalizeDepartmentName(right)
+	return normalizedLeft.length > 0 && normalizedLeft === normalizedRight
+}
 
 const RELEASE_STEPS = [
 	{
@@ -49,6 +84,17 @@ export default function Page() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const canOpenWorkspace = currentRole === "budget_officer" || currentRole === "system_admin"
+	const currentFiscalYear = String(new Date().getFullYear())
+	const { value: planningPpmpRecords } = useGamCollectionState<PlanningPpmpRecord[]>({
+		moduleKey: "enduser-ppmp",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { value: planningAppRecords } = useGamCollectionState<PlanningAppRecord[]>({
+		moduleKey: "enduser-app",
+		collectionKey: "rows",
+		initialValue: [],
+	})
 
 	const { data: allocations } = useFinanceModuleRecordsQuery(
 		"budgetAllocations",
@@ -65,6 +111,54 @@ export default function Page() {
 	const releasedCount = fundReleases?.filter(r => r.status === "Released").length ?? 0
 	const totalReleases = fundReleases?.length ?? 0
 	const auditedReleases = fundReleases?.filter(r => r.status === "Audited").length ?? 0
+	const planningReleaseRows = useMemo(() => {
+		const consolidatedPpmps = planningPpmpRecords.filter(
+			record => record.status === "Consolidated" && record.fiscalYear === currentFiscalYear
+		)
+		const approvedApps = planningAppRecords.filter(
+			record => record.status === "Approved" && record.fiscalYear === currentFiscalYear
+		)
+
+		return approvedApps.flatMap(appRecord => {
+			const grouped = new Map<string, { department: string; ppmpNos: string[] }>()
+			for (const item of appRecord.items) {
+				const key = normalizeDepartmentName(item.pmoEndUser)
+				const current = grouped.get(key) ?? { department: item.pmoEndUser, ppmpNos: [] }
+				if (item.ppmpReferenceNo) current.ppmpNos.push(item.ppmpReferenceNo)
+				grouped.set(key, current)
+			}
+
+			return [...grouped.entries()].map(([key, value]) => {
+				const ppmpNos = value.ppmpNos.length > 0
+					? value.ppmpNos
+					: consolidatedPpmps
+							.filter(record => departmentNamesMatch(record.endUserUnit, value.department))
+							.map(record => record.ppmpNo)
+				const allocation = (allocations ?? []).find(
+					record =>
+						record.sourceDocumentNo === appRecord.appNo &&
+						departmentNamesMatch(record.department, value.department)
+				)
+				const fundRelease = (fundReleases ?? []).find(record =>
+					allocation?.referenceNo
+						? record.sourceAllocationRef === allocation.referenceNo
+						: departmentNamesMatch(record.department, value.department)
+				)
+
+				return {
+					key: `${appRecord.appNo}:${key}`,
+					department: value.department,
+					ppmpNos,
+					appNo: appRecord.appNo,
+					allocationRef: allocation?.referenceNo ?? "—",
+					allocationStatus: allocation?.status ?? "—",
+					fundReleaseRef: fundRelease?.referenceNo ?? "—",
+					fundReleaseStatus: fundRelease?.status ?? "—",
+					releasedAmount: Number(fundRelease?.totalAmount || 0),
+				}
+			})
+		})
+	}, [allocations, currentFiscalYear, fundReleases, planningAppRecords, planningPpmpRecords])
 
 	if (isPending) {
 		return (
@@ -154,6 +248,52 @@ export default function Page() {
 						</Card>
 					))}
 				</div>
+
+				<Card className="border-border/70">
+					<CardHeader>
+						<CardTitle className="text-base">PPMP and Annual Budget Release Linkage</CardTitle>
+					</CardHeader>
+					<CardContent className="overflow-x-auto">
+						<table className="min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="bg-gray-50">
+								<tr>
+									<th className="px-3 py-2 text-left">Department</th>
+									<th className="px-3 py-2 text-left">PPMP</th>
+									<th className="px-3 py-2 text-left">Annual Budget</th>
+									<th className="px-3 py-2 text-left">Allocation</th>
+									<th className="px-3 py-2 text-left">Fund Release</th>
+									<th className="px-3 py-2 text-right">Released Amount</th>
+								</tr>
+							</thead>
+							<tbody>
+								{planningReleaseRows.length === 0 ? (
+									<tr>
+										<td className="px-3 py-6 text-center text-muted-foreground" colSpan={6}>
+											No APP to PPMP release rows are connected yet.
+										</td>
+									</tr>
+								) : (
+									planningReleaseRows.map(row => (
+										<tr key={row.key} className="border-b align-top">
+											<td className="px-3 py-2">{row.department}</td>
+											<td className="px-3 py-2 text-xs">{row.ppmpNos.join(", ") || "—"}</td>
+											<td className="px-3 py-2 text-xs">{row.appNo}</td>
+											<td className="px-3 py-2 text-xs">
+												<p>{row.allocationRef}</p>
+												<p className="text-muted-foreground">{row.allocationStatus}</p>
+											</td>
+											<td className="px-3 py-2 text-xs">
+												<p>{row.fundReleaseRef}</p>
+												<p className="text-muted-foreground">{row.fundReleaseStatus}</p>
+											</td>
+											<td className="px-3 py-2 text-right">{row.releasedAmount > 0 ? new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(row.releasedAmount) : "—"}</td>
+										</tr>
+									))
+								)}
+							</tbody>
+						</table>
+					</CardContent>
+				</Card>
 
 				<Card className="border-border/70">
 					<CardHeader>

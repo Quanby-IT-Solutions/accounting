@@ -98,6 +98,7 @@ export const FINANCE_MODULES: FinanceModuleConfig[] = [
 		description: "Track approved budget distribution by office, program, and fiscal year.",
 		prefix: "BA",
 		sourceDocumentTypes: [
+			"APP",
 			"Budget Proposal",
 			"Appropriation Ordinance",
 			"Department Allocation Memo",
@@ -110,7 +111,7 @@ export const FINANCE_MODULES: FinanceModuleConfig[] = [
 				key: "sourceProposalRef",
 				label: "Source Budget Proposal Ref.",
 				placeholder: "e.g. BP-2026-0003",
-				description: "Optional link back to the proposal that funded this allocation.",
+				description: "Optional link back to the proposal or approved annual budget that funded this allocation.",
 			},
 		],
 	},

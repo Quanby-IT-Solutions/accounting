@@ -24,9 +24,47 @@ import { authClient } from "@/services/better-auth/auth-client"
 
 type AppStatus = "Draft" | "For Review" | "Approved"
 
+type MonthSchedule = {
+	jan?: boolean
+	feb?: boolean
+	mar?: boolean
+	apr?: boolean
+	may?: boolean
+	jun?: boolean
+	jul?: boolean
+	aug?: boolean
+	sep?: boolean
+	oct?: boolean
+	nov?: boolean
+	dec?: boolean
+}
+
+type PpmpItem = {
+	id: string
+	code: string
+	generalDescription: string
+	quantitySize: string
+	estimatedBudget: string
+	modeOfProcurement: string
+	schedule?: MonthSchedule
+}
+
+type PpmpRecord = {
+	id: string
+	ppmpNo: string
+	endUserUnit: string
+	fiscalYear: string
+	preparedBy: string
+	submittedBy: string
+	status: "Draft" | "For City Council Approval" | "Consolidated"
+	items: PpmpItem[]
+	createdAt: string
+}
+
 type AppItem = {
 	id: string
 	code: string
+	ppmpReferenceNo?: string
 	procurementProject: string
 	pmoEndUser: string
 	isEarlyProcurement: string
@@ -92,11 +130,29 @@ const SOURCE_OF_FUNDS = [
 	"Others",
 ]
 
+const MONTH_LABELS = [
+	{ key: "jan", label: "Jan" },
+	{ key: "feb", label: "Feb" },
+	{ key: "mar", label: "Mar" },
+	{ key: "apr", label: "Apr" },
+	{ key: "may", label: "May" },
+	{ key: "jun", label: "Jun" },
+	{ key: "jul", label: "Jul" },
+	{ key: "aug", label: "Aug" },
+	{ key: "sep", label: "Sep" },
+	{ key: "oct", label: "Oct" },
+	{ key: "nov", label: "Nov" },
+	{ key: "dec", label: "Dec" },
+] as const
+
 const CURRENT_YEAR = new Date().getFullYear()
 const FISCAL_YEARS = [String(CURRENT_YEAR - 1), String(CURRENT_YEAR), String(CURRENT_YEAR + 1)]
+const DEFAULT_AGENCY_NAME = "HSI"
+const DEFAULT_RECOMMENDED_BY = "Atty. Jose Garcia"
+const DEFAULT_APPROVED_BY = "Dir. Roberto Cruz"
 
 const EMPTY_BASIC_FORM = {
-	agencyName: "Philippine Crop Insurance Corporation",
+	agencyName: DEFAULT_AGENCY_NAME,
 	fiscalYear: String(CURRENT_YEAR),
 	preparedBy: "",
 	recommendedBy: "",
@@ -141,9 +197,127 @@ function itemTotal(item: AppItem) {
 	return (Number(item.estimatedBudgetMooe) || 0) + (Number(item.estimatedBudgetCo) || 0)
 }
 
-let appCounter = 3
-function generateAppNo(fiscalYear: string) {
-	return `APP-${fiscalYear}-${String(appCounter++).padStart(4, "0")}`
+function getAnnualBudgetNo(fiscalYear: string) {
+	return `APP-${fiscalYear}-0001`
+}
+
+function statusRank(status: AppStatus) {
+	if (status === "Approved") return 3
+	if (status === "For Review") return 2
+	return 1
+}
+
+function buildScheduleMilestones(schedule?: MonthSchedule) {
+	const labels = MONTH_LABELS.filter(({ key }) => Boolean(schedule?.[key])).map(({ label }) => label)
+	const adsPostingDate = labels[0] ?? "TBD"
+	const subOpenBidsDate = labels[1] ?? adsPostingDate
+	const noticeOfAwardDate = labels[2] ?? subOpenBidsDate
+	const contractSigningDate = labels[3] ?? noticeOfAwardDate
+	return {
+		adsPostingDate,
+		subOpenBidsDate,
+		noticeOfAwardDate,
+		contractSigningDate,
+	}
+	}
+
+function mapPpmpRecordToAppItems(record: PpmpRecord): AppItem[] {
+	return record.items.map(item => {
+		const milestones = buildScheduleMilestones(item.schedule)
+		return {
+			id: `${record.id}-${item.id}`,
+			code: item.code,
+			ppmpReferenceNo: record.ppmpNo,
+			procurementProject: `${item.generalDescription} (${record.endUserUnit})`,
+			pmoEndUser: record.endUserUnit,
+			isEarlyProcurement: "No",
+			modeOfProcurement: item.modeOfProcurement,
+			adsPostingDate: milestones.adsPostingDate,
+			subOpenBidsDate: milestones.subOpenBidsDate,
+			noticeOfAwardDate: milestones.noticeOfAwardDate,
+			contractSigningDate: milestones.contractSigningDate,
+			sourceOfFunds: "GoP - Current Budget Year",
+			estimatedBudgetMooe: item.estimatedBudget,
+			estimatedBudgetCo: "0",
+			remarks: `Consolidated from ${record.ppmpNo}`,
+		}
+	})
+}
+
+function dedupeAppItems(items: AppItem[]) {
+	const seen = new Set<string>()
+	return items.filter(item => {
+		const key = item.ppmpReferenceNo
+			? `${item.ppmpReferenceNo}:${item.code}:${item.pmoEndUser}`
+			: `manual:${item.id}`
+		if (seen.has(key)) return false
+		seen.add(key)
+		return true
+	})
+}
+
+function buildAnnualBudgetTemplateItems(ppmpRecords: PpmpRecord[], fiscalYear: string) {
+	const consolidatedRecords = ppmpRecords.filter(
+		record => record.fiscalYear === fiscalYear && record.status === "Consolidated"
+	)
+	if (consolidatedRecords.length === 0) {
+		return PREFILL_APP_ITEMS.map(item => ({ ...item }))
+	}
+	return consolidatedRecords.flatMap(record => mapPpmpRecordToAppItems(record))
+}
+
+function normalizeAnnualBudgetRecords(
+	existingRecords: AppRecord[],
+	ppmpRecords: PpmpRecord[],
+	preparedByName: string
+) {
+	const consolidatedPpmps = ppmpRecords.filter(record => record.status === "Consolidated")
+	const recordsByYear = new Map<string, AppRecord[]>()
+	for (const record of existingRecords) {
+		const yearRecords = recordsByYear.get(record.fiscalYear) ?? []
+		yearRecords.push(record)
+		recordsByYear.set(record.fiscalYear, yearRecords)
+	}
+	const years = new Set<string>([
+		...existingRecords.map(record => record.fiscalYear),
+		...consolidatedPpmps.map(record => record.fiscalYear),
+	])
+
+	return Array.from(years)
+		.sort((left, right) => Number(right) - Number(left))
+		.map(fiscalYear => {
+			const yearRecords = recordsByYear.get(fiscalYear) ?? []
+			const baseRecord = [...yearRecords].sort((left, right) => {
+				const rankDelta = statusRank(right.status) - statusRank(left.status)
+				if (rankDelta !== 0) return rankDelta
+				return new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime()
+			})[0]
+			const consolidatedRefs = new Set(
+				consolidatedPpmps
+					.filter(record => record.fiscalYear === fiscalYear)
+					.map(record => record.ppmpNo)
+			)
+			const generatedItems = consolidatedPpmps
+				.filter(record => record.fiscalYear === fiscalYear)
+				.flatMap(record => mapPpmpRecordToAppItems(record))
+			const manualItems = yearRecords
+				.flatMap(record => record.items)
+				.filter(item => !item.ppmpReferenceNo || !consolidatedRefs.has(item.ppmpReferenceNo))
+				.map(item => ({ ...item }))
+			return {
+				id: baseRecord?.id ?? `annual-budget-${fiscalYear}`,
+				appNo: getAnnualBudgetNo(fiscalYear),
+				agencyName: baseRecord?.agencyName ?? DEFAULT_AGENCY_NAME,
+				fiscalYear,
+				preparedBy: baseRecord?.preparedBy || preparedByName,
+				recommendedBy: baseRecord?.recommendedBy || DEFAULT_RECOMMENDED_BY,
+				approvedBy: baseRecord?.approvedBy || DEFAULT_APPROVED_BY,
+				status: baseRecord?.status ?? (generatedItems.length > 0 ? "Approved" : "Draft"),
+				items: dedupeAppItems([...generatedItems, ...manualItems]),
+				createdAt:
+					baseRecord?.createdAt ?? new Date(`${fiscalYear}-01-05T08:00:00`).toISOString(),
+			}
+		})
 }
 
 /* ─── Seed data ─── */
@@ -158,12 +332,12 @@ const PREFILL_APP_ITEMS: AppItem[] = [
 
 const APP_SEED_DATA: AppRecord[] = [
 	{
-		id: "seed-app-1", appNo: "APP-2025-0001", agencyName: "Philippine Crop Insurance Corporation",
+		id: "seed-app-1", appNo: "APP-2025-0001", agencyName: "HSI",
 		fiscalYear: "2025", preparedBy: "Maria Santos", recommendedBy: "Atty. Jose Garcia",
 		approvedBy: "Dir. Roberto Cruz", status: "Approved", createdAt: new Date("2025-01-05T08:00:00").toISOString(),
 		items: [
 			// Per PPMP-2025-0001 (General Services Division)
-			{ id: "ai-2025-1", code: "200-01", procurementProject: "Common-Use Office Supplies (General Services Division)", pmoEndUser: "General Services Division", isEarlyProcurement: "No", modeOfProcurement: "Small Value Procurement", adsPostingDate: "Jan 2025", subOpenBidsDate: "Jan 2025", noticeOfAwardDate: "Feb 2025", contractSigningDate: "Feb 2025", sourceOfFunds: "GoP - Current Budget Year", estimatedBudgetMooe: "20500", estimatedBudgetCo: "0", remarks: "Bond paper, ballpens, stapler, folders, binder clips, correction tape" },
+			{ id: "ai-2025-1", code: "200-01", ppmpReferenceNo: "PPMP-2025-0001", procurementProject: "Common-Use Office Supplies (General Services Division)", pmoEndUser: "General Services Division", isEarlyProcurement: "No", modeOfProcurement: "Small Value Procurement", adsPostingDate: "Jan 2025", subOpenBidsDate: "Jan 2025", noticeOfAwardDate: "Feb 2025", contractSigningDate: "Feb 2025", sourceOfFunds: "GoP - Current Budget Year", estimatedBudgetMooe: "20500", estimatedBudgetCo: "0", remarks: "Bond paper, ballpens, stapler, folders, binder clips, correction tape" },
 			// Per PPMP-2025-0002 (Information Technology Division)
 			{ id: "ai-2025-2", code: "300-01", procurementProject: "IT Equipment and Peripherals (Information Technology Division)", pmoEndUser: "Information Technology Division", isEarlyProcurement: "Yes", modeOfProcurement: "Competitive Bidding", adsPostingDate: "Mar 2025", subOpenBidsDate: "Apr 2025", noticeOfAwardDate: "May 2025", contractSigningDate: "Jun 2025", sourceOfFunds: "GoP - Current Budget Year", estimatedBudgetMooe: "95000", estimatedBudgetCo: "750000", remarks: "Desktop computers, laptops, UPS, external HDD, network switches" },
 			// Per PPMP-2025-0003 (Administrative Division)
@@ -189,12 +363,12 @@ const APP_SEED_DATA: AppRecord[] = [
 		],
 	},
 	{
-		id: "seed-app-2", appNo: "APP-2026-0001", agencyName: "Philippine Crop Insurance Corporation",
+		id: "seed-app-2", appNo: "APP-2026-0001", agencyName: "HSI",
 		fiscalYear: "2026", preparedBy: "Maria Santos", recommendedBy: "Atty. Jose Garcia",
 		approvedBy: "Dir. Roberto Cruz", status: "Approved", createdAt: new Date("2026-01-05T08:00:00").toISOString(),
 		items: [
 			// Per PPMP-2026-0001 (General Services Division)
-			{ id: "ai-2026-1", code: "200-01", procurementProject: "Common-Use Office Supplies (General Services Division)", pmoEndUser: "General Services Division", isEarlyProcurement: "No", modeOfProcurement: "Small Value Procurement", adsPostingDate: "Jan 2026", subOpenBidsDate: "Jan 2026", noticeOfAwardDate: "Feb 2026", contractSigningDate: "Feb 2026", sourceOfFunds: "GoP - Current Budget Year", estimatedBudgetMooe: "22940", estimatedBudgetCo: "0", remarks: "Bond paper (A4), ballpens, stapler, folders, binder clips, correction tape per PPMP-2026-0001" },
+			{ id: "ai-2026-1", code: "200-01", ppmpReferenceNo: "PPMP-2026-0001", procurementProject: "Common-Use Office Supplies (General Services Division)", pmoEndUser: "General Services Division", isEarlyProcurement: "No", modeOfProcurement: "Small Value Procurement", adsPostingDate: "Jan 2026", subOpenBidsDate: "Jan 2026", noticeOfAwardDate: "Feb 2026", contractSigningDate: "Feb 2026", sourceOfFunds: "GoP - Current Budget Year", estimatedBudgetMooe: "22940", estimatedBudgetCo: "0", remarks: "Bond paper (A4), ballpens, stapler, folders, binder clips, correction tape per PPMP-2026-0001" },
 			// Per PPMP-2026-0002 (Information Technology Division)
 			{ id: "ai-2026-2", code: "300-01", procurementProject: "IT Equipment and Peripherals (Information Technology Division)", pmoEndUser: "Information Technology Division", isEarlyProcurement: "Yes", modeOfProcurement: "Competitive Bidding", adsPostingDate: "Mar 2026", subOpenBidsDate: "Apr 2026", noticeOfAwardDate: "May 2026", contractSigningDate: "Jun 2026", sourceOfFunds: "GoP - Current Budget Year", estimatedBudgetMooe: "114000", estimatedBudgetCo: "825000", remarks: "Desktop computers (10 units), UPS, laptops (5 units), external HDD, network switches per PPMP-2026-0002" },
 			// Per PPMP-2026-0003 (Administrative Division)
@@ -232,6 +406,11 @@ export default function Page() {
 		collectionKey: "rows",
 		initialValue: [],
 	})
+	const { value: ppmpRecords, isHydrating: isPpmpLoading } = useGamCollectionState<PpmpRecord[]>({
+		moduleKey: "enduser-ppmp",
+		collectionKey: "rows",
+		initialValue: [],
+	})
 
 	const seededRef = useRef(false)
 	useEffect(() => {
@@ -242,6 +421,14 @@ export default function Page() {
 			setRecords(APP_SEED_DATA)
 		}
 	}, [isLoading, records, setRecords])
+
+	useEffect(() => {
+		if (isLoading || isPpmpLoading) return
+		const normalizedRecords = normalizeAnnualBudgetRecords(records, ppmpRecords, preparedByName)
+		if (JSON.stringify(normalizedRecords) !== JSON.stringify(records)) {
+			setRecords(normalizedRecords)
+		}
+	}, [isLoading, isPpmpLoading, ppmpRecords, preparedByName, records, setRecords])
 
 	const [statusFilter, setStatusFilter] = useState<AppStatus>("Approved")
 	const [search, setSearch] = useState("")
@@ -308,13 +495,13 @@ export default function Page() {
 
 	function openCreateModal() {
 		setBasicForm({
-			agencyName: "Philippine Crop Insurance Corporation",
+			agencyName: DEFAULT_AGENCY_NAME,
 			fiscalYear: String(CURRENT_YEAR),
 			preparedBy: preparedByName,
-			recommendedBy: "Atty. Jose Garcia",
-			approvedBy: "Dir. Roberto Cruz",
+			recommendedBy: DEFAULT_RECOMMENDED_BY,
+			approvedBy: DEFAULT_APPROVED_BY,
 		})
-		setItems(PREFILL_APP_ITEMS.map(i => ({ ...i })))
+		setItems(buildAnnualBudgetTemplateItems(ppmpRecords, String(CURRENT_YEAR)))
 		setItemDraft({ ...EMPTY_ITEM_DRAFT })
 		setFormError(null)
 		setActiveTab("basic")
@@ -323,17 +510,22 @@ export default function Page() {
 
 	function resetCreateForm() {
 		setBasicForm({
-			agencyName: "Philippine Crop Insurance Corporation",
+			agencyName: DEFAULT_AGENCY_NAME,
 			fiscalYear: String(CURRENT_YEAR),
 			preparedBy: preparedByName,
-			recommendedBy: "Atty. Jose Garcia",
-			approvedBy: "Dir. Roberto Cruz",
+			recommendedBy: DEFAULT_RECOMMENDED_BY,
+			approvedBy: DEFAULT_APPROVED_BY,
 		})
-		setItems(PREFILL_APP_ITEMS.map(i => ({ ...i })))
+		setItems(buildAnnualBudgetTemplateItems(ppmpRecords, String(CURRENT_YEAR)))
 		setItemDraft({ ...EMPTY_ITEM_DRAFT })
 		setFormError(null)
 		setActiveTab("basic")
 	}
+
+	useEffect(() => {
+		if (!isCreateOpen) return
+		setItems(buildAnnualBudgetTemplateItems(ppmpRecords, basicForm.fiscalYear))
+	}, [basicForm.fiscalYear, isCreateOpen, ppmpRecords])
 
 	function addItem() {
 		setFormError(null)
@@ -388,8 +580,8 @@ export default function Page() {
 		setIsSaving(true)
 		try {
 			const newRecord: AppRecord = {
-				id: crypto.randomUUID(),
-				appNo: generateAppNo(basicForm.fiscalYear),
+				id: records.find(record => record.fiscalYear === basicForm.fiscalYear)?.id ?? crypto.randomUUID(),
+				appNo: getAnnualBudgetNo(basicForm.fiscalYear),
 				agencyName: basicForm.agencyName.trim(),
 				fiscalYear: basicForm.fiscalYear,
 				preparedBy: basicForm.preparedBy.trim(),
@@ -397,9 +589,14 @@ export default function Page() {
 				approvedBy: basicForm.approvedBy.trim(),
 				status: "Draft",
 				items,
-				createdAt: new Date().toISOString(),
+				createdAt:
+					records.find(record => record.fiscalYear === basicForm.fiscalYear)?.createdAt ?? new Date().toISOString(),
 			}
-			setRecords(prev => [...prev, newRecord])
+			setRecords(prev => {
+				const existingRecord = prev.find(record => record.fiscalYear === newRecord.fiscalYear)
+				if (!existingRecord) return [...prev, newRecord]
+				return prev.map(record => (record.fiscalYear === newRecord.fiscalYear ? newRecord : record))
+			})
 			return true
 		} finally {
 			setIsSaving(false)
@@ -499,13 +696,14 @@ export default function Page() {
 
 	const headerContent = (
 		<ModuleHeaderActions
-			createLabel="Create APP"
+			createLabel="Create Annual Budget"
 			onCreate={openCreateModal}
-			storyTitle="APP User Stories"
-			story="As an End User, I want to create and manage Annual Procurement Plans (APP) so that all procurement activities are planned, budgeted, and submitted for approval per GPPB guidelines."
-			regulatoryBasis="RA 9184 and its IRR — agencies are required to prepare APP consolidating all unit PPMPs. Format per GPPB Circular."
+			storyTitle="Annual Budget User Stories"
+			story="As an End User, I want one annual budget record per fiscal year that consolidates all approved PPMPs so procurement activities are planned and submitted in a single annual view."
+			regulatoryBasis="RA 9184 and its IRR — agencies are required to prepare one APP per fiscal year consolidating approved PPMPs from all units."
 			acceptanceChecks={[
-				"End user can create APP with all GPPB-required fields per procurement project.",
+				"Each fiscal year keeps only one annual budget record.",
+				"All consolidated PPMP items for the fiscal year are included in that annual budget record.",
 				"Each item captures: Code (PAP), Procurement Project, PMO/End-User, Early Procurement, Mode, Schedule, Source of Funds, Budget (MOOE/CO), Remarks.",
 				"Status workflow: Draft → For Review → Approved.",
 				"Preview shows the official APP document format with 3 signatories.",
@@ -740,17 +938,17 @@ export default function Page() {
 
 	if (isLoading) {
 		return (
-			<PsmsModulePage title="APP" description="Annual Procurement Plan — create and submit for review and approval." headerChildren={headerContent}>
+			<PsmsModulePage title="Annual Budget" description="Create and submit annual budget records for review and approval." headerChildren={headerContent}>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
 	}
 
 	return (
-		<PsmsModulePage title="APP" description="Annual Procurement Plan — create and submit for review and approval." headerChildren={headerContent}>
+		<PsmsModulePage title="Annual Budget" description="Create and submit annual budget records for review and approval." headerChildren={headerContent}>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					<ModuleMetricCard label="Total APP" value={metrics.total} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} />
+					<ModuleMetricCard label="Total Annual Budgets" value={metrics.total} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} />
 					<ModuleMetricCard label="Draft" value={metrics.draft} icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />} />
 					<ModuleMetricCard label="For Review" value={metrics.forReview} icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />} />
 					<ModuleMetricCard label="Approved" value={metrics.approved} icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />} />
@@ -767,14 +965,14 @@ export default function Page() {
 								{ value: "Approved", label: "Approved", count: metrics.approved },
 							]}
 						/>
-						<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search APP number, agency name" className="rounded-md border px-3 py-2 text-sm" />
+						<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search annual budget number, agency name" className="rounded-md border px-3 py-2 text-sm" />
 					</div>
 
 					<div className="mt-4 overflow-x-auto">
 						<table className="min-w-full divide-y divide-gray-200 text-sm">
 							<thead className="bg-gray-50">
 								<tr>
-									<th className="px-3 py-2 text-left">APP No.</th>
+									<th className="px-3 py-2 text-left">Annual Budget No.</th>
 									<th className="px-3 py-2 text-left">Agency</th>
 									<th className="px-3 py-2 text-left">FY</th>
 									<th className="px-3 py-2 text-right">Projects</th>
@@ -815,7 +1013,7 @@ export default function Page() {
 									</tr>
 								))}
 								{paginatedRecords.length === 0 && (
-									<tr><td className="px-3 py-6 text-center text-muted-foreground" colSpan={7}>No APP records found.</td></tr>
+									<tr><td className="px-3 py-6 text-center text-muted-foreground" colSpan={7}>No annual budget records found.</td></tr>
 								)}
 							</tbody>
 						</table>
@@ -825,16 +1023,16 @@ export default function Page() {
 			</div>
 
 			<CreateRecordModal
-				open={isCreateOpen} onOpenChange={setIsCreateOpen} title="Create APP"
+				open={isCreateOpen} onOpenChange={setIsCreateOpen} title="Create Annual Budget"
 				description="Fill in basic info and procurement projects, then review the live document preview."
-				createLabel="Create APP" onReset={resetCreateForm} error={formError} loading={isSaving}
+				createLabel="Save Annual Budget" onReset={resetCreateForm} error={formError} loading={isSaving}
 				onCreate={async () => { const ok = await createApp(); if (ok) setIsCreateOpen(false) }}
 				form={<AppForm form={basicForm} setForm={setBasicForm} itemsList={items} draft={itemDraft} setDraft={setItemDraft} onAddItem={addItem} onRemoveItem={removeItem} error={formError} tabValue={activeTab} onTabChange={setActiveTab} />}
 				preview={<AppPreview form={basicForm} itemsList={items} budget={totalBudget} />}
 			/>
 
 			<CreateRecordModal
-				open={isEditOpen} onOpenChange={setIsEditOpen} title="Edit APP"
+				open={isEditOpen} onOpenChange={setIsEditOpen} title="Edit Annual Budget"
 				description="Update details and save changes." createLabel="Save Changes"
 				onReset={() => { setEditBasicForm({ ...EMPTY_BASIC_FORM, preparedBy: preparedByName }); setEditItems([]); setEditItemDraft({ ...EMPTY_ITEM_DRAFT }); setEditActiveTab("basic") }}
 				error={editError}
@@ -845,7 +1043,7 @@ export default function Page() {
 
 			{viewRecord && (
 				<CreateRecordModal
-					open={isViewOpen} onOpenChange={setIsViewOpen} title="View APP"
+					open={isViewOpen} onOpenChange={setIsViewOpen} title="View Annual Budget"
 					description={`Viewing ${viewRecord.appNo}`} createLabel="Close" viewMode showActions={false}
 					onCreate={() => setIsViewOpen(false)} form={<div />}
 					preview={

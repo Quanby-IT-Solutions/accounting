@@ -11,18 +11,21 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { extractAppRoleOrDefault, extractUserId } from "@/core/lib/app-access"
+import { Button } from "@/core/components/ui/button"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { UserStoryModal } from "@/features/gam/components/user-story-modal"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import { authClient } from "@/services/better-auth/auth-client"
 
 /* ─── Types matching PPMP 2015 Excel format ─── */
 
-type PpmpStatus = "Draft" | "For Head Approval" | "Consolidated"
+type PpmpStatus = "Draft" | "For City Council Approval" | "Consolidated"
 
 type MonthSchedule = {
 	jan: boolean; feb: boolean; mar: boolean; apr: boolean; may: boolean; jun: boolean
@@ -44,6 +47,8 @@ type PpmpRecord = {
 	ppmpNo: string
 	endUserUnit: string
 	fiscalYear: string
+	createdById?: string | null
+	createdByName?: string | null
 	preparedBy: string
 	preparedByDesignation: string
 	submittedBy: string
@@ -129,6 +134,10 @@ function extractName(user: unknown): string | null {
 	return typeof name === "string" && name.trim().length > 0 ? name.trim() : null
 }
 
+function slugifyName(value: string) {
+	return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+}
+
 let ppmpCounter = 13
 function generatePpmpNo(fiscalYear: string) {
 	return `PPMP-${fiscalYear}-${String(ppmpCounter++).padStart(4, "0")}`
@@ -136,6 +145,23 @@ function generatePpmpNo(fiscalYear: string) {
 
 function safeSchedule(s: MonthSchedule | undefined): MonthSchedule {
 	return s ?? { ...EMPTY_SCHEDULE }
+}
+
+function normalizePpmpStatus(status: string): PpmpStatus {
+	if (status === "For Head Approval") return "For City Council Approval"
+	if (status === "For City Council Approval" || status === "Consolidated") return status
+	return "Draft"
+}
+
+function normalizePpmpRecord(record: PpmpRecord): PpmpRecord {
+	return {
+		...record,
+		status: normalizePpmpStatus(record.status),
+		items: record.items.map(item => ({
+			...item,
+			schedule: safeSchedule(item.schedule),
+		})),
+	}
 }
 
 function scheduleLabel(s: MonthSchedule | undefined) {
@@ -156,9 +182,10 @@ const PREFILL_PPMP_ITEMS: PpmpItem[] = [
 const PPMP_SEED_DATA: PpmpRecord[] = [
 	{
 		id: "seed-ppmp-1", ppmpNo: "PPMP-2026-0001", endUserUnit: "General Services Division",
-		fiscalYear: "2026", preparedBy: "Juan Dela Cruz", preparedByDesignation: "PMO III",
+		createdById: "HSI-user-4", createdByName: "Maria Lopez",
+		fiscalYear: "2026", preparedBy: "Maria Lopez", preparedByDesignation: "Administrative Aide",
 		submittedBy: "Ricardo Reyes", submittedByDesignation: "Head, General Services Division",
-		status: "Draft", createdAt: new Date("2026-01-10T08:00:00").toISOString(),
+		status: "Consolidated", createdAt: new Date("2026-01-10T08:00:00").toISOString(),
 		items: [
 			{ id: "si-1a", code: "200-01", generalDescription: "Bond Paper (A4, Substance 20, 500 sheets/ream)", quantitySize: "50 reams", estimatedBudget: "12500", modeOfProcurement: "Shopping (52.1)", schedule: { ...EMPTY_SCHEDULE, jan: true, apr: true, jul: true, oct: true } },
 			{ id: "si-1b", code: "200-02", generalDescription: "Ballpen (Black, 12 pcs/box)", quantitySize: "20 boxes", estimatedBudget: "2400", modeOfProcurement: "Shopping (52.1)", schedule: { ...EMPTY_SCHEDULE, jan: true, jul: true } },
@@ -172,7 +199,7 @@ const PPMP_SEED_DATA: PpmpRecord[] = [
 		id: "seed-ppmp-2", ppmpNo: "PPMP-2026-0002", endUserUnit: "Information Technology Division",
 		fiscalYear: "2026", preparedBy: "Maria Santos", preparedByDesignation: "IT Officer II",
 		submittedBy: "Jose Garcia", submittedByDesignation: "Head, IT Division",
-		status: "For Head Approval", createdAt: new Date("2026-01-15T09:30:00").toISOString(),
+		status: "For City Council Approval", createdAt: new Date("2026-01-15T09:30:00").toISOString(),
 		items: [
 			{ id: "si-2a", code: "300-01", generalDescription: "Desktop Computer (Core i5, 16GB RAM, 512GB SSD, 24\" Monitor)", quantitySize: "10 units", estimatedBudget: "450000", modeOfProcurement: "Competitive Bidding", schedule: { ...EMPTY_SCHEDULE, mar: true, apr: true, may: true } },
 			{ id: "si-2b", code: "300-02", generalDescription: "Uninterruptible Power Supply (1000VA)", quantitySize: "10 units", estimatedBudget: "45000", modeOfProcurement: "Small Value Procurement", schedule: { ...EMPTY_SCHEDULE, apr: true } },
@@ -222,7 +249,7 @@ const PPMP_SEED_DATA: PpmpRecord[] = [
 		id: "seed-ppmp-6", ppmpNo: "PPMP-2026-0006", endUserUnit: "Human Resource Management Division",
 		fiscalYear: "2026", preparedBy: "Carla Reyes", preparedByDesignation: "HRMO II",
 		submittedBy: "Atty. Manuel Torres", submittedByDesignation: "Head, HRMD",
-		status: "For Head Approval", createdAt: new Date("2026-02-10T10:00:00").toISOString(),
+		status: "For City Council Approval", createdAt: new Date("2026-02-10T10:00:00").toISOString(),
 		items: [
 			{ id: "si-6a", code: "200-30", generalDescription: "Expansion Folder (Long, with tab)", quantitySize: "100 pcs", estimatedBudget: "5000", modeOfProcurement: "Shopping (52.1)", schedule: { ...EMPTY_SCHEDULE, jan: true, jul: true } },
 			{ id: "si-6b", code: "200-31", generalDescription: "Filing Cabinet (4-drawer, Metal)", quantitySize: "3 units", estimatedBudget: "36000", modeOfProcurement: "Small Value Procurement", schedule: { ...EMPTY_SCHEDULE, apr: true } },
@@ -256,7 +283,7 @@ const PPMP_SEED_DATA: PpmpRecord[] = [
 		id: "seed-ppmp-9", ppmpNo: "PPMP-2026-0009", endUserUnit: "Claims Division",
 		fiscalYear: "2026", preparedBy: "Fernando Bautista", preparedByDesignation: "Insurance Specialist III",
 		submittedBy: "Luisa Fernandez", submittedByDesignation: "Head, Claims Division",
-		status: "For Head Approval", createdAt: new Date("2026-02-20T10:00:00").toISOString(),
+		status: "For City Council Approval", createdAt: new Date("2026-02-20T10:00:00").toISOString(),
 		items: [
 			{ id: "si-9a", code: "200-60", generalDescription: "Ink Cartridge (Epson L3210 Set)", quantitySize: "10 sets", estimatedBudget: "15000", modeOfProcurement: "Small Value Procurement", schedule: { ...EMPTY_SCHEDULE, feb: true, may: true, aug: true, nov: true } },
 			{ id: "si-9b", code: "200-61", generalDescription: "Paper Fastener (Metal, 50 pcs/box)", quantitySize: "20 boxes", estimatedBudget: "1600", modeOfProcurement: "Shopping (52.1)", schedule: { ...EMPTY_SCHEDULE, jan: true, jul: true } },
@@ -306,7 +333,13 @@ const PPMP_SEED_DATA: PpmpRecord[] = [
 
 export default function Page() {
 	const { data: session } = authClient.useSession()
-	const preparedByName = extractName(session?.user) ?? "End User"
+	const currentRole = extractAppRoleOrDefault(session?.user)
+	const currentUserId = extractUserId(session?.user)
+	const currentUserName = extractName(session?.user)
+	const preparedByName = currentUserName ?? "End User"
+	const canSeeAllRecords =
+		currentRole === "procurement_bac_officer" || currentRole === "system_admin"
+	const canCreateRecords = currentRole === "department_user"
 
 	const { value: records, setValue: setRecords, isHydrating: isLoading } = useGamCollectionState<PpmpRecord[]>({
 		moduleKey: "enduser-ppmp",
@@ -315,16 +348,25 @@ export default function Page() {
 	})
 
 	const seededRef = useRef(false)
+	const ownedSeedRef = useRef(false)
 	useEffect(() => {
 		if (isLoading || seededRef.current) return
-		const needsReseed = records.length === 0 || records.some(r => r.items?.some(i => !i.schedule))
+		const needsReseed = records.length === 0
+		const needsNormalization = records.some(
+			r => r.status === "For Head Approval" || r.items?.some(i => !i.schedule)
+		)
 		if (needsReseed) {
 			seededRef.current = true
-			setRecords(PPMP_SEED_DATA)
+			setRecords(PPMP_SEED_DATA.map(normalizePpmpRecord))
+			return
+		}
+		if (needsNormalization) {
+			seededRef.current = true
+			setRecords(prev => prev.map(normalizePpmpRecord))
 		}
 	}, [isLoading, records, setRecords])
 
-	const [statusFilter, setStatusFilter] = useState<PpmpStatus>("Draft")
+	const [statusFilter, setStatusFilter] = useState<PpmpStatus>("Consolidated")
 	const [search, setSearch] = useState("")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
@@ -352,21 +394,81 @@ export default function Page() {
 		setBasicForm(prev => ({ ...prev, preparedBy: preparedByName }))
 	}, [preparedByName])
 
+	const visibleRecords = useMemo(() => {
+		if (canSeeAllRecords) return records
+		return records.filter(record => {
+			if (currentUserId && record.createdById === currentUserId) return true
+			if (currentUserName && record.createdByName === currentUserName) return true
+			return currentUserName ? record.preparedBy === currentUserName : false
+		})
+	}, [canSeeAllRecords, currentUserId, currentUserName, records])
+
+	useEffect(() => {
+		if (
+			isLoading ||
+			ownedSeedRef.current ||
+			canSeeAllRecords ||
+			!canCreateRecords ||
+			!currentUserName ||
+			visibleRecords.length > 0
+		) {
+			return
+		}
+
+		const ownerKey = currentUserId ?? slugifyName(currentUserName)
+		const ownedSeedId = `seed-ppmp-owned-${ownerKey}`
+		if (records.some(record => record.id === ownedSeedId)) return
+
+		ownedSeedRef.current = true
+		setRecords(prev => [
+			...prev,
+			{
+				id: ownedSeedId,
+				ppmpNo: `PPMP-${CURRENT_YEAR}-0999`,
+				endUserUnit: "General Services Division",
+				fiscalYear: String(CURRENT_YEAR),
+				createdById: currentUserId,
+				createdByName: currentUserName,
+				preparedBy: currentUserName,
+				preparedByDesignation: "Administrative Aide",
+				submittedBy: "Ricardo Reyes",
+				submittedByDesignation: "Head, General Services Division",
+				status: "Draft",
+				status: "Consolidated",
+				items: PREFILL_PPMP_ITEMS.map((item, index) => ({
+					...item,
+					id: `${ownedSeedId}-item-${index + 1}`,
+					schedule: { ...item.schedule },
+				})),
+				createdAt: new Date(`${CURRENT_YEAR}-01-10T08:00:00`).toISOString(),
+			},
+		])
+	}, [
+		canCreateRecords,
+		canSeeAllRecords,
+		currentUserId,
+		currentUserName,
+		isLoading,
+		records,
+		setRecords,
+		visibleRecords.length,
+	])
+
 	const metrics = useMemo(() => ({
-		total: records.length,
-		draft: records.filter(r => r.status === "Draft").length,
-		forHeadApproval: records.filter(r => r.status === "For Head Approval").length,
-		consolidated: records.filter(r => r.status === "Consolidated").length,
-	}), [records])
+		total: visibleRecords.length,
+		draft: visibleRecords.filter(r => r.status === "Draft").length,
+		forCityCouncilApproval: visibleRecords.filter(r => r.status === "For City Council Approval").length,
+		consolidated: visibleRecords.filter(r => r.status === "Consolidated").length,
+	}), [visibleRecords])
 
 	const filteredRecords = useMemo(() => {
-		return records.filter(r => {
+		return visibleRecords.filter(r => {
 			const matchStatus = r.status === statusFilter
 			const text = `${r.ppmpNo} ${r.endUserUnit}`.toLowerCase()
 			const matchSearch = search.trim().length === 0 || text.includes(search.toLowerCase())
 			return matchStatus && matchSearch
 		})
-	}, [records, statusFilter, search])
+	}, [visibleRecords, statusFilter, search])
 
 	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
 	const paginatedRecords = useMemo(() => {
@@ -467,6 +569,8 @@ export default function Page() {
 				ppmpNo: generatePpmpNo(basicForm.fiscalYear),
 				endUserUnit: basicForm.endUserUnit.trim(),
 				fiscalYear: basicForm.fiscalYear,
+				createdById: currentUserId,
+				createdByName: currentUserName,
 				preparedBy: preparedByName,
 				preparedByDesignation: basicForm.preparedByDesignation.trim(),
 				submittedBy: basicForm.submittedBy.trim(),
@@ -558,7 +662,7 @@ export default function Page() {
 
 	function submitRecord(id: string) {
 		setRecords(prev =>
-			prev.map(r => (r.id === id ? { ...r, status: "For Head Approval" } : r))
+			prev.map(r => (r.id === id ? { ...r, status: "For City Council Approval" } : r))
 		)
 	}
 
@@ -568,20 +672,36 @@ export default function Page() {
 
 	/* ─── Sub-components ─── */
 
-	const headerContent = (
+	const headerContent = canCreateRecords ? (
 		<ModuleHeaderActions
 			createLabel="Create PPMP"
 			onCreate={openCreateModal}
 			storyTitle="PPMP User Stories"
-			story="As an End User, I want to create and manage Project Procurement Management Plans (PPMP) so that procurement needs are planned and submitted for approval."
+			story="As an End User, I want to create and manage Project Procurement Management Plans (PPMP) so that procurement needs are planned and submitted for City Council approval."
 			regulatoryBasis="RA 9184 and its IRR — agencies are required to prepare PPMP as basis for the Annual Procurement Plan."
 			acceptanceChecks={[
 				"End user can create PPMP with end-user/unit, fiscal year, PAP items with monthly schedule.",
-				"Status workflow: Draft → For Head Approval → Consolidated.",
+				"Status workflow: Draft → For City Council Approval → Consolidated.",
 				"Metric cards show totals per status.",
 				"Table is searchable and paginable.",
 			]}
 		/>
+	) : (
+		<div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
+			<UserStoryModal
+				title="PPMP User Stories"
+				story="As a Procurement Officer, I want to review PPMP submissions from all departments so that I can consolidate procurement requirements and prepare the APP."
+				regulatoryBasis="RA 9184 and its IRR — agencies are required to prepare PPMP as basis for the Annual Procurement Plan."
+				acceptanceChecks={[
+					"Procurement officer can view PPMP submissions from all departments.",
+					"Department end users only see their own PPMP records.",
+					"Draft management remains limited to the record owner.",
+				]}
+			/>
+			<Button type="button" variant="outline" disabled>
+				Viewing All Department PPMP
+			</Button>
+		</div>
 	)
 
 	function ScheduleCheckboxes({ value, onChange }: { value: MonthSchedule; onChange: (s: MonthSchedule) => void }) {
@@ -802,19 +922,19 @@ export default function Page() {
 
 	if (isLoading) {
 		return (
-			<PsmsModulePage title="PPMP" description="Project Procurement Management Plan — create and submit for head approval." headerChildren={headerContent}>
+			<PsmsModulePage title="Budget Planning" description="Create and submit department budget planning records for City Council approval." headerChildren={headerContent}>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
 	}
 
 	return (
-		<PsmsModulePage title="PPMP" description="Project Procurement Management Plan — create and submit for head approval." headerChildren={headerContent}>
+		<PsmsModulePage title="Budget Planning" description="Create and submit department budget planning records for City Council approval." headerChildren={headerContent}>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard label="Total PPMP" value={metrics.total} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} />
 					<ModuleMetricCard label="Draft" value={metrics.draft} icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />} />
-					<ModuleMetricCard label="For Head Approval" value={metrics.forHeadApproval} icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />} />
+					<ModuleMetricCard label="For City Council Approval" value={metrics.forCityCouncilApproval} icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />} />
 					<ModuleMetricCard label="Consolidated" value={metrics.consolidated} icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />} />
 				</div>
 
@@ -825,7 +945,7 @@ export default function Page() {
 							onValueChange={value => setStatusFilter(value as PpmpStatus)}
 							items={[
 								{ value: "Draft", label: "Draft", count: metrics.draft },
-								{ value: "For Head Approval", label: "For Head Approval", count: metrics.forHeadApproval },
+								{ value: "For City Council Approval", label: "For City Council Approval", count: metrics.forCityCouncilApproval },
 								{ value: "Consolidated", label: "Consolidated", count: metrics.consolidated },
 							]}
 						/>
@@ -865,10 +985,27 @@ export default function Page() {
 											<DataTableRowActions
 												row={record}
 												onView={r => { setViewRecord(r); setIsViewOpen(true) }}
-												onEdit={record.status === "Draft" ? openEditModal : undefined}
-												onDelete={record.status === "Draft" ? r => deleteRecord(r.id) : undefined}
+												onEdit={
+													canCreateRecords &&
+													record.status === "Draft" &&
+													((currentUserId && record.createdById === currentUserId) ||
+														(!record.createdById && currentUserName && record.preparedBy === currentUserName))
+														? openEditModal
+														: undefined
+												}
+												onDelete={
+													canCreateRecords &&
+													record.status === "Draft" &&
+													((currentUserId && record.createdById === currentUserId) ||
+														(!record.createdById && currentUserName && record.preparedBy === currentUserName))
+														? r => deleteRecord(r.id)
+														: undefined
+												}
 												customActions={
-													record.status === "Draft"
+													canCreateRecords &&
+													record.status === "Draft" &&
+													((currentUserId && record.createdById === currentUserId) ||
+														(!record.createdById && currentUserName && record.preparedBy === currentUserName))
 														? [{ label: "Submit", onClick: r => submitRecord(r.id) }]
 														: []
 												}

@@ -20,14 +20,18 @@ import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import { useFinanceModuleRecordsQuery } from "@/features/finance-core/api/use-finance-module"
 import { WorkflowRibbon } from "@/features/lgu/components/workflow-ribbon"
+import {
+	useReconciliationItemsQuery,
+	useReconciliationSessionsQuery,
+} from "@/features/reconciliation/api/use-reconciliation"
 
 const YEAR_END_STEPS = [
 	{
 		title: "Final Expenditure and Revenue Reconciliation",
 		description:
 			"All expenditure reports and revenue collections for the fiscal year are reviewed and reconciled. Unposted or unverified entries are resolved before year-end closing.",
-		actionLabel: "Open Expenditure Reports",
-		actionHref: "/lgu/fms/expenditure-reports" as Route,
+		actionLabel: "Open Reconciliation Module",
+		actionHref: "/accounting/reconciliation" as Route,
 	},
 	{
 		title: "Final Financial Statement Preparation",
@@ -66,11 +70,35 @@ export default function Page() {
 		{},
 		canOpenWorkspace && !isPending
 	)
+	const { data: reconciliationSessions } = useReconciliationSessionsQuery(
+		undefined,
+		canOpenWorkspace && !isPending
+	)
+	const activeReconciliationSession =
+		reconciliationSessions?.find(session => session.status === "InProgress") ??
+		reconciliationSessions?.[0] ??
+		null
+	const { data: reconciliationItems } = useReconciliationItemsQuery(
+		activeReconciliationSession ? { sessionId: activeReconciliationSession.id } : undefined,
+		Boolean(activeReconciliationSession) && canOpenWorkspace && !isPending
+	)
 
 	const auditedExpenditures = expenditureReports?.filter(r => r.status === "Audited").length ?? 0
 	const auditedCollections = revenueCollections?.filter(r => r.status === "Audited").length ?? 0
+	const reconciliationSessionCount = reconciliationSessions?.length ?? 0
+	const unresolvedItems =
+		reconciliationItems?.filter(
+			item =>
+				item.matchStatus === "Unmatched" ||
+				item.matchStatus === "Partial" ||
+				item.matchStatus === "Flagged"
+		).length ??
+		(activeReconciliationSession
+			? activeReconciliationSession.unmatchedItems +
+				activeReconciliationSession.partialItems +
+				activeReconciliationSession.flaggedItems
+			: 0)
 	const totalAuditReports = auditReports?.length ?? 0
-	const closedAuditReports = auditReports?.filter(r => r.status === "Audited").length ?? 0
 
 	if (isPending) {
 		return (
@@ -110,6 +138,12 @@ export default function Page() {
 					>
 						Open Audit Reports
 					</Button>
+					<Button
+						variant="outline"
+						render={<Link href={"/accounting/reconciliation" as Route} />}
+					>
+						Open Reconciliation Module
+					</Button>
 				</div>
 			}
 		>
@@ -137,13 +171,13 @@ export default function Page() {
 						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Audit Reports"
-						value={totalAuditReports > 0 ? totalAuditReports : "—"}
+						label="Reconciliation Sessions"
+						value={reconciliationSessionCount > 0 ? reconciliationSessionCount : "—"}
 						icon={<HugeiconsIcon icon={Archive01Icon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Closed Audits"
-						value={closedAuditReports > 0 ? closedAuditReports : "—"}
+						label="Open Exceptions"
+						value={unresolvedItems > 0 ? unresolvedItems : totalAuditReports > 0 ? 0 : "—"}
 						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
 					/>
 				</div>
@@ -176,7 +210,8 @@ export default function Page() {
 						</p>
 						<p>
 							The FMS facilitates the external audit process by providing the Commission on Audit with
-							complete transaction histories, budget utilization reports, and all supporting documents.
+							complete transaction histories, budget utilization reports, reconciliation exceptions,
+							and all supporting documents.
 						</p>
 						<p>
 							The fiscal period is formally closed in the system after audit clearance is obtained,

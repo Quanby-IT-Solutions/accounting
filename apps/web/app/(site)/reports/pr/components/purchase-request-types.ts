@@ -24,6 +24,14 @@ export type PrRecord = {
 	requestedBy: string
 	designation: string
 	approvedBy: string
+	ppmpNo?: string
+	appNo?: string
+	appItemId?: string
+	appItemCode?: string
+	allocationReferenceNo?: string
+	fundReleaseReferenceNo?: string
+	releasedBudgetAmount?: string
+	reservedAmount?: string
 	items: PrItem[]
 	status: PrStatus
 	createdAt: string
@@ -41,6 +49,14 @@ export type PrBasicForm = {
 	requestedBy: string
 	designation: string
 	approvedBy: string
+	ppmpNo?: string
+	appNo?: string
+	appItemId?: string
+	appItemCode?: string
+	allocationReferenceNo?: string
+	fundReleaseReferenceNo?: string
+	releasedBudgetAmount?: string
+	reservedAmount?: string
 }
 
 export type PrItemDraft = {

@@ -48,9 +48,14 @@ const QUICK_LOGIN_ACCOUNTS = [
 		email: "rafael.castro@hsi.gov.ph",
 	},
 	{
-		label: "Procurement Officer",
+		label: "City Council",
 		name: "Lisa Garcia",
 		email: "lisa.garcia@hsi.gov.ph",
+	},
+	{
+		label: "Departments Enduser",
+		name: "Maria Lopez",
+		email: "maria.lopez@hsi.gov.ph",
 	},
 	{
 		label: "Internal Auditor",

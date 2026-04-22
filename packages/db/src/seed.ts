@@ -751,11 +751,11 @@ const userSecurityStateById: Record<string, UserSecurityState> = {
 	[`${DATA_PREFIX}-user-4`]: {
 		failedLoginCount: 0,
 		lockedAt: null,
-		lastLoginAt: plusDays(-120),
-		dormantFlaggedAt: plusDays(-2),
-		passwordExpiresAt: plusDays(-5),
-		mustChangePassword: true,
-		isSuspended: true,
+		lastLoginAt: plusDays(-2),
+		dormantFlaggedAt: null,
+		passwordExpiresAt: plusDays(45),
+		mustChangePassword: false,
+		isSuspended: false,
 	},
 	[`${DATA_PREFIX}-user-5`]: {
 		failedLoginCount: 0,
@@ -791,7 +791,7 @@ const userSecurityStateById: Record<string, UserSecurityState> = {
 		dormantFlaggedAt: null,
 		passwordExpiresAt: plusDays(12),
 		mustChangePassword: false,
-		isSuspended: true,
+		isSuspended: false,
 	},
 	[`${DATA_PREFIX}-user-9`]: {
 		failedLoginCount: 0,
@@ -2417,7 +2417,151 @@ const budgetProposalSeedRecords = createFinanceSeedSuite({
 			remarks: "Replacement of aging office devices",
 		},
 	],
-})
+}).map(record => {
+	if (record.referenceNo === `BP-${currentFiscalYear}-0001`) {
+		return {
+			...record,
+			title: "Annual Budget Proposal — General Services Division",
+			departmentName: "General Services Division",
+			sourceDocumentType: "APP",
+			sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+			remarks: `Prepared from consolidated PPMP-${currentFiscalYear}-0001 under approved APP-${currentFiscalYear}-0001.`,
+		}
+	}
+
+	return record
+}).concat([
+	{
+		referenceNo: `BP-${currentFiscalYear}-0006`,
+		title: "Annual Budget Proposal — Information Technology Division",
+		departmentId: departmentRows[4]?.id,
+		departmentName: "Information Technology Division",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: budgetOfficerName,
+		preparedByDesignation: "Budget Officer",
+		reviewedBy: accountingOfficerName,
+		reviewedByDesignation: "Accounting Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "APP",
+		sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+		status: "Approved",
+		remarks: `Prepared from consolidated PPMP-${currentFiscalYear}-0002 under approved APP-${currentFiscalYear}-0001.`,
+		submittedAt: plusDays(-14),
+		approvedAt: plusDays(-11),
+		createdById: budgetOfficerId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-16),
+		updatedAt: plusDays(-11),
+		lineItems: [
+			{
+				accountCode: "10605030",
+				particulars: "ICT Equipment and Accessories",
+				amount: "120000.00",
+				quarter: "Q2",
+				fundSource: "General Fund",
+				remarks: `Seeded from PPMP-${currentFiscalYear}-0002`,
+			},
+		],
+	},
+	{
+		referenceNo: `BP-${currentFiscalYear}-0007`,
+		title: "Annual Budget Proposal — Administrative Division",
+		departmentId: departmentRows[2]?.id,
+		departmentName: "Administrative Division",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: budgetOfficerName,
+		preparedByDesignation: "Budget Officer",
+		reviewedBy: accountingOfficerName,
+		reviewedByDesignation: "Accounting Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "APP",
+		sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+		status: "Approved",
+		remarks: `Prepared from consolidated PPMP-${currentFiscalYear}-0003 under approved APP-${currentFiscalYear}-0001.`,
+		submittedAt: plusDays(-13),
+		approvedAt: plusDays(-10),
+		createdById: budgetOfficerId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-15),
+		updatedAt: plusDays(-10),
+		lineItems: [
+			{
+				accountCode: "50203990",
+				particulars: "Administrative and Janitorial Support Items",
+				amount: "45000.00",
+				quarter: "Q2",
+				fundSource: "General Fund",
+				remarks: `Seeded from PPMP-${currentFiscalYear}-0003`,
+			},
+		],
+	},
+	{
+		referenceNo: `BP-${currentFiscalYear}-0008`,
+		title: "Annual Budget Proposal — Health and Safety Unit",
+		departmentName: "Health and Safety Unit",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: budgetOfficerName,
+		preparedByDesignation: "Budget Officer",
+		reviewedBy: accountingOfficerName,
+		reviewedByDesignation: "Accounting Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "APP",
+		sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+		status: "Approved",
+		remarks: `Prepared from consolidated PPMP-${currentFiscalYear}-0004 under approved APP-${currentFiscalYear}-0001.`,
+		submittedAt: plusDays(-12),
+		approvedAt: plusDays(-9),
+		createdById: budgetOfficerId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-14),
+		updatedAt: plusDays(-9),
+		lineItems: [
+			{
+				accountCode: "50203090",
+				particulars: "Health, safety, and emergency supplies",
+				amount: "33700.00",
+				quarter: "Q2",
+				fundSource: "General Fund",
+				remarks: `Seeded from PPMP-${currentFiscalYear}-0004`,
+			},
+		],
+	},
+	{
+		referenceNo: `BP-${currentFiscalYear}-0009`,
+		title: "Annual Budget Proposal — Finance Division",
+		departmentName: "Finance Division",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: budgetOfficerName,
+		preparedByDesignation: "Budget Officer",
+		reviewedBy: accountingOfficerName,
+		reviewedByDesignation: "Accounting Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "APP",
+		sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+		status: "Approved",
+		remarks: `Prepared from consolidated PPMP-${currentFiscalYear}-0005 under approved APP-${currentFiscalYear}-0001.`,
+		submittedAt: plusDays(-11),
+		approvedAt: plusDays(-8),
+		createdById: budgetOfficerId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-13),
+		updatedAt: plusDays(-8),
+		lineItems: [
+			{
+				accountCode: "50203010",
+				particulars: "Finance operations supplies and materials",
+				amount: "25600.00",
+				quarter: "Q3",
+				fundSource: "General Fund",
+				remarks: `Seeded from PPMP-${currentFiscalYear}-0005`,
+			},
+		],
+	},
+])
 
 const budgetAllocationSeedRecords = createFinanceSeedSuite({
 	prefix: "BA",
@@ -2459,7 +2603,185 @@ const budgetAllocationSeedRecords = createFinanceSeedSuite({
 	extraFactory: ({ index }) => ({
 		sourceProposalRef: budgetProposalSeedRecords[index]?.referenceNo,
 	}),
-})
+}).map(record => {
+	if (record.referenceNo === `BA-${currentFiscalYear}-0001`) {
+		return {
+			...record,
+			title: "Budget Allocation — Administrative Division — For Review",
+			departmentId: departmentRows[2]?.id,
+			departmentName: departmentRows[2]?.name ?? "Administrative Division",
+			sourceDocumentType: "APP",
+			sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+			status: "For Review" as const,
+			remarks: `Budget allocation queued for release based on approved APP-${currentFiscalYear}-0001.`,
+			approvedAt: undefined,
+			releasedAt: undefined,
+		}
+	}
+
+	if (record.referenceNo === `BA-${currentFiscalYear}-0002`) {
+		return {
+			...record,
+			title: "Budget Allocation — General Services Division — Released",
+			departmentId: departmentRows[0]?.id,
+			departmentName: "General Services Division",
+			sourceDocumentType: "APP",
+			sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+			remarks: `Released budget allocation supporting consolidated PPMP-${currentFiscalYear}-0001 and approved APP-${currentFiscalYear}-0001.`,
+			lineItems: [
+				{
+					accountCode: "50203010",
+					particulars: "Common-Use Office Supplies",
+					amount: "30000.00",
+					quarter: "Q1",
+					fundSource: "General Fund",
+					remarks: "Released department budget for General Services Division",
+				},
+			],
+		}
+	}
+
+	return record
+}).concat([
+	{
+		referenceNo: `BA-${currentFiscalYear}-0006`,
+		title: "Budget Allocation — Information Technology Division — Released",
+		departmentId: departmentRows[4]?.id,
+		departmentName: "Information Technology Division",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: accountingOfficerName,
+		preparedByDesignation: "Accounting Officer",
+		reviewedBy: budgetOfficerName,
+		reviewedByDesignation: "Budget Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "APP",
+		sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+		status: "Released",
+		remarks: `Released budget allocation supporting consolidated PPMP-${currentFiscalYear}-0002 and approved APP-${currentFiscalYear}-0001.`,
+		submittedAt: plusDays(-12),
+		approvedAt: plusDays(-10),
+		releasedAt: plusDays(-8),
+		createdById: preparerUserId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-14),
+		updatedAt: plusDays(-8),
+		sourceProposalRef: `BP-${currentFiscalYear}-0006`,
+		lineItems: [
+			{
+				accountCode: "10605030",
+				particulars: "ICT Equipment and Accessories",
+				amount: "120000.00",
+				quarter: "Q2",
+				fundSource: "General Fund",
+				remarks: "Released department budget for Information Technology Division",
+			},
+		],
+	},
+	{
+		referenceNo: `BA-${currentFiscalYear}-0007`,
+		title: "Budget Allocation — Administrative Division — Released",
+		departmentId: departmentRows[2]?.id,
+		departmentName: "Administrative Division",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: accountingOfficerName,
+		preparedByDesignation: "Accounting Officer",
+		reviewedBy: budgetOfficerName,
+		reviewedByDesignation: "Budget Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "APP",
+		sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+		status: "Released",
+		remarks: `Released budget allocation supporting consolidated PPMP-${currentFiscalYear}-0003 and approved APP-${currentFiscalYear}-0001.`,
+		submittedAt: plusDays(-11),
+		approvedAt: plusDays(-9),
+		releasedAt: plusDays(-7),
+		createdById: preparerUserId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-13),
+		updatedAt: plusDays(-7),
+		sourceProposalRef: `BP-${currentFiscalYear}-0007`,
+		lineItems: [
+			{
+				accountCode: "50203990",
+				particulars: "Administrative and Janitorial Support Items",
+				amount: "45000.00",
+				quarter: "Q2",
+				fundSource: "General Fund",
+				remarks: "Released department budget for Administrative Division",
+			},
+		],
+	},
+	{
+		referenceNo: `BA-${currentFiscalYear}-0008`,
+		title: "Budget Allocation — Health and Safety Unit — Released",
+		departmentName: "Health and Safety Unit",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: accountingOfficerName,
+		preparedByDesignation: "Accounting Officer",
+		reviewedBy: budgetOfficerName,
+		reviewedByDesignation: "Budget Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "APP",
+		sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+		status: "Released",
+		remarks: `Released budget allocation supporting consolidated PPMP-${currentFiscalYear}-0004 and approved APP-${currentFiscalYear}-0001.`,
+		submittedAt: plusDays(-10),
+		approvedAt: plusDays(-8),
+		releasedAt: plusDays(-6),
+		createdById: preparerUserId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-12),
+		updatedAt: plusDays(-6),
+		sourceProposalRef: `BP-${currentFiscalYear}-0008`,
+		lineItems: [
+			{
+				accountCode: "50203090",
+				particulars: "Health, safety, and emergency supplies",
+				amount: "33700.00",
+				quarter: "Q2",
+				fundSource: "General Fund",
+				remarks: "Released department budget for Health and Safety Unit",
+			},
+		],
+	},
+	{
+		referenceNo: `BA-${currentFiscalYear}-0009`,
+		title: "Budget Allocation — Finance Division — Released",
+		departmentName: "Finance Division",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: accountingOfficerName,
+		preparedByDesignation: "Accounting Officer",
+		reviewedBy: budgetOfficerName,
+		reviewedByDesignation: "Budget Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "APP",
+		sourceDocumentNo: `APP-${currentFiscalYear}-0001`,
+		status: "Released",
+		remarks: `Released budget allocation supporting consolidated PPMP-${currentFiscalYear}-0005 and approved APP-${currentFiscalYear}-0001.`,
+		submittedAt: plusDays(-9),
+		approvedAt: plusDays(-7),
+		releasedAt: plusDays(-5),
+		createdById: preparerUserId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-11),
+		updatedAt: plusDays(-5),
+		sourceProposalRef: `BP-${currentFiscalYear}-0009`,
+		lineItems: [
+			{
+				accountCode: "50203010",
+				particulars: "Finance operations supplies and materials",
+				amount: "25600.00",
+				quarter: "Q3",
+				fundSource: "General Fund",
+				remarks: "Released department budget for Finance Division",
+			},
+		],
+	},
+])
 
 const fundReleaseSeedRecords = createFinanceSeedSuite({
 	prefix: "FR",
@@ -2504,7 +2826,173 @@ const fundReleaseSeedRecords = createFinanceSeedSuite({
 		sourceAllocationRef: budgetAllocationSeedRecords[index]?.referenceNo,
 		linkedPrNo: `GAM-PR-${fiscalYear}-${String(index + 1).padStart(4, "0")}`,
 	}),
-})
+}).map(record => {
+	if (record.referenceNo === `FR-${currentFiscalYear}-0002`) {
+		return {
+			...record,
+			title: "Fund Release — General Services Division",
+			departmentId: departmentRows[0]?.id,
+			departmentName: "General Services Division",
+			sourceDocumentType: "Budget Allocation",
+			sourceDocumentNo: `BA-${currentFiscalYear}-0002`,
+			sourceAllocationRef: `BA-${currentFiscalYear}-0002`,
+			linkedPrNo: "GAM-PR-2026-0001",
+			remarks: `Released funds for approved APP-${currentFiscalYear}-0001 and seeded PR GAM-PR-2026-0001.`,
+			lineItems: [
+				{
+					accountCode: "50203010",
+					particulars: "Released Office Supplies Budget",
+					amount: "30000.00",
+					quarter: "Q1",
+					fundSource: "General Fund",
+					remarks: "Released funds available to the General Services Division",
+				},
+			],
+		}
+	}
+
+	return record
+}).concat([
+	{
+		referenceNo: `FR-${currentFiscalYear}-0006`,
+		title: "Fund Release — Information Technology Division",
+		departmentId: departmentRows[4]?.id,
+		departmentName: "Information Technology Division",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: accountingOfficerName,
+		preparedByDesignation: "Accounting Officer",
+		reviewedBy: budgetOfficerName,
+		reviewedByDesignation: "Budget Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "Budget Allocation",
+		sourceDocumentNo: `BA-${currentFiscalYear}-0006`,
+		status: "Released",
+		remarks: `Released funds for approved APP-${currentFiscalYear}-0001 covering PPMP-${currentFiscalYear}-0002.`,
+		submittedAt: plusDays(-10),
+		approvedAt: plusDays(-8),
+		releasedAt: plusDays(-6),
+		createdById: preparerUserId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-12),
+		updatedAt: plusDays(-6),
+		sourceAllocationRef: `BA-${currentFiscalYear}-0006`,
+		linkedPrNo: null,
+		lineItems: [
+			{
+				accountCode: "10605030",
+				particulars: "Released ICT Equipment and Accessories Budget",
+				amount: "120000.00",
+				quarter: "Q2",
+				fundSource: "General Fund",
+				remarks: "Released funds available to the Information Technology Division",
+			},
+		],
+	},
+	{
+		referenceNo: `FR-${currentFiscalYear}-0007`,
+		title: "Fund Release — Administrative Division",
+		departmentId: departmentRows[2]?.id,
+		departmentName: "Administrative Division",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: accountingOfficerName,
+		preparedByDesignation: "Accounting Officer",
+		reviewedBy: budgetOfficerName,
+		reviewedByDesignation: "Budget Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "Budget Allocation",
+		sourceDocumentNo: `BA-${currentFiscalYear}-0007`,
+		status: "Released",
+		remarks: `Released funds for approved APP-${currentFiscalYear}-0001 covering PPMP-${currentFiscalYear}-0003.`,
+		submittedAt: plusDays(-9),
+		approvedAt: plusDays(-7),
+		releasedAt: plusDays(-5),
+		createdById: preparerUserId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-11),
+		updatedAt: plusDays(-5),
+		sourceAllocationRef: `BA-${currentFiscalYear}-0007`,
+		lineItems: [
+			{
+				accountCode: "50203990",
+				particulars: "Released Administrative and Janitorial Support Budget",
+				amount: "45000.00",
+				quarter: "Q2",
+				fundSource: "General Fund",
+				remarks: "Released funds available to the Administrative Division",
+			},
+		],
+	},
+	{
+		referenceNo: `FR-${currentFiscalYear}-0008`,
+		title: "Fund Release — Health and Safety Unit",
+		departmentName: "Health and Safety Unit",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: accountingOfficerName,
+		preparedByDesignation: "Accounting Officer",
+		reviewedBy: budgetOfficerName,
+		reviewedByDesignation: "Budget Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "Budget Allocation",
+		sourceDocumentNo: `BA-${currentFiscalYear}-0008`,
+		status: "Released",
+		remarks: `Released funds for approved APP-${currentFiscalYear}-0001 covering PPMP-${currentFiscalYear}-0004.`,
+		submittedAt: plusDays(-8),
+		approvedAt: plusDays(-6),
+		releasedAt: plusDays(-4),
+		createdById: preparerUserId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-10),
+		updatedAt: plusDays(-4),
+		sourceAllocationRef: `BA-${currentFiscalYear}-0008`,
+		lineItems: [
+			{
+				accountCode: "50203090",
+				particulars: "Released Health and Safety Supplies Budget",
+				amount: "33700.00",
+				quarter: "Q2",
+				fundSource: "General Fund",
+				remarks: "Released funds available to the Health and Safety Unit",
+			},
+		],
+	},
+	{
+		referenceNo: `FR-${currentFiscalYear}-0009`,
+		title: "Fund Release — Finance Division",
+		departmentName: "Finance Division",
+		fiscalYear: String(currentFiscalYear),
+		preparedBy: accountingOfficerName,
+		preparedByDesignation: "Accounting Officer",
+		reviewedBy: budgetOfficerName,
+		reviewedByDesignation: "Budget Officer",
+		approvedBy: financeExecutiveName,
+		approvedByDesignation: financeExecutiveDesignation,
+		sourceDocumentType: "Budget Allocation",
+		sourceDocumentNo: `BA-${currentFiscalYear}-0009`,
+		status: "Released",
+		remarks: `Released funds for approved APP-${currentFiscalYear}-0001 covering PPMP-${currentFiscalYear}-0005.`,
+		submittedAt: plusDays(-7),
+		approvedAt: plusDays(-5),
+		releasedAt: plusDays(-3),
+		createdById: preparerUserId,
+		updatedById: approverUserId,
+		createdAt: plusDays(-9),
+		updatedAt: plusDays(-3),
+		sourceAllocationRef: `BA-${currentFiscalYear}-0009`,
+		lineItems: [
+			{
+				accountCode: "50203010",
+				particulars: "Released Finance Operations Budget",
+				amount: "25600.00",
+				quarter: "Q3",
+				fundSource: "General Fund",
+				remarks: "Released funds available to the Finance Division",
+			},
+		],
+	},
+])
 
 const revenueCollectionSources = [
 	"Business Permits",
@@ -2599,6 +3087,32 @@ const expenditureReportSeedRecords = createFinanceSeedSuite({
 		linkedFundReleaseRef: fundReleaseSeedRecords[index]?.referenceNo,
 		linkedPoNo: `GAM-PO-${fiscalYear}-${String(index + 1).padStart(4, "0")}`,
 	}),
+}).map(record => {
+	if (record.referenceNo === `ER-${currentFiscalYear}-0002`) {
+		return {
+			...record,
+			title: "Disbursement Transaction — General Services Division",
+			departmentId: departmentRows[0]?.id,
+			departmentName: departmentRows[0]?.name ?? "General Services Division",
+			sourceDocumentType: "Purchase Request",
+			sourceDocumentNo: "GAM-PR-2026-0001",
+			linkedFundReleaseRef: `FR-${currentFiscalYear}-0002`,
+			linkedPoNo: "PR-DISB-2026-0001",
+			remarks: "Seeded disbursement transaction recorded against released funds for GAM-PR-2026-0001.",
+			lineItems: [
+				{
+					accountCode: "50203010",
+					particulars: "Bond Paper, Ballpens, and Office Supplies",
+					amount: "22940.00",
+					quarter: "Q1",
+					fundSource: "General Fund",
+					remarks: "Auto-recorded seeded disbursement",
+				},
+			],
+		}
+	}
+
+	return record
 })
 
 const auditObservationTypes = [
@@ -3184,33 +3698,6 @@ const purchaseRequestData = [
 	},
 ]
 
-const purchaseRequestStatuses = ["Submitted", "Draft", "Approved", "Submitted", "Draft"] as const
-
-const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
-	prNo: pr.prNo,
-	projectTitle: pr.projectTitle,
-	purpose: pr.purpose,
-	entityName: "HSI Asset Management Division",
-	fundCluster: `101-${i + 1}`,
-	fundSource: "General Fund",
-	fundType: "MOOE",
-	officeSection: defaultOfficeName,
-	responsibilityCenterCode: `RCC-2026-${String(i + 1).padStart(2, "0")}`,
-	status: purchaseRequestStatuses[i % purchaseRequestStatuses.length],
-	requestedById: userRows[3]?.id ?? primaryUserId,
-	approvedById:
-		purchaseRequestStatuses[i % purchaseRequestStatuses.length] === "Approved"
-			? approverUserId
-			: null,
-	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
-	remarks:
-		purchaseRequestStatuses[i % purchaseRequestStatuses.length] === "Approved"
-			? "Approved for procurement"
-			: "Pending role-based approval",
-	createdAt: plusDays(-(i + 1)),
-	updatedAt: plusDays(-(i + 1)),
-}))
-
 const purchaseRequestItemTemplates: Array<
 	Array<{ stockNo: string; unit: string; desc: string; qty: number; unitCost: number }>
 > = [
@@ -3295,6 +3782,52 @@ const purchaseRequestItemTemplates: Array<
 		},
 	],
 ]
+
+const purchaseRequestStatuses = ["Approved", "Draft", "Approved", "Submitted", "Draft"] as const
+
+const purchaseRequestRows = purchaseRequestData.map((pr, i) => ({
+	prNo: pr.prNo,
+	projectTitle:
+		i === 0 ? "Common-Use Office Supplies (General Services Division)" : pr.projectTitle,
+	purpose:
+		i === 0
+			? "Procurement under approved APP-2026-0001 and consolidated PPMP-2026-0001"
+			: pr.purpose,
+	entityName: "HSI",
+	fundCluster: i === 0 ? "Regular Agency Fund" : `101-${i + 1}`,
+	fundSource: i === 0 ? "MOOE" : "General Fund",
+	fundType: i === 0 ? "General Fund" : "MOOE",
+	officeSection: i === 0 ? "General Services Division" : defaultOfficeName,
+	responsibilityCenterCode:
+		i === 0 ? "APP-2026-0001-AI-2026-1" : `RCC-2026-${String(i + 1).padStart(2, "0")}`,
+	status: purchaseRequestStatuses[i % purchaseRequestStatuses.length],
+	requestedById: userRows[3]?.id ?? primaryUserId,
+	approvedById:
+		purchaseRequestStatuses[i % purchaseRequestStatuses.length] === "Approved"
+			? approverUserId
+			: null,
+	officeId: officeRows[i]?.id ?? officeRows[0]?.id ?? null,
+	remarks:
+		i === 0
+			? JSON.stringify({
+				requestedBy: userRows[3]?.name ?? "Maria Lopez",
+				designation: "Administrative Aide",
+				approvedBy: financeExecutiveName,
+				ppmpNo: `PPMP-${currentFiscalYear}-0001`,
+				appNo: `APP-${currentFiscalYear}-0001`,
+				appItemId: "ai-2026-1",
+				appItemCode: "200-01",
+				allocationReferenceNo: `BA-${currentFiscalYear}-0002`,
+				fundReleaseReferenceNo: `FR-${currentFiscalYear}-0002`,
+				releasedBudgetAmount: "30000.00",
+				reservedAmount: computePurchaseRequestTemplateTotal(purchaseRequestItemTemplates[0] ?? []).toFixed(2),
+			})
+			: purchaseRequestStatuses[i % purchaseRequestStatuses.length] === "Approved"
+				? "Approved for procurement"
+				: "Pending role-based approval",
+	createdAt: plusDays(-(i + 1)),
+	updatedAt: plusDays(-(i + 1)),
+}))
 
 function computePurchaseRequestTemplateTotal(items: Array<{ qty: number; unitCost: number }>) {
 	return items.reduce((sum, item) => sum + item.qty * item.unitCost, 0)
@@ -6008,6 +6541,208 @@ const approvalWorkflowRows = [
 	},
 ]
 
+const budgetPlanningCategoryTemplates = {
+	office: [
+		{ code: "200-01", description: "Bond Paper (A4, Substance 20, 500 sheets/ream)", quantitySize: "60 reams", estimatedBudget: 15000, modeOfProcurement: "Shopping (52.1)", months: ["jan", "apr", "jul", "oct"] },
+		{ code: "200-02", description: "Ballpen (Black, 12 pcs/box)", quantitySize: "24 boxes", estimatedBudget: 2880, modeOfProcurement: "Shopping (52.1)", months: ["jan", "jul"] },
+		{ code: "200-03", description: "Folder (Long, Tagboard, 50 pcs/pack)", quantitySize: "12 packs", estimatedBudget: 4200, modeOfProcurement: "Shopping (52.1)", months: ["feb", "aug"] },
+	],
+	it: [
+		{ code: "300-01", description: "Desktop Computer (Core i5, 16GB RAM, 512GB SSD, 24\" Monitor)", quantitySize: "10 units", estimatedBudget: 450000, modeOfProcurement: "Competitive Bidding", months: ["mar", "apr", "may"] },
+		{ code: "300-02", description: "Laptop Computer (Core i7, 16GB RAM, 512GB SSD)", quantitySize: "5 units", estimatedBudget: 375000, modeOfProcurement: "Competitive Bidding", months: ["may", "jun"] },
+		{ code: "300-03", description: "Network Switch (24-port Managed Gigabit)", quantitySize: "4 units", estimatedBudget: 60000, modeOfProcurement: "Small Value Procurement", months: ["jul", "aug"] },
+	],
+	janitorial: [
+		{ code: "210-01", description: "Laundry Detergent Powder (1kg/pack)", quantitySize: "60 packs", estimatedBudget: 4800, modeOfProcurement: "Small Value Procurement", months: ["jan", "apr", "jul", "oct"] },
+		{ code: "210-02", description: "Floor Wax (Liquid, 3.5L/gallon)", quantitySize: "24 gallons", estimatedBudget: 9600, modeOfProcurement: "Small Value Procurement", months: ["mar", "sep"] },
+		{ code: "210-03", description: "Trash Bag (XXL, 10 pcs/pack)", quantitySize: "80 packs", estimatedBudget: 5600, modeOfProcurement: "Shopping (52.1)", months: ["jan", "apr", "jul", "oct"] },
+	],
+	health: [
+		{ code: "400-01", description: "Surgical Face Mask (50 pcs/box)", quantitySize: "40 boxes", estimatedBudget: 10000, modeOfProcurement: "Shopping (52.2)", months: ["jan", "apr", "jul", "oct"] },
+		{ code: "400-02", description: "Alcohol 70% Isopropyl (500ml)", quantitySize: "60 bottles", estimatedBudget: 5700, modeOfProcurement: "Shopping (52.2)", months: ["feb", "jun", "oct"] },
+		{ code: "400-03", description: "First Aid Kit (Complete Set)", quantitySize: "12 sets", estimatedBudget: 18000, modeOfProcurement: "Shopping (52.2)", months: ["mar"] },
+	],
+	finance: [
+		{ code: "220-01", description: "Columnar Notebook (16 columns, 200 pages)", quantitySize: "16 pcs", estimatedBudget: 4800, modeOfProcurement: "Shopping (52.1)", months: ["jan"] },
+		{ code: "220-02", description: "Calculator (12-digit, Desktop)", quantitySize: "8 units", estimatedBudget: 4800, modeOfProcurement: "Shopping (52.1)", months: ["feb"] },
+		{ code: "220-03", description: "Toner Cartridge (HP 85A Compatible)", quantitySize: "8 pcs", estimatedBudget: 16000, modeOfProcurement: "Small Value Procurement", months: ["mar", "sep"] },
+	],
+	facilities: [
+		{ code: "500-01", description: "Paint (Interior, White, 4L/gallon)", quantitySize: "24 gallons", estimatedBudget: 21600, modeOfProcurement: "Small Value Procurement", months: ["may", "jun"] },
+		{ code: "500-02", description: "Electrical Wire (THHN, 3.5mm2, 150m/roll)", quantitySize: "6 rolls", estimatedBudget: 15000, modeOfProcurement: "Small Value Procurement", months: ["jul"] },
+		{ code: "500-03", description: "Plumbing Supplies (PVC Pipe, Fittings, etc.)", quantitySize: "1 lot", estimatedBudget: 18000, modeOfProcurement: "Small Value Procurement", months: ["aug", "sep"] },
+	],
+	field: [
+		{ code: "230-01", description: "Office Chair (Swivel, Mesh Back)", quantitySize: "6 units", estimatedBudget: 45000, modeOfProcurement: "Small Value Procurement", months: ["may"] },
+		{ code: "230-02", description: "Printer Ink Cartridge Set", quantitySize: "10 sets", estimatedBudget: 15000, modeOfProcurement: "Small Value Procurement", months: ["feb", "jun", "oct"] },
+		{ code: "230-03", description: "Portable Document Scanner", quantitySize: "3 units", estimatedBudget: 36000, modeOfProcurement: "Small Value Procurement", months: ["mar", "sep"] },
+	],
+	legal: [
+		{ code: "240-01", description: "Bookbinding Services (Annual Reports)", quantitySize: "50 copies", estimatedBudget: 25000, modeOfProcurement: "Small Value Procurement", months: ["feb", "mar"] },
+		{ code: "240-02", description: "Law Books and Codals (Updated Editions)", quantitySize: "10 sets", estimatedBudget: 50000, modeOfProcurement: "Direct Contracting", months: ["apr"] },
+		{ code: "240-03", description: "Legal Size Envelope (500 pcs/box)", quantitySize: "5 boxes", estimatedBudget: 2500, modeOfProcurement: "Shopping (52.1)", months: ["jan", "jul"] },
+	],
+} as const
+
+const budgetPlanningSeedOwnerId = userRows[3]?.id ?? null
+const budgetPlanningSeedOwnerName = userRows[3]?.name ?? "Maria Lopez"
+
+const budgetPlanningUnits = [
+	{
+		endUserUnit: "General Services Division",
+		preparedBy: userRows[3]?.name ?? "Maria Lopez",
+		preparedByDesignation: "Administrative Aide",
+		submittedBy: "Ricardo Reyes",
+		submittedByDesignation: "Head, General Services Division",
+		category: "office",
+		createdById: budgetPlanningSeedOwnerId,
+		createdByName: budgetPlanningSeedOwnerName,
+	},
+	{ endUserUnit: "Information Technology Division", preparedBy: "Maria Santos", preparedByDesignation: "IT Officer II", submittedBy: "Jose Garcia", submittedByDesignation: "Head, IT Division", category: "it" },
+	{ endUserUnit: "Administrative Division", preparedBy: "Pedro Reyes", preparedByDesignation: "Admin Officer III", submittedBy: "Ana Lim", submittedByDesignation: "Head, Administrative Division", category: "janitorial" },
+	{ endUserUnit: "Health and Safety Unit", preparedBy: "Elena Villanueva", preparedByDesignation: "Nurse II", submittedBy: "Carlos Tan", submittedByDesignation: "Head, Health and Safety Unit", category: "health" },
+	{ endUserUnit: "Finance Division", preparedBy: "Roberto Cruz", preparedByDesignation: "Accountant III", submittedBy: "Lourdes Mendoza", submittedByDesignation: "Head, Finance Division", category: "finance" },
+	{ endUserUnit: "Human Resource Management Division", preparedBy: "Carla Reyes", preparedByDesignation: "HRMO II", submittedBy: "Manuel Torres", submittedByDesignation: "Head, HRMD", category: "office" },
+	{ endUserUnit: "Legal Division", preparedBy: "Beatriz Navarro", preparedByDesignation: "Attorney III", submittedBy: "Ramon Pascual", submittedByDesignation: "Head, Legal Division", category: "legal" },
+	{ endUserUnit: "Planning and Policy Division", preparedBy: "Grace Ong", preparedByDesignation: "Planning Officer III", submittedBy: "Ernesto Villanueva", submittedByDesignation: "Head, Planning and Policy", category: "office" },
+	{ endUserUnit: "Claims Division", preparedBy: "Fernando Bautista", preparedByDesignation: "Insurance Specialist III", submittedBy: "Luisa Fernandez", submittedByDesignation: "Head, Claims Division", category: "finance" },
+	{ endUserUnit: "Underwriting Division", preparedBy: "Diana Santos", preparedByDesignation: "Insurance Specialist IV", submittedBy: "Mark Reyes", submittedByDesignation: "Head, Underwriting Division", category: "office" },
+	{ endUserUnit: "Engineering and Facilities Unit", preparedBy: "Antonio Cruz", preparedByDesignation: "Engineer III", submittedBy: "Patricia Gomez", submittedByDesignation: "Head, Engineering Unit", category: "facilities" },
+	{ endUserUnit: "Regional Field Office - NCR", preparedBy: "Cristina Aquino", preparedByDesignation: "Regional Coordinator", submittedBy: "Roberto Santiago", submittedByDesignation: "Regional Director", category: "field" },
+	{ endUserUnit: "Regional Field Office - South Luzon", preparedBy: "Mila de Leon", preparedByDesignation: "Regional Coordinator", submittedBy: "Arnel Bautista", submittedByDesignation: "Regional Director", category: "field" },
+	{ endUserUnit: "Regional Field Office - Visayas", preparedBy: "Rhea Abad", preparedByDesignation: "Regional Coordinator", submittedBy: "Gilbert Ramos", submittedByDesignation: "Regional Director", category: "field" },
+	{ endUserUnit: "Regional Field Office - Mindanao", preparedBy: "Jonas Javier", preparedByDesignation: "Regional Coordinator", submittedBy: "Nestor Flores", submittedByDesignation: "Regional Director", category: "field" },
+	{ endUserUnit: "Procurement Management Unit", preparedBy: "Liza Romero", preparedByDesignation: "Procurement Officer II", submittedBy: "Rogelio Sy", submittedByDesignation: "Head, Procurement Unit", category: "office" },
+	{ endUserUnit: "Accounting Operations Unit", preparedBy: "Helen Ramos", preparedByDesignation: "Accountant II", submittedBy: "Marlon Dizon", submittedByDesignation: "Head, Accounting Operations", category: "finance" },
+	{ endUserUnit: "Budget Office", preparedBy: "Rica Tolentino", preparedByDesignation: "Budget Officer II", submittedBy: "Sergio Lim", submittedByDesignation: "Head, Budget Office", category: "finance" },
+	{ endUserUnit: "Records and Archives Unit", preparedBy: "Mona Perez", preparedByDesignation: "Records Officer II", submittedBy: "Victor Tan", submittedByDesignation: "Head, Records Unit", category: "office" },
+	{ endUserUnit: "Operations Support Unit", preparedBy: "Paolo Reyes", preparedByDesignation: "Operations Officer II", submittedBy: "Lorna Gamboa", submittedByDesignation: "Head, Operations Support", category: "office" },
+] as const
+
+function createBudgetPlanningSchedule(months: readonly string[]) {
+	const schedule = {
+		jan: false,
+		feb: false,
+		mar: false,
+		apr: false,
+		may: false,
+		jun: false,
+		jul: false,
+		aug: false,
+		sep: false,
+		oct: false,
+		nov: false,
+		dec: false,
+	}
+	for (const month of months) {
+		if (month in schedule) {
+			schedule[month as keyof typeof schedule] = true
+		}
+	}
+	return schedule
+}
+
+function buildBudgetPlanningSeedRows() {
+	return budgetPlanningUnits.map((unit, index) => {
+		if (index === 0) {
+			return {
+				id: "seed-ppmp-1",
+				ppmpNo: `PPMP-${currentFiscalYear}-0001`,
+				endUserUnit: unit.endUserUnit,
+				fiscalYear: String(currentFiscalYear),
+				createdById: unit.createdById ?? budgetPlanningSeedOwnerId,
+				createdByName: unit.createdByName ?? budgetPlanningSeedOwnerName,
+				preparedBy: unit.preparedBy,
+				preparedByDesignation: unit.preparedByDesignation,
+				submittedBy: unit.submittedBy,
+				submittedByDesignation: unit.submittedByDesignation,
+				status: "Consolidated",
+				createdAt: new Date(`${currentFiscalYear}-01-10T08:00:00`).toISOString(),
+				items: [
+					{ id: "seed-ppmp-1-item-1", code: "200-01", generalDescription: "Bond Paper (A4, Substance 20, 500 sheets/ream)", quantitySize: "50 reams", estimatedBudget: "12500", modeOfProcurement: "Shopping (52.1)", schedule: createBudgetPlanningSchedule(["jan", "apr", "jul", "oct"]) },
+					{ id: "seed-ppmp-1-item-2", code: "200-02", generalDescription: "Ballpen (Black, 12 pcs/box)", quantitySize: "20 boxes", estimatedBudget: "2400", modeOfProcurement: "Shopping (52.1)", schedule: createBudgetPlanningSchedule(["jan", "jul"]) },
+					{ id: "seed-ppmp-1-item-3", code: "200-03", generalDescription: "Stapler with Staple Wire (Heavy Duty)", quantitySize: "5 pieces", estimatedBudget: "1750", modeOfProcurement: "Shopping (52.1)", schedule: createBudgetPlanningSchedule(["feb"]) },
+					{ id: "seed-ppmp-1-item-4", code: "200-04", generalDescription: "Folder (Long, Tagboard, 50 pcs/pack)", quantitySize: "10 packs", estimatedBudget: "3500", modeOfProcurement: "Shopping (52.1)", schedule: createBudgetPlanningSchedule(["mar", "sep"]) },
+					{ id: "seed-ppmp-1-item-5", code: "200-05", generalDescription: "Binder Clip (Large, 12 pcs/box)", quantitySize: "15 boxes", estimatedBudget: "1350", modeOfProcurement: "Shopping (52.1)", schedule: createBudgetPlanningSchedule(["jan", "apr", "jul", "oct"]) },
+					{ id: "seed-ppmp-1-item-6", code: "200-06", generalDescription: "Correction Tape (12m)", quantitySize: "24 pcs", estimatedBudget: "1440", modeOfProcurement: "Shopping (52.1)", schedule: createBudgetPlanningSchedule(["feb", "aug"]) },
+				],
+			}
+		}
+
+		const templates = budgetPlanningCategoryTemplates[unit.category]
+		return {
+			id: `seed-ppmp-${index + 1}`,
+			ppmpNo: `PPMP-${currentFiscalYear}-${String(index + 1).padStart(4, "0")}`,
+			endUserUnit: unit.endUserUnit,
+			fiscalYear: String(currentFiscalYear),
+			createdById: unit.createdById ?? budgetPlanningSeedOwnerId,
+			createdByName: unit.createdByName ?? budgetPlanningSeedOwnerName,
+			preparedBy: unit.preparedBy,
+			preparedByDesignation: unit.preparedByDesignation,
+			submittedBy: unit.submittedBy,
+			submittedByDesignation: unit.submittedByDesignation,
+			status: "Consolidated",
+			createdAt: plusDays(-(40 - index)).toISOString(),
+			items: templates.map((template, templateIndex) => ({
+				id: `seed-ppmp-${index + 1}-item-${templateIndex + 1}`,
+				code: template.code,
+				generalDescription: template.description,
+				quantitySize: template.quantitySize,
+				estimatedBudget: String(template.estimatedBudget),
+				modeOfProcurement: template.modeOfProcurement,
+				schedule: createBudgetPlanningSchedule(template.months),
+			})),
+		}
+	})
+}
+
+function buildAnnualBudgetSeedRows(ppmpRows: ReturnType<typeof buildBudgetPlanningSeedRows>) {
+	const annualBudgetItems = ppmpRows.flatMap((row, rowIndex) =>
+		row.items.map((item, itemIndex) => {
+			const monthLabels = Object.entries(item.schedule)
+				.filter(([, isSelected]) => isSelected)
+				.map(([month]) => month.charAt(0).toUpperCase() + month.slice(1, 3))
+			return {
+				id: rowIndex === 0 && itemIndex === 0 ? "ai-2026-1" : `ai-${currentFiscalYear}-${rowIndex + 1}-${itemIndex + 1}`,
+				code: item.code,
+				ppmpReferenceNo: row.ppmpNo,
+				procurementProject: `${item.generalDescription} (${row.endUserUnit})`,
+				pmoEndUser: row.endUserUnit,
+				isEarlyProcurement: "No",
+				modeOfProcurement: item.modeOfProcurement,
+				adsPostingDate: `${monthLabels[0] ?? "Jan"} ${currentFiscalYear}`,
+				subOpenBidsDate: `${monthLabels[1] ?? monthLabels[0] ?? "Jan"} ${currentFiscalYear}`,
+				noticeOfAwardDate: `${monthLabels[2] ?? monthLabels[1] ?? monthLabels[0] ?? "Feb"} ${currentFiscalYear}`,
+				contractSigningDate: `${monthLabels[3] ?? monthLabels[2] ?? monthLabels[1] ?? monthLabels[0] ?? "Feb"} ${currentFiscalYear}`,
+				sourceOfFunds: "GoP - Current Budget Year",
+				estimatedBudgetMooe: item.estimatedBudget,
+				estimatedBudgetCo: "0",
+				remarks: rowIndex === 0 && itemIndex === 0
+					? `Seeded from ${row.ppmpNo} for released budget allocation BA-${currentFiscalYear}-0002`
+					: `Seeded from ${row.ppmpNo}`,
+			}
+		})
+	)
+
+	return [
+		{
+			id: "seed-app-2",
+			appNo: `APP-${currentFiscalYear}-0001`,
+			agencyName: "HSI",
+			fiscalYear: String(currentFiscalYear),
+			preparedBy: userRows[7]?.name ?? "Lisa Garcia",
+			recommendedBy: "City Council",
+			approvedBy: financeExecutiveName,
+			status: "Approved",
+			createdAt: new Date(`${currentFiscalYear}-01-05T08:00:00`).toISOString(),
+			items: annualBudgetItems,
+		},
+	]
+}
+
+const budgetPlanningCollectionRows = buildBudgetPlanningSeedRows()
+const annualBudgetCollectionRows = buildAnnualBudgetSeedRows(budgetPlanningCollectionRows)
+
 const gamCollectionRows = [
 	...workbenchModuleKeys.flatMap((moduleKey, i) => [
 		{
@@ -7017,6 +7752,22 @@ const gamCollectionRows = [
 		updatedAt: plusDays(-15),
 	},
 	{
+		moduleKey: "enduser-ppmp",
+		collectionKey: "rows",
+		payload: budgetPlanningCollectionRows,
+		updatedBy: userRows[3]?.id ?? null,
+		createdAt: plusDays(-15),
+		updatedAt: plusDays(-15),
+	},
+	{
+		moduleKey: "enduser-app",
+		collectionKey: "rows",
+		payload: annualBudgetCollectionRows,
+		updatedBy: userRows[7]?.id ?? null,
+		createdAt: plusDays(-15),
+		updatedAt: plusDays(-15),
+	},
+	{
 		moduleKey: "enduser-inventory-items",
 		collectionKey: "rows",
 		payload: inventoryPageItems.map((item, i) => ({
@@ -7145,6 +7896,7 @@ async function hashPasswordForBetterAuth(password: string): Promise<string> {
 
 async function cleanup() {
 	// Hard reset all app tables before bootstrap so no stale rows remain.
+	console.log("🧹 Cleaning database before seeding...")
 	await db.execute(sql`
 		DO $$
 		DECLARE

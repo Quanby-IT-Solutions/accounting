@@ -93,8 +93,8 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 
 export const endUserNavItems: NavMainItem[] = [
 	{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
-	{ title: "PPMP", url: "/enduser/ppmp", icon: ClipboardList, badge: "PPMP" },
-	{ title: "APP", url: "/enduser/app", icon: ClipboardList, badge: "APP" },
+	{ title: "Budget Planning", url: "/enduser/ppmp", icon: ClipboardList, badge: "BP" },
+	{ title: "Annual Budget", url: "/enduser/app", icon: ClipboardList, badge: "AB" },
 	{ title: "Purchase Request", url: "/reports/pr", icon: ClipboardList, badge: "PR" },
 	{ title: "Requisition and Issue Slip", url: "/reports/ris", icon: ClipboardList, badge: "RIS" },
 	{ title: "My Issued Items", url: "/enduser/my-items", icon: BookOpen },
@@ -103,8 +103,8 @@ export const endUserNavItems: NavMainItem[] = [
 
 export const supplyNavItems: NavMainItem[] = [
 	{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
-	{ title: "PPMP", url: "/enduser/ppmp", icon: ClipboardList, badge: "PPMP" },
-	{ title: "APP", url: "/enduser/app", icon: ClipboardList, badge: "APP" },
+	{ title: "Budget Planning", url: "/enduser/ppmp", icon: ClipboardList, badge: "BP" },
+	{ title: "Annual Budget", url: "/enduser/app", icon: ClipboardList, badge: "AB" },
 	{ title: "Inventory Item", url: "/supply/inventory-item", icon: BookOpen },
 	{ title: "Batch and Expiry Monitoring", url: "/supply/batch-expiry-monitoring", icon: Bell },
 	{ title: "Inventory Depreciation", url: "/supply/depreciation", icon: ClipboardList },

@@ -30,10 +30,16 @@ import {
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { useActOnDocumentApprovalMutation, useSubmitDocumentApprovalMutation } from "@/features/approvals/api/use-document-approvals"
+import {
+	useCreateFinanceRecordMutation,
+	useFinanceModuleRecordsQuery,
+	useSetFinanceStatusMutation,
+} from "@/features/finance-core/api/use-finance-module"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import { useItemsQuery } from "@/features/gam/items/api/use-items"
 import {
 	useCreatePurchaseRequestMutation,
@@ -47,6 +53,57 @@ import { toast } from "sonner"
 import { PrDocumentPreview } from "./components/pr-document-preview"
 import { PrViewModal } from "./components/pr-view-modal"
 import type { PrItem, PrRecord, PrStatus } from "./components/purchase-request-types"
+
+type PlanningPpmpRecord = {
+	id: string
+	ppmpNo: string
+	endUserUnit: string
+	fiscalYear: string
+	createdById?: string | null
+	createdByName?: string | null
+	preparedBy: string
+	status: string
+}
+
+type PlanningAppItem = {
+	id: string
+	code: string
+	procurementProject: string
+	pmoEndUser: string
+	sourceOfFunds: string
+	estimatedBudgetMooe: string
+	estimatedBudgetCo: string
+	remarks: string
+	ppmpReferenceNo?: string
+}
+
+type PlanningAppRecord = {
+	id: string
+	appNo: string
+	fiscalYear: string
+	status: string
+	items: PlanningAppItem[]
+}
+
+type EligibleBudgetOption = {
+	key: string
+	ppmpNo?: string
+	appNo: string
+	appItemId: string
+	appItemCode: string
+	projectTitle: string
+	department: string
+	fiscalYear: string
+	allocationReferenceNo: string
+	fundReleaseReferenceNo: string
+	fundCluster: string
+	fundSource: string
+	fundType: string
+	responsibilityCenterCode: string
+	releasedBudgetAmount: number
+	utilizedAmount: number
+	remainingAmount: number
+}
 
 const EMPTY_BASIC_FORM = {
 	projectTitle: "",
@@ -98,6 +155,50 @@ function mapApprovalStatusToPrStatus(status: string): PrStatus {
 	return "Submitted"
 }
 
+function parseCurrencyValue(value: string | number | null | undefined) {
+	return Number(value ?? 0) || 0
+}
+
+function normalizeDepartmentName(value: string | null | undefined) {
+	return (value ?? "")
+		.toLowerCase()
+		.replace(/\b(division|office|unit|department)\b/g, "")
+		.replace(/[^a-z0-9]+/g, " ")
+		.trim()
+}
+
+function departmentNamesMatch(left: string | null | undefined, right: string | null | undefined) {
+	const normalizedLeft = normalizeDepartmentName(left)
+	const normalizedRight = normalizeDepartmentName(right)
+	return normalizedLeft.length > 0 && normalizedLeft === normalizedRight
+}
+
+function getAppItemBudget(item: PlanningAppItem) {
+	return parseCurrencyValue(item.estimatedBudgetMooe) + parseCurrencyValue(item.estimatedBudgetCo)
+}
+
+function deriveFundCluster(item: PlanningAppItem) {
+	return item.sourceOfFunds.toLowerCase().includes("special")
+		? "Special Account"
+		: item.sourceOfFunds.toLowerCase().includes("trust")
+			? "Trust Fund"
+			: "Regular Agency Fund"
+}
+
+function deriveFundSource(item: PlanningAppItem) {
+	return parseCurrencyValue(item.estimatedBudgetCo) > 0 ? "Capital Outlay" : "MOOE"
+}
+
+function deriveFundType(item: PlanningAppItem) {
+	return item.sourceOfFunds.toLowerCase().includes("special")
+		? "Special Purpose Fund"
+		: "General Fund"
+}
+
+function deriveResponsibilityCenterCode(appNo: string, itemId: string) {
+	return `${appNo}-${itemId}`.replace(/[^A-Z0-9-]/gi, "").slice(0, 30)
+}
+
 export default function Page() {
 	const query = usePurchaseRequestsQuery()
 	const { data: session } = authClient.useSession()
@@ -112,6 +213,28 @@ export default function Page() {
 	const deleteMutation = useDeletePurchaseRequestMutation()
 	const submitApprovalMutation = useSubmitDocumentApprovalMutation()
 	const actApprovalMutation = useActOnDocumentApprovalMutation()
+	const createExpenditureMutation = useCreateFinanceRecordMutation("expenditureReports")
+	const setExpenditureStatusMutation = useSetFinanceStatusMutation("expenditureReports")
+	const { value: ppmpRecords } = useGamCollectionState<PlanningPpmpRecord[]>({
+		moduleKey: "enduser-ppmp",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { value: appRecords } = useGamCollectionState<PlanningAppRecord[]>({
+		moduleKey: "enduser-app",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const currentFiscalYear = String(new Date().getFullYear())
+	const budgetAllocationQuery = useFinanceModuleRecordsQuery("budgetAllocations", {
+		fiscalYear: currentFiscalYear,
+	})
+	const fundReleaseQuery = useFinanceModuleRecordsQuery("fundReleases", {
+		fiscalYear: currentFiscalYear,
+	})
+	const expenditureReportsQuery = useFinanceModuleRecordsQuery("expenditureReports", {
+		fiscalYear: currentFiscalYear,
+	})
 
 	const catalogItems = apiCatalogItems
 
@@ -165,6 +288,117 @@ export default function Page() {
 	const [approveTargetPrNo, setApproveTargetPrNo] = useState<string | null>(null)
 	const [approveConfirmWord, setApproveConfirmWord] = useState("")
 	const [approveError, setApproveError] = useState<string | null>(null)
+	const [selectedBudgetKey, setSelectedBudgetKey] = useState("")
+
+	const approvedApps = useMemo(
+		() => appRecords.filter(record => record.status === "Approved"),
+		[appRecords]
+	)
+	const accessiblePpmps = useMemo(() => {
+		const consolidated = ppmpRecords.filter(record => record.status === "Consolidated")
+		if (accessRole !== "enduser") return consolidated
+		return consolidated.filter(record => {
+			if (userId && record.createdById === userId) return true
+			return record.createdByName === requesterName || record.preparedBy === requesterName
+		})
+	}, [accessRole, ppmpRecords, requesterName, userId])
+	const releasedAllocations = useMemo(
+		() => (budgetAllocationQuery.data ?? []).filter(record => record.status === "Released"),
+		[budgetAllocationQuery.data]
+	)
+	const releasedFundReleases = useMemo(
+		() => (fundReleaseQuery.data ?? []).filter(record => record.status === "Released"),
+		[fundReleaseQuery.data]
+	)
+	const eligibleBudgetOptions = useMemo(() => {
+		const accessiblePpmpNos = new Set(accessiblePpmps.map(record => record.ppmpNo))
+		const accessibleDepartments = new Set(
+			accessiblePpmps.map(record => normalizeDepartmentName(record.endUserUnit)).filter(Boolean)
+		)
+		const expenditureReports = expenditureReportsQuery.data ?? []
+
+		return approvedApps.flatMap(appRecord =>
+			appRecord.items.flatMap(item => {
+				const ppmpNo = item.ppmpReferenceNo
+				if (accessRole === "enduser") {
+					const matchesPpmp = ppmpNo
+						? accessiblePpmpNos.has(ppmpNo)
+						: accessibleDepartments.has(normalizeDepartmentName(item.pmoEndUser))
+					if (!matchesPpmp) return []
+				}
+
+				const allocation =
+					releasedAllocations.find(
+						record =>
+							record.sourceDocumentType === "APP" &&
+							record.sourceDocumentNo === appRecord.appNo &&
+							departmentNamesMatch(record.department, item.pmoEndUser)
+					) ??
+					releasedAllocations.find(
+						record =>
+							record.fiscalYear === appRecord.fiscalYear &&
+							departmentNamesMatch(record.department, item.pmoEndUser)
+					)
+
+				if (!allocation) return []
+
+				const fundRelease = releasedFundReleases.find(
+					record => record.sourceAllocationRef === allocation.referenceNo
+				)
+				if (!fundRelease) return []
+
+				const releasedBudgetAmount = parseCurrencyValue(fundRelease.totalAmount || allocation.totalAmount)
+				const utilizedAmount = expenditureReports
+					.filter(record => {
+						if (record.linkedFundReleaseRef !== fundRelease.referenceNo) return false
+						return ["For Review", "Approved", "Released", "Audited"].includes(record.status)
+					})
+					.reduce((sum, record) => sum + parseCurrencyValue(record.totalAmount), 0)
+				const remainingAmount = Math.max(releasedBudgetAmount - utilizedAmount, 0)
+
+				return [
+					{
+						key: `${appRecord.id}:${item.id}:${allocation.referenceNo}`,
+						ppmpNo,
+						appNo: appRecord.appNo,
+						appItemId: item.id,
+						appItemCode: item.code,
+						projectTitle: item.procurementProject,
+						department: item.pmoEndUser,
+						fiscalYear: appRecord.fiscalYear,
+						allocationReferenceNo: allocation.referenceNo,
+						fundReleaseReferenceNo: fundRelease.referenceNo,
+						fundCluster: deriveFundCluster(item),
+						fundSource: deriveFundSource(item),
+						fundType: deriveFundType(item),
+						responsibilityCenterCode: deriveResponsibilityCenterCode(appRecord.appNo, item.id),
+						releasedBudgetAmount,
+						utilizedAmount,
+						remainingAmount,
+					},
+				]
+			})
+		)
+	}, [
+		accessRole,
+		accessiblePpmps,
+		approvedApps,
+		expenditureReportsQuery.data,
+		releasedAllocations,
+		releasedFundReleases,
+	])
+	const selectedBudgetOption = useMemo(
+		() => eligibleBudgetOptions.find(option => option.key === selectedBudgetKey) ?? null,
+		[eligibleBudgetOptions, selectedBudgetKey]
+	)
+	const budgetSummary = useMemo(
+		() => ({
+			released: eligibleBudgetOptions.reduce((sum, option) => sum + option.releasedBudgetAmount, 0),
+			utilized: eligibleBudgetOptions.reduce((sum, option) => sum + option.utilizedAmount, 0),
+			remaining: eligibleBudgetOptions.reduce((sum, option) => sum + option.remainingAmount, 0),
+		}),
+		[eligibleBudgetOptions]
+	)
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
@@ -220,17 +454,42 @@ export default function Page() {
 		return editItems.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitCost), 0)
 	}, [editItems])
 
+	function applyBudgetOption(option: EligibleBudgetOption | null) {
+		if (!option) return
+		setSelectedBudgetKey(option.key)
+		setBasicForm(prev => ({
+			...prev,
+			projectTitle: option.projectTitle,
+			purpose: `Procurement request under approved ${option.appNo}${option.ppmpNo ? ` and consolidated ${option.ppmpNo}` : ""}.`,
+			entityName: "HSI",
+			fundCluster: option.fundCluster,
+			fundSource: option.fundSource,
+			fundType: option.fundType,
+			officeSection: option.department,
+			responsibilityCenterCode: option.responsibilityCenterCode,
+			requestedBy: requesterName,
+			designation: requesterDesignation,
+			approvedBy: "",
+		}))
+	}
+
 	function openCreateModal() {
 		if (accessRole !== "enduser") {
 			toast.error("Only End User can create Purchase Requests.")
 			return
 		}
+		if (eligibleBudgetOptions.length === 0) {
+			toast.error("No released APP budget is available for your consolidated PPMP yet.")
+			return
+		}
+		const initialBudgetOption = eligibleBudgetOptions[0] ?? null
 		setBasicForm({
 			...EMPTY_BASIC_FORM,
 			requestedBy: requesterName,
 			designation: requesterDesignation,
 			approvedBy: "",
 		})
+		setSelectedBudgetKey(initialBudgetOption?.key ?? "")
 		setItems([])
 		setItemDraft({
 			useManualEntry: false,
@@ -244,6 +503,7 @@ export default function Page() {
 		setFormError(null)
 		setActiveTab("basic")
 		setIsCreateOpen(true)
+		applyBudgetOption(initialBudgetOption)
 	}
 
 	function resetCreateForm() {
@@ -253,6 +513,7 @@ export default function Page() {
 			designation: requesterDesignation,
 			approvedBy: "",
 		})
+		setSelectedBudgetKey("")
 		setItems([])
 		setItemDraft({
 			useManualEntry: false,
@@ -347,6 +608,11 @@ export default function Page() {
 			setFormError("Only End User can create Purchase Requests.")
 			return false
 		}
+		if (!selectedBudgetOption) {
+			setFormError("Select a released APP budget before creating the purchase request.")
+			setActiveTab("basic")
+			return false
+		}
 		if (
 			basicForm.projectTitle.trim().length === 0 ||
 			basicForm.purpose.trim().length === 0 ||
@@ -365,9 +631,20 @@ export default function Page() {
 			setActiveTab("items")
 			return false
 		}
+		const reservedAmount = items.reduce(
+			(sum, item) => sum + Number(item.quantity) * Number(item.unitCost),
+			0
+		)
+		if (reservedAmount > selectedBudgetOption.remainingAmount) {
+			setFormError(
+				`Requested amount exceeds remaining released budget of ${formatCurrency(selectedBudgetOption.remainingAmount)}.`
+			)
+			setActiveTab("items")
+			return false
+		}
 
 		try {
-			await createMutation.mutateAsync({
+			const createdRecord = await createMutation.mutateAsync({
 				projectTitle: basicForm.projectTitle.trim(),
 				purpose: basicForm.purpose.trim(),
 				entityName: basicForm.entityName.trim(),
@@ -379,6 +656,14 @@ export default function Page() {
 				requestedBy: requesterName,
 				designation: requesterDesignation,
 				approvedBy: undefined,
+				ppmpNo: selectedBudgetOption.ppmpNo,
+				appNo: selectedBudgetOption.appNo,
+				appItemId: selectedBudgetOption.appItemId,
+				appItemCode: selectedBudgetOption.appItemCode,
+				allocationReferenceNo: selectedBudgetOption.allocationReferenceNo,
+				fundReleaseReferenceNo: selectedBudgetOption.fundReleaseReferenceNo,
+				releasedBudgetAmount: selectedBudgetOption.releasedBudgetAmount.toFixed(2),
+				reservedAmount: reservedAmount.toFixed(2),
 				items: items.map(item => ({
 					stockNo: item.stockNo || undefined,
 					unit: item.unit || undefined,
@@ -386,6 +671,46 @@ export default function Page() {
 					quantity: String(Number(item.quantity) || 0),
 					unitCost: String(Number(item.unitCost) || 0),
 				})),
+			})
+
+			const createdExpenditure = await createExpenditureMutation.mutateAsync({
+				title: `Disbursement for ${createdRecord.prNo}`,
+				department: selectedBudgetOption.department,
+				fiscalYear: selectedBudgetOption.fiscalYear,
+				preparedBy: requesterName,
+				preparedByDesignation: requesterDesignation,
+				reviewedBy: "Accounting Officer",
+				reviewedByDesignation: "Accounting Officer",
+				approvedBy: "City Council",
+				approvedByDesignation: "Procurement / BAC Officer",
+				sourceDocumentType: "Purchase Request",
+				sourceDocumentNo: createdRecord.prNo,
+				linkedFundReleaseRef: selectedBudgetOption.fundReleaseReferenceNo,
+				remarks: `Auto-recorded disbursement for ${createdRecord.prNo} against ${selectedBudgetOption.fundReleaseReferenceNo}.`,
+				lineItems: items.map(item => ({
+					accountCode: item.stockNo || undefined,
+					particulars: item.description.trim(),
+					amount: (Number(item.quantity) * Number(item.unitCost)).toFixed(2),
+					quarter: "Full Year",
+					fundSource: basicForm.fundType.trim() || "General Fund",
+					remarks: selectedBudgetOption.appNo,
+				})),
+				createdById: userId,
+			})
+			await setExpenditureStatusMutation.mutateAsync({
+				id: createdExpenditure.referenceNo,
+				status: "For Review",
+				updatedById: userId,
+			})
+			await setExpenditureStatusMutation.mutateAsync({
+				id: createdExpenditure.referenceNo,
+				status: "Approved",
+				updatedById: userId,
+			})
+			await setExpenditureStatusMutation.mutateAsync({
+				id: createdExpenditure.referenceNo,
+				status: "Released",
+				updatedById: userId,
 			})
 			return true
 		} catch (error) {
@@ -685,6 +1010,30 @@ export default function Page() {
 			headerChildren={headerContent}
 		>
 			<div className="space-y-4">
+				{accessRole === "enduser" ? (
+					<div className="space-y-2">
+						<div className="grid gap-3 md:grid-cols-3">
+							<ModuleMetricCard
+								label="Enduser Released Budget"
+								value={formatCurrency(budgetSummary.released)}
+								icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
+							/>
+							<ModuleMetricCard
+								label="Budget Used by PRs"
+								value={formatCurrency(budgetSummary.utilized)}
+								icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
+							/>
+							<ModuleMetricCard
+								label="Enduser Remaining Budget"
+								value={formatCurrency(budgetSummary.remaining)}
+								icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
+							/>
+						</div>
+						<p className="text-muted-foreground text-xs">
+							This enduser currently has {accessiblePpmps.length} consolidated PPMP project{accessiblePpmps.length === 1 ? "" : "s"} and {eligibleBudgetOptions.length} released annual budget line{eligibleBudgetOptions.length === 1 ? "" : "s"} available for purchase requests. Approved PRs and recorded disbursements automatically reduce the remaining budget shown above.
+						</p>
+					</div>
+				) : null}
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
 						label="Total PR"
@@ -863,6 +1212,52 @@ export default function Page() {
 							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
 								<p className="text-muted-foreground text-xs font-medium">PR Number</p>
 								<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
+							</div>
+							<div className="space-y-2 rounded-md border border-emerald-200 bg-emerald-50 p-4">
+								<label className="text-muted-foreground block text-xs font-medium">
+									Released APP Budget *
+								</label>
+								<select
+									value={selectedBudgetKey}
+									onChange={event => {
+										const option = eligibleBudgetOptions.find(candidate => candidate.key === event.target.value) ?? null
+										applyBudgetOption(option)
+									}}
+									className="w-full rounded-md border px-3 py-2 text-sm"
+								>
+									<option value="">Select released APP budget</option>
+									{eligibleBudgetOptions.map(option => (
+										<option key={option.key} value={option.key}>
+											{option.department} - {option.projectTitle} ({option.appNo})
+										</option>
+									))}
+								</select>
+								{selectedBudgetOption ? (
+									<div className="grid gap-2 text-xs md:grid-cols-2">
+										<p>
+											<span className="font-semibold">PPMP:</span> {selectedBudgetOption.ppmpNo ?? "—"}
+										</p>
+										<p>
+											<span className="font-semibold">APP:</span> {selectedBudgetOption.appNo}
+										</p>
+										<p>
+											<span className="font-semibold">Budget Allocation:</span> {selectedBudgetOption.allocationReferenceNo}
+										</p>
+										<p>
+											<span className="font-semibold">Fund Release:</span> {selectedBudgetOption.fundReleaseReferenceNo}
+										</p>
+										<p>
+											<span className="font-semibold">Released:</span> {formatCurrency(selectedBudgetOption.releasedBudgetAmount)}
+										</p>
+										<p>
+											<span className="font-semibold">Remaining:</span> {formatCurrency(selectedBudgetOption.remainingAmount)}
+										</p>
+									</div>
+								) : (
+									<p className="text-muted-foreground text-xs">
+										Only consolidated PPMP entries that already sit on an approved APP with a released budget can create PRs.
+									</p>
+								)}
 							</div>
 
 							<input
@@ -1145,6 +1540,13 @@ export default function Page() {
 									</td>
 									<td className="border p-2">Fund Type: {basicForm.fundType || "-"}</td>
 								</tr>
+								{selectedBudgetOption ? (
+									<tr>
+										<td className="border p-2" colSpan={3}>
+											APP: {selectedBudgetOption.appNo} | PPMP: {selectedBudgetOption.ppmpNo ?? "-"} | Allocation: {selectedBudgetOption.allocationReferenceNo} | Release: {selectedBudgetOption.fundReleaseReferenceNo}
+										</td>
+									</tr>
+								) : null}
 							</tbody>
 						</table>
 

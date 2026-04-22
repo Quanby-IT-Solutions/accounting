@@ -19,7 +19,6 @@ import { authClient } from "@/services/better-auth/auth-client"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import { useFinanceModuleRecordsQuery } from "@/features/finance-core/api/use-finance-module"
-import { WorkflowRibbon } from "@/features/lgu/components/workflow-ribbon"
 
 const PLANNING_STEPS = [
 	{
@@ -104,17 +103,6 @@ export default function Page() {
 			}
 		>
 			<div className="space-y-4">
-				<WorkflowRibbon
-					title="Budget Planning Workflow"
-					description="The budget officer coordinates departmental proposal intake, consolidation review, and legislative approval checkpoints before execution begins."
-					steps={[
-						"Department Proposal Submission",
-						"LDC Review and Consolidation",
-						"Council Approval",
-						"Release Readiness",
-					]}
-				/>
-
 				<div className="grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
 						label="Draft Proposals"

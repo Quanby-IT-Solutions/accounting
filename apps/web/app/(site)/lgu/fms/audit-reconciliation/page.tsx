@@ -20,6 +20,10 @@ import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import { useFinanceModuleRecordsQuery } from "@/features/finance-core/api/use-finance-module"
 import { WorkflowRibbon } from "@/features/lgu/components/workflow-ribbon"
+import {
+	useReconciliationItemsQuery,
+	useReconciliationSessionsQuery,
+} from "@/features/reconciliation/api/use-reconciliation"
 
 const AUDIT_STEPS = [
 	{
@@ -33,8 +37,8 @@ const AUDIT_STEPS = [
 		title: "Account and Transaction Reconciliation",
 		description:
 			"Accounts and transactions are reconciled to ensure accuracy and transparency. The reconciliation process matches FMS records against bank statements, subsidiary ledgers, and PO/voucher references.",
-		actionLabel: "Open Expenditure Reports",
-		actionHref: "/lgu/fms/expenditure-reports" as Route,
+		actionLabel: "Open Reconciliation Module",
+		actionHref: "/accounting/reconciliation" as Route,
 	},
 	{
 		title: "Audit Finding Resolution and Closure",
@@ -61,10 +65,34 @@ export default function Page() {
 		{},
 		canOpenWorkspace && !isPending
 	)
+	const { data: reconciliationSessions } = useReconciliationSessionsQuery(
+		undefined,
+		canOpenWorkspace && !isPending
+	)
+	const activeReconciliationSession =
+		reconciliationSessions?.find(session => session.status === "InProgress") ??
+		reconciliationSessions?.[0] ??
+		null
+	const { data: reconciliationItems } = useReconciliationItemsQuery(
+		activeReconciliationSession ? { sessionId: activeReconciliationSession.id } : undefined,
+		Boolean(activeReconciliationSession) && canOpenWorkspace && !isPending
+	)
 
 	const totalAuditCount = auditReports?.length ?? 0
 	const draftObservations = auditReports?.filter(r => r.status === "Draft").length ?? 0
-	const approvedObservations = auditReports?.filter(r => r.status === "Approved").length ?? 0
+	const reconciliationSessionCount = reconciliationSessions?.length ?? 0
+	const unresolvedItems =
+		reconciliationItems?.filter(
+			item =>
+				item.matchStatus === "Unmatched" ||
+				item.matchStatus === "Partial" ||
+				item.matchStatus === "Flagged"
+		).length ??
+		(activeReconciliationSession
+			? activeReconciliationSession.unmatchedItems +
+				activeReconciliationSession.partialItems +
+				activeReconciliationSession.flaggedItems
+			: 0)
 	const reconciledReports = expenditureReports?.filter(r => r.status === "Audited").length ?? 0
 
 	if (isPending) {
@@ -105,6 +133,12 @@ export default function Page() {
 					>
 						Open Audit Reports
 					</Button>
+					<Button
+						variant="outline"
+						render={<Link href={"/accounting/reconciliation" as Route} />}
+					>
+						Open Reconciliation Module
+					</Button>
 				</div>
 			}
 		>
@@ -132,13 +166,13 @@ export default function Page() {
 						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Approved Observations"
-						value={approvedObservations > 0 ? approvedObservations : "—"}
+						label="Reconciliation Sessions"
+						value={reconciliationSessionCount > 0 ? reconciliationSessionCount : "—"}
 						icon={<HugeiconsIcon icon={SearchSquareIcon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Reconciled Reports"
-						value={reconciledReports > 0 ? reconciledReports : "—"}
+						label="Open Exceptions"
+						value={unresolvedItems > 0 ? unresolvedItems : reconciledReports > 0 ? 0 : "—"}
 						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
 					/>
 				</div>
@@ -171,8 +205,8 @@ export default function Page() {
 						</p>
 						<p>
 							Reconciliation of accounts and transactions ensures accuracy and transparency. Account
-							balances in the FMS are matched against bank records, subsidiary ledgers, and source
-							documents.
+							balances in the FMS are matched against bank records, subsidiary ledgers, source
+							documents, and reconciliation sessions managed in the accounting reconciliation module.
 						</p>
 						<p>
 							Audit findings are tracked in the system with observation type, resolution status, and

@@ -20,6 +20,7 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import { WorkflowRibbon } from "@/features/lgu/components/workflow-ribbon"
 
 import {
@@ -82,6 +83,47 @@ type FinanceLineItemDraft = {
 	remarks: string
 }
 
+type PlanningPpmpRecord = {
+	ppmpNo: string
+	endUserUnit: string
+	fiscalYear: string
+	status: string
+}
+
+type PlanningAppItem = {
+	id: string
+	code: string
+	procurementProject: string
+	pmoEndUser: string
+	sourceOfFunds: string
+	estimatedBudgetMooe: string
+	estimatedBudgetCo: string
+	remarks: string
+	ppmpReferenceNo?: string
+}
+
+type PlanningAppRecord = {
+	appNo: string
+	fiscalYear: string
+	status: string
+	items: PlanningAppItem[]
+}
+
+type PlanningLinkRow = {
+	key: string
+	department: string
+	appNo: string | null
+	ppmpNos: string[]
+	appItems: PlanningAppItem[]
+	totalBudget: number
+	proposalRef: string | null
+	allocationRef: string | null
+	allocationStatus: string | null
+	fundReleaseRef: string | null
+	fundReleaseStatus: string | null
+	releasedAmount: number
+}
+
 const EMPTY_LINE_ITEM_DRAFT: FinanceLineItemDraft = {
 	id: "",
 	accountCode: "",
@@ -117,6 +159,89 @@ function formatDateTime(value: string) {
 		hour: "2-digit",
 		minute: "2-digit",
 	})
+}
+
+function parseCurrencyValue(value: string | number | null | undefined) {
+	return Number(value ?? 0) || 0
+}
+
+function normalizePlanningDepartmentName(value: string | null | undefined) {
+	return (value ?? "")
+		.toLowerCase()
+		.replace(/\b(division|office|unit|department)\b/g, "")
+		.replace(/[^a-z0-9]+/g, " ")
+		.trim()
+}
+
+function departmentNamesMatch(left: string | null | undefined, right: string | null | undefined) {
+	const normalizedLeft = normalizePlanningDepartmentName(left)
+	const normalizedRight = normalizePlanningDepartmentName(right)
+	return normalizedLeft.length > 0 && normalizedLeft === normalizedRight
+}
+
+function buildPlanningLineItems(items: PlanningAppItem[], fallbackQuarter: FinanceQuarter = "Full Year") {
+	return items.map(item => ({
+		id: crypto.randomUUID(),
+		accountCode: item.code || "",
+		particulars: item.procurementProject,
+		amount: (
+			parseCurrencyValue(item.estimatedBudgetMooe) + parseCurrencyValue(item.estimatedBudgetCo)
+		).toFixed(2),
+		quarter: fallbackQuarter,
+		fundSource: item.sourceOfFunds || "General Fund",
+		remarks: item.ppmpReferenceNo ? `Linked PPMP ${item.ppmpReferenceNo}` : item.remarks || "",
+	}))
+}
+
+function buildPlanningPrefill(
+	module: FinanceModuleConfig,
+	row: PlanningLinkRow,
+	preparedByName: string,
+) {
+	const baseForm = buildEmptyForm(module, preparedByName)
+
+	if (module.slug === "budget-proposals") {
+		return {
+			form: {
+				...baseForm,
+				title: `Budget Proposal - ${row.department}`,
+				department: row.department,
+				fiscalYear: row.appItems[0]?.ppmpReferenceNo?.slice(5, 9) ?? baseForm.fiscalYear,
+				sourceDocumentType: row.appNo ? "APP" : baseForm.sourceDocumentType,
+				sourceDocumentNo: row.appNo ?? "",
+				remarks: `Prepared from ${row.ppmpNos.length} consolidated PPMP record${row.ppmpNos.length === 1 ? "" : "s"}${row.appNo ? ` under ${row.appNo}` : ""}.`,
+			},
+			items: buildPlanningLineItems(row.appItems, "Full Year"),
+		}
+	}
+
+	if (module.slug === "budget-allocations") {
+		return {
+			form: {
+				...baseForm,
+				title: `Budget Allocation - ${row.department}`,
+				department: row.department,
+				sourceDocumentType: row.appNo ? "APP" : "Budget Proposal",
+				sourceDocumentNo: row.appNo ?? row.proposalRef ?? "",
+				sourceProposalRef: row.proposalRef ?? "",
+				remarks: `Allocation prepared for approved annual budget ${row.appNo ?? "link pending"} and consolidated PPMP coverage.`,
+			},
+			items: buildPlanningLineItems(row.appItems, "Full Year"),
+		}
+	}
+
+	return {
+		form: {
+			...baseForm,
+			title: `Fund Release - ${row.department}`,
+			department: row.department,
+			sourceDocumentType: row.allocationRef ? "Budget Allocation" : row.appNo ? "APP" : baseForm.sourceDocumentType,
+			sourceDocumentNo: row.allocationRef ?? row.appNo ?? "",
+			sourceAllocationRef: row.allocationRef ?? "",
+			remarks: `Fund release prepared for ${row.department} based on approved annual budget and PPMP coverage.`,
+		},
+		items: buildPlanningLineItems(row.appItems, "Full Year"),
+	}
 }
 
 function extractName(user: unknown): string | null {
@@ -229,6 +354,13 @@ function mapRecordItemsToDraft(record: FinanceRecord): FinanceLineItemDraft[] {
 }
 
 function getStatusActions(record: FinanceRecord) {
+	if (record.referenceNo.startsWith("BA-")) {
+		if (record.status === "For Review") {
+			return [{ label: "Release", status: "Released" as const }]
+		}
+		return []
+	}
+
 	if (record.status === "Draft")
 		return [{ label: "Submit for Review", status: "For Review" as const }]
 	if (record.status === "For Review") {
@@ -245,6 +377,43 @@ function getStatusActions(record: FinanceRecord) {
 	}
 	if (record.status === "Released") return [{ label: "Mark Audited", status: "Audited" as const }]
 	return []
+}
+
+function getVisibleStatusTabs(module: FinanceModuleConfig) {
+	if (module.slug === "budget-allocations") {
+		return ["For Review", "Released"] as const satisfies readonly StatusFilter[]
+	}
+
+	return FINANCE_STATUSES
+}
+
+function buildFundReleaseDraftFromAllocation(record: FinanceRecord, currentUserId?: string) {
+	return {
+		title: `Fund Release for ${record.department}`,
+		department: record.department,
+		departmentId: record.departmentId,
+		fiscalYear: record.fiscalYear,
+		preparedBy: record.preparedBy,
+		preparedByDesignation: record.preparedByDesignation,
+		reviewedBy: record.reviewedBy,
+		reviewedByDesignation: record.reviewedByDesignation,
+		approvedBy: record.approvedBy,
+		approvedByDesignation: record.approvedByDesignation,
+		sourceDocumentType: "Budget Allocation",
+		sourceDocumentNo: record.referenceNo,
+		sourceAllocationRef: record.referenceNo,
+		linkedPrNo: record.linkedPrNo,
+		remarks: `Auto-created from released budget allocation ${record.referenceNo}.`,
+		lineItems: record.lineItems.map(item => ({
+			accountCode: item.accountCode,
+			particulars: item.particulars,
+			amount: item.amount,
+			quarter: item.quarter,
+			fundSource: item.fundSource,
+			remarks: item.remarks,
+		})),
+		createdById: currentUserId,
+	}
 }
 
 function buildFinanceStory(module: FinanceModuleConfig) {
@@ -707,6 +876,20 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 	const canAccessModule = canAccessAnyCapability(currentRole, [
 		`module.finance_core.${module.slug}` as AppCapability,
 	])
+	const isPlanningLinkedModule =
+		module.slug === "budget-proposals" ||
+		module.slug === "budget-allocations" ||
+		module.slug === "fund-releases"
+	const { value: planningPpmpRecords } = useGamCollectionState<PlanningPpmpRecord[]>({
+		moduleKey: "enduser-ppmp",
+		collectionKey: "rows",
+		initialValue: [],
+	})
+	const { value: planningAppRecords } = useGamCollectionState<PlanningAppRecord[]>({
+		moduleKey: "enduser-app",
+		collectionKey: "rows",
+		initialValue: [],
+	})
 
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("All")
 	const [search, setSearch] = useState("")
@@ -731,6 +914,23 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 	const updateMutation = useUpdateFinanceRecordMutation(module.contractKey)
 	const deleteMutation = useDeleteFinanceRecordMutation(module.contractKey)
 	const setStatusMutation = useSetFinanceStatusMutation(module.contractKey)
+	const fundReleaseRecordsQuery = useFinanceModuleRecordsQuery(
+		"fundReleases",
+		{ fiscalYear: fiscalYear || undefined },
+		!isSessionLoading && canAccessModule
+	)
+	const budgetProposalRecordsQuery = useFinanceModuleRecordsQuery(
+		"budgetProposals",
+		{ fiscalYear: fiscalYear || undefined },
+		!isSessionLoading && canAccessModule && isPlanningLinkedModule
+	)
+	const budgetAllocationRecordsQuery = useFinanceModuleRecordsQuery(
+		"budgetAllocations",
+		{ fiscalYear: fiscalYear || undefined },
+		!isSessionLoading && canAccessModule && isPlanningLinkedModule
+	)
+	const createFundReleaseMutation = useCreateFinanceRecordMutation("fundReleases")
+	const setFundReleaseStatusMutation = useSetFinanceStatusMutation("fundReleases")
 
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [createError, setCreateError] = useState<string | null>(null)
@@ -765,10 +965,117 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 		return { totalAmount, approvedCount }
 	}, [records])
 
+	const planningLinkRows = useMemo(() => {
+		if (!isPlanningLinkedModule) return []
+
+		const consolidatedPpmps = planningPpmpRecords.filter(
+			record => record.status === "Consolidated" && record.fiscalYear === fiscalYear
+		)
+		const approvedApps = planningAppRecords.filter(
+			record => record.status === "Approved" && record.fiscalYear === fiscalYear
+		)
+		const proposalRecords =
+			module.contractKey === "budgetProposals"
+				? records
+				: (budgetProposalRecordsQuery.data ?? [])
+		const allocationRecords =
+			module.contractKey === "budgetAllocations"
+				? records
+				: (budgetAllocationRecordsQuery.data ?? [])
+		const releaseRecords =
+			module.contractKey === "fundReleases" ? records : (fundReleaseRecordsQuery.data ?? [])
+
+		const ppmpByDepartment = new Map<string, PlanningPpmpRecord[]>()
+		for (const record of consolidatedPpmps) {
+			const key = normalizePlanningDepartmentName(record.endUserUnit)
+			const current = ppmpByDepartment.get(key) ?? []
+			current.push(record)
+			ppmpByDepartment.set(key, current)
+		}
+
+		const appRowsByDepartment = new Map<
+			string,
+			{ department: string; appNo: string; appItems: PlanningAppItem[] }
+		>()
+		for (const appRecord of approvedApps) {
+			for (const item of appRecord.items) {
+				const key = normalizePlanningDepartmentName(item.pmoEndUser)
+				const current = appRowsByDepartment.get(key)
+				if (current) {
+					current.appItems.push(item)
+				} else {
+					appRowsByDepartment.set(key, {
+						department: item.pmoEndUser,
+						appNo: appRecord.appNo,
+						appItems: [item],
+					})
+				}
+			}
+		}
+
+		const keys = new Set([...ppmpByDepartment.keys(), ...appRowsByDepartment.keys()])
+
+		return [...keys]
+			.map(key => {
+				const ppmps = ppmpByDepartment.get(key) ?? []
+				const appRow = appRowsByDepartment.get(key)
+				const department = ppmps[0]?.endUserUnit ?? appRow?.department ?? "Unassigned Department"
+				const appNo = appRow?.appNo ?? null
+				const proposal = proposalRecords.find(record => {
+					if (!departmentNamesMatch(record.department, department)) return false
+					if (!appNo) return true
+					return record.sourceDocumentNo === appNo || record.sourceDocumentType === "APP"
+				})
+				const allocation = allocationRecords.find(record => {
+					if (!departmentNamesMatch(record.department, department)) return false
+					if (!appNo) return true
+					return record.sourceDocumentNo === appNo || record.sourceProposalRef === proposal?.referenceNo
+				})
+				const fundRelease = releaseRecords.find(record => {
+					if (allocation?.referenceNo && record.sourceAllocationRef === allocation.referenceNo) return true
+					return departmentNamesMatch(record.department, department)
+				})
+
+				return {
+					key,
+					department,
+					appNo,
+					ppmpNos: ppmps.map(record => record.ppmpNo),
+					appItems: appRow?.appItems ?? [],
+					totalBudget: (appRow?.appItems ?? []).reduce(
+						(sum, item) =>
+							sum +
+							parseCurrencyValue(item.estimatedBudgetMooe) +
+							parseCurrencyValue(item.estimatedBudgetCo),
+						0,
+					),
+					proposalRef: proposal?.referenceNo ?? null,
+					allocationRef: allocation?.referenceNo ?? null,
+					allocationStatus: allocation?.status ?? null,
+					fundReleaseRef: fundRelease?.referenceNo ?? null,
+					fundReleaseStatus: fundRelease?.status ?? null,
+					releasedAmount: parseCurrencyValue(fundRelease?.totalAmount),
+				}
+			})
+			.filter(row => row.appNo || row.ppmpNos.length > 0)
+			.sort((left, right) => left.department.localeCompare(right.department))
+	}, [
+		budgetAllocationRecordsQuery.data,
+		budgetProposalRecordsQuery.data,
+		fiscalYear,
+		fundReleaseRecordsQuery.data,
+		isPlanningLinkedModule,
+		module.contractKey,
+		planningAppRecords,
+		planningPpmpRecords,
+		records,
+	])
+
 	const filteredRecords = useMemo(() => {
 		if (statusFilter === "All") return records
 		return records.filter(record => record.status === statusFilter)
 	}, [records, statusFilter])
+	const visibleStatusTabs = useMemo(() => getVisibleStatusTabs(module), [module])
 
 	const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
 	const paginatedRecords = useMemo(() => {
@@ -900,6 +1207,23 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 
 	const changeStatus = async (record: FinanceRecord, nextStatus: FinanceStatus) => {
 		try {
+			if (module.slug === "budget-allocations" && nextStatus === "Released") {
+				const existingFundRelease = (fundReleaseRecordsQuery.data ?? []).find(
+					fundRelease => fundRelease.sourceAllocationRef === record.referenceNo
+				)
+
+				if (!existingFundRelease) {
+					const createdFundRelease = await createFundReleaseMutation.mutateAsync(
+						buildFundReleaseDraftFromAllocation(record, currentUserId)
+					)
+					await setFundReleaseStatusMutation.mutateAsync({
+						id: createdFundRelease.referenceNo,
+						status: "Released",
+						updatedById: currentUserId,
+					})
+				}
+			}
+
 			await setStatusMutation.mutateAsync({
 				id: record.referenceNo,
 				status: nextStatus,
@@ -920,6 +1244,29 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 		}
 	}
 
+	const openCreateModal = () => {
+		const emptyForm = buildEmptyForm(module, preparedByName)
+		const preferredRow =
+			planningLinkRows.find(row => {
+				if (module.slug === "fund-releases") return Boolean(row.allocationRef)
+				if (module.slug === "budget-allocations") return Boolean(row.appNo)
+				return true
+			}) ?? planningLinkRows[0]
+
+		if (isPlanningLinkedModule && preferredRow) {
+			const prefill = buildPlanningPrefill(module, preferredRow, preparedByName)
+			setCreateForm(prefill.form)
+			setCreateItems(prefill.items)
+		} else {
+			setCreateForm(emptyForm)
+			setCreateItems([])
+		}
+
+		setCreateDraft({ ...EMPTY_LINE_ITEM_DRAFT })
+		setCreateError(null)
+		setIsCreateOpen(true)
+	}
+
 	const recordSchemaColumns = [
 		"id",
 		"referenceNo",
@@ -938,7 +1285,7 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 	const headerContent = (
 		<ModuleHeaderActions
 			createLabel={`Create ${module.title.slice(0, -1)}`}
-			onCreate={() => setIsCreateOpen(true)}
+			onCreate={openCreateModal}
 			storyTitle={`${module.title} User Stories`}
 			story={buildFinanceStory(module)}
 			regulatoryBasis="Financial TOR finance-core implementation with normalized header/detail records."
@@ -976,19 +1323,21 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 			headerChildren={headerContent}
 		>
 			<div className="space-y-4">
-				<WorkflowRibbon
-					title="LGU FMS Process Ribbon"
-					description="Each finance-core module stays inside the same LGU FMIS process, while individual records still move through Draft, For Review, Approved, Released, and Audited states."
-					steps={[
-						"Budget Planning and Preparation",
-						"Budget Allocation",
-						"Fund Release and Disbursement",
-						"Revenue Collection",
-						"Monitoring and Reporting",
-						"Audit and Reconciliation",
-						"Year-End Closing and Audit",
-					]}
-				/>
+				{!isPlanningLinkedModule ? (
+					<WorkflowRibbon
+						title="LGU FMS Process Ribbon"
+						description="Each finance-core module stays inside the same LGU FMIS process, while individual records still move through Draft, For Review, Approved, Released, and Audited states."
+						steps={[
+							"Budget Planning and Preparation",
+							"Budget Allocation",
+							"Fund Release and Disbursement",
+							"Revenue Collection",
+							"Monitoring and Reporting",
+							"Audit and Reconciliation",
+							"Year-End Closing and Audit",
+						]}
+					/>
+				) : null}
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
 						label="Total Records"
@@ -1034,7 +1383,7 @@ export function FinanceModuleWorkbench({ module }: { module: FinanceModuleConfig
 						<StepperTabs
 							value={statusFilter}
 							onValueChange={value => setStatusFilter(value as StatusFilter)}
-							items={FINANCE_STATUSES.map(status => ({
+							items={visibleStatusTabs.map(status => ({
 								value: status,
 								label: status,
 								count:

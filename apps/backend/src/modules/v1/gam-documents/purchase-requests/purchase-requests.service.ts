@@ -14,6 +14,14 @@ interface Meta {
 	requestedBy?: string
 	designation?: string
 	approvedBy?: string
+	ppmpNo?: string
+	appNo?: string
+	appItemId?: string
+	appItemCode?: string
+	allocationReferenceNo?: string
+	fundReleaseReferenceNo?: string
+	releasedBudgetAmount?: string
+	reservedAmount?: string
 }
 
 function parseMeta(remarks: string | null | undefined): Meta {
@@ -60,6 +68,14 @@ export class PurchaseRequestsService {
 			requestedBy: input.requestedBy ?? "",
 			designation: input.designation ?? "",
 			approvedBy: input.approvedBy ?? "",
+			ppmpNo: input.ppmpNo ?? "",
+			appNo: input.appNo ?? "",
+			appItemId: input.appItemId ?? "",
+			appItemCode: input.appItemCode ?? "",
+			allocationReferenceNo: input.allocationReferenceNo ?? "",
+			fundReleaseReferenceNo: input.fundReleaseReferenceNo ?? "",
+			releasedBudgetAmount: input.releasedBudgetAmount ?? "",
+			reservedAmount: input.reservedAmount ?? "",
 		})
 
 		const [created] = await this.db
@@ -117,6 +133,17 @@ export class PurchaseRequestsService {
 			requestedBy: input.requestedBy ?? existingMeta.requestedBy ?? "",
 			designation: input.designation ?? existingMeta.designation ?? "",
 			approvedBy: input.approvedBy ?? existingMeta.approvedBy ?? "",
+			ppmpNo: input.ppmpNo ?? existingMeta.ppmpNo ?? "",
+			appNo: input.appNo ?? existingMeta.appNo ?? "",
+			appItemId: input.appItemId ?? existingMeta.appItemId ?? "",
+			appItemCode: input.appItemCode ?? existingMeta.appItemCode ?? "",
+			allocationReferenceNo:
+				input.allocationReferenceNo ?? existingMeta.allocationReferenceNo ?? "",
+			fundReleaseReferenceNo:
+				input.fundReleaseReferenceNo ?? existingMeta.fundReleaseReferenceNo ?? "",
+			releasedBudgetAmount:
+				input.releasedBudgetAmount ?? existingMeta.releasedBudgetAmount ?? "",
+			reservedAmount: input.reservedAmount ?? existingMeta.reservedAmount ?? "",
 		})
 
 		await this.db
@@ -198,6 +225,14 @@ export class PurchaseRequestsService {
 			requestedBy: meta.requestedBy ?? "",
 			designation: meta.designation ?? "",
 			approvedBy: meta.approvedBy ?? "",
+			ppmpNo: meta.ppmpNo ?? "",
+			appNo: meta.appNo ?? "",
+			appItemId: meta.appItemId ?? "",
+			appItemCode: meta.appItemCode ?? "",
+			allocationReferenceNo: meta.allocationReferenceNo ?? "",
+			fundReleaseReferenceNo: meta.fundReleaseReferenceNo ?? "",
+			releasedBudgetAmount: meta.releasedBudgetAmount ?? "",
+			reservedAmount: meta.reservedAmount ?? "",
 				items: items.map(item => ({
 					id: item.id,
 					lineNo: item.lineNo,

@@ -140,6 +140,7 @@ function getAccountingNavSections(
 
 	for (const [category, modules] of getAccountingModulesByCategory()) {
 		const items = modules
+			.filter(module => !(role === "budget_officer" && module.slug === "budgeting-and-forecasting"))
 			.filter(module => module.slug !== GL_DEDICATED_SLUG) // GL has its own dedicated page above
 			.filter(module => module.slug !== COA_DEDICATED_SLUG) // COA has its own dedicated page above
 			.filter(module => module.slug !== GJ_DEDICATED_SLUG) // GJ has its own dedicated page above
@@ -176,20 +177,6 @@ function getLguSections(role: AppRole, options: LguSectionOptions = {}): NavSect
 	}
 	if (includeFinanceWorkspaceLink && canAccessAnyCapability(role, ["workspace.finance_core"])) {
 		items.push({ title: "Financial Management", url: "/lgu/fms", icon: BookOpen, badge: "FMS" })
-	}
-	if (role === "budget_officer") {
-		items.push({
-			title: "Budget Planning & Preparation",
-			url: "/lgu/fms/budget-planning-preparation",
-			icon: ClipboardList,
-			badge: "BPP",
-		})
-		items.push({
-			title: "Fund Release & Disbursement",
-			url: "/lgu/fms/fund-release-disbursement",
-			icon: ClipboardList,
-			badge: "FRD",
-		})
 	}
 	if (role === "budget_officer" || role === "accounting_officer") {
 		items.push({

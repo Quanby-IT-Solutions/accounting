@@ -15,7 +15,7 @@ function Letterhead() {
 				Republic of the Philippines
 			</p>
 			<p className="text-[11px] font-bold uppercase tracking-wide text-gray-800">
-				Philippine Crop Insurance Corporation
+				HSI
 			</p>
 			<p className="text-[9px] text-gray-500">Finance and Administration Department</p>
 		</div>
