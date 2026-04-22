@@ -43,6 +43,7 @@ const COA_DEDICATED_SLUG = "chart-of-accounts"
 const GJ_DEDICATED_SLUG = "general-journal"
 const TAX_DEDICATED_SLUG = "tax-management"
 const TASK_MANAGER_DEDICATED_SLUG = "task-manager"
+const PROCUREMENT_PLANNING_URLS = new Set(["/enduser/ppmp", "/enduser/app", "/reports/pr"])
 
 type NavSection = {
 	label: string
@@ -124,7 +125,11 @@ function getAccountingNavSections(
 	}
 
 	// Task Management — own section
-	if (canAccessAnyCapability(role, ["workspace.accounting"])) {
+	if (
+		canAccessAnyCapability(role, [
+			"module.accounting.workflow-task-management" as AppCapability,
+		])
+	) {
 		sections.push({
 			label: "Task Management",
 			items: [
@@ -265,12 +270,22 @@ function getNavSections(role: AppRole): NavSection[] {
 		role === "treasury_collections_officer" ||
 		role === "internal_auditor"
 	) {
+		const showProcurementPlanning =
+			role === "budget_officer" || role === "treasury_collections_officer"
+		const procurementPlanningNavItems = endUserNavItems.filter(item =>
+			PROCUREMENT_PLANNING_URLS.has(item.url)
+		)
 		const accountingReportNavItems = reportNavItems.filter(
-			item => item.url !== "/reports/compile-reports"
+			item =>
+				item.url !== "/reports/compile-reports" &&
+				(!showProcurementPlanning || !PROCUREMENT_PLANNING_URLS.has(item.url))
 		)
 
 		return [
 			{ label: "Overview", items: mainNavItems },
+			...(showProcurementPlanning
+				? [{ label: "Procurement Planning", items: procurementPlanningNavItems }]
+				: []),
 			{ label: "Reports", items: accountingReportNavItems },
 			{ label: "Shared", items: sharedNavItems },
 			...getAccountingNavSections(role, { includeWorkspaceLink: false }),

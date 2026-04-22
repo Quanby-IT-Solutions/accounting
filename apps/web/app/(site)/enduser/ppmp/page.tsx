@@ -338,7 +338,10 @@ export default function Page() {
 	const currentUserName = extractName(session?.user)
 	const preparedByName = currentUserName ?? "End User"
 	const canSeeAllRecords =
-		currentRole === "procurement_bac_officer" || currentRole === "system_admin"
+		currentRole === "procurement_bac_officer" ||
+		currentRole === "budget_officer" ||
+		currentRole === "treasury_collections_officer" ||
+		currentRole === "system_admin"
 	const canCreateRecords = currentRole === "department_user"
 
 	const { value: records, setValue: setRecords, isHydrating: isLoading } = useGamCollectionState<PpmpRecord[]>({
@@ -353,7 +356,7 @@ export default function Page() {
 		if (isLoading || seededRef.current) return
 		const needsReseed = records.length === 0
 		const needsNormalization = records.some(
-			r => r.status === "For Head Approval" || r.items?.some(i => !i.schedule)
+			r => String(r.status) === "For Head Approval" || r.items?.some(i => !i.schedule)
 		)
 		if (needsReseed) {
 			seededRef.current = true
@@ -433,7 +436,6 @@ export default function Page() {
 				preparedByDesignation: "Administrative Aide",
 				submittedBy: "Ricardo Reyes",
 				submittedByDesignation: "Head, General Services Division",
-				status: "Draft",
 				status: "Consolidated",
 				items: PREFILL_PPMP_ITEMS.map((item, index) => ({
 					...item,

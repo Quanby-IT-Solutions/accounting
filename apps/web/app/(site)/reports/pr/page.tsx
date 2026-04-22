@@ -239,7 +239,15 @@ export default function Page() {
 	const catalogItems = apiCatalogItems
 
 	const allRecords = query.data ?? []
+	const canSeeAllPurchaseRequests =
+		userRole === "procurement_bac_officer" ||
+		userRole === "budget_officer" ||
+		userRole === "treasury_collections_officer" ||
+		userRole === "system_admin"
 	const records = useMemo(() => {
+		if (canSeeAllPurchaseRequests) {
+			return allRecords
+		}
 		if (accessRole === "supply") {
 			return allRecords.filter(record => record.status !== "Draft")
 		}
@@ -247,7 +255,7 @@ export default function Page() {
 			return allRecords.filter(record => record.status !== "Draft")
 		}
 		return allRecords
-	}, [accessRole, allRecords])
+	}, [accessRole, allRecords, canSeeAllPurchaseRequests])
 
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<PrStatus>(

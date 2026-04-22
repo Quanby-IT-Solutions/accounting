@@ -28,11 +28,6 @@ const QUICK_LOGIN_ACCOUNTS = [
 		email: "angela.santos@hsi.gov.ph",
 	},
 	{
-		label: "Inspection Officer",
-		name: "Nestor Aquino",
-		email: "nestor.aquino@HSI.gov.ph",
-	},
-	{
 		label: "Accounting Officer",
 		name: "Carlos Mendoza",
 		email: "carlos.mendoza@hsi.gov.ph",
@@ -56,11 +51,6 @@ const QUICK_LOGIN_ACCOUNTS = [
 		label: "Departments Enduser",
 		name: "Maria Lopez",
 		email: "maria.lopez@hsi.gov.ph",
-	},
-	{
-		label: "Internal Auditor",
-		name: "Victor Reyes",
-		email: "victor.reyes@hsi.gov.ph",
 	},
 ]
 
