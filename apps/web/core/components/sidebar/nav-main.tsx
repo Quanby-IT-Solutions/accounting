@@ -317,6 +317,7 @@ export const reportNavItems: NavMainItem[] = [
 ]
 
 export const sharedNavItems: NavMainItem[] = [
+	{ title: "For Approvals", url: "/shared/for-approvals", icon: ClipboardCheck, badge: "APR" },
 	{ title: "Suppliers Directory", url: "/shared/suppliers-directory", icon: User },
 ]
 

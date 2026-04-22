@@ -2603,7 +2603,7 @@ const budgetAllocationSeedRecords = createFinanceSeedSuite({
 	extraFactory: ({ index }) => ({
 		sourceProposalRef: budgetProposalSeedRecords[index]?.referenceNo,
 	}),
-}).map(record => {
+}).map((record): FinanceSeedRecord => {
 	if (record.referenceNo === `BA-${currentFiscalYear}-0001`) {
 		return {
 			...record,
@@ -2826,7 +2826,7 @@ const fundReleaseSeedRecords = createFinanceSeedSuite({
 		sourceAllocationRef: budgetAllocationSeedRecords[index]?.referenceNo,
 		linkedPrNo: `GAM-PR-${fiscalYear}-${String(index + 1).padStart(4, "0")}`,
 	}),
-}).map(record => {
+}).map((record): FinanceSeedRecord => {
 	if (record.referenceNo === `FR-${currentFiscalYear}-0002`) {
 		return {
 			...record,
@@ -2877,7 +2877,6 @@ const fundReleaseSeedRecords = createFinanceSeedSuite({
 		createdAt: plusDays(-12),
 		updatedAt: plusDays(-6),
 		sourceAllocationRef: `BA-${currentFiscalYear}-0006`,
-		linkedPrNo: null,
 		lineItems: [
 			{
 				accountCode: "10605030",
@@ -3087,7 +3086,7 @@ const expenditureReportSeedRecords = createFinanceSeedSuite({
 		linkedFundReleaseRef: fundReleaseSeedRecords[index]?.referenceNo,
 		linkedPoNo: `GAM-PO-${fiscalYear}-${String(index + 1).padStart(4, "0")}`,
 	}),
-}).map(record => {
+}).map((record): FinanceSeedRecord => {
 	if (record.referenceNo === `ER-${currentFiscalYear}-0002`) {
 		return {
 			...record,
@@ -6587,7 +6586,18 @@ const budgetPlanningCategoryTemplates = {
 const budgetPlanningSeedOwnerId = userRows[3]?.id ?? null
 const budgetPlanningSeedOwnerName = userRows[3]?.name ?? "Maria Lopez"
 
-const budgetPlanningUnits = [
+type BudgetPlanningUnit = {
+	endUserUnit: string
+	preparedBy: string
+	preparedByDesignation: string
+	submittedBy: string
+	submittedByDesignation: string
+	category: keyof typeof budgetPlanningCategoryTemplates
+	createdById?: string | null
+	createdByName?: string
+}
+
+const budgetPlanningUnits: BudgetPlanningUnit[] = [
 	{
 		endUserUnit: "General Services Division",
 		preparedBy: userRows[3]?.name ?? "Maria Lopez",
