@@ -29,6 +29,8 @@ services:
     environment:
       # Server Configuration
       - NODE_ENV=production
+      - PORT=3001
+      - HOSTNAME=0.0.0.0
 
       # Public URLs (Client-side accessible)
       - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
