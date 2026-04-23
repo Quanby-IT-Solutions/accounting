@@ -391,7 +391,7 @@ export class SpcReportsService {
 		res.setHeader("Content-Disposition", `attachment; filename="SPC-${report.spcNo}.xlsx"`)
 
 		const wb = new ExcelJS.Workbook()
-		wb.creator = "PSMS"
+		wb.creator = "HSI"
 		wb.created = new Date()
 		const ws = wb.addWorksheet("SPC")
 

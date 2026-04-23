@@ -170,7 +170,7 @@ export class WasteMaterialReportsService {
 	async exportXlsx(id: number): Promise<ExportFile> {
 		const report = await this.get(id)
 		const workbook = new ExcelJS.Workbook()
-		workbook.creator = "PSMS"
+		workbook.creator = "HSI"
 		workbook.created = new Date()
 
 		const summary = workbook.addWorksheet("Summary")

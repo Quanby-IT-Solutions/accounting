@@ -60,7 +60,7 @@ export default function UnderDevelopmentPage() {
 
 				<p className="text-muted-foreground leading-relaxed">
 					This section is currently being built. Check back soon — we&apos;re working hard to bring
-					this feature to the PSMS platform.
+					this feature to the HSI platform.
 				</p>
 
 				<div className="flex flex-wrap justify-center gap-3 pt-2">
@@ -77,7 +77,7 @@ export default function UnderDevelopmentPage() {
 				</div>
 
 				<p className="text-muted-foreground/60 pt-2 text-xs">
-					PSMS · Philippine Crop Insurance Corporation
+					HSI · Philippine Crop Insurance Corporation
 				</p>
 			</div>
 		</main>

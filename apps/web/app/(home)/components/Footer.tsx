@@ -99,7 +99,7 @@ export function Footer() {
       <div className="border-t border-background/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-background/40">
           <span>© {new Date().getFullYear()} HSI. All rights reserved.</span>
-          <span>PSMS v1.0.0</span>
+          <span>HSI v1.0.0</span>
         </div>
       </div>
     </footer>

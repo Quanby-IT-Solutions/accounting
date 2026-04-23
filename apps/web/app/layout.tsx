@@ -10,8 +10,8 @@ import "@/core/styles/globals.css"
 import "@/services/orpc/orpc-server"
 
 export const metadata: Metadata = {
-  title: "PSMS",
-  description: "Property & Supply Management System",
+  title: "HSI",
+  description: "HSI",
 }
 
 export const revalidate = 60
