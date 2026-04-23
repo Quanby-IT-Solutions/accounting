@@ -31,6 +31,8 @@ services:
       - NODE_ENV=production
       - PORT=3001
       - HOSTNAME=0.0.0.0
+      - API_BASE_URL=http://backend:3000/api
+      - API_VERSION=v1
     env_file:
       - apps/web/.env
     networks:

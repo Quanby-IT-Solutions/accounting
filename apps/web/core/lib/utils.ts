@@ -13,6 +13,36 @@ export function cn(...inputs: ClassValue[]) {
 	return twMerge(clsx(inputs))
 }
 
+function getRuntimeApiBase() {
+	if (typeof window !== "undefined") {
+		return env.NEXT_PUBLIC_API_BASE_URL
+	}
+
+	return env.API_BASE_URL ?? env.BACKEND_URL ?? env.NEXT_PUBLIC_API_BASE_URL
+}
+
+function getRuntimeApiVersion() {
+	if (typeof window !== "undefined") {
+		return env.NEXT_PUBLIC_API_VERSION
+	}
+
+	return env.API_VERSION ?? env.NEXT_PUBLIC_API_VERSION
+}
+
+function normalizeApiBase(rawBase: string) {
+	const base = rawBase.replace(/\/+$/, "")
+
+	if (/\/api\/v\d+$/i.test(base)) {
+		return base.replace(/\/v\d+$/i, "")
+	}
+
+	if (/\/api$/i.test(base)) {
+		return base
+	}
+
+	return `${base}/api`
+}
+
 /**
  * Get the application URL
  * @returns The application URL
@@ -22,11 +52,26 @@ export const getAppUrl = cache(() => {
 })
 
 /**
+ * Get the API base URL without a version prefix.
+ * @returns The API base URL
+ */
+export const getApiBaseUrl = cache(() => {
+	return normalizeApiBase(getRuntimeApiBase())
+})
+
+/**
  * Get the API URL
  * @returns The API URL
  */
 export const getApiUrl = cache(() => {
-	return `${env.NEXT_PUBLIC_API_BASE_URL}/${env.NEXT_PUBLIC_API_VERSION}`
+	const rawBase = getRuntimeApiBase().replace(/\/+$/, "")
+
+	if (/\/api\/v\d+$/i.test(rawBase)) {
+		return rawBase
+	}
+
+	const version = getRuntimeApiVersion().replace(/^\/+|\/+$/g, "")
+	return `${normalizeApiBase(rawBase)}/${version}`
 })
 
 /**

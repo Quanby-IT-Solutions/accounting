@@ -6,7 +6,7 @@ import { createTanstackQueryUtils } from "@orpc/tanstack-query"
 
 import { v1Contract, type V1Contract } from "@repo/contracts"
 
-import { env } from "@/env"
+import { getApiBaseUrl } from "@/core/lib/utils"
 
 export type OrpcClient = JsonifiedClient<ContractRouterClient<V1Contract>>
 
@@ -20,7 +20,7 @@ interface OrpcLinkOptions {
 
 export function createOrpcLink(options?: OrpcLinkOptions) {
 	return new OpenAPILink(v1Contract, {
-		url: env.NEXT_PUBLIC_API_BASE_URL,
+		url: getApiBaseUrl(),
 		fetch: async (url, init) => {
 			const isServer = typeof window === "undefined"
 			const initHeaders = init && "headers" in init ? (init as RequestInit).headers : undefined
