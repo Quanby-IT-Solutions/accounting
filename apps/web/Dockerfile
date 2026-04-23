@@ -36,9 +36,9 @@ ENV NEXT_PUBLIC_API_VERSION=$NEXT_PUBLIC_API_VERSION
 COPY --from=prepare /app/out/json/ .
 COPY --from=prepare /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
 RUN pnpm install --frozen-lockfile
-# Build the project
+# Build workspace dependencies first, then the web app
 COPY --from=prepare /app/out/full/ .
-RUN pnpm --filter @repo/web build
+RUN pnpm --filter @repo/web... build
 
 # ========================================
 # Runner Stage - Minimal production image
