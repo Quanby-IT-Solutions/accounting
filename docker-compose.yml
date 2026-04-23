@@ -20,9 +20,9 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         # Build-time arguments for Next.js (inlined during build)
-        - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
-        - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
-        - NEXT_PUBLIC_API_VERSION=${NEXT_PUBLIC_API_VERSION}
+        - NEXT_PUBLIC_APP_URL
+        - NEXT_PUBLIC_API_BASE_URL
+        - NEXT_PUBLIC_API_VERSION
     container_name: turbo-template-web
     ports:
       - "3001:3001"
@@ -31,11 +31,6 @@ services:
       - NODE_ENV=production
       - PORT=3001
       - HOSTNAME=0.0.0.0
-
-      # Public URLs (Client-side accessible)
-      - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
-      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
-      - NEXT_PUBLIC_API_VERSION=${NEXT_PUBLIC_API_VERSION}
     env_file:
       - apps/web/.env
     networks:
@@ -58,18 +53,6 @@ services:
       # Server Configuration
       - NODE_ENV=production
       - PORT=3000
-      - CORS_ORIGINS=${CORS_ORIGINS}
-
-      # Database
-      - DATABASE_URL=${DATABASE_URL}
-
-      # Authentication (Better Auth)
-      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
-      - BETTER_AUTH_TRUSTED_ORIGINS=${BETTER_AUTH_TRUSTED_ORIGINS}
-
-      # OAuth Providers (Google)
-      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
-      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
     env_file:
       - apps/backend/.env
     networks:
