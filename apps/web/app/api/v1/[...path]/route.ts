@@ -2,6 +2,57 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { buildVersionedBackendApiBase } from "@/app/api/_lib/backend-url"
 
+const FORWARDED_REQUEST_HEADERS = [
+	"accept",
+	"authorization",
+	"content-type",
+	"cookie",
+	"origin",
+	"referer",
+	"user-agent",
+	"x-terminal-id",
+] as const
+
+const SKIPPED_RESPONSE_HEADERS = new Set([
+	"connection",
+	"content-encoding",
+	"content-length",
+	"keep-alive",
+	"set-cookie",
+	"transfer-encoding",
+	"upgrade",
+])
+
+function splitSetCookieHeader(header: string) {
+	return header.split(/,(?=\s*[^;,]+=)/g).map(cookie => cookie.trim()).filter(Boolean)
+}
+
+function getSetCookieHeaders(headers: Headers) {
+	const withGetSetCookie = headers as Headers & { getSetCookie?: () => string[] }
+	if (typeof withGetSetCookie.getSetCookie === "function") {
+		return withGetSetCookie.getSetCookie()
+	}
+
+	const header = headers.get("set-cookie")
+	return header ? splitSetCookieHeader(header) : []
+}
+
+function buildResponseHeaders(source: Headers) {
+	const headers = new Headers()
+
+	source.forEach((value, key) => {
+		if (!SKIPPED_RESPONSE_HEADERS.has(key.toLowerCase())) {
+			headers.set(key, value)
+		}
+	})
+
+	for (const cookie of getSetCookieHeaders(source)) {
+		headers.append("set-cookie", cookie)
+	}
+
+	return headers
+}
+
 async function proxy(request: NextRequest, params: { path: string[] }) {
 	try {
 		const backendBase = buildVersionedBackendApiBase()
@@ -10,17 +61,15 @@ async function proxy(request: NextRequest, params: { path: string[] }) {
 		const backendUrl = `${backendBase}/${path}${query}`
 
 		const headers = new Headers()
-		const contentType = request.headers.get("content-type")
-		const authorization = request.headers.get("authorization")
-		const cookie = request.headers.get("cookie")
 
-		if (contentType) headers.set("content-type", contentType)
-		if (authorization) headers.set("authorization", authorization)
-		if (cookie) headers.set("cookie", cookie)
+		for (const key of FORWARDED_REQUEST_HEADERS) {
+			const value = request.headers.get(key)
+			if (value) headers.set(key, value)
+		}
 
 		const method = request.method.toUpperCase()
 		const hasBody = !["GET", "HEAD"].includes(method)
-		const body = hasBody ? await request.text() : undefined
+		const body = hasBody ? await request.arrayBuffer() : undefined
 
 		const response = await fetch(backendUrl, {
 			method,
@@ -29,12 +78,10 @@ async function proxy(request: NextRequest, params: { path: string[] }) {
 			cache: "no-store",
 		})
 
-		const text = await response.text()
-		return new NextResponse(text, {
+		const responseBody = [204, 304].includes(response.status) ? null : await response.arrayBuffer()
+		return new NextResponse(responseBody, {
 			status: response.status,
-			headers: {
-				"Content-Type": response.headers.get("Content-Type") ?? "application/json",
-			},
+			headers: buildResponseHeaders(response.headers),
 		})
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "Backend proxy request failed."
