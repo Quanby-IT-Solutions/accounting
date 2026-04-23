@@ -19,7 +19,7 @@ export function Footer() {
             <div className="flex items-center gap-3 mb-4">
               <div className="relative w-8 h-8 shrink-0">
                 <Image
-                  src="/HSI.png"
+                  src="/hsi.png"
                   alt="HSI Logo"
                   fill
                   className="object-contain"

@@ -39,7 +39,7 @@ export function Navbar() {
               className="relative w-8 h-8 shrink-0"
             >
               <Image
-                src="/HSI.png"
+                src="/hsi.png"
                 alt="HSI Logo"
                 fill
                 className="object-contain"

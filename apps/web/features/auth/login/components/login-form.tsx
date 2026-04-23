@@ -97,7 +97,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 						<FieldGroup className="w-full space-y-6">
 							<div className="mb-2 flex flex-col items-start gap-3 text-left">
 								<div className="self-center rounded-xl border border-white/20 bg-white/10 p-3 shadow-xl backdrop-blur-xl">
-									<Image src="/HSI.png" alt="HSI" width={44} height={44} />
+									<Image src="/hsi.png" alt="HSI" width={44} height={44} />
 								</div>
 								<div className="w-full text-center">
 									<div className="text-primary/90 text-sm font-medium italic">

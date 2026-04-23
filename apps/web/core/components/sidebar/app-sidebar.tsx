@@ -331,7 +331,7 @@ export function AppSidebar({ session }: { session: AuthSession }) {
 							render={<Link href="/dashboard" />}
 						>
 							<div className="flex aspect-square items-center justify-center p-2">
-								<Image src="/HSI.png" alt="HSI" width={40} height={40} className="rounded-md" />
+								<Image src="/hsi.png" alt="HSI" width={40} height={40} className="rounded-md" />
 							</div>
 							<div className="grid flex-1 text-left text-lg leading-tight">
 								<span className="truncate font-semibold">HSI</span>
