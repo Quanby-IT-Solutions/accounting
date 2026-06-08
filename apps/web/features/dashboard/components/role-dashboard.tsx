@@ -23,12 +23,13 @@ import {
 	ChartTooltipContent,
 	type ChartConfig,
 } from "@/core/components/ui/chart"
-import { extractAppRole, getAppRoleLabel } from "@/core/lib/app-access"
+import { canAccessAnyCapability, extractAppRole, getAppRoleLabel } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
+import { ACCOUNTING_MODULES, getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
 import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { toLegacyAccessRole } from "@repo/contracts"
+import { QUANBY_APP_ROLES, toLegacyAccessRole, type QuanbyAppRole } from "@repo/contracts"
 
 import { EnduserDashboard } from "./enduser-dashboard"
 import { SupplyDashboard } from "./supply-dashboard"
@@ -36,6 +37,13 @@ import { SupplyDashboard } from "./supply-dashboard"
 type DashboardRole = NonNullable<V1Inputs["dashboard"]["roleSnapshot"]["role"]>
 
 const roleDescriptionMap: Record<DashboardRole, string> = {
+	super_administrator: "Review Quanby system health, users, compliance controls, and cross-module activity.",
+	business_owner: "Monitor sales, BIR reports, financial performance, and compliance readiness.",
+	branch_manager: "Monitor branch sales, cashier readings, voids, refunds, and terminal activity.",
+	cashier: "Create POS sales, record payments, apply discounts, and generate X Reading.",
+	accountant: "Review journals, ledgers, trial balance, financial statements, and BIR reports.",
+	auditor: "Review audit trail, BIR reports, readings, and sensitive transaction activity.",
+	it_administrator: "Manage terminals, users, backups, restore tests, and technical controls.",
 	department_user: "Track requests, issued items, and item lifecycle actions for your office.",
 	supply_property_officer: "Monitor requisitions, issuance workload, returns, and stock risk.",
 	procurement_bac_officer: "Track procurement workloads, supplier coordination, and approval backlogs.",
@@ -45,6 +53,10 @@ const roleDescriptionMap: Record<DashboardRole, string> = {
 	treasury_collections_officer: "Monitor collections, treasury status, and release utilization.",
 	internal_auditor: "Review audit visibility, BI outputs, and control exceptions.",
 	system_admin: "Review operational health, approval bottlenecks, and cross-module activity volume.",
+}
+
+function isQuanbyDashboardRole(role: DashboardRole): role is QuanbyAppRole {
+	return QUANBY_APP_ROLES.includes(role as QuanbyAppRole)
 }
 
 function extractName(user: unknown): string | null {
@@ -93,17 +105,108 @@ function initials(label: string) {
 		.join("")
 }
 
+function QuanbyDashboard({
+	activeRole,
+	roleLabel,
+	roleDescription,
+}: {
+	activeRole: QuanbyAppRole
+	roleLabel: string
+	roleDescription: string
+}) {
+	const router = useRouter()
+	const visibleModules = ACCOUNTING_MODULES.filter(module =>
+		canAccessAnyCapability(activeRole, [module.accessCapability])
+	)
+	const groupedModules = Array.from(getAccountingModulesByCategory())
+		.map(([category, modules]) => ({
+			category,
+			modules: modules.filter(module => visibleModules.includes(module)),
+		}))
+		.filter(group => group.modules.length > 0)
+	const setupModules = visibleModules.filter(module => module.category === "Setup").length
+	const salesModules = visibleModules.filter(module => module.category === "Sales").length
+	const complianceModules = visibleModules.filter(
+		module => module.category === "Reports" || module.category === "Audit and Compliance"
+	).length
+
+	return (
+		<PsmsModulePage title={roleLabel} description={roleDescription}>
+			<div className="space-y-5">
+				<div className="grid gap-3 md:grid-cols-3">
+					<div className="rounded-lg border bg-card p-4">
+						<div className="text-muted-foreground text-sm">Available Pages</div>
+						<div className="mt-2 text-3xl font-semibold">{visibleModules.length}</div>
+						<div className="text-muted-foreground mt-1 text-xs">
+							{activeRole === "super_administrator" ? "Full Quanby module access" : getAppRoleLabel(activeRole)}
+						</div>
+					</div>
+					<div className="rounded-lg border bg-card p-4">
+						<div className="text-muted-foreground text-sm">Setup Coverage</div>
+						<div className="mt-2 text-3xl font-semibold">{setupModules}</div>
+						<div className="text-muted-foreground mt-1 text-xs">Company, branches, terminals, users, tax, products, customers</div>
+					</div>
+					<div className="rounded-lg border bg-card p-4">
+						<div className="text-muted-foreground text-sm">Sales and Compliance</div>
+						<div className="mt-2 text-3xl font-semibold">{salesModules + complianceModules}</div>
+						<div className="text-muted-foreground mt-1 text-xs">POS sales, readings, BIR reports, audit, backup and recovery</div>
+					</div>
+				</div>
+
+				<div className="rounded-lg border bg-card">
+					<div className="border-b p-4">
+						<div className="font-semibold">Quanby Workspace</div>
+						<div className="text-muted-foreground text-sm">
+							Open the required BIR POS and accounting pages from the list below.
+						</div>
+					</div>
+					<div className="divide-y">
+						{groupedModules.map(group => (
+							<div key={group.category} className="p-4">
+								<div className="mb-3 flex items-center justify-between gap-3">
+									<div className="text-sm font-semibold">{group.category}</div>
+									<Badge variant="secondary">{group.modules.length} pages</Badge>
+								</div>
+								<div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+									{group.modules.map(module => (
+										<button
+											key={module.slug}
+											type="button"
+											onClick={() => router.push(`/accounting/${module.slug}`)}
+											className="hover:bg-accent focus-visible:ring-ring rounded-md border p-3 text-left transition focus-visible:ring-2 focus-visible:outline-none"
+										>
+											<div className="flex items-center justify-between gap-2">
+												<div className="font-medium">{module.shortTitle}</div>
+												<Badge variant="outline">{module.prefix}</Badge>
+											</div>
+											<div className="text-muted-foreground mt-1 line-clamp-2 text-xs">
+												{module.description}
+											</div>
+										</button>
+									))}
+								</div>
+							</div>
+						))}
+					</div>
+				</div>
+			</div>
+		</PsmsModulePage>
+	)
+}
+
 export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 	const router = useRouter()
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const sessionRole = extractAppRole(session?.user)
 	const sessionName = extractName(session?.user)
 	const activeRole = forcedRole ?? sessionRole ?? "department_user"
+	const isQuanbyRole = isQuanbyDashboardRole(activeRole)
 	const legacyRoleBucket = toLegacyAccessRole(activeRole) ?? "enduser"
-	const snapshotQuery = useDashboardRoleSnapshotQuery(activeRole, !isSessionLoading)
+	const snapshotRole = isQuanbyRole ? "system_admin" : activeRole
+	const snapshotQuery = useDashboardRoleSnapshotQuery(snapshotRole, !isSessionLoading && !isQuanbyRole)
 
 	const roleLabel = `Welcome back ${sessionName ?? "User"}!`
-	const roleDescription = `Welcome to HSI Inventory Management System. ${roleDescriptionMap[activeRole]}`
+	const roleDescription = `Welcome to Quanby POS + Accounting. ${roleDescriptionMap[activeRole]}`
 	const generatedLabel = useMemo(() => {
 		const value = snapshotQuery.data?.generatedAt
 		if (!value) return null
@@ -185,6 +288,16 @@ export function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 			<PsmsModulePage title={roleLabel} description={roleDescription}>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
+		)
+	}
+
+	if (isQuanbyRole) {
+		return (
+			<QuanbyDashboard
+				activeRole={activeRole}
+				roleLabel={roleLabel}
+				roleDescription={roleDescription}
+			/>
 		)
 	}
 

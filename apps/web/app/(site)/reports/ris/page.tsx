@@ -1083,7 +1083,7 @@ const previewContent = (
 				documentType: "RIS",
 				documentNo: approveRecord.risNo,
 				action: "approve",
-				actorRole: userRole,
+				actorRole: userRole as never,
 				actorUserId: currentUserId ?? undefined,
 			})
 			if (approval.status !== "Approved") {
@@ -1113,7 +1113,7 @@ const previewContent = (
 				documentType: "RIS",
 				documentNo: target.risNo,
 				action: "return",
-				actorRole: userRole,
+				actorRole: userRole as never,
 				actorUserId: currentUserId ?? undefined,
 			})
 		} catch (error) {

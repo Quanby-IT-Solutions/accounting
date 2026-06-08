@@ -147,7 +147,7 @@ const MONTH_LABELS = [
 
 const CURRENT_YEAR = new Date().getFullYear()
 const FISCAL_YEARS = [String(CURRENT_YEAR - 1), String(CURRENT_YEAR), String(CURRENT_YEAR + 1)]
-const DEFAULT_AGENCY_NAME = "HSI"
+const DEFAULT_AGENCY_NAME = "Quanby"
 const DEFAULT_RECOMMENDED_BY = "Atty. Jose Garcia"
 const DEFAULT_APPROVED_BY = "Dir. Roberto Cruz"
 
@@ -332,7 +332,7 @@ const PREFILL_APP_ITEMS: AppItem[] = [
 
 const APP_SEED_DATA: AppRecord[] = [
 	{
-		id: "seed-app-1", appNo: "APP-2025-0001", agencyName: "HSI",
+		id: "seed-app-1", appNo: "APP-2025-0001", agencyName: "Quanby",
 		fiscalYear: "2025", preparedBy: "Maria Santos", recommendedBy: "Atty. Jose Garcia",
 		approvedBy: "Dir. Roberto Cruz", status: "Approved", createdAt: new Date("2025-01-05T08:00:00").toISOString(),
 		items: [
@@ -363,7 +363,7 @@ const APP_SEED_DATA: AppRecord[] = [
 		],
 	},
 	{
-		id: "seed-app-2", appNo: "APP-2026-0001", agencyName: "HSI",
+		id: "seed-app-2", appNo: "APP-2026-0001", agencyName: "Quanby",
 		fiscalYear: "2026", preparedBy: "Maria Santos", recommendedBy: "Atty. Jose Garcia",
 		approvedBy: "Dir. Roberto Cruz", status: "Approved", createdAt: new Date("2026-01-05T08:00:00").toISOString(),
 		items: [

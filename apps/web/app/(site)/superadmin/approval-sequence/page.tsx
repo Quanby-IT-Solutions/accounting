@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { APPROVAL_DESIGNATIONS } from "@repo/contracts"
+import { APPROVAL_DESIGNATIONS, isSuperAdministrator } from "@repo/contracts"
 
 import { APP_ROLE_OPTIONS, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -21,19 +21,19 @@ type ApprovalRole = V1Inputs["approvalSequence"]["upsert"]["steps"][number]["ass
 type ApprovalDesignation = (typeof APPROVAL_DESIGNATIONS)[number]
 
 const docTypeOptions: ApprovalDocumentType[] = ["PR", "RIS", "IAR", "WMR", "LGU_PERMIT", "LGU_BUDGET"]
-const roleOptions = APP_ROLE_OPTIONS.filter(option => option.value !== "system_admin")
+const roleOptions = APP_ROLE_OPTIONS
 
 function getDefaultAssigneeRole(documentType: ApprovalDocumentType): ApprovalRole {
-	if (documentType === "IAR") return "inspection_officer"
-	if (documentType === "LGU_BUDGET") return "budget_officer"
-	if (documentType === "LGU_PERMIT") return "treasury_collections_officer"
-	return "supply_property_officer"
+	if (documentType === "IAR") return "auditor"
+	if (documentType === "LGU_BUDGET") return "accountant"
+	if (documentType === "LGU_PERMIT") return "branch_manager"
+	return "branch_manager"
 }
 
 function getDefaultDesignation(sequenceNo: number): ApprovalDesignation {
-	if (sequenceNo <= 1) return "Department Head"
-	if (sequenceNo === 2) return "Finance Head"
-	return "Local Chief Executive"
+	if (sequenceNo <= 1) return "Manager"
+	if (sequenceNo === 2) return "Accountant"
+	return "Owner"
 }
 
 export default function ApprovalSequencePage() {
@@ -57,8 +57,8 @@ export default function ApprovalSequencePage() {
 	>([
 		{
 			sequenceNo: 1,
-			assigneeRole: "supply_property_officer",
-			designationLabel: "Department Head",
+			assigneeRole: "branch_manager",
+			designationLabel: "Manager",
 			minApprovalsRequired: 1,
 			isRequired: true,
 			canReturn: true,
@@ -202,14 +202,14 @@ export default function ApprovalSequencePage() {
 		)
 	}
 
-	if (currentRole !== "system_admin") {
+	if (!isSuperAdministrator(currentRole)) {
 		return (
 			<PsmsModulePage
 				title="Approval Sequence"
 				description="Configure assignment and designation-based approval routing for core documents."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only `system_admin` accounts can manage approval sequence settings.
+					Only Super Administrator accounts can manage approval sequence settings.
 				</div>
 			</PsmsModulePage>
 		)

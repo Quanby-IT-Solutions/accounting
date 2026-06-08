@@ -281,7 +281,7 @@ export default function AccountPage() {
 					<CardContent className="grid gap-4">
 						<div className="border-border bg-linear-to-r from-muted/40 via-muted/10 relative overflow-hidden rounded-2xl border to-transparent p-5">
 							<div className="absolute inset-0 opacity-35">
-								<Image src="/bcs.png" alt="HSI" fill className="object-cover" />
+								<Image src="/bcs.png" alt="Quanby" fill className="object-cover" />
 							</div>
 							<div className="bg-primary/15 absolute -bottom-12 -right-12 h-36 w-36 rounded-full blur-2xl" />
 							<div className="relative flex items-center gap-4">

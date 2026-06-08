@@ -31,22 +31,29 @@ export default function AccountingPage() {
 	if (isPending) {
 		return (
 			<PsmsModulePage
-				title="Accounting FMIS Workspace"
-				description="TOR-aligned accounting, treasury, reporting, governance, and collections modules consolidated into one FMIS workspace."
+				title="Quanby POS + Accounting"
+				description="BIR-compliant POS, books of accounts, reporting, and compliance workspace."
 			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
 	}
 
-	if (!canAccessAnyCapability(currentRole, ["workspace.accounting"])) {
+	if (
+		!canAccessAnyCapability(currentRole, [
+			"setup.company_profile",
+			"sales.invoice_receipt",
+			"accounting.general_ledger",
+			"reports.bir",
+		])
+	) {
 		return (
 			<PsmsModulePage
-				title="Accounting FMIS Workspace"
-				description="TOR-aligned accounting, treasury, reporting, governance, and collections modules consolidated into one FMIS workspace."
+				title="Quanby POS + Accounting"
+				description="BIR-compliant POS, books of accounts, reporting, audit, backup, and disaster recovery modules."
 			>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
-					Only accounting-designated finance roles and system administrators can access the Accounting FMIS workspace.
+					Your role does not have access to Quanby POS + Accounting modules.
 				</div>
 			</PsmsModulePage>
 		)
@@ -54,13 +61,13 @@ export default function AccountingPage() {
 
 	return (
 		<PsmsModulePage
-			title="Accounting FMIS Workspace"
-			description="TOR-aligned accounting, treasury, reporting, governance, and collections modules consolidated into one FMIS workspace."
+			title="Quanby POS + Accounting"
+			description="BIR-compliant POS, accounting engine, books of accounts, financial reports, BIR reporting, and compliance controls."
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{ACCOUNTING_MODULES.length} TOR Modules</Badge>
-					<Button variant="outline" render={<Link href={"/reports/compile-reports" as Route} />}>
-						Open Existing Reports
+					<Badge variant="default">{ACCOUNTING_MODULES.length} Modules</Badge>
+					<Button variant="outline" render={<Link href={"/accounting/bir-reports" as Route} />}>
+						Open BIR Reports
 					</Button>
 				</div>
 			}
@@ -68,7 +75,7 @@ export default function AccountingPage() {
 			<div className="flex flex-col gap-5">
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
-						label="TOR Modules"
+						label="Modules"
 						value={ACCOUNTING_MODULES.length}
 						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
 					/>

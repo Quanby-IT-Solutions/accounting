@@ -1,7 +1,5 @@
 "use client"
 
-import { Fragment } from "react"
-
 import { cn } from "@/core/lib/utils"
 
 export type StepperTabItem = {
@@ -20,79 +18,44 @@ type StepperTabsProps = {
 }
 
 export function StepperTabs({ items, value, onValueChange, className }: StepperTabsProps) {
-	const activeIndex = Math.max(
-		0,
-		items.findIndex(item => item.value === value)
-	)
-
 	return (
 		<div className={cn("w-full overflow-x-auto", className)}>
 			<div
 				role="tablist"
 				aria-orientation="horizontal"
-				className="border-border/70 bg-linear-to-r from-muted/35 via-background to-muted/25 relative flex min-w-max items-center gap-2 rounded-xl border p-2"
+				className="border-border/70 bg-muted/25 flex min-w-max items-center gap-1 rounded-md border p-1"
 			>
 				{items.map((item, index) => {
 					const isActive = item.value === value
-					const isComplete = index < activeIndex
 					return (
-						<Fragment key={item.value}>
-							<button
-								type="button"
-								role="tab"
-								aria-selected={isActive}
-								disabled={item.disabled}
-								onClick={() => onValueChange(item.value)}
-								className={cn(
-									"group inline-flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-all duration-200",
-									"focus-visible:ring-primary/35 focus-visible:outline-none focus-visible:ring-2",
-									"disabled:cursor-not-allowed disabled:opacity-60",
-									isActive
-										? "border-primary/40 bg-primary/12 text-primary shadow-primary/10 shadow-sm"
-										: "border-border/70 bg-background/80 text-muted-foreground hover:border-border hover:bg-background hover:text-foreground hover:-translate-y-0.5"
-								)}
-							>
+						<button
+							key={item.value}
+							type="button"
+							role="tab"
+							aria-selected={isActive}
+							disabled={item.disabled}
+							onClick={() => onValueChange(item.value)}
+							className={cn(
+								"inline-flex h-8 items-center gap-2 rounded-sm px-3 text-sm font-medium transition-colors",
+								"focus-visible:ring-primary/35 focus-visible:outline-none focus-visible:ring-2",
+								"disabled:cursor-not-allowed disabled:opacity-50",
+								isActive
+									? "bg-background text-foreground shadow-xs"
+									: "text-muted-foreground hover:bg-background/70 hover:text-foreground"
+							)}
+						>
+							<span className="whitespace-nowrap">{item.label}</span>
+							{typeof item.count === "number" ? (
 								<span
 									className={cn(
-										"h-5.5 w-5.5 inline-flex items-center justify-center rounded-full text-[11px] font-semibold transition-colors",
-										isComplete
-											? "bg-emerald-100 text-emerald-700"
-											: isActive
-												? "bg-primary text-primary-foreground"
-												: "bg-muted text-muted-foreground group-hover:bg-muted/80"
+										"rounded-full px-1.5 py-0.5 text-[11px] leading-none",
+										isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
 									)}
 								>
-									{isComplete ? "✓" : index + 1}
+									{item.count}
 								</span>
-								<span className="whitespace-nowrap font-medium">{item.label}</span>
-								{typeof item.count === "number" ? (
-									<span
-										className={cn(
-											"rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors",
-											isActive
-												? "bg-primary/15 text-primary"
-												: "bg-muted text-muted-foreground group-hover:bg-muted/80"
-										)}
-									>
-										{item.count}
-									</span>
-								) : null}
-								{item.hint ? (
-									<span className="text-muted-foreground/90 hidden text-xs md:inline">
-										{item.hint}
-									</span>
-								) : null}
-							</button>
-
-							{index < items.length - 1 ? (
-								<div
-									className={cn(
-										"bg-border/70 h-px min-w-7 flex-1 rounded-full transition-colors",
-										isComplete ? "bg-emerald-300/80" : undefined
-									)}
-								/>
 							) : null}
-						</Fragment>
+						</button>
 					)
 				})}
 			</div>

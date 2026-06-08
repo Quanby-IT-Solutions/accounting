@@ -38,8 +38,8 @@ export function CTABanner() {
           Ready to Modernize Your Agency&apos;s Records?
         </h2>
         <p className="max-w-xl mx-auto" style={{ color: "rgb(190,190,190)" }}>
-          Join HSI in digitizing government property and supply management the
-          right way.
+          Use Quanby to run BIR-compliant POS sales, accounting, and reports
+          the right way.
         </p>
         <Link href="/login">
           <Button className="rounded-full px-10 h-12 text-base font-medium mt-2">

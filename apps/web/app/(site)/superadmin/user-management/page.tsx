@@ -5,8 +5,9 @@ import { toast } from "sonner"
 
 import {
 	APP_ROLE_LABELS,
-	APP_ROLES,
+	QUANBY_APP_ROLES,
 	ROLE_CAPABILITY_MAP,
+	isSuperAdministrator,
 	roleHasAnyCapability,
 	type AppCapability,
 	type AppRole,
@@ -85,9 +86,9 @@ const DEFAULT_FORM: UserFormState = {
 	name: "",
 	fullname: "",
 	username: "",
-	position: getAppRoleDefaultPosition("department_user"),
+	position: getAppRoleDefaultPosition("cashier"),
 	userType: "User",
-	role: "department_user",
+	role: "cashier",
 	isSuspended: false,
 }
 
@@ -176,13 +177,13 @@ function buildAccessMatrixRows(): AccessMatrixRow[] {
 		.sort(([left], [right]) => left.localeCompare(right))
 		.map(([route, rule]) => {
 			const requiredCapabilities = [...(rule?.capabilities ?? [])]
-			const allowedRoles = new Set<AppRole>(["system_admin"])
+			const allowedRoles = new Set<AppRole>(["super_administrator"])
 			for (const role of rule?.roles ?? []) {
 				allowedRoles.add(role)
 			}
 			if (requiredCapabilities.length > 0) {
-				for (const role of APP_ROLES) {
-					if (role === "system_admin" || roleHasAnyCapability(role, requiredCapabilities)) {
+				for (const role of QUANBY_APP_ROLES) {
+					if (isSuperAdministrator(role) || roleHasAnyCapability(role, requiredCapabilities)) {
 						allowedRoles.add(role)
 					}
 				}
@@ -351,7 +352,7 @@ export default function Page() {
 			routes: accessMatrixRows.length,
 			capabilityRoutes: accessMatrixRows.filter(row => row.accessType === "Capability").length,
 			roleRoutes: accessMatrixRows.filter(row => row.accessType === "Role").length,
-			coveredRoles: APP_ROLES.length,
+			coveredRoles: QUANBY_APP_ROLES.length,
 		}),
 		[accessMatrixRows]
 	)
@@ -1107,11 +1108,11 @@ export default function Page() {
 										</CardDescription>
 									</CardHeader>
 									<CardContent className="space-y-3">
-										{APP_ROLES.map(role => (
+										{QUANBY_APP_ROLES.map(role => (
 											<div key={role} className="bg-background rounded-lg border px-4 py-3">
 												<div className="font-medium">{APP_ROLE_LABELS[role]}</div>
 												<div className="text-muted-foreground mt-1 text-sm">
-													{role === "system_admin"
+													{isSuperAdministrator(role)
 														? "Full control over all capabilities."
 														: ROLE_CAPABILITY_MAP[role].join(", ")}
 												</div>

@@ -110,11 +110,11 @@ const ACCOUNTING_PAGE_ITEMS: SearchItem[] = [
 	{
 		id: "page-accounting",
 		type: "page",
-		title: "Accounting FMIS Workspace",
-		subtitle: "Accounting Modules",
+		title: "Quanby POS + Accounting",
+		subtitle: "BIR POS + Accounting Modules",
 		href: "/accounting",
-		searchText: `accounting fmis workspace ${ACCOUNTING_MODULES.map(module => module.shortTitle).join(" ")}`.toLowerCase(),
-		capabilities: ["workspace.accounting"],
+		searchText: `quanby bir pos accounting workspace ${ACCOUNTING_MODULES.map(module => module.shortTitle).join(" ")}`.toLowerCase(),
+		capabilities: ["sales.invoice_receipt", "accounting.general_ledger", "reports.bir"],
 	},
 	...ACCOUNTING_MODULES.map<SearchItem>(module => ({
 		id: `page-accounting-${module.slug}`,
@@ -123,11 +123,11 @@ const ACCOUNTING_PAGE_ITEMS: SearchItem[] = [
 		subtitle: module.category,
 		href: `/accounting/${module.slug}`,
 		searchText: `${module.title} ${module.shortTitle} ${module.description} ${module.capabilities.join(" ")} ${module.linkedPages.map(link => link.label).join(" ")}`.toLowerCase(),
-		capabilities: [`module.accounting.${module.slug}` as AppCapability],
+		capabilities: [module.accessCapability],
 	})),
 ]
 
-const PAGE_ITEMS: SearchItem[] = [...STATIC_PAGE_ITEMS, ...LGU_PAGE_ITEMS, ...ACCOUNTING_PAGE_ITEMS]
+const PAGE_ITEMS: SearchItem[] = [...STATIC_PAGE_ITEMS, ...ACCOUNTING_PAGE_ITEMS]
 
 const RECORD_SOURCES: RecordSource[] = [
 	{ label: "Purchase Request", endpoint: "purchase-requests", pageHref: "/reports/pr", identityField: "prNo" },
@@ -152,7 +152,7 @@ const RECORD_SOURCES: RecordSource[] = [
 	{ label: "Report of Semi-Expendable Property Issued", endpoint: "rspi-reports", pageHref: "/reports/rspi", identityField: "rspiNo" },
 	{ label: "Report on the Physical Count of Semi-Expendable Property", endpoint: "rpcsp-reports", pageHref: "/reports/rpcsp", identityField: "rpcspNo" },
 	{ label: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", endpoint: "iirusp-reports", pageHref: "/reports/iirusp", identityField: "iiruspNo" },
-	{ label: "Financial Management", endpoint: "lgu-fms", pageHref: "/lgu/fms", identityField: "referenceNo" },
+	{ label: "Quanby POS + Accounting", endpoint: "lgu-fms", pageHref: "/accounting", identityField: "referenceNo" },
 ]
 
 function buildApiBase() {

@@ -1082,6 +1082,8 @@ export function ChartOfAccountsWorkbench() {
 								normalBalance: viewRecord.normalBalance,
 								description: viewRecord.description,
 								status: viewRecord.status,
+								clientId: viewRecord.clientId ?? "",
+								clientName: viewRecord.clientName ?? "",
 							}}
 						/>
 					}

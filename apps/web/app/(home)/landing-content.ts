@@ -25,14 +25,14 @@ export interface LandingHeroContent {
 }
 
 export const LANDING_HERO: LandingHeroContent = {
-  badge: "Official HSI Platform",
-  title: "Smarter Property & Supply Management for ",
-  titleHighlight: "Government",
+  badge: "Quanby POS + Accounting",
+  title: "BIR-Compliant POS and Accounting for ",
+  titleHighlight: "Philippine Businesses",
   subtitle:
-    "A centralized platform for tracking, reporting, and managing government assets aligned with COA Circular 2022-004 and GAM Volume II.",
+    "A cloud platform for sales invoices, official receipts, X/Z readings, VAT reports, books of accounts, and financial statements.",
   ctaPrimary: "Get Started",
   ctaSecondary: "Learn More",
-  floatingBadge: "COA Compliant ✓",
+  floatingBadge: "BIR-ready workflows",
 }
 
 // ─── Features ────────────────────────────────────────────────────────────────

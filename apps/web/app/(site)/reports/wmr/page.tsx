@@ -600,7 +600,7 @@ export default function Page() {
 					documentType: "WMR",
 					documentNo: target.wmrNo,
 					action: "approve",
-					actorRole: currentRole,
+					actorRole: currentRole as never,
 					actorUserId: currentUserId,
 					remarks: actionReason.trim() || undefined,
 				})
@@ -610,7 +610,7 @@ export default function Page() {
 					documentType: "WMR",
 					documentNo: target.wmrNo,
 					action: "return",
-					actorRole: currentRole,
+					actorRole: currentRole as never,
 					actorUserId: currentUserId,
 					remarks: actionReason.trim() || undefined,
 				})
@@ -619,7 +619,7 @@ export default function Page() {
 					documentType: "WMR",
 					documentNo: target.wmrNo,
 					action: "reject",
-					actorRole: currentRole,
+					actorRole: currentRole as never,
 					actorUserId: currentUserId,
 					remarks: actionReason.trim() || undefined,
 				})

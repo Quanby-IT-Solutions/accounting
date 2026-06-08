@@ -1,4 +1,29 @@
-export const APP_ROLES = [
+export const QUANBY_APP_ROLES = [
+	"super_administrator",
+	"business_owner",
+	"branch_manager",
+	"cashier",
+	"accountant",
+	"auditor",
+	"it_administrator",
+] as const
+
+export type QuanbyAppRole = (typeof QUANBY_APP_ROLES)[number]
+
+export type LegacySystemAppRole =
+	| "system_admin"
+	| "department_user"
+	| "budget_officer"
+	| "accounting_officer"
+	| "treasury_collections_officer"
+	| "procurement_bac_officer"
+	| "supply_property_officer"
+	| "inspection_officer"
+	| "internal_auditor"
+
+export type AppRole = QuanbyAppRole | LegacySystemAppRole
+
+export const LEGACY_SYSTEM_APP_ROLES = [
 	"system_admin",
 	"department_user",
 	"budget_officer",
@@ -10,7 +35,7 @@ export const APP_ROLES = [
 	"internal_auditor",
 ] as const
 
-export type AppRole = (typeof APP_ROLES)[number]
+export const APP_ROLES = [...QUANBY_APP_ROLES, ...LEGACY_SYSTEM_APP_ROLES] as const
 
 export const LEGACY_ACCESS_ROLES = [
 	"superadmin",
@@ -23,6 +48,9 @@ export const LEGACY_ACCESS_ROLES = [
 export type LegacyAccessRole = (typeof LEGACY_ACCESS_ROLES)[number]
 
 export const APPROVAL_DESIGNATIONS = [
+	"Owner",
+	"Manager",
+	"Accountant",
 	"Department Head",
 	"Finance Head",
 	"Local Chief Executive",
@@ -31,38 +59,59 @@ export const APPROVAL_DESIGNATIONS = [
 export type ApprovalDesignation = (typeof APPROVAL_DESIGNATIONS)[number]
 
 export const APP_ROLE_LABELS: Record<AppRole, string> = {
-	system_admin: "System Administrator",
-	department_user: "Department User",
-	budget_officer: "Budget Officer",
-	accounting_officer: "Accounting Officer",
-	treasury_collections_officer: "Treasury and Collections Officer",
-	procurement_bac_officer: "Procurement / BAC Officer",
-	supply_property_officer: "Supply and Property Officer",
-	inspection_officer: "Inspection Officer",
-	internal_auditor: "Internal Auditor",
+	super_administrator: "Super Administrator",
+	business_owner: "Business Owner",
+	branch_manager: "Branch Manager",
+	cashier: "Cashier",
+	accountant: "Accountant",
+	auditor: "Auditor",
+	it_administrator: "IT Administrator",
+	system_admin: "Super Administrator",
+	department_user: "Cashier",
+	budget_officer: "Accountant",
+	accounting_officer: "Accountant",
+	treasury_collections_officer: "Branch Manager",
+	procurement_bac_officer: "Branch Manager",
+	supply_property_officer: "Branch Manager",
+	inspection_officer: "Auditor",
+	internal_auditor: "Auditor",
 }
 
 export const APP_ROLE_DEFAULT_POSITION: Record<AppRole, string> = {
-	system_admin: "System Administrator",
-	department_user: "Department User",
-	budget_officer: "Budget Officer",
-	accounting_officer: "Accounting Officer",
-	treasury_collections_officer: "Treasury and Collections Officer",
-	procurement_bac_officer: "BAC Secretariat",
-	supply_property_officer: "Supply and Property Officer",
-	inspection_officer: "Inspection Officer",
-	internal_auditor: "Internal Auditor",
+	super_administrator: "Platform Super Administrator",
+	business_owner: "Business Owner",
+	branch_manager: "Branch Manager",
+	cashier: "Cashier",
+	accountant: "Accountant",
+	auditor: "Auditor",
+	it_administrator: "IT Administrator",
+	system_admin: "Platform Super Administrator",
+	department_user: "Cashier",
+	budget_officer: "Accountant",
+	accounting_officer: "Accountant",
+	treasury_collections_officer: "Branch Manager",
+	procurement_bac_officer: "Branch Manager",
+	supply_property_officer: "Branch Manager",
+	inspection_officer: "Auditor",
+	internal_auditor: "Auditor",
 }
 
 export const LEGACY_ROLE_TO_APP_ROLE: Record<LegacyAccessRole, AppRole> = {
-	superadmin: "system_admin",
-	enduser: "department_user",
-	accounting: "accounting_officer",
-	supply: "supply_property_officer",
-	inspection: "inspection_officer",
+	superadmin: "super_administrator",
+	accounting: "accountant",
+	supply: "branch_manager",
+	inspection: "auditor",
+	enduser: "cashier",
 }
 
 export const APP_ROLE_TO_LEGACY_ACCESS_ROLE: Record<AppRole, LegacyAccessRole> = {
+	super_administrator: "superadmin",
+	business_owner: "superadmin",
+	branch_manager: "supply",
+	cashier: "enduser",
+	accountant: "accounting",
+	auditor: "inspection",
+	it_administrator: "superadmin",
 	system_admin: "superadmin",
 	department_user: "enduser",
 	budget_officer: "accounting",
@@ -127,107 +176,221 @@ export type AppCapability =
 	| "module.finance_core.revenue-collections"
 	| "module.finance_core.expenditure-reports"
 	| "module.finance_core.audit-reports"
+	| "setup.company_profile"
+	| "setup.branch_setup"
+	| "setup.pos_terminals"
+	| "setup.users_roles"
+	| "setup.chart_of_accounts"
+	| "setup.tax_configuration"
+	| "setup.products_services"
+	| "setup.customers"
+	| "sales.invoice_receipt"
+	| "sales.payments"
+	| "sales.discounts"
+	| "sales.voids"
+	| "sales.refunds"
+	| "sales.returns"
+	| "reading.x_reading"
+	| "reading.z_reading"
+	| "accounting.engine"
+	| "accounting.general_journal"
+	| "accounting.general_ledger"
+	| "accounting.trial_balance"
+	| "accounting.financial_statements"
+	| "reports.bir"
+	| "audit.trail"
+	| "compliance.backup_dr"
+
+const OWNER_CAPABILITIES: readonly AppCapability[] = [
+	"workspace.dashboard",
+	"setup.company_profile",
+	"setup.branch_setup",
+	"setup.pos_terminals",
+	"setup.users_roles",
+	"setup.chart_of_accounts",
+	"setup.tax_configuration",
+	"setup.products_services",
+	"setup.customers",
+	"sales.invoice_receipt",
+	"sales.payments",
+	"sales.discounts",
+	"sales.voids",
+	"sales.refunds",
+	"sales.returns",
+	"reading.x_reading",
+	"reading.z_reading",
+	"accounting.engine",
+	"accounting.general_journal",
+	"accounting.general_ledger",
+	"accounting.trial_balance",
+	"accounting.financial_statements",
+	"reports.bir",
+	"audit.trail",
+	"compliance.backup_dr",
+]
 
 export const ROLE_CAPABILITY_MAP: Record<AppRole, readonly AppCapability[]> = {
-	system_admin: [],
+	super_administrator: OWNER_CAPABILITIES,
+	business_owner: OWNER_CAPABILITIES,
+	branch_manager: [
+		"workspace.dashboard",
+		"setup.branch_setup",
+		"setup.pos_terminals",
+		"setup.products_services",
+		"setup.customers",
+		"sales.invoice_receipt",
+		"sales.payments",
+		"sales.discounts",
+		"sales.voids",
+		"sales.refunds",
+		"sales.returns",
+		"reading.x_reading",
+		"reading.z_reading",
+		"reports.bir",
+		"audit.trail",
+	],
+	cashier: [
+		"workspace.dashboard",
+		"sales.invoice_receipt",
+		"sales.payments",
+		"sales.discounts",
+		"sales.voids",
+		"sales.refunds",
+		"sales.returns",
+		"reading.x_reading",
+	],
+	accountant: [
+		"workspace.dashboard",
+		"setup.chart_of_accounts",
+		"setup.tax_configuration",
+		"setup.products_services",
+		"setup.customers",
+		"sales.invoice_receipt",
+		"reading.x_reading",
+		"reading.z_reading",
+		"accounting.engine",
+		"accounting.general_journal",
+		"accounting.general_ledger",
+		"accounting.trial_balance",
+		"accounting.financial_statements",
+		"reports.bir",
+		"audit.trail",
+	],
+	auditor: [
+		"workspace.dashboard",
+		"reading.x_reading",
+		"reading.z_reading",
+		"accounting.general_journal",
+		"accounting.general_ledger",
+		"accounting.trial_balance",
+		"accounting.financial_statements",
+		"reports.bir",
+		"audit.trail",
+	],
+	it_administrator: [
+		"workspace.dashboard",
+		"setup.company_profile",
+		"setup.branch_setup",
+		"setup.pos_terminals",
+		"setup.users_roles",
+		"audit.trail",
+		"compliance.backup_dr",
+	],
+	system_admin: OWNER_CAPABILITIES,
 	department_user: [
 		"workspace.dashboard",
-		"workspace.shared_suppliers",
-		"planning.ppmp",
-		"planning.app",
-		"procurement.pr",
-		"procurement.ris",
+		"sales.invoice_receipt",
+		"sales.payments",
+		"sales.discounts",
+		"reading.x_reading",
 	],
 	budget_officer: [
 		"workspace.dashboard",
-		"workspace.accounting",
-		"workspace.finance_core",
-		"planning.ppmp",
-		"planning.app",
-		"procurement.pr",
-		"module.accounting.budgeting-and-forecasting",
-		"module.accounting.business-intelligence-and-analytics",
-		"module.accounting.financial-reporting-other-reports-generation",
-		"module.finance_core.budget-proposals",
-		"module.finance_core.budget-allocations",
-		"module.finance_core.fund-releases",
+		"setup.chart_of_accounts",
+		"setup.tax_configuration",
+		"accounting.engine",
+		"accounting.general_journal",
+		"accounting.general_ledger",
+		"accounting.trial_balance",
+		"accounting.financial_statements",
+		"reports.bir",
 	],
 	accounting_officer: [
 		"workspace.dashboard",
-		"workspace.accounting",
-		"workspace.finance_core",
-		"reports.compile",
-		"reports.iar",
-		"module.accounting.general-ledger",
-		"module.accounting.accounts-payable",
-		"module.accounting.accounts-receivable",
-		"module.accounting.tax-management",
-		"module.accounting.reconciliation",
-		"module.accounting.financial-reporting-other-reports-generation",
-		"module.accounting.accounts-maintenance",
-		"module.finance_core.expenditure-reports",
-		"module.finance_core.audit-reports",
+		"setup.chart_of_accounts",
+		"setup.tax_configuration",
+		"accounting.engine",
+		"accounting.general_journal",
+		"accounting.general_ledger",
+		"accounting.trial_balance",
+		"accounting.financial_statements",
+		"reports.bir",
+		"audit.trail",
 	],
 	treasury_collections_officer: [
 		"workspace.dashboard",
-		"workspace.accounting",
-		"workspace.finance_core",
-		"planning.ppmp",
-		"planning.app",
-		"procurement.pr",
-		"module.accounting.finance",
-		"module.accounting.reconciliation",
-		"module.accounting.billing-and-collections",
-		"module.finance_core.revenue-collections",
-		"module.finance_core.fund-releases",
+		"sales.invoice_receipt",
+		"sales.payments",
+		"sales.discounts",
+		"sales.voids",
+		"sales.refunds",
+		"sales.returns",
+		"reading.x_reading",
+		"reading.z_reading",
+		"reports.bir",
 	],
 	procurement_bac_officer: [
 		"workspace.dashboard",
-		"workspace.shared_suppliers",
-		"planning.ppmp",
-		"planning.app",
-		"procurement.pr",
-		"procurement.ris",
-		"procurement.project",
-		"workflow.queue",
-		"module.accounting.project-procurement-management",
-		"module.accounting.workflow-task-management",
+		"setup.products_services",
+		"setup.customers",
+		"sales.invoice_receipt",
+		"sales.payments",
 	],
 	supply_property_officer: [
 		"workspace.dashboard",
-		"workspace.shared_suppliers",
-		"inventory.items",
-		"inventory.batch_monitoring",
-		"inventory.depreciation",
-		"inventory.barcode",
-		"inventory.issued_tracker",
-		"inventory.return_tracking",
-		"reports.iar",
-		"reports.supply_suite",
-		"asset.property",
-		"asset.depreciation",
-		"module.accounting.asset-management",
+		"setup.branch_setup",
+		"setup.pos_terminals",
+		"setup.products_services",
+		"setup.customers",
+		"sales.invoice_receipt",
+		"sales.payments",
+		"sales.discounts",
+		"sales.voids",
+		"sales.refunds",
+		"sales.returns",
+		"reading.x_reading",
+		"reading.z_reading",
+		"reports.bir",
+		"audit.trail",
 	],
 	inspection_officer: [
 		"workspace.dashboard",
-		"inventory.issued_tracker",
-		"reports.iar",
-		"reports.inspection_suite",
+		"reading.x_reading",
+		"reading.z_reading",
+		"reports.bir",
+		"audit.trail",
 	],
 	internal_auditor: [
 		"workspace.dashboard",
-		"workspace.accounting",
-		"workspace.finance_core",
-		"reports.compile",
-		"module.accounting.business-intelligence-and-analytics",
-		"module.accounting.financial-reporting-other-reports-generation",
-		"module.accounting.security-and-audit-trail",
-		"module.finance_core.audit-reports",
+		"accounting.general_journal",
+		"accounting.general_ledger",
+		"accounting.trial_balance",
+		"accounting.financial_statements",
+		"reports.bir",
+		"audit.trail",
 	],
 }
 
+export function isSuperAdministrator(role: AppRole | null | undefined) {
+	return role === "super_administrator" || role === "system_admin"
+}
+
 export function isAppRole(value: unknown): value is AppRole {
-	return typeof value === "string" && APP_ROLES.includes(value as AppRole)
+	return (
+		typeof value === "string" &&
+		(QUANBY_APP_ROLES.includes(value as QuanbyAppRole) ||
+			LEGACY_SYSTEM_APP_ROLES.includes(value as LegacySystemAppRole))
+	)
 }
 
 export function isLegacyAccessRole(value: unknown): value is LegacyAccessRole {
@@ -248,8 +411,8 @@ export function toLegacyAccessRole(value: unknown): LegacyAccessRole | null {
 
 export function roleHasCapability(role: AppRole | null | undefined, capability: AppCapability) {
 	if (!role) return false
-	if (role === "system_admin") return true
-	return ROLE_CAPABILITY_MAP[role].includes(capability)
+	if (isSuperAdministrator(role)) return true
+	return Boolean(ROLE_CAPABILITY_MAP[role]?.includes(capability))
 }
 
 export function roleHasAnyCapability(
@@ -257,10 +420,9 @@ export function roleHasAnyCapability(
 	capabilities: readonly AppCapability[],
 ) {
 	if (!role) return false
-	if (role === "system_admin") return true
 	return capabilities.some(capability => roleHasCapability(role, capability))
 }
 
 export function defaultAppRole() {
-	return "department_user" as const
+	return "cashier" as const
 }

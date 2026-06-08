@@ -1,7 +1,7 @@
 /**
- * One-time script to convert old user_role enum values to new ones before drizzle-kit push.
+ * One-time script to convert old user_role enum values to Quanby roles before drizzle-kit push.
  * Old values: superadmin, accounting, supply, inspection, enduser
- * New values: system_admin, accounting_officer, supply_property_officer, inspection_officer, department_user, etc.
+ * New values: super_administrator, accountant, branch_manager, auditor, cashier, etc.
  */
 
 import { config } from "dotenv"
@@ -62,7 +62,22 @@ async function main() {
 		}
 
 		// Check if old role values exist in the actual column data (columns may already be text type)
-		const oldValues = ["superadmin", "accounting", "supply", "inspection", "enduser"]
+		const oldValues = [
+			"superadmin",
+			"accounting",
+			"supply",
+			"inspection",
+			"enduser",
+			"system_admin",
+			"department_user",
+			"budget_officer",
+			"accounting_officer",
+			"treasury_collections_officer",
+			"procurement_bac_officer",
+			"supply_property_officer",
+			"inspection_officer",
+			"internal_auditor",
+		]
 
 		const rows: Array<{ table_name: string; count: string }> = []
 		for (const target of availableTargets) {
@@ -95,11 +110,20 @@ async function main() {
 
 		// Map old values to new values directly in the data
 		const mapping: Record<string, string> = {
-			superadmin: "system_admin",
-			accounting: "accounting_officer",
-			supply: "supply_property_officer",
-			inspection: "inspection_officer",
-			enduser: "department_user",
+			superadmin: "super_administrator",
+			accounting: "accountant",
+			supply: "branch_manager",
+			inspection: "auditor",
+			enduser: "cashier",
+			system_admin: "super_administrator",
+			department_user: "cashier",
+			budget_officer: "accountant",
+			accounting_officer: "accountant",
+			treasury_collections_officer: "branch_manager",
+			procurement_bac_officer: "branch_manager",
+			supply_property_officer: "branch_manager",
+			inspection_officer: "auditor",
+			internal_auditor: "auditor",
 		}
 
 		await client.query("BEGIN")

@@ -39,8 +39,8 @@ export function Navbar() {
               className="relative w-8 h-8 shrink-0"
             >
               <Image
-                src="/hsi.png"
-                alt="HSI Logo"
+                src="/quanby.png"
+                alt="Quanby Logo"
                 fill
                 className="object-contain"
                 priority
@@ -48,10 +48,10 @@ export function Navbar() {
             </motion.div>
             <div className="flex flex-col leading-tight">
               <span className="font-bold text-sm tracking-tight text-foreground">
-                HSI
+                Quanby
               </span>
               <span className="text-[10px] text-muted-foreground tracking-wide">
-                Financial Management
+                POS + Accounting
               </span>
             </div>
           </Link>

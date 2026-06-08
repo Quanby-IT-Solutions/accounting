@@ -18,39 +18,39 @@ import { ForgotPasswordModal } from "./forgot-password-modal"
 
 const QUICK_LOGIN_ACCOUNTS = [
 	{
-		label: "System Admin",
-		name: "Michael Rivera",
-		email: "michael.rivera@hsi.gov.ph",
+		label: "Super Admin",
+		name: "Quanby Admin",
+		email: "admin@quanby.com",
 	},
 	{
-		label: "Supply Officer",
-		name: "Angela Santos",
-		email: "angela.santos@hsi.gov.ph",
+		label: "Owner",
+		name: "Business Owner",
+		email: "owner@quanby.com",
 	},
 	{
-		label: "Accounting Officer",
-		name: "Carlos Mendoza",
-		email: "carlos.mendoza@hsi.gov.ph",
+		label: "Branch Manager",
+		name: "Branch Manager",
+		email: "manager@quanby.com",
 	},
 	{
-		label: "Budget Officer",
-		name: "Bea Torres",
-		email: "bea.torres@hsi.gov.ph",
+		label: "Cashier",
+		name: "POS Cashier",
+		email: "cashier@quanby.com",
 	},
 	{
-		label: "Treasury Officer",
-		name: "Rafael Castro",
-		email: "rafael.castro@hsi.gov.ph",
+		label: "Accountant",
+		name: "Accountant",
+		email: "accountant@quanby.com",
 	},
 	{
-		label: "City Council",
-		name: "Lisa Garcia",
-		email: "lisa.garcia@hsi.gov.ph",
+		label: "Auditor",
+		name: "Auditor",
+		email: "auditor@quanby.com",
 	},
 	{
-		label: "Departments Enduser",
-		name: "Maria Lopez",
-		email: "maria.lopez@hsi.gov.ph",
+		label: "IT Admin",
+		name: "IT Administrator",
+		email: "it@quanby.com",
 	},
 ]
 
@@ -97,11 +97,14 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 						<FieldGroup className="w-full space-y-6">
 							<div className="mb-2 flex flex-col items-start gap-3 text-left">
 								<div className="self-center rounded-xl border border-white/20 bg-white/10 p-3 shadow-xl backdrop-blur-xl">
-									<Image src="/hsi.png" alt="HSI" width={44} height={44} />
+									<Image src="/quanby.png" alt="Quanby" width={44} height={44} />
 								</div>
 								<div className="w-full text-center">
 									<div className="text-primary/90 text-sm font-medium italic">
-										Sign in to continue to your HSI workspace.
+										Sign in to Quanby POS + Accounting v1.0.0.
+									</div>
+									<div className="text-muted-foreground mt-1 text-xs">
+										Online/offline status is shown per POS terminal.
 									</div>
 								</div>
 							</div>

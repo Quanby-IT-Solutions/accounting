@@ -469,7 +469,7 @@ export default function Page() {
 			...prev,
 			projectTitle: option.projectTitle,
 			purpose: `Procurement request under approved ${option.appNo}${option.ppmpNo ? ` and consolidated ${option.ppmpNo}` : ""}.`,
-			entityName: "HSI",
+			entityName: "Quanby",
 			fundCluster: option.fundCluster,
 			fundSource: option.fundSource,
 			fundType: option.fundType,
@@ -763,7 +763,7 @@ export default function Page() {
 					documentType: "PR",
 					documentNo: prNo,
 					action: "approve",
-					actorRole: userRole,
+					actorRole: userRole as never,
 					actorUserId: userId,
 				})
 				// Business rule: Supply approval finalizes PR to Approved.

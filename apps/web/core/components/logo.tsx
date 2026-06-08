@@ -46,7 +46,7 @@ export interface LogoProps {
 }
 
 export function Logo({
-	text = "HSI",
+	text = "Quanby",
 	href,
 	size = "lg",
 	variant = "link",

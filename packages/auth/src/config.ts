@@ -136,8 +136,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		}
 
 		const candidates = [
-			resolve(process.cwd(), "apps/web/public/bcs.png"),
-			resolve(process.cwd(), "../../apps/web/public/bcs.png"),
+			resolve(process.cwd(), "apps/web/public/quanby.png"),
+			resolve(process.cwd(), "../../apps/web/public/quanby.png"),
 		]
 
 		return candidates.find(candidate => existsSync(candidate)) ?? candidates[0]
@@ -186,7 +186,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				role: {
 					type: "string",
 					required: false,
-					defaultValue: "department_user",
+					defaultValue: "cashier",
 					input: false,
 				},
 				firstname: {
@@ -355,23 +355,23 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 									: "Login Verification Code"
 						const description =
 							resolvedPurpose === "enable"
-								? "Use this code to enable 2 factor authentication to your BCS account."
+								? "Use this code to enable 2 factor authentication to your Quanby account."
 								: resolvedPurpose === "disable"
-									? "Use this code to disable 2 factor authentication to your BCS account."
-									: "Use this code to continue logging in to your BCS account."
+									? "Use this code to disable 2 factor authentication to your Quanby account."
+									: "Use this code to continue logging in to your Quanby account."
 
 						await transporter.sendMail({
-							from: `"BCS" <${emailUser}>`,
+							from: `"Quanby" <${emailUser}>`,
 							to: user.email,
-							subject: `BCS - ${title}`,
+							subject: `Quanby - ${title}`,
 							html: `
 								<div style="background:#f7f8f8;padding:24px 12px;font-family:'Open Sans',Arial,sans-serif;color:#0f1419">
 									<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e1eaef;border-radius:12px;overflow:hidden">
 										<div style="height:4px;background:#ff8b1f"></div>
 										<div style="padding:24px;border-bottom:1px solid #e1eaef;text-align:center">
-											<img src="cid:HSI-logo" alt="HSI Logo" style="width:56px;height:56px;border-radius:10px;display:block;margin:0 auto 12px" />
+											<img src="cid:Quanby-logo" alt="Quanby Logo" style="width:56px;height:56px;border-radius:10px;display:block;margin:0 auto 12px" />
 											<h2 style="margin:0 0 6px;font-size:24px;line-height:1.2">${title}</h2>
-											<p style="margin:0;color:#0f1419;opacity:.8;font-size:14px">BCS Security Verification</p>
+											<p style="margin:0;color:#0f1419;opacity:.8;font-size:14px">Quanby Security Verification</p>
 										</div>
 										<div style="padding:24px">
 											<p style="margin:0 0 12px">Hello <strong>${user.name ?? user.email}</strong>,</p>
@@ -386,16 +386,16 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 											<p style="margin:12px 0 0;color:#0f1419;opacity:.75;font-size:13px;font-style:italic">For your safety, never share this code with anyone.</p>
 										</div>
 										<div style="padding:20px 24px;border-top:1px solid #e1eaef;font-size:12px;color:#0f1419;opacity:.8;text-align:center">
-											BCS • This is an automated message. Please do not reply.
+											Quanby • This is an automated message. Please do not reply.
 										</div>
 									</div>
 								</div>
 							`,
 							attachments: [
 								{
-									filename: "HSI-logo.png",
+									filename: "Quanby-logo.png",
 									path: resolveLogoPath(),
-									cid: "HSI-logo",
+									cid: "Quanby-logo",
 								},
 							],
 						})

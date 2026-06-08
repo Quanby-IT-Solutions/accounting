@@ -182,7 +182,7 @@ const PREFILL_PPMP_ITEMS: PpmpItem[] = [
 const PPMP_SEED_DATA: PpmpRecord[] = [
 	{
 		id: "seed-ppmp-1", ppmpNo: "PPMP-2026-0001", endUserUnit: "General Services Division",
-		createdById: "HSI-user-4", createdByName: "Maria Lopez",
+		createdById: "quanby-user-cashier", createdByName: "POS Cashier",
 		fiscalYear: "2026", preparedBy: "Maria Lopez", preparedByDesignation: "Administrative Aide",
 		submittedBy: "Ricardo Reyes", submittedByDesignation: "Head, General Services Division",
 		status: "Consolidated", createdAt: new Date("2026-01-10T08:00:00").toISOString(),

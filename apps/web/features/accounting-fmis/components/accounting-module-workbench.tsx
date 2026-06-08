@@ -10,7 +10,6 @@ import {
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import type { AppCapability } from "@repo/contracts"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -60,7 +59,7 @@ function createEmptyDraft(module: AccountingModuleDefinition): AccountingRecordD
 function formatCoverageLabel(coverage: AccountingModuleDefinition["coverage"]) {
 	if (coverage === "linked") return "Linked Existing Coverage"
 	if (coverage === "hybrid") return "Hybrid Workspace"
-	return "New FMIS Workspace"
+	return "New Quanby Workspace"
 }
 
 function createReferenceNo(module: AccountingModuleDefinition, rows: AccountingModuleRecord[]) {
@@ -379,7 +378,7 @@ export function AccountingModuleWorkbench({ module }: { module: AccountingModule
 		)
 	}
 
-	if (!canAccessAnyCapability(currentRole, [`module.accounting.${module.slug}` as AppCapability])) {
+	if (!canAccessAnyCapability(currentRole, [module.accessCapability])) {
 		return (
 			<PsmsModulePage title={module.title} description={module.description}>
 				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
@@ -497,7 +496,7 @@ export function AccountingModuleWorkbench({ module }: { module: AccountingModule
 				onCreate={openCreateModal}
 				storyTitle={`${module.shortTitle} User Stories`}
 				story={buildModuleStory(module)}
-				regulatoryBasis="Financial TOR module alignment and FMIS operating controls."
+				regulatoryBasis="BIR POS accreditation, books of accounts, and Philippine accounting controls."
 				schemaReference="gam_page_collections (module-scoped collection state)"
 				schemaColumns={[
 					"id",
@@ -512,7 +511,7 @@ export function AccountingModuleWorkbench({ module }: { module: AccountingModule
 				acceptanceChecks={[
 					"Search and status filter appear above the table in a document-style shell.",
 					"Records can be created, viewed, edited, and progressed from the actions menu.",
-					"Module preview reflects the selected FMIS work item and connected page context.",
+					"Module preview reflects the selected Quanby work item and connected page context.",
 				]}
 			/>
 		</div>
@@ -612,7 +611,7 @@ export function AccountingModuleWorkbench({ module }: { module: AccountingModule
 								{isHydrating && rows.length === 0 ? (
 									<tr>
 										<td className="px-3 py-6 text-center text-sm text-muted-foreground" colSpan={6}>
-											Loading FMIS workspace...
+											Loading Quanby workspace...
 										</td>
 									</tr>
 								) : paginatedRows.length === 0 ? (

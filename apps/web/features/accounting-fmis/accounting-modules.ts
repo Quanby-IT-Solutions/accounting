@@ -1,11 +1,11 @@
 import type { AppCapability } from "@repo/contracts"
 
 export type AccountingModuleCategory =
-	| "Core Accounting"
-	| "Treasury, Tax, and Collections"
-	| "Reporting and Analytics"
-	| "Governance and Controls"
-	| "Procurement and Assets"
+	| "Setup"
+	| "Sales"
+	| "Books of Accounts"
+	| "Reports"
+	| "Audit and Compliance"
 
 export type AccountingModuleRecord = {
 	id: string
@@ -33,7 +33,7 @@ export type AccountingModuleDefinition = {
 	description: string
 	coverage: "new" | "hybrid" | "linked"
 	capabilities: string[]
-	accessCapability?: AppCapability
+	accessCapability: AppCapability
 	linkedPages: AccountingModuleLink[]
 	defaultRows: AccountingModuleRecord[]
 }
@@ -45,770 +45,362 @@ function makeRows(rows: Array<Omit<AccountingModuleRecord, "id">>): AccountingMo
 	}))
 }
 
+function moduleRow(
+	prefix: string,
+	workItem: string,
+	owner: string,
+	status: string,
+	notes: string
+): AccountingModuleRecord[] {
+	return makeRows([
+		{
+			referenceNo: `${prefix}-2026-0001`,
+			workItem,
+			owner,
+			period: "Current Period",
+			status,
+			impact: "BIR POS + Accounting",
+			notes,
+		},
+	])
+}
+
 export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 	{
+		slug: "company-profile",
+		title: "Company Profile",
+		shortTitle: "Company Profile",
+		prefix: "CP",
+		category: "Setup",
+		description:
+			"Maintain taxpayer identity, TIN, registered address, BIR registration details, software name, and visible version number.",
+		coverage: "new",
+		accessCapability: "setup.company_profile",
+		capabilities: ["Taxpayer profile", "BIR registration data", "Software name/version"],
+		linkedPages: [],
+		defaultRows: moduleRow("CP", "Complete Quanby taxpayer profile", "Business Owner", "Open", "Required before receipt sequencing and reports can be activated."),
+	},
+	{
+		slug: "chart-of-accounts",
+		title: "Chart of Accounts",
+		shortTitle: "Chart of Accounts",
+		prefix: "COA",
+		category: "Setup",
+		description:
+			"Maintain Philippine accounting accounts used by POS posting rules, VAT output, receivables, cash, sales, discounts, and refunds.",
+		coverage: "new",
+		accessCapability: "setup.chart_of_accounts",
+		capabilities: ["Account code control", "Normal balance", "Posting account flags"],
+		linkedPages: [],
+		defaultRows: moduleRow("COA", "Map POS posting accounts", "Accountant", "Pending Review", "Cash, AR, Sales, Output VAT, Sales Returns, and Discounts must be active posting accounts."),
+	},
+	{
+		slug: "tax-configuration",
+		title: "Tax Configuration",
+		shortTitle: "Tax Configuration",
+		prefix: "TAX",
+		category: "Setup",
+		description:
+			"Configure VATable, VAT-exempt, zero-rated, and non-VAT rules including Output VAT account mapping and effective dates.",
+		coverage: "new",
+		accessCapability: "setup.tax_configuration",
+		capabilities: ["VAT setup", "Tax effective dates", "Output VAT mapping"],
+		linkedPages: [],
+		defaultRows: moduleRow("TAX", "Validate VAT rules", "Accountant", "Open", "VAT reports and discount calculations depend on this setup."),
+	},
+	{
+		slug: "branch-setup",
+		title: "Branch Setup",
+		shortTitle: "Branch Setup",
+		prefix: "BR",
+		category: "Setup",
+		description:
+			"Maintain branch code, address, RDO code, Permit to Use details, and head-office/branch status.",
+		coverage: "new",
+		accessCapability: "setup.branch_setup",
+		capabilities: ["Branch code", "RDO details", "Permit to Use reference"],
+		linkedPages: [],
+		defaultRows: moduleRow("BR", "Register operating branches", "Branch Manager", "Open", "Each branch must own terminal setup and reporting periods."),
+	},
+	{
+		slug: "pos-terminals",
+		title: "POS Terminals",
+		shortTitle: "POS Terminals",
+		prefix: "POS",
+		category: "Setup",
+		description:
+			"Register POS machines, machine identification numbers, serial numbers, software version, PTU/accreditation details, and online/offline status.",
+		coverage: "new",
+		accessCapability: "setup.pos_terminals",
+		capabilities: ["MIN registry", "Online/offline indicator", "Receipt sequence assignment"],
+		linkedPages: [],
+		defaultRows: moduleRow("POS", "Configure terminal receipt sequence", "IT Administrator", "In Progress", "Training/no-sale mode must be disabled for production terminals."),
+	},
+	{
+		slug: "products-services",
+		title: "Products and Services",
+		shortTitle: "Products and Services",
+		prefix: "PS",
+		category: "Setup",
+		description:
+			"Maintain SKU, barcode, product/service type, pricing, tax rule, and sales account mappings.",
+		coverage: "new",
+		accessCapability: "setup.products_services",
+		capabilities: ["SKU and barcode", "Tax rule", "Sales account mapping"],
+		linkedPages: [],
+		defaultRows: moduleRow("PS", "Prepare sellable catalog", "Branch Manager", "Open", "Only active products and services can be sold at POS."),
+	},
+	{
+		slug: "customers",
+		title: "Customers",
+		shortTitle: "Customers",
+		prefix: "CUS",
+		category: "Setup",
+		description:
+			"Maintain customer master records for named invoices, credit sales, receivables, and BIR-facing customer details.",
+		coverage: "new",
+		accessCapability: "setup.customers",
+		capabilities: ["Customer number", "TIN and address", "Credit sale support"],
+		linkedPages: [],
+		defaultRows: moduleRow("CUS", "Review customer master data", "Branch Manager", "Open", "Credit sales require an active customer record."),
+	},
+	{
+		slug: "users-roles",
+		title: "Users and Roles",
+		shortTitle: "Users and Roles",
+		prefix: "UAM",
+		category: "Setup",
+		description:
+			"Assign Super Administrator, Business Owner, Branch Manager, Cashier, Accountant, Auditor, and IT Administrator access.",
+		coverage: "new",
+		accessCapability: "setup.users_roles",
+		capabilities: ["Role-based access", "Branch assignment", "Security controls"],
+		linkedPages: [],
+		defaultRows: moduleRow("UAM", "Recertify production users", "IT Administrator", "Pending Review", "Privilege changes must be written to audit trail."),
+	},
+	{
+		slug: "sales-invoice-official-receipt",
+		title: "Sales Invoice / Official Receipt",
+		shortTitle: "Sales Invoice / OR",
+		prefix: "SI",
+		category: "Sales",
+		description:
+			"Create BIR-sequenced Sales Invoice or Official Receipt, apply line taxes, post sale, and print compliant receipt output.",
+		coverage: "new",
+		accessCapability: "sales.invoice_receipt",
+		capabilities: ["Sequential OR/SI", "Receipt printout", "POS posting trigger"],
+		linkedPages: [],
+		defaultRows: moduleRow("SI", "Issue daily POS receipts", "Cashier", "Open", "Receipt number must be assigned once and never reused."),
+	},
+	{
+		slug: "discounts",
+		title: "Discounts",
+		shortTitle: "Discounts",
+		prefix: "DISC",
+		category: "Sales",
+		description:
+			"Apply Senior Citizen, PWD, Solo Parent, National Athletes and Coaches, promo, and manual discounts with ID capture.",
+		coverage: "new",
+		accessCapability: "sales.discounts",
+		capabilities: ["Discount ID capture", "VAT impact", "Discount reports"],
+		linkedPages: [],
+		defaultRows: moduleRow("DISC", "Validate statutory discounts", "Cashier", "Open", "Required ID number and beneficiary details must be captured."),
+	},
+	{
+		slug: "payments",
+		title: "Payments",
+		shortTitle: "Payments",
+		prefix: "PAY",
+		category: "Sales",
+		description:
+			"Record cash, card, e-wallet, bank transfer, check, and credit sale payments; update receivables when applicable.",
+		coverage: "new",
+		accessCapability: "sales.payments",
+		capabilities: ["Cash/card/e-wallet/bank", "Credit sale", "Receivable collection"],
+		linkedPages: [],
+		defaultRows: moduleRow("PAY", "Reconcile payment tenders", "Cashier", "Open", "Payment totals must tie to X/Z readings."),
+	},
+	{
+		slug: "void-transactions",
+		title: "Void Transactions",
+		shortTitle: "Void Transactions",
+		prefix: "VOID",
+		category: "Sales",
+		description:
+			"Void posted sales with approval, reason capture, immutable audit trail, and reversal journal entry.",
+		coverage: "new",
+		accessCapability: "sales.voids",
+		capabilities: ["Approval", "Reason capture", "Journal reversal"],
+		linkedPages: [],
+		defaultRows: moduleRow("VOID", "Review void requests", "Branch Manager", "Pending Review", "Voids reverse accounting but preserve the original transaction record."),
+	},
+	{
+		slug: "refund-transactions",
+		title: "Refund Transactions",
+		shortTitle: "Refund Transactions",
+		prefix: "REF",
+		category: "Sales",
+		description:
+			"Process refund documents, refund tender, VAT impact, approval, and accounting entry for sales returns.",
+		coverage: "new",
+		accessCapability: "sales.refunds",
+		capabilities: ["Refund document", "VAT reversal", "Cash/bank credit"],
+		linkedPages: [],
+		defaultRows: moduleRow("REF", "Process approved refunds", "Branch Manager", "Open", "Refund entries debit Sales Returns and Output VAT, then credit cash or bank."),
+	},
+	{
+		slug: "sales-return",
+		title: "Sales Return",
+		shortTitle: "Sales Return",
+		prefix: "RET",
+		category: "Sales",
+		description:
+			"Document returned goods/services, adjustment reason, approval, and downstream refund or receivable adjustment.",
+		coverage: "new",
+		accessCapability: "sales.returns",
+		capabilities: ["Return document", "Adjustment reason", "Refund handoff"],
+		linkedPages: [],
+		defaultRows: moduleRow("RET", "Record return adjustment", "Branch Manager", "Open", "Return documents must reference the original OR/SI."),
+	},
+	{
+		slug: "x-reading",
+		title: "End-of-Shift / X Reading",
+		shortTitle: "X Reading",
+		prefix: "X",
+		category: "Sales",
+		description:
+			"Generate cashier accountability and end-of-shift report without resetting the terminal daily totals.",
+		coverage: "new",
+		accessCapability: "reading.x_reading",
+		capabilities: ["Cashier accountability", "Shift totals", "No reset"],
+		linkedPages: [],
+		defaultRows: moduleRow("X", "Generate cashier shift report", "Cashier", "Open", "X Reading must show receipt range, tenders, voids, refunds, discounts, VAT, and accountability."),
+	},
+	{
+		slug: "z-reading",
+		title: "End-of-Day / Z Reading",
+		shortTitle: "Z Reading",
+		prefix: "Z",
+		category: "Sales",
+		description:
+			"Generate end-of-day terminal reset report with receipt range, sales totals, discounts, VAT, voids, refunds, and reset counter.",
+		coverage: "new",
+		accessCapability: "reading.z_reading",
+		capabilities: ["Daily reset", "Receipt range", "Sales summary"],
+		linkedPages: [],
+		defaultRows: moduleRow("Z", "Close POS business day", "Branch Manager", "Open", "Z Reading finalizes daily totals for BIR reporting."),
+	},
+	{
+		slug: "accounting-engine",
+		title: "Accounting Engine",
+		shortTitle: "Accounting Engine",
+		prefix: "AE",
+		category: "Books of Accounts",
+		description:
+			"Automatically generate balanced journal entries for cash sales, credit sales, receivable collections, refunds, void reversals, and discounts.",
+		coverage: "new",
+		accessCapability: "accounting.engine",
+		capabilities: ["Auto journal entry", "Posting rules", "Reversal controls"],
+		linkedPages: [],
+		defaultRows: moduleRow("AE", "Post POS sales to books", "Accountant", "In Progress", "Posting rules must debit cash/AR and credit Sales/Output VAT as configured."),
+	},
+	{
+		slug: "general-journal",
+		title: "General Journal",
+		shortTitle: "General Journal",
+		prefix: "GJ",
+		category: "Books of Accounts",
+		description:
+			"Book of original entry for POS-generated and manual accounting entries with source document traceability.",
+		coverage: "new",
+		accessCapability: "accounting.general_journal",
+		capabilities: ["Journal register", "Source trace", "Balanced entries"],
+		linkedPages: [],
+		defaultRows: moduleRow("GJ", "Review auto-created journals", "Accountant", "Pending Review", "Every posted sale must have a source-linked journal entry."),
+	},
+	{
 		slug: "general-ledger",
-		title: "General Ledger Module",
+		title: "General Ledger",
 		shortTitle: "General Ledger",
 		prefix: "GL",
-		category: "Core Accounting",
+		category: "Books of Accounts",
 		description:
-			"Manage chart-of-accounts posting cycles, month-end close packs, and journal review queues for the FMIS core ledger.",
+			"Post journal lines into account ledgers and subsidiary ledgers for financial statement preparation.",
 		coverage: "new",
-		capabilities: [
-			"Journal entry control register",
-			"Posting and close readiness tracking",
-			"Ledger exception notes",
-		],
+		accessCapability: "accounting.general_ledger",
+		capabilities: ["Ledger postings", "Subsidiary detail", "Running balances"],
 		linkedPages: [],
-		defaultRows: makeRows([
-			{
-				referenceNo: "GL-2026-0001",
-				workItem: "April month-end journal posting batch",
-				owner: "Accounting Division",
-				period: "Apr 2026",
-				status: "Pending Review",
-				impact: "PHP 1.28M",
-				notes: "Awaiting accrual validation before final posting.",
-			},
-			{
-				referenceNo: "GL-2026-0002",
-				workItem: "Chart of accounts realignment for expense buckets",
-				owner: "Budget and Accounting",
-				period: "Q2 2026",
-				status: "In Progress",
-				impact: "18 codes",
-				notes: "New mapping for procurement-to-ledger references.",
-			},
-		]),
+		defaultRows: moduleRow("GL", "Update ledger balances", "Accountant", "Open", "Ledger must reconcile to trial balance by period."),
 	},
 	{
-		slug: "accounts-payable",
-		title: "Accounts Payable Module",
-		shortTitle: "Accounts Payable",
-		prefix: "AP",
-		category: "Core Accounting",
+		slug: "trial-balance",
+		title: "Trial Balance",
+		shortTitle: "Trial Balance",
+		prefix: "TB",
+		category: "Books of Accounts",
 		description:
-			"Track invoice matching, payable approvals, due dates, and payment release readiness for supplier obligations.",
-		coverage: "hybrid",
-		capabilities: [
-			"Invoice and obligation register",
-			"Approval staging",
-			"Payment due-date monitoring",
-		],
-		linkedPages: [
-			{
-				label: "Supply Purchase Orders",
-				href: "/supply/purchase-order",
-				note: "Procurement source documents",
-			},
-			{
-				label: "Delivery Receipts",
-				href: "/supply/delivery-receipts",
-				note: "Receiving confirmation",
-			},
-			{
-				label: "Inspection Purchase Orders",
-				href: "/inspection/purchase-order",
-				note: "Inspection alignment",
-			},
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "AP-2026-0001",
-				workItem: "Office supplies invoice matching",
-				owner: "Disbursement Unit",
-				period: "Apr 2026",
-				status: "For Approval",
-				impact: "PHP 245,000",
-				notes: "Matched against PO and DR; awaiting final sign-off.",
-			},
-			{
-				referenceNo: "AP-2026-0002",
-				workItem: "IT equipment payables aging review",
-				owner: "Accounting Supervisor",
-				period: "Q2 2026",
-				status: "Open",
-				impact: "7 invoices",
-				notes: "Two vendor claims exceed target payment window.",
-			},
-		]),
-	},
-	{
-		slug: "accounts-receivable",
-		title: "Accounts Receivable Module",
-		shortTitle: "Accounts Receivable",
-		prefix: "AR",
-		category: "Core Accounting",
-		description:
-			"Monitor receivables, collection aging, and member or client billing follow-through with accountable owners.",
-		coverage: "hybrid",
-		capabilities: [
-			"Receivable aging register",
-			"Billing follow-up queue",
-			"Collection status visibility",
-		],
-		linkedPages: [
-			{
-				label: "Revenue Collections",
-				href: "/lgu/fms/revenue-collections",
-				note: "Collection-side monitoring",
-			},
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "AR-2026-0001",
-				workItem: "Delinquent membership receivable follow-up",
-				owner: "Collections Team",
-				period: "Apr 2026",
-				status: "Open",
-				impact: "PHP 910,000",
-				notes: "Top 20 overdue accounts routed for reminder dispatch.",
-			},
-			{
-				referenceNo: "AR-2026-0002",
-				workItem: "Digital invoice release batch",
-				owner: "AR Operations",
-				period: "Week 16",
-				status: "Completed",
-				impact: "132 invoices",
-				notes: "Portal notifications sent to all registered contacts.",
-			},
-		]),
-	},
-	{
-		slug: "treasury",
-		title: "Treasury Module",
-		shortTitle: "Treasury",
-		prefix: "FIN",
-		category: "Treasury, Tax, and Collections",
-		description:
-			"Provide treasury visibility over cash position, bank balances, fund releases, and short-term financing actions.",
-		coverage: "hybrid",
-		accessCapability: "module.accounting.finance",
-		capabilities: [
-			"Cash position monitoring",
-			"Fund release watchlist",
-			"Bank account oversight log",
-		],
-		linkedPages: [
-			{
-				label: "Fund Releases",
-				href: "/lgu/fms/fund-releases",
-				note: "Release records and status flow",
-			},
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "FIN-2026-0001",
-				workItem: "Daily treasury position refresh",
-				owner: "Treasury Section",
-				period: "15 Apr 2026",
-				status: "Completed",
-				impact: "8 accounts",
-				notes: "Main operating and trust balances reconciled before noon cut-off.",
-			},
-			{
-				referenceNo: "FIN-2026-0002",
-				workItem: "Fund release utilization variance review",
-				owner: "Finance Controller",
-				period: "Q2 2026",
-				status: "In Progress",
-				impact: "PHP 3.4M",
-				notes: "Variance driven by delayed project disbursements.",
-			},
-		]),
-	},
-	{
-		slug: "asset-management",
-		title: "Asset Management Module",
-		shortTitle: "Asset Management",
-		prefix: "AM",
-		category: "Procurement and Assets",
-		description:
-			"Coordinate acquisition, classification, accountability, and depreciation monitoring for capital assets and controlled property.",
-		coverage: "linked",
-		capabilities: [
-			"Asset register consolidation",
-			"Depreciation and lifecycle visibility",
-			"Cross-links to property accountability pages",
-		],
-		linkedPages: [
-			{ label: "Asset Property", href: "/asset/asset-property", note: "Core property register" },
-			{
-				label: "Depreciation Tracking",
-				href: "/asset/depreciation-tracking",
-				note: "Depreciation schedules",
-			},
-			{ label: "Manage Asset", href: "/superadmin/manage-asset", note: "Governance and setup" },
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "AM-2026-0001",
-				workItem: "Laptop capitalization and assignment review",
-				owner: "Property Officer",
-				period: "Apr 2026",
-				status: "In Progress",
-				impact: "24 units",
-				notes: "Serial tagging completed; awaiting custodian acknowledgement.",
-			},
-			{
-				referenceNo: "AM-2026-0002",
-				workItem: "Depreciation schedule validation",
-				owner: "Accounting Assets Team",
-				period: "Q2 2026",
-				status: "Open",
-				impact: "PHP 12.6M",
-				notes: "Useful-life exceptions identified for selected ICT assets.",
-			},
-		]),
-	},
-	{
-		slug: "budgeting-and-forecasting",
-		title: "Budgeting and Forecasting Module",
-		shortTitle: "Budgeting and Forecasting",
-		prefix: "BUD",
-		category: "Treasury, Tax, and Collections",
-		description:
-			"Drive annual and rolling budget planning, submissions, revisions, and consumption monitoring against approved ceilings.",
-		coverage: "linked",
-		capabilities: [
-			"Budget cycle governance",
-			"Forecast revision tracking",
-			"Links to proposal and allocation pages",
-		],
-		linkedPages: [
-			{ label: "Budget Proposals", href: "/lgu/fms/budget-proposals", note: "Proposal records" },
-			{
-				label: "Budget Allocations",
-				href: "/lgu/fms/budget-allocations",
-				note: "Allocation approvals",
-			},
-			{ label: "PPMP", href: "/enduser/ppmp", note: "Department planning input" },
-			{ label: "APP", href: "/enduser/app", note: "Annual procurement plan alignment" },
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "BUD-2026-0001",
-				workItem: "FY 2027 baseline budget call",
-				owner: "Budget Office",
-				period: "Planning Cycle 2027",
-				status: "Open",
-				impact: "11 departments",
-				notes: "Submission templates released for departmental upload.",
-			},
-			{
-				referenceNo: "BUD-2026-0002",
-				workItem: "Midyear forecast variance pack",
-				owner: "Financial Planning",
-				period: "H1 2026",
-				status: "Pending Review",
-				impact: "PHP 2.1M",
-				notes: "Fuel and maintenance assumptions updated from actuals.",
-			},
-		]),
-	},
-	{
-		slug: "tax-management",
-		title: "Tax Management Module",
-		shortTitle: "Tax Management",
-		prefix: "TAX",
-		category: "Treasury, Tax, and Collections",
-		description:
-			"Manage withholding, tax template application, compliance schedules, and accounting-to-payroll tax coordination.",
+			"Generate period trial balance from ledger postings and validate total debits equal total credits.",
 		coverage: "new",
-		capabilities: [
-			"Tax calendar register",
-			"Withholding batch tracking",
-			"Template and exception notes",
-		],
+		accessCapability: "accounting.trial_balance",
+		capabilities: ["Debit/credit proof", "Period filters", "Export"],
 		linkedPages: [],
-		defaultRows: makeRows([
-			{
-				referenceNo: "TAX-2026-0001",
-				workItem: "Expanded withholding tax remittance batch",
-				owner: "Tax Compliance Desk",
-				period: "Apr 2026",
-				status: "Pending Review",
-				impact: "PHP 188,000",
-				notes: "Vendor classification exceptions need validation.",
-			},
-			{
-				referenceNo: "TAX-2026-0002",
-				workItem: "Payroll tax template refresh",
-				owner: "Payroll and Tax",
-				period: "Q2 2026",
-				status: "In Progress",
-				impact: "4 templates",
-				notes: "Updated rates staged for next payroll cycle.",
-			},
-		]),
+		defaultRows: moduleRow("TB", "Generate monthly trial balance", "Accountant", "Open", "Unbalanced runs must block financial statement finalization."),
 	},
 	{
-		slug: "reconciliation",
-		title: "Reconciliation Module",
-		shortTitle: "Reconciliation",
-		prefix: "REC",
-		category: "Treasury, Tax, and Collections",
+		slug: "financial-statements",
+		title: "Financial Statements",
+		shortTitle: "Financial Statements",
+		prefix: "FS",
+		category: "Reports",
 		description:
-			"Import and compare bank, billing, and ledger datasets to identify unmatched items and drive resolution workflows.",
+			"Generate Income Statement, Balance Sheet, Cash Flow Statement, and Statement of Changes in Equity from ledger data.",
 		coverage: "new",
-		capabilities: ["Recon item queue", "Exception ownership", "Resolution aging overview"],
+		accessCapability: "accounting.financial_statements",
+		capabilities: ["Income Statement", "Balance Sheet", "Cash Flow", "Equity statement"],
 		linkedPages: [],
-		defaultRows: makeRows([
-			{
-				referenceNo: "REC-2026-0001",
-				workItem: "Bank-to-ledger reconciliation for operating account",
-				owner: "Treasury Recon Team",
-				period: "Mar 2026",
-				status: "Open",
-				impact: "17 exceptions",
-				notes: "Three duplicate deposits pending source confirmation.",
-			},
-			{
-				referenceNo: "REC-2026-0002",
-				workItem: "Collections feed mapping review",
-				owner: "Systems Accounting",
-				period: "Week 15",
-				status: "In Progress",
-				impact: "2 interfaces",
-				notes: "AR settlement codes need updated transformation rules.",
-			},
-		]),
+		defaultRows: moduleRow("FS", "Prepare monthly statements", "Accountant", "Open", "Statements derive from posted ledger balances only."),
 	},
 	{
-		slug: "bi-analytics",
-		title: "Business Intelligence and Analytics Module",
-		shortTitle: "BI and Analytics",
-		prefix: "BI",
-		category: "Reporting and Analytics",
+		slug: "bir-reports",
+		title: "BIR Reports",
+		shortTitle: "BIR Reports",
+		prefix: "BIR",
+		category: "Reports",
 		description:
-			"Deliver executive dashboards, financial insights, forecast indicators, and analytics packs for decision-makers.",
-		coverage: "hybrid",
-		accessCapability: "module.accounting.business-intelligence-and-analytics",
-		capabilities: [
-			"Dashboard publishing register",
-			"Analytics backlog",
-			"Predictive insight handoff notes",
-		],
-		linkedPages: [
-			{ label: "Dashboard", href: "/dashboard", note: "Operational summary pages" },
-			{
-				label: "Superadmin Dashboard",
-				href: "/superadmin/dashboard",
-				note: "Administrative snapshot",
-			},
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "BI-2026-0001",
-				workItem: "Liquidity watch dashboard refresh",
-				owner: "BI Team",
-				period: "Week 16",
-				status: "Completed",
-				impact: "6 widgets",
-				notes: "Cash-position summary published to executives.",
-			},
-			{
-				referenceNo: "BI-2026-0002",
-				workItem: "Receivables aging prediction model review",
-				owner: "Planning Analytics",
-				period: "Q2 2026",
-				status: "Open",
-				impact: "1 model",
-				notes: "Need additional historical data for collection behavior.",
-			},
-		]),
-	},
-	{
-		slug: "financial-reporting-other-reports-generation",
-		title: "Financial Reporting and Other Reports Generation Module",
-		shortTitle: "Financial Reporting",
-		prefix: "FR",
-		category: "Reporting and Analytics",
-		description:
-			"Coordinate statutory statements, management reports, schedules, and packaged report outputs across the FMIS reporting layer.",
-		coverage: "linked",
-		capabilities: [
-			"Statement preparation queue",
-			"Report package checklist",
-			"Cross-links to operational report workbenches",
-		],
-		linkedPages: [
-			{
-				label: "Compile Reports",
-				href: "/reports/compile-reports",
-				note: "Current report packaging",
-			},
-			{ label: "RSMI", href: "/reports/rsmi", note: "Supply and materials issued" },
-			{ label: "IAR", href: "/reports/iar", note: "Inspection and acceptance reporting" },
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "FR-2026-0001",
-				workItem: "Quarterly financial statements package",
-				owner: "Reporting Team",
-				period: "Q1 2026",
-				status: "Pending Review",
-				impact: "9 reports",
-				notes: "Balance sheet narrative still awaiting CFO comment.",
-			},
-			{
-				referenceNo: "FR-2026-0002",
-				workItem: "Monthly management pack generation",
-				owner: "Management Reporting",
-				period: "Apr 2026",
-				status: "Open",
-				impact: "12 sections",
-				notes: "Variance charts queued after reconciliation lock.",
-			},
-		]),
-	},
-	{
-		slug: "workflow-task-management",
-		title: "Workflow and Task Management Module",
-		shortTitle: "Workflow and Task Management",
-		prefix: "WF",
-		category: "Governance and Controls",
-		description:
-			"Automate finance task routing, monitor pending actions, and enforce approval steps across accounting operations.",
-		coverage: "linked",
-		capabilities: ["Approval workflow linkage", "Task aging register", "Escalation watchlist"],
-		linkedPages: [
-			{
-				label: "Approval Sequence",
-				href: "/superadmin/approval-sequence",
-				note: "Workflow definitions",
-			},
-			{ label: "Manage Task", href: "/superadmin/manage-task", note: "Operational task board" },
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "WF-2026-0001",
-				workItem: "AP approval queue aging review",
-				owner: "Workflow Admin",
-				period: "Week 16",
-				status: "Open",
-				impact: "14 tasks",
-				notes: "Two approvals have exceeded SLA by more than 48 hours.",
-			},
-			{
-				referenceNo: "WF-2026-0002",
-				workItem: "Month-end close checklist orchestration",
-				owner: "Accounting Lead",
-				period: "Apr 2026",
-				status: "In Progress",
-				impact: "23 steps",
-				notes: "Ledger, recon, and report package tasks aligned.",
-			},
-		]),
-	},
-	{
-		slug: "user-access-and-management",
-		title: "User Access and Management Module",
-		shortTitle: "User Access and Management",
-		prefix: "UAM",
-		category: "Governance and Controls",
-		description:
-			"Handle finance user provisioning, role assignments, permission reviews, and controlled access to sensitive modules.",
-		coverage: "linked",
-		capabilities: ["Access request register", "Role review tracker", "Privilege change notes"],
-		linkedPages: [
-			{
-				label: "User Management",
-				href: "/superadmin/user-management",
-				note: "Current identity controls",
-			},
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "UAM-2026-0001",
-				workItem: "Quarterly finance role recertification",
-				owner: "Security Admin",
-				period: "Q2 2026",
-				status: "Open",
-				impact: "32 users",
-				notes: "Privilege validation underway for accounting and treasury roles.",
-			},
-			{
-				referenceNo: "UAM-2026-0002",
-				workItem: "New analyst onboarding access bundle",
-				owner: "IAM Coordinator",
-				period: "15 Apr 2026",
-				status: "Completed",
-				impact: "1 user",
-				notes: "Provisioned with reporting and AR access only.",
-			},
-		]),
-	},
-	{
-		slug: "system-configurability",
-		title: "System Configurability Module",
-		shortTitle: "System Configurability",
-		prefix: "CFG",
-		category: "Governance and Controls",
-		accessCapability: "module.accounting.system-configurability",
-		description:
-			"Maintain organization structures, parameters, lookups, and configurable behaviors without bespoke code changes.",
-		coverage: "linked",
-		capabilities: [
-			"Configuration change log",
-			"Lookup maintenance watchlist",
-			"Environment readiness notes",
-		],
-		linkedPages: [
-			{ label: "Settings", href: "/settings", note: "Shared platform settings" },
-			{ label: "Department", href: "/superadmin/department", note: "Department master data" },
-			{ label: "Product Type", href: "/superadmin/product-type", note: "Reference setup" },
-			{ label: "Property Type", href: "/superadmin/property-type", note: "Asset reference setup" },
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "CFG-2026-0001",
-				workItem: "Fund-source reference table update",
-				owner: "System Administrator",
-				period: "Apr 2026",
-				status: "Pending Review",
-				impact: "9 values",
-				notes: "New external grant codes staged for validation.",
-			},
-			{
-				referenceNo: "CFG-2026-0002",
-				workItem: "Accounting dashboard preference rollout",
-				owner: "Platform Team",
-				period: "Sprint 16",
-				status: "In Progress",
-				impact: "1 release",
-				notes: "User-level filter presets included in rollout package.",
-			},
-		]),
-	},
-	{
-		slug: "integration-capabilities",
-		title: "Integration Capabilities Module",
-		shortTitle: "Integration Capabilities",
-		prefix: "INT",
-		category: "Governance and Controls",
-		accessCapability: "module.accounting.integration-capabilities",
-		description:
-			"Track interface readiness, payload mapping, and exception handling for FMIS integrations with ERP, HR, banking, or payroll systems.",
+			"Generate X Reading, Z Reading, Daily Sales, Discount, Void, Refund, VAT, and Sales Summary reports for BIR compliance.",
 		coverage: "new",
-		capabilities: [
-			"Interface inventory",
-			"Mapping and exception queue",
-			"Integration readiness register",
-		],
-		linkedPages: [
-			{
-				label: "Settings",
-				href: "/settings",
-				note: "Connector registry, auth config, and API log monitoring",
-			},
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "INT-2026-0001",
-				workItem: "Payroll-to-tax data handoff mapping",
-				owner: "Integration Team",
-				period: "Sprint 15",
-				status: "In Progress",
-				impact: "1 connector",
-				notes: "Template payload now includes withholding breakdown.",
-			},
-			{
-				referenceNo: "INT-2026-0002",
-				workItem: "Bank statement import specification",
-				owner: "Treasury Systems",
-				period: "Q2 2026",
-				status: "Open",
-				impact: "3 banks",
-				notes: "Awaiting final file layout from partner institutions.",
-			},
-		]),
+		accessCapability: "reports.bir",
+		capabilities: ["Daily Sales", "Discount reports", "VAT report", "Sales Summary"],
+		linkedPages: [],
+		defaultRows: moduleRow("BIR", "Generate BIR report pack", "Accountant", "Open", "Reports must expose receipt range, TIN/branch/MIN, sales totals, discounts, voids, refunds, and VAT."),
 	},
 	{
-		slug: "security-and-audit-trail",
-		title: "Security and Audit Trail Module",
-		shortTitle: "Security and Audit Trail",
-		prefix: "SEC",
-		category: "Governance and Controls",
+		slug: "audit-trail",
+		title: "Audit Trail",
+		shortTitle: "Audit Trail",
+		prefix: "AUD",
+		category: "Audit and Compliance",
 		description:
-			"Maintain auditability, sensitive-event visibility, and security control checkpoints across the FMIS transaction landscape.",
-		coverage: "linked",
-		capabilities: [
-			"Security event oversight",
-			"Audit trail cross-reference",
-			"Control review checkpoints",
-		],
-		linkedPages: [
-			{
-				label: "Superadmin Audit Trails",
-				href: "/superadmin/audit-trails",
-				note: "System-wide traceability",
-			},
-			{
-				label: "Supply Audit Trails",
-				href: "/supply/audit-trails",
-				note: "Operational event logs",
-			},
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "SEC-2026-0001",
-				workItem: "Privilege escalation review",
-				owner: "Information Security",
-				period: "Apr 2026",
-				status: "Open",
-				impact: "5 events",
-				notes: "Temporary elevated access must be revoked after close cycle.",
-			},
-			{
-				referenceNo: "SEC-2026-0002",
-				workItem: "Audit trail completeness check",
-				owner: "Internal Audit",
-				period: "Q2 2026",
-				status: "Completed",
-				impact: "18 modules",
-				notes: "Sampled pages now writing create/update/delete activity records.",
-			},
-		]),
-	},
-	{
-		slug: "accounts-maintenance",
-		title: "Accounts Maintenance Module",
-		shortTitle: "Accounts Maintenance",
-		prefix: "ACM",
-		category: "Core Accounting",
-		accessCapability: "module.accounting.accounts-maintenance",
-		description:
-			"Maintain the chart of accounts, account attributes, validity windows, and ledger code governance for downstream posting.",
+			"Capture date/time stamp, user ID/name, activity performed, affected module/entity, old values, new values, IP address, and terminal.",
 		coverage: "new",
-		capabilities: [
-			"Account-code stewardship register",
-			"Change impact notes",
-			"Posting readiness controls",
-		],
-		linkedPages: [
-			{
-				label: "Accounts Maintenance",
-				href: "/superadmin/accounts-maintenance",
-				note: "Govern chart accounts, cost centers, fiscal years, and fund sources",
-			},
-			{
-				label: "Chart of Accounts",
-				href: "/accounting/chart-of-accounts",
-				note: "General Ledger-facing account master view",
-			},
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "ACM-2026-0001",
-				workItem: "Create new expense code for fleet telematics",
-				owner: "General Ledger Admin",
-				period: "Apr 2026",
-				status: "Pending Review",
-				impact: "1 account",
-				notes: "Requires approval before vehicle analytics project launch.",
-			},
-			{
-				referenceNo: "ACM-2026-0002",
-				workItem: "Deactivate legacy revenue sub-account",
-				owner: "Chart of Accounts Custodian",
-				period: "Q2 2026",
-				status: "Open",
-				impact: "1 account",
-				notes: "Pending confirmation that no open documents reference the code.",
-			},
-		]),
+		accessCapability: "audit.trail",
+		capabilities: ["Immutable event log", "Value before/after", "User and terminal trace"],
+		linkedPages: [],
+		defaultRows: moduleRow("AUD", "Review sensitive events", "Auditor", "Open", "Void, refund, discount override, login, backup, and role changes must be traceable."),
 	},
 	{
-		slug: "project-procurement-management",
-		title: "Project Procurement Management Module",
-		shortTitle: "Project Procurement Management",
-		prefix: "PPM",
-		category: "Procurement and Assets",
+		slug: "backup-disaster-recovery",
+		title: "Backup and Disaster Recovery",
+		shortTitle: "Backup and DR",
+		prefix: "BDR",
+		category: "Audit and Compliance",
 		description:
-			"Track project procurement planning, requisitions, vendor engagement, purchase documents, and contract execution links.",
-		coverage: "linked",
-		capabilities: [
-			"Procurement package oversight",
-			"Vendor and document chain visibility",
-			"Cross-links to PR, PPMP, APP, and PO flows",
-		],
-		linkedPages: [
-			{ label: "PPMP", href: "/enduser/ppmp", note: "Department procurement planning" },
-			{ label: "APP", href: "/enduser/app", note: "Annual procurement planning" },
-			{ label: "Purchase Request", href: "/reports/pr", note: "Requisition source" },
-			{
-				label: "Supply Purchase Order",
-				href: "/supply/purchase-order",
-				note: "Operational PO page",
-			},
-			{ label: "Suppliers Directory", href: "/shared/suppliers-directory", note: "Vendor list" },
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "PPM-2026-0001",
-				workItem: "ICT modernization procurement package",
-				owner: "Procurement Unit",
-				period: "Q2 2026",
-				status: "In Progress",
-				impact: "PHP 4.8M",
-				notes: "Vendor shortlist completed; PO package in preparation.",
-			},
-			{
-				referenceNo: "PPM-2026-0002",
-				workItem: "Office supplies annual contract renewal",
-				owner: "BAC Secretariat",
-				period: "FY 2026",
-				status: "Open",
-				impact: "2 vendors",
-				notes: "Market canvass and pricing validation still underway.",
-			},
-		]),
-	},
-	{
-		slug: "billing-collections",
-		title: "Billing and Collections Module",
-		shortTitle: "Billing and Collections",
-		prefix: "BC",
-		category: "Treasury, Tax, and Collections",
-		accessCapability: "module.accounting.billing-and-collections",
-		description:
-			"Manage billing cycles, collection queues, receipt follow-through, and customer payment visibility for receivables operations.",
-		coverage: "hybrid",
-		capabilities: [
-			"Billing release register",
-			"Collection performance queue",
-			"Receipt and collection follow-up",
-		],
-		linkedPages: [
-			{
-				label: "Revenue Collections",
-				href: "/lgu/fms/revenue-collections",
-				note: "Collection-side register",
-			},
-		],
-		defaultRows: makeRows([
-			{
-				referenceNo: "BC-2026-0001",
-				workItem: "April receivable billing release",
-				owner: "Billing Team",
-				period: "Apr 2026",
-				status: "Completed",
-				impact: "420 billings",
-				notes: "Portal and email invoice release completed on schedule.",
-			},
-			{
-				referenceNo: "BC-2026-0002",
-				workItem: "High-value collection escalation",
-				owner: "Collections Supervisor",
-				period: "Week 16",
-				status: "Open",
-				impact: "PHP 1.7M",
-				notes: "Escalation list prepared for accounts beyond 60 days.",
-			},
-		]),
+			"Manage backup jobs, restore tests, recovery objectives, disaster recovery procedures, and compliance evidence.",
+		coverage: "new",
+		accessCapability: "compliance.backup_dr",
+		capabilities: ["Backup procedure", "Restore test", "DR evidence"],
+		linkedPages: [],
+		defaultRows: moduleRow("BDR", "Run restore test", "IT Administrator", "Open", "Backup and DR plan outputs must be available for operating manual evidence."),
 	},
 ]
 
@@ -821,20 +413,17 @@ export function getAccountingModuleBySlug(slug: string) {
 }
 
 export function getAccountingModulesByCategory() {
-	return Object.entries(
-		ACCOUNTING_MODULES.reduce<Record<AccountingModuleCategory, AccountingModuleDefinition[]>>(
-			(accumulator, module) => {
-				accumulator[module.category] ??= []
-				accumulator[module.category].push(module)
-				return accumulator
-			},
-			{
-				"Core Accounting": [],
-				"Treasury, Tax, and Collections": [],
-				"Reporting and Analytics": [],
-				"Governance and Controls": [],
-				"Procurement and Assets": [],
-			}
-		)
-	) as Array<[AccountingModuleCategory, AccountingModuleDefinition[]]>
+	const categories: Record<AccountingModuleCategory, AccountingModuleDefinition[]> = {
+		Setup: [],
+		Sales: [],
+		"Books of Accounts": [],
+		Reports: [],
+		"Audit and Compliance": [],
+	}
+
+	for (const module of ACCOUNTING_MODULES) {
+		categories[module.category].push(module)
+	}
+
+	return Object.entries(categories) as Array<[AccountingModuleCategory, AccountingModuleDefinition[]]>
 }

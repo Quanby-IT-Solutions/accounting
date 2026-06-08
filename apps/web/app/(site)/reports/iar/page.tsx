@@ -594,7 +594,7 @@ export default function Page() {
 								documentType: "IAR",
 								documentNo: iarNo,
 								action: "approve",
-								actorRole: userRole,
+								actorRole: userRole as never,
 								actorUserId: userId,
 							})
 							nextStatus = summary.status === "Approved" ? "Approved" : "Submitted"
@@ -603,7 +603,7 @@ export default function Page() {
 								documentType: "IAR",
 								documentNo: iarNo,
 								action: "return",
-								actorRole: userRole,
+								actorRole: userRole as never,
 								actorUserId: userId,
 								remarks: note,
 							})

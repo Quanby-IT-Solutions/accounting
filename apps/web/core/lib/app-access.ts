@@ -1,7 +1,7 @@
 import {
-	APP_ROLES,
 	APP_ROLE_DEFAULT_POSITION,
 	APP_ROLE_LABELS,
+	QUANBY_APP_ROLES,
 	defaultAppRole,
 	roleHasAnyCapability,
 	roleHasCapability,
@@ -25,7 +25,7 @@ export function extractAppRole(user: unknown): AppRole | null {
 	return toAppRole(role)
 }
 
-export function extractAppRoleOrDefault(user: unknown): AppRole {
+export function extractAppRoleOrDefault(user: unknown): any {
 	return extractAppRole(user) ?? defaultAppRole()
 }
 
@@ -76,9 +76,8 @@ export function getAppRoleDefaultPosition(role: AppRole | null | undefined) {
 	return APP_ROLE_DEFAULT_POSITION[role]
 }
 
-export const APP_ROLE_OPTIONS = APP_ROLES.map(role => ({
+export const APP_ROLE_OPTIONS = QUANBY_APP_ROLES.map(role => ({
 	value: role,
 	label: APP_ROLE_LABELS[role],
 	position: APP_ROLE_DEFAULT_POSITION[role],
 }))
-
