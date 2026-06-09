@@ -29,7 +29,7 @@ import type { V1Inputs } from "@/services/orpc/contract-types"
 import { ACCOUNTING_MODULES, getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
 import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { QUANBY_APP_ROLES, toLegacyAccessRole, type QuanbyAppRole } from "@repo/contracts"
+import { toLegacyAccessRole, type QuanbyAppRole } from "@repo/contracts"
 
 import { EnduserDashboard } from "./enduser-dashboard"
 import { SupplyDashboard } from "./supply-dashboard"
@@ -56,7 +56,7 @@ const roleDescriptionMap: Record<DashboardRole, string> = {
 }
 
 function isQuanbyDashboardRole(role: DashboardRole): role is QuanbyAppRole {
-	return QUANBY_APP_ROLES.includes(role as QuanbyAppRole)
+	return role === "super_administrator"
 }
 
 function extractName(user: unknown): string | null {

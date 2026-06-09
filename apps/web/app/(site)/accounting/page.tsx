@@ -1,7 +1,9 @@
 "use client"
 
-import Link from "next/link"
+import { useEffect, useState } from "react"
 import type { Route } from "next"
+import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import {
 	CheckmarkCircle02Icon,
 	File01Icon,
@@ -10,30 +12,69 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/core/components/ui/card"
-import { PsmsModulePage } from "@/core/components/psms-module-page"
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "@/core/components/ui/card"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import {
-	ACCOUNTING_MODULES,
+	getAccountingCategoryBySlug,
+	getAccountingCategorySlug,
 	getAccountingModulesByCategory,
 } from "@/features/accounting-fmis/accounting-modules"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
 export default function AccountingPage() {
+	const searchParams = useSearchParams()
+	const selectedCategory = getAccountingCategoryBySlug(searchParams.get("category"))
 	const { data: session, isPending } = authClient.useSession()
+	const [hasMounted, setHasMounted] = useState(false)
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const groupedModules = getAccountingModulesByCategory()
+		.filter(([category]) => !selectedCategory || category === selectedCategory)
+		.map(
+			([category, modules]) =>
+				[
+					category,
+					modules.filter(module => canAccessAnyCapability(currentRole, [module.accessCapability])),
+				] as const
+		)
+		.filter(([, modules]) => modules.length > 0)
+	const visibleModules = groupedModules.flatMap(([, modules]) => modules)
+	const pageTitle = selectedCategory ? `${selectedCategory} Workspace` : "Quanby POS + Accounting"
+	const pageDescription = selectedCategory
+		? `Browse the ${selectedCategory.toLowerCase()} pages, sample records, and direct module links for Quanby.`
+		: "BIR-compliant POS, accounting engine, books of accounts, financial reports, BIR reporting, and compliance controls."
+	const breadcrumbs = [
+		{ label: "Dashboard", href: "/dashboard" },
+		{ label: "Quanby POS + Accounting", href: selectedCategory ? "/accounting" : undefined },
+		...(selectedCategory ? [{ label: selectedCategory }] : []),
+	]
+	const seededRecordTotal = visibleModules.reduce(
+		(total, module) => total + module.defaultRows.length,
+		0
+	)
+	const complianceOutputCount = visibleModules
+		.filter(module => module.category === "Reports" || module.category === "Audit and Compliance")
+		.reduce((total, module) => total + module.defaultRows.length, 0)
+	const birOutputCount =
+		visibleModules.find(module => module.slug === "bir-reports")?.defaultRows.length ?? 0
 
-	if (isPending) {
+	useEffect(() => {
+		setHasMounted(true)
+	}, [])
+
+	if (isPending || !hasMounted) {
 		return (
-			<PsmsModulePage
-				title="Quanby POS + Accounting"
-				description="BIR-compliant POS, books of accounts, reporting, and compliance workspace."
-			>
+			<PsmsModulePage title={pageTitle} description={pageDescription} breadcrumbs={breadcrumbs}>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -48,11 +89,8 @@ export default function AccountingPage() {
 		])
 	) {
 		return (
-			<PsmsModulePage
-				title="Quanby POS + Accounting"
-				description="BIR-compliant POS, books of accounts, reporting, audit, backup, and disaster recovery modules."
-			>
-				<div className="rounded-lg border bg-white p-8 text-sm text-muted-foreground">
+			<PsmsModulePage title={pageTitle} description={pageDescription} breadcrumbs={breadcrumbs}>
+				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					Your role does not have access to Quanby POS + Accounting modules.
 				</div>
 			</PsmsModulePage>
@@ -61,12 +99,28 @@ export default function AccountingPage() {
 
 	return (
 		<PsmsModulePage
-			title="Quanby POS + Accounting"
-			description="BIR-compliant POS, accounting engine, books of accounts, financial reports, BIR reporting, and compliance controls."
+			title={pageTitle}
+			description={pageDescription}
+			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{ACCOUNTING_MODULES.length} Modules</Badge>
-					<Button variant="outline" render={<Link href={"/accounting/bir-reports" as Route} />}>
+					<Badge variant="default">
+						{visibleModules.length} {selectedCategory ? selectedCategory : "Quanby"} Pages
+					</Badge>
+					{selectedCategory ? (
+						<Button
+							variant="outline"
+							nativeButton={false}
+							render={<Link href={"/accounting" as Route} />}
+						>
+							View All
+						</Button>
+					) : null}
+					<Button
+						variant="outline"
+						nativeButton={false}
+						render={<Link href={"/accounting/bir-reports" as Route} />}
+					>
 						Open BIR Reports
 					</Button>
 				</div>
@@ -75,23 +129,23 @@ export default function AccountingPage() {
 			<div className="flex flex-col gap-5">
 				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
-						label="Modules"
-						value={ACCOUNTING_MODULES.length}
+						label="Available Pages"
+						value={visibleModules.length}
 						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="New Workspaces"
-						value={ACCOUNTING_MODULES.filter(module => module.coverage === "new").length}
+						label="Seed Records"
+						value={seededRecordTotal}
 						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Hybrid Modules"
-						value={ACCOUNTING_MODULES.filter(module => module.coverage === "hybrid").length}
+						label="Compliance Outputs"
+						value={complianceOutputCount}
 						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
 					/>
 					<ModuleMetricCard
-						label="Linked Existing"
-						value={ACCOUNTING_MODULES.filter(module => module.coverage === "linked").length}
+						label="BIR Report Types"
+						value={birOutputCount}
 						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
 					/>
 				</div>
@@ -100,7 +154,24 @@ export default function AccountingPage() {
 					<div key={category} className="rounded-lg border bg-white p-4">
 						<div className="flex items-center justify-between">
 							<h2 className="text-xl font-semibold tracking-tight">{category}</h2>
-							<Badge variant="outline">{modules.length} modules</Badge>
+							<div className="flex flex-wrap items-center justify-end gap-2">
+								<Badge variant="outline">{modules.length} pages</Badge>
+								{!selectedCategory ? (
+									<Button
+										variant="outline"
+										nativeButton={false}
+										render={
+											<Link
+												href={
+													`/accounting?category=${getAccountingCategorySlug(category)}` as Route
+												}
+											/>
+										}
+									>
+										Open Category
+									</Button>
+								) : null}
+							</div>
 						</div>
 						<div className="mt-4 grid gap-4 xl:grid-cols-2">
 							{modules.map(module => (
@@ -136,6 +207,7 @@ export default function AccountingPage() {
 										</div>
 										<div className="flex flex-wrap gap-2">
 											<Button
+												nativeButton={false}
 												render={<Link href={`/accounting/${module.slug}` as Route} />}
 											>
 												Open Module
@@ -143,6 +215,7 @@ export default function AccountingPage() {
 											{module.linkedPages[0] && (
 												<Button
 													variant="outline"
+													nativeButton={false}
 													render={<Link href={module.linkedPages[0].href as Route} />}
 												>
 													Open Connected Page

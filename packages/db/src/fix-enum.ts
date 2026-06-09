@@ -111,19 +111,19 @@ async function main() {
 		// Map old values to new values directly in the data
 		const mapping: Record<string, string> = {
 			superadmin: "super_administrator",
-			accounting: "accountant",
-			supply: "branch_manager",
-			inspection: "auditor",
-			enduser: "cashier",
+			accounting: "super_administrator",
+			supply: "super_administrator",
+			inspection: "super_administrator",
+			enduser: "super_administrator",
 			system_admin: "super_administrator",
-			department_user: "cashier",
-			budget_officer: "accountant",
-			accounting_officer: "accountant",
-			treasury_collections_officer: "branch_manager",
-			procurement_bac_officer: "branch_manager",
-			supply_property_officer: "branch_manager",
-			inspection_officer: "auditor",
-			internal_auditor: "auditor",
+			department_user: "super_administrator",
+			budget_officer: "super_administrator",
+			accounting_officer: "super_administrator",
+			treasury_collections_officer: "super_administrator",
+			procurement_bac_officer: "super_administrator",
+			supply_property_officer: "super_administrator",
+			inspection_officer: "super_administrator",
+			internal_auditor: "super_administrator",
 		}
 
 		await client.query("BEGIN")

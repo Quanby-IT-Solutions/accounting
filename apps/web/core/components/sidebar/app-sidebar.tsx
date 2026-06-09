@@ -2,7 +2,16 @@
 
 import Image from "next/image"
 import Link from "next/link"
-import { LayoutDashboard } from "@hugeicons/core-free-icons"
+import {
+	Award,
+	BookOpen,
+	Building,
+	ClipboardList,
+	LayoutDashboard,
+	NoteIcon,
+	Shield01Icon,
+} from "@hugeicons/core-free-icons"
+import type { IconSvgElement } from "@hugeicons/react"
 
 import type { AuthSession } from "@repo/auth"
 import type { AppRole } from "@repo/contracts"
@@ -19,7 +28,11 @@ import {
 } from "@/core/components/ui/sidebar"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteUrl } from "@/core/lib/route-access"
-import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
+import {
+	getAccountingCategorySlug,
+	getAccountingModulesByCategory,
+	type AccountingModuleCategory,
+} from "@/features/accounting-fmis/accounting-modules"
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
@@ -35,30 +48,47 @@ const dashboardItem: NavMainItem = {
 	icon: LayoutDashboard,
 }
 
-function getQuanbySections(role: AppRole): NavSection[] {
-	const sections: NavSection[] = []
+const categoryIcons: Record<AccountingModuleCategory, IconSvgElement> = {
+	"Setup": Building,
+	"Sales": ClipboardList,
+	"Books of Accounts": BookOpen,
+	"Reports": NoteIcon,
+	"Audit and Compliance": Shield01Icon,
+}
 
-	if (canAccessRouteUrl(role, dashboardItem.url)) {
-		sections.push({ label: "Overview", items: [dashboardItem] })
+function getQuanbySections(role: AppRole): NavSection[] {
+	const workspaceItems: NavMainItem[] = []
+
+	if (dashboardItem.url && canAccessRouteUrl(role, dashboardItem.url)) {
+		workspaceItems.push(dashboardItem)
 	}
 
 	for (const [category, modules] of getAccountingModulesByCategory()) {
-		const items = modules
+		const children = modules
 			.filter(module => canAccessAnyCapability(role, [module.accessCapability]))
 			.map<NavMainItem>(module => ({
 				title: module.shortTitle,
 				url: `/accounting/${module.slug}`,
-				icon: LayoutDashboard,
+				icon: Award,
 				badge: module.prefix,
 			}))
-			.filter(item => canAccessRouteUrl(role, item.url))
+			.filter((item): item is NavMainItem & { url: string } =>
+				Boolean(item.url && canAccessRouteUrl(role, item.url))
+			)
 
-		if (items.length > 0) {
-			sections.push({ label: category, items })
+		if (children.length > 0) {
+			const categorySlug = getAccountingCategorySlug(category)
+			workspaceItems.push({
+				title: category,
+				url: `/accounting?category=${categorySlug}`,
+				icon: categoryIcons[category],
+				categorySlug,
+				items: children,
+			})
 		}
 	}
 
-	return sections
+	return [{ label: "Workspace", items: workspaceItems }]
 }
 
 export function AppSidebar({ session }: { session: AuthSession }) {

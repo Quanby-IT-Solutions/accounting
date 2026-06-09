@@ -18,39 +18,9 @@ import { ForgotPasswordModal } from "./forgot-password-modal"
 
 const QUICK_LOGIN_ACCOUNTS = [
 	{
-		label: "Super Admin",
+		label: "Super Administrator",
 		name: "Quanby Admin",
 		email: "admin@quanby.com",
-	},
-	{
-		label: "Owner",
-		name: "Business Owner",
-		email: "owner@quanby.com",
-	},
-	{
-		label: "Branch Manager",
-		name: "Branch Manager",
-		email: "manager@quanby.com",
-	},
-	{
-		label: "Cashier",
-		name: "POS Cashier",
-		email: "cashier@quanby.com",
-	},
-	{
-		label: "Accountant",
-		name: "Accountant",
-		email: "accountant@quanby.com",
-	},
-	{
-		label: "Auditor",
-		name: "Auditor",
-		email: "auditor@quanby.com",
-	},
-	{
-		label: "IT Admin",
-		name: "IT Administrator",
-		email: "it@quanby.com",
 	},
 ]
 

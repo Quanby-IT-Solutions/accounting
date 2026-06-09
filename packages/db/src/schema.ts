@@ -89,7 +89,7 @@ export const users = createTable("users", t => ({
 	password: t.text("password").default(""),
 	position: t.text("position"),
 	userType: userTypeEnum("user_type").default("User"),
-	role: userRoleEnum("role").default("cashier").notNull(),
+	role: userRoleEnum("role").default("super_administrator").notNull(),
 	isAdmin: t.boolean("isAdmin"),
 	profile: t.text("profile").default(""),
 	companyId: t.text("company_id"),

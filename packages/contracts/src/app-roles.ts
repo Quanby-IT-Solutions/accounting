@@ -1,5 +1,9 @@
 export const QUANBY_APP_ROLES = [
 	"super_administrator",
+] as const
+
+export const COMPAT_QUANBY_APP_ROLES = [
+	"super_administrator",
 	"business_owner",
 	"branch_manager",
 	"cashier",
@@ -8,7 +12,7 @@ export const QUANBY_APP_ROLES = [
 	"it_administrator",
 ] as const
 
-export type QuanbyAppRole = (typeof QUANBY_APP_ROLES)[number]
+export type QuanbyAppRole = (typeof COMPAT_QUANBY_APP_ROLES)[number]
 
 export type LegacySystemAppRole =
 	| "system_admin"
@@ -35,7 +39,7 @@ export const LEGACY_SYSTEM_APP_ROLES = [
 	"internal_auditor",
 ] as const
 
-export const APP_ROLES = [...QUANBY_APP_ROLES, ...LEGACY_SYSTEM_APP_ROLES] as const
+export const APP_ROLES = [...COMPAT_QUANBY_APP_ROLES, ...LEGACY_SYSTEM_APP_ROLES] as const
 
 export const LEGACY_ACCESS_ROLES = [
 	"superadmin",
@@ -60,67 +64,67 @@ export type ApprovalDesignation = (typeof APPROVAL_DESIGNATIONS)[number]
 
 export const APP_ROLE_LABELS: Record<AppRole, string> = {
 	super_administrator: "Super Administrator",
-	business_owner: "Business Owner",
-	branch_manager: "Branch Manager",
-	cashier: "Cashier",
-	accountant: "Accountant",
-	auditor: "Auditor",
-	it_administrator: "IT Administrator",
+	business_owner: "Super Administrator",
+	branch_manager: "Super Administrator",
+	cashier: "Super Administrator",
+	accountant: "Super Administrator",
+	auditor: "Super Administrator",
+	it_administrator: "Super Administrator",
 	system_admin: "Super Administrator",
-	department_user: "Cashier",
-	budget_officer: "Accountant",
-	accounting_officer: "Accountant",
-	treasury_collections_officer: "Branch Manager",
-	procurement_bac_officer: "Branch Manager",
-	supply_property_officer: "Branch Manager",
-	inspection_officer: "Auditor",
-	internal_auditor: "Auditor",
+	department_user: "Super Administrator",
+	budget_officer: "Super Administrator",
+	accounting_officer: "Super Administrator",
+	treasury_collections_officer: "Super Administrator",
+	procurement_bac_officer: "Super Administrator",
+	supply_property_officer: "Super Administrator",
+	inspection_officer: "Super Administrator",
+	internal_auditor: "Super Administrator",
 }
 
 export const APP_ROLE_DEFAULT_POSITION: Record<AppRole, string> = {
 	super_administrator: "Platform Super Administrator",
-	business_owner: "Business Owner",
-	branch_manager: "Branch Manager",
-	cashier: "Cashier",
-	accountant: "Accountant",
-	auditor: "Auditor",
-	it_administrator: "IT Administrator",
+	business_owner: "Platform Super Administrator",
+	branch_manager: "Platform Super Administrator",
+	cashier: "Platform Super Administrator",
+	accountant: "Platform Super Administrator",
+	auditor: "Platform Super Administrator",
+	it_administrator: "Platform Super Administrator",
 	system_admin: "Platform Super Administrator",
-	department_user: "Cashier",
-	budget_officer: "Accountant",
-	accounting_officer: "Accountant",
-	treasury_collections_officer: "Branch Manager",
-	procurement_bac_officer: "Branch Manager",
-	supply_property_officer: "Branch Manager",
-	inspection_officer: "Auditor",
-	internal_auditor: "Auditor",
+	department_user: "Platform Super Administrator",
+	budget_officer: "Platform Super Administrator",
+	accounting_officer: "Platform Super Administrator",
+	treasury_collections_officer: "Platform Super Administrator",
+	procurement_bac_officer: "Platform Super Administrator",
+	supply_property_officer: "Platform Super Administrator",
+	inspection_officer: "Platform Super Administrator",
+	internal_auditor: "Platform Super Administrator",
 }
 
 export const LEGACY_ROLE_TO_APP_ROLE: Record<LegacyAccessRole, AppRole> = {
 	superadmin: "super_administrator",
-	accounting: "accountant",
-	supply: "branch_manager",
-	inspection: "auditor",
-	enduser: "cashier",
+	accounting: "super_administrator",
+	supply: "super_administrator",
+	inspection: "super_administrator",
+	enduser: "super_administrator",
 }
 
 export const APP_ROLE_TO_LEGACY_ACCESS_ROLE: Record<AppRole, LegacyAccessRole> = {
 	super_administrator: "superadmin",
 	business_owner: "superadmin",
-	branch_manager: "supply",
-	cashier: "enduser",
-	accountant: "accounting",
-	auditor: "inspection",
+	branch_manager: "superadmin",
+	cashier: "superadmin",
+	accountant: "superadmin",
+	auditor: "superadmin",
 	it_administrator: "superadmin",
 	system_admin: "superadmin",
-	department_user: "enduser",
-	budget_officer: "accounting",
-	accounting_officer: "accounting",
-	treasury_collections_officer: "accounting",
-	procurement_bac_officer: "supply",
-	supply_property_officer: "supply",
-	inspection_officer: "inspection",
-	internal_auditor: "accounting",
+	department_user: "superadmin",
+	budget_officer: "superadmin",
+	accounting_officer: "superadmin",
+	treasury_collections_officer: "superadmin",
+	procurement_bac_officer: "superadmin",
+	supply_property_officer: "superadmin",
+	inspection_officer: "superadmin",
+	internal_auditor: "superadmin",
 }
 
 export type AppCapability =
@@ -382,13 +386,17 @@ export const ROLE_CAPABILITY_MAP: Record<AppRole, readonly AppCapability[]> = {
 }
 
 export function isSuperAdministrator(role: AppRole | null | undefined) {
-	return role === "super_administrator" || role === "system_admin"
+	return Boolean(
+		role &&
+			(COMPAT_QUANBY_APP_ROLES.includes(role as QuanbyAppRole) ||
+				LEGACY_SYSTEM_APP_ROLES.includes(role as LegacySystemAppRole))
+	)
 }
 
 export function isAppRole(value: unknown): value is AppRole {
 	return (
 		typeof value === "string" &&
-		(QUANBY_APP_ROLES.includes(value as QuanbyAppRole) ||
+		(COMPAT_QUANBY_APP_ROLES.includes(value as QuanbyAppRole) ||
 			LEGACY_SYSTEM_APP_ROLES.includes(value as LegacySystemAppRole))
 	)
 }
@@ -398,7 +406,7 @@ export function isLegacyAccessRole(value: unknown): value is LegacyAccessRole {
 }
 
 export function toAppRole(value: unknown): AppRole | null {
-	if (isAppRole(value)) return value
+	if (isAppRole(value)) return "super_administrator"
 	if (isLegacyAccessRole(value)) return LEGACY_ROLE_TO_APP_ROLE[value]
 	return null
 }
@@ -424,5 +432,5 @@ export function roleHasAnyCapability(
 }
 
 export function defaultAppRole() {
-	return "cashier" as const
+	return "super_administrator" as const
 }

@@ -1,10 +1,29 @@
+import { Fragment, type ReactNode } from "react"
+import type { Route } from "next"
+import Link from "next/link"
+
+import {
+	Breadcrumb,
+	BreadcrumbItem,
+	BreadcrumbLink,
+	BreadcrumbList,
+	BreadcrumbPage,
+	BreadcrumbSeparator,
+} from "@/core/components/ui/breadcrumb"
+
+export type PageBreadcrumb = {
+	label: string
+	href?: string
+}
+
 interface PageHeaderProps {
 	title: string
 	description?: string
-	children?: React.ReactNode
+	breadcrumbs?: PageBreadcrumb[]
+	children?: ReactNode
 }
 
-export function PageHeader({ title, description, children }: PageHeaderProps) {
+export function PageHeader({ title, description, breadcrumbs, children }: PageHeaderProps) {
 	return (
 		<div
 			data-page-enter-item=""
@@ -15,12 +34,36 @@ export function PageHeader({ title, description, children }: PageHeaderProps) {
 			<div className="bg-secondary/45 dark:bg-secondary/25 pointer-events-none absolute -bottom-14 -left-16 h-36 w-36 rounded-full blur-3xl" />
 			<div className="relative flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
 				<div className="space-y-1.5">
+					{breadcrumbs?.length ? (
+						<Breadcrumb className="mb-3">
+							<BreadcrumbList className="text-xs">
+								{breadcrumbs.map((breadcrumb, index) => {
+									const isLast = index === breadcrumbs.length - 1
+
+									return (
+										<Fragment key={`${breadcrumb.label}-${index}`}>
+											<BreadcrumbItem>
+												{breadcrumb.href && !isLast ? (
+													<BreadcrumbLink render={<Link href={breadcrumb.href as Route} />}>
+														{breadcrumb.label}
+													</BreadcrumbLink>
+												) : (
+													<BreadcrumbPage>{breadcrumb.label}</BreadcrumbPage>
+												)}
+											</BreadcrumbItem>
+											{!isLast ? <BreadcrumbSeparator /> : null}
+										</Fragment>
+									)
+								})}
+							</BreadcrumbList>
+						</Breadcrumb>
+					) : null}
 					<h1 className="text-foreground text-3xl font-bold tracking-tight md:text-4xl">{title}</h1>
 					{description && (
 						<p className="text-muted-foreground max-w-4xl text-sm md:text-base">{description}</p>
 					)}
 				</div>
-				{children && <div className="shrink-0">{children}</div>}
+				<div className="shrink-0">{children}</div>
 			</div>
 		</div>
 	)

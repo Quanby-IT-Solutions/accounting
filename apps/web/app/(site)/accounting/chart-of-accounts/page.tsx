@@ -1,5 +1,10 @@
-import { ChartOfAccountsWorkbench } from "./components/chart-of-accounts-workbench"
+import { notFound } from "next/navigation"
+
+import { AccountingModuleWorkbench } from "@/features/accounting-fmis/components/accounting-module-workbench"
+import { getAccountingModuleBySlug } from "@/features/accounting-fmis/accounting-modules"
 
 export default function ChartOfAccountsPage() {
-	return <ChartOfAccountsWorkbench />
+	const module = getAccountingModuleBySlug("chart-of-accounts")
+	if (!module) notFound()
+	return <AccountingModuleWorkbench module={module} />
 }

@@ -23,11 +23,8 @@ type ApprovalDesignation = (typeof APPROVAL_DESIGNATIONS)[number]
 const docTypeOptions: ApprovalDocumentType[] = ["PR", "RIS", "IAR", "WMR", "LGU_PERMIT", "LGU_BUDGET"]
 const roleOptions = APP_ROLE_OPTIONS
 
-function getDefaultAssigneeRole(documentType: ApprovalDocumentType): ApprovalRole {
-	if (documentType === "IAR") return "auditor"
-	if (documentType === "LGU_BUDGET") return "accountant"
-	if (documentType === "LGU_PERMIT") return "branch_manager"
-	return "branch_manager"
+function getDefaultAssigneeRole(_documentType: ApprovalDocumentType): ApprovalRole {
+	return "super_administrator"
 }
 
 function getDefaultDesignation(sequenceNo: number): ApprovalDesignation {
@@ -57,7 +54,7 @@ export default function ApprovalSequencePage() {
 	>([
 		{
 			sequenceNo: 1,
-			assigneeRole: "branch_manager",
+			assigneeRole: "super_administrator",
 			designationLabel: "Manager",
 			minApprovalsRequired: 1,
 			isRequired: true,

@@ -186,7 +186,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				role: {
 					type: "string",
 					required: false,
-					defaultValue: "cashier",
+					defaultValue: "super_administrator",
 					input: false,
 				},
 				firstname: {

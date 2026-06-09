@@ -86,9 +86,9 @@ const DEFAULT_FORM: UserFormState = {
 	name: "",
 	fullname: "",
 	username: "",
-	position: getAppRoleDefaultPosition("cashier"),
+	position: getAppRoleDefaultPosition("super_administrator"),
 	userType: "User",
-	role: "cashier",
+	role: "super_administrator",
 	isSuspended: false,
 }
 

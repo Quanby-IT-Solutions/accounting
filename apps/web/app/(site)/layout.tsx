@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation"
 
-import { BarcodeScannerFab } from "@/core/components/barcode-scanner/barcode-scanner-fab"
 import { HeaderSearch } from "@/core/components/header/header-search"
 import { NotificationsModal } from "@/core/components/header/notifications-modal"
 import { AppSidebar } from "@/core/components/sidebar/app-sidebar"
@@ -56,7 +55,6 @@ export default async function RootLayout({
 					</div>
 				</header>
 				{children}
-				<BarcodeScannerFab />
 			</SidebarInset>
 		</SidebarProvider>
 	)

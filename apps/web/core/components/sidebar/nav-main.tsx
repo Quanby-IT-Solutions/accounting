@@ -1,9 +1,11 @@
 "use client"
 
+import { useState } from "react"
 import type { Route } from "next"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import {
+	ArrowDown01Icon,
 	Award,
 	Bell,
 	BookOpen,
@@ -23,39 +25,71 @@ import {
 	SidebarMenu,
 	SidebarMenuButton,
 	SidebarMenuItem,
+	SidebarMenuSub,
+	SidebarMenuSubButton,
+	SidebarMenuSubItem,
 	useSidebar,
 } from "@/core/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
 
 export interface NavMainItem {
 	title: string
-	url: string
+	url?: string
 	icon: IconSvgElement
 	badge?: string
+	categorySlug?: string
+	items?: NavMainItem[]
 }
 
 export function NavMain({ items, label }: { items: NavMainItem[]; label?: string }) {
 	const pathname = usePathname()
+	const searchParams = useSearchParams()
 	const { isMobile, state } = useSidebar()
 	const isCollapsed = state === "collapsed" && !isMobile
+	const activeCategory = searchParams.get("category")
+	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+
+	function toggleGroup(key: string) {
+		setCollapsedGroups(current => {
+			const next = new Set(current)
+			if (next.has(key)) {
+				next.delete(key)
+			} else {
+				next.add(key)
+			}
+			return next
+		})
+	}
 
 	return (
 		<SidebarGroup className="px-3">
 			{label && !isCollapsed && (
-				<SidebarGroupLabel className="text-muted-foreground/65 mb-2 px-2 text-xs font-semibold uppercase tracking-wider">
+				<SidebarGroupLabel className="text-muted-foreground/65 mb-2 px-2 text-xs font-semibold tracking-wider uppercase">
 					{label}
 				</SidebarGroupLabel>
 			)}
 			<SidebarGroupContent>
 				<SidebarMenu className="gap-1.5">
 					{items.map(item => {
-						const isActive = pathname === item.url
+						const childActive =
+							item.items?.some(child => child.url && pathname === child.url) ?? false
+						const categoryActive =
+							pathname === "/accounting" &&
+							Boolean(item.categorySlug && activeCategory === item.categorySlug)
+						const isActive =
+							Boolean(item.url && pathname === item.url) || childActive || categoryActive
+						const hasChildren = Boolean(item.items?.length)
+						const groupKey = item.categorySlug ?? item.title
+						const isOpen = hasChildren && !isCollapsed && !collapsedGroups.has(groupKey)
+
 						return (
 							<SidebarMenuItem key={item.title}>
-								<Link href={item.url as Route}>
+								<div className="relative">
 									<SidebarMenuButton
 										isActive={isActive}
-										tooltip={{ children: `Click to Go to ${item.title}` }}
+										aria-label={`Open ${item.title}`}
+										tooltip={item.url ? undefined : { children: `Open ${item.title}` }}
+										render={item.url ? <Link href={item.url as Route} /> : undefined}
 										className="group/item hover:border-primary/10 hover:bg-accent/45 data-[active=true]:border-primary/20 data-[active=true]:bg-primary relative h-10 w-full rounded-xl border border-transparent px-3 transition-all duration-200 data-[active=true]:text-white data-[active=true]:shadow-sm dark:data-[active=true]:text-white"
 									>
 										<HugeiconsIcon
@@ -67,21 +101,73 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 											<Tooltip>
 												<TooltipTrigger
 													render={
-														<span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5" />
+														<span className="min-w-0 flex-1 truncate text-[13px] leading-5 font-medium" />
 													}
 												>
 													{item.title}
 												</TooltipTrigger>
-												<TooltipContent>Click to Go to {item.title}</TooltipContent>
+												<TooltipContent>Open {item.title}</TooltipContent>
 											</Tooltip>
 										)}
-										{!isCollapsed && item.badge && (
-											<Badge className="border-primary/70 bg-primary ml-auto h-5 px-1.5 py-0 text-[10px] text-white">
-												{item.badge}
-											</Badge>
-										)}
+										{!isCollapsed && item.badge ? (
+											<span className={hasChildren ? "mr-8 ml-auto shrink-0" : "ml-auto shrink-0"}>
+												<Badge className="border-primary/70 bg-primary h-5 px-1.5 py-0 text-[10px] text-white">
+													{item.badge}
+												</Badge>
+											</span>
+										) : null}
 									</SidebarMenuButton>
-								</Link>
+									{hasChildren && !isCollapsed ? (
+										<Tooltip>
+											<TooltipTrigger
+												render={
+													<button
+														type="button"
+														aria-label={`${isOpen ? "Collapse" : "Expand"} ${item.title}`}
+														aria-expanded={isOpen}
+														onClick={() => toggleGroup(groupKey)}
+														className="text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-ring/50 absolute top-1/2 right-2 z-10 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg transition-colors focus-visible:ring-[3px] focus-visible:outline-none"
+													/>
+												}
+											>
+												<HugeiconsIcon
+													icon={ArrowDown01Icon}
+													className={`size-3.5 transition-transform ${isOpen ? "" : "-rotate-90"}`}
+												/>
+											</TooltipTrigger>
+											<TooltipContent>
+												{isOpen ? "Collapse" : "Expand"} {item.title}
+											</TooltipContent>
+										</Tooltip>
+									) : null}
+								</div>
+								{isOpen && item.items ? (
+									<SidebarMenuSub className="mt-1">
+										{item.items.map(child => {
+											if (!child.url) return null
+											const childIsActive = pathname === child.url
+											return (
+												<SidebarMenuSubItem key={child.title}>
+													<SidebarMenuSubButton
+														isActive={childIsActive}
+														render={<Link href={child.url as Route} />}
+														className="h-8"
+													>
+														<span className="min-w-0 flex-1 truncate">{child.title}</span>
+														{child.badge ? (
+															<Badge
+																variant={childIsActive ? "default" : "outline"}
+																className="ml-auto h-5 px-1.5 py-0 text-[10px]"
+															>
+																{child.badge}
+															</Badge>
+														) : null}
+													</SidebarMenuSubButton>
+												</SidebarMenuSubItem>
+											)
+										})}
+									</SidebarMenuSub>
+								) : null}
 							</SidebarMenuItem>
 						)
 					})}

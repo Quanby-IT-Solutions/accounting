@@ -3,52 +3,55 @@
  * Run with: pnpm db:seed or pnpm --filter @repo/db seed
  */
 
-import { randomBytes, scrypt as scryptCallback, type ScryptOptions } from "node:crypto"
+import { hashPassword } from "better-auth/crypto"
 import { config } from "dotenv"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "./client.js"
 import {
 	accounts,
+	auditLogs,
+	backupJobs,
+	birReportRuns,
 	branches,
+	cashierShifts,
 	chartOfAccounts,
 	companies,
 	customers,
+	disasterRecoveryTests,
 	discountConfigurations,
+	financialStatementRuns,
+	generalLedgerPostings,
+	journalEntries,
+	journalEntryLines,
 	passwordHistory,
 	posTerminals,
 	productsServices,
 	receiptSequences,
+	refundTransactions,
+	salesDiscounts,
+	salesInvoiceLines,
+	salesInvoices,
+	salesPayments,
+	salesReturns,
 	securityEvents,
 	taxConfigurations,
+	trialBalanceRuns,
 	users,
+	voidTransactions,
+	xReadings,
+	zReadings,
 } from "./schema.js"
 
 config()
 
 const db = createDBClient()
 const PASSWORD = "password123"
-const now = new Date()
-
-async function hashPasswordForBetterAuth(password: string): Promise<string> {
-	const scryptOptions: ScryptOptions = {
-		N: 16384,
-		r: 16,
-		p: 1,
-		maxmem: 128 * 16384 * 16 * 2,
-	}
-	const salt = randomBytes(16).toString("hex")
-	const key = await new Promise<Buffer>((resolve, reject) => {
-		scryptCallback(password.normalize("NFKC"), salt, 64, scryptOptions, (error, derivedKey) => {
-			if (error) {
-				reject(error)
-				return
-			}
-			resolve(derivedKey as Buffer)
-		})
-	})
-	return `${salt}:${key.toString("hex")}`
-}
+const now = new Date("2026-06-08T08:00:00+08:00")
+const aprilStart = new Date("2026-04-01T00:00:00+08:00")
+const aprilEnd = new Date("2026-04-30T23:59:59+08:00")
+const mayStart = new Date("2026-05-01T00:00:00+08:00")
+const mayEnd = new Date("2026-05-31T23:59:59+08:00")
 
 async function cleanup() {
 	await db.execute(sql`
@@ -69,355 +72,1590 @@ async function cleanup() {
 	`)
 }
 
+function requireRow<T>(row: T | undefined, label: string): T {
+	if (!row) throw new Error(`Failed to seed ${label}`)
+	return row
+}
+
 async function bootstrap() {
 	await cleanup()
 
-	const hashedPassword = await hashPasswordForBetterAuth(PASSWORD)
+	const hashedPassword = await hashPassword(PASSWORD)
+	const superAdminId = "quanby-user-super-admin"
 
-	const userRows = [
-		{
-			id: "quanby-user-super-admin",
-			email: "admin@quanby.com",
-			name: "Quanby Admin",
-			role: "super_administrator" as const,
-			position: "Platform Super Administrator",
-			isAdmin: true,
-		},
-		{
-			id: "quanby-user-owner",
-			email: "owner@quanby.com",
-			name: "Business Owner",
-			role: "business_owner" as const,
-			position: "Business Owner",
-			isAdmin: true,
-		},
-		{
-			id: "quanby-user-manager",
-			email: "manager@quanby.com",
-			name: "Branch Manager",
-			role: "branch_manager" as const,
-			position: "Branch Manager",
-			isAdmin: false,
-		},
-		{
-			id: "quanby-user-cashier",
-			email: "cashier@quanby.com",
-			name: "POS Cashier",
-			role: "cashier" as const,
-			position: "Cashier",
-			isAdmin: false,
-		},
-		{
-			id: "quanby-user-accountant",
-			email: "accountant@quanby.com",
-			name: "Accountant",
-			role: "accountant" as const,
-			position: "Accountant",
-			isAdmin: false,
-		},
-		{
-			id: "quanby-user-auditor",
-			email: "auditor@quanby.com",
-			name: "Auditor",
-			role: "auditor" as const,
-			position: "Auditor",
-			isAdmin: false,
-		},
-		{
-			id: "quanby-user-it-admin",
-			email: "it@quanby.com",
-			name: "IT Administrator",
-			role: "it_administrator" as const,
-			position: "IT Administrator",
-			isAdmin: true,
-		},
-	]
-
-	await db.insert(users).values(
-		userRows.map(user => ({
-			...user,
-			fullname: user.name,
-			username: user.email.split("@")[0] ?? user.id,
-			userType: user.isAdmin ? ("Admin" as const) : ("User" as const),
-			emailVerified: true,
-			mustChangePassword: false,
-			passwordExpiresAt: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
-			createdAt: now,
-			updatedAt: now,
-		}))
-	)
-
-	await db.insert(accounts).values(
-		userRows.map(user => ({
-			id: `${user.id}-credential`,
-			accountId: user.id,
-			providerId: "credential",
-			userId: user.id,
-			password: hashedPassword,
-			createdAt: now,
-			updatedAt: now,
-		}))
-	)
-
-	await db.insert(passwordHistory).values(
-		userRows.map(user => ({
-			userId: user.id,
-			passwordHash: hashedPassword,
-			createdAt: now,
-		}))
-	)
-
-	const [company] = await db
-		.insert(companies)
-		.values({
-			id: "quanby-company-demo",
-			legalName: "Quanby Demo Trading Inc.",
-			tradeName: "Quanby Demo Store",
-			tin: "000-000-000-00000",
-			branchCode: "00000",
-			rdoCode: "043",
-			birCertificateOfRegistrationNo: "BIR-2303-DEMO",
-			businessAddress: "Metro Manila, Philippines",
-			registeredEmail: "owner@quanby.com",
-			registeredPhone: "+63 2 8000 0000",
-			softwareName: "Quanby",
-			softwareVersion: "1.0.0",
-			status: "active",
-			createdById: "quanby-user-owner",
-			createdAt: now,
-			updatedAt: now,
-		})
-		.returning({ id: companies.id })
-
-	if (!company) throw new Error("Failed to seed company")
-
-	const [branch] = await db
-		.insert(branches)
-		.values({
-			companyId: company.id,
-			code: "MAIN",
-			name: "Main Branch",
-			address: "Metro Manila, Philippines",
-			rdoCode: "043",
-			permitToUseNo: "PTU-DEMO-0001",
-			isHeadOffice: true,
-			isActive: true,
-			createdAt: now,
-			updatedAt: now,
-		})
-		.returning({ id: branches.id })
-
-	if (!branch) throw new Error("Failed to seed branch")
-
-	const [terminal] = await db
-		.insert(posTerminals)
-		.values({
-			branchId: branch.id,
-			terminalCode: "POS-01",
-			machineIdentificationNo: "MIN-DEMO-0001",
-			serialNo: "SN-DEMO-0001",
-			model: "Quanby Cloud POS",
-			permitToUseNo: "PTU-DEMO-0001",
-			accreditationNo: "ACC-DEMO-0001",
-			softwareVersion: "1.0.0",
-			isOnline: true,
-			isTrainingModeDisabled: true,
-			isActive: true,
-			lastSyncedAt: now,
-			createdAt: now,
-			updatedAt: now,
-		})
-		.returning({ id: posTerminals.id })
-
-	if (!terminal) throw new Error("Failed to seed POS terminal")
-
-	const accountRows = await db
-		.insert(chartOfAccounts)
-		.values([
-			{
-				companyId: company.id,
-				accountCode: "1010",
-				accountName: "Cash on Hand",
-				accountType: "asset",
-				normalBalance: "debit",
-			},
-			{
-				companyId: company.id,
-				accountCode: "1020",
-				accountName: "Cash in Bank",
-				accountType: "asset",
-				normalBalance: "debit",
-			},
-			{
-				companyId: company.id,
-				accountCode: "1100",
-				accountName: "Accounts Receivable",
-				accountType: "asset",
-				normalBalance: "debit",
-			},
-			{
-				companyId: company.id,
-				accountCode: "2100",
-				accountName: "Output VAT Payable",
-				accountType: "liability",
-				normalBalance: "credit",
-			},
-			{
-				companyId: company.id,
-				accountCode: "4010",
-				accountName: "Sales",
-				accountType: "income",
-				normalBalance: "credit",
-			},
-			{
-				companyId: company.id,
-				accountCode: "4020",
-				accountName: "Sales Returns",
-				accountType: "contra_income",
-				normalBalance: "debit",
-			},
-			{
-				companyId: company.id,
-				accountCode: "4030",
-				accountName: "Sales Discounts",
-				accountType: "contra_income",
-				normalBalance: "debit",
-			},
-		])
-		.returning({ id: chartOfAccounts.id, accountCode: chartOfAccounts.accountCode })
-
-	const accountId = (code: string) => {
-		const account = accountRows.find(row => row.accountCode === code)
-		if (!account) throw new Error(`Missing seeded account ${code}`)
-		return account.id
-	}
-
-	const [vat] = await db
-		.insert(taxConfigurations)
-		.values({
-			companyId: company.id,
-			code: "VAT12",
-			name: "VAT 12%",
-			taxType: "vatable",
-			rate: "0.1200",
-			outputVatAccountId: accountId("2100"),
-			isDefault: true,
-			isActive: true,
-			effectiveFrom: now,
-			createdAt: now,
-			updatedAt: now,
-		})
-		.returning({ id: taxConfigurations.id })
-
-	if (!vat) throw new Error("Failed to seed VAT configuration")
-
-	await db.insert(discountConfigurations).values([
-		{
-			companyId: company.id,
-			discountType: "senior_citizen",
-			name: "Senior Citizen Discount",
-			rate: "0.2000",
-			requiresIdNumber: true,
-			requiresSignature: true,
-			isVatExempt: true,
-			discountAccountId: accountId("4030"),
-		},
-		{
-			companyId: company.id,
-			discountType: "pwd",
-			name: "PWD Discount",
-			rate: "0.2000",
-			requiresIdNumber: true,
-			requiresSignature: true,
-			isVatExempt: true,
-			discountAccountId: accountId("4030"),
-		},
-		{
-			companyId: company.id,
-			discountType: "solo_parent",
-			name: "Solo Parent Discount",
-			rate: "0.1000",
-			requiresIdNumber: true,
-			requiresSignature: true,
-			isVatExempt: false,
-			discountAccountId: accountId("4030"),
-		},
-	])
-
-	await db.insert(productsServices).values([
-		{
-			companyId: company.id,
-			sku: "SKU-COFFEE-001",
-			barcode: "480000000001",
-			name: "Brewed Coffee",
-			type: "product",
-			unit: "cup",
-			unitPrice: "120.00",
-			cost: "45.00",
-			taxConfigId: vat.id,
-			salesAccountId: accountId("4010"),
-			status: "active",
-		},
-		{
-			companyId: company.id,
-			sku: "SVC-CATER-001",
-			name: "Catering Service",
-			type: "service",
-			unit: "package",
-			unitPrice: "3500.00",
-			cost: "0.00",
-			taxConfigId: vat.id,
-			salesAccountId: accountId("4010"),
-			status: "active",
-		},
-	])
-
-	await db.insert(customers).values([
-		{
-			companyId: company.id,
-			customerNo: "CUS-0001",
-			type: "individual",
-			name: "Walk-in Customer",
-			isActive: true,
-		},
-		{
-			companyId: company.id,
-			customerNo: "CUS-0002",
-			type: "company",
-			name: "Demo Corporate Customer",
-			tin: "123-456-789-00000",
-			email: "ap@example.com",
-			address: "Makati City, Philippines",
-			isActive: true,
-		},
-	])
-
-	await db.insert(receiptSequences).values({
-		terminalId: terminal.id,
-		documentType: "official_receipt",
-		prefix: "OR",
-		startNo: 1,
-		nextNo: 1,
-		isActive: true,
+	await db.insert(users).values({
+		id: superAdminId,
+		email: "admin@quanby.com",
+		name: "Quanby Admin",
+		fullname: "Quanby Admin",
+		username: "admin",
+		role: "super_administrator",
+		position: "Platform Super Administrator",
+		userType: "Admin",
+		isAdmin: true,
+		emailVerified: true,
+		mustChangePassword: false,
+		passwordExpiresAt: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
 		createdAt: now,
 		updatedAt: now,
 	})
 
+	await db.insert(accounts).values({
+		id: `${superAdminId}-credential`,
+		accountId: superAdminId,
+		providerId: "credential",
+		userId: superAdminId,
+		password: hashedPassword,
+		createdAt: now,
+		updatedAt: now,
+	})
+
+	await db.insert(passwordHistory).values({
+		userId: superAdminId,
+		passwordHash: hashedPassword,
+		createdAt: now,
+	})
+
+	const company = requireRow(
+		(
+			await db
+				.insert(companies)
+				.values({
+					id: "quanby-company-demo",
+					legalName: "Quanby Demo Retail Corporation",
+					tradeName: "Quanby Demo Store",
+					tin: "009-761-445-000",
+					branchCode: "00000",
+					rdoCode: "043",
+					birCertificateOfRegistrationNo: "BIR-2303-QBY-2026",
+					businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+					registeredEmail: "admin@quanby.com",
+					registeredPhone: "+63 2 8000 0000",
+					softwareName: "Quanby POS + Accounting",
+					softwareVersion: "1.0.0",
+					status: "active",
+					createdById: superAdminId,
+					createdAt: now,
+					updatedAt: now,
+				})
+				.returning({ id: companies.id })
+		)[0],
+		"company"
+	)
+
+	const branchRows = await db
+		.insert(branches)
+		.values([
+			{
+				companyId: company.id,
+				code: "HO",
+				name: "Head Office",
+				address: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+				rdoCode: "043",
+				permitToUseNo: "PTU-NCR-2026-00124",
+				isHeadOffice: true,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				code: "CEB",
+				name: "Cebu Branch",
+				address: "Cebu Business Park, Cebu City",
+				rdoCode: "080",
+				permitToUseNo: "PTU-VIS-2026-00039",
+				isHeadOffice: false,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				code: "DVO",
+				name: "Davao Branch",
+				address: "JP Laurel Avenue, Davao City",
+				rdoCode: "113A",
+				permitToUseNo: "PTU-MIN-2026-00021",
+				isHeadOffice: false,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				code: "TRN",
+				name: "Training Branch",
+				address: "Internal training environment",
+				rdoCode: "043",
+				permitToUseNo: "TRAINING-ONLY",
+				isHeadOffice: false,
+				isActive: false,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: branches.id, code: branches.code })
+
+	const branchId = (code: string) =>
+		requireRow(
+			branchRows.find(row => row.code === code),
+			`branch ${code}`
+		).id
+
+	const terminalRows = await db
+		.insert(posTerminals)
+		.values([
+			{
+				branchId: branchId("HO"),
+				terminalCode: "HO-POS-01",
+				machineIdentificationNo: "MIN-HO-0001",
+				serialNo: "SN-HO-0001",
+				model: "Quanby Cloud POS",
+				permitToUseNo: "PTU-NCR-2026-00124",
+				accreditationNo: "ACC-NCR-2026-00124",
+				softwareVersion: "1.0.0",
+				isOnline: true,
+				isTrainingModeDisabled: true,
+				isActive: true,
+				lastSyncedAt: now,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				branchId: branchId("HO"),
+				terminalCode: "HO-POS-02",
+				machineIdentificationNo: "MIN-HO-0002",
+				serialNo: "SN-HO-0002",
+				model: "Quanby Cloud POS",
+				permitToUseNo: "PTU-NCR-2026-00124",
+				accreditationNo: "ACC-NCR-2026-00125",
+				softwareVersion: "1.0.0",
+				isOnline: true,
+				isTrainingModeDisabled: true,
+				isActive: true,
+				lastSyncedAt: now,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				branchId: branchId("CEB"),
+				terminalCode: "CEB-POS-01",
+				machineIdentificationNo: "MIN-CEB-0001",
+				serialNo: "SN-CEB-0001",
+				model: "Quanby Cloud POS",
+				permitToUseNo: "PTU-VIS-2026-00039",
+				accreditationNo: "ACC-VIS-2026-00039",
+				softwareVersion: "1.0.0",
+				isOnline: true,
+				isTrainingModeDisabled: true,
+				isActive: true,
+				lastSyncedAt: now,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				branchId: branchId("DVO"),
+				terminalCode: "DVO-POS-01",
+				machineIdentificationNo: "MIN-DVO-0001",
+				serialNo: "SN-DVO-0001",
+				model: "Quanby Cloud POS",
+				permitToUseNo: "PTU-MIN-2026-00021",
+				accreditationNo: "ACC-MIN-2026-00021",
+				softwareVersion: "1.0.0",
+				isOnline: false,
+				isTrainingModeDisabled: true,
+				isActive: true,
+				lastSyncedAt: new Date("2026-06-07T22:15:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: posTerminals.id, terminalCode: posTerminals.terminalCode })
+
+	const terminalId = (code: string) =>
+		requireRow(
+			terminalRows.find(row => row.terminalCode === code),
+			`terminal ${code}`
+		).id
+
+	const accountRows = await db
+		.insert(chartOfAccounts)
+		.values(
+			(
+				[
+					["1010", "Cash on Hand", "asset", "debit"],
+					["1020", "Cash in Bank", "asset", "debit"],
+					["1100", "Accounts Receivable", "asset", "debit"],
+					["1200", "Refund Clearing", "asset", "debit"],
+					["2100", "Output VAT Payable", "liability", "credit"],
+					["3000", "Owner's Equity", "equity", "credit"],
+					["4000", "Sales Revenue", "income", "credit"],
+					["4010", "Service Revenue", "income", "credit"],
+					["4020", "Sales Returns", "contra_income", "debit"],
+					["4030", "Sales Discounts", "contra_income", "debit"],
+					["5000", "Cost of Sales", "expense", "debit"],
+				] as const
+			).map(([accountCode, accountName, accountType, normalBalance]) => ({
+				companyId: company.id,
+				accountCode,
+				accountName,
+				accountType,
+				normalBalance,
+				isPostingAccount: true,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			}))
+		)
+		.returning({ id: chartOfAccounts.id, accountCode: chartOfAccounts.accountCode })
+
+	const accountId = (code: string) =>
+		requireRow(
+			accountRows.find(row => row.accountCode === code),
+			`account ${code}`
+		).id
+
+	const taxRows = await db
+		.insert(taxConfigurations)
+		.values([
+			{
+				companyId: company.id,
+				code: "VAT12",
+				name: "VAT 12%",
+				taxType: "vatable",
+				rate: "0.1200",
+				outputVatAccountId: accountId("2100"),
+				isDefault: true,
+				isActive: true,
+				effectiveFrom: aprilStart,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				code: "VATEX",
+				name: "VAT Exempt",
+				taxType: "vat_exempt",
+				rate: "0.0000",
+				outputVatAccountId: accountId("2100"),
+				isDefault: false,
+				isActive: true,
+				effectiveFrom: aprilStart,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				code: "ZERO",
+				name: "Zero Rated",
+				taxType: "zero_rated",
+				rate: "0.0000",
+				outputVatAccountId: accountId("2100"),
+				isDefault: false,
+				isActive: true,
+				effectiveFrom: aprilStart,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				code: "NONVAT",
+				name: "Non-VAT",
+				taxType: "non_vat",
+				rate: "0.0000",
+				outputVatAccountId: accountId("2100"),
+				isDefault: false,
+				isActive: true,
+				effectiveFrom: aprilStart,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: taxConfigurations.id, code: taxConfigurations.code })
+
+	const taxId = (code: string) =>
+		requireRow(
+			taxRows.find(row => row.code === code),
+			`tax ${code}`
+		).id
+
+	const discountRows = await db
+		.insert(discountConfigurations)
+		.values([
+			{
+				companyId: company.id,
+				discountType: "senior_citizen",
+				name: "Senior Citizen Discount",
+				rate: "0.2000",
+				requiresIdNumber: true,
+				requiresSignature: true,
+				isVatExempt: true,
+				discountAccountId: accountId("4030"),
+			},
+			{
+				companyId: company.id,
+				discountType: "pwd",
+				name: "PWD Discount",
+				rate: "0.2000",
+				requiresIdNumber: true,
+				requiresSignature: true,
+				isVatExempt: true,
+				discountAccountId: accountId("4030"),
+			},
+			{
+				companyId: company.id,
+				discountType: "solo_parent",
+				name: "Solo Parent Discount",
+				rate: "0.1000",
+				requiresIdNumber: true,
+				requiresSignature: true,
+				isVatExempt: false,
+				discountAccountId: accountId("4030"),
+			},
+			{
+				companyId: company.id,
+				discountType: "national_athlete_coach",
+				name: "National Athletes and Coaches Discount",
+				rate: "0.2000",
+				requiresIdNumber: true,
+				requiresSignature: true,
+				isVatExempt: true,
+				discountAccountId: accountId("4030"),
+			},
+			{
+				companyId: company.id,
+				discountType: "promo",
+				name: "Approved Promo Discount",
+				rate: "0.0500",
+				requiresIdNumber: false,
+				requiresSignature: false,
+				isVatExempt: false,
+				discountAccountId: accountId("4030"),
+			},
+		])
+		.returning({ id: discountConfigurations.id, discountType: discountConfigurations.discountType })
+
+	const discountId = (type: string) =>
+		requireRow(
+			discountRows.find(row => row.discountType === type),
+			`discount ${type}`
+		).id
+
+	const productRows = await db
+		.insert(productsServices)
+		.values([
+			{
+				companyId: company.id,
+				sku: "SKU-DEMO",
+				barcode: "480000000001",
+				name: "VATable Retail Item",
+				description: "Sample VATable product or service",
+				type: "product",
+				unit: "each",
+				unitPrice: "1250.00",
+				cost: "650.00",
+				taxConfigId: taxId("VAT12"),
+				salesAccountId: accountId("4000"),
+				status: "active",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				sku: "SKU-EXEMPT",
+				barcode: "480000000002",
+				name: "VAT-exempt Medicine",
+				description: "VAT-exempt demonstration item",
+				type: "product",
+				unit: "box",
+				unitPrice: "850.00",
+				cost: "420.00",
+				taxConfigId: taxId("VATEX"),
+				salesAccountId: accountId("4000"),
+				status: "active",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				sku: "SVC-ZERO",
+				name: "Zero-rated Export Service",
+				description: "Zero-rated service revenue sample",
+				type: "service",
+				unit: "package",
+				unitPrice: "5000.00",
+				cost: "0.00",
+				taxConfigId: taxId("ZERO"),
+				salesAccountId: accountId("4010"),
+				status: "active",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				sku: "SVC-SETUP",
+				name: "Implementation Setup Fee",
+				description: "Professional setup and onboarding service",
+				type: "service",
+				unit: "engagement",
+				unitPrice: "25000.00",
+				cost: "0.00",
+				taxConfigId: taxId("VAT12"),
+				salesAccountId: accountId("4010"),
+				status: "active",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				sku: "SKU-TRAIN",
+				name: "Training Item",
+				description: "Inactive sample item for form/status testing",
+				type: "product",
+				unit: "each",
+				unitPrice: "100.00",
+				cost: "20.00",
+				taxConfigId: taxId("NONVAT"),
+				salesAccountId: accountId("4000"),
+				status: "inactive",
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: productsServices.id, sku: productsServices.sku })
+
+	const productId = (sku: string) =>
+		requireRow(
+			productRows.find(row => row.sku === sku),
+			`product ${sku}`
+		).id
+
+	const customerRows = await db
+		.insert(customers)
+		.values([
+			{
+				companyId: company.id,
+				customerNo: "CUS-0001",
+				type: "individual",
+				name: "Walk-in Customer",
+				address: "Point-of-sale walk-in account",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				customerNo: "CUS-0002",
+				type: "individual",
+				name: "Juan Dela Cruz",
+				tin: "123-456-789-000",
+				email: "juan@example.com",
+				phone: "+63 917 000 0001",
+				address: "Quezon City, Metro Manila",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				customerNo: "CUS-0003",
+				type: "company",
+				name: "ABC Trading Corp.",
+				tin: "234-567-890-000",
+				email: "ap@abctrading.test",
+				phone: "+63 2 8888 0000",
+				address: "Makati City, Metro Manila",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				customerNo: "CUS-0004",
+				type: "individual",
+				name: "Maria Santos",
+				tin: "345-678-901-000",
+				email: "maria@example.com",
+				address: "Pasig City, Metro Manila",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				customerNo: "CUS-0005",
+				type: "government",
+				name: "City Procurement Office",
+				tin: "456-789-012-000",
+				email: "procurement@example.gov.ph",
+				address: "City Hall Complex",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: customers.id, customerNo: customers.customerNo })
+
+	const customerId = (customerNo: string) =>
+		requireRow(
+			customerRows.find(row => row.customerNo === customerNo),
+			`customer ${customerNo}`
+		).id
+
+	await db.insert(receiptSequences).values(
+		terminalRows.flatMap(terminal => [
+			{
+				terminalId: terminal.id,
+				documentType: "sales_invoice",
+				prefix: `SI-${terminal.terminalCode.split("-")[0]}`,
+				startNo: 1,
+				nextNo: 6,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				terminalId: terminal.id,
+				documentType: "official_receipt",
+				prefix: `OR-${terminal.terminalCode.split("-")[0]}`,
+				startNo: 1,
+				nextNo: 6,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+	)
+
+	const invoiceRows = await db
+		.insert(salesInvoices)
+		.values([
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				terminalId: terminalId("HO-POS-01"),
+				customerId: customerId("CUS-0001"),
+				cashierId: superAdminId,
+				receiptNo: "OR-HO-2026-000001",
+				invoiceNo: "SI-HO-2026-000001",
+				transactionNo: "TXN-HO-2026-000001",
+				transactionDate: new Date("2026-05-15T09:10:00+08:00"),
+				status: "paid",
+				grossAmount: "1250.00",
+				discountAmount: "0.00",
+				vatableAmount: "1116.07",
+				vatExemptAmount: "0.00",
+				zeroRatedAmount: "0.00",
+				outputVatAmount: "133.93",
+				netAmount: "1250.00",
+				amountPaid: "1250.00",
+				balanceDue: "0.00",
+				postedAt: new Date("2026-05-15T09:12:00+08:00"),
+				printedAt: new Date("2026-05-15T09:13:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				terminalId: terminalId("HO-POS-02"),
+				customerId: customerId("CUS-0003"),
+				cashierId: superAdminId,
+				receiptNo: "OR-HO-2026-000002",
+				invoiceNo: "SI-HO-2026-000002",
+				transactionNo: "TXN-HO-2026-000002",
+				transactionDate: new Date("2026-05-16T14:20:00+08:00"),
+				status: "posted",
+				grossAmount: "25000.00",
+				discountAmount: "0.00",
+				vatableAmount: "22321.43",
+				vatExemptAmount: "0.00",
+				zeroRatedAmount: "0.00",
+				outputVatAmount: "2678.57",
+				netAmount: "25000.00",
+				amountPaid: "0.00",
+				balanceDue: "25000.00",
+				postedAt: new Date("2026-05-16T14:21:00+08:00"),
+				printedAt: new Date("2026-05-16T14:22:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("CEB"),
+				terminalId: terminalId("CEB-POS-01"),
+				customerId: customerId("CUS-0002"),
+				cashierId: superAdminId,
+				receiptNo: "OR-CEB-2026-000001",
+				invoiceNo: "SI-CEB-2026-000001",
+				transactionNo: "TXN-CEB-2026-000001",
+				transactionDate: new Date("2026-05-17T11:30:00+08:00"),
+				status: "paid",
+				grossAmount: "5000.00",
+				discountAmount: "500.00",
+				vatableAmount: "4017.86",
+				vatExemptAmount: "0.00",
+				zeroRatedAmount: "0.00",
+				outputVatAmount: "482.14",
+				netAmount: "4500.00",
+				amountPaid: "4500.00",
+				balanceDue: "0.00",
+				postedAt: new Date("2026-05-17T11:31:00+08:00"),
+				printedAt: new Date("2026-05-17T11:32:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				terminalId: terminalId("HO-POS-01"),
+				customerId: customerId("CUS-0004"),
+				cashierId: superAdminId,
+				receiptNo: "OR-HO-2026-000003",
+				invoiceNo: "SI-HO-2026-000003",
+				transactionNo: "TXN-HO-2026-000003",
+				transactionDate: new Date("2026-05-18T15:45:00+08:00"),
+				status: "refunded",
+				grossAmount: "850.00",
+				discountAmount: "151.79",
+				vatableAmount: "0.00",
+				vatExemptAmount: "698.21",
+				zeroRatedAmount: "0.00",
+				outputVatAmount: "0.00",
+				netAmount: "698.21",
+				amountPaid: "698.21",
+				balanceDue: "0.00",
+				postedAt: new Date("2026-05-18T15:46:00+08:00"),
+				printedAt: new Date("2026-05-18T15:47:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("DVO"),
+				terminalId: terminalId("DVO-POS-01"),
+				customerId: customerId("CUS-0001"),
+				cashierId: superAdminId,
+				receiptNo: "OR-DVO-2026-000001",
+				invoiceNo: "SI-DVO-2026-000001",
+				transactionNo: "TXN-DVO-2026-000001",
+				transactionDate: new Date("2026-05-19T10:05:00+08:00"),
+				status: "voided",
+				grossAmount: "3200.00",
+				discountAmount: "0.00",
+				vatableAmount: "2857.14",
+				vatExemptAmount: "0.00",
+				zeroRatedAmount: "0.00",
+				outputVatAmount: "342.86",
+				netAmount: "3200.00",
+				amountPaid: "3200.00",
+				balanceDue: "0.00",
+				postedAt: new Date("2026-05-19T10:06:00+08:00"),
+				printedAt: new Date("2026-05-19T10:07:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: salesInvoices.id, transactionNo: salesInvoices.transactionNo })
+
+	const invoiceId = (transactionNo: string) =>
+		requireRow(
+			invoiceRows.find(row => row.transactionNo === transactionNo),
+			`invoice ${transactionNo}`
+		).id
+
+	await db.insert(salesInvoiceLines).values([
+		{
+			salesInvoiceId: invoiceId("TXN-HO-2026-000001"),
+			lineNo: 1,
+			productServiceId: productId("SKU-DEMO"),
+			description: "VATable Retail Item",
+			quantity: "1.0000",
+			unitPrice: "1250.00",
+			grossAmount: "1250.00",
+			discountAmount: "0.00",
+			taxConfigId: taxId("VAT12"),
+			outputVatAmount: "133.93",
+			netAmount: "1250.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			salesInvoiceId: invoiceId("TXN-HO-2026-000002"),
+			lineNo: 1,
+			productServiceId: productId("SVC-SETUP"),
+			description: "Implementation Setup Fee",
+			quantity: "1.0000",
+			unitPrice: "25000.00",
+			grossAmount: "25000.00",
+			discountAmount: "0.00",
+			taxConfigId: taxId("VAT12"),
+			outputVatAmount: "2678.57",
+			netAmount: "25000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			salesInvoiceId: invoiceId("TXN-CEB-2026-000001"),
+			lineNo: 1,
+			productServiceId: productId("SVC-ZERO"),
+			description: "Zero-rated Export Service",
+			quantity: "1.0000",
+			unitPrice: "5000.00",
+			grossAmount: "5000.00",
+			discountAmount: "500.00",
+			taxConfigId: taxId("ZERO"),
+			outputVatAmount: "0.00",
+			netAmount: "4500.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
+			lineNo: 1,
+			productServiceId: productId("SKU-EXEMPT"),
+			description: "VAT-exempt Medicine",
+			quantity: "1.0000",
+			unitPrice: "850.00",
+			grossAmount: "850.00",
+			discountAmount: "151.79",
+			taxConfigId: taxId("VATEX"),
+			outputVatAmount: "0.00",
+			netAmount: "698.21",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			salesInvoiceId: invoiceId("TXN-DVO-2026-000001"),
+			lineNo: 1,
+			productServiceId: productId("SKU-DEMO"),
+			description: "VATable Retail Item - voided",
+			quantity: "2.0000",
+			unitPrice: "1600.00",
+			grossAmount: "3200.00",
+			discountAmount: "0.00",
+			taxConfigId: taxId("VAT12"),
+			outputVatAmount: "342.86",
+			netAmount: "3200.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	await db.insert(salesDiscounts).values([
+		{
+			salesInvoiceId: invoiceId("TXN-CEB-2026-000001"),
+			discountConfigId: discountId("solo_parent"),
+			discountType: "solo_parent",
+			beneficiaryName: "Juan Dela Cruz",
+			beneficiaryIdNo: "SP-2026-00017",
+			rate: "0.1000",
+			amount: "500.00",
+			vatImpactAmount: "0.00",
+			approvedById: superAdminId,
+			createdAt: now,
+		},
+		{
+			salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
+			discountConfigId: discountId("senior_citizen"),
+			discountType: "senior_citizen",
+			beneficiaryName: "Maria Santos",
+			beneficiaryIdNo: "SC-2026-00888",
+			rate: "0.2000",
+			amount: "151.79",
+			vatImpactAmount: "91.07",
+			approvedById: superAdminId,
+			createdAt: now,
+		},
+	])
+
+	await db.insert(salesPayments).values([
+		{
+			salesInvoiceId: invoiceId("TXN-HO-2026-000001"),
+			paymentMethod: "cash",
+			amount: "1250.00",
+			referenceNo: "CASH-HO-000001",
+			receivedById: superAdminId,
+			receivedAt: new Date("2026-05-15T09:12:00+08:00"),
+			createdAt: now,
+		},
+		{
+			salesInvoiceId: invoiceId("TXN-CEB-2026-000001"),
+			paymentMethod: "ewallet",
+			amount: "2500.00",
+			referenceNo: "GCASH-000771",
+			ewalletProvider: "GCash",
+			receivedById: superAdminId,
+			receivedAt: new Date("2026-05-17T11:32:00+08:00"),
+			createdAt: now,
+		},
+		{
+			salesInvoiceId: invoiceId("TXN-CEB-2026-000001"),
+			paymentMethod: "cash",
+			amount: "2000.00",
+			referenceNo: "CASH-CEB-000001",
+			receivedById: superAdminId,
+			receivedAt: new Date("2026-05-17T11:32:00+08:00"),
+			createdAt: now,
+		},
+		{
+			salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
+			paymentMethod: "card",
+			amount: "698.21",
+			referenceNo: "CARD-APP-7781",
+			cardType: "Visa",
+			bankName: "Demo Bank",
+			receivedById: superAdminId,
+			receivedAt: new Date("2026-05-18T15:47:00+08:00"),
+			createdAt: now,
+		},
+		{
+			salesInvoiceId: invoiceId("TXN-DVO-2026-000001"),
+			paymentMethod: "cash",
+			amount: "3200.00",
+			referenceNo: "CASH-DVO-000001",
+			receivedById: superAdminId,
+			receivedAt: new Date("2026-05-19T10:07:00+08:00"),
+			createdAt: now,
+		},
+	])
+
+	await db.insert(voidTransactions).values({
+		salesInvoiceId: invoiceId("TXN-DVO-2026-000001"),
+		voidNo: "VOID-DVO-2026-000001",
+		reason: "Wrong tender selected during offline sale; transaction reversed and preserved.",
+		requestedById: superAdminId,
+		approvedById: superAdminId,
+		voidedAt: new Date("2026-05-19T10:15:00+08:00"),
+		createdAt: now,
+	})
+
+	await db.insert(refundTransactions).values({
+		salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
+		refundNo: "RF-HO-2026-000001",
+		refundMethod: "card",
+		reason: "Customer returned VAT-exempt item after receipt printing.",
+		refundAmount: "698.21",
+		outputVatAmount: "0.00",
+		processedById: superAdminId,
+		approvedById: superAdminId,
+		refundedAt: new Date("2026-05-18T16:20:00+08:00"),
+		createdAt: now,
+	})
+
+	await db.insert(salesReturns).values({
+		salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
+		returnNo: "RET-HO-2026-000001",
+		reason: "Returned sealed item; refund linked to original OR/SI.",
+		returnAmount: "698.21",
+		processedById: superAdminId,
+		approvedById: superAdminId,
+		returnedAt: new Date("2026-05-18T16:18:00+08:00"),
+		createdAt: now,
+	})
+
+	const shiftRows = await db
+		.insert(cashierShifts)
+		.values([
+			{
+				branchId: branchId("HO"),
+				terminalId: terminalId("HO-POS-01"),
+				cashierId: superAdminId,
+				shiftNo: "SHIFT-HO-001-AM",
+				status: "approved",
+				openedAt: new Date("2026-05-15T08:00:00+08:00"),
+				closedAt: new Date("2026-05-15T15:00:00+08:00"),
+				openingCash: "5000.00",
+				closingCash: "6250.00",
+				varianceAmount: "0.00",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				branchId: branchId("HO"),
+				terminalId: terminalId("HO-POS-02"),
+				cashierId: superAdminId,
+				shiftNo: "SHIFT-HO-002-PM",
+				status: "closed",
+				openedAt: new Date("2026-05-16T12:00:00+08:00"),
+				closedAt: new Date("2026-05-16T20:00:00+08:00"),
+				openingCash: "4000.00",
+				closingCash: "3975.00",
+				varianceAmount: "-25.00",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				branchId: branchId("CEB"),
+				terminalId: terminalId("CEB-POS-01"),
+				cashierId: superAdminId,
+				shiftNo: "SHIFT-CEB-001-AM",
+				status: "approved",
+				openedAt: new Date("2026-05-17T08:00:00+08:00"),
+				closedAt: new Date("2026-05-17T16:00:00+08:00"),
+				openingCash: "3000.00",
+				closingCash: "5000.00",
+				varianceAmount: "0.00",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				branchId: branchId("DVO"),
+				terminalId: terminalId("DVO-POS-01"),
+				cashierId: superAdminId,
+				shiftNo: "SHIFT-DVO-001-OFFLINE",
+				status: "closed",
+				openedAt: new Date("2026-05-19T08:00:00+08:00"),
+				closedAt: new Date("2026-05-19T18:00:00+08:00"),
+				openingCash: "3000.00",
+				closingCash: "3000.00",
+				varianceAmount: "0.00",
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: cashierShifts.id, shiftNo: cashierShifts.shiftNo })
+
+	const shiftId = (shiftNo: string) =>
+		requireRow(
+			shiftRows.find(row => row.shiftNo === shiftNo),
+			`shift ${shiftNo}`
+		).id
+
+	await db.insert(xReadings).values([
+		{
+			shiftId: shiftId("SHIFT-HO-001-AM"),
+			reportNo: "X-HO-2026-000001",
+			generatedById: superAdminId,
+			generatedAt: new Date("2026-05-15T15:00:00+08:00"),
+			fromReceiptNo: "OR-HO-2026-000001",
+			toReceiptNo: "OR-HO-2026-000001",
+			transactionCount: 1,
+			grossSales: "1250.00",
+			discounts: "0.00",
+			voids: "0.00",
+			refunds: "0.00",
+			outputVat: "133.93",
+			netSales: "1250.00",
+			cashierAccountability: "6250.00",
+		},
+		{
+			shiftId: shiftId("SHIFT-HO-002-PM"),
+			reportNo: "X-HO-2026-000002",
+			generatedById: superAdminId,
+			generatedAt: new Date("2026-05-16T20:00:00+08:00"),
+			fromReceiptNo: "OR-HO-2026-000002",
+			toReceiptNo: "OR-HO-2026-000002",
+			transactionCount: 1,
+			grossSales: "25000.00",
+			discounts: "0.00",
+			voids: "0.00",
+			refunds: "0.00",
+			outputVat: "2678.57",
+			netSales: "25000.00",
+			cashierAccountability: "3975.00",
+		},
+		{
+			shiftId: shiftId("SHIFT-CEB-001-AM"),
+			reportNo: "X-CEB-2026-000001",
+			generatedById: superAdminId,
+			generatedAt: new Date("2026-05-17T16:00:00+08:00"),
+			fromReceiptNo: "OR-CEB-2026-000001",
+			toReceiptNo: "OR-CEB-2026-000001",
+			transactionCount: 1,
+			grossSales: "5000.00",
+			discounts: "500.00",
+			voids: "0.00",
+			refunds: "0.00",
+			outputVat: "482.14",
+			netSales: "4500.00",
+			cashierAccountability: "5000.00",
+		},
+	])
+
+	await db.insert(zReadings).values([
+		{
+			branchId: branchId("HO"),
+			terminalId: terminalId("HO-POS-01"),
+			reportNo: "Z-HO-2026-000001",
+			businessDate: new Date("2026-05-15T00:00:00+08:00"),
+			generatedById: superAdminId,
+			fromReceiptNo: "OR-HO-2026-000001",
+			toReceiptNo: "OR-HO-2026-000001",
+			resetCounter: 1,
+			transactionCount: 1,
+			grossSales: "1250.00",
+			discounts: "0.00",
+			voids: "0.00",
+			refunds: "0.00",
+			outputVat: "133.93",
+			netSales: "1250.00",
+			status: "generated",
+		},
+		{
+			branchId: branchId("HO"),
+			terminalId: terminalId("HO-POS-02"),
+			reportNo: "Z-HO-2026-000002",
+			businessDate: new Date("2026-05-16T00:00:00+08:00"),
+			generatedById: superAdminId,
+			fromReceiptNo: "OR-HO-2026-000002",
+			toReceiptNo: "OR-HO-2026-000002",
+			resetCounter: 2,
+			transactionCount: 1,
+			grossSales: "25000.00",
+			discounts: "0.00",
+			voids: "0.00",
+			refunds: "0.00",
+			outputVat: "2678.57",
+			netSales: "25000.00",
+			status: "submitted",
+		},
+		{
+			branchId: branchId("CEB"),
+			terminalId: terminalId("CEB-POS-01"),
+			reportNo: "Z-CEB-2026-000001",
+			businessDate: new Date("2026-05-17T00:00:00+08:00"),
+			generatedById: superAdminId,
+			fromReceiptNo: "OR-CEB-2026-000001",
+			toReceiptNo: "OR-CEB-2026-000001",
+			resetCounter: 1,
+			transactionCount: 1,
+			grossSales: "5000.00",
+			discounts: "500.00",
+			voids: "0.00",
+			refunds: "0.00",
+			outputVat: "482.14",
+			netSales: "4500.00",
+			status: "generated",
+		},
+		{
+			branchId: branchId("DVO"),
+			terminalId: terminalId("DVO-POS-01"),
+			reportNo: "Z-DVO-2026-000001",
+			businessDate: new Date("2026-05-19T00:00:00+08:00"),
+			generatedById: superAdminId,
+			fromReceiptNo: "OR-DVO-2026-000001",
+			toReceiptNo: "OR-DVO-2026-000001",
+			resetCounter: 1,
+			transactionCount: 1,
+			grossSales: "3200.00",
+			discounts: "0.00",
+			voids: "3200.00",
+			refunds: "0.00",
+			outputVat: "342.86",
+			netSales: "0.00",
+			status: "generated",
+		},
+	])
+
+	await db.insert(birReportRuns).values(
+		[
+			"X Reading",
+			"Z Reading",
+			"Daily Sales Report",
+			"VAT Report",
+			"Discount Report",
+			"Void Report",
+			"Refund Report",
+			"Sales Summary",
+		].map((reportType, index) => ({
+			companyId: company.id,
+			branchId: index % 2 === 0 ? branchId("HO") : branchId("CEB"),
+			reportType,
+			periodStart: mayStart,
+			periodEnd: mayEnd,
+			status: index < 4 ? ("generated" as const) : ("draft" as const),
+			filters: {
+				currency: "PHP",
+				softwareName: "Quanby POS + Accounting",
+				includeVoidsRefunds: true,
+			},
+			outputPath: `/exports/bir/2026-05/${reportType.toLowerCase().replaceAll(" ", "-")}.pdf`,
+			generatedById: superAdminId,
+			generatedAt: now,
+		}))
+	)
+
+	const journalRows = await db
+		.insert(journalEntries)
+		.values([
+			{
+				companyId: company.id,
+				entryNo: "JE-2026-000001",
+				entryDate: new Date("2026-05-15T09:12:00+08:00"),
+				sourceModule: "POS",
+				sourceDocumentType: "Sales Invoice",
+				sourceDocumentId: "TXN-HO-2026-000001",
+				description: "Cash VAT sale posting",
+				status: "posted",
+				postedById: superAdminId,
+				postedAt: new Date("2026-05-15T09:12:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				entryNo: "JE-2026-000002",
+				entryDate: new Date("2026-05-16T14:21:00+08:00"),
+				sourceModule: "POS",
+				sourceDocumentType: "Sales Invoice",
+				sourceDocumentId: "TXN-HO-2026-000002",
+				description: "Credit sale posting",
+				status: "posted",
+				postedById: superAdminId,
+				postedAt: new Date("2026-05-16T14:21:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				entryNo: "JE-2026-000003",
+				entryDate: new Date("2026-05-17T11:32:00+08:00"),
+				sourceModule: "POS",
+				sourceDocumentType: "Sales Invoice",
+				sourceDocumentId: "TXN-CEB-2026-000001",
+				description: "Discounted mixed-tender sale posting",
+				status: "posted",
+				postedById: superAdminId,
+				postedAt: new Date("2026-05-17T11:32:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				entryNo: "JE-2026-000004",
+				entryDate: new Date("2026-05-18T16:20:00+08:00"),
+				sourceModule: "Refunds",
+				sourceDocumentType: "Refund",
+				sourceDocumentId: "RF-HO-2026-000001",
+				description: "Refund posting",
+				status: "posted",
+				postedById: superAdminId,
+				postedAt: new Date("2026-05-18T16:20:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				entryNo: "JE-2026-000005",
+				entryDate: new Date("2026-05-19T10:15:00+08:00"),
+				sourceModule: "Voids",
+				sourceDocumentType: "Void",
+				sourceDocumentId: "VOID-DVO-2026-000001",
+				description: "Void reversal posting",
+				status: "posted",
+				postedById: superAdminId,
+				postedAt: new Date("2026-05-19T10:15:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: journalEntries.id, entryNo: journalEntries.entryNo })
+
+	const journalId = (entryNo: string) =>
+		requireRow(
+			journalRows.find(row => row.entryNo === entryNo),
+			`journal ${entryNo}`
+		).id
+
+	const journalLineRows = await db
+		.insert(journalEntryLines)
+		.values([
+			{
+				journalEntryId: journalId("JE-2026-000001"),
+				lineNo: 1,
+				accountId: accountId("1010"),
+				debit: "1250.00",
+				credit: "0.00",
+				memo: "Cash received",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000001"),
+				lineNo: 2,
+				accountId: accountId("4000"),
+				debit: "0.00",
+				credit: "1116.07",
+				memo: "Sales net of VAT",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000001"),
+				lineNo: 3,
+				accountId: accountId("2100"),
+				debit: "0.00",
+				credit: "133.93",
+				memo: "Output VAT",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000002"),
+				lineNo: 1,
+				accountId: accountId("1100"),
+				debit: "25000.00",
+				credit: "0.00",
+				memo: "Credit sale receivable",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000002"),
+				lineNo: 2,
+				accountId: accountId("4010"),
+				debit: "0.00",
+				credit: "22321.43",
+				memo: "Service revenue",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000002"),
+				lineNo: 3,
+				accountId: accountId("2100"),
+				debit: "0.00",
+				credit: "2678.57",
+				memo: "Output VAT",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000003"),
+				lineNo: 1,
+				accountId: accountId("1010"),
+				debit: "2000.00",
+				credit: "0.00",
+				memo: "Cash portion",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000003"),
+				lineNo: 2,
+				accountId: accountId("1020"),
+				debit: "2500.00",
+				credit: "0.00",
+				memo: "E-wallet clearing",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000003"),
+				lineNo: 3,
+				accountId: accountId("4030"),
+				debit: "500.00",
+				credit: "0.00",
+				memo: "Solo Parent discount",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000003"),
+				lineNo: 4,
+				accountId: accountId("4010"),
+				debit: "0.00",
+				credit: "5000.00",
+				memo: "Zero-rated service revenue",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000004"),
+				lineNo: 1,
+				accountId: accountId("4020"),
+				debit: "698.21",
+				credit: "0.00",
+				memo: "Sales return",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000004"),
+				lineNo: 2,
+				accountId: accountId("1020"),
+				debit: "0.00",
+				credit: "698.21",
+				memo: "Card refund",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000005"),
+				lineNo: 1,
+				accountId: accountId("4000"),
+				debit: "2857.14",
+				credit: "0.00",
+				memo: "Reverse sales",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000005"),
+				lineNo: 2,
+				accountId: accountId("2100"),
+				debit: "342.86",
+				credit: "0.00",
+				memo: "Reverse Output VAT",
+				createdAt: now,
+			},
+			{
+				journalEntryId: journalId("JE-2026-000005"),
+				lineNo: 3,
+				accountId: accountId("1010"),
+				debit: "0.00",
+				credit: "3200.00",
+				memo: "Reverse cash",
+				createdAt: now,
+			},
+		])
+		.returning({
+			id: journalEntryLines.id,
+			accountId: journalEntryLines.accountId,
+			debit: journalEntryLines.debit,
+			credit: journalEntryLines.credit,
+		})
+
+	await db.insert(generalLedgerPostings).values(
+		journalLineRows.map((line, index) => ({
+			companyId: company.id,
+			journalEntryLineId: line.id,
+			accountId: line.accountId,
+			postingDate: new Date("2026-05-31T23:00:00+08:00"),
+			debit: line.debit,
+			credit: line.credit,
+			runningBalance: index % 2 === 0 ? line.debit : line.credit,
+			createdAt: now,
+		}))
+	)
+
+	await db.insert(trialBalanceRuns).values([
+		{
+			companyId: company.id,
+			periodStart: aprilStart,
+			periodEnd: aprilEnd,
+			totalDebit: "125000.00",
+			totalCredit: "125000.00",
+			isBalanced: true,
+			generatedById: superAdminId,
+			generatedAt: new Date("2026-05-01T09:00:00+08:00"),
+		},
+		{
+			companyId: company.id,
+			periodStart: mayStart,
+			periodEnd: mayEnd,
+			totalDebit: "39144.21",
+			totalCredit: "39144.21",
+			isBalanced: true,
+			generatedById: superAdminId,
+			generatedAt: now,
+		},
+	])
+
+	await db.insert(financialStatementRuns).values([
+		{
+			companyId: company.id,
+			statementType: "Income Statement",
+			periodStart: mayStart,
+			periodEnd: mayEnd,
+			status: "generated",
+			outputPath: "/exports/fs/2026-05/income-statement.pdf",
+			generatedById: superAdminId,
+			generatedAt: now,
+		},
+		{
+			companyId: company.id,
+			statementType: "Balance Sheet",
+			periodStart: mayStart,
+			periodEnd: mayEnd,
+			status: "generated",
+			outputPath: "/exports/fs/2026-05/balance-sheet.pdf",
+			generatedById: superAdminId,
+			generatedAt: now,
+		},
+		{
+			companyId: company.id,
+			statementType: "Cash Flow Statement",
+			periodStart: mayStart,
+			periodEnd: mayEnd,
+			status: "draft",
+			outputPath: "/exports/fs/2026-05/cash-flow-statement.pdf",
+			generatedById: superAdminId,
+			generatedAt: now,
+		},
+		{
+			companyId: company.id,
+			statementType: "Statement of Changes in Equity",
+			periodStart: mayStart,
+			periodEnd: mayEnd,
+			status: "draft",
+			outputPath: "/exports/fs/2026-05/changes-in-equity.pdf",
+			generatedById: superAdminId,
+			generatedAt: now,
+		},
+	])
+
+	await db.insert(auditLogs).values([
+		{
+			companyId: company.id,
+			branchId: branchId("HO"),
+			userId: superAdminId,
+			userName: "Quanby Admin",
+			action: "login",
+			module: "Authentication",
+			entityName: "User Session",
+			entityId: superAdminId,
+			activity: "Super Administrator logged in",
+			newValues: { email: "admin@quanby.com" },
+			ipAddress: "127.0.0.1",
+			userAgent: "Quanby seed",
+			terminalId: terminalId("HO-POS-01"),
+			createdAt: now,
+		},
+		{
+			companyId: company.id,
+			branchId: branchId("HO"),
+			userId: superAdminId,
+			userName: "Quanby Admin",
+			action: "post",
+			module: "Accounting Engine",
+			entityName: "Journal Entry",
+			entityId: "JE-2026-000001",
+			activity: "Cash sale journal entry posted",
+			newValues: { debit: "Cash", credit: ["Sales", "Output VAT"] },
+			ipAddress: "127.0.0.1",
+			terminalId: terminalId("HO-POS-01"),
+			createdAt: now,
+		},
+		{
+			companyId: company.id,
+			branchId: branchId("DVO"),
+			userId: superAdminId,
+			userName: "Quanby Admin",
+			action: "void",
+			module: "Void Transactions",
+			entityName: "Void Transaction",
+			entityId: "VOID-DVO-2026-000001",
+			activity: "Approved void and preserved original transaction trail",
+			oldValues: { status: "paid" },
+			newValues: { status: "voided" },
+			ipAddress: "127.0.0.1",
+			terminalId: terminalId("DVO-POS-01"),
+			createdAt: now,
+		},
+		{
+			companyId: company.id,
+			userId: superAdminId,
+			userName: "Quanby Admin",
+			action: "update",
+			module: "Tax Configuration",
+			entityName: "Tax Code",
+			entityId: "VAT12",
+			activity: "Reviewed VAT 12% mapping to Output VAT Payable",
+			newValues: { account: "2100 - Output VAT Payable" },
+			ipAddress: "127.0.0.1",
+			createdAt: now,
+		},
+		{
+			companyId: company.id,
+			userId: superAdminId,
+			userName: "Quanby Admin",
+			action: "backup",
+			module: "Backup and Disaster Recovery",
+			entityName: "Backup Job",
+			entityId: "BKP-2026-0001",
+			activity: "Nightly backup completed",
+			newValues: { status: "completed", rpo: "15 minutes", rto: "60 minutes" },
+			ipAddress: "127.0.0.1",
+			createdAt: now,
+		},
+	])
+
+	await db.insert(backupJobs).values([
+		{
+			companyId: company.id,
+			backupType: "Nightly incremental",
+			status: "completed",
+			storagePath: "s3://quanby-demo-backups/2026/05/31/incremental.bak",
+			checksum: "sha256-demo-nightly",
+			startedAt: new Date("2026-05-31T23:00:00+08:00"),
+			completedAt: new Date("2026-05-31T23:04:00+08:00"),
+			requestedById: superAdminId,
+			createdAt: now,
+		},
+		{
+			companyId: company.id,
+			backupType: "Weekly full",
+			status: "completed",
+			storagePath: "s3://quanby-demo-backups/2026/week-22/full.bak",
+			checksum: "sha256-demo-weekly",
+			startedAt: new Date("2026-06-01T01:00:00+08:00"),
+			completedAt: new Date("2026-06-01T01:35:00+08:00"),
+			requestedById: superAdminId,
+			createdAt: now,
+		},
+		{
+			companyId: company.id,
+			backupType: "Manual restore point",
+			status: "queued",
+			storagePath: "s3://quanby-demo-backups/manual/pre-release.bak",
+			requestedById: superAdminId,
+			createdAt: now,
+		},
+	])
+
+	await db.insert(disasterRecoveryTests).values([
+		{
+			companyId: company.id,
+			testNo: "DR-2026-0001",
+			scenario: "Restore production backup to isolated staging database",
+			recoveryPointObjectiveMinutes: 15,
+			recoveryTimeObjectiveMinutes: 60,
+			actualRecoveryMinutes: 42,
+			status: "generated",
+			findings: "Restore completed inside RTO with verified sales, ledger, and BIR report rows.",
+			testedById: superAdminId,
+			testedAt: new Date("2026-06-02T10:00:00+08:00"),
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			companyId: company.id,
+			testNo: "DR-2026-0002",
+			scenario: "Offline terminal sync replay after branch internet outage",
+			recoveryPointObjectiveMinutes: 30,
+			recoveryTimeObjectiveMinutes: 90,
+			actualRecoveryMinutes: 55,
+			status: "generated",
+			findings: "Offline sale and void audit trail replayed without receipt sequence conflict.",
+			testedById: superAdminId,
+			testedAt: new Date("2026-06-03T14:00:00+08:00"),
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			companyId: company.id,
+			testNo: "DR-2026-0003",
+			scenario: "Quarterly DR drill pending BIR report export validation",
+			recoveryPointObjectiveMinutes: 15,
+			recoveryTimeObjectiveMinutes: 60,
+			status: "draft",
+			findings: "Scheduled for next compliance cycle.",
+			testedById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
 	await db.insert(securityEvents).values({
-		userId: "quanby-user-super-admin",
+		userId: superAdminId,
 		eventType: "seed_completed",
 		terminalId: "seed",
 		occurredAt: now,
 		details: {
-			softwareName: "Quanby",
+			softwareName: "Quanby POS + Accounting",
 			softwareVersion: "1.0.0",
-			modules: "BIR POS + Accounting",
+			modules: "Setup, Sales, Accounting Engine, Books, Reports, Audit, Backup and DR",
+			seededTables: 29,
 		},
 	})
 
 	console.log("Quanby seed complete.")
+	console.log("Seeded one role: Super Administrator.")
 	console.log(`Seeded users use password: ${PASSWORD}`)
-	console.log("Quick login emails: admin@quanby.com, owner@quanby.com, manager@quanby.com, cashier@quanby.com, accountant@quanby.com, auditor@quanby.com, it@quanby.com")
+	console.log("Quick login email: admin@quanby.com")
+	console.log(
+		"Seed coverage: setup masters, sales, discounts, payments, void/refund/return, X/Z readings, BIR reports, journal/ledger, trial balance, statements, audit, backup, and DR."
+	)
 }
 
 bootstrap().catch(error => {
