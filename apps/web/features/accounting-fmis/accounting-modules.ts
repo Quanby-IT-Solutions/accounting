@@ -2382,14 +2382,6 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 	},
 ]
 
-export const ACCOUNTING_MODULES_BY_SLUG = new Map(
-	ACCOUNTING_MODULES.map(module => [module.slug, module])
-)
-
-export function getAccountingModuleBySlug(slug: string) {
-	return ACCOUNTING_MODULES_BY_SLUG.get(slug)
-}
-
 export function getAccountingCategorySlug(category: AccountingModuleCategory) {
 	return category
 		.toLowerCase()

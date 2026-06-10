@@ -52,7 +52,7 @@ import {
 import { inventoryBatchesContract } from "./inventory-batches/inventory-batches.contract.js"
 import { itemsContract } from "./items/items.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
-import { lguFmsContract } from "./lgu-fms/lgu-fms.contract.js"
+import { financeFmsContract } from "./finance-fms/finance-fms.contract.js"
 import { notificationsContract } from "./notifications/notifications.contract.js"
 import { obligationRequestsContract } from "./obligation-requests/obligation-requests.contract.js"
 import { ppelcReportsContract } from "./ppelc-reports/ppelc-reports.contract.js"
@@ -138,7 +138,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		treasuryBankTransactions: treasuryBankTransactionsContract,
 		treasuryCashPosition: treasuryCashPositionContract,
 		treasuryReleaseUtilization: treasuryReleaseUtilizationContract,
-		lguFms: lguFmsContract,
+		financeFms: financeFmsContract,
 		inventoryBatches: inventoryBatchesContract,
 		integrationConfigs: integrationConfigsContract,
 		integrationApiLogs: integrationApiLogsContract,

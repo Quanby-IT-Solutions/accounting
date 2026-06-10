@@ -20,7 +20,7 @@ async function testCreateUser() {
 		name: 'Test User',
 		firstname: 'Test',
 		lastname: 'User',
-		role: 'enduser',
+		role: 'super_administrator',
 		phoneNumber: '+1234567890',
 		address: '123 Test St',
 	}
@@ -131,7 +131,7 @@ async function testGetUsersByRole() {
 	console.log('\n=== Test 5: Get Users By Role ===')
 	
 	try {
-		const response = await fetch(`${API_BASE}?role=enduser`)
+		const response = await fetch(`${API_BASE}?role=super_administrator`)
 		const data = await response.json()
 		
 		if (response.ok) {

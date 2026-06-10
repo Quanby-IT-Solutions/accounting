@@ -1,0 +1,78 @@
+"use client"
+
+import { useState } from "react"
+
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+
+type PropertyType = {
+	name: string
+	description: string
+}
+
+const MOCK_PROPERTY_TYPES: PropertyType[] = []
+
+export default function Page() {
+	const [page] = useState(1)
+	const [perPage] = useState(10)
+
+	return (
+		<PsmsModulePage title="Property Types" description="Manage property type classifications.">
+			<div className="mt-4 rounded-lg border bg-white p-4">
+				<div className="mb-4 flex items-center justify-between">
+					<button className="border-primary text-primary rounded-md border px-3 py-1">
+						+ Add Property Type
+					</button>
+					<input
+						placeholder="Search Property Types"
+						className="w-1/3 rounded-md border px-3 py-2"
+					/>
+				</div>
+
+				<div className="overflow-x-auto">
+					<table className="min-w-full divide-y divide-gray-200">
+						<thead className="bg-white">
+							<tr>
+								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Name</th>
+								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700">
+									Description
+								</th>
+								<th className="px-6 py-3 text-center text-sm font-medium text-gray-700">Actions</th>
+							</tr>
+						</thead>
+						<tbody className="bg-white">
+							{MOCK_PROPERTY_TYPES.slice((page - 1) * perPage, page * perPage).map((p, idx) => (
+								<tr key={idx}>
+									<td className="w-48 px-6 py-4 align-top text-sm text-gray-700">{p.name}</td>
+									<td className="px-6 py-4 text-sm text-gray-700">{p.description}</td>
+									<td className="px-6 py-4 text-center whitespace-nowrap">
+										<div className="flex items-center justify-center gap-2">
+											<button className="rounded-full border p-2 text-indigo-600">✎</button>
+											<button className="rounded-full border p-2 text-red-600">🗑</button>
+										</div>
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+
+				<div className="mt-4 flex items-center justify-between text-sm text-gray-600">
+					<div>
+						Showing 1 to {MOCK_PROPERTY_TYPES.length} of {MOCK_PROPERTY_TYPES.length} entries
+					</div>
+					<div className="flex items-center gap-2">
+						<button className="rounded-md border px-2 py-1">«</button>
+						<button className="rounded-md border px-2 py-1">‹</button>
+						<div className="bg-primary/10 rounded-full px-3 py-1">1</div>
+						<button className="rounded-md border px-2 py-1">›</button>
+						<button className="rounded-md border px-2 py-1">»</button>
+						<select className="ml-4 rounded-md border px-2 py-1">
+							<option>10</option>
+							<option>25</option>
+						</select>
+					</div>
+				</div>
+			</div>
+		</PsmsModulePage>
+	)
+}

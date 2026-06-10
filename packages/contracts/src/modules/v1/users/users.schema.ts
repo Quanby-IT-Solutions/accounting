@@ -3,7 +3,7 @@ import { z } from "zod"
 import { APP_ROLES, defaultAppRole } from "../../../app-roles.js"
 
 export const UserRoleSchema = z.enum(APP_ROLES)
-export const UserTypeSchema = z.enum(["SuperAdmin", "Admin", "User", "Head"])
+export const UserTypeSchema = z.enum(["SuperAdmin"])
 const EmailSchema = z.string().email()
 
 export const UserStatusSchema = z.enum(["active", "inactive"])

@@ -7,17 +7,9 @@ import { createTable } from "./utils/table.js"
 // ENUMS
 // ============================================================================
 
-export const userTypeEnum = pgEnum("user_type", ["SuperAdmin", "Admin", "User", "Head"])
+export const userTypeEnum = pgEnum("user_type", ["SuperAdmin"])
 
-export const userRoleEnum = pgEnum("user_role", [
-	"super_administrator",
-	"business_owner",
-	"branch_manager",
-	"cashier",
-	"accountant",
-	"auditor",
-	"it_administrator",
-])
+export const userRoleEnum = pgEnum("user_role", ["super_administrator"])
 
 export const companyStatusEnum = pgEnum("company_status", ["draft", "active", "inactive"])
 export const taxTypeEnum = pgEnum("tax_type", ["vatable", "vat_exempt", "zero_rated", "non_vat"])
@@ -60,8 +52,18 @@ export const paymentMethodEnum = pgEnum("payment_method", [
 ])
 export const journalStatusEnum = pgEnum("journal_status", ["draft", "posted", "reversed"])
 export const shiftStatusEnum = pgEnum("shift_status", ["open", "closed", "approved"])
-export const reportStatusEnum = pgEnum("report_status", ["draft", "generated", "submitted", "voided"])
-export const backupStatusEnum = pgEnum("backup_status", ["queued", "running", "completed", "failed"])
+export const reportStatusEnum = pgEnum("report_status", [
+	"draft",
+	"generated",
+	"submitted",
+	"voided",
+])
+export const backupStatusEnum = pgEnum("backup_status", [
+	"queued",
+	"running",
+	"completed",
+	"failed",
+])
 export const auditActionEnum = pgEnum("audit_action", [
 	"create",
 	"read",
@@ -88,9 +90,9 @@ export const users = createTable("users", t => ({
 	username: t.text("username").default(""),
 	password: t.text("password").default(""),
 	position: t.text("position"),
-	userType: userTypeEnum("user_type").default("User"),
+	userType: userTypeEnum("user_type").default("SuperAdmin"),
 	role: userRoleEnum("role").default("super_administrator").notNull(),
-	isAdmin: t.boolean("isAdmin"),
+	isAdmin: t.boolean("isAdmin").default(true).notNull(),
 	profile: t.text("profile").default(""),
 	companyId: t.text("company_id"),
 	branchId: t.integer("branch_id"),
@@ -234,7 +236,10 @@ export const securityEvents = createTable(
 // ============================================================================
 
 export const companies = createTable("companies", t => ({
-	id: t.text("id").primaryKey().default(sql`gen_random_uuid()::text`),
+	id: t
+		.text("id")
+		.primaryKey()
+		.default(sql`gen_random_uuid()::text`),
 	legalName: t.text("legal_name").notNull(),
 	tradeName: t.text("trade_name").notNull(),
 	tin: t.text("tin").notNull().unique(),
@@ -470,7 +475,10 @@ export const salesInvoices = createTable(
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).defaultNow().notNull(),
 		status: transactionStatusEnum("status").notNull().default("draft"),
 		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull().default("0"),
-		discountAmount: t.numeric("discount_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		discountAmount: t
+			.numeric("discount_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		vatableAmount: t.numeric("vatable_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		vatExemptAmount: t
 			.numeric("vat_exempt_amount", { precision: 16, scale: 2 })
@@ -516,7 +524,10 @@ export const salesInvoiceLines = createTable(
 		quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("1"),
 		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
 		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull().default("0"),
-		discountAmount: t.numeric("discount_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		discountAmount: t
+			.numeric("discount_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		taxConfigId: t.integer("tax_config_id").references(() => taxConfigurations.id),
 		outputVatAmount: t
 			.numeric("output_vat_amount", { precision: 16, scale: 2 })
@@ -669,7 +680,10 @@ export const cashierShifts = createTable(
 		closedAt: t.timestamp("closed_at", { mode: "date" }),
 		openingCash: t.numeric("opening_cash", { precision: 16, scale: 2 }).notNull().default("0"),
 		closingCash: t.numeric("closing_cash", { precision: 16, scale: 2 }).notNull().default("0"),
-		varianceAmount: t.numeric("variance_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		varianceAmount: t
+			.numeric("variance_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
@@ -837,7 +851,10 @@ export const generalLedgerPostings = createTable(
 		postingDate: t.timestamp("posting_date", { mode: "date" }).notNull(),
 		debit: t.numeric("debit", { precision: 16, scale: 2 }).notNull().default("0"),
 		credit: t.numeric("credit", { precision: 16, scale: 2 }).notNull().default("0"),
-		runningBalance: t.numeric("running_balance", { precision: 16, scale: 2 }).notNull().default("0"),
+		runningBalance: t
+			.numeric("running_balance", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
@@ -911,7 +928,9 @@ export const auditLogs = createTable(
 			.default(sql`null::jsonb`),
 		ipAddress: t.text("ip_address"),
 		userAgent: t.text("user_agent"),
-		terminalId: t.integer("terminal_id").references(() => posTerminals.id, { onDelete: "set null" }),
+		terminalId: t
+			.integer("terminal_id")
+			.references(() => posTerminals.id, { onDelete: "set null" }),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [

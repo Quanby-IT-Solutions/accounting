@@ -76,32 +76,32 @@ const STATIC_PAGE_ITEMS: SearchItem[] = [
 	{ id: "page-iirusp", type: "page", title: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", subtitle: "GAM Report Page", href: "/reports/iirusp", searchText: "iirusp unserviceable semi expendable property" },
 ]
 
-const LGU_PAGE_ITEMS: SearchItem[] = [
+const SERVICE_PAGE_ITEMS: SearchItem[] = [
 	{
-		id: "page-lgu-permits",
+		id: "page-permits",
 		type: "page",
 		title: "Permits and Clearances",
-		subtitle: "LGU Services",
-		href: "/lgu/permits",
-		searchText: "lgu permits clearances application review evaluation payment issuance monitoring",
-		capabilities: ["workspace.lgu_permits"],
+		subtitle: "Services",
+		href: "/permits",
+		searchText: "permits clearances application review evaluation payment issuance monitoring",
+		capabilities: ["workspace.permits"],
 	},
 	{
-		id: "page-lgu-fms",
+		id: "page-finance",
 		type: "page",
 		title: "Financial Management",
-		subtitle: "LGU Services",
-		href: "/lgu/fms",
-		searchText: "financial management fms lgu finance budgets funds revenue expenditures audit",
+		subtitle: "Finance",
+		href: "/finance",
+		searchText: "financial management finance budgets funds revenue expenditures audit",
 		capabilities: ["workspace.finance_core"],
 	},
 	...FINANCE_MODULES.map<SearchItem>(module => ({
-		id: `page-lgu-fms-${module.slug}`,
+		id: `page-finance-${module.slug}`,
 		type: "page",
 		title: module.title,
 		subtitle: "Financial Management Module",
-		href: `/lgu/fms/${module.slug}`,
-		searchText: `${module.title} ${module.description} ${module.sourceDocumentTypes.join(" ")} lgu fms finance core`.toLowerCase(),
+		href: `/finance/${module.slug}`,
+		searchText: `${module.title} ${module.description} ${module.sourceDocumentTypes.join(" ")} finance core`.toLowerCase(),
 		capabilities: [`module.finance_core.${module.slug}` as AppCapability],
 	})),
 ]
@@ -127,7 +127,7 @@ const ACCOUNTING_PAGE_ITEMS: SearchItem[] = [
 	})),
 ]
 
-const PAGE_ITEMS: SearchItem[] = [...STATIC_PAGE_ITEMS, ...ACCOUNTING_PAGE_ITEMS]
+const PAGE_ITEMS: SearchItem[] = [...STATIC_PAGE_ITEMS, ...SERVICE_PAGE_ITEMS, ...ACCOUNTING_PAGE_ITEMS]
 
 const RECORD_SOURCES: RecordSource[] = [
 	{ label: "Purchase Request", endpoint: "purchase-requests", pageHref: "/reports/pr", identityField: "prNo" },
@@ -152,7 +152,7 @@ const RECORD_SOURCES: RecordSource[] = [
 	{ label: "Report of Semi-Expendable Property Issued", endpoint: "rspi-reports", pageHref: "/reports/rspi", identityField: "rspiNo" },
 	{ label: "Report on the Physical Count of Semi-Expendable Property", endpoint: "rpcsp-reports", pageHref: "/reports/rpcsp", identityField: "rpcspNo" },
 	{ label: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", endpoint: "iirusp-reports", pageHref: "/reports/iirusp", identityField: "iiruspNo" },
-	{ label: "Quanby POS + Accounting", endpoint: "lgu-fms", pageHref: "/accounting", identityField: "referenceNo" },
+	{ label: "Financial Management", endpoint: "finance-fms", pageHref: "/finance", identityField: "referenceNo" },
 ]
 
 function buildApiBase() {

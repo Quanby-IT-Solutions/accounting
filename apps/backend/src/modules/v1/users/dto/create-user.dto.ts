@@ -13,7 +13,7 @@ const createUserSchema = z.object({
 	fullname: z.string().optional(),
 	username: z.string().optional(),
 	position: z.string().optional(),
-	userType: z.enum(["SuperAdmin", "Admin", "User", "Head"]).optional(),
+	userType: z.enum(["SuperAdmin"]).optional(),
 	officeId: z.string().nullable().optional(),
 	role: z.enum(APP_ROLES).default(defaultAppRole()),
 	phoneNumber: z.string().optional(),

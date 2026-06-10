@@ -416,35 +416,35 @@ export const superadminNavItems: NavMainItem[] = [
 	{ title: "Audit Trails", url: "/superadmin/audit-trails", icon: Award },
 ]
 
-export const lguNavItems: NavMainItem[] = [
-	{ title: "Permits & Clearances", url: "/lgu/permits", icon: ClipboardCheck, badge: "LGU" },
-	{ title: "Financial Management", url: "/lgu/fms", icon: BookOpen, badge: "FMS" },
+export const serviceNavItems: NavMainItem[] = [
+	{ title: "Permits & Clearances", url: "/permits", icon: ClipboardCheck, badge: "PER" },
+	{ title: "Financial Management", url: "/finance", icon: BookOpen, badge: "FIN" },
 	{
 		title: "Budget Proposals",
-		url: "/lgu/fms/budget-proposals",
+		url: "/finance/budget-proposals",
 		icon: ClipboardList,
-		badge: "FMS",
+		badge: "FIN",
 	},
 	{
 		title: "Budget Allocations",
-		url: "/lgu/fms/budget-allocations",
+		url: "/finance/budget-allocations",
 		icon: ClipboardList,
-		badge: "FMS",
+		badge: "FIN",
 	},
-	{ title: "Fund Releases", url: "/lgu/fms/fund-releases", icon: ClipboardList, badge: "FMS" },
+	{ title: "Fund Releases", url: "/finance/fund-releases", icon: ClipboardList, badge: "FIN" },
 	{
 		title: "Revenue Collections",
-		url: "/lgu/fms/revenue-collections",
+		url: "/finance/revenue-collections",
 		icon: ClipboardList,
-		badge: "FMS",
+		badge: "FIN",
 	},
 	{
 		title: "Expenditure Reports",
-		url: "/lgu/fms/expenditure-reports",
+		url: "/finance/expenditure-reports",
 		icon: ClipboardList,
-		badge: "FMS",
+		badge: "FIN",
 	},
-	{ title: "Audit Reports", url: "/lgu/fms/audit-reports", icon: ClipboardList, badge: "FMS" },
+	{ title: "Audit Reports", url: "/finance/audit-reports", icon: ClipboardList, badge: "FIN" },
 ]
 
 export const mainNavItems: NavMainItem[] = [

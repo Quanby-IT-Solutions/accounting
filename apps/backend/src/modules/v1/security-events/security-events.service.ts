@@ -212,7 +212,7 @@ export class SecurityEventsService {
 		await this.notificationsService.publish({
 			title: "Dormant accounts flagged",
 			message: `${dormantUsers.length} dormant account(s) were automatically flagged and suspended for review.`,
-			audience: "system_admin",
+			audience: "super_administrator",
 			deepLink: "/superadmin/user-management",
 			context: {
 				dormantUserIds: dormantUsers.map(user => user.id),
@@ -494,25 +494,22 @@ export class SecurityEventsService {
 		const rows: SecurityReportRow[] = []
 
 		for (const role of APP_ROLES) {
-			if (role === "system_admin") {
-				rows.push(
-					this.createReportRow("roles-and-permissions", {
-						id: `permissions-${role}-all`,
-						role,
-						moduleKey: "*",
-						permissionLevel: getPermissionLevel("*"),
-						status: "Assigned",
-						source: "role-capability-map",
-						occurredAt: null,
-						description: `${APP_ROLE_LABELS[role]} has full control across all modules and capabilities.`,
-						details: {
-							roleLabel: APP_ROLE_LABELS[role],
-							capabilities: "all",
-						},
-					})
-				)
-				continue
-			}
+			rows.push(
+				this.createReportRow("roles-and-permissions", {
+					id: `permissions-${role}-all`,
+					role,
+					moduleKey: "*",
+					permissionLevel: getPermissionLevel("*"),
+					status: "Assigned",
+					source: "role-capability-map",
+					occurredAt: null,
+					description: `${APP_ROLE_LABELS[role]} has full control across all modules and capabilities.`,
+					details: {
+						roleLabel: APP_ROLE_LABELS[role],
+						capabilities: "all",
+					},
+				})
+			)
 
 			for (const capability of ROLE_CAPABILITY_MAP[role]) {
 				rows.push(

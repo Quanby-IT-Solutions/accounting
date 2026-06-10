@@ -11,7 +11,7 @@ type SequenceOutput = V1Outputs["approvalSequence"]["list"][number]
 type UpsertInput = V1Inputs["approvalSequence"]["upsert"]
 type ActivateInput = V1Inputs["approvalSequence"]["activate"]
 
-type DocumentType = "PR" | "RIS" | "IAR" | "WMR" | "LGU_PERMIT" | "LGU_BUDGET"
+type DocumentType = "PR" | "RIS" | "IAR" | "WMR" | "PERMIT" | "BUDGET"
 
 function toIso(value: Date | null | undefined) {
 	return value?.toISOString() ?? new Date(0).toISOString()
@@ -30,11 +30,13 @@ function normalizeDocType(value: string): DocumentType {
 		normalized === "RIS" ||
 		normalized === "IAR" ||
 		normalized === "WMR" ||
-		normalized === "LGU_PERMIT" ||
-		normalized === "LGU_BUDGET"
+		normalized === "PERMIT" ||
+		normalized === "BUDGET"
 	) {
 		return normalized
 	}
+	if (normalized === "LGU_PERMIT") return "PERMIT"
+	if (normalized === "LGU_BUDGET") return "BUDGET"
 	if (normalized === "PURCHASE_REQUEST") return "PR"
 	return "RIS"
 }

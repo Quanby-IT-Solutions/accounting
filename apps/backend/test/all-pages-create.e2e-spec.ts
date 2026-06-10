@@ -22,7 +22,7 @@ jest.mock("@orpc/server", () => ({
 
 jest.mock("@/config/api-versions.config", () => ({
 	v1: {
-		lguFms: {
+		financeFms: {
 			list: {},
 			get: {},
 			create: {},

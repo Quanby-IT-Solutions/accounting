@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common"
 import { and, desc, eq, gte, sql } from "drizzle-orm"
 
-import { defaultAppRole, toAppRole, toLegacyAccessRole } from "@repo/contracts"
+import { defaultAppRole, toAppRole } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import {
 	documentApprovals,
@@ -391,7 +391,7 @@ export class DashboardSnapshotService {
 			.slice(0, 5)
 
 		return {
-			role: "department_user",
+			role: "super_administrator",
 			generatedAt,
 			kpis: [
 				{ key: "own_issued_items", label: "My Issued Items", value: ownIssued },
@@ -461,7 +461,7 @@ export class DashboardSnapshotService {
 		} = params
 		const issuedCount = supplyIssuedRows.filter(row => row.status === "Issued").length
 		return {
-			role: "supply_property_officer",
+			role: "super_administrator",
 			generatedAt,
 			kpis: [
 				{
@@ -701,7 +701,6 @@ export class DashboardSnapshotService {
 	async roleSnapshot(input: SnapshotInput, viewer: ViewerContext = {}): Promise<SnapshotOutput> {
 		const generatedAt = new Date().toISOString()
 		const role = toAppRole(input.role) ?? defaultAppRole()
-		const legacyRoleBucket = toLegacyAccessRole(role) ?? "enduser"
 
 		const [prCounts, approvalCounts, logCounts, itemCount] = await Promise.all([
 			this.db
@@ -784,17 +783,13 @@ export class DashboardSnapshotService {
 		})
 
 		const accountingSnapshot = this.buildAccountingSnapshot({
-			role: (role === "budget_officer" ||
-			role === "treasury_collections_officer" ||
-			role === "internal_auditor"
-				? role
-				: "accounting_officer") as DashboardRole,
+			role,
 			generatedAt,
 			depreciationMonthly,
 		})
 
 		const inspectionSnapshot: DashboardRoleSection = {
-			role: "inspection_officer",
+			role,
 			title: "Inspection",
 			kpis: [
 				{
@@ -828,96 +823,66 @@ export class DashboardSnapshotService {
 			],
 		}
 
-		if (legacyRoleBucket === "supply") {
-			return {
-				...supplySnapshot,
-				role:
-					role === "procurement_bac_officer" || role === "supply_property_officer"
-						? role
-						: "supply_property_officer",
-			}
-		}
-		if (legacyRoleBucket === "enduser") {
-			return {
-				...enduserSnapshot,
-				role: "department_user",
-				enduserMenuData,
-			}
-		}
-		if (legacyRoleBucket === "accounting") return accountingSnapshot
-
-		if (role === "system_admin") {
-			const roleSections: DashboardRoleSection[] = [
-				{
-					role: "supply_property_officer",
-					title: "Supply and Property",
-					kpis: supplySnapshot.kpis,
-					queues: supplySnapshot.queues,
-				},
-				{
-					role: "department_user",
-					title: "Department User",
-					kpis: enduserSnapshot.kpis,
-					queues: enduserSnapshot.queues,
-				},
-				{
-					role: "accounting_officer",
-					title: "Accounting",
-					kpis: accountingSnapshot.kpis,
-					queues: accountingSnapshot.queues,
-				},
-				inspectionSnapshot,
-			]
-			return {
+		const roleSections: DashboardRoleSection[] = [
+			{
 				role,
-				generatedAt,
-				kpis: [
-					{ key: "catalog_items", label: "Catalog Items", value: Number(itemCount[0]?.total ?? 0) },
-					{
-						key: "submitted_pr",
-						label: "Submitted PR",
-						value: Number(prCounts[0]?.submitted ?? 0),
-						intent: "warn",
-					},
-					{
-						key: "approved_pr",
-						label: "Approved PR",
-						value: Number(prCounts[0]?.approved ?? 0),
-						intent: "good",
-					},
-					{ key: "activity_logs", label: "Activity Logs", value: Number(logCounts[0]?.total ?? 0) },
-				],
-				queues: [
-					{
-						key: "approval_sequence",
-						title: "Approval Sequence",
-						count: Number(approvalCounts[0]?.inReview ?? 0),
-						href: "/superadmin/approval-sequence",
-						description: "Role-based approval routing status.",
-					},
-					{
-						key: "audit_trails",
-						title: "Audit Trails",
-						count: Number(logCounts[0]?.total ?? 0),
-						href: "/superadmin/audit-trails",
-						description: "System-wide activities and events.",
-					},
-				],
-				rankings,
-				depreciationMonthly,
-				roleSections,
-				myRecentActivity: [],
-				myActionRequired: [],
-			}
-		}
+				title: "Supply and Property",
+				kpis: supplySnapshot.kpis,
+				queues: supplySnapshot.queues,
+			},
+			{
+				role,
+				title: "Department User",
+				kpis: enduserSnapshot.kpis,
+				queues: enduserSnapshot.queues,
+			},
+			{
+				role,
+				title: "Accounting",
+				kpis: accountingSnapshot.kpis,
+				queues: accountingSnapshot.queues,
+			},
+			inspectionSnapshot,
+		]
 
-		// inspection fallback
 		return {
-			role: "inspection_officer",
+			role,
 			generatedAt,
-			kpis: inspectionSnapshot.kpis,
-			queues: inspectionSnapshot.queues,
+			kpis: [
+				{ key: "catalog_items", label: "Catalog Items", value: Number(itemCount[0]?.total ?? 0) },
+				{
+					key: "submitted_pr",
+					label: "Submitted PR",
+					value: Number(prCounts[0]?.submitted ?? 0),
+					intent: "warn",
+				},
+				{
+					key: "approved_pr",
+					label: "Approved PR",
+					value: Number(prCounts[0]?.approved ?? 0),
+					intent: "good",
+				},
+				{ key: "activity_logs", label: "Activity Logs", value: Number(logCounts[0]?.total ?? 0) },
+			],
+			queues: [
+				{
+					key: "approval_sequence",
+					title: "Approval Sequence",
+					count: Number(approvalCounts[0]?.inReview ?? 0),
+					href: "/superadmin/approval-sequence",
+					description: "Superadmin approval routing status.",
+				},
+				{
+					key: "audit_trails",
+					title: "Audit Trails",
+					count: Number(logCounts[0]?.total ?? 0),
+					href: "/superadmin/audit-trails",
+					description: "System-wide activities and events.",
+				},
+			],
 			rankings,
+			depreciationMonthly,
+			roleSections,
 			myRecentActivity: [],
 			myActionRequired: [],
 		}

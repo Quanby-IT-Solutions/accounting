@@ -1,8 +1,8 @@
 import {
 	APP_ROLE_DEFAULT_POSITION,
 	APP_ROLE_LABELS,
-	QUANBY_APP_ROLES,
 	defaultAppRole,
+	QUANBY_APP_ROLES,
 	roleHasAnyCapability,
 	roleHasCapability,
 	toAppRole,
@@ -34,7 +34,7 @@ export function extractLegacyAccessRole(user: unknown): LegacyAccessRole | null 
 }
 
 export function extractLegacyAccessRoleOrDefault(user: unknown): LegacyAccessRole {
-	return extractLegacyAccessRole(user) ?? toLegacyAccessRole(defaultAppRole()) ?? "enduser"
+	return extractLegacyAccessRole(user) ?? toLegacyAccessRole(defaultAppRole()) ?? "superadmin"
 }
 
 export function extractUserId(user: unknown): string | null {
@@ -61,7 +61,7 @@ export function canAccessCapability(role: AppRole | null | undefined, capability
 
 export function canAccessAnyCapability(
 	role: AppRole | null | undefined,
-	capabilities: readonly AppCapability[],
+	capabilities: readonly AppCapability[]
 ) {
 	return roleHasAnyCapability(role, capabilities)
 }

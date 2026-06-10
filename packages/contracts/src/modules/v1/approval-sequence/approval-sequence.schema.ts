@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-export const ApprovalDocumentTypeSchema = z.enum(["PR", "RIS", "IAR", "WMR", "LGU_PERMIT", "LGU_BUDGET"])
+export const ApprovalDocumentTypeSchema = z.enum(["PR", "RIS", "IAR", "WMR", "PERMIT", "BUDGET"])
 
 import {
 	APP_ROLES,

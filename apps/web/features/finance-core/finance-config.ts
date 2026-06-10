@@ -229,7 +229,3 @@ export const FINANCE_MODULES: FinanceModuleConfig[] = [
 		],
 	},
 ]
-
-export function getFinanceModuleBySlug(slug: string) {
-	return FINANCE_MODULES.find(module => module.slug === slug)
-}

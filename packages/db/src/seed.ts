@@ -91,7 +91,7 @@ async function bootstrap() {
 		username: "admin",
 		role: "super_administrator",
 		position: "Platform Super Administrator",
-		userType: "Admin",
+		userType: "SuperAdmin",
 		isAdmin: true,
 		emailVerified: true,
 		mustChangePassword: false,

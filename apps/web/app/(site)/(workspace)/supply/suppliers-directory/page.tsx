@@ -1,0 +1,675 @@
+"use client"
+
+import { useMemo, useState } from "react"
+import {
+	Add01Icon,
+	Building03Icon,
+	Delete02Icon,
+	Edit02Icon,
+	Mail01Icon,
+	SearchIcon,
+	SmartPhone01Icon,
+	UserAccountIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Badge } from "@/core/components/ui/badge"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
+import { Input } from "@/core/components/ui/input"
+import {
+	useCreateSupplierMutation,
+	useDeleteSupplierMutation,
+	useSuppliersQuery,
+	useUpdateSupplierMutation,
+} from "@/features/gam/suppliers/api/use-suppliers"
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+type SupplierStatus = "Active" | "Inactive" | "Blacklisted"
+
+type SupplierFormData = {
+	name: string
+	tin: string
+	philgepsNo: string
+	address: string
+	contactPerson: string
+	contactNo: string
+	email: string
+	category: string
+	status: SupplierStatus
+	notes: string
+}
+
+const EMPTY_FORM: SupplierFormData = {
+	name: "",
+	tin: "",
+	philgepsNo: "",
+	address: "",
+	contactPerson: "",
+	contactNo: "",
+	email: "",
+	category: "",
+	status: "Active",
+	notes: "",
+}
+
+const SUPPLIER_CATEGORIES = [
+	"Office Supplies",
+	"Information Technology",
+	"Equipment & Machinery",
+	"Medical & Dental",
+	"Construction & Maintenance",
+	"Food & Catering",
+	"Printing & Publishing",
+	"Transportation",
+	"Security Services",
+	"Janitorial Services",
+	"Other",
+]
+
+const STATUS_COLORS: Record<SupplierStatus, string> = {
+	Active: "bg-emerald-100 text-emerald-800",
+	Inactive: "bg-slate-100 text-slate-600",
+	Blacklisted: "bg-red-100 text-red-800",
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
+
+export default function Page() {
+	const [search, setSearch] = useState("")
+	const [statusFilter, setStatusFilter] = useState<"All" | SupplierStatus>("All")
+	const [categoryFilter, setCategoryFilter] = useState("All")
+	const [page, setPage] = useState(1)
+	const PAGE_SIZE = 15
+
+	// Modal states
+	const [formOpen, setFormOpen] = useState(false)
+	const [deleteOpen, setDeleteOpen] = useState(false)
+	const [editingId, setEditingId] = useState<number | null>(null)
+	const [deletingId, setDeletingId] = useState<number | null>(null)
+	const [form, setForm] = useState<SupplierFormData>(EMPTY_FORM)
+	const [formError, setFormError] = useState("")
+
+	const { data: suppliers = [], isLoading } = useSuppliersQuery()
+	const createMutation = useCreateSupplierMutation()
+	const updateMutation = useUpdateSupplierMutation()
+	const deleteMutation = useDeleteSupplierMutation()
+
+	// ─── Derived data ──────────────────────────────────────────────────────────
+
+	const categories = useMemo(() => {
+		const cats = new Set(suppliers.map(s => s.category).filter(Boolean) as string[])
+		return ["All", ...Array.from(cats).sort()]
+	}, [suppliers])
+
+	const filtered = useMemo(() => {
+		let rows = suppliers
+		if (search.trim()) {
+			const q = search.toLowerCase()
+			rows = rows.filter(
+				s =>
+					s.name.toLowerCase().includes(q) ||
+					(s.tin ?? "").toLowerCase().includes(q) ||
+					(s.philgepsNo ?? "").toLowerCase().includes(q) ||
+					(s.contactPerson ?? "").toLowerCase().includes(q) ||
+					(s.email ?? "").toLowerCase().includes(q) ||
+					(s.address ?? "").toLowerCase().includes(q)
+			)
+		}
+		if (statusFilter !== "All") rows = rows.filter(s => s.status === statusFilter)
+		if (categoryFilter !== "All") rows = rows.filter(s => s.category === categoryFilter)
+		return rows
+	}, [suppliers, search, statusFilter, categoryFilter])
+
+	const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+	const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+	const counts = useMemo(
+		() => ({
+			total: suppliers.length,
+			active: suppliers.filter(s => s.status === "Active").length,
+			inactive: suppliers.filter(s => s.status === "Inactive").length,
+			blacklisted: suppliers.filter(s => s.status === "Blacklisted").length,
+		}),
+		[suppliers]
+	)
+
+	// ─── Handlers ─────────────────────────────────────────────────────────────
+
+	function openCreate() {
+		setEditingId(null)
+		setForm(EMPTY_FORM)
+		setFormError("")
+		setFormOpen(true)
+	}
+
+	function openEdit(supplier: (typeof suppliers)[number]) {
+		setEditingId(supplier.id)
+		setForm({
+			name: supplier.name,
+			tin: supplier.tin ?? "",
+			philgepsNo: supplier.philgepsNo ?? "",
+			address: supplier.address ?? "",
+			contactPerson: supplier.contactPerson ?? "",
+			contactNo: supplier.contactNo ?? "",
+			email: supplier.email ?? "",
+			category: supplier.category ?? "",
+			status: (supplier.status as SupplierStatus) ?? "Active",
+			notes: supplier.notes ?? "",
+		})
+		setFormError("")
+		setFormOpen(true)
+	}
+
+	function openDelete(id: number) {
+		setDeletingId(id)
+		setDeleteOpen(true)
+	}
+
+	function setField<K extends keyof SupplierFormData>(key: K, value: SupplierFormData[K]) {
+		setForm(prev => ({ ...prev, [key]: value }))
+	}
+
+	async function handleSubmit() {
+		if (!form.name.trim()) {
+			setFormError("Supplier name is required.")
+			return
+		}
+		setFormError("")
+		const payload = {
+			name: form.name.trim(),
+			tin: form.tin.trim() || undefined,
+			philgepsNo: form.philgepsNo.trim() || undefined,
+			address: form.address.trim() || undefined,
+			contactPerson: form.contactPerson.trim() || undefined,
+			contactNo: form.contactNo.trim() || undefined,
+			email: form.email.trim() || undefined,
+			category: form.category.trim() || undefined,
+			status: form.status,
+			notes: form.notes.trim() || undefined,
+		}
+		if (editingId !== null) {
+			await updateMutation.mutateAsync({ id: editingId, ...payload })
+		} else {
+			await createMutation.mutateAsync(payload)
+		}
+		setFormOpen(false)
+	}
+
+	async function handleDelete() {
+		if (deletingId === null) return
+		await deleteMutation.mutateAsync({ id: deletingId })
+		setDeleteOpen(false)
+	}
+
+	const isSaving = createMutation.isPending || updateMutation.isPending
+
+	// ─── Render ───────────────────────────────────────────────────────────────
+
+	return (
+		<PsmsModulePage
+			title="Suppliers Directory"
+			description="Manage your list of accredited suppliers, vendors, and service providers."
+			headerChildren={
+				<Button onClick={openCreate} size="sm" className="gap-1.5">
+					<HugeiconsIcon icon={Add01Icon} className="size-4" />
+					Add Supplier
+				</Button>
+			}
+		>
+			<div className="space-y-4">
+				{/* ── Metric cards ─────────────────────────────────────────────── */}
+				<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+					{(
+						[
+							{ label: "Total Suppliers", value: counts.total, color: "text-slate-700" },
+							{ label: "Active", value: counts.active, color: "text-emerald-600" },
+							{ label: "Inactive", value: counts.inactive, color: "text-slate-500" },
+							{ label: "Blacklisted", value: counts.blacklisted, color: "text-red-600" },
+						] as const
+					).map(card => (
+						<div key={card.label} className="rounded-lg border bg-white px-4 py-3 shadow-xs">
+							<p className="text-xs text-slate-500">{card.label}</p>
+							<p className={`mt-0.5 text-2xl font-bold tabular-nums ${card.color}`}>{card.value}</p>
+						</div>
+					))}
+				</div>
+
+				{/* ── Filters ──────────────────────────────────────────────────── */}
+				<div className="flex flex-wrap items-center gap-2">
+					<div className="relative min-w-52 flex-1">
+						<HugeiconsIcon
+							icon={SearchIcon}
+							className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400"
+						/>
+						<Input
+							className="pl-8"
+							placeholder="Search name, TIN, PhilGEPS, email…"
+							value={search}
+							onChange={e => {
+								setSearch(e.target.value)
+								setPage(1)
+							}}
+						/>
+					</div>
+
+					{/* Status filter */}
+					<div className="flex gap-1 rounded-lg border bg-white p-1">
+						{(["All", "Active", "Inactive", "Blacklisted"] as const).map(s => (
+							<button
+								key={s}
+								onClick={() => {
+									setStatusFilter(s)
+									setPage(1)
+								}}
+								className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+									statusFilter === s ? "bg-primary text-white" : "text-slate-500 hover:bg-slate-100"
+								}`}
+							>
+								{s}
+							</button>
+						))}
+					</div>
+
+					{/* Category filter */}
+					<select
+						className="focus:ring-primary/20 h-8 rounded-lg border bg-white px-2.5 text-sm text-slate-700 outline-none focus:ring-2"
+						value={categoryFilter}
+						onChange={e => {
+							setCategoryFilter(e.target.value)
+							setPage(1)
+						}}
+					>
+						{categories.map(c => (
+							<option key={c} value={c}>
+								{c}
+							</option>
+						))}
+					</select>
+				</div>
+
+				{/* ── Table ────────────────────────────────────────────────────── */}
+				<div className="overflow-hidden rounded-lg border bg-white shadow-xs">
+					{isLoading ? (
+						<div className="flex items-center justify-center py-20 text-sm text-slate-400">
+							Loading suppliers…
+						</div>
+					) : filtered.length === 0 ? (
+						<div className="flex flex-col items-center justify-center gap-2 py-20 text-slate-400">
+							<HugeiconsIcon icon={Building03Icon} className="size-10 opacity-30" />
+							<p className="text-sm">No suppliers found.</p>
+							{search && (
+								<button
+									onClick={() => setSearch("")}
+									className="text-primary text-xs hover:underline"
+								>
+									Clear search
+								</button>
+							)}
+						</div>
+					) : (
+						<>
+							<div className="overflow-x-auto">
+								<table className="min-w-full text-sm">
+									<thead className="border-b bg-gray-50">
+										<tr>
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+												Supplier
+											</th>
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+												TIN / PhilGEPS
+											</th>
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+												Contact
+											</th>
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+												Category
+											</th>
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+												Status
+											</th>
+											<th className="px-4 py-3 text-center text-xs font-semibold tracking-wide text-slate-500 uppercase">
+												Actions
+											</th>
+										</tr>
+									</thead>
+									<tbody className="divide-y divide-gray-100">
+										{paginated.map(s => (
+											<tr key={s.id} className="transition-colors hover:bg-slate-50/60">
+												<td className="px-4 py-3">
+													<p className="font-medium text-slate-800">{s.name}</p>
+													{s.address && (
+														<p className="mt-0.5 line-clamp-1 text-xs text-slate-400">
+															{s.address}
+														</p>
+													)}
+												</td>
+												<td className="px-4 py-3">
+													{s.tin && (
+														<p className="text-xs text-slate-600">
+															<span className="font-medium text-slate-400">TIN</span> {s.tin}
+														</p>
+													)}
+													{s.philgepsNo && (
+														<p className="text-xs text-slate-600">
+															<span className="font-medium text-slate-400">PhilGEPS</span>{" "}
+															{s.philgepsNo}
+														</p>
+													)}
+													{!s.tin && !s.philgepsNo && (
+														<span className="text-xs text-slate-300 italic">—</span>
+													)}
+												</td>
+												<td className="px-4 py-3">
+													{s.contactPerson && (
+														<p className="flex items-center gap-1 text-xs text-slate-600">
+															<HugeiconsIcon
+																icon={UserAccountIcon}
+																className="size-3 shrink-0 text-slate-400"
+															/>
+															{s.contactPerson}
+														</p>
+													)}
+													{s.contactNo && (
+														<p className="flex items-center gap-1 text-xs text-slate-600">
+															<HugeiconsIcon
+																icon={SmartPhone01Icon}
+																className="size-3 shrink-0 text-slate-400"
+															/>
+															{s.contactNo}
+														</p>
+													)}
+													{s.email && (
+														<p className="flex items-center gap-1 text-xs text-slate-600">
+															<HugeiconsIcon
+																icon={Mail01Icon}
+																className="size-3 shrink-0 text-slate-400"
+															/>
+															{s.email}
+														</p>
+													)}
+													{!s.contactPerson && !s.contactNo && !s.email && (
+														<span className="text-xs text-slate-300 italic">—</span>
+													)}
+												</td>
+												<td className="px-4 py-3">
+													{s.category ? (
+														<span className="rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+															{s.category}
+														</span>
+													) : (
+														<span className="text-xs text-slate-300 italic">—</span>
+													)}
+												</td>
+												<td className="px-4 py-3">
+													<span
+														className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_COLORS[s.status as SupplierStatus] ?? "bg-slate-100 text-slate-600"}`}
+													>
+														{s.status}
+													</span>
+												</td>
+												<td className="px-4 py-3">
+													<div className="flex items-center justify-center gap-1">
+														<button
+															onClick={() => openEdit(s)}
+															className="rounded p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+															title="Edit"
+														>
+															<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+														</button>
+														<button
+															onClick={() => openDelete(s.id)}
+															className="rounded p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+															title="Delete"
+														>
+															<HugeiconsIcon icon={Delete02Icon} className="size-4" />
+														</button>
+													</div>
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+
+							{/* Pagination */}
+							{totalPages > 1 && (
+								<div className="flex items-center justify-between border-t px-4 py-2.5">
+									<p className="text-xs text-slate-500">
+										Showing{" "}
+										<span className="font-medium">
+											{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filtered.length)}
+										</span>{" "}
+										of <span className="font-medium">{filtered.length}</span>
+									</p>
+									<div className="flex items-center gap-1">
+										<button
+											onClick={() => setPage(p => Math.max(1, p - 1))}
+											disabled={page === 1}
+											className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+										>
+											← Prev
+										</button>
+										{Array.from({ length: Math.min(totalPages, 7) }, (_, i) => i + 1).map(p => (
+											<button
+												key={p}
+												onClick={() => setPage(p)}
+												className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
+													p === page ? "bg-primary text-white" : "text-slate-500 hover:bg-slate-100"
+												}`}
+											>
+												{p}
+											</button>
+										))}
+										<button
+											onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+											disabled={page === totalPages}
+											className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+										>
+											Next →
+										</button>
+									</div>
+								</div>
+							)}
+						</>
+					)}
+				</div>
+			</div>
+
+			{/* ── Add / Edit Modal ───────────────────────────────────────────────── */}
+			<Dialog open={formOpen} onOpenChange={setFormOpen}>
+				<DialogContent className="max-w-2xl">
+					<DialogHeader>
+						<DialogTitle>{editingId ? "Edit Supplier" : "Add New Supplier"}</DialogTitle>
+						<DialogDescription>
+							{editingId
+								? "Update the supplier details below."
+								: "Fill in the details to register a new supplier."}
+						</DialogDescription>
+					</DialogHeader>
+
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						{/* Name */}
+						<div className="sm:col-span-2">
+							<label className="mb-1 block text-xs font-medium text-slate-700">
+								Supplier Name <span className="text-red-500">*</span>
+							</label>
+							<Input
+								placeholder="e.g. ABC Trading Corporation"
+								value={form.name}
+								onChange={e => setField("name", e.target.value)}
+							/>
+						</div>
+
+						{/* TIN */}
+						<div>
+							<label className="mb-1 block text-xs font-medium text-slate-700">
+								TIN (Tax ID Number)
+							</label>
+							<Input
+								placeholder="e.g. 123-456-789-000"
+								value={form.tin}
+								onChange={e => setField("tin", e.target.value)}
+							/>
+						</div>
+
+						{/* PhilGEPS */}
+						<div>
+							<label className="mb-1 block text-xs font-medium text-slate-700">
+								PhilGEPS Registration No.
+							</label>
+							<Input
+								placeholder="e.g. 1234567"
+								value={form.philgepsNo}
+								onChange={e => setField("philgepsNo", e.target.value)}
+							/>
+						</div>
+
+						{/* Address */}
+						<div className="sm:col-span-2">
+							<label className="mb-1 block text-xs font-medium text-slate-700">Address</label>
+							<Input
+								placeholder="e.g. 123 Quezon Ave., Quezon City"
+								value={form.address}
+								onChange={e => setField("address", e.target.value)}
+							/>
+						</div>
+
+						{/* Contact Person */}
+						<div>
+							<label className="mb-1 block text-xs font-medium text-slate-700">
+								Contact Person
+							</label>
+							<Input
+								placeholder="e.g. Juan dela Cruz"
+								value={form.contactPerson}
+								onChange={e => setField("contactPerson", e.target.value)}
+							/>
+						</div>
+
+						{/* Contact No */}
+						<div>
+							<label className="mb-1 block text-xs font-medium text-slate-700">
+								Contact Number
+							</label>
+							<Input
+								placeholder="e.g. 09XX-XXX-XXXX"
+								value={form.contactNo}
+								onChange={e => setField("contactNo", e.target.value)}
+							/>
+						</div>
+
+						{/* Email */}
+						<div>
+							<label className="mb-1 block text-xs font-medium text-slate-700">Email Address</label>
+							<Input
+								type="email"
+								placeholder="e.g. supplier@company.com"
+								value={form.email}
+								onChange={e => setField("email", e.target.value)}
+							/>
+						</div>
+
+						{/* Category */}
+						<div>
+							<label className="mb-1 block text-xs font-medium text-slate-700">Category</label>
+							<select
+								className="border-input focus:ring-primary/20 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm text-slate-700 outline-none focus:ring-2"
+								value={form.category}
+								onChange={e => setField("category", e.target.value)}
+							>
+								<option value="">— Select category —</option>
+								{SUPPLIER_CATEGORIES.map(c => (
+									<option key={c} value={c}>
+										{c}
+									</option>
+								))}
+							</select>
+						</div>
+
+						{/* Status */}
+						<div>
+							<label className="mb-1 block text-xs font-medium text-slate-700">Status</label>
+							<select
+								className="border-input focus:ring-primary/20 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm text-slate-700 outline-none focus:ring-2"
+								value={form.status}
+								onChange={e => setField("status", e.target.value as SupplierStatus)}
+							>
+								<option value="Active">Active</option>
+								<option value="Inactive">Inactive</option>
+								<option value="Blacklisted">Blacklisted</option>
+							</select>
+						</div>
+
+						{/* Notes */}
+						<div className="sm:col-span-2">
+							<label className="mb-1 block text-xs font-medium text-slate-700">Notes</label>
+							<textarea
+								rows={2}
+								placeholder="Optional remarks or notes about this supplier."
+								value={form.notes}
+								onChange={e => setField("notes", e.target.value)}
+								className="border-input focus:ring-primary/20 w-full resize-none rounded-lg border bg-transparent px-2.5 py-1.5 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:ring-2"
+							/>
+						</div>
+					</div>
+
+					{formError && <p className="text-xs text-red-600">{formError}</p>}
+
+					<DialogFooter>
+						<DialogClose
+							render={
+								<Button variant="outline" size="sm">
+									Cancel
+								</Button>
+							}
+						/>
+						<Button size="sm" onClick={handleSubmit} disabled={isSaving}>
+							{isSaving ? "Saving…" : editingId ? "Save Changes" : "Add Supplier"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			{/* ── Delete Confirm Modal ───────────────────────────────────────────── */}
+			<Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+				<DialogContent className="max-w-sm">
+					<DialogHeader>
+						<DialogTitle>Delete Supplier</DialogTitle>
+						<DialogDescription>
+							Are you sure you want to remove this supplier from the directory? This action cannot
+							be undone.
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<DialogClose
+							render={
+								<Button variant="outline" size="sm">
+									Cancel
+								</Button>
+							}
+						/>
+						<Button
+							size="sm"
+							variant="destructive"
+							onClick={handleDelete}
+							disabled={deleteMutation.isPending}
+						>
+							{deleteMutation.isPending ? "Deleting…" : "Delete"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</PsmsModulePage>
+	)
+}
