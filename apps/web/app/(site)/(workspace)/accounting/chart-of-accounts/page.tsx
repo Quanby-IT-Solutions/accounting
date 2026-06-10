@@ -1,260 +1,319 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import type { Route } from "next"
-import Link from "next/link"
 import {
-	CheckmarkCircle02Icon,
-	File01Icon,
-	Search01Icon,
-	TimeQuarterPassIcon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+	SetupModulePage,
+	type SetupRecord,
+	type SetupRequirement,
+} from "../components/setup-module-page"
 
-import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Badge } from "@/core/components/ui/badge"
-import { Button } from "@/core/components/ui/button"
-import { Input } from "@/core/components/ui/input"
-import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+const REQUIRED_ACCOUNT_CODES = [
+	"1010",
+	"1020",
+	"1100",
+	"1300",
+	"2100",
+	"4000",
+	"4020",
+	"4030",
+	"5000",
+]
 
-const moduleSlug = "chart-of-accounts"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const records: SetupRecord[] = [
+	{
+		id: "coa-1010",
+		referenceNo: "COA-2026-0001",
+		status: "Active",
+		accountCode: "1010",
+		accountName: "Cash on Hand - POS",
+		accountType: "Asset",
+		normalBalance: "Debit",
+		postingUse: "Cash sale debit and cashier accountability",
+		taxMapping: "None",
+		isPostingAccount: "Yes",
+		requiredUse: "Cash sales",
+		notes: "Used by POS cash tenders and X Reading accountability.",
+	},
+	{
+		id: "coa-1020",
+		referenceNo: "COA-2026-0002",
+		status: "Active",
+		accountCode: "1020",
+		accountName: "Cash in Bank",
+		accountType: "Asset",
+		normalBalance: "Debit",
+		postingUse: "Bank deposits, card settlements, and treasury",
+		taxMapping: "None",
+		isPostingAccount: "Yes",
+		requiredUse: "Bank and treasury",
+		notes: "Used by bank transfer, card settlement, and reconciliation.",
+	},
+	{
+		id: "coa-1100",
+		referenceNo: "COA-2026-0003",
+		status: "Active",
+		accountCode: "1100",
+		accountName: "Accounts Receivable - Trade",
+		accountType: "Asset",
+		normalBalance: "Debit",
+		postingUse: "Credit sales and collections",
+		taxMapping: "None",
+		isPostingAccount: "Yes",
+		requiredUse: "AR control",
+		notes: "Customer subsidiary ledger required.",
+	},
+	{
+		id: "coa-1300",
+		referenceNo: "COA-2026-0004",
+		status: "Active",
+		accountCode: "1300",
+		accountName: "Inventory",
+		accountType: "Asset",
+		normalBalance: "Debit",
+		postingUse: "Inventory item purchases and returns",
+		taxMapping: "None",
+		isPostingAccount: "Yes",
+		requiredUse: "Inventory control",
+		notes: "Mapped to stock products.",
+	},
+	{
+		id: "coa-2100",
+		referenceNo: "COA-2026-0005",
+		status: "Active",
+		accountCode: "2100",
+		accountName: "Output VAT Payable",
+		accountType: "Liability",
+		normalBalance: "Credit",
+		postingUse: "Output VAT credit and reversal",
+		taxMapping: "VAT12",
+		isPostingAccount: "Yes",
+		requiredUse: "Output VAT",
+		notes: "Required by VAT tax configurations.",
+	},
+	{
+		id: "coa-4000",
+		referenceNo: "COA-2026-0006",
+		status: "Active",
+		accountCode: "4000",
+		accountName: "Sales Revenue",
+		accountType: "Income",
+		normalBalance: "Credit",
+		postingUse: "Product sales revenue",
+		taxMapping: "VATable and non-VAT sales",
+		isPostingAccount: "Yes",
+		requiredUse: "Sales revenue",
+		notes: "Default sales account for products.",
+	},
+	{
+		id: "coa-4020",
+		referenceNo: "COA-2026-0007",
+		status: "Active",
+		accountCode: "4020",
+		accountName: "Sales Returns",
+		accountType: "Contra Income",
+		normalBalance: "Debit",
+		postingUse: "Refunds and returns",
+		taxMapping: "VAT reversal",
+		isPostingAccount: "Yes",
+		requiredUse: "Returns",
+		notes: "Used by refunds and sales returns.",
+	},
+	{
+		id: "coa-4030",
+		referenceNo: "COA-2026-0008",
+		status: "Active",
+		accountCode: "4030",
+		accountName: "Sales Discounts",
+		accountType: "Contra Income",
+		normalBalance: "Debit",
+		postingUse: "Statutory and promotional discounts",
+		taxMapping: "Discount VAT impact",
+		isPostingAccount: "Yes",
+		requiredUse: "Discounts",
+		notes: "Accountant review required for statutory discount treatment.",
+	},
+	{
+		id: "coa-5000",
+		referenceNo: "COA-2026-0009",
+		status: "Active",
+		accountCode: "5000",
+		accountName: "Cost of Sales",
+		accountType: "Expense",
+		normalBalance: "Debit",
+		postingUse: "COGS posting for inventory items",
+		taxMapping: "None",
+		isPostingAccount: "Yes",
+		requiredUse: "COGS",
+		notes: "Mapped to stock products.",
+	},
+]
 
-function parseNumeric(value: string | undefined) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
-}
-
-function formatCurrency(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return `PHP ${amount.toLocaleString("en-PH", {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	})}`
-}
-
-function formatNumber(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return amount.toLocaleString("en-PH")
-}
-
-function formatCellValue(value: string | undefined, format: AccountingColumnFormat = "text") {
-	if (!value) return "-"
-	if (format === "currency") return formatCurrency(value)
-	if (format === "number") return formatNumber(value)
-	return value
-}
-
-function getStatusChipClass(status: string) {
-	const normalized = status.trim().toLowerCase()
-
-	if (["active", "paid", "posted", "generated", "completed"].includes(normalized)) {
-		return "bg-primary/10 text-primary"
-	}
-	if (["reviewed", "filed", "exported", "closed"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
-	}
-	if (["voided", "refunded", "failed", "archived"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
-	}
-
-	return "bg-slate-100 text-slate-700"
-}
-
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
+function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
+	const activeCodes = new Set(
+		rows.filter(row => row.status === "Active").map(row => row.accountCode)
+	)
+	const missing = REQUIRED_ACCOUNT_CODES.filter(code => !activeCodes.has(code))
+	return [
+		{
+			label: "Required system accounts",
+			detail:
+				missing.length === 0
+					? "All required POS posting accounts are active."
+					: `Missing ${missing.join(", ")}.`,
+			met: missing.length === 0,
+		},
+		{
+			label: "Posting accounts enabled",
+			detail: "Required accounts are marked as posting accounts.",
+			met: REQUIRED_ACCOUNT_CODES.every(code =>
+				rows.some(row => row.accountCode === code && row.isPostingAccount === "Yes")
+			),
+		},
+		{
+			label: "Normal balances assigned",
+			detail: "Every active account has debit or credit normal balance.",
+			met: rows.filter(row => row.status === "Active").every(row => Boolean(row.normalBalance)),
+		},
+		{
+			label: "Tax mapping account available",
+			detail: "Output VAT account is active for tax configuration.",
+			met: rows.some(row => row.accountCode === "2100" && row.status === "Active"),
+		},
+	]
 }
 
 export default function ChartOfAccountsPage() {
-	const { data: session, isPending } = authClient.useSession()
-	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState("All")
-
-	if (!accountingModule) {
-		return null
-	}
-
-	const breadcrumbs = [
-		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby POS + Accounting", href: "/accounting" },
-		{
-			label: accountingModule.category,
-			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
-		},
-		{ label: accountingModule.shortTitle },
-	]
-
-	const visibleRows = useMemo(() => {
-		const query = search.trim().toLowerCase()
-		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch = query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			return matchesSearch && matchesStatus
-		})
-	}, [search, statusFilter])
-
-	const metricValues = useMemo(
-		() =>
-			accountingModule.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = accountingModule.defaultRows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
-
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = accountingModule.defaultRows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
-
-				return { ...metric, value: accountingModule.defaultRows.length }
-			}),
-		[]
-	)
-
-	if (isPending) {
-		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
-				<ModuleLoadingSkeleton />
-			</PsmsModulePage>
-		)
-	}
-
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
-		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
-					You do not have access to this accounting page.
-				</div>
-			</PsmsModulePage>
-		)
-	}
-
 	return (
-		<PsmsModulePage
-			title={accountingModule.title}
-			description={accountingModule.description}
-			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{accountingModule.category}</Badge>
-					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
-				</div>
-			}
-		>
-			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon}
-									className="size-5"
-								/>
-							}
-						/>
-					))}
-				</div>
-
-				<div className="rounded-lg border bg-white p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex flex-wrap gap-2">
-							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
-								<Button
-									key={status}
-									type="button"
-									variant={statusFilter === status ? "default" : "outline"}
-									size="sm"
-									onClick={() => setStatusFilter(status)}
-								>
-									{status}
-								</Button>
-							))}
-						</div>
-						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
-							<Input
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-								className="pl-9"
-							/>
-						</div>
-					</div>
-
-					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-[880px] text-sm">
-							<thead>
-								<tr className="border-b bg-muted/60 text-left">
-									{accountingModule.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
-									))}
-									<th className="px-3 py-2 font-semibold">Status</th>
-								</tr>
-							</thead>
-							<tbody>
-								{visibleRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{accountingModule.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">{formatCellValue(row[column.key], column.format)}</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">{formatCellValue(row[column.subKey])}</div>
-												) : null}
-											</td>
-										))}
-										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}>
-												{row.status}
-											</span>
-										</td>
-									</tr>
-								))}
-								{visibleRows.length === 0 ? (
-									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={accountingModule.columns.length + 1}>
-											No records match the current filters.
-										</td>
-									</tr>
-								) : null}
-							</tbody>
-						</table>
-					</div>
-				</div>
-
-				{accountingModule.linkedPages.length > 0 ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{accountingModule.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="rounded-md border p-3 text-sm transition hover:bg-muted/60"
-								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? <div className="text-muted-foreground mt-1 text-xs">{link.note}</div> : null}
-								</Link>
-							))}
-						</div>
-					</div>
-				) : null}
-			</div>
-		</PsmsModulePage>
+		<SetupModulePage
+			title="Chart of Accounts"
+			shortTitle="Account"
+			description="Maintain posting accounts used by POS sales, VAT, receivables, inventory, discounts, refunds, and books."
+			category="Setup"
+			accessCapability="setup.chart_of_accounts"
+			prefix="COA"
+			records={records}
+			showOnboardingRecords
+			columns={[
+				{ key: "accountCode", label: "Account", subKey: "accountName" },
+				{ key: "accountType", label: "Class", subKey: "normalBalance" },
+				{ key: "postingUse", label: "Posting Use", subKey: "requiredUse" },
+				{ key: "taxMapping", label: "Tax Mapping" },
+				{ key: "isPostingAccount", label: "Posting" },
+			]}
+			fields={[
+				{ key: "accountCode", label: "Account Code", required: true },
+				{ key: "accountName", label: "Account Name", required: true },
+				{
+					key: "accountType",
+					label: "Account Class",
+					type: "select",
+					required: true,
+					options: ["Asset", "Liability", "Equity", "Income", "Expense", "Contra Income"],
+				},
+				{
+					key: "normalBalance",
+					label: "Normal Balance",
+					type: "select",
+					required: true,
+					options: ["Debit", "Credit"],
+				},
+				{ key: "postingUse", label: "Posting Use", required: true },
+				{ key: "taxMapping", label: "Tax Mapping" },
+				{
+					key: "isPostingAccount",
+					label: "Posting Account",
+					type: "select",
+					options: ["Yes", "No"],
+					required: true,
+				},
+				{ key: "requiredUse", label: "Required Use" },
+				{ key: "notes", label: "Notes", type: "textarea" },
+			]}
+			metrics={rows => [
+				{ label: "Accounts", value: String(rows.length), detail: "Total chart records." },
+				{
+					label: "Active",
+					value: String(rows.filter(row => row.status === "Active").length),
+					detail: "Accounts available for posting.",
+				},
+				{
+					label: "System Accounts",
+					value: `${REQUIRED_ACCOUNT_CODES.filter(code => rows.some(row => row.accountCode === code && row.status === "Active")).length}/${REQUIRED_ACCOUNT_CODES.length}`,
+					detail: "Required setup account coverage.",
+				},
+				{
+					label: "Review Items",
+					value: String(rows.filter(row => row.status === "For Review").length),
+					detail: "Accounts waiting for accountant review.",
+				},
+			]}
+			requirements={buildRequirements}
+			previewSections={[
+				{
+					title: "Account Setup",
+					fields: ["accountCode", "accountName", "accountType", "normalBalance"],
+				},
+				{
+					title: "Posting Control",
+					fields: ["postingUse", "requiredUse", "taxMapping", "isPostingAccount", "notes"],
+				},
+			]}
+			validationNotes={[
+				"Account code and account name are required.",
+				"Account code must be unique within the company.",
+				"Required system accounts cannot be archived while mapped.",
+			]}
+			auditEvents={[
+				"Create, edit, activate, archive, and restore accounts.",
+				"Required mapping changes and blocked deactivation attempts.",
+				"Chart export for accountant review.",
+			]}
+			seedNotes={[
+				"Seed includes required POS, VAT, inventory, AR, discount, return, and COGS accounts.",
+				"Seed accounts use active posting flags and normal balances.",
+				"Review state is available through the Sales Discounts account.",
+			]}
+			linkedActions={[
+				{
+					label: "Tax Configuration",
+					href: "/accounting/tax-configuration",
+					note: "Map VAT codes to Output VAT.",
+				},
+				{
+					label: "Products and Services",
+					href: "/accounting/products-services",
+					note: "Assign sales, inventory, and COGS accounts.",
+				},
+				{
+					label: "Accounting Engine",
+					href: "/accounting/accounting-engine",
+					note: "Generate journal batches from mapped accounts.",
+				},
+			]}
+			defaultDraft={{
+				status: "Draft",
+				normalBalance: "Debit",
+				isPostingAccount: "Yes",
+				taxMapping: "None",
+			}}
+			onboardingDefaultDraft={{
+				status: "Active",
+				accountCode: "4010",
+				accountName: "Service Revenue",
+				accountType: "Income",
+				normalBalance: "Credit",
+				postingUse: "Service sales revenue",
+				taxMapping: "VATable and non-VAT sales",
+				isPostingAccount: "Yes",
+				requiredUse: "Service revenue",
+				notes: "Optional starter account for service items and implementation fees.",
+			}}
+			validateDraft={(draft, rows) => {
+				const duplicate = rows.some(
+					row => row.accountCode === draft.accountCode && row.id !== draft.id
+				)
+				if (duplicate) return "Account code must be unique."
+				return null
+			}}
+		/>
 	)
 }

@@ -1,0 +1,1126 @@
+"use client"
+
+import { useEffect, useMemo, useState, type ReactNode } from "react"
+import Image from "next/image"
+import Link from "next/link"
+import { usePathname, useRouter } from "next/navigation"
+import {
+	ArrowLeft01Icon,
+	ArrowRight01Icon,
+	CheckmarkCircle02Icon,
+	File01Icon,
+	Search01Icon,
+	TimeQuarterPassIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import type { AppCapability } from "@repo/contracts"
+
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Badge } from "@/core/components/ui/badge"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
+import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
+import { Textarea } from "@/core/components/ui/textarea"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { authClient } from "@/services/better-auth/auth-client"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import {
+	ModuleMetricCard,
+	ModulePagination,
+	ModuleTableShell,
+} from "@/features/gam/components/module-primitives"
+
+import { useSetupOnboardingMode } from "./setup-onboarding-context"
+
+export type SetupRecord = {
+	id: string
+	referenceNo: string
+	status: string
+	[key: string]: string
+}
+
+export type SetupColumn = {
+	key: string
+	label: string
+	subKey?: string
+	format?: "text" | "currency" | "number" | "status"
+}
+
+export type SetupFormField = {
+	key: string
+	label: string
+	type?: "text" | "textarea" | "select" | "number" | "date"
+	required?: boolean
+	options?: readonly string[]
+	placeholder?: string
+}
+
+export type SetupRequirement = {
+	label: string
+	detail: string
+	met: boolean
+}
+
+export type SetupMetric = {
+	label: string
+	value: string
+	detail: string
+	icon?: ReactNode
+}
+
+export type SetupPreviewSection = {
+	title: string
+	fields: readonly string[]
+}
+
+export type SetupModulePageProps = {
+	title: string
+	shortTitle: string
+	description: string
+	category: string
+	accessCapability: AppCapability
+	prefix: string
+	records: SetupRecord[]
+	columns: SetupColumn[]
+	fields: SetupFormField[]
+	metrics: (records: SetupRecord[]) => SetupMetric[]
+	requirements: SetupRequirement[] | ((records: SetupRecord[]) => SetupRequirement[])
+	previewSections: SetupPreviewSection[]
+	validationNotes: readonly string[]
+	auditEvents: readonly string[]
+	seedNotes: readonly string[]
+	linkedActions?: readonly { label: string; href: string; note: string }[]
+	beforeContent?: ReactNode
+	showOnboardingRecords?: boolean
+	defaultDraft?: Partial<SetupRecord>
+	onboardingDefaultDraft?: Partial<SetupRecord>
+	validateDraft?: (draft: SetupRecord, rows: SetupRecord[]) => string | null
+}
+
+const DEFAULT_STATUSES = ["All", "Draft", "Active", "For Review", "Archived"] as const
+const PAGE_SIZE = 10
+const SETUP_FLOW_STEPS = [
+	{
+		label: "Company",
+		title: "Company Profile",
+		href: "/accounting/company-profile",
+	},
+	{
+		label: "Accounts",
+		title: "Chart of Accounts",
+		href: "/accounting/chart-of-accounts",
+	},
+	{
+		label: "Tax",
+		title: "Tax Configuration",
+		href: "/accounting/tax-configuration",
+	},
+] as const
+
+function parseNumeric(value: string | undefined) {
+	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
+	return Number.isFinite(parsed) ? parsed : 0
+}
+
+function formatCurrency(value: string | number | undefined) {
+	const amount = typeof value === "number" ? value : parseNumeric(value)
+	return new Intl.NumberFormat("en-PH", {
+		style: "currency",
+		currency: "PHP",
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+	}).format(amount)
+}
+
+function formatNumber(value: string | number | undefined) {
+	const amount = typeof value === "number" ? value : parseNumeric(value)
+	return amount.toLocaleString("en-PH")
+}
+
+function formatValue(value: string | undefined, format: SetupColumn["format"] = "text") {
+	if (!value) return "-"
+	if (format === "currency") return formatCurrency(value)
+	if (format === "number") return formatNumber(value)
+	return value
+}
+
+function getStatusChipClass(status: string) {
+	const normalized = status.trim().toLowerCase()
+	if (["active", "complete", "completed", "online", "good standing"].includes(normalized)) {
+		return "bg-emerald-100 text-emerald-700"
+	}
+	if (["for review", "watchlist", "draft"].includes(normalized)) {
+		return "bg-amber-100 text-amber-800"
+	}
+	if (["archived", "inactive", "blocked", "offline"].includes(normalized)) {
+		return "bg-rose-100 text-rose-700"
+	}
+	return "bg-slate-100 text-slate-700"
+}
+
+function makeEmptyDraft(fields: SetupFormField[], status = "Draft") {
+	return fields.reduce<SetupRecord>(
+		(draft, field) => {
+			draft[field.key] = ""
+			return draft
+		},
+		{ id: "", referenceNo: "", status }
+	)
+}
+
+function makeDraft(fields: SetupFormField[], defaultDraft?: Partial<SetupRecord>) {
+	const draft = makeEmptyDraft(fields)
+	for (const [key, value] of Object.entries(defaultDraft ?? {})) {
+		draft[key] = value ?? ""
+	}
+	return draft
+}
+
+function nextReference(prefix: string, rows: SetupRecord[]) {
+	const next = rows.length + 1
+	return `${prefix}-2026-${String(next).padStart(4, "0")}`
+}
+
+function categoryHref(category: string) {
+	return `/accounting?category=${category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
+}
+
+function MetricIcon({ index }: { index: number }) {
+	const icon = index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon
+	return <HugeiconsIcon icon={icon} className="size-5" />
+}
+
+function MiniChecklist({ title, items }: { title: string; items: readonly string[] }) {
+	return (
+		<div className="rounded-lg border bg-white p-4">
+			<h3 className="text-sm font-semibold">{title}</h3>
+			<div className="mt-3 space-y-2">
+				{items.map(item => (
+					<div key={item} className="flex items-start gap-2 text-sm">
+						<span className="bg-primary/10 text-primary mt-0.5 flex size-5 items-center justify-center rounded-full">
+							<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-3.5" />
+						</span>
+						<span className="text-muted-foreground">{item}</span>
+					</div>
+				))}
+			</div>
+		</div>
+	)
+}
+
+export function SetupModulePage({
+	title,
+	shortTitle,
+	description,
+	category,
+	accessCapability,
+	prefix,
+	records,
+	columns,
+	fields,
+	metrics,
+	requirements,
+	previewSections,
+	validationNotes,
+	auditEvents,
+	seedNotes,
+	linkedActions = [],
+	beforeContent,
+	showOnboardingRecords = false,
+	defaultDraft,
+	onboardingDefaultDraft,
+	validateDraft,
+}: SetupModulePageProps) {
+	const { data: session, isPending } = authClient.useSession()
+	const isOnboarding = useSetupOnboardingMode()
+	const pathname = usePathname()
+	const router = useRouter()
+	const draftDefaults = isOnboarding ? (onboardingDefaultDraft ?? defaultDraft) : defaultDraft
+	const [hasMounted, setHasMounted] = useState(false)
+	const currentRole = extractAppRoleOrDefault(session?.user)
+	const [rows, setRows] = useState<SetupRecord[]>(records)
+	const [search, setSearch] = useState("")
+	const [statusFilter, setStatusFilter] = useState<(typeof DEFAULT_STATUSES)[number]>("All")
+	const [page, setPage] = useState(1)
+	const [dialogMode, setDialogMode] = useState<"create" | "edit" | "view" | null>(null)
+	const [selectedRecord, setSelectedRecord] = useState<SetupRecord | null>(null)
+	const [draft, setDraft] = useState<SetupRecord>(() => makeDraft(fields, draftDefaults))
+	const [formError, setFormError] = useState<string | null>(null)
+	const [isCompletingSetup, setIsCompletingSetup] = useState(false)
+
+	const breadcrumbs = [
+		{ label: "Dashboard", href: "/dashboard" },
+		{ label: "Quanby POS + Accounting", href: "/accounting" },
+		{ label: category, href: categoryHref(category) },
+		{ label: shortTitle },
+	]
+
+	const filteredRows = useMemo(() => {
+		const query = search.trim().toLowerCase()
+		return rows.filter(row => {
+			const matchesStatus = statusFilter === "All" || row.status === statusFilter
+			const matchesSearch =
+				query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
+			return matchesStatus && matchesSearch
+		})
+	}, [rows, search, statusFilter])
+
+	const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))
+	const pageRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+	const metricCards = metrics(rows)
+	const requirementItems = typeof requirements === "function" ? requirements(rows) : requirements
+	const completedRequirements = requirementItems.filter(requirement => requirement.met).length
+	const isCurrentStepComplete =
+		requirementItems.length > 0 && completedRequirements === requirementItems.length
+	const activeStepIndex = Math.max(
+		0,
+		SETUP_FLOW_STEPS.findIndex(
+			step => pathname === step.href || pathname.startsWith(`${step.href}/`)
+		)
+	)
+	const previousStep = activeStepIndex > 0 ? SETUP_FLOW_STEPS[activeStepIndex - 1] : null
+	const nextStep =
+		activeStepIndex < SETUP_FLOW_STEPS.length - 1 ? SETUP_FLOW_STEPS[activeStepIndex + 1] : null
+
+	useEffect(() => {
+		setHasMounted(true)
+	}, [])
+
+	function resetDraft() {
+		setDraft(makeDraft(fields, draftDefaults))
+		setSelectedRecord(null)
+		setFormError(null)
+	}
+
+	function openCreate() {
+		resetDraft()
+		setDialogMode("create")
+	}
+
+	function openEdit(record: SetupRecord) {
+		setSelectedRecord(record)
+		setDraft({ ...record })
+		setFormError(null)
+		setDialogMode("edit")
+	}
+
+	function openView(record: SetupRecord) {
+		setSelectedRecord(record)
+		setDraft({ ...record })
+		setFormError(null)
+		setDialogMode("view")
+	}
+
+	function archiveRecord(record: SetupRecord) {
+		setRows(current =>
+			current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
+		)
+	}
+
+	function validateRequiredFields(nextDraft: SetupRecord) {
+		const missing = fields.find(
+			field => field.required && !String(nextDraft[field.key] ?? "").trim()
+		)
+		if (missing) return `${missing.label} is required.`
+		return validateDraft?.(nextDraft, rows) ?? null
+	}
+
+	function draftHasInput(nextDraft: SetupRecord) {
+		const defaultValues = makeDraft(fields, draftDefaults)
+		return fields.some(field => {
+			const value = String(nextDraft[field.key] ?? "").trim()
+			const defaultValue = String(defaultValues[field.key] ?? "").trim()
+			return value.length > 0 && value !== defaultValue
+		})
+	}
+
+	function saveDraft(
+		options: {
+			closeDialog?: boolean
+			advance?: boolean
+			resetAfterSave?: boolean
+			skipEmptyDraftIfComplete?: boolean
+		} = {}
+	) {
+		const closeDialog = options.closeDialog ?? true
+		if (options.skipEmptyDraftIfComplete && isCurrentStepComplete && !draftHasInput(draft)) {
+			setFormError(null)
+			return true
+		}
+
+		const validationError = validateRequiredFields(draft)
+		if (validationError) {
+			setFormError(validationError)
+			return false
+		}
+		setFormError(null)
+
+		if (dialogMode === "edit" && selectedRecord) {
+			setRows(current =>
+				current.map(row =>
+					row.id === selectedRecord.id
+						? { ...row, ...draft, id: selectedRecord.id, referenceNo: selectedRecord.referenceNo }
+						: row
+				)
+			)
+		} else {
+			const referenceNo = nextReference(prefix, rows)
+			setRows(current => [
+				{
+					...draft,
+					id: crypto.randomUUID(),
+					referenceNo,
+					status: draft.status || "Draft",
+				},
+				...current,
+			])
+		}
+
+		if (closeDialog) {
+			setDialogMode(null)
+			resetDraft()
+		} else if (options.resetAfterSave) {
+			resetDraft()
+		}
+		if (options.advance) {
+			if (nextStep) {
+				router.push(nextStep.href)
+			} else {
+				router.push("/dashboard")
+			}
+		}
+		return true
+	}
+
+	async function continueOnboarding() {
+		const didSave = saveDraft({ closeDialog: false, skipEmptyDraftIfComplete: true })
+		if (!didSave) return
+
+		if (nextStep) {
+			router.push(nextStep.href)
+			return
+		}
+
+		setIsCompletingSetup(true)
+		try {
+			const response = await fetch("/api/setup/complete", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+				},
+			})
+			const payload = (await response.json().catch(() => null)) as {
+				message?: string
+				missing?: string[]
+				redirectTo?: string
+			} | null
+
+			if (!response.ok) {
+				const missing = payload?.missing?.length ? ` Missing: ${payload.missing.join(", ")}.` : ""
+				setFormError(`${payload?.message ?? "Unable to finish setup."}${missing}`)
+				return
+			}
+
+			router.push(payload?.redirectTo ?? "/dashboard")
+			router.refresh()
+		} catch {
+			setFormError("Unable to finish setup. Please try again.")
+		} finally {
+			setIsCompletingSetup(false)
+		}
+	}
+
+	if (!hasMounted || isPending) {
+		return (
+			<PsmsModulePage title={title} description={description} breadcrumbs={breadcrumbs}>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (!canAccessAnyCapability(currentRole, [accessCapability])) {
+		if (isOnboarding) {
+			return (
+				<main className="bg-background flex min-h-screen items-center justify-center p-6">
+					<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+						You do not have access to this setup page.
+					</div>
+				</main>
+			)
+		}
+
+		return (
+			<PsmsModulePage title={title} description={description} breadcrumbs={breadcrumbs}>
+				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+					You do not have access to this accounting page.
+				</div>
+			</PsmsModulePage>
+		)
+	}
+
+	if (isOnboarding) {
+		return (
+			<main className="min-h-screen bg-[linear-gradient(135deg,#fffdf7_0%,#f7f8fb_52%,#fff4bf_100%)] px-4 py-5 text-slate-950 md:px-8 md:py-8">
+				<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
+					<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+						<div className="flex items-center gap-3">
+							<div className="rounded-2xl border bg-white p-2 shadow-sm">
+								<Image src="/quanby.png" alt="Quanby" width={44} height={44} priority />
+							</div>
+							<div>
+								<div className="text-lg font-semibold text-slate-950">Quanby POS + Accounting</div>
+								<div className="text-sm text-slate-600">Initial workspace setup</div>
+							</div>
+						</div>
+						<Badge variant="outline" className="w-fit border-slate-200 bg-white text-slate-700">
+							Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
+						</Badge>
+					</header>
+
+					<nav className="overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur">
+						<div className="grid min-w-[520px] grid-cols-3 gap-2">
+							{SETUP_FLOW_STEPS.map((step, index) => {
+								const isActive = index === activeStepIndex
+								const isDone = index < activeStepIndex
+								return (
+									<Link
+										key={step.href}
+										href={step.href}
+										className={`rounded-xl border px-3 py-3 text-left transition ${
+											isActive
+												? "border-yellow-300 bg-yellow-400 text-slate-950 shadow-sm"
+												: isDone
+													? "border-emerald-200 bg-emerald-50 text-emerald-800"
+													: "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+										}`}
+									>
+										<div className="flex items-center gap-2">
+											<span
+												className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+													isActive
+														? "bg-white text-slate-950"
+														: isDone
+															? "bg-emerald-600 text-white"
+															: "bg-slate-100 text-slate-500"
+												}`}
+											>
+												{isDone ? (
+													<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
+												) : (
+													index + 1
+												)}
+											</span>
+											<span className="truncate text-sm font-semibold">{step.label}</span>
+										</div>
+										<div
+											className={`mt-1 truncate text-xs ${
+												isActive ? "text-slate-700" : "text-slate-500"
+											}`}
+										>
+											{step.title}
+										</div>
+									</Link>
+								)
+							})}
+						</div>
+					</nav>
+
+					<section className="mx-auto w-full max-w-5xl rounded-3xl border bg-white shadow-2xl shadow-slate-900/10">
+						<div className="border-b px-5 py-5 md:px-7">
+							<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+								<div>
+									<Badge variant="default">Required setup</Badge>
+									<h1 className="mt-3 text-2xl font-semibold tracking-tight text-slate-950 md:text-3xl">
+										{title}
+									</h1>
+									<p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base">
+										{description}
+									</p>
+								</div>
+								<div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-950">
+									<div className="text-slate-500">Completion checks</div>
+									<div className="mt-1 text-xl font-semibold">
+										{completedRequirements}/{requirementItems.length}
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<div className="grid gap-6 p-5 md:p-7 xl:grid-cols-[minmax(0,1fr)_18rem]">
+							<div className="grid gap-4 sm:grid-cols-2">
+								{fields.map(field => (
+									<div
+										key={field.key}
+										className={field.type === "textarea" ? "sm:col-span-2" : undefined}
+									>
+										<Label
+											htmlFor={`onboarding-${shortTitle}-${field.key}`}
+											className="text-slate-800"
+										>
+											{field.label}
+											{field.required ? <span className="text-destructive"> *</span> : null}
+										</Label>
+										{field.type === "textarea" ? (
+											<Textarea
+												id={`onboarding-${shortTitle}-${field.key}`}
+												value={draft[field.key] ?? ""}
+												placeholder={field.placeholder}
+												onChange={event =>
+													setDraft(current => ({
+														...current,
+														[field.key]: event.target.value,
+													}))
+												}
+												className="mt-1 min-h-20 rounded-2xl border-slate-200 !bg-white !text-slate-950 placeholder:text-slate-400"
+											/>
+										) : field.type === "select" ? (
+											<select
+												id={`onboarding-${shortTitle}-${field.key}`}
+												value={draft[field.key] ?? ""}
+												onChange={event =>
+													setDraft(current => ({
+														...current,
+														[field.key]: event.target.value,
+													}))
+												}
+												className="mt-1 h-10 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm text-slate-950"
+											>
+												<option value="">Select {field.label}</option>
+												{field.options?.map(option => (
+													<option key={option} value={option}>
+														{option}
+													</option>
+												))}
+											</select>
+										) : (
+											<Input
+												id={`onboarding-${shortTitle}-${field.key}`}
+												type={
+													field.type === "number"
+														? "number"
+														: field.type === "date"
+															? "date"
+															: "text"
+												}
+												value={draft[field.key] ?? ""}
+												placeholder={field.placeholder}
+												onChange={event =>
+													setDraft(current => ({
+														...current,
+														[field.key]: event.target.value,
+													}))
+												}
+												className="mt-1 h-10 rounded-2xl border-slate-200 !bg-white !text-slate-950 placeholder:text-slate-400"
+											/>
+										)}
+									</div>
+								))}
+								<div>
+									<Label htmlFor={`onboarding-${shortTitle}-status`} className="text-slate-800">
+										Status
+									</Label>
+									<select
+										id={`onboarding-${shortTitle}-status`}
+										value={draft.status}
+										onChange={event =>
+											setDraft(current => ({ ...current, status: event.target.value }))
+										}
+										className="mt-1 h-10 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm text-slate-950"
+									>
+										{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (
+											<option key={status} value={status}>
+												{status}
+											</option>
+										))}
+									</select>
+								</div>
+							</div>
+
+							<aside className="space-y-3">
+								<div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-slate-950">
+									<h2 className="text-sm font-semibold">This step is complete when</h2>
+									<div className="mt-3 space-y-3">
+										{requirementItems.map(requirement => (
+											<div key={requirement.label} className="flex gap-2">
+												<span
+													className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full ${
+														requirement.met
+															? "bg-emerald-100 text-emerald-700"
+															: "bg-amber-100 text-amber-800"
+													}`}
+												>
+													<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-3.5" />
+												</span>
+												<div>
+													<div className="text-sm font-medium">{requirement.label}</div>
+													<div className="text-xs text-slate-600">{requirement.detail}</div>
+												</div>
+											</div>
+										))}
+									</div>
+								</div>
+								<div className="rounded-2xl border border-slate-200 bg-white p-4 text-slate-950">
+									<h2 className="text-sm font-semibold">Validation</h2>
+									<ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-600">
+										{validationNotes.slice(0, 3).map(note => (
+											<li key={note}>{note}</li>
+										))}
+									</ul>
+								</div>
+							</aside>
+						</div>
+
+						{showOnboardingRecords ? (
+							<div className="border-t border-slate-200 px-5 py-5 md:px-7">
+								<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+									<div>
+										<h2 className="text-base font-semibold text-slate-950">
+											Current {shortTitle} Records
+										</h2>
+										<p className="mt-1 text-sm text-slate-600">
+											Review the records that will be used for this setup step.
+										</p>
+									</div>
+									<Button
+										type="button"
+										variant="outline"
+										onClick={() =>
+											saveDraft({
+												closeDialog: false,
+												resetAfterSave: true,
+											})
+										}
+									>
+										Add {shortTitle}
+									</Button>
+								</div>
+
+								<div className="mt-4 max-h-80 overflow-auto rounded-2xl border border-slate-200">
+									<table className="w-full min-w-[920px] text-sm">
+										<thead className="bg-slate-50 text-left text-slate-700">
+											<tr>
+												<th className="px-3 py-2 font-semibold">Reference</th>
+												{columns.map(column => (
+													<th key={column.key} className="px-3 py-2 font-semibold">
+														{column.label}
+													</th>
+												))}
+												<th className="px-3 py-2 font-semibold">Status</th>
+											</tr>
+										</thead>
+										<tbody className="bg-white text-slate-950">
+											{rows.map(row => (
+												<tr key={row.id} className="border-t border-slate-200">
+													<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
+													{columns.map(column => (
+														<td key={column.key} className="px-3 py-3 align-top">
+															<div className="font-medium">
+																{formatValue(row[column.key], column.format)}
+															</div>
+															{column.subKey ? (
+																<div className="mt-1 text-xs text-slate-500">
+																	{formatValue(row[column.subKey])}
+																</div>
+															) : null}
+														</td>
+													))}
+													<td className="px-3 py-3 align-top">
+														<span
+															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
+														>
+															{row.status}
+														</span>
+													</td>
+												</tr>
+											))}
+											{rows.length === 0 ? (
+												<tr>
+													<td
+														colSpan={columns.length + 2}
+														className="px-3 py-8 text-center text-slate-500"
+													>
+														No records yet.
+													</td>
+												</tr>
+											) : null}
+										</tbody>
+									</table>
+								</div>
+							</div>
+						) : null}
+
+						{formError ? (
+							<div className="border-destructive/40 bg-destructive/5 text-destructive mx-5 mb-4 rounded-2xl border p-3 text-sm md:mx-7">
+								{formError}
+							</div>
+						) : null}
+
+						<footer className="bg-muted/30 flex flex-col-reverse gap-3 rounded-b-3xl border-t px-5 py-4 sm:flex-row sm:items-center sm:justify-between md:px-7">
+							<Button
+								type="button"
+								variant="outline"
+								disabled={!previousStep || isCompletingSetup}
+								onClick={() => previousStep && router.push(previousStep.href)}
+							>
+								<HugeiconsIcon icon={ArrowLeft01Icon} className="size-4" />
+								Previous
+							</Button>
+							<Button
+								type="button"
+								size="lg"
+								disabled={isCompletingSetup}
+								onClick={continueOnboarding}
+							>
+								{isCompletingSetup
+									? "Completing Setup..."
+									: nextStep
+										? "Save and Continue"
+										: "Finish Setup"}
+								<HugeiconsIcon icon={ArrowRight01Icon} className="size-4" />
+							</Button>
+						</footer>
+					</section>
+				</div>
+			</main>
+		)
+	}
+
+	return (
+		<PsmsModulePage
+			title={title}
+			description={description}
+			breadcrumbs={breadcrumbs}
+			headerChildren={
+				<div className="flex flex-wrap items-center gap-2">
+					<Badge variant="default">{category}</Badge>
+					<Badge variant="outline">{rows.length} records</Badge>
+					<Badge variant="outline">
+						{completedRequirements}/{requirementItems.length} required checks
+					</Badge>
+				</div>
+			}
+		>
+			<div className="space-y-4">
+				{beforeContent}
+
+				<div className="grid gap-3 md:grid-cols-4">
+					{metricCards.map((metric, index) => (
+						<ModuleMetricCard
+							key={metric.label}
+							label={metric.label}
+							value={metric.value}
+							tooltipText={metric.detail}
+							icon={metric.icon ?? <MetricIcon index={index} />}
+						/>
+					))}
+				</div>
+
+				<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+					<div className="rounded-lg border bg-white p-4">
+						<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+							<div className="flex flex-wrap gap-2">
+								{DEFAULT_STATUSES.map(status => (
+									<Button
+										key={status}
+										type="button"
+										variant={statusFilter === status ? "default" : "outline"}
+										size="sm"
+										onClick={() => {
+											setStatusFilter(status)
+											setPage(1)
+										}}
+									>
+										{status}
+									</Button>
+								))}
+							</div>
+							<div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
+								<div className="relative w-full lg:w-80">
+									<HugeiconsIcon
+										icon={Search01Icon}
+										className="text-muted-foreground absolute top-2.5 left-3 size-4"
+									/>
+									<Input
+										value={search}
+										onChange={event => {
+											setSearch(event.target.value)
+											setPage(1)
+										}}
+										placeholder={`Search ${shortTitle.toLowerCase()}`}
+										className="pl-9"
+									/>
+								</div>
+								<Button type="button" onClick={openCreate}>
+									Add {shortTitle}
+								</Button>
+							</div>
+						</div>
+
+						<ModuleTableShell>
+							<table className="w-full min-w-[980px] text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-3 py-2 font-semibold">Reference</th>
+										{columns.map(column => (
+											<th key={column.key} className="px-3 py-2 font-semibold">
+												{column.label}
+											</th>
+										))}
+										<th className="px-3 py-2 font-semibold">Status</th>
+										<th className="px-3 py-2 text-right font-semibold">Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									{pageRows.map(row => (
+										<tr key={row.id} className="border-b last:border-0">
+											<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
+											{columns.map(column => (
+												<td key={column.key} className="px-3 py-3 align-top">
+													<div className="font-medium">
+														{formatValue(row[column.key], column.format)}
+													</div>
+													{column.subKey ? (
+														<div className="text-muted-foreground text-xs">
+															{formatValue(row[column.subKey])}
+														</div>
+													) : null}
+												</td>
+											))}
+											<td className="px-3 py-3 align-top">
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
+												>
+													{row.status}
+												</span>
+											</td>
+											<td className="px-3 py-3 text-right align-top">
+												<DataTableRowActions
+													row={row}
+													onView={openView}
+													onEdit={openEdit}
+													customActions={[
+														{
+															label: "Archive",
+															onClick: archiveRecord,
+														},
+													]}
+												/>
+											</td>
+										</tr>
+									))}
+									{pageRows.length === 0 ? (
+										<tr>
+											<td
+												colSpan={columns.length + 3}
+												className="text-muted-foreground px-3 py-8 text-center"
+											>
+												No records match the current filters.
+											</td>
+										</tr>
+									) : null}
+								</tbody>
+							</table>
+						</ModuleTableShell>
+
+						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+					</div>
+
+					<div className="space-y-4">
+						<div className="rounded-lg border bg-white p-4">
+							<div className="flex items-center justify-between gap-3">
+								<h3 className="text-sm font-semibold">Setup Completion</h3>
+								<Badge
+									variant={
+										completedRequirements === requirementItems.length ? "default" : "outline"
+									}
+								>
+									{completedRequirements}/{requirementItems.length}
+								</Badge>
+							</div>
+							<div className="mt-3 space-y-3">
+								{requirementItems.map(requirement => (
+									<div key={requirement.label} className="flex gap-3">
+										<span
+											className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${
+												requirement.met
+													? "bg-emerald-100 text-emerald-700"
+													: "bg-amber-100 text-amber-800"
+											}`}
+										>
+											<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
+										</span>
+										<div className="min-w-0">
+											<div className="text-sm font-medium">{requirement.label}</div>
+											<div className="text-muted-foreground text-xs">{requirement.detail}</div>
+										</div>
+									</div>
+								))}
+							</div>
+						</div>
+
+						<MiniChecklist title="Validation" items={validationNotes} />
+						<MiniChecklist title="Audit Events" items={auditEvents} />
+						<MiniChecklist title="Seed Coverage" items={seedNotes} />
+					</div>
+				</div>
+
+				{linkedActions.length > 0 ? (
+					<div className="grid gap-3 md:grid-cols-3">
+						{linkedActions.map(action => (
+							<a
+								key={action.href}
+								href={action.href}
+								className="hover:border-primary/50 hover:bg-primary/5 rounded-lg border bg-white p-4 transition"
+							>
+								<div className="font-semibold">{action.label}</div>
+								<div className="text-muted-foreground mt-1 text-sm">{action.note}</div>
+							</a>
+						))}
+					</div>
+				) : null}
+			</div>
+
+			<Dialog open={dialogMode !== null} onOpenChange={open => !open && setDialogMode(null)}>
+				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+					<DialogHeader>
+						<DialogTitle>
+							{dialogMode === "view"
+								? `View ${shortTitle}`
+								: dialogMode === "edit"
+									? `Edit ${shortTitle}`
+									: `Add ${shortTitle}`}
+						</DialogTitle>
+						<DialogDescription>
+							{dialogMode === "view"
+								? selectedRecord?.referenceNo
+								: "Required setup fields are marked by the form labels."}
+						</DialogDescription>
+					</DialogHeader>
+
+					{dialogMode === "view" && selectedRecord ? (
+						<div className="grid gap-4">
+							{previewSections.map(section => (
+								<div key={section.title} className="rounded-lg border p-4">
+									<h3 className="font-semibold">{section.title}</h3>
+									<div className="mt-3 grid gap-3 sm:grid-cols-2">
+										{section.fields.map(fieldKey => {
+											const field = fields.find(item => item.key === fieldKey)
+											return (
+												<div key={fieldKey}>
+													<div className="text-muted-foreground text-xs font-medium">
+														{field?.label ?? fieldKey}
+													</div>
+													<div className="mt-1 text-sm font-medium">
+														{selectedRecord[fieldKey] || "-"}
+													</div>
+												</div>
+											)
+										})}
+									</div>
+								</div>
+							))}
+						</div>
+					) : (
+						<div className="grid gap-4 sm:grid-cols-2">
+							{fields.map(field => (
+								<div
+									key={field.key}
+									className={field.type === "textarea" ? "sm:col-span-2" : undefined}
+								>
+									<Label htmlFor={`${shortTitle}-${field.key}`}>
+										{field.label}
+										{field.required ? <span className="text-destructive"> *</span> : null}
+									</Label>
+									{field.type === "textarea" ? (
+										<Textarea
+											id={`${shortTitle}-${field.key}`}
+											value={draft[field.key] ?? ""}
+											placeholder={field.placeholder}
+											onChange={event =>
+												setDraft(current => ({ ...current, [field.key]: event.target.value }))
+											}
+											className="mt-1"
+										/>
+									) : field.type === "select" ? (
+										<select
+											id={`${shortTitle}-${field.key}`}
+											value={draft[field.key] ?? ""}
+											onChange={event =>
+												setDraft(current => ({ ...current, [field.key]: event.target.value }))
+											}
+											className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
+										>
+											<option value="">Select {field.label}</option>
+											{field.options?.map(option => (
+												<option key={option} value={option}>
+													{option}
+												</option>
+											))}
+										</select>
+									) : (
+										<Input
+											id={`${shortTitle}-${field.key}`}
+											type={
+												field.type === "number" ? "number" : field.type === "date" ? "date" : "text"
+											}
+											value={draft[field.key] ?? ""}
+											placeholder={field.placeholder}
+											onChange={event =>
+												setDraft(current => ({ ...current, [field.key]: event.target.value }))
+											}
+											className="mt-1"
+										/>
+									)}
+								</div>
+							))}
+							<div>
+								<Label htmlFor={`${shortTitle}-status`}>Status</Label>
+								<select
+									id={`${shortTitle}-status`}
+									value={draft.status}
+									onChange={event =>
+										setDraft(current => ({ ...current, status: event.target.value }))
+									}
+									className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
+								>
+									{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (
+										<option key={status} value={status}>
+											{status}
+										</option>
+									))}
+								</select>
+							</div>
+						</div>
+					)}
+
+					{formError ? (
+						<div className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">
+							{formError}
+						</div>
+					) : null}
+
+					<DialogFooter>
+						<Button type="button" variant="outline" onClick={() => setDialogMode(null)}>
+							{dialogMode === "view" ? "Close" : "Cancel"}
+						</Button>
+						{dialogMode !== "view" ? (
+							<Button type="button" onClick={() => saveDraft()}>
+								Save {shortTitle}
+							</Button>
+						) : null}
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</PsmsModulePage>
+	)
+}

@@ -12,6 +12,7 @@ export const userTypeEnum = pgEnum("user_type", ["SuperAdmin"])
 export const userRoleEnum = pgEnum("user_role", ["super_administrator"])
 
 export const companyStatusEnum = pgEnum("company_status", ["draft", "active", "inactive"])
+export const setupCompletionStatusEnum = pgEnum("setup_completion_status", ["pending", "complete"])
 export const taxTypeEnum = pgEnum("tax_type", ["vatable", "vat_exempt", "zero_rated", "non_vat"])
 export const accountTypeEnum = pgEnum("account_type", [
 	"asset",
@@ -24,7 +25,18 @@ export const accountTypeEnum = pgEnum("account_type", [
 export const accountNormalBalanceEnum = pgEnum("account_normal_balance", ["debit", "credit"])
 export const productTypeEnum = pgEnum("product_type", ["product", "service"])
 export const productStatusEnum = pgEnum("product_status", ["active", "inactive", "archived"])
-export const customerTypeEnum = pgEnum("customer_type", ["individual", "company", "government"])
+export const customerTypeEnum = pgEnum("customer_type", [
+	"walk_in",
+	"individual",
+	"company",
+	"government",
+])
+export const customerArStatusEnum = pgEnum("customer_ar_status", [
+	"cash_only",
+	"good_standing",
+	"watchlist",
+	"blocked",
+])
 export const discountTypeEnum = pgEnum("discount_type", [
 	"senior_citizen",
 	"pwd",
@@ -244,18 +256,47 @@ export const companies = createTable("companies", t => ({
 	tradeName: t.text("trade_name").notNull(),
 	tin: t.text("tin").notNull().unique(),
 	branchCode: t.text("branch_code").notNull().default("00000"),
-	rdoCode: t.text("rdo_code"),
-	birCertificateOfRegistrationNo: t.text("bir_certificate_of_registration_no"),
+	rdoCode: t.text("rdo_code").notNull(),
+	birCertificateOfRegistrationNo: t.text("bir_certificate_of_registration_no").notNull(),
 	businessAddress: t.text("business_address").notNull(),
-	registeredEmail: t.text("registered_email"),
-	registeredPhone: t.text("registered_phone"),
+	registeredEmail: t.text("registered_email").notNull(),
+	registeredPhone: t.text("registered_phone").notNull(),
 	softwareName: t.text("software_name").notNull().default("Quanby"),
 	softwareVersion: t.text("software_version").notNull().default("1.0.0"),
 	status: companyStatusEnum("status").notNull().default("draft"),
 	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+	setupCompletedAt: t.timestamp("setup_completed_at", { mode: "date" }),
+	setupCompletedById: t
+		.text("setup_completed_by_id")
+		.references(() => users.id, { onDelete: "set null" }),
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
+
+export const setupChecklist = createTable(
+	"setup_checklist",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		companyProfileCompleted: t.boolean("company_profile_completed").notNull().default(false),
+		chartOfAccountsCompleted: t.boolean("chart_of_accounts_completed").notNull().default(false),
+		taxConfigurationCompleted: t.boolean("tax_configuration_completed").notNull().default(false),
+		branchSetupCompleted: t.boolean("branch_setup_completed").notNull().default(false),
+		posTerminalsCompleted: t.boolean("pos_terminals_completed").notNull().default(false),
+		productsServicesCompleted: t.boolean("products_services_completed").notNull().default(false),
+		customersCompleted: t.boolean("customers_completed").notNull().default(false),
+		usersRolesCompleted: t.boolean("users_roles_completed").notNull().default(false),
+		status: setupCompletionStatusEnum("status").notNull().default("pending"),
+		completedAt: t.timestamp("completed_at", { mode: "date" }),
+		completedById: t.text("completed_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [uniqueIndex("setup_checklist_company_idx").on(t.companyId)]
+)
 
 export const branches = createTable(
 	"branches",
@@ -268,8 +309,8 @@ export const branches = createTable(
 		code: t.text("code").notNull(),
 		name: t.text("name").notNull(),
 		address: t.text("address").notNull(),
-		rdoCode: t.text("rdo_code"),
-		permitToUseNo: t.text("permit_to_use_no"),
+		rdoCode: t.text("rdo_code").notNull(),
+		permitToUseNo: t.text("permit_to_use_no").notNull(),
 		isHeadOffice: t.boolean("is_head_office").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
@@ -288,10 +329,10 @@ export const posTerminals = createTable(
 			.references(() => branches.id, { onDelete: "cascade" }),
 		terminalCode: t.text("terminal_code").notNull(),
 		machineIdentificationNo: t.text("machine_identification_no").notNull(),
-		serialNo: t.text("serial_no"),
-		model: t.text("model"),
-		permitToUseNo: t.text("permit_to_use_no"),
-		accreditationNo: t.text("accreditation_no"),
+		serialNo: t.text("serial_no").notNull(),
+		model: t.text("model").notNull(),
+		permitToUseNo: t.text("permit_to_use_no").notNull(),
+		accreditationNo: t.text("accreditation_no").notNull(),
 		softwareVersion: t.text("software_version").notNull().default("1.0.0"),
 		isOnline: t.boolean("is_online").notNull().default(true),
 		isTrainingModeDisabled: t.boolean("is_training_mode_disabled").notNull().default(true),
@@ -342,7 +383,10 @@ export const taxConfigurations = createTable(
 		name: t.text("name").notNull(),
 		taxType: taxTypeEnum("tax_type").notNull(),
 		rate: t.numeric("rate", { precision: 7, scale: 4 }).notNull().default("0"),
-		outputVatAccountId: t.integer("output_vat_account_id").references(() => chartOfAccounts.id),
+		outputVatAccountId: t
+			.integer("output_vat_account_id")
+			.notNull()
+			.references(() => chartOfAccounts.id),
 		isDefault: t.boolean("is_default").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
 		effectiveFrom: t.timestamp("effective_from", { mode: "date" }).defaultNow().notNull(),
@@ -384,17 +428,29 @@ export const productsServices = createTable(
 			.notNull()
 			.references(() => companies.id, { onDelete: "cascade" }),
 		sku: t.text("sku").notNull(),
-		barcode: t.text("barcode"),
+		barcode: t.text("barcode").notNull(),
 		name: t.text("name").notNull(),
-		description: t.text("description"),
+		description: t.text("description").notNull(),
 		type: productTypeEnum("type").notNull(),
 		unit: t.text("unit").notNull().default("each"),
 		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
 		cost: t.numeric("cost", { precision: 16, scale: 2 }).notNull().default("0"),
-		taxConfigId: t.integer("tax_config_id").references(() => taxConfigurations.id),
-		salesAccountId: t.integer("sales_account_id").references(() => chartOfAccounts.id),
-		inventoryAccountId: t.integer("inventory_account_id").references(() => chartOfAccounts.id),
-		cogsAccountId: t.integer("cogs_account_id").references(() => chartOfAccounts.id),
+		taxConfigId: t
+			.integer("tax_config_id")
+			.notNull()
+			.references(() => taxConfigurations.id),
+		salesAccountId: t
+			.integer("sales_account_id")
+			.notNull()
+			.references(() => chartOfAccounts.id),
+		inventoryAccountId: t
+			.integer("inventory_account_id")
+			.notNull()
+			.references(() => chartOfAccounts.id),
+		cogsAccountId: t
+			.integer("cogs_account_id")
+			.notNull()
+			.references(() => chartOfAccounts.id),
 		status: productStatusEnum("status").notNull().default("active"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -416,10 +472,13 @@ export const customers = createTable(
 		customerNo: t.text("customer_no").notNull(),
 		type: customerTypeEnum("type").notNull().default("individual"),
 		name: t.text("name").notNull(),
-		tin: t.text("tin"),
-		email: t.text("email"),
-		phone: t.text("phone"),
-		address: t.text("address"),
+		tin: t.text("tin").notNull(),
+		email: t.text("email").notNull(),
+		phone: t.text("phone").notNull(),
+		address: t.text("address").notNull(),
+		creditLimit: t.numeric("credit_limit", { precision: 16, scale: 2 }).notNull().default("0"),
+		arStatus: customerArStatusEnum("ar_status").notNull().default("cash_only"),
+		isProtected: t.boolean("is_protected").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -439,7 +498,7 @@ export const receiptSequences = createTable(
 		prefix: t.text("prefix").notNull(),
 		startNo: t.integer("start_no").notNull().default(1),
 		nextNo: t.integer("next_no").notNull().default(1),
-		endNo: t.integer("end_no"),
+		endNo: t.integer("end_no").notNull(),
 		isActive: t.boolean("is_active").notNull().default(true),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -992,6 +1051,7 @@ export const relations = defineRelations(
 		passwordHistory,
 		securityEvents,
 		companies,
+		setupChecklist,
 		branches,
 		posTerminals,
 		chartOfAccounts,
@@ -1018,6 +1078,7 @@ export const relations = defineRelations(
 			accounts: r.many.accounts(),
 			twoFactors: r.many.twoFactors(),
 			esign: r.one.userEsigns({ from: r.users.id, to: r.userEsigns.userId }),
+			completedSetups: r.many.setupChecklist(),
 		},
 		userEsigns: {
 			user: r.one.users({ from: r.userEsigns.userId, to: r.users.id }),
@@ -1032,10 +1093,24 @@ export const relations = defineRelations(
 			user: r.one.users({ from: r.twoFactors.userId, to: r.users.id }),
 		},
 		companies: {
+			setupChecklist: r.one.setupChecklist({
+				from: r.companies.id,
+				to: r.setupChecklist.companyId,
+			}),
 			branches: r.many.branches(),
 			accounts: r.many.chartOfAccounts(),
 			products: r.many.productsServices(),
 			customers: r.many.customers(),
+		},
+		setupChecklist: {
+			company: r.one.companies({
+				from: r.setupChecklist.companyId,
+				to: r.companies.id,
+			}),
+			completedBy: r.one.users({
+				from: r.setupChecklist.completedById,
+				to: r.users.id,
+			}),
 		},
 		branches: {
 			company: r.one.companies({ from: r.branches.companyId, to: r.companies.id }),
@@ -1113,6 +1188,7 @@ export const schema = Object.assign(
 		userTypeEnum,
 		userRoleEnum,
 		companyStatusEnum,
+		setupCompletionStatusEnum,
 		taxTypeEnum,
 		accountTypeEnum,
 		accountNormalBalanceEnum,
@@ -1136,6 +1212,7 @@ export const schema = Object.assign(
 		passwordHistory,
 		securityEvents,
 		companies,
+		setupChecklist,
 		branches,
 		posTerminals,
 		chartOfAccounts,

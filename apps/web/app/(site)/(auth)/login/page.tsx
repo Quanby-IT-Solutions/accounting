@@ -10,7 +10,7 @@ export default async function LoginPage() {
 	if (isLoggedIn) redirect("/dashboard")
 
 	return (
-		<div className="w-full max-w-sm md:max-w-4xl">
+		<div className="mx-auto w-full max-w-md">
 			<LoginForm />
 		</div>
 	)

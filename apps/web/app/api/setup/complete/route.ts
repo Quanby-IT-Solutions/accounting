@@ -1,0 +1,127 @@
+import { NextResponse } from "next/server"
+import { sql } from "drizzle-orm"
+
+import { createDBClient } from "@repo/db/client"
+
+import { loadSetupCompletionState, type SetupCompletionState } from "@/core/lib/setup-completion"
+import { getSession } from "@/services/better-auth/auth-server"
+
+type RequirementKey = keyof SetupCompletionState["requirements"]
+
+const REQUIREMENT_LABELS: Record<RequirementKey, string> = {
+	companyProfile: "Company Profile",
+	chartOfAccounts: "Chart of Accounts",
+	taxConfiguration: "Tax Configuration",
+}
+
+function getMissingRequirements(state: SetupCompletionState) {
+	return Object.entries(state.requirements)
+		.filter(([, met]) => !met)
+		.map(([key]) => REQUIREMENT_LABELS[key as RequirementKey])
+}
+
+async function markSetupComplete(companyId: string, userId: string) {
+	const db = createDBClient()
+	const now = new Date()
+
+	await db.execute(sql`
+		UPDATE "companies"
+		SET
+			"status" = 'active',
+			"setup_completed_at" = ${now},
+			"setup_completed_by_id" = ${userId},
+			"updated_at" = ${now}
+		WHERE "id" = ${companyId}
+	`)
+
+	await db.execute(sql`
+		INSERT INTO "setup_checklist" (
+			"company_id",
+			"company_profile_completed",
+			"chart_of_accounts_completed",
+			"tax_configuration_completed",
+			"branch_setup_completed",
+			"pos_terminals_completed",
+			"products_services_completed",
+			"customers_completed",
+			"users_roles_completed",
+			"status",
+			"completed_at",
+			"completed_by_id",
+			"created_at",
+			"updated_at"
+		)
+		VALUES (
+			${companyId},
+			true,
+			true,
+			true,
+			false,
+			false,
+			false,
+			false,
+			false,
+			'complete',
+			${now},
+			${userId},
+			${now},
+			${now}
+		)
+		ON CONFLICT ("company_id")
+		DO UPDATE SET
+			"company_profile_completed" = true,
+			"chart_of_accounts_completed" = true,
+			"tax_configuration_completed" = true,
+			"branch_setup_completed" = false,
+			"pos_terminals_completed" = false,
+			"products_services_completed" = false,
+			"customers_completed" = false,
+			"users_roles_completed" = false,
+			"status" = 'complete',
+			"completed_at" = ${now},
+			"completed_by_id" = ${userId},
+			"updated_at" = ${now}
+	`)
+}
+
+export async function POST() {
+	const session = await getSession()
+
+	if (!session) {
+		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
+	}
+
+	const state = await loadSetupCompletionState(session.user.id)
+	const missing = getMissingRequirements(state)
+
+	if (!state.companyId) {
+		return NextResponse.json(
+			{ message: "Create a company profile before finishing setup.", missing },
+			{ status: 409 }
+		)
+	}
+
+	if (missing.length > 0) {
+		return NextResponse.json(
+			{ message: "Finish each required setup step first.", missing },
+			{ status: 409 }
+		)
+	}
+
+	await markSetupComplete(state.companyId, session.user.id)
+
+	const updatedState = await loadSetupCompletionState(session.user.id)
+	const stillMissing = getMissingRequirements(updatedState)
+
+	if (!updatedState.isComplete) {
+		return NextResponse.json(
+			{
+				message: "Setup was saved, but the completion check is still failing.",
+				missing: stillMissing,
+			},
+			{ status: 409 }
+		)
+	}
+
+	return NextResponse.json({ ok: true, redirectTo: "/dashboard" })
+}

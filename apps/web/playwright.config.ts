@@ -1,4 +1,11 @@
+import { existsSync } from "node:fs"
 import { defineConfig, devices } from "@playwright/test"
+
+const localChromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+const localChromeLaunchOptions =
+	!process.env.CI && existsSync(localChromePath)
+		? { launchOptions: { executablePath: localChromePath } }
+		: {}
 
 export default defineConfig({
 	testDir: "./e2e",
@@ -16,7 +23,7 @@ export default defineConfig({
 	projects: [
 		{
 			name: "chromium",
-			use: { ...devices["Desktop Chrome"] },
+			use: { ...devices["Desktop Chrome"], ...localChromeLaunchOptions },
 		},
 	],
 	webServer: [

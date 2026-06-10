@@ -1,260 +1,254 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import type { Route } from "next"
-import Link from "next/link"
 import {
-	CheckmarkCircle02Icon,
-	File01Icon,
-	Search01Icon,
-	TimeQuarterPassIcon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+	SetupModulePage,
+	type SetupRecord,
+	type SetupRequirement,
+} from "../components/setup-module-page"
 
-import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Badge } from "@/core/components/ui/badge"
-import { Button } from "@/core/components/ui/button"
-import { Input } from "@/core/components/ui/input"
-import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+const records: SetupRecord[] = [
+	{
+		id: "customer-walkin",
+		referenceNo: "CUS-2026-0001",
+		status: "Active",
+		customerNo: "CUS-0001",
+		type: "Walk-in",
+		name: "Walk-in Customer",
+		tin: "000-000-000-000",
+		email: "walkin@quanby.local",
+		phone: "+63 2 8000 0000",
+		address: "Point-of-sale walk-in account",
+		creditLimit: "0.00",
+		arStatus: "Cash Only",
+		isProtected: "Yes",
+		notes: "Protected default customer for cash POS transactions.",
+	},
+	{
+		id: "customer-juan",
+		referenceNo: "CUS-2026-0002",
+		status: "Active",
+		customerNo: "CUS-0002",
+		type: "Individual",
+		name: "Juan Dela Cruz",
+		tin: "123-456-789-000",
+		email: "juan@example.com",
+		phone: "+63 917 000 0001",
+		address: "Quezon City, Metro Manila",
+		creditLimit: "10000.00",
+		arStatus: "Good Standing",
+		isProtected: "No",
+		notes: "Eligible for credit sale within limit.",
+	},
+	{
+		id: "customer-abc",
+		referenceNo: "CUS-2026-0003",
+		status: "Active",
+		customerNo: "CUS-0003",
+		type: "Company",
+		name: "ABC Trading Corp.",
+		tin: "234-567-890-000",
+		email: "ap@abctrading.test",
+		phone: "+63 2 8888 0000",
+		address: "Makati City, Metro Manila",
+		creditLimit: "150000.00",
+		arStatus: "Good Standing",
+		isProtected: "No",
+		notes: "Corporate AR customer.",
+	},
+	{
+		id: "customer-maria",
+		referenceNo: "CUS-2026-0004",
+		status: "For Review",
+		customerNo: "CUS-0004",
+		type: "Individual",
+		name: "Maria Santos",
+		tin: "345-678-901-000",
+		email: "maria@example.com",
+		phone: "+63 917 000 0004",
+		address: "Pasig City, Metro Manila",
+		creditLimit: "0.00",
+		arStatus: "Cash Only",
+		isProtected: "No",
+		notes: "TIN and address under review before named invoice use.",
+	},
+	{
+		id: "customer-government",
+		referenceNo: "CUS-2026-0005",
+		status: "Active",
+		customerNo: "CUS-0005",
+		type: "Government",
+		name: "City Procurement Office",
+		tin: "456-789-012-000",
+		email: "procurement@example.gov.ph",
+		phone: "+63 2 8888 0005",
+		address: "City Hall Complex",
+		creditLimit: "250000.00",
+		arStatus: "Watchlist",
+		isProtected: "No",
+		notes: "Government account requires follow-up before new credit sale.",
+	},
+]
 
-const moduleSlug = "customers"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
-
-function parseNumeric(value: string | undefined) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
+function customerComplete(row: SetupRecord) {
+	return ["customerNo", "name", "tin", "email", "phone", "address"].every(key => row[key]?.trim())
 }
 
-function formatCurrency(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return `PHP ${amount.toLocaleString("en-PH", {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	})}`
-}
-
-function formatNumber(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return amount.toLocaleString("en-PH")
-}
-
-function formatCellValue(value: string | undefined, format: AccountingColumnFormat = "text") {
-	if (!value) return "-"
-	if (format === "currency") return formatCurrency(value)
-	if (format === "number") return formatNumber(value)
-	return value
-}
-
-function getStatusChipClass(status: string) {
-	const normalized = status.trim().toLowerCase()
-
-	if (["active", "paid", "posted", "generated", "completed"].includes(normalized)) {
-		return "bg-primary/10 text-primary"
-	}
-	if (["reviewed", "filed", "exported", "closed"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
-	}
-	if (["voided", "refunded", "failed", "archived"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
-	}
-
-	return "bg-slate-100 text-slate-700"
-}
-
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
+function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
+	const active = rows.filter(row => row.status === "Active")
+	const walkIn = active.find(row => row.type === "Walk-in")
+	return [
+		{
+			label: "Protected walk-in customer",
+			detail: "Cash POS sales have a protected default walk-in customer.",
+			met: Boolean(walkIn && walkIn.isProtected === "Yes" && customerComplete(walkIn)),
+		},
+		{
+			label: "Required customer details",
+			detail: "Active customers include TIN, email, phone, and address.",
+			met: active.every(customerComplete),
+		},
+		{
+			label: "Unique customer numbers",
+			detail: "Customer numbers identify one customer record.",
+			met: new Set(rows.map(row => row.customerNo)).size === rows.length,
+		},
+		{
+			label: "Credit control assigned",
+			detail: "Active customers have AR status and credit limit.",
+			met: active.every(
+				row => String(row.arStatus ?? "").trim().length > 0 && Number(row.creditLimit ?? 0) >= 0
+			),
+		},
+	]
 }
 
 export default function CustomersPage() {
-	const { data: session, isPending } = authClient.useSession()
-	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState("All")
-
-	if (!accountingModule) {
-		return null
-	}
-
-	const breadcrumbs = [
-		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby POS + Accounting", href: "/accounting" },
-		{
-			label: accountingModule.category,
-			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
-		},
-		{ label: accountingModule.shortTitle },
-	]
-
-	const visibleRows = useMemo(() => {
-		const query = search.trim().toLowerCase()
-		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch = query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			return matchesSearch && matchesStatus
-		})
-	}, [search, statusFilter])
-
-	const metricValues = useMemo(
-		() =>
-			accountingModule.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = accountingModule.defaultRows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
-
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = accountingModule.defaultRows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
-
-				return { ...metric, value: accountingModule.defaultRows.length }
-			}),
-		[]
-	)
-
-	if (isPending) {
-		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
-				<ModuleLoadingSkeleton />
-			</PsmsModulePage>
-		)
-	}
-
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
-		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
-					You do not have access to this accounting page.
-				</div>
-			</PsmsModulePage>
-		)
-	}
-
 	return (
-		<PsmsModulePage
-			title={accountingModule.title}
-			description={accountingModule.description}
-			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{accountingModule.category}</Badge>
-					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
-				</div>
-			}
-		>
-			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon}
-									className="size-5"
-								/>
-							}
-						/>
-					))}
-				</div>
-
-				<div className="rounded-lg border bg-white p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex flex-wrap gap-2">
-							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
-								<Button
-									key={status}
-									type="button"
-									variant={statusFilter === status ? "default" : "outline"}
-									size="sm"
-									onClick={() => setStatusFilter(status)}
-								>
-									{status}
-								</Button>
-							))}
-						</div>
-						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
-							<Input
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-								className="pl-9"
-							/>
-						</div>
-					</div>
-
-					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-[880px] text-sm">
-							<thead>
-								<tr className="border-b bg-muted/60 text-left">
-									{accountingModule.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
-									))}
-									<th className="px-3 py-2 font-semibold">Status</th>
-								</tr>
-							</thead>
-							<tbody>
-								{visibleRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{accountingModule.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">{formatCellValue(row[column.key], column.format)}</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">{formatCellValue(row[column.subKey])}</div>
-												) : null}
-											</td>
-										))}
-										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}>
-												{row.status}
-											</span>
-										</td>
-									</tr>
-								))}
-								{visibleRows.length === 0 ? (
-									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={accountingModule.columns.length + 1}>
-											No records match the current filters.
-										</td>
-									</tr>
-								) : null}
-							</tbody>
-						</table>
-					</div>
-				</div>
-
-				{accountingModule.linkedPages.length > 0 ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{accountingModule.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="rounded-md border p-3 text-sm transition hover:bg-muted/60"
-								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? <div className="text-muted-foreground mt-1 text-xs">{link.note}</div> : null}
-								</Link>
-							))}
-						</div>
-					</div>
-				) : null}
-			</div>
-		</PsmsModulePage>
+		<SetupModulePage
+			title="Customers"
+			shortTitle="Customer"
+			description="Maintain customer master records, protected walk-in customer, BIR-facing details, and credit-sale eligibility."
+			category="Setup"
+			accessCapability="setup.customers"
+			prefix="CUS"
+			records={records}
+			columns={[
+				{ key: "customerNo", label: "Customer No.", subKey: "name" },
+				{ key: "type", label: "Type", subKey: "isProtected" },
+				{ key: "tin", label: "TIN", subKey: "address" },
+				{ key: "creditLimit", label: "Credit Limit", subKey: "arStatus", format: "currency" },
+				{ key: "email", label: "Contact", subKey: "phone" },
+			]}
+			fields={[
+				{ key: "customerNo", label: "Customer No.", required: true },
+				{
+					key: "type",
+					label: "Customer Type",
+					type: "select",
+					options: ["Walk-in", "Individual", "Company", "Government"],
+					required: true,
+				},
+				{ key: "name", label: "Customer Name", required: true },
+				{ key: "tin", label: "TIN", required: true },
+				{ key: "email", label: "Email", required: true },
+				{ key: "phone", label: "Phone", required: true },
+				{ key: "address", label: "Address", type: "textarea", required: true },
+				{ key: "creditLimit", label: "Credit Limit", type: "number", required: true },
+				{
+					key: "arStatus",
+					label: "AR Status",
+					type: "select",
+					options: ["Cash Only", "Good Standing", "Watchlist", "Blocked"],
+					required: true,
+				},
+				{
+					key: "isProtected",
+					label: "Protected",
+					type: "select",
+					options: ["Yes", "No"],
+					required: true,
+				},
+				{ key: "notes", label: "Notes", type: "textarea" },
+			]}
+			metrics={rows => [
+				{ label: "Customers", value: String(rows.length), detail: "Total customer records." },
+				{
+					label: "Active",
+					value: String(rows.filter(row => row.status === "Active").length),
+					detail: "Customers available for sales and AR.",
+				},
+				{
+					label: "Credit Eligible",
+					value: String(rows.filter(row => row.arStatus === "Good Standing").length),
+					detail: "Customers eligible for credit sale.",
+				},
+				{
+					label: "Review Items",
+					value: String(
+						rows.filter(row => row.status === "For Review" || row.arStatus === "Watchlist").length
+					),
+					detail: "Customers needing review or follow-up.",
+				},
+			]}
+			requirements={buildRequirements}
+			previewSections={[
+				{
+					title: "Customer Identity",
+					fields: ["customerNo", "type", "name", "tin", "isProtected"],
+				},
+				{ title: "Contact", fields: ["email", "phone", "address"] },
+				{ title: "Receivable Controls", fields: ["creditLimit", "arStatus", "notes"] },
+			]}
+			validationNotes={[
+				"Customer number, name, TIN, email, phone, and address are required.",
+				"Customer number must be unique.",
+				"Credit limit cannot be negative, and blocked customers cannot be used for credit sale.",
+			]}
+			auditEvents={[
+				"Create, edit, activate, archive, and restore customer records.",
+				"Credit status, credit limit, and protected customer changes.",
+				"Blocked credit-sale attempts and customer exports.",
+			]}
+			seedNotes={[
+				"Seed includes protected Walk-in Customer.",
+				"Seed includes individual, corporate, government, watchlist, and review examples.",
+				"Seed customer records include TIN, contact, address, credit limit, and AR status.",
+			]}
+			linkedActions={[
+				{
+					label: "Sales Invoice / OR",
+					href: "/accounting/sales-invoice-official-receipt",
+					note: "Customers appear on invoices and receipts.",
+				},
+				{
+					label: "Accounts Receivable",
+					href: "/accounting/accounts-receivable",
+					note: "Credit customers feed AR invoices and collections.",
+				},
+				{
+					label: "Payments",
+					href: "/accounting/payments",
+					note: "Collections and tenders can be traced to customers.",
+				},
+			]}
+			defaultDraft={{
+				status: "Draft",
+				type: "Individual",
+				creditLimit: "0.00",
+				arStatus: "Cash Only",
+				isProtected: "No",
+			}}
+			validateDraft={(draft, rows) => {
+				const duplicate = rows.some(
+					row => row.customerNo === draft.customerNo && row.id !== draft.id
+				)
+				if (duplicate) return "Customer number must be unique."
+				if (Number(draft.creditLimit) < 0) return "Credit limit cannot be negative."
+				if (draft.type === "Walk-in" && draft.isProtected !== "Yes") {
+					return "Walk-in customer must be protected."
+				}
+				return null
+			}}
+		/>
 	)
 }

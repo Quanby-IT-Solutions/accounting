@@ -1,260 +1,292 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import type { Route } from "next"
-import Link from "next/link"
 import {
-	CheckmarkCircle02Icon,
-	File01Icon,
-	Search01Icon,
-	TimeQuarterPassIcon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+	SetupModulePage,
+	type SetupRecord,
+	type SetupRequirement,
+} from "../components/setup-module-page"
 
-import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Badge } from "@/core/components/ui/badge"
-import { Button } from "@/core/components/ui/button"
-import { Input } from "@/core/components/ui/input"
-import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+const records: SetupRecord[] = [
+	{
+		id: "product-demo",
+		referenceNo: "PS-2026-0001",
+		status: "Active",
+		sku: "SKU-DEMO",
+		barcode: "480000000001",
+		name: "VATable Retail Item",
+		description: "Sample VATable product or service",
+		type: "Product",
+		unit: "each",
+		unitPrice: "1250.00",
+		cost: "650.00",
+		taxCode: "VAT12 - VAT 12%",
+		salesAccount: "4000 - Sales Revenue",
+		inventoryAccount: "1300 - Inventory",
+		cogsAccount: "5000 - Cost of Sales",
+		discountable: "Yes",
+		notes: "Default VATable item used by seeded sales.",
+	},
+	{
+		id: "product-exempt",
+		referenceNo: "PS-2026-0002",
+		status: "Active",
+		sku: "SKU-EXEMPT",
+		barcode: "480000000002",
+		name: "VAT-exempt Medicine",
+		description: "VAT-exempt demonstration item",
+		type: "Product",
+		unit: "box",
+		unitPrice: "850.00",
+		cost: "420.00",
+		taxCode: "VATEX - VAT Exempt",
+		salesAccount: "4000 - Sales Revenue",
+		inventoryAccount: "1300 - Inventory",
+		cogsAccount: "5000 - Cost of Sales",
+		discountable: "Yes",
+		notes: "Feeds exempt sales reporting.",
+	},
+	{
+		id: "service-zero",
+		referenceNo: "PS-2026-0003",
+		status: "Active",
+		sku: "SVC-ZERO",
+		barcode: "SVC-ZERO",
+		name: "Zero-rated Export Service",
+		description: "Zero-rated service revenue sample",
+		type: "Service",
+		unit: "package",
+		unitPrice: "5000.00",
+		cost: "0.00",
+		taxCode: "ZERO - Zero Rated",
+		salesAccount: "4010 - Service Revenue",
+		inventoryAccount: "1300 - Inventory",
+		cogsAccount: "5000 - Cost of Sales",
+		discountable: "No",
+		notes: "Service example for zero-rated sales.",
+	},
+	{
+		id: "service-setup",
+		referenceNo: "PS-2026-0004",
+		status: "For Review",
+		sku: "SVC-SETUP",
+		barcode: "SVC-SETUP",
+		name: "Implementation Setup Fee",
+		description: "Professional setup and onboarding service",
+		type: "Service",
+		unit: "engagement",
+		unitPrice: "25000.00",
+		cost: "0.00",
+		taxCode: "VAT12 - VAT 12%",
+		salesAccount: "4010 - Service Revenue",
+		inventoryAccount: "1300 - Inventory",
+		cogsAccount: "5000 - Cost of Sales",
+		discountable: "No",
+		notes: "Review service-account mapping before production use.",
+	},
+	{
+		id: "product-training",
+		referenceNo: "PS-2026-0005",
+		status: "Archived",
+		sku: "SKU-TRAIN",
+		barcode: "480000000003",
+		name: "Training Item",
+		description: "Inactive sample item for form/status testing",
+		type: "Product",
+		unit: "each",
+		unitPrice: "100.00",
+		cost: "20.00",
+		taxCode: "NONVAT - Non-VAT",
+		salesAccount: "4000 - Sales Revenue",
+		inventoryAccount: "1300 - Inventory",
+		cogsAccount: "5000 - Cost of Sales",
+		discountable: "Yes",
+		notes: "Archived training product.",
+	},
+]
 
-const moduleSlug = "products-services"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
-
-function parseNumeric(value: string | undefined) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
+function hasMappings(row: SetupRecord) {
+	return [
+		"barcode",
+		"description",
+		"taxCode",
+		"salesAccount",
+		"inventoryAccount",
+		"cogsAccount",
+	].every(key => row[key]?.trim())
 }
 
-function formatCurrency(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return `PHP ${amount.toLocaleString("en-PH", {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	})}`
-}
-
-function formatNumber(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return amount.toLocaleString("en-PH")
-}
-
-function formatCellValue(value: string | undefined, format: AccountingColumnFormat = "text") {
-	if (!value) return "-"
-	if (format === "currency") return formatCurrency(value)
-	if (format === "number") return formatNumber(value)
-	return value
-}
-
-function getStatusChipClass(status: string) {
-	const normalized = status.trim().toLowerCase()
-
-	if (["active", "paid", "posted", "generated", "completed"].includes(normalized)) {
-		return "bg-primary/10 text-primary"
-	}
-	if (["reviewed", "filed", "exported", "closed"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
-	}
-	if (["voided", "refunded", "failed", "archived"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
-	}
-
-	return "bg-slate-100 text-slate-700"
-}
-
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
+function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
+	const active = rows.filter(row => row.status === "Active")
+	return [
+		{
+			label: "Active sellable item",
+			detail: "At least one active product/service can be used on sales invoice lines.",
+			met: active.length > 0,
+		},
+		{
+			label: "Tax and account mappings",
+			detail: "Active sellable items include tax, sales, inventory, and COGS mappings.",
+			met: active.every(hasMappings),
+		},
+		{
+			label: "Price and cost valid",
+			detail: "Active item prices and costs are not negative.",
+			met: active.every(row => Number(row.unitPrice) >= 0 && Number(row.cost) >= 0),
+		},
+		{
+			label: "Unique SKU and barcode",
+			detail: "SKU and barcode values are unique across the catalog.",
+			met:
+				new Set(rows.map(row => row.sku)).size === rows.length &&
+				new Set(rows.map(row => row.barcode)).size === rows.length,
+		},
+	]
 }
 
 export default function ProductsServicesPage() {
-	const { data: session, isPending } = authClient.useSession()
-	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState("All")
-
-	if (!accountingModule) {
-		return null
-	}
-
-	const breadcrumbs = [
-		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby POS + Accounting", href: "/accounting" },
-		{
-			label: accountingModule.category,
-			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
-		},
-		{ label: accountingModule.shortTitle },
-	]
-
-	const visibleRows = useMemo(() => {
-		const query = search.trim().toLowerCase()
-		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch = query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			return matchesSearch && matchesStatus
-		})
-	}, [search, statusFilter])
-
-	const metricValues = useMemo(
-		() =>
-			accountingModule.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = accountingModule.defaultRows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
-
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = accountingModule.defaultRows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
-
-				return { ...metric, value: accountingModule.defaultRows.length }
-			}),
-		[]
-	)
-
-	if (isPending) {
-		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
-				<ModuleLoadingSkeleton />
-			</PsmsModulePage>
-		)
-	}
-
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
-		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
-					You do not have access to this accounting page.
-				</div>
-			</PsmsModulePage>
-		)
-	}
-
 	return (
-		<PsmsModulePage
-			title={accountingModule.title}
-			description={accountingModule.description}
-			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{accountingModule.category}</Badge>
-					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
-				</div>
-			}
-		>
-			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon}
-									className="size-5"
-								/>
-							}
-						/>
-					))}
-				</div>
-
-				<div className="rounded-lg border bg-white p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex flex-wrap gap-2">
-							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
-								<Button
-									key={status}
-									type="button"
-									variant={statusFilter === status ? "default" : "outline"}
-									size="sm"
-									onClick={() => setStatusFilter(status)}
-								>
-									{status}
-								</Button>
-							))}
-						</div>
-						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
-							<Input
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-								className="pl-9"
-							/>
-						</div>
-					</div>
-
-					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-[880px] text-sm">
-							<thead>
-								<tr className="border-b bg-muted/60 text-left">
-									{accountingModule.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
-									))}
-									<th className="px-3 py-2 font-semibold">Status</th>
-								</tr>
-							</thead>
-							<tbody>
-								{visibleRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{accountingModule.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">{formatCellValue(row[column.key], column.format)}</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">{formatCellValue(row[column.subKey])}</div>
-												) : null}
-											</td>
-										))}
-										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}>
-												{row.status}
-											</span>
-										</td>
-									</tr>
-								))}
-								{visibleRows.length === 0 ? (
-									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={accountingModule.columns.length + 1}>
-											No records match the current filters.
-										</td>
-									</tr>
-								) : null}
-							</tbody>
-						</table>
-					</div>
-				</div>
-
-				{accountingModule.linkedPages.length > 0 ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{accountingModule.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="rounded-md border p-3 text-sm transition hover:bg-muted/60"
-								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? <div className="text-muted-foreground mt-1 text-xs">{link.note}</div> : null}
-								</Link>
-							))}
-						</div>
-					</div>
-				) : null}
-			</div>
-		</PsmsModulePage>
+		<SetupModulePage
+			title="Products and Services"
+			shortTitle="Item"
+			description="Maintain sellable products and services with required tax, sales, inventory, and COGS mappings."
+			category="Setup"
+			accessCapability="setup.products_services"
+			prefix="PS"
+			records={records}
+			columns={[
+				{ key: "sku", label: "SKU", subKey: "barcode" },
+				{ key: "name", label: "Product / Service", subKey: "description" },
+				{ key: "type", label: "Type", subKey: "unit" },
+				{ key: "unitPrice", label: "Price", subKey: "cost", format: "currency" },
+				{ key: "taxCode", label: "Tax Code", subKey: "salesAccount" },
+			]}
+			fields={[
+				{ key: "sku", label: "SKU", required: true },
+				{ key: "barcode", label: "Barcode", required: true },
+				{ key: "name", label: "Product / Service Name", required: true },
+				{ key: "description", label: "Description", type: "textarea", required: true },
+				{
+					key: "type",
+					label: "Type",
+					type: "select",
+					options: ["Product", "Service", "Fee"],
+					required: true,
+				},
+				{ key: "unit", label: "Unit", required: true },
+				{ key: "unitPrice", label: "Unit Price", type: "number", required: true },
+				{ key: "cost", label: "Cost", type: "number", required: true },
+				{
+					key: "taxCode",
+					label: "Tax Code",
+					type: "select",
+					options: [
+						"VAT12 - VAT 12%",
+						"VATEX - VAT Exempt",
+						"ZERO - Zero Rated",
+						"NONVAT - Non-VAT",
+					],
+					required: true,
+				},
+				{ key: "salesAccount", label: "Sales Account", required: true },
+				{ key: "inventoryAccount", label: "Inventory Account", required: true },
+				{ key: "cogsAccount", label: "COGS Account", required: true },
+				{
+					key: "discountable",
+					label: "Discountable",
+					type: "select",
+					options: ["Yes", "No"],
+					required: true,
+				},
+				{ key: "notes", label: "Notes", type: "textarea" },
+			]}
+			metrics={rows => [
+				{
+					label: "Items",
+					value: String(rows.length),
+					detail: "Total product and service records.",
+				},
+				{
+					label: "Active",
+					value: String(rows.filter(row => row.status === "Active").length),
+					detail: "Items available for sales invoices.",
+				},
+				{
+					label: "Mapped",
+					value: String(rows.filter(row => hasMappings(row)).length),
+					detail: "Items with tax and accounting mappings.",
+				},
+				{
+					label: "Review Items",
+					value: String(rows.filter(row => row.status === "For Review").length),
+					detail: "Items waiting for setup/accounting review.",
+				},
+			]}
+			requirements={buildRequirements}
+			previewSections={[
+				{
+					title: "Item Identity",
+					fields: ["sku", "barcode", "name", "description", "type", "unit"],
+				},
+				{ title: "Pricing", fields: ["unitPrice", "cost", "discountable"] },
+				{
+					title: "Mappings",
+					fields: ["taxCode", "salesAccount", "inventoryAccount", "cogsAccount", "notes"],
+				},
+			]}
+			validationNotes={[
+				"SKU, barcode, description, tax code, and account mappings are required.",
+				"Price and cost cannot be negative.",
+				"SKU and barcode must be unique.",
+			]}
+			auditEvents={[
+				"Create, edit, activate, archive, and restore item records.",
+				"Price, tax, and account mapping changes.",
+				"Blocked archive attempts for items referenced by open transactions.",
+			]}
+			seedNotes={[
+				"Seed includes VATable, exempt, zero-rated, service, and archived training records.",
+				"Seed items satisfy barcode, description, tax, sales, inventory, and COGS requirements.",
+				"Seed items are mapped to the seeded Chart of Accounts.",
+			]}
+			linkedActions={[
+				{
+					label: "Tax Configuration",
+					href: "/accounting/tax-configuration",
+					note: "Tax codes drive VAT treatment.",
+				},
+				{
+					label: "Chart of Accounts",
+					href: "/accounting/chart-of-accounts",
+					note: "Posting accounts are required for sale lines.",
+				},
+				{
+					label: "Sales Invoice / OR",
+					href: "/accounting/sales-invoice-official-receipt",
+					note: "Active items are selected on invoice lines.",
+				},
+			]}
+			defaultDraft={{
+				status: "Draft",
+				type: "Product",
+				unit: "each",
+				unitPrice: "0.00",
+				cost: "0.00",
+				taxCode: "VAT12 - VAT 12%",
+				salesAccount: "4000 - Sales Revenue",
+				inventoryAccount: "1300 - Inventory",
+				cogsAccount: "5000 - Cost of Sales",
+				discountable: "Yes",
+			}}
+			validateDraft={(draft, rows) => {
+				const duplicate = rows.some(
+					row => row.id !== draft.id && (row.sku === draft.sku || row.barcode === draft.barcode)
+				)
+				if (duplicate) return "SKU and barcode must be unique."
+				if (Number(draft.unitPrice) < 0 || Number(draft.cost) < 0) {
+					return "Price and cost cannot be negative."
+				}
+				return null
+			}}
+		/>
 	)
 }

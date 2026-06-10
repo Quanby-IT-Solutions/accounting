@@ -9,7 +9,6 @@ import { Card, CardContent } from "@/core/components/ui/card"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
-import { LottieCarousel } from "@/features/auth/components/lottie-carousel"
 import { PasswordInput } from "@/features/auth/components/password-input"
 
 import { useLoginMutation } from "../api/login.hooks"
@@ -49,10 +48,10 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 
 	return (
 		<div className={cn("flex flex-col gap-6", className)} {...props}>
-			<Card className="border-border/70 bg-card/65 overflow-hidden p-0 shadow-2xl backdrop-blur-2xl">
-				<CardContent className="grid p-0 lg:grid-cols-[1.08fr_0.92fr]">
+			<Card className="border-border/70 bg-card/85 overflow-hidden rounded-3xl p-0 shadow-2xl shadow-slate-900/10 backdrop-blur-2xl">
+				<CardContent className="p-0">
 					<form
-						className="flex items-center p-8 md:p-12"
+						className="flex items-center p-7 sm:p-9"
 						onSubmit={e => {
 							e.preventDefault()
 							form.handleSubmit()
@@ -64,18 +63,21 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 							}
 						}}
 					>
-						<FieldGroup className="w-full space-y-6">
-							<div className="mb-2 flex flex-col items-start gap-3 text-left">
-								<div className="self-center rounded-xl border border-white/20 bg-white/10 p-3 shadow-xl backdrop-blur-xl">
-									<Image src="/quanby.png" alt="Quanby" width={44} height={44} />
+						<FieldGroup className="w-full space-y-5">
+							<div className="mb-1 flex flex-col items-center gap-4 text-center">
+								<div className="rounded-2xl border border-border/70 bg-white p-3 shadow-sm">
+									<Image src="/quanby.png" alt="Quanby" width={48} height={48} priority />
 								</div>
-								<div className="w-full text-center">
-									<div className="text-primary/90 text-sm font-medium italic">
-										Sign in to Quanby POS + Accounting v1.0.0.
-									</div>
-									<div className="text-muted-foreground mt-1 text-xs">
+								<div className="space-y-1">
+									<h1 className="text-2xl font-semibold tracking-normal text-foreground">
+										Welcome back
+									</h1>
+									<p className="text-primary/90 text-sm font-medium">
+										Quanby POS + Accounting v1.0.0
+									</p>
+									<p className="text-muted-foreground text-xs">
 										Online/offline status is shown per POS terminal.
-									</div>
+									</p>
 								</div>
 							</div>
 
@@ -104,7 +106,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 												autoComplete="email"
 												required
 												disabled={isPending}
-												className="h-9"
+												className="h-11 rounded-xl bg-white"
 											/>
 											{isInvalid && <FieldError errors={field.state.meta.errors} />}
 										</Field>
@@ -125,7 +127,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 														size="sm"
 														variant="link"
 														onClick={() => setForgotPasswordOpen(true)}
-														className="text-card-foreground ml-auto h-auto"
+														className="text-muted-foreground hover:text-foreground ml-auto h-auto px-0"
 													>
 														Forgot password?
 													</Button>
@@ -140,7 +142,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 													required
 													autoComplete="current-password"
 													disabled={isPending}
-													className="h-9"
+													className="h-11 rounded-xl bg-white"
 												/>
 												{isInvalid && <FieldError errors={field.state.meta.errors} />}
 											</Field>
@@ -153,11 +155,11 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 										type="submit"
 										disabled={isPending}
 										size="lg"
-										className="hover:cursor-pointer"
+										className="h-11 w-full rounded-full font-medium hover:cursor-pointer"
 									>
 										{isPending ? "Signing in..." : "Login"}
 									</Button>
-									<p className="text-muted-foreground mt-2 text-xs">
+									<p className="text-muted-foreground mt-3 text-center text-xs">
 										Shortcut: <kbd className="rounded border px-1">Ctrl</kbd> +{" "}
 										<kbd className="rounded border px-1">Enter</kbd> (or{" "}
 										<kbd className="rounded border px-1">⌘</kbd> +{" "}
@@ -167,7 +169,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 								<Field>
 									<div className="space-y-2">
 										<p className="text-muted-foreground text-xs">Quick login (seeded users)</p>
-										<div className="grid grid-cols-2 gap-2">
+										<div className="grid gap-2">
 											{QUICK_LOGIN_ACCOUNTS.map(account => (
 												<Button
 													key={account.email}
@@ -175,11 +177,13 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 													variant="outline"
 													disabled={isPending}
 													onClick={() => void quickLogin(account.email)}
-													className="h-auto flex-col items-start gap-0.5 px-3 py-2 text-left"
+													className="h-auto rounded-2xl border-border/80 bg-white px-4 py-3 text-left hover:bg-muted/60"
 												>
-													<span>{account.label}</span>
-													<span className="text-muted-foreground text-[11px] font-normal">
-														{account.name}
+													<span className="flex w-full items-center justify-between gap-3">
+														<span className="font-medium">{account.label}</span>
+														<span className="text-muted-foreground text-[11px] font-normal">
+															{account.name}
+														</span>
 													</span>
 												</Button>
 											))}
@@ -189,13 +193,6 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 							</>
 						</FieldGroup>
 					</form>
-
-					<div className="relative hidden overflow-hidden border-l border-l-white/10 bg-black/10 lg:block">
-						<div className="bg-linear-to-br absolute inset-0 from-orange-500/15 via-transparent to-cyan-500/15" />
-						<div className="absolute inset-x-12 top-10 h-32 rounded-full bg-orange-400/15 blur-3xl" />
-						<div className="absolute inset-x-12 bottom-10 h-28 rounded-full bg-cyan-300/10 blur-3xl" />
-						<LottieCarousel />
-					</div>
 				</CardContent>
 			</Card>
 			<ForgotPasswordModal
