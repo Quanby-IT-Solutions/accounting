@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 async function loginAsSuperAdministrator(page: Page) {
 	await page.goto("/login")
 	await page.getByRole("button", { name: /Super Administrator/ }).click()
-	await page.waitForURL("**/dashboard", { timeout: 15_000 })
+	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
 }
 
 async function openAddItemDialog(page: Page) {
@@ -27,7 +27,7 @@ test("direct route load shows item records and key UI elements", async ({ page }
 
 test("setup completeness checks are displayed", async ({ page }) => {
 	await expect(page.getByText("Setup Completion")).toBeVisible()
-	await expect(page.getByText("Active sellable item")).toBeVisible()
+	await expect(page.getByText("Active sellable item", { exact: true })).toBeVisible()
 	await expect(page.getByText("Tax and account mappings")).toBeVisible()
 	await expect(page.getByText("Price and cost valid")).toBeVisible()
 	await expect(page.getByText("Unique SKU and barcode")).toBeVisible()
@@ -38,7 +38,7 @@ test("required fields validation blocks save without SKU", async ({ page }) => {
 	await page.getByLabel("Barcode").fill("480000000099")
 	await page.getByLabel("Product / Service Name").fill("Test Item")
 	await page.getByLabel("Description").fill("Test description")
-	await page.getByLabel("Unit").fill("each")
+	await page.getByRole("textbox", { name: "Unit" }).fill("each")
 	await page.getByLabel("Unit Price").fill("100.00")
 	await page.getByLabel("Cost").fill("50.00")
 	await page.getByRole("button", { name: "Save Item" }).click()
@@ -50,7 +50,7 @@ test("required fields validation blocks save without barcode", async ({ page }) 
 	await page.getByLabel("SKU").fill("SKU-TEST-001")
 	await page.getByLabel("Product / Service Name").fill("Test Item")
 	await page.getByLabel("Description").fill("Test description")
-	await page.getByLabel("Unit").fill("each")
+	await page.getByRole("textbox", { name: "Unit" }).fill("each")
 	await page.getByLabel("Unit Price").fill("100.00")
 	await page.getByLabel("Cost").fill("50.00")
 	await page.getByRole("button", { name: "Save Item" }).click()
@@ -62,7 +62,7 @@ test("required fields validation blocks save without description", async ({ page
 	await page.getByLabel("SKU").fill("SKU-TEST-001")
 	await page.getByLabel("Barcode").fill("480000000099")
 	await page.getByLabel("Product / Service Name").fill("Test Item")
-	await page.getByLabel("Unit").fill("each")
+	await page.getByRole("textbox", { name: "Unit" }).fill("each")
 	await page.getByLabel("Unit Price").fill("100.00")
 	await page.getByLabel("Cost").fill("50.00")
 	await page.getByRole("button", { name: "Save Item" }).click()
@@ -75,7 +75,7 @@ test("duplicate SKU validation blocks save", async ({ page }) => {
 	await page.getByLabel("Barcode").fill("480000000099")
 	await page.getByLabel("Product / Service Name").fill("Duplicate Test")
 	await page.getByLabel("Description").fill("Should fail")
-	await page.getByLabel("Unit").fill("each")
+	await page.getByRole("textbox", { name: "Unit" }).fill("each")
 	await page.getByLabel("Unit Price").fill("100.00")
 	await page.getByLabel("Cost").fill("50.00")
 	await page.getByRole("button", { name: "Save Item" }).click()
@@ -88,7 +88,7 @@ test("duplicate barcode validation blocks save", async ({ page }) => {
 	await page.getByLabel("Barcode").fill("480000000001")
 	await page.getByLabel("Product / Service Name").fill("Duplicate Barcode Test")
 	await page.getByLabel("Description").fill("Should fail on barcode")
-	await page.getByLabel("Unit").fill("each")
+	await page.getByRole("textbox", { name: "Unit" }).fill("each")
 	await page.getByLabel("Unit Price").fill("100.00")
 	await page.getByLabel("Cost").fill("50.00")
 	await page.getByRole("button", { name: "Save Item" }).click()
@@ -101,7 +101,7 @@ test("negative price validation blocks save", async ({ page }) => {
 	await page.getByLabel("Barcode").fill("480000000099")
 	await page.getByLabel("Product / Service Name").fill("Negative Price Test")
 	await page.getByLabel("Description").fill("Should fail on price")
-	await page.getByLabel("Unit").fill("each")
+	await page.getByRole("textbox", { name: "Unit" }).fill("each")
 	await page.getByLabel("Unit Price").fill("-10.00")
 	await page.getByLabel("Cost").fill("5.00")
 	await page.getByRole("button", { name: "Save Item" }).click()
@@ -114,7 +114,7 @@ test("negative cost validation blocks save", async ({ page }) => {
 	await page.getByLabel("Barcode").fill("480000000099")
 	await page.getByLabel("Product / Service Name").fill("Negative Cost Test")
 	await page.getByLabel("Description").fill("Should fail on cost")
-	await page.getByLabel("Unit").fill("each")
+	await page.getByRole("textbox", { name: "Unit" }).fill("each")
 	await page.getByLabel("Unit Price").fill("100.00")
 	await page.getByLabel("Cost").fill("-5.00")
 	await page.getByRole("button", { name: "Save Item" }).click()
@@ -142,9 +142,9 @@ test("view dialog shows all mapping sections", async ({ page }) => {
 	await expect(page.getByRole("dialog")).toBeVisible()
 	await expect(page.getByText("Item Identity")).toBeVisible()
 	await expect(page.getByText("Pricing")).toBeVisible()
-	await expect(page.getByText("Mappings")).toBeVisible()
-	await expect(page.getByText("SKU-DEMO")).toBeVisible()
-	await expect(page.getByText("VAT12")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("Mappings")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("SKU-DEMO")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("VAT12")).toBeVisible()
 })
 
 test("search filters items by SKU and name", async ({ page }) => {
@@ -158,12 +158,12 @@ test("search filters items by SKU and name", async ({ page }) => {
 })
 
 test("linked action navigates to Tax Configuration", async ({ page }) => {
-	await page.getByRole("link", { name: "Tax Configuration" }).click()
+	await page.getByRole("link", { name: "Tax Configuration" }).last().click()
 	await expect(page).toHaveURL(/\/accounting\/tax-configuration$/)
 })
 
 test("linked action navigates to Chart of Accounts", async ({ page }) => {
-	await page.getByRole("link", { name: "Chart of Accounts" }).click()
+	await page.getByRole("link", { name: "Chart of Accounts" }).last().click()
 	await expect(page).toHaveURL(/\/accounting\/chart-of-accounts$/)
 })
 

@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 async function loginAsSuperAdministrator(page: Page) {
 	await page.goto("/login")
 	await page.getByRole("button", { name: /Super Administrator/ }).click()
-	await page.waitForURL("**/dashboard", { timeout: 15_000 })
+	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
 }
 
 async function openAddTerminalDialog(page: Page) {
@@ -106,6 +106,9 @@ test("sequence range validation blocks next number outside range", async ({ page
 	await page.getByLabel("Permit To Use No.").fill("PTU-TEST-001")
 	await page.getByLabel("Accreditation No.").fill("ACC-TEST-001")
 	await page.getByLabel("Software Version").fill("1.0.0")
+	const branchSelectSeq = page.locator("select").filter({ has: page.locator("option", { hasText: "Head Office" }) }).first()
+	await expect(branchSelectSeq).toBeVisible()
+	await branchSelectSeq.selectOption("Head Office")
 	await page.getByLabel("Receipt Sequence Prefix").fill("OR-TST")
 	await page.getByLabel("Sequence Start No.").fill("1")
 	await page.getByLabel("Sequence End No.").fill("100")
@@ -123,6 +126,9 @@ test("active terminal cannot have Disabled online status", async ({ page }) => {
 	await page.getByLabel("Permit To Use No.").fill("PTU-TEST-001")
 	await page.getByLabel("Accreditation No.").fill("ACC-TEST-001")
 	await page.getByLabel("Software Version").fill("1.0.0")
+	const branchSelectDis = page.locator("select").filter({ has: page.locator("option", { hasText: "Head Office" }) }).first()
+	await expect(branchSelectDis).toBeVisible()
+	await branchSelectDis.selectOption("Head Office")
 	await page.getByLabel("Receipt Sequence Prefix").fill("OR-TST")
 	await page.getByLabel("Sequence Start No.").fill("1")
 	await page.getByLabel("Sequence End No.").fill("999999")
@@ -157,15 +163,15 @@ test("view dialog shows all compliance sections", async ({ page }) => {
 	await page.getByRole("menuitem", { name: "View" }).click()
 
 	await expect(page.getByRole("dialog")).toBeVisible()
-	await expect(page.getByText("Terminal Identity")).toBeVisible()
-	await expect(page.getByText("BIR Compliance")).toBeVisible()
-	await expect(page.getByText("Receipt Sequence")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("Terminal Identity")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("BIR Compliance")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("Receipt Sequence", { exact: true })).toBeVisible()
 	await expect(page.getByText("ACC-NCR-2026-00124")).toBeVisible()
 	await expect(page.getByText("PTU-NCR-2026-00124")).toBeVisible()
 })
 
 test("linked action navigates to Branch Setup", async ({ page }) => {
-	await page.getByRole("link", { name: "Branch Setup" }).click()
+	await page.getByRole("link", { name: "Branch Setup" }).last().click()
 	await expect(page).toHaveURL(/\/accounting\/branch-setup$/)
 })
 

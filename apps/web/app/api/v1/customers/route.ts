@@ -212,7 +212,7 @@ export async function POST(request: NextRequest) {
 					${String(body.address ?? "")},
 					${String(body.creditLimit ?? "0")},
 					${arStatus}::customer_ar_status,
-					false,
+					${String(body.isProtected ?? "No") === "Yes"},
 					${body.notes ? String(body.notes) : null},
 					${isActive},
 					${now},

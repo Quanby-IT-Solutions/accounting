@@ -254,7 +254,7 @@ export async function POST(request: NextRequest) {
 		const msg = error instanceof Error ? error.message : ""
 		if (msg.includes("duplicate key") || msg.includes("unique constraint")) {
 			return NextResponse.json(
-				{ message: "Terminal code, MIN, or serial number already exists." },
+				{ message: "Terminal code, MIN, and serial number must each be unique." },
 				{ status: 409 }
 			)
 		}

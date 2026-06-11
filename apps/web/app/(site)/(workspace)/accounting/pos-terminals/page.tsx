@@ -12,7 +12,7 @@ async function loadTerminals(): Promise<SetupRecord[]> {
 	const res = await fetch("/api/v1/pos-terminals")
 	if (!res.ok) return []
 	const data = (await res.json()) as { records?: SetupRecord[] }
-	return data.records ?? []
+	return (data.records ?? []).map(makeRecord)
 }
 
 async function saveTerminal(draft: SetupRecord, mode: "create" | "edit"): Promise<string | null> {

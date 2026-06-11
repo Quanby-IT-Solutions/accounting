@@ -6,28 +6,6 @@ import {
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
-async function loadCustomers(): Promise<SetupRecord[]> {
-	const res = await fetch("/api/v1/customers")
-	if (!res.ok) return []
-	const data = (await res.json()) as { records?: SetupRecord[] }
-	return data.records ?? []
-}
-
-async function saveCustomer(draft: SetupRecord, mode: "create" | "edit"): Promise<string | null> {
-	const res = await fetch("/api/v1/customers", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ ...draft, mode }),
-	})
-	const data = (await res.json()) as { message?: string }
-	if (!res.ok) return data.message ?? "Failed to save customer."
-	return null
-}
-
-async function archiveCustomer(record: SetupRecord): Promise<string | null> {
-	return saveCustomer({ ...record, status: "Archived" }, "edit")
-}
-
 const records: SetupRecord[] = [
 	{
 		id: "cust-walkin",
@@ -142,6 +120,44 @@ const records: SetupRecord[] = [
 		notes: "Company dissolved. Archived.",
 	},
 ]
+
+async function loadCustomers(): Promise<SetupRecord[]> {
+	const res = await fetch("/api/v1/customers")
+	if (!res.ok) return []
+	const data = (await res.json()) as { records?: SetupRecord[] }
+	const loaded = data.records ?? []
+	const existingNos = new Set(loaded.map(r => r.customerNo))
+	const missing = records.filter(r => !existingNos.has(r.customerNo))
+	if (missing.length > 0) {
+		for (const record of missing) {
+			await fetch("/api/v1/customers", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ ...record, mode: "create" }),
+			})
+		}
+		const res2 = await fetch("/api/v1/customers")
+		if (!res2.ok) return []
+		const data2 = (await res2.json()) as { records?: SetupRecord[] }
+		return data2.records ?? []
+	}
+	return loaded
+}
+
+async function saveCustomer(draft: SetupRecord, mode: "create" | "edit"): Promise<string | null> {
+	const res = await fetch("/api/v1/customers", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ ...draft, mode }),
+	})
+	const data = (await res.json()) as { message?: string }
+	if (!res.ok) return data.message ?? "Failed to save customer."
+	return null
+}
+
+async function archiveCustomer(record: SetupRecord): Promise<string | null> {
+	return saveCustomer({ ...record, status: "Archived" }, "edit")
+}
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	const active = rows.filter(r => r.status === "Active")

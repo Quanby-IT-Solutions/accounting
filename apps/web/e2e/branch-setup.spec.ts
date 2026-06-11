@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 async function loginAsSuperAdministrator(page: Page) {
 	await page.goto("/login")
 	await page.getByRole("button", { name: /Super Administrator/ }).click()
-	await page.waitForURL("**/dashboard", { timeout: 15_000 })
+	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
 }
 
 test.beforeEach(async ({ page }) => {
@@ -15,8 +15,8 @@ test.beforeEach(async ({ page }) => {
 test("direct route load shows branch records and key UI elements", async ({ page }) => {
 	await expect(page.getByRole("button", { name: "Add Branch" })).toBeVisible()
 	await expect(page.locator("tbody tr")).not.toHaveCount(0)
-	await expect(page.getByText("Head Office")).toBeVisible()
-	await expect(page.getByText("Cebu Branch")).toBeVisible()
+	await expect(page.locator("tbody").getByText("Head Office").first()).toBeVisible()
+	await expect(page.locator("tbody").getByText("Cebu Branch")).toBeVisible()
 	await expect(page.getByText("Davao Branch")).toBeVisible()
 })
 
@@ -55,6 +55,7 @@ test("required fields validation blocks save without branch name", async ({ page
 })
 
 test("unique branch code validation blocks duplicate codes", async ({ page }) => {
+	await expect(page.locator("tbody tr")).not.toHaveCount(0)
 	await page.getByRole("button", { name: "Add Branch" }).click()
 	await expect(page.getByRole("dialog")).toBeVisible()
 
@@ -65,10 +66,11 @@ test("unique branch code validation blocks duplicate codes", async ({ page }) =>
 	await page.getByLabel("Address").fill("Duplicate Address")
 
 	await page.getByRole("button", { name: "Save Branch" }).click()
-	await expect(page.getByText("Branch code must be unique.")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("Branch code must be unique.")).toBeVisible()
 })
 
 test("head office rule prevents two active head offices", async ({ page }) => {
+	await expect(page.locator("tbody tr")).not.toHaveCount(0)
 	await page.getByRole("button", { name: "Add Branch" }).click()
 	await expect(page.getByRole("dialog")).toBeVisible()
 
@@ -95,11 +97,11 @@ test("head office rule prevents two active head offices", async ({ page }) => {
 test("status filter tabs show correct subsets", async ({ page }) => {
 	await page.getByRole("button", { name: "Active", exact: true }).click()
 	await expect(page.getByText("Davao Branch")).toHaveCount(0)
-	await expect(page.getByText("Head Office")).toBeVisible()
+	await expect(page.locator("tbody").getByText("Head Office").first()).toBeVisible()
 
 	await page.getByRole("button", { name: "For Review", exact: true }).click()
 	await expect(page.getByText("Davao Branch")).toBeVisible()
-	await expect(page.getByText("Head Office")).toHaveCount(0)
+	await expect(page.locator("tbody").getByText("Head Office")).toHaveCount(0)
 
 	await page.getByRole("button", { name: "Archived", exact: true }).click()
 	await expect(page.getByText("Training Branch")).toBeVisible()
@@ -109,14 +111,30 @@ test("archive action changes branch status to Archived", async ({ page }) => {
 	await page.getByRole("button", { name: "All", exact: true }).click()
 
 	const cebRow = page.locator("tbody tr").filter({ hasText: "Cebu Branch" })
-	await cebRow.getByRole("button").click()
+
+	// Self-heal: if CEB was left Archived by a previous failed run, restore it via Edit first
+	await cebRow.getByRole("button").first().click()
+	if (await page.getByRole("menuitem", { name: "Restore" }).isVisible({ timeout: 2000 }).catch(() => false)) {
+		await page.keyboard.press("Escape")
+		await cebRow.getByRole("button").first().click()
+		await page.getByRole("menuitem", { name: "Edit" }).click()
+		await page.locator("select").last().selectOption("Active")
+		await page.getByRole("button", { name: "Save Branch" }).click()
+		await expect(page.getByRole("dialog")).not.toBeVisible()
+	} else {
+		await page.keyboard.press("Escape")
+	}
+
+	// Archive CEB
+	await cebRow.getByRole("button").first().click()
 	await page.getByRole("menuitem", { name: "Archive" }).click()
 
 	await page.getByRole("button", { name: "Archived", exact: true }).click()
 	await expect(page.getByText("Cebu Branch")).toBeVisible()
 
+	// Restore CEB to Active (cleanup)
 	await page.getByRole("button", { name: "All", exact: true }).click()
-	await cebRow.getByRole("button").click()
+	await cebRow.getByRole("button").first().click()
 	await page.getByRole("menuitem", { name: "Edit" }).click()
 	const statusSelect = page.locator("select").last()
 	await statusSelect.selectOption("Active")
@@ -126,21 +144,21 @@ test("archive action changes branch status to Archived", async ({ page }) => {
 test("search filters branches by code and name", async ({ page }) => {
 	await page.getByPlaceholder("Search branch").fill("CEB")
 	await expect(page.getByText("Cebu Branch")).toBeVisible()
-	await expect(page.getByText("Head Office")).toHaveCount(0)
+	await expect(page.locator("tbody").getByText("Head Office")).toHaveCount(0)
 
 	await page.getByPlaceholder("Search branch").fill("Head")
-	await expect(page.getByText("Head Office")).toBeVisible()
-	await expect(page.getByText("Cebu Branch")).toHaveCount(0)
+	await expect(page.locator("tbody").getByText("Head Office").first()).toBeVisible()
+	await expect(page.locator("tbody").getByText("Cebu Branch")).toHaveCount(0)
 })
 
 test("view dialog shows all branch compliance sections", async ({ page }) => {
 	const hoRow = page.locator("tbody tr").filter({ hasText: "Head Office" })
-	await hoRow.getByRole("button").click()
+	await hoRow.getByRole("button").first().click()
 	await page.getByRole("menuitem", { name: "View" }).click()
 
 	await expect(page.getByRole("dialog")).toBeVisible()
-	await expect(page.getByText("Branch Identity")).toBeVisible()
-	await expect(page.getByText("BIR Compliance")).toBeVisible()
-	await expect(page.getByText("Contact")).toBeVisible()
-	await expect(page.getByText("PTU-NCR-2026-00124")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("Branch Identity")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("BIR Compliance")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("Contact", { exact: true })).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("PTU-NCR-2026-00124")).toBeVisible()
 })

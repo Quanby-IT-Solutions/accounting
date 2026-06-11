@@ -146,6 +146,42 @@ export async function POST(request: NextRequest) {
 		const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
 		const isHeadOffice = String(body.isHeadOffice ?? "No").toLowerCase() === "yes"
 
+		const branchCode = String(body.code ?? "")
+		const existingCode = rows<{ id: number }>(
+			await db.execute(sql`
+				SELECT id FROM branches
+				WHERE company_id = ${companyId}
+				  AND code = ${branchCode}
+				  AND id != ${mode === "edit" && id ? Number(id) : 0}
+				LIMIT 1
+			`)
+		)[0]
+		if (existingCode) {
+			return NextResponse.json(
+				{ message: "Branch code must be unique." },
+				{ status: 409 }
+			)
+		}
+
+		if (isHeadOffice && status === "active") {
+			const existingHO = rows<{ id: number }>(
+				await db.execute(sql`
+					SELECT id FROM branches
+					WHERE company_id = ${companyId}
+					  AND is_head_office = true
+					  AND status = 'active'
+					  AND id != ${mode === "edit" && id ? Number(id) : 0}
+					LIMIT 1
+				`)
+			)[0]
+			if (existingHO) {
+				return NextResponse.json(
+					{ message: "Only one active head office branch is allowed." },
+					{ status: 409 }
+				)
+			}
+		}
+
 		if (mode === "edit" && id) {
 			await db.execute(sql`
 				UPDATE branches
@@ -198,7 +234,7 @@ export async function POST(request: NextRequest) {
 		const msg = error instanceof Error ? error.message : ""
 		if (msg.includes("duplicate key") || msg.includes("unique constraint")) {
 			return NextResponse.json(
-				{ message: "Branch code already exists. Use a different code." },
+				{ message: "Branch code must be unique." },
 				{ status: 409 }
 			)
 		}
