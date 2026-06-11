@@ -21,6 +21,7 @@ const records: SetupRecord[] = [
 		contactEmail: "admin@quanby.com",
 		contactPhone: "+63 2 8000 0000",
 		notes: "Primary compliant branch used by default setup.",
+		linkedTerminals: "2",
 	},
 	{
 		id: "branch-ceb",
@@ -36,6 +37,7 @@ const records: SetupRecord[] = [
 		contactEmail: "cebu@quanby.com",
 		contactPhone: "+63 32 800 0000",
 		notes: "Branch terminal ready for activation.",
+		linkedTerminals: "1",
 	},
 	{
 		id: "branch-dvo",
@@ -51,6 +53,7 @@ const records: SetupRecord[] = [
 		contactEmail: "davao@quanby.com",
 		contactPhone: "+63 82 800 0000",
 		notes: "PTU package pending final compliance review.",
+		linkedTerminals: "1",
 	},
 	{
 		id: "branch-trn",
@@ -66,6 +69,7 @@ const records: SetupRecord[] = [
 		contactEmail: "training@quanby.local",
 		contactPhone: "+63 2 8000 0999",
 		notes: "Archived after production branch setup completed.",
+		linkedTerminals: "0",
 	},
 ]
 
@@ -213,6 +217,13 @@ export default function BranchSetupPage() {
 						row => row.status === "Active" && row.isHeadOffice === "Yes" && row.id !== draft.id
 					)
 					if (otherHeadOffice) return "Only one active head office branch is allowed."
+				}
+				if (draft.status === "Archived") {
+					const original = rows.find(row => row.id === draft.id)
+					const terminals = Number(original?.linkedTerminals ?? "0")
+					if (terminals > 0) {
+						return `Cannot archive a branch with ${terminals} active terminal${terminals > 1 ? "s" : ""}. Reassign or deactivate terminals first.`
+					}
 				}
 				return null
 			}}

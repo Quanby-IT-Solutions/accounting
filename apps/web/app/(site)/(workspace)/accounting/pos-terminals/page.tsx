@@ -6,8 +6,24 @@ import {
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
+// Active branches available for terminal assignment
+const ACTIVE_BRANCHES = ["Head Office", "Cebu Branch", "Davao Branch"] as const
+const ALL_BRANCHES = [...ACTIVE_BRANCHES, "Training Branch"] as const
+
+function makeRecord(base: Omit<SetupRecord, "receiptSequence">): SetupRecord {
+	return {
+		...base,
+		receiptSequence: sequenceDisplay(
+			base.sequencePrefix ?? "",
+			base.sequenceStart ?? "",
+			base.sequenceEnd ?? "",
+			base.sequenceNext ?? ""
+		),
+	}
+}
+
 const records: SetupRecord[] = [
-	{
+	makeRecord({
 		id: "terminal-ho-01",
 		referenceNo: "POS-2026-0001",
 		status: "Active",
@@ -16,15 +32,19 @@ const records: SetupRecord[] = [
 		serialNo: "SN-HO-0001",
 		model: "Quanby Cloud POS",
 		branch: "Head Office",
+		branchStatus: "Active",
 		permitToUseNo: "PTU-NCR-2026-00124",
 		accreditationNo: "ACC-NCR-2026-00124",
 		softwareVersion: "1.0.0",
-		receiptSequence: "OR-HO 000001-999999, next 000006",
+		sequencePrefix: "OR-HO",
+		sequenceStart: "1",
+		sequenceEnd: "999999",
+		sequenceNext: "6",
 		onlineStatus: "Online",
 		trainingMode: "Disabled",
 		notes: "Primary production POS terminal.",
-	},
-	{
+	}),
+	makeRecord({
 		id: "terminal-ho-02",
 		referenceNo: "POS-2026-0002",
 		status: "Active",
@@ -33,15 +53,19 @@ const records: SetupRecord[] = [
 		serialNo: "SN-HO-0002",
 		model: "Quanby Cloud POS",
 		branch: "Head Office",
+		branchStatus: "Active",
 		permitToUseNo: "PTU-NCR-2026-00124",
 		accreditationNo: "ACC-NCR-2026-00125",
 		softwareVersion: "1.0.0",
-		receiptSequence: "OR-HO 000001-999999, next 000006",
+		sequencePrefix: "OR-HO",
+		sequenceStart: "1",
+		sequenceEnd: "999999",
+		sequenceNext: "6",
 		onlineStatus: "Online",
 		trainingMode: "Disabled",
 		notes: "Secondary production POS terminal.",
-	},
-	{
+	}),
+	makeRecord({
 		id: "terminal-ceb-01",
 		referenceNo: "POS-2026-0003",
 		status: "For Review",
@@ -50,35 +74,70 @@ const records: SetupRecord[] = [
 		serialNo: "SN-CEB-0001",
 		model: "Quanby Cloud POS",
 		branch: "Cebu Branch",
+		branchStatus: "Active",
 		permitToUseNo: "PTU-VIS-2026-00039",
 		accreditationNo: "ACC-VIS-2026-00039",
 		softwareVersion: "1.0.0",
-		receiptSequence: "OR-CEB 000001-999999, next 000006",
+		sequencePrefix: "OR-CEB",
+		sequenceStart: "1",
+		sequenceEnd: "999999",
+		sequenceNext: "6",
 		onlineStatus: "Online",
 		trainingMode: "Disabled",
 		notes: "Compliance review before production launch.",
-	},
-	{
-		id: "terminal-trn-01",
+	}),
+	makeRecord({
+		id: "terminal-dvo-01",
 		referenceNo: "POS-2026-0004",
+		status: "For Review",
+		terminalCode: "DVO-POS-01",
+		machineIdentificationNo: "MIN-DVO-0001",
+		serialNo: "SN-DVO-0001",
+		model: "Quanby Cloud POS",
+		branch: "Davao Branch",
+		branchStatus: "For Review",
+		permitToUseNo: "PTU-MIN-2026-00021",
+		accreditationNo: "ACC-MIN-2026-00021",
+		softwareVersion: "1.0.0",
+		sequencePrefix: "OR-DVO",
+		sequenceStart: "1",
+		sequenceEnd: "999999",
+		sequenceNext: "6",
+		onlineStatus: "Offline",
+		trainingMode: "Disabled",
+		notes: "Awaiting branch compliance approval before activation.",
+	}),
+	makeRecord({
+		id: "terminal-trn-01",
+		referenceNo: "POS-2026-0005",
 		status: "Archived",
 		terminalCode: "TRN-POS-01",
 		machineIdentificationNo: "MIN-TRN-0001",
 		serialNo: "SN-TRN-0001",
 		model: "Quanby Cloud POS",
 		branch: "Training Branch",
+		branchStatus: "Archived",
 		permitToUseNo: "TRAINING-ONLY",
 		accreditationNo: "TRAINING-ONLY",
 		softwareVersion: "0.9.8",
-		receiptSequence: "Training only",
-		onlineStatus: "Offline",
+		sequencePrefix: "TRN",
+		sequenceStart: "1",
+		sequenceEnd: "9999",
+		sequenceNext: "1",
+		onlineStatus: "Disabled",
 		trainingMode: "Enabled",
-		notes: "Archived training terminal.",
-	},
+		notes: "Archived training terminal. Not used in production.",
+	}),
 ]
 
-function terminalComplete(row: SetupRecord) {
-	return [
+function sequenceDisplay(prefix: string, start: string, end: string, next: string) {
+	if (!prefix || !start || !end || !next) return "-"
+	const pad = (n: string) => String(n).padStart(6, "0")
+	return `${prefix} ${pad(start)}-${pad(end)}, next ${pad(next)}`
+}
+
+function terminalCompliant(row: SetupRecord) {
+	const hasIdentity = [
 		"terminalCode",
 		"machineIdentificationNo",
 		"serialNo",
@@ -87,8 +146,14 @@ function terminalComplete(row: SetupRecord) {
 		"permitToUseNo",
 		"accreditationNo",
 		"softwareVersion",
-		"receiptSequence",
 	].every(key => row[key]?.trim())
+	const hasSequence =
+		Boolean(row.sequencePrefix?.trim()) &&
+		Number(row.sequenceStart) > 0 &&
+		Number(row.sequenceEnd) > 0 &&
+		Number(row.sequenceNext) >= Number(row.sequenceStart) &&
+		Number(row.sequenceNext) <= Number(row.sequenceEnd)
+	return hasIdentity && hasSequence
 }
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
@@ -97,25 +162,29 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		{
 			label: "Active compliant terminal",
 			detail: "At least one active terminal has all identity and BIR compliance fields.",
-			met: active.some(terminalComplete),
+			met: active.some(terminalCompliant),
 		},
 		{
-			label: "Receipt sequence available",
-			detail: "Active terminal has a valid OR/SI receipt sequence.",
-			met: active.some(row => String(row.receiptSequence ?? "").includes("next")),
+			label: "Valid receipt sequence",
+			detail: "Active terminal has prefix, start, end, and next number within range.",
+			met: active.some(
+				row =>
+					Boolean(row.sequencePrefix?.trim()) &&
+					Number(row.sequenceNext) <= Number(row.sequenceEnd)
+			),
 		},
 		{
 			label: "Unique terminal identity",
-			detail: "Terminal code, MIN, and serial number are unique.",
+			detail: "Terminal code, MIN, and serial number are unique across all records.",
 			met:
 				new Set(rows.map(row => row.terminalCode)).size === rows.length &&
 				new Set(rows.map(row => row.machineIdentificationNo)).size === rows.length &&
 				new Set(rows.map(row => row.serialNo)).size === rows.length,
 		},
 		{
-			label: "Production terminals online",
+			label: "Production terminals ready",
 			detail: "Active terminals are online and training mode is disabled.",
-			met: active.every(row => row.onlineStatus === "Online" && row.trainingMode === "Disabled"),
+			met: active.length > 0 && active.every(row => row.onlineStatus !== "Disabled" && row.trainingMode === "Disabled"),
 		},
 	]
 }
@@ -125,7 +194,7 @@ export default function PosTerminalsPage() {
 		<SetupModulePage
 			title="POS Terminals"
 			shortTitle="Terminal"
-			description="Register terminal identity, serial numbers, accreditation, PTU details, receipt sequence, and online state."
+			description="Register terminal identity, serial numbers, accreditation, PTU, receipt sequence, and online state for sales posting."
 			category="Setup"
 			accessCapability="setup.pos_terminals"
 			prefix="POS"
@@ -138,34 +207,37 @@ export default function PosTerminalsPage() {
 				{ key: "onlineStatus", label: "State", subKey: "trainingMode" },
 			]}
 			fields={[
-				{ key: "terminalCode", label: "Terminal Code", required: true },
-				{ key: "machineIdentificationNo", label: "Machine Identification No.", required: true },
-				{ key: "serialNo", label: "Serial No.", required: true },
-				{ key: "model", label: "Model", required: true },
+				{ key: "terminalCode", label: "Terminal Code", required: true, placeholder: "e.g. HO-POS-03" },
+				{ key: "machineIdentificationNo", label: "Machine Identification No. (MIN)", required: true, placeholder: "e.g. MIN-HO-0003" },
+				{ key: "serialNo", label: "Serial No.", required: true, placeholder: "e.g. SN-HO-0003" },
+				{ key: "model", label: "Model", required: true, placeholder: "e.g. Quanby Cloud POS" },
 				{
 					key: "branch",
 					label: "Branch",
 					type: "select",
 					required: true,
-					options: ["Head Office", "Cebu Branch", "Davao Branch", "Training Branch"],
+					options: ALL_BRANCHES,
 				},
 				{ key: "permitToUseNo", label: "Permit To Use No.", required: true },
 				{ key: "accreditationNo", label: "Accreditation No.", required: true },
-				{ key: "softwareVersion", label: "Software Version", required: true },
-				{ key: "receiptSequence", label: "Receipt Sequence", required: true },
+				{ key: "softwareVersion", label: "Software Version", required: true, placeholder: "1.0.0" },
+				{ key: "sequencePrefix", label: "Receipt Sequence Prefix", required: true, placeholder: "e.g. OR-HO" },
+				{ key: "sequenceStart", label: "Sequence Start No.", type: "number", required: true, placeholder: "1" },
+				{ key: "sequenceEnd", label: "Sequence End No.", type: "number", required: true, placeholder: "999999" },
+				{ key: "sequenceNext", label: "Next Receipt No.", type: "number", required: true, placeholder: "1" },
 				{
 					key: "onlineStatus",
 					label: "Online Status",
 					type: "select",
-					options: ["Online", "Offline"],
 					required: true,
+					options: ["Online", "Offline", "Disabled"],
 				},
 				{
 					key: "trainingMode",
 					label: "Training Mode",
 					type: "select",
-					options: ["Disabled", "Enabled"],
 					required: true,
+					options: ["Disabled", "Enabled"],
 				},
 				{ key: "notes", label: "Notes", type: "textarea" },
 			]}
@@ -186,9 +258,9 @@ export default function PosTerminalsPage() {
 				{
 					label: "Sequences",
 					value: String(
-						rows.filter(row => String(row.receiptSequence ?? "").includes("next")).length
+						rows.filter(row => Boolean(row.sequencePrefix?.trim()) && Number(row.sequenceNext) <= Number(row.sequenceEnd)).length
 					),
-					detail: "Terminals with active receipt sequence details.",
+					detail: "Terminals with valid active receipt sequence.",
 				},
 			]}
 			requirements={buildRequirements}
@@ -198,25 +270,30 @@ export default function PosTerminalsPage() {
 					fields: ["terminalCode", "machineIdentificationNo", "serialNo", "model", "branch"],
 				},
 				{
-					title: "Compliance",
-					fields: ["permitToUseNo", "accreditationNo", "softwareVersion", "receiptSequence"],
+					title: "BIR Compliance",
+					fields: ["permitToUseNo", "accreditationNo", "softwareVersion"],
 				},
-				{ title: "State", fields: ["onlineStatus", "trainingMode", "notes"] },
+				{
+					title: "Receipt Sequence",
+					fields: ["sequencePrefix", "sequenceStart", "sequenceEnd", "sequenceNext"],
+				},
+				{ title: "State and Notes", fields: ["onlineStatus", "trainingMode", "notes"] },
 			]}
 			validationNotes={[
-				"Terminal code, MIN, serial number, model, branch, PTU, accreditation, and sequence are required.",
-				"Terminal code, MIN, and serial number must be unique.",
-				"Disabled or incomplete terminals cannot post sales.",
+				"Terminal code, MIN, and serial number must each be unique.",
+				"Sequence next number must be within the start–end range.",
+				"Disabled, archived, or incomplete terminals cannot post sales.",
+				"Terminals must be assigned to an active branch.",
 			]}
 			auditEvents={[
-				"Register, edit, activate, archive, and restore terminal.",
-				"Receipt sequence and online-state changes.",
-				"Blocked sales posting caused by terminal setup issues.",
+				"Registration, edit, activate, archive, and restore terminal.",
+				"Receipt sequence range and next-number changes.",
+				"Online-state and training-mode updates.",
 			]}
 			seedNotes={[
-				"Seed includes active Head Office terminals and branch/training examples.",
-				"Seed terminals include serial, model, accreditation, PTU, and sequence data.",
-				"Receipt sequences are seeded for sales invoice and official receipt documents.",
+				"Seed includes two active Head Office terminals with valid sequences.",
+				"Seed includes Cebu and Davao For Review terminals.",
+				"Seed includes an archived Training terminal for status coverage.",
 			]}
 			linkedActions={[
 				{
@@ -232,7 +309,7 @@ export default function PosTerminalsPage() {
 				{
 					label: "Z Reading",
 					href: "/accounting/z-reading",
-					note: "Terminals are closed by business date.",
+					note: "Terminal sequences close on the business date.",
 				},
 			]}
 			defaultDraft={{
@@ -241,6 +318,9 @@ export default function PosTerminalsPage() {
 				softwareVersion: "1.0.0",
 				onlineStatus: "Online",
 				trainingMode: "Disabled",
+				sequenceStart: "1",
+				sequenceEnd: "999999",
+				sequenceNext: "1",
 			}}
 			validateDraft={(draft, rows) => {
 				const duplicate = rows.some(
@@ -250,7 +330,29 @@ export default function PosTerminalsPage() {
 							row.machineIdentificationNo === draft.machineIdentificationNo ||
 							row.serialNo === draft.serialNo)
 				)
-				if (duplicate) return "Terminal code, MIN, and serial number must be unique."
+				if (duplicate) return "Terminal code, MIN, and serial number must each be unique."
+
+				const start = Number(draft.sequenceStart)
+				const end = Number(draft.sequenceEnd)
+				const next = Number(draft.sequenceNext)
+				if (draft.sequenceStart && draft.sequenceEnd && draft.sequenceNext) {
+					if (start <= 0 || end <= 0 || next <= 0)
+						return "Sequence numbers must be positive integers."
+					if (end <= start) return "Sequence end must be greater than start."
+					if (next < start || next > end)
+						return "Next receipt number must be within the start–end range."
+				}
+
+				if (draft.status === "Active" && draft.onlineStatus === "Disabled")
+					return "An active terminal cannot have a Disabled online status."
+
+				// Branch connection: active terminals must not be assigned to an archived branch
+				if (draft.status === "Active" && draft.branch) {
+					const branchRecord = records.find(r => r.branch === draft.branch)
+					if (branchRecord?.branchStatus === "Archived")
+						return `Cannot activate a terminal on archived branch "${draft.branch}". Restore the branch first.`
+				}
+
 				return null
 			}}
 		/>
