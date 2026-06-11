@@ -1,0 +1,78 @@
+"use client"
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { orpc } from "@/services/orpc/client"
+import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+
+export type SalesInvoice = V1Outputs["salesInvoices"]["list"][number]
+export type SalesInvoiceListInput = V1Inputs["salesInvoices"]["list"]
+export type CreateSalesInvoiceInput = V1Inputs["salesInvoices"]["create"]
+export type UpdateSalesInvoiceInput = V1Inputs["salesInvoices"]["update"]
+export type RecordSalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
+
+async function invalidateSalesInvoiceQueries(queryClient: ReturnType<typeof useQueryClient>) {
+	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
+}
+
+export function useSalesInvoicesQuery(input?: SalesInvoiceListInput, enabled = true) {
+	return useQuery(
+		orpc.salesInvoices.list.queryOptions({
+			input: input ?? {},
+			enabled,
+			staleTime: 30 * 1000,
+		})
+	)
+}
+
+export function useSalesInvoiceQuery(id: number | null, enabled = true) {
+	return useQuery({
+		...orpc.salesInvoices.get.queryOptions({ input: { id: id ?? 0 } }),
+		enabled: enabled && typeof id === "number" && id > 0,
+		staleTime: 30 * 1000,
+	})
+}
+
+export function useSalesInvoicePreviewQuery(id: number | null, enabled = true) {
+	return useQuery({
+		...orpc.salesInvoices.preview.queryOptions({ input: { id: id ?? 0 } }),
+		enabled: enabled && typeof id === "number" && id > 0,
+		staleTime: 30 * 1000,
+	})
+}
+
+export function useCreateSalesInvoiceMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.salesInvoices.create.mutationOptions({
+			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
+		})
+	)
+}
+
+export function useUpdateSalesInvoiceMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.salesInvoices.update.mutationOptions({
+			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
+		})
+	)
+}
+
+export function usePostSalesInvoiceMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.salesInvoices.post.mutationOptions({
+			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
+		})
+	)
+}
+
+export function useRecordSalesPaymentMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.salesInvoices.recordPayment.mutationOptions({
+			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
+		})
+	)
+}

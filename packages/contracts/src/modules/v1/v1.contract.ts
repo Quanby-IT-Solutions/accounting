@@ -31,6 +31,7 @@ import { budgetProposalsContract } from "./budget-proposals/budget-proposals.con
 import { dashboardContract } from "./dashboard/dashboard.contract.js"
 import { deliveryReceiptsContract } from "./delivery-receipts/delivery-receipts.contract.js"
 import { departmentsContract } from "./departments/departments.contract.js"
+import { discountsContract } from "./discounts/discounts.contract.js"
 import { documentApprovalsContract } from "./document-approvals/document-approvals.contract.js"
 import { v1Example } from "./examples/v1.example.js"
 import { expenditureReportsContract } from "./expenditure-reports/expenditure-reports.contract.js"
@@ -54,6 +55,7 @@ import { itemsContract } from "./items/items.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
 import { financeFmsContract } from "./finance-fms/finance-fms.contract.js"
 import { notificationsContract } from "./notifications/notifications.contract.js"
+import { paymentsContract } from "./payments/payments.contract.js"
 import { obligationRequestsContract } from "./obligation-requests/obligation-requests.contract.js"
 import { ppelcReportsContract } from "./ppelc-reports/ppelc-reports.contract.js"
 import { propertyCardsContract } from "./property-cards/property-cards.contract.js"
@@ -72,6 +74,7 @@ import { rpcspReportsContract } from "./rpcsp-reports/rpcsp-reports.contract.js"
 import { rrspReportsContract } from "./rrsp-reports/rrsp-reports.contract.js"
 import { rspiReportsContract } from "./rspi-reports/rspi-reports.contract.js"
 import { securityEventsContract } from "./security-events/security-events.contract.js"
+import { salesInvoicesContract } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.contract.js"
 import { splcReportsContract } from "./splc-reports/splc-reports.contract.js"
 import { suppliersContract } from "./suppliers/suppliers.contract.js"
 import { supplyPurchaseOrdersContract } from "./supply-purchase-orders/supply-purchase-orders.contract.js"
@@ -118,6 +121,9 @@ export const v1Contract = oc.prefix("/v1").router(
 		documentApprovals: documentApprovalsContract,
 		notifications: notificationsContract,
 		securityEvents: securityEventsContract,
+		salesInvoices: salesInvoicesContract,
+		discounts: discountsContract,
+		payments: paymentsContract,
 		departments: departmentsContract,
 		items: itemsContract,
 		budgetProposals: budgetProposalsContract,

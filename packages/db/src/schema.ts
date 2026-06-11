@@ -82,6 +82,18 @@ export const backupStatusEnum = pgEnum("backup_status", [
 	"completed",
 	"failed",
 ])
+export const branchStatusEnum = pgEnum("branch_status", [
+	"draft",
+	"active",
+	"for_review",
+	"archived",
+])
+export const posTerminalStatusEnum = pgEnum("pos_terminal_status", [
+	"draft",
+	"active",
+	"for_review",
+	"archived",
+])
 export const auditActionEnum = pgEnum("audit_action", [
 	"create",
 	"read",
@@ -317,11 +329,16 @@ export const branches = createTable(
 			.references(() => companies.id, { onDelete: "cascade" }),
 		code: t.text("code").notNull(),
 		name: t.text("name").notNull(),
+		branchType: t.text("branch_type"),
 		address: t.text("address").notNull(),
 		rdoCode: t.text("rdo_code").notNull(),
 		permitToUseNo: t.text("permit_to_use_no").notNull(),
+		contactEmail: t.text("contact_email"),
+		contactPhone: t.text("contact_phone"),
+		notes: t.text("notes"),
 		isHeadOffice: t.boolean("is_head_office").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
+		status: branchStatusEnum("status").notNull().default("active"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
@@ -343,9 +360,15 @@ export const posTerminals = createTable(
 		permitToUseNo: t.text("permit_to_use_no").notNull(),
 		accreditationNo: t.text("accreditation_no").notNull(),
 		softwareVersion: t.text("software_version").notNull().default("1.0.0"),
+		sequencePrefix: t.text("sequence_prefix"),
+		sequenceStart: t.integer("sequence_start"),
+		sequenceEnd: t.integer("sequence_end"),
+		sequenceNext: t.integer("sequence_next"),
 		isOnline: t.boolean("is_online").notNull().default(true),
 		isTrainingModeDisabled: t.boolean("is_training_mode_disabled").notNull().default(true),
 		isActive: t.boolean("is_active").notNull().default(true),
+		status: posTerminalStatusEnum("status").notNull().default("active"),
+		notes: t.text("notes"),
 		lastSyncedAt: t.timestamp("last_synced_at", { mode: "date" }),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -353,6 +376,7 @@ export const posTerminals = createTable(
 	t => [
 		uniqueIndex("pos_terminals_branch_code_idx").on(t.branchId, t.terminalCode),
 		uniqueIndex("pos_terminals_min_idx").on(t.machineIdentificationNo),
+		uniqueIndex("pos_terminals_serial_idx").on(t.serialNo),
 	]
 )
 
@@ -1215,6 +1239,8 @@ export const schema = Object.assign(
 		shiftStatusEnum,
 		reportStatusEnum,
 		backupStatusEnum,
+		branchStatusEnum,
+		posTerminalStatusEnum,
 		auditActionEnum,
 		users,
 		twoFactors,

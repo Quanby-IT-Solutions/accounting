@@ -1,0 +1,204 @@
+import { z } from "zod"
+
+const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const DateTimeStringSchema = z.string()
+const MoneyStringSchema = z.string().min(1)
+
+export const salesInvoiceStatuses = [
+	"draft",
+	"posted",
+	"paid",
+	"partially_paid",
+	"voided",
+	"refunded",
+	"cancelled",
+] as const
+export const SalesInvoiceStatusSchema = z.enum(salesInvoiceStatuses)
+
+export const paymentStatuses = ["unpaid", "partially_paid", "paid"] as const
+export const PaymentStatusSchema = z.enum(paymentStatuses)
+
+export const postingStatuses = ["not_posted", "posted"] as const
+export const PostingStatusSchema = z.enum(postingStatuses)
+
+export const salesTypes = ["cash", "credit"] as const
+export const SalesTypeSchema = z.enum(salesTypes)
+
+export const salesPaymentMethods = [
+	"cash",
+	"card",
+	"ewallet",
+	"bank_transfer",
+	"check",
+	"credit",
+] as const
+export const SalesPaymentMethodSchema = z.enum(salesPaymentMethods)
+
+export const SalesInvoiceLineSchema = z.object({
+	id: z.number().int().positive(),
+	lineNo: z.number().int().positive(),
+	productServiceId: z.number().int().positive().nullable(),
+	description: z.string(),
+	quantity: MoneyStringSchema,
+	unitPrice: MoneyStringSchema,
+	discountAmount: MoneyStringSchema,
+	taxConfigId: z.number().int().positive().nullable(),
+	vatAmount: MoneyStringSchema,
+	netAmount: MoneyStringSchema,
+	grossAmount: MoneyStringSchema,
+})
+
+export const CreateSalesInvoiceLineSchema = z.object({
+	productServiceId: z.number().int().positive().optional(),
+	description: z.string().optional(),
+	quantity: MoneyStringSchema,
+	unitPrice: MoneyStringSchema,
+	discountAmount: MoneyStringSchema.optional(),
+	taxConfigId: z.number().int().positive().optional(),
+})
+
+export const SalesPaymentSchema = z.object({
+	id: z.number().int().positive(),
+	paymentMethod: SalesPaymentMethodSchema,
+	amount: MoneyStringSchema,
+	referenceNo: z.string().nullable(),
+	receivedAt: DateTimeStringSchema,
+	receivedById: z.string().nullable(),
+})
+
+export const SalesInvoiceSchema = z.object({
+	id: z.number().int().positive(),
+	companyId: z.string(),
+	branchId: z.number().int().positive(),
+	terminalId: z.number().int().positive(),
+	customerId: z.number().int().positive().nullable(),
+	cashierId: z.string().nullable(),
+	receiptNo: z.string(),
+	invoiceNo: z.string().nullable(),
+	transactionNo: z.string(),
+	transactionDate: DateStringSchema.nullable(),
+	dueDate: DateStringSchema.nullable(),
+	salesType: SalesTypeSchema,
+	status: SalesInvoiceStatusSchema,
+	paymentStatus: PaymentStatusSchema,
+	postingStatus: PostingStatusSchema,
+	notes: z.string().nullable(),
+	grossAmount: MoneyStringSchema,
+	discountAmount: MoneyStringSchema,
+	vatableAmount: MoneyStringSchema,
+	vatExemptAmount: MoneyStringSchema,
+	zeroRatedAmount: MoneyStringSchema,
+	outputVatAmount: MoneyStringSchema,
+	netAmount: MoneyStringSchema,
+	amountPaid: MoneyStringSchema,
+	balanceDue: MoneyStringSchema,
+	postedAt: DateTimeStringSchema.nullable(),
+	printedAt: DateTimeStringSchema.nullable(),
+	createdAt: DateTimeStringSchema,
+	updatedAt: DateTimeStringSchema,
+	lineItems: z.array(SalesInvoiceLineSchema),
+	payments: z.array(SalesPaymentSchema),
+})
+
+export const ListSalesInvoicesSchema = z.object({
+	search: z.string().optional(),
+	status: SalesInvoiceStatusSchema.optional(),
+	branchId: z.number().int().positive().optional(),
+	terminalId: z.number().int().positive().optional(),
+	customerId: z.number().int().positive().optional(),
+})
+
+export const SalesInvoiceIdSchema = z.object({
+	id: z.number().int().positive(),
+})
+
+export const CreateSalesInvoiceSchema = z.object({
+	companyId: z.string().min(1),
+	branchId: z.number().int().positive(),
+	terminalId: z.number().int().positive(),
+	customerId: z.number().int().positive(),
+	cashierId: z.string().optional(),
+	transactionDate: DateStringSchema,
+	dueDate: DateStringSchema.optional(),
+	salesType: SalesTypeSchema.default("cash"),
+	notes: z.string().optional(),
+	lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
+})
+
+export const UpdateSalesInvoiceSchema = z.object({
+	id: z.number().int().positive(),
+	companyId: z.string().min(1),
+	branchId: z.number().int().positive(),
+	terminalId: z.number().int().positive(),
+	customerId: z.number().int().positive(),
+	cashierId: z.string().optional(),
+	transactionDate: DateStringSchema,
+	dueDate: DateStringSchema.optional(),
+	salesType: SalesTypeSchema.default("cash"),
+	notes: z.string().optional(),
+	lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
+})
+
+export const PostSalesInvoiceSchema = z.object({
+	id: z.number().int().positive(),
+})
+
+export const RecordSalesPaymentSchema = z.object({
+	id: z.number().int().positive(),
+	paymentMethod: SalesPaymentMethodSchema,
+	amount: MoneyStringSchema,
+	referenceNo: z.string().optional(),
+	receivedById: z.string().optional(),
+})
+
+export const SalesInvoiceReceiptPreviewSchema = z.object({
+	invoiceId: z.number().int().positive(),
+	documentLabel: z.string(),
+	taxpayerName: z.string(),
+	branchName: z.string(),
+	branchAddress: z.string(),
+	terminalCode: z.string(),
+	min: z.string(),
+	serialNo: z.string(),
+	permitToUseNo: z.string(),
+	accreditationNo: z.string(),
+	receiptNo: z.string(),
+	invoiceNo: z.string().nullable(),
+	transactionDate: DateStringSchema.nullable(),
+	customerName: z.string().nullable(),
+	lineItems: z.array(
+		z.object({
+			description: z.string(),
+			quantity: MoneyStringSchema,
+			unitPrice: MoneyStringSchema,
+			discountAmount: MoneyStringSchema,
+			vatAmount: MoneyStringSchema,
+			netAmount: MoneyStringSchema,
+		})
+	),
+	summary: z.object({
+		subtotal: MoneyStringSchema,
+		discountTotal: MoneyStringSchema,
+		vatableSales: MoneyStringSchema,
+		vatExemptSales: MoneyStringSchema,
+		zeroRatedSales: MoneyStringSchema,
+		outputVat: MoneyStringSchema,
+		grandTotal: MoneyStringSchema,
+		tenderedAmount: MoneyStringSchema,
+		changeAmount: MoneyStringSchema,
+		balanceDue: MoneyStringSchema,
+	}),
+	payments: z.array(
+		z.object({
+			paymentMethod: SalesPaymentMethodSchema,
+			amount: MoneyStringSchema,
+			referenceNo: z.string().nullable(),
+		})
+	),
+	footerNote: z.string(),
+})
+
+export type SalesInvoice = z.infer<typeof SalesInvoiceSchema>
+export type SalesInvoiceStatus = z.infer<typeof SalesInvoiceStatusSchema>
+export type CreateSalesInvoiceInput = z.infer<typeof CreateSalesInvoiceSchema>
+export type UpdateSalesInvoiceInput = z.infer<typeof UpdateSalesInvoiceSchema>
