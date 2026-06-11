@@ -3,6 +3,7 @@ import { and, desc, eq, gte, ilike, inArray, lte, or } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	auditLogs,
 	expenditureReportLineItems,
 	expenditureReportRecords,
 	financeChartAccounts,
@@ -29,6 +30,12 @@ type TreasuryBankAccountUpdateInput = V1Inputs["treasuryBankAccounts"]["update"]
 type TreasuryBankTransactionListInput = NonNullable<V1Inputs["treasuryBankTransactions"]["list"]>
 type TreasuryBankTransactionCreateInput = V1Inputs["treasuryBankTransactions"]["create"]
 type TreasuryBankStatementImportInput = V1Inputs["treasuryBankTransactions"]["importStatement"]
+type TreasuryTransferInput = V1Inputs["treasuryBankTransactions"]["createTransfer"]
+type TreasuryTransferOutput = V1Outputs["treasuryBankTransactions"]["createTransfer"]
+type TreasuryReverseInput = V1Inputs["treasuryBankTransactions"]["reverse"]
+type TreasuryDeleteInput = V1Inputs["treasuryBankTransactions"]["delete"]
+type TreasuryDeleteOutput = V1Outputs["treasuryBankTransactions"]["delete"]
+type TreasuryTx = Parameters<Parameters<ReturnType<typeof createDBClient>["transaction"]>[0]>[0]
 type TreasuryCashPositionInput = NonNullable<V1Inputs["treasuryCashPosition"]["get"]>
 type TreasuryReleaseUtilizationInput = NonNullable<V1Inputs["treasuryReleaseUtilization"]["list"]>
 
@@ -239,17 +246,27 @@ export class TreasuryService {
 			await this.getCurrencyRow(currencyCode)
 		}
 
+		const cashGlAccountId = input.cashGlAccountId
+			? await this.ensureGlAccountId(input.cashGlAccountId)
+			: null
+		const openingBalance = roundMoney(toNumber(input.openingBalance ?? input.currentBalance ?? "0"))
+		const currentBalance = roundMoney(toNumber(input.currentBalance ?? input.openingBalance ?? "0"))
+
 		const now = new Date()
 		const [created] = await this.db
 			.insert(treasuryBankAccounts)
 			.values({
+				accountCode: input.accountCode?.trim() || null,
 				accountName: input.accountName.trim(),
 				bankName: input.bankName.trim(),
 				accountNo: input.accountNo.trim(),
 				currencyCode,
-				currentBalance: input.currentBalance ?? "0.00",
+				cashGlAccountId,
+				openingBalance,
+				currentBalance,
 				lastStatementDate: toDateInput(input.lastStatementDate),
 				status: input.status ?? "Active",
+				notes: input.notes?.trim() || null,
 				createdAt: now,
 				updatedAt: now,
 			})
@@ -258,6 +275,11 @@ export class TreasuryService {
 		if (!created) {
 			throw new BadRequestException("Failed to create treasury bank account.")
 		}
+
+		await this.writeAudit("create", "Bank Account", String(created.id), {
+			activity: `Created treasury bank account ${created.accountName}`,
+			newValues: { accountName: created.accountName, bankName: created.bankName },
+		})
 
 		return this.hydrateSingleBankAccount(created)
 	}
@@ -272,19 +294,33 @@ export class TreasuryService {
 			await this.getCurrencyRow(currencyCode)
 		}
 
+		const cashGlAccountId =
+			input.cashGlAccountId !== undefined
+				? input.cashGlAccountId
+					? await this.ensureGlAccountId(input.cashGlAccountId)
+					: null
+				: existing.cashGlAccountId
+
 		const [updated] = await this.db
 			.update(treasuryBankAccounts)
 			.set({
+				accountCode: input.accountCode !== undefined ? input.accountCode.trim() || null : existing.accountCode,
 				accountName: input.accountName.trim(),
 				bankName: input.bankName.trim(),
 				accountNo: input.accountNo.trim(),
 				currencyCode: currencyCode ?? null,
+				cashGlAccountId,
+				openingBalance:
+					input.openingBalance !== undefined
+						? roundMoney(toNumber(input.openingBalance))
+						: toNumericString(existing.openingBalance),
 				currentBalance: input.currentBalance ?? toNumericString(existing.currentBalance),
 				lastStatementDate:
 					input.lastStatementDate !== undefined
 						? toDateInput(input.lastStatementDate)
 						: existing.lastStatementDate,
 				status: input.status ?? existing.status,
+				notes: input.notes !== undefined ? input.notes.trim() || null : existing.notes,
 				updatedAt: new Date(),
 			})
 			.where(eq(treasuryBankAccounts.id, input.id))
@@ -293,6 +329,10 @@ export class TreasuryService {
 		if (!updated) {
 			throw new NotFoundException(`Treasury bank account #${input.id} not found.`)
 		}
+
+		await this.writeAudit("update", "Bank Account", String(updated.id), {
+			activity: `Updated treasury bank account ${updated.accountName}`,
+		})
 
 		return this.hydrateSingleBankAccount(updated)
 	}
@@ -392,11 +432,15 @@ export class TreasuryService {
 				.values({
 					bankAccountId: input.bankAccountId,
 					transactionDate,
+					transactionType: input.transactionType,
 					description: input.description.trim(),
 					debitAmount: roundMoney(debitAmount),
 					creditAmount: roundMoney(creditAmount),
 					referenceNo: input.referenceNo?.trim() || null,
 					glAccountId,
+					sourceDocumentType: input.sourceDocumentType?.trim() || null,
+					sourceDocumentNo: input.sourceDocumentNo?.trim() || null,
+					status: "Posted",
 					isReconciled: input.isReconciled ?? false,
 					createdAt: now,
 					updatedAt: now,
@@ -416,10 +460,270 @@ export class TreasuryService {
 				})
 				.where(eq(treasuryBankAccounts.id, input.bankAccountId))
 
+			const journalEntryId = await this.postTransactionToGl(tx, {
+				cashGlAccountId: bankAccount.cashGlAccountId,
+				offsetGlAccountId: glAccountId,
+				debitAmount,
+				creditAmount,
+				transactionDate,
+				description: input.description.trim(),
+				referenceNo: transaction.referenceNo ?? `TRX-${transaction.id}`,
+			})
+			if (journalEntryId) {
+				await tx
+					.update(treasuryBankTransactions)
+					.set({ journalEntryId, updatedAt: now })
+					.where(eq(treasuryBankTransactions.id, transaction.id))
+				transaction.journalEntryId = journalEntryId
+			}
+
 			return transaction
 		})
 
+		await this.writeAudit("post", "Bank Transaction", String(created.id), {
+			activity: `Posted ${input.transactionType} transaction on bank account #${input.bankAccountId}`,
+			newValues: { transactionType: input.transactionType, journalEntryId: created.journalEntryId },
+		})
+
 		return this.hydrateSingleBankTransaction(created)
+	}
+
+	async createTransfer(input: TreasuryTransferInput): Promise<TreasuryTransferOutput> {
+		if (input.fromBankAccountId === input.toBankAccountId) {
+			throw new BadRequestException("Source and destination accounts must be different.")
+		}
+
+		const fromAccount = await this.getBankAccountRow(input.fromBankAccountId)
+		const toAccount = await this.getBankAccountRow(input.toBankAccountId)
+		if (fromAccount.status !== "Active" || toAccount.status !== "Active") {
+			throw new BadRequestException("Both bank accounts must be active to record a transfer.")
+		}
+
+		const amount = toNumber(input.amount)
+		if (amount <= 0.009) {
+			throw new BadRequestException("Transfer amount must be greater than zero.")
+		}
+
+		const transactionDate = new Date(input.transactionDate)
+		const now = new Date()
+		const transferGroupRef = input.referenceNo?.trim() || `TRF-${now.getTime()}`
+		const description = input.description.trim()
+		const nextStatementDate = (account: TreasuryBankAccountRow) =>
+			getLatestDate(account.lastStatementDate, transactionDate)
+
+		const { fromTransaction, toTransaction } = await this.db.transaction(async tx => {
+			const [outLeg] = await tx
+				.insert(treasuryBankTransactions)
+				.values({
+					bankAccountId: fromAccount.id,
+					transactionDate,
+					transactionType: "Transfer",
+					description: `Transfer to ${toAccount.accountName}: ${description}`,
+					debitAmount: roundMoney(amount),
+					creditAmount: "0.00",
+					referenceNo: transferGroupRef,
+					glAccountId: fromAccount.cashGlAccountId,
+					transferGroupRef,
+					status: "Posted",
+					createdAt: now,
+					updatedAt: now,
+				})
+				.returning()
+
+			const [inLeg] = await tx
+				.insert(treasuryBankTransactions)
+				.values({
+					bankAccountId: toAccount.id,
+					transactionDate,
+					transactionType: "Transfer",
+					description: `Transfer from ${fromAccount.accountName}: ${description}`,
+					debitAmount: "0.00",
+					creditAmount: roundMoney(amount),
+					referenceNo: transferGroupRef,
+					glAccountId: toAccount.cashGlAccountId,
+					transferGroupRef,
+					status: "Posted",
+					createdAt: now,
+					updatedAt: now,
+				})
+				.returning()
+
+			if (!outLeg || !inLeg) {
+				throw new BadRequestException("Failed to record the treasury transfer.")
+			}
+
+			await tx
+				.update(treasuryBankAccounts)
+				.set({
+					currentBalance: roundMoney(toNumber(fromAccount.currentBalance) - amount),
+					lastStatementDate: nextStatementDate(fromAccount),
+					updatedAt: now,
+				})
+				.where(eq(treasuryBankAccounts.id, fromAccount.id))
+			await tx
+				.update(treasuryBankAccounts)
+				.set({
+					currentBalance: roundMoney(toNumber(toAccount.currentBalance) + amount),
+					lastStatementDate: nextStatementDate(toAccount),
+					updatedAt: now,
+				})
+				.where(eq(treasuryBankAccounts.id, toAccount.id))
+
+			// One balanced journal entry: debit destination cash, credit source cash.
+			const journalEntryId = await this.postTransactionToGl(tx, {
+				cashGlAccountId: toAccount.cashGlAccountId,
+				offsetGlAccountId: fromAccount.cashGlAccountId,
+				debitAmount: 0,
+				creditAmount: amount,
+				transactionDate,
+				description: `Bank transfer ${transferGroupRef}`,
+				referenceNo: transferGroupRef,
+			})
+			if (journalEntryId) {
+				await tx
+					.update(treasuryBankTransactions)
+					.set({ journalEntryId, updatedAt: now })
+					.where(inArray(treasuryBankTransactions.id, [outLeg.id, inLeg.id]))
+				outLeg.journalEntryId = journalEntryId
+				inLeg.journalEntryId = journalEntryId
+			}
+
+			return { fromTransaction: outLeg, toTransaction: inLeg }
+		})
+
+		await this.writeAudit("post", "Bank Transfer", transferGroupRef, {
+			activity: `Recorded transfer of ${roundMoney(amount)} from ${fromAccount.accountName} to ${toAccount.accountName}`,
+			newValues: { transferGroupRef, amount: roundMoney(amount) },
+		})
+
+		const [fromHydrated, toHydrated] = await Promise.all([
+			this.hydrateSingleBankTransaction(fromTransaction),
+			this.hydrateSingleBankTransaction(toTransaction),
+		])
+
+		return {
+			transferGroupRef,
+			fromTransaction: fromHydrated,
+			toTransaction: toHydrated,
+		}
+	}
+
+	async reverseTransaction(input: TreasuryReverseInput): Promise<TreasuryBankTransactionOutput> {
+		const original = await this.getTransactionRow(input.id)
+		if (original.status === "Reversed") {
+			throw new BadRequestException("This transaction has already been reversed.")
+		}
+		if (original.reversalOfId) {
+			throw new BadRequestException("A reversal entry cannot itself be reversed.")
+		}
+
+		const bankAccount = await this.getBankAccountRow(original.bankAccountId)
+		const reversalDebit = toNumber(original.creditAmount)
+		const reversalCredit = toNumber(original.debitAmount)
+		const netChange = reversalCredit - reversalDebit
+		const now = new Date()
+
+		const created = await this.db.transaction(async tx => {
+			const [reversal] = await tx
+				.insert(treasuryBankTransactions)
+				.values({
+					bankAccountId: original.bankAccountId,
+					transactionDate: now,
+					transactionType: original.transactionType,
+					description: `Reversal of #${original.id}: ${input.reason.trim()}`,
+					debitAmount: roundMoney(reversalDebit),
+					creditAmount: roundMoney(reversalCredit),
+					referenceNo: original.referenceNo ? `${original.referenceNo}-REV` : null,
+					glAccountId: original.glAccountId,
+					reversalOfId: original.id,
+					status: "Posted",
+					createdAt: now,
+					updatedAt: now,
+				})
+				.returning()
+
+			if (!reversal) {
+				throw new BadRequestException("Failed to reverse the treasury transaction.")
+			}
+
+			await tx
+				.update(treasuryBankTransactions)
+				.set({ status: "Reversed", updatedAt: now })
+				.where(eq(treasuryBankTransactions.id, original.id))
+
+			await tx
+				.update(treasuryBankAccounts)
+				.set({
+					currentBalance: roundMoney(toNumber(bankAccount.currentBalance) + netChange),
+					updatedAt: now,
+				})
+				.where(eq(treasuryBankAccounts.id, original.bankAccountId))
+
+			const journalEntryId = await this.postTransactionToGl(tx, {
+				cashGlAccountId: bankAccount.cashGlAccountId,
+				offsetGlAccountId: original.glAccountId,
+				debitAmount: reversalDebit,
+				creditAmount: reversalCredit,
+				transactionDate: now,
+				description: reversal.description,
+				referenceNo: reversal.referenceNo ?? `REV-${reversal.id}`,
+			})
+			if (journalEntryId) {
+				await tx
+					.update(treasuryBankTransactions)
+					.set({ journalEntryId, updatedAt: now })
+					.where(eq(treasuryBankTransactions.id, reversal.id))
+				reversal.journalEntryId = journalEntryId
+			}
+
+			return reversal
+		})
+
+		await this.writeAudit("void", "Bank Transaction", String(original.id), {
+			activity: `Reversed transaction #${original.id}: ${input.reason.trim()}`,
+			oldValues: { status: "Posted" },
+			newValues: { status: "Reversed", reversalId: created.id },
+		})
+
+		return this.hydrateSingleBankTransaction(created)
+	}
+
+	async deleteTransaction(input: TreasuryDeleteInput): Promise<TreasuryDeleteOutput> {
+		const transaction = await this.getTransactionRow(input.id)
+		if (transaction.isReconciled) {
+			throw new BadRequestException("Reconciled bank transactions cannot be deleted.")
+		}
+		if (transaction.status === "Posted" && transaction.journalEntryId) {
+			throw new BadRequestException(
+				"Posted bank transactions cannot be deleted; reverse them instead."
+			)
+		}
+		if (transaction.reversalOfId) {
+			throw new BadRequestException("Reversal entries cannot be deleted.")
+		}
+
+		const bankAccount = await this.getBankAccountRow(transaction.bankAccountId)
+		const netChange = toNumber(transaction.creditAmount) - toNumber(transaction.debitAmount)
+		const now = new Date()
+
+		await this.db.transaction(async tx => {
+			await tx
+				.delete(treasuryBankTransactions)
+				.where(eq(treasuryBankTransactions.id, transaction.id))
+			await tx
+				.update(treasuryBankAccounts)
+				.set({
+					currentBalance: roundMoney(toNumber(bankAccount.currentBalance) - netChange),
+					updatedAt: now,
+				})
+				.where(eq(treasuryBankAccounts.id, transaction.bankAccountId))
+		})
+
+		await this.writeAudit("delete", "Bank Transaction", String(transaction.id), {
+			activity: `Deleted unposted transaction #${transaction.id}`,
+		})
+
+		return { id: transaction.id }
 	}
 
 	async importBankStatement(
@@ -740,18 +1044,43 @@ export class TreasuryService {
 	}
 
 	private async hydrateBankAccounts(rows: TreasuryBankAccountRow[]) {
-		return rows.map(row => ({
-			id: row.id,
-			accountName: row.accountName,
-			bankName: row.bankName,
-			accountNo: row.accountNo,
-			currencyCode: row.currencyCode ?? null,
-			currentBalance: toNumericString(row.currentBalance),
-			lastStatementDate: toDateOnly(row.lastStatementDate),
-			status: row.status as TreasuryBankAccountOutput["status"],
-			createdAt: toTimestamp(row.createdAt),
-			updatedAt: toTimestamp(row.updatedAt),
-		}))
+		if (rows.length === 0) return []
+
+		const cashGlAccountIds = Array.from(
+			new Set(rows.flatMap(row => (row.cashGlAccountId ? [row.cashGlAccountId] : [])))
+		)
+		const cashGlAccountRows =
+			cashGlAccountIds.length > 0
+				? await this.db
+						.select()
+						.from(financeChartAccounts)
+						.where(inArray(financeChartAccounts.id, cashGlAccountIds))
+				: []
+		const cashGlAccountById = new Map(cashGlAccountRows.map(row => [row.id, row] as const))
+
+		return rows.map(row => {
+			const cashGlAccount = row.cashGlAccountId
+				? cashGlAccountById.get(row.cashGlAccountId)
+				: undefined
+			return {
+				id: row.id,
+				accountCode: row.accountCode ?? null,
+				accountName: row.accountName,
+				bankName: row.bankName,
+				accountNo: row.accountNo,
+				currencyCode: row.currencyCode ?? null,
+				cashGlAccountId: row.cashGlAccountId ?? null,
+				cashGlAccountCode: cashGlAccount?.accountCode ?? null,
+				cashGlAccountTitle: cashGlAccount?.title ?? null,
+				openingBalance: toNumericString(row.openingBalance),
+				currentBalance: toNumericString(row.currentBalance),
+				lastStatementDate: toDateOnly(row.lastStatementDate),
+				status: row.status as TreasuryBankAccountOutput["status"],
+				notes: row.notes ?? null,
+				createdAt: toTimestamp(row.createdAt),
+				updatedAt: toTimestamp(row.updatedAt),
+			}
+		})
 	}
 
 	private async hydrateSingleBankAccount(row: TreasuryBankAccountRow) {
@@ -797,6 +1126,8 @@ export class TreasuryService {
 				bankName: bankAccount?.bankName ?? "",
 				currencyCode: bankAccount?.currencyCode ?? null,
 				transactionDate: toDateOnly(row.transactionDate) ?? "",
+				transactionType:
+					row.transactionType as TreasuryBankTransactionOutput["transactionType"],
 				description: row.description,
 				debitAmount: toNumericString(row.debitAmount),
 				creditAmount: toNumericString(row.creditAmount),
@@ -804,6 +1135,12 @@ export class TreasuryService {
 				glAccountId: row.glAccountId ?? null,
 				glAccountCode: glAccount?.accountCode ?? null,
 				glAccountTitle: glAccount?.title ?? null,
+				journalEntryId: row.journalEntryId ?? null,
+				sourceDocumentType: row.sourceDocumentType ?? null,
+				sourceDocumentNo: row.sourceDocumentNo ?? null,
+				transferGroupRef: row.transferGroupRef ?? null,
+				reversalOfId: row.reversalOfId ?? null,
+				status: row.status as TreasuryBankTransactionOutput["status"],
 				isReconciled: row.isReconciled,
 				createdAt: toTimestamp(row.createdAt),
 				updatedAt: toTimestamp(row.updatedAt),
@@ -829,6 +1166,130 @@ export class TreasuryService {
 			throw new NotFoundException(`Treasury bank account #${id} not found.`)
 		}
 		return row
+	}
+
+	private async getTransactionRow(id: number) {
+		const [row] = await this.db
+			.select()
+			.from(treasuryBankTransactions)
+			.where(eq(treasuryBankTransactions.id, id))
+			.limit(1)
+		if (!row) {
+			throw new NotFoundException(`Treasury bank transaction #${id} not found.`)
+		}
+		return row
+	}
+
+	/**
+	 * Posts a treasury movement to the general ledger as a balanced journal entry:
+	 * the bank's cash account vs the transaction's offset account. Money in (credit)
+	 * debits cash; money out (debit) credits cash. Skips when either account is unset.
+	 */
+	private async postTransactionToGl(
+		tx: TreasuryTx,
+		params: {
+			cashGlAccountId: number | null
+			offsetGlAccountId: number | null
+			debitAmount: number
+			creditAmount: number
+			transactionDate: Date
+			description: string
+			referenceNo: string
+		}
+	): Promise<number | null> {
+		if (!params.cashGlAccountId || !params.offsetGlAccountId) return null
+		if (params.cashGlAccountId === params.offsetGlAccountId) return null
+
+		const fiscalYear = String(params.transactionDate.getFullYear())
+		const period = `${fiscalYear}-${String(params.transactionDate.getMonth() + 1).padStart(2, "0")}`
+		const referenceNo = await this.generateJournalReferenceNo(tx, fiscalYear)
+		const now = new Date()
+
+		const [entry] = await tx
+			.insert(glJournalEntries)
+			.values({
+				entryDate: params.transactionDate,
+				description: params.description,
+				referenceNo,
+				period,
+				status: "Posted",
+				fiscalYear,
+				createdAt: now,
+				updatedAt: now,
+			})
+			.returning()
+
+		if (!entry) return null
+
+		const cashDebit = roundMoney(params.creditAmount)
+		const cashCredit = roundMoney(params.debitAmount)
+		const lineAmount = roundMoney(Math.abs(params.creditAmount - params.debitAmount))
+
+		await tx.insert(glJournalEntryLines).values([
+			{
+				entryId: entry.id,
+				lineNo: 1,
+				accountId: params.cashGlAccountId,
+				debitAmount: cashDebit,
+				creditAmount: cashCredit,
+				currencyAmount: lineAmount,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				entryId: entry.id,
+				lineNo: 2,
+				accountId: params.offsetGlAccountId,
+				debitAmount: cashCredit,
+				creditAmount: cashDebit,
+				currencyAmount: lineAmount,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+
+		return entry.id
+	}
+
+	private async generateJournalReferenceNo(tx: TreasuryTx, fiscalYear: string): Promise<string> {
+		const prefix = `TRY-JE-${fiscalYear}-`
+		const rows = await tx
+			.select({ referenceNo: glJournalEntries.referenceNo })
+			.from(glJournalEntries)
+			.where(ilike(glJournalEntries.referenceNo, `${prefix}%`))
+
+		const max = rows.reduce((currentMax, row) => {
+			const next = Number(row.referenceNo.slice(prefix.length))
+			return Number.isFinite(next) && next > currentMax ? next : currentMax
+		}, 0)
+
+		return `${prefix}${String(max + 1).padStart(4, "0")}`
+	}
+
+	private async writeAudit(
+		action: "create" | "update" | "delete" | "post" | "void",
+		entityName: string,
+		entityId: string,
+		extra: {
+			activity: string
+			oldValues?: Record<string, unknown>
+			newValues?: Record<string, unknown>
+		}
+	) {
+		try {
+			await this.db.insert(auditLogs).values({
+				action,
+				module: "treasury",
+				entityName,
+				entityId,
+				activity: extra.activity,
+				oldValues: extra.oldValues ?? null,
+				newValues: extra.newValues ?? null,
+				createdAt: new Date(),
+			})
+		} catch {
+			// Audit logging must never break the underlying treasury operation.
+		}
 	}
 
 	private async getCurrencyRow(currencyCode: string) {
