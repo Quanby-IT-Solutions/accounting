@@ -2,12 +2,15 @@ import { oc } from "@orpc/contract"
 import { z } from "zod"
 
 import {
+	AmendTaxComputationSchema,
 	CreateTaxComputationSchema,
 	CreateTaxTemplateSchema,
 	CreateTaxTypeSchema,
+	ExportTaxComputationsSchema,
 	ListTaxComputationsSchema,
 	ListTaxTemplatesSchema,
 	ListTaxTypesSchema,
+	TaxComputationExportSchema,
 	TaxComputationRecordSchema,
 	TaxComputationResultSchema,
 	TaxTemplateIdSchema,
@@ -136,6 +139,26 @@ export const taxManagementContract = {
 			})
 			.input(UpdateTaxComputationStatusSchema)
 			.output(TaxComputationRecordSchema),
+
+		amend: oc
+			.route({
+				method: "POST",
+				path: "/tax-management/computations/{id}/amend",
+				summary: "Amend a filed/paid tax computation",
+				tags: [TAX_MANAGEMENT_TAG],
+			})
+			.input(AmendTaxComputationSchema)
+			.output(TaxComputationRecordSchema),
+
+		export: oc
+			.route({
+				method: "POST",
+				path: "/tax-management/computations/export",
+				summary: "Export tax computations as a filing-support CSV",
+				tags: [TAX_MANAGEMENT_TAG],
+			})
+			.input(ExportTaxComputationsSchema.optional())
+			.output(TaxComputationExportSchema),
 	},
 } as const
 

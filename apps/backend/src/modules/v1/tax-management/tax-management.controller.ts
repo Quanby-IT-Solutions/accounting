@@ -86,4 +86,18 @@ export class TaxManagementController {
 			this.service.setTaxComputationStatus(input)
 		)
 	}
+
+	@Implement(v1.taxManagement.taxComputations.amend)
+	async amendTaxComputation() {
+		return implement(v1.taxManagement.taxComputations.amend).handler(async ({ input }) =>
+			this.service.amendTaxComputation(input)
+		)
+	}
+
+	@Implement(v1.taxManagement.taxComputations.export)
+	async exportTaxComputations() {
+		return implement(v1.taxManagement.taxComputations.export).handler(async ({ input }) =>
+			this.service.exportTaxComputations(input ?? {})
+		)
+	}
 }

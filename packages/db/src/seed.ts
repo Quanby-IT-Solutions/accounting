@@ -10,6 +10,10 @@ import { sql } from "drizzle-orm"
 import { createDBClient } from "./client.js"
 import {
 	accounts,
+	apInvoiceLines,
+	apInvoices,
+	arInvoiceLines,
+	arInvoices,
 	auditLogs,
 	backupJobs,
 	billingCollections,
@@ -31,6 +35,12 @@ import {
 	fundReleaseRecords,
 	generalLedgerPostings,
 	glCurrencies,
+	glJournalEntries,
+	glJournalEntryLines,
+	glPeriods,
+	journalBatchAuditEvents,
+	journalBatchLines,
+	journalBatches,
 	treasuryBankAccounts,
 	treasuryBankTransactions,
 	journalEntries,
@@ -50,7 +60,11 @@ import {
 	salesReturns,
 	securityEvents,
 	setupChecklist,
+	suppliers,
+	taxComputationRecords,
 	taxConfigurations,
+	taxScheduleTemplates,
+	taxTypes,
 	trialBalanceRuns,
 	users,
 	voidTransactions,
@@ -2317,8 +2331,18 @@ async function bootstrap() {
 					["1010", "Cash in Bank - Local Currency", "Asset"],
 					["1011", "Cash in Bank - Payroll", "Asset"],
 					["1012", "Cash in Bank - Trust Fund", "Asset"],
+					["1210", "Accounts Receivable", "Asset"],
+					["1310", "Input VAT", "Asset"],
+					["2110", "Accounts Payable", "Liability"],
+					["2210", "Output VAT Payable", "Liability"],
+					["2220", "Withholding Tax Payable", "Liability"],
 					["4010", "Interest Income", "Income"],
+					["4020", "Service Revenue", "Income"],
+					["4030", "Sales Revenue", "Income"],
 					["5010", "Bank Charges", "Expense"],
+					["5020", "Office Supplies Expense", "Expense"],
+					["5030", "Professional Fees", "Expense"],
+					["5040", "Rent Expense", "Expense"],
 				] as const
 			).map(([accountCode, title, classification]) => ({
 				accountCode,
@@ -2993,6 +3017,618 @@ async function bootstrap() {
 			payload: { exceptionType: "Timing Difference" },
 			createdAt: now,
 		},
+	])
+
+	// ==========================================================================
+	// TAX MANAGEMENT (#26) · ACCOUNTING ENGINE (#28) · GENERAL JOURNAL (#29)
+	// ==========================================================================
+
+	// ── Suppliers (AP source) ────────────────────────────────────────────────
+	const supplierRows = await db
+		.insert(suppliers)
+		.values([
+			{
+				supplierNo: "SUP-001",
+				name: "Apex Office Solutions, Inc.",
+				tin: "123-456-789-000",
+				email: "billing@apexoffice.ph",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				supplierNo: "SUP-002",
+				name: "Reyes & Associates Law Firm",
+				tin: "987-654-321-000",
+				email: "accounts@reyeslaw.ph",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: suppliers.id, supplierNo: suppliers.supplierNo })
+	const supplierId = (no: string) =>
+		requireRow(
+			supplierRows.find(row => row.supplierNo === no),
+			`supplier ${no}`
+		).id
+
+	// ── Tax types ────────────────────────────────────────────────────────────
+	const taxTypeRows = await db
+		.insert(taxTypes)
+		.values([
+			{
+				code: "VAT",
+				name: "Value-Added Tax",
+				rate: "12.0000",
+				applicability: "AP",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				code: "EWT",
+				name: "Expanded Withholding Tax",
+				rate: "2.0000",
+				applicability: "AP",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				code: "OPT",
+				name: "Percentage Tax",
+				rate: "3.0000",
+				applicability: "AR",
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: taxTypes.id, code: taxTypes.code })
+	const taxTypeId = (code: string) =>
+		requireRow(
+			taxTypeRows.find(row => row.code === code),
+			`tax type ${code}`
+		).id
+
+	// ── Tax schedule templates (recurring) ───────────────────────────────────
+	await db.insert(taxScheduleTemplates).values([
+		{
+			name: "VAT — Standard Input (Purchases)",
+			taxTypeId: taxTypeId("VAT"),
+			applicableAccountCodes: ["5020"],
+			description: "12% input VAT on taxable purchases booked to Office Supplies Expense.",
+			frequency: "Monthly",
+			nextDueDate: new Date("2026-07-20T00:00:00+08:00"),
+			isActive: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			name: "EWT — Professional Fees",
+			taxTypeId: taxTypeId("EWT"),
+			applicableAccountCodes: ["5030"],
+			description: "2% expanded withholding on professional fees.",
+			frequency: "Monthly",
+			nextDueDate: new Date("2026-07-10T00:00:00+08:00"),
+			isActive: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			name: "Percentage Tax — Services",
+			taxTypeId: taxTypeId("OPT"),
+			applicableAccountCodes: ["4020"],
+			description: "3% percentage tax on service revenue.",
+			frequency: "Monthly",
+			nextDueDate: new Date("2026-07-25T00:00:00+08:00"),
+			isActive: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	// ── AP invoices + lines (VAT / EWT source for period 2026-03) ────────────
+	const apInvoiceRows = await db
+		.insert(apInvoices)
+		.values([
+			{
+				invoiceNo: "AP-2026-0001",
+				supplierId: supplierId("SUP-001"),
+				poReference: "PO-2026-0001",
+				invoiceDate: new Date("2026-03-10T00:00:00+08:00"),
+				dueDate: new Date("2026-04-10T00:00:00+08:00"),
+				totalAmount: "130000.00",
+				status: "For Payment",
+				fiscalYear: "2026",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				invoiceNo: "AP-2026-0002",
+				supplierId: supplierId("SUP-001"),
+				invoiceDate: new Date("2026-03-15T00:00:00+08:00"),
+				dueDate: new Date("2026-04-15T00:00:00+08:00"),
+				totalAmount: "30000.00",
+				status: "Paid",
+				fiscalYear: "2026",
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: apInvoices.id, invoiceNo: apInvoices.invoiceNo })
+	const apInvoiceId = (no: string) =>
+		requireRow(
+			apInvoiceRows.find(row => row.invoiceNo === no),
+			`ap invoice ${no}`
+		).id
+
+	await db.insert(apInvoiceLines).values([
+		{
+			invoiceId: apInvoiceId("AP-2026-0001"),
+			lineNo: 1,
+			description: "Office supplies (VAT-able purchase)",
+			accountCode: "5020",
+			taxTypeId: taxTypeId("VAT"),
+			quantity: "1.00",
+			unitPrice: "50000.00",
+			lineTotal: "50000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			invoiceId: apInvoiceId("AP-2026-0001"),
+			lineNo: 2,
+			description: "Legal retainer (subject to EWT)",
+			accountCode: "5030",
+			taxTypeId: taxTypeId("EWT"),
+			quantity: "1.00",
+			unitPrice: "80000.00",
+			lineTotal: "80000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			invoiceId: apInvoiceId("AP-2026-0002"),
+			lineNo: 1,
+			description: "Additional office supplies (VAT-able)",
+			accountCode: "5020",
+			taxTypeId: taxTypeId("VAT"),
+			quantity: "1.00",
+			unitPrice: "30000.00",
+			lineTotal: "30000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	// ── AR invoices + lines (OPT source for period 2026-03) ──────────────────
+	const arInvoiceRows = await db
+		.insert(arInvoices)
+		.values([
+			{
+				invoiceNo: "AR-2026-0001",
+				memberCustomerName: "TechCore Systems Corporation",
+				creditLimit: "500000.00",
+				invoiceDate: new Date("2026-03-12T00:00:00+08:00"),
+				dueDate: new Date("2026-04-12T00:00:00+08:00"),
+				paymentTerms: "30 days",
+				totalAmount: "100000.00",
+				amountPaid: "0.00",
+				status: "Sent",
+				fiscalYear: "2026",
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: arInvoices.id, invoiceNo: arInvoices.invoiceNo })
+	const arInvoiceId = (no: string) =>
+		requireRow(
+			arInvoiceRows.find(row => row.invoiceNo === no),
+			`ar invoice ${no}`
+		).id
+
+	await db.insert(arInvoiceLines).values([
+		{
+			invoiceId: arInvoiceId("AR-2026-0001"),
+			lineNo: 1,
+			description: "IT consulting services (subject to percentage tax)",
+			accountCode: "4020",
+			taxTypeId: taxTypeId("OPT"),
+			quantity: "1.00",
+			unitPrice: "100000.00",
+			lineTotal: "100000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	// ── GL periods (one Closed for closed-period locks) ──────────────────────
+	const glPeriodRows = await db
+		.insert(glPeriods)
+		.values([
+			{
+				fiscalYear: "2026",
+				periodNo: 1,
+				label: "Jan 2026",
+				status: "Closed",
+				closedAt: new Date("2026-02-05T00:00:00+08:00"),
+				closedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				fiscalYear: "2026",
+				periodNo: 3,
+				label: "Mar 2026",
+				status: "Open",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				fiscalYear: "2026",
+				periodNo: 5,
+				label: "May 2026",
+				status: "Open",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				fiscalYear: "2026",
+				periodNo: 6,
+				label: "Jun 2026",
+				status: "Open",
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: glPeriods.id, label: glPeriods.label })
+
+	// ── GL journal entries (manual draft, posted, reversed pair, closed-period) ─
+	const glEntryRows = await db
+		.insert(glJournalEntries)
+		.values([
+			{
+				entryDate: new Date("2026-05-06T00:00:00+08:00"),
+				description: "Manual accrual — utilities (draft for review)",
+				referenceNo: "JE-2026-0001",
+				period: "May 2026",
+				currencyCode: "PHP",
+				exchangeRate: "1.000000",
+				status: "Draft",
+				fiscalYear: "2026",
+				isManual: true,
+				preparerId: superAdminId,
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				entryDate: new Date("2026-05-08T00:00:00+08:00"),
+				description: "Posted manual journal — rent expense",
+				referenceNo: "JE-2026-0002",
+				period: "May 2026",
+				currencyCode: "PHP",
+				exchangeRate: "1.000000",
+				status: "Posted",
+				fiscalYear: "2026",
+				isManual: true,
+				preparerId: superAdminId,
+				postedById: superAdminId,
+				postedAt: new Date("2026-05-08T10:00:00+08:00"),
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				entryDate: new Date("2026-05-09T00:00:00+08:00"),
+				description: "Original posted entry (later reversed)",
+				referenceNo: "JE-2026-0003",
+				period: "May 2026",
+				currencyCode: "PHP",
+				exchangeRate: "1.000000",
+				status: "Reversed",
+				fiscalYear: "2026",
+				isManual: true,
+				preparerId: superAdminId,
+				postedById: superAdminId,
+				postedAt: new Date("2026-05-09T10:00:00+08:00"),
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				entryDate: new Date("2026-01-15T00:00:00+08:00"),
+				description: "Draft entry sitting in a CLOSED period",
+				referenceNo: "JE-2026-0004",
+				period: "Jan 2026",
+				currencyCode: "PHP",
+				exchangeRate: "1.000000",
+				status: "Draft",
+				fiscalYear: "2026",
+				isManual: true,
+				preparerId: superAdminId,
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: glJournalEntries.id, referenceNo: glJournalEntries.referenceNo })
+	const glEntryId = (ref: string) =>
+		requireRow(
+			glEntryRows.find(row => row.referenceNo === ref),
+			`gl entry ${ref}`
+		).id
+
+	// Reversal entry for JE-2026-0003 (swapped lines, links back to original).
+	const [reversalEntry] = await db
+		.insert(glJournalEntries)
+		.values({
+			entryDate: new Date("2026-05-12T00:00:00+08:00"),
+			description: "Reversal of JE-2026-0003",
+			referenceNo: "JE-2026-0005",
+			period: "May 2026",
+			currencyCode: "PHP",
+			exchangeRate: "1.000000",
+			status: "Posted",
+			fiscalYear: "2026",
+			isManual: true,
+			reversedEntryId: glEntryId("JE-2026-0003"),
+			preparerId: superAdminId,
+			postedById: superAdminId,
+			postedAt: new Date("2026-05-12T10:00:00+08:00"),
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		})
+		.returning({ id: glJournalEntries.id })
+
+	await db.insert(glJournalEntryLines).values([
+		// JE-0001 (draft, balanced)
+		{ entryId: glEntryId("JE-2026-0001"), lineNo: 1, accountId: financeAccountId("5010"), debitAmount: "12000.00", creditAmount: "0.00", currencyAmount: "12000.00", remarks: "Utilities", createdAt: now, updatedAt: now },
+		{ entryId: glEntryId("JE-2026-0001"), lineNo: 2, accountId: financeAccountId("2110"), debitAmount: "0.00", creditAmount: "12000.00", currencyAmount: "12000.00", remarks: "Accrued payable", createdAt: now, updatedAt: now },
+		// JE-0002 (posted)
+		{ entryId: glEntryId("JE-2026-0002"), lineNo: 1, accountId: financeAccountId("5040"), debitAmount: "45000.00", creditAmount: "0.00", currencyAmount: "45000.00", remarks: "Rent", createdAt: now, updatedAt: now },
+		{ entryId: glEntryId("JE-2026-0002"), lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "0.00", creditAmount: "45000.00", currencyAmount: "45000.00", remarks: "Cash", createdAt: now, updatedAt: now },
+		// JE-0003 (original, reversed)
+		{ entryId: glEntryId("JE-2026-0003"), lineNo: 1, accountId: financeAccountId("5030"), debitAmount: "20000.00", creditAmount: "0.00", currencyAmount: "20000.00", remarks: "Professional fee", createdAt: now, updatedAt: now },
+		{ entryId: glEntryId("JE-2026-0003"), lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "0.00", creditAmount: "20000.00", currencyAmount: "20000.00", remarks: "Cash", createdAt: now, updatedAt: now },
+		// JE-0004 (closed-period draft)
+		{ entryId: glEntryId("JE-2026-0004"), lineNo: 1, accountId: financeAccountId("5020"), debitAmount: "5000.00", creditAmount: "0.00", currencyAmount: "5000.00", remarks: "Supplies", createdAt: now, updatedAt: now },
+		{ entryId: glEntryId("JE-2026-0004"), lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "0.00", creditAmount: "5000.00", currencyAmount: "5000.00", remarks: "Cash", createdAt: now, updatedAt: now },
+		// JE-0005 (reversal — swapped)
+		{ entryId: reversalEntry!.id, lineNo: 1, accountId: financeAccountId("5030"), debitAmount: "0.00", creditAmount: "20000.00", currencyAmount: "20000.00", remarks: "Reversal", createdAt: now, updatedAt: now },
+		{ entryId: reversalEntry!.id, lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "20000.00", creditAmount: "0.00", currencyAmount: "20000.00", remarks: "Reversal", createdAt: now, updatedAt: now },
+	])
+
+	// ── Tax computation records (Draft / For Review / Filed / Paid / Amended) ─
+	const taxFiledFy = "2026"
+	await db.insert(taxComputationRecords).values([
+		{
+			period: "2026-04",
+			taxTypeId: taxTypeId("VAT"),
+			fiscalYear: taxFiledFy,
+			taxableAmount: "120000.00",
+			computedTax: "14400.00",
+			adjustments: "0.00",
+			finalTax: "14400.00",
+			status: "Draft",
+			dueDate: new Date("2026-05-20T00:00:00+08:00"),
+			grossSales: "120000.00",
+			taxableSales: "120000.00",
+			inputVat: "14400.00",
+			payableAmount: "14400.00",
+			notes: "April VAT — pending review.",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			period: "2026-04",
+			taxTypeId: taxTypeId("EWT"),
+			fiscalYear: taxFiledFy,
+			taxableAmount: "80000.00",
+			computedTax: "1600.00",
+			adjustments: "0.00",
+			finalTax: "1600.00",
+			status: "For Review",
+			dueDate: new Date("2026-05-10T00:00:00+08:00"),
+			payableAmount: "1600.00",
+			notes: "April EWT — for reviewer sign-off.",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			period: "2026-02",
+			taxTypeId: taxTypeId("VAT"),
+			fiscalYear: taxFiledFy,
+			taxableAmount: "90000.00",
+			computedTax: "10800.00",
+			adjustments: "0.00",
+			finalTax: "10800.00",
+			status: "Filed",
+			dueDate: new Date("2026-03-20T00:00:00+08:00"),
+			inputVat: "10800.00",
+			payableAmount: "10800.00",
+			filingReference: "BIR-2550M-2026-02",
+			filingDate: new Date("2026-03-18T00:00:00+08:00"),
+			notes: "February VAT filed with BIR.",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			period: "2026-01",
+			taxTypeId: taxTypeId("VAT"),
+			fiscalYear: taxFiledFy,
+			taxableAmount: "75000.00",
+			computedTax: "9000.00",
+			adjustments: "0.00",
+			finalTax: "9000.00",
+			status: "Paid",
+			dueDate: new Date("2026-02-20T00:00:00+08:00"),
+			inputVat: "9000.00",
+			payableAmount: "9000.00",
+			filingReference: "BIR-2550M-2026-01",
+			filingDate: new Date("2026-02-15T00:00:00+08:00"),
+			paymentReference: "EFPS-2026-0001",
+			paidDate: new Date("2026-02-18T00:00:00+08:00"),
+			journalEntryId: glEntryId("JE-2026-0002"),
+			notes: "January VAT filed and settled.",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	// Amendment pair: original (Amended) + superseding Draft linked via amendedFromId.
+	const [amendedOriginal] = await db
+		.insert(taxComputationRecords)
+		.values({
+			period: "2026-02",
+			taxTypeId: taxTypeId("EWT"),
+			fiscalYear: taxFiledFy,
+			taxableAmount: "60000.00",
+			computedTax: "1200.00",
+			adjustments: "0.00",
+			finalTax: "1200.00",
+			status: "Amended",
+			filingReference: "BIR-1601E-2026-02",
+			filingDate: new Date("2026-03-09T00:00:00+08:00"),
+			payableAmount: "1200.00",
+			notes: "Superseded by amendment.",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		})
+		.returning({ id: taxComputationRecords.id })
+
+	await db.insert(taxComputationRecords).values({
+		period: "2026-02",
+		taxTypeId: taxTypeId("EWT"),
+		fiscalYear: taxFiledFy,
+		taxableAmount: "60000.00",
+		computedTax: "1200.00",
+		adjustments: "300.00",
+		finalTax: "1500.00",
+		status: "Draft",
+		amendedFromId: amendedOriginal!.id,
+		payableAmount: "1500.00",
+		notes: "Amendment of February EWT — corrected tax base.",
+		createdById: superAdminId,
+		createdAt: now,
+		updatedAt: now,
+	})
+
+	// ── Accounting engine batches (queued / posted / reviewed / exception / retryable) ─
+	const batchRows = await db
+		.insert(journalBatches)
+		.values([
+			{
+				batchNo: "JB-000001",
+				sourceModule: "sales",
+				sourceRecordId: "SI-2026-0001",
+				sourceReference: "Sales Invoice SI-2026-0001",
+				status: "queued",
+				totalDebit: "11200.00",
+				totalCredit: "11200.00",
+				generatedById: superAdminId,
+				generatedAt: now,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				batchNo: "JB-000002",
+				sourceModule: "accounts-payable",
+				sourceRecordId: "AP-2026-0002",
+				sourceReference: "AP Voucher AP-2026-0002",
+				status: "posted",
+				totalDebit: "30000.00",
+				totalCredit: "30000.00",
+				journalEntryId: glEntryId("JE-2026-0002"),
+				generatedById: superAdminId,
+				generatedAt: now,
+				postedAt: new Date("2026-05-08T10:30:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				batchNo: "JB-000003",
+				sourceModule: "treasury",
+				sourceRecordId: "TR-2026-0007",
+				sourceReference: "Bank transfer TR-2026-0007",
+				status: "reviewed",
+				totalDebit: "45000.00",
+				totalCredit: "45000.00",
+				generatedById: superAdminId,
+				generatedAt: now,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				batchNo: "JB-000004",
+				sourceModule: "refunds",
+				sourceRecordId: "RF-2026-0003",
+				sourceReference: "Refund RF-2026-0003",
+				status: "exception",
+				totalDebit: "5000.00",
+				totalCredit: "4500.00",
+				exceptionType: "unbalanced",
+				exceptionReason: "Total debit 5000.00 does not equal total credit 4500.00.",
+				generatedById: superAdminId,
+				generatedAt: now,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				batchNo: "JB-000005",
+				sourceModule: "billing",
+				sourceRecordId: "BL-2026-0009",
+				sourceReference: "Billing BL-2026-0009",
+				status: "exception",
+				totalDebit: "8000.00",
+				totalCredit: "8000.00",
+				exceptionType: "missing_mapping",
+				exceptionReason: "unknown account(s): 9999",
+				retryReason: "Awaiting chart-account mapping for 9999.",
+				retryCount: 1,
+				generatedById: superAdminId,
+				generatedAt: now,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: journalBatches.id, batchNo: journalBatches.batchNo })
+	const batchId = (no: string) =>
+		requireRow(
+			batchRows.find(row => row.batchNo === no),
+			`batch ${no}`
+		).id
+
+	await db.insert(journalBatchLines).values([
+		{ batchId: batchId("JB-000001"), lineNo: 1, accountId: financeAccountId("1010"), accountCode: "1010", debit: "11200.00", credit: "0.00", memo: "Cash from sale", createdAt: now },
+		{ batchId: batchId("JB-000001"), lineNo: 2, accountId: financeAccountId("4030"), accountCode: "4030", debit: "0.00", credit: "10000.00", memo: "Sales revenue", createdAt: now },
+		{ batchId: batchId("JB-000001"), lineNo: 3, accountId: financeAccountId("2210"), accountCode: "2210", debit: "0.00", credit: "1200.00", memo: "Output VAT", createdAt: now },
+		{ batchId: batchId("JB-000002"), lineNo: 1, accountId: financeAccountId("5020"), accountCode: "5020", debit: "30000.00", credit: "0.00", memo: "Supplies expense", createdAt: now },
+		{ batchId: batchId("JB-000002"), lineNo: 2, accountId: financeAccountId("2110"), accountCode: "2110", debit: "0.00", credit: "30000.00", memo: "Accounts payable", createdAt: now },
+		{ batchId: batchId("JB-000003"), lineNo: 1, accountId: financeAccountId("1011"), accountCode: "1011", debit: "45000.00", credit: "0.00", memo: "Payroll account", createdAt: now },
+		{ batchId: batchId("JB-000003"), lineNo: 2, accountId: financeAccountId("1010"), accountCode: "1010", debit: "0.00", credit: "45000.00", memo: "Operating account", createdAt: now },
+		{ batchId: batchId("JB-000004"), lineNo: 1, accountId: financeAccountId("4030"), accountCode: "4030", debit: "5000.00", credit: "0.00", memo: "Refund (unbalanced)", createdAt: now },
+		{ batchId: batchId("JB-000004"), lineNo: 2, accountId: financeAccountId("1010"), accountCode: "1010", debit: "0.00", credit: "4500.00", memo: "Cash refund", createdAt: now },
+		{ batchId: batchId("JB-000005"), lineNo: 1, accountId: null, accountCode: "9999", debit: "8000.00", credit: "0.00", memo: "Unmapped account", createdAt: now },
+		{ batchId: batchId("JB-000005"), lineNo: 2, accountId: financeAccountId("1010"), accountCode: "1010", debit: "0.00", credit: "8000.00", memo: "Cash", createdAt: now },
+	])
+
+	await db.insert(journalBatchAuditEvents).values([
+		{ batchId: batchId("JB-000001"), action: "generate", detail: "sales:SI-2026-0001 — generated balanced batch", createdAt: now },
+		{ batchId: batchId("JB-000002"), action: "generate", detail: "accounts-payable:AP-2026-0002 — generated balanced batch", createdAt: now },
+		{ batchId: batchId("JB-000002"), action: "post", detail: "Posted to journal entry JE-2026-0002.", createdAt: now },
+		{ batchId: batchId("JB-000003"), action: "review", detail: "Status set to reviewed.", createdAt: now },
+		{ batchId: batchId("JB-000004"), action: "generate_exception", detail: "refunds:RF-2026-0003 — unbalanced", createdAt: now },
+		{ batchId: batchId("JB-000005"), action: "generate_exception", detail: "billing:BL-2026-0009 — missing mapping", createdAt: now },
+		{ batchId: batchId("JB-000005"), action: "retry", detail: "Retry #1: Awaiting chart-account mapping for 9999. → exception", createdAt: now },
 	])
 
 	await db.insert(securityEvents).values({

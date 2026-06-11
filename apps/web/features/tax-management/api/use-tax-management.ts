@@ -22,6 +22,9 @@ export type UpdateTaxTemplateInput = V1Inputs["taxManagement"]["taxTemplates"]["
 export type TaxComputationListInput = V1Inputs["taxManagement"]["taxComputations"]["list"]
 export type CreateTaxComputationInput = V1Inputs["taxManagement"]["taxComputations"]["create"]
 export type SetTaxComputationStatusInput = V1Inputs["taxManagement"]["taxComputations"]["setStatus"]
+export type AmendTaxComputationInput = V1Inputs["taxManagement"]["taxComputations"]["amend"]
+export type ExportTaxComputationsInput = V1Inputs["taxManagement"]["taxComputations"]["export"]
+export type TaxComputationExport = V1Outputs["taxManagement"]["taxComputations"]["export"]
 
 async function invalidateTaxManagementQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.taxManagement.key() })
@@ -127,4 +130,17 @@ export function useSetTaxComputationStatusMutation() {
 			onSuccess: async () => invalidateTaxManagementQueries(queryClient),
 		})
 	)
+}
+
+export function useAmendTaxComputationMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.taxManagement.taxComputations.amend.mutationOptions({
+			onSuccess: async () => invalidateTaxManagementQueries(queryClient),
+		})
+	)
+}
+
+export function useExportTaxComputationsMutation() {
+	return useMutation(orpc.taxManagement.taxComputations.export.mutationOptions())
 }

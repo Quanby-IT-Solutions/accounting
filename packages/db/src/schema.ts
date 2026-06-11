@@ -985,6 +985,15 @@ export const glJournalEntries = createTable(
 		terminalId: t.integer("terminal_id").references(() => posTerminals.id, { onDelete: "set null" }),
 		customerId: t.integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
 		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+		// General Journal (task #29): source reference, preparer/reviewer split,
+		// reversal link, manual-entry flag, and posting trace.
+		sourceReference: t.text("source_reference"),
+		isManual: t.boolean("is_manual").notNull().default(false),
+		reversedEntryId: t.integer("reversed_entry_id"),
+		preparerId: t.text("preparer_id").references(() => users.id, { onDelete: "set null" }),
+		reviewerId: t.text("reviewer_id").references(() => users.id, { onDelete: "set null" }),
+		postedById: t.text("posted_by_id").references(() => users.id, { onDelete: "set null" }),
+		postedAt: t.timestamp("posted_at", { mode: "date" }),
 		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -993,6 +1002,7 @@ export const glJournalEntries = createTable(
 		index("gl_journal_entries_status_idx").on(t.status),
 		index("gl_journal_entries_period_idx").on(t.period),
 		index("gl_journal_entries_fiscal_year_idx").on(t.fiscalYear),
+		index("gl_journal_entries_reversed_idx").on(t.reversedEntryId),
 		index("gl_journal_entries_source_idx").on(t.sourceModule),
 		index("gl_journal_entries_branch_idx").on(t.branchId),
 		index("gl_journal_entries_customer_idx").on(t.customerId),
@@ -1022,6 +1032,325 @@ export const glJournalEntryLines = createTable(
 		uniqueIndex("gl_journal_entry_lines_entry_line_idx").on(t.entryId, t.lineNo),
 		index("gl_journal_entry_lines_account_idx").on(t.accountId),
 	]
+)
+
+// ============================================================================
+// ACCOUNTS PAYABLE / RECEIVABLE (restored — source data for Tax Management #26)
+// These tables were defined at commit 815eb06 and dropped in merge bedd2c8 while
+// the AP/AR/Tax backend services that depend on them survived. Restored here as
+// the source ledgers Tax Management pulls taxable lines from.
+// ============================================================================
+
+export const apInvoices = createTable(
+	"ap_invoices",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		invoiceNo: t.text("invoice_no").notNull().unique(),
+		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+		poReference: t.text("po_reference"),
+		invoiceDate: t.timestamp("invoice_date", { mode: "date" }),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		status: t.text("status").notNull().default("Pending"),
+		fiscalYear: t.text("fiscal_year"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ap_invoices_status_idx").on(t.status),
+		index("ap_invoices_supplier_idx").on(t.supplierId),
+		index("ap_invoices_due_date_idx").on(t.dueDate),
+	]
+)
+
+export const apInvoiceLines = createTable(
+	"ap_invoice_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => apInvoices.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		description: t.text("description").notNull(),
+		accountCode: t.text("account_code"),
+		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id, { onDelete: "set null" }),
+		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
+		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
+		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ap_invoice_lines_invoice_idx").on(t.invoiceId),
+		index("ap_invoice_lines_invoice_line_idx").on(t.invoiceId, t.lineNo),
+		index("ap_invoice_lines_account_code_idx").on(t.accountCode),
+		index("ap_invoice_lines_tax_type_idx").on(t.taxTypeId),
+	]
+)
+
+export const apPayments = createTable(
+	"ap_payments",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		paymentDate: t.timestamp("payment_date", { mode: "date" }),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => apInvoices.id, { onDelete: "cascade" }),
+		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
+		paymentMethod: t.text("payment_method"),
+		bankReference: t.text("bank_reference"),
+		recordedById: t.text("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ap_payments_invoice_idx").on(t.invoiceId),
+		index("ap_payments_date_idx").on(t.paymentDate),
+	]
+)
+
+export const arInvoices = createTable(
+	"ar_invoices",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		invoiceNo: t.text("invoice_no").notNull().unique(),
+		memberCustomerName: t.text("member_customer_name").notNull(),
+		creditLimit: t.numeric("credit_limit", { precision: 16, scale: 2 }).notNull().default("0"),
+		invoiceDate: t.timestamp("invoice_date", { mode: "date" }),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		paymentTerms: t.text("payment_terms"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
+		status: t.text("status").notNull().default("Draft"),
+		fiscalYear: t.text("fiscal_year"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ar_invoices_status_idx").on(t.status),
+		index("ar_invoices_due_date_idx").on(t.dueDate),
+		index("ar_invoices_fiscal_year_idx").on(t.fiscalYear),
+	]
+)
+
+export const arInvoiceLines = createTable(
+	"ar_invoice_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => arInvoices.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		description: t.text("description").notNull(),
+		accountCode: t.text("account_code"),
+		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id, { onDelete: "set null" }),
+		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
+		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
+		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ar_invoice_lines_invoice_idx").on(t.invoiceId),
+		index("ar_invoice_lines_invoice_line_idx").on(t.invoiceId, t.lineNo),
+		index("ar_invoice_lines_account_code_idx").on(t.accountCode),
+		index("ar_invoice_lines_tax_type_idx").on(t.taxTypeId),
+	]
+)
+
+export const arPayments = createTable(
+	"ar_payments",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		paymentDate: t.timestamp("payment_date", { mode: "date" }),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => arInvoices.id, { onDelete: "cascade" }),
+		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
+		paymentMethod: t.text("payment_method"),
+		receiptNo: t.text("receipt_no"),
+		recordedById: t.text("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ar_payments_invoice_idx").on(t.invoiceId),
+		index("ar_payments_date_idx").on(t.paymentDate),
+	]
+)
+
+// ============================================================================
+// TAX MANAGEMENT (#26) — restored tax_types / tax_schedule_templates /
+// tax_computation_records, extended with filing, VAT breakdown, settlement
+// linkage, amendment, and recurring-schedule fields per task #26.
+// ============================================================================
+
+export const taxTypes = createTable(
+	"tax_types",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		code: t.text("code").notNull().unique(),
+		name: t.text("name").notNull(),
+		rate: t.numeric("rate", { precision: 10, scale: 4 }).notNull().default("0"),
+		applicability: t.text("applicability").notNull().default("All"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("tax_types_active_idx").on(t.isActive)]
+)
+
+export const taxScheduleTemplates = createTable(
+	"tax_schedule_templates",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		name: t.text("name").notNull(),
+		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id),
+		applicableAccountCodes: t
+			.text("applicable_account_codes")
+			.array()
+			.notNull()
+			.default(sql`ARRAY[]::text[]`),
+		description: t.text("description"),
+		// Recurring schedule (#26): cadence + next computed due date.
+		frequency: t.text("frequency"),
+		nextDueDate: t.timestamp("next_due_date", { mode: "date" }),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("tax_schedule_templates_tax_type_idx").on(t.taxTypeId),
+		index("tax_schedule_templates_active_idx").on(t.isActive),
+	]
+)
+
+export const taxComputationRecords = createTable(
+	"tax_computation_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		period: t.text("period").notNull(),
+		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id),
+		taxableAmount: t.numeric("taxable_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		computedTax: t.numeric("computed_tax", { precision: 16, scale: 2 }).notNull().default("0"),
+		adjustments: t.numeric("adjustments", { precision: 16, scale: 2 }).notNull().default("0"),
+		finalTax: t.numeric("final_tax", { precision: 16, scale: 2 }).notNull().default("0"),
+		// Status workflow (#26): Draft, For Review, Filed, Paid, Amended, Archived.
+		status: t.text("status").notNull().default("Draft"),
+		fiscalYear: t.text("fiscal_year"),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		// Sales/VAT breakdown for filing support (#26).
+		grossSales: t.numeric("gross_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		taxableSales: t.numeric("taxable_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		exemptSales: t.numeric("exempt_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		zeroRatedSales: t.numeric("zero_rated_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		outputVat: t.numeric("output_vat", { precision: 16, scale: 2 }).notNull().default("0"),
+		inputVat: t.numeric("input_vat", { precision: 16, scale: 2 }).notNull().default("0"),
+		payableAmount: t.numeric("payable_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		refundableAmount: t.numeric("refundable_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		// Filing + settlement trace (#26).
+		filingReference: t.text("filing_reference"),
+		filingDate: t.timestamp("filing_date", { mode: "date" }),
+		paymentReference: t.text("payment_reference"),
+		paidDate: t.timestamp("paid_date", { mode: "date" }),
+		journalEntryId: t
+			.integer("journal_entry_id")
+			.references(() => glJournalEntries.id, { onDelete: "set null" }),
+		treasuryTransactionId: t.integer("treasury_transaction_id"),
+		// Amendment workflow (#26): link to the record this one supersedes.
+		amendedFromId: t.integer("amended_from_id"),
+		notes: t.text("notes"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("tax_computation_records_period_idx").on(t.period),
+		index("tax_computation_records_tax_type_idx").on(t.taxTypeId),
+		index("tax_computation_records_status_idx").on(t.status),
+		index("tax_computation_records_amended_from_idx").on(t.amendedFromId),
+	]
+)
+
+// ============================================================================
+// ACCOUNTING ENGINE (#28) — journal batches generated from source transactions,
+// their debit/credit lines, and an audit trail for generation/retry/posting.
+// ============================================================================
+
+export const journalBatches = createTable(
+	"journal_batches",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		batchNo: t.text("batch_no").notNull().unique(),
+		sourceModule: t.text("source_module").notNull(),
+		sourceRecordId: t.text("source_record_id").notNull(),
+		sourceReference: t.text("source_reference"),
+		// queued | posted | reviewed | exception | closed
+		status: t.text("status").notNull().default("queued"),
+		totalDebit: t.numeric("total_debit", { precision: 16, scale: 2 }).notNull().default("0"),
+		totalCredit: t.numeric("total_credit", { precision: 16, scale: 2 }).notNull().default("0"),
+		// Set once the batch is posted into the general journal/ledger.
+		journalEntryId: t
+			.integer("journal_entry_id")
+			.references(() => glJournalEntries.id, { onDelete: "set null" }),
+		exceptionType: t.text("exception_type"),
+		exceptionReason: t.text("exception_reason"),
+		retryReason: t.text("retry_reason"),
+		retryCount: t.integer("retry_count").notNull().default(0),
+		generatedById: t.text("generated_by_id").references(() => users.id, { onDelete: "set null" }),
+		generatedAt: t.timestamp("generated_at", { mode: "date" }).defaultNow().notNull(),
+		postedAt: t.timestamp("posted_at", { mode: "date" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("journal_batches_status_idx").on(t.status),
+		index("journal_batches_source_idx").on(t.sourceModule, t.sourceRecordId),
+	]
+)
+
+export const journalBatchLines = createTable(
+	"journal_batch_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		batchId: t
+			.integer("batch_id")
+			.notNull()
+			.references(() => journalBatches.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		accountId: t.integer("account_id").references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		accountCode: t.text("account_code"),
+		debit: t.numeric("debit", { precision: 16, scale: 2 }).notNull().default("0"),
+		credit: t.numeric("credit", { precision: 16, scale: 2 }).notNull().default("0"),
+		memo: t.text("memo"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("journal_batch_lines_batch_idx").on(t.batchId),
+		uniqueIndex("journal_batch_lines_batch_line_idx").on(t.batchId, t.lineNo),
+		index("journal_batch_lines_account_idx").on(t.accountId),
+	]
+)
+
+export const journalBatchAuditEvents = createTable(
+	"journal_batch_audit_events",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		batchId: t
+			.integer("batch_id")
+			.notNull()
+			.references(() => journalBatches.id, { onDelete: "cascade" }),
+		action: t.text("action").notNull(),
+		detail: t.text("detail"),
+		actorId: t.text("actor_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("journal_batch_audit_events_batch_idx").on(t.batchId)]
 )
 
 export const treasuryBankAccounts = createTable(
@@ -2107,6 +2436,18 @@ export const schema = Object.assign(
 		suppliers,
 		glJournalEntries,
 		glJournalEntryLines,
+		apInvoices,
+		apInvoiceLines,
+		apPayments,
+		arInvoices,
+		arInvoiceLines,
+		arPayments,
+		taxTypes,
+		taxScheduleTemplates,
+		taxComputationRecords,
+		journalBatches,
+		journalBatchLines,
+		journalBatchAuditEvents,
 		treasuryBankAccounts,
 		treasuryBankTransactions,
 		fundReleaseRecords,

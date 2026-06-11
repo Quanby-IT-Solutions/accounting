@@ -12,7 +12,9 @@ import {
 	apInvoices,
 	arInvoiceLines,
 	arInvoices,
+	auditLogs,
 	financeChartAccounts,
+	glJournalEntries,
 	taxComputationRecords,
 	taxScheduleTemplates,
 	taxTypes,
@@ -35,7 +37,13 @@ type TaxComputationListInput = NonNullable<V1Inputs["taxManagement"]["taxComputa
 type TaxComputationCreateInput = V1Inputs["taxManagement"]["taxComputations"]["create"]
 type TaxComputationCreateOutput = V1Outputs["taxManagement"]["taxComputations"]["create"]
 type TaxComputationSetStatusInput = V1Inputs["taxManagement"]["taxComputations"]["setStatus"]
+type TaxComputationAmendInput = V1Inputs["taxManagement"]["taxComputations"]["amend"]
+type TaxComputationExportInput = NonNullable<V1Inputs["taxManagement"]["taxComputations"]["export"]>
+type TaxComputationExportOutput = V1Outputs["taxManagement"]["taxComputations"]["export"]
 type TaxValidationIssueOutput = TaxComputationCreateOutput["validationIssues"][number]
+
+// Active = blocks a duplicate record for the same period + tax type.
+const ACTIVE_COMPUTATION_STATUSES = ["For Review", "Filed", "Paid"] as const
 
 type TaxTypeRow = typeof taxTypes.$inferSelect
 type TaxTemplateRow = typeof taxScheduleTemplates.$inferSelect
@@ -206,6 +214,8 @@ export class TaxManagementService {
 				taxTypeId: taxType.id,
 				applicableAccountCodes,
 				description: this.normalizeNullableText(input.description),
+				frequency: input.frequency ?? null,
+				nextDueDate: this.parseNullableDate(input.nextDueDate),
 				isActive: input.isActive ?? true,
 				createdAt: new Date(),
 				updatedAt: new Date(),
@@ -233,6 +243,8 @@ export class TaxManagementService {
 				taxTypeId: taxType.id,
 				applicableAccountCodes,
 				description: this.normalizeNullableText(input.description),
+				frequency: input.frequency ?? null,
+				nextDueDate: this.parseNullableDate(input.nextDueDate),
 				isActive: input.isActive,
 				updatedAt: new Date(),
 			})
@@ -362,10 +374,50 @@ export class TaxManagementService {
 		const adjustments = this.normalizeSignedMoney(input.adjustments ?? "0", "Adjustments")
 		const rateValue = this.toNumber(taxType.rate)
 		const computedTax = ((taxableAmount * rateValue) / 100).toFixed(2)
-		const finalTax = (Number(computedTax) + Number(adjustments)).toFixed(2)
+		const finalTaxNum = Number(computedTax) + Number(adjustments)
+		const finalTax = finalTaxNum.toFixed(2)
 		const now = new Date()
 
+		// VAT / sales breakdown for filing support. Output VAT applies to the sales
+		// (AR) side, input VAT to the purchases (AP) side.
+		const isApSide = taxType.applicability === "AP"
+		const outputVat = isApSide ? "0.00" : computedTax
+		const inputVat = isApSide ? computedTax : "0.00"
+		const taxableSales = taxableAmount.toFixed(2)
+		const grossSales = input.grossSales
+			? this.normalizeSignedMoney(input.grossSales, "Gross sales")
+			: taxableSales
+		const exemptSales = input.exemptSales
+			? this.normalizeSignedMoney(input.exemptSales, "Exempt sales")
+			: "0.00"
+		const zeroRatedSales = input.zeroRatedSales
+			? this.normalizeSignedMoney(input.zeroRatedSales, "Zero-rated sales")
+			: "0.00"
+		const payableAmount = (finalTaxNum >= 0 ? finalTaxNum : 0).toFixed(2)
+		const refundableAmount = (finalTaxNum < 0 ? -finalTaxNum : 0).toFixed(2)
+		const dueDate = this.parseNullableDate(input.dueDate)
+		const notes = this.normalizeNullableText(input.notes)
+
 		const persisted = await this.db.transaction(async tx => {
+			// Prevent duplicate active records for the same period + tax type.
+			const [activeDuplicate] = await tx
+				.select({ id: taxComputationRecords.id, status: taxComputationRecords.status })
+				.from(taxComputationRecords)
+				.where(
+					and(
+						eq(taxComputationRecords.period, input.period),
+						eq(taxComputationRecords.taxTypeId, taxType.id),
+						inArray(taxComputationRecords.status, [...ACTIVE_COMPUTATION_STATUSES])
+					)
+				)
+				.limit(1)
+
+			if (activeDuplicate) {
+				throw new ConflictException(
+					`An active ${activeDuplicate.status} tax record already exists for ${taxType.code} ${input.period}.`
+				)
+			}
+
 			const [existingDraft] = await tx
 				.select()
 				.from(taxComputationRecords)
@@ -378,18 +430,30 @@ export class TaxManagementService {
 				)
 				.limit(1)
 
+			const values = {
+				fiscalYear: periodInfo.fiscalYear,
+				taxableAmount: taxableSales,
+				computedTax,
+				adjustments,
+				finalTax,
+				status: "Draft" as const,
+				dueDate,
+				grossSales,
+				taxableSales,
+				exemptSales,
+				zeroRatedSales,
+				outputVat,
+				inputVat,
+				payableAmount,
+				refundableAmount,
+				notes,
+				updatedAt: now,
+			}
+
 			if (existingDraft) {
 				const [updated] = await tx
 					.update(taxComputationRecords)
-					.set({
-						fiscalYear: periodInfo.fiscalYear,
-						taxableAmount: taxableAmount.toFixed(2),
-						computedTax,
-						adjustments,
-						finalTax,
-						status: "Draft",
-						updatedAt: now,
-					})
+					.set(values)
 					.where(eq(taxComputationRecords.id, existingDraft.id))
 					.returning()
 
@@ -405,14 +469,8 @@ export class TaxManagementService {
 				.values({
 					period: input.period,
 					taxTypeId: taxType.id,
-					fiscalYear: periodInfo.fiscalYear,
-					taxableAmount: taxableAmount.toFixed(2),
-					computedTax,
-					adjustments,
-					finalTax,
-					status: "Draft",
+					...values,
 					createdAt: now,
-					updatedAt: now,
 				})
 				.returning()
 
@@ -421,6 +479,12 @@ export class TaxManagementService {
 			}
 
 			return created
+		})
+
+		await this.appendAudit({
+			action: "create",
+			entityId: String(persisted.id),
+			activity: `Computed ${taxType.code} tax for ${input.period} (source pull: ${matchedLineCount} line(s) matched, ${validationIssues.length} exception(s)).`,
 		})
 
 		return {
@@ -442,28 +506,84 @@ export class TaxManagementService {
 			return this.mapTaxComputation(existing, taxType)
 		}
 
+		if (currentStatus === "Amended" || currentStatus === "Archived") {
+			throw new BadRequestException(
+				`Tax record is ${currentStatus} and can no longer change status.`
+			)
+		}
+
+		const now = new Date()
+		const changes: Partial<typeof taxComputationRecords.$inferInsert> = {
+			status: nextStatus,
+			updatedAt: now,
+		}
+		let activity = `Tax record moved from ${currentStatus} to ${nextStatus}.`
+		let action: "create" | "update" | "export" = "update"
+
 		switch (nextStatus) {
 			case "Draft":
-				throw new BadRequestException("Computed tax records cannot transition back to Draft.")
-			case "Filed":
+				if (currentStatus !== "For Review") {
+					throw new BadRequestException("Only a For Review record can return to Draft.")
+				}
+				break
+			case "For Review":
 				if (currentStatus !== "Draft") {
+					throw new BadRequestException(
+						`Cannot move tax computation from ${currentStatus} to For Review.`
+					)
+				}
+				break
+			case "Filed": {
+				if (currentStatus !== "For Review") {
 					throw new BadRequestException(
 						`Cannot move tax computation from ${currentStatus} to Filed.`
 					)
 				}
+				const filingReference = input.filingReference?.trim()
+				if (!filingReference) {
+					throw new BadRequestException("A filing reference is required before marking Filed.")
+				}
+				changes.filingReference = filingReference
+				changes.filingDate = this.parseNullableDate(input.filingDate) ?? now
+				if (input.journalEntryId) {
+					await this.ensureJournalEntryExists(input.journalEntryId)
+					changes.journalEntryId = input.journalEntryId
+				}
+				activity = `Filed ${existing.period} tax record (ref ${filingReference}).`
 				break
-			case "Paid":
+			}
+			case "Paid": {
 				if (currentStatus !== "Filed") {
 					throw new BadRequestException(
 						`Cannot move tax computation from ${currentStatus} to Paid.`
 					)
 				}
+				const paymentReference = input.paymentReference?.trim()
+				if (!paymentReference) {
+					throw new BadRequestException("A payment reference is required before marking Paid.")
+				}
+				changes.paymentReference = paymentReference
+				changes.paidDate = this.parseNullableDate(input.paidDate) ?? now
+				if (input.treasuryTransactionId) {
+					changes.treasuryTransactionId = input.treasuryTransactionId
+				}
+				activity = `Paid ${existing.period} tax record (ref ${paymentReference}).`
 				break
+			}
+			case "Archived":
+				activity = `Archived ${existing.period} tax record.`
+				break
+			case "Amended":
+				throw new BadRequestException("Use the amend action to supersede a filed record.")
+		}
+
+		if (input.notes !== undefined) {
+			changes.notes = this.normalizeNullableText(input.notes)
 		}
 
 		const [updated] = await this.db
 			.update(taxComputationRecords)
-			.set({ status: nextStatus, updatedAt: new Date() })
+			.set(changes)
 			.where(eq(taxComputationRecords.id, input.id))
 			.returning()
 
@@ -471,8 +591,137 @@ export class TaxManagementService {
 			throw new NotFoundException(`Tax computation #${input.id} not found.`)
 		}
 
+		await this.appendAudit({ action, entityId: String(updated.id), activity })
+
 		const taxType = await this.getTaxTypeRow(updated.taxTypeId ?? 0)
 		return this.mapTaxComputation(updated, taxType)
+	}
+
+	async amendTaxComputation(input: TaxComputationAmendInput): Promise<TaxComputationOutput> {
+		const original = await this.getTaxComputationRow(input.id)
+		const originalStatus = original.status as TaxComputationStatus
+
+		if (originalStatus !== "Filed" && originalStatus !== "Paid") {
+			throw new BadRequestException("Only a Filed or Paid tax record can be amended.")
+		}
+
+		const taxType = await this.getTaxTypeRow(original.taxTypeId ?? 0)
+		const adjustments =
+			input.adjustments !== undefined
+				? this.normalizeSignedMoney(input.adjustments, "Adjustments")
+				: original.adjustments
+		const finalTax = (Number(original.computedTax) + Number(adjustments)).toFixed(2)
+		const finalTaxNum = Number(finalTax)
+		const now = new Date()
+
+		const amended = await this.db.transaction(async tx => {
+			const [created] = await tx
+				.insert(taxComputationRecords)
+				.values({
+					period: original.period,
+					taxTypeId: original.taxTypeId,
+					fiscalYear: original.fiscalYear,
+					taxableAmount: original.taxableAmount,
+					computedTax: original.computedTax,
+					adjustments,
+					finalTax,
+					status: "Draft",
+					dueDate: original.dueDate,
+					grossSales: original.grossSales,
+					taxableSales: original.taxableSales,
+					exemptSales: original.exemptSales,
+					zeroRatedSales: original.zeroRatedSales,
+					outputVat: original.outputVat,
+					inputVat: original.inputVat,
+					payableAmount: (finalTaxNum >= 0 ? finalTaxNum : 0).toFixed(2),
+					refundableAmount: (finalTaxNum < 0 ? -finalTaxNum : 0).toFixed(2),
+					amendedFromId: original.id,
+					notes: this.normalizeNullableText(input.notes),
+					createdAt: now,
+					updatedAt: now,
+				})
+				.returning()
+
+			if (!created) {
+				throw new ConflictException("Failed to create amended tax record.")
+			}
+
+			await tx
+				.update(taxComputationRecords)
+				.set({ status: "Amended", updatedAt: now })
+				.where(eq(taxComputationRecords.id, original.id))
+
+			return created
+		})
+
+		await this.appendAudit({
+			action: "create",
+			entityId: String(amended.id),
+			activity: `Amended tax record #${original.id} (${taxType.code} ${original.period}) into new draft #${amended.id}.`,
+		})
+
+		return this.mapTaxComputation(amended, taxType)
+	}
+
+	async exportTaxComputations(
+		input: TaxComputationExportInput
+	): Promise<TaxComputationExportOutput> {
+		const records = await this.listTaxComputations(input)
+		const header = [
+			"Reference No",
+			"Period",
+			"Tax Type",
+			"Status",
+			"Taxable Amount",
+			"Computed Tax",
+			"Adjustments",
+			"Final Tax",
+			"Output VAT",
+			"Input VAT",
+			"Payable",
+			"Refundable",
+			"Filing Reference",
+			"Filing Date",
+			"Payment Reference",
+			"Paid Date",
+		]
+
+		const rows = records.map(r =>
+			[
+				r.referenceNo,
+				r.period,
+				r.taxTypeCode,
+				r.status,
+				r.taxableAmount,
+				r.computedTax,
+				r.adjustments,
+				r.finalTax,
+				r.outputVat,
+				r.inputVat,
+				r.payableAmount,
+				r.refundableAmount,
+				r.filingReference ?? "",
+				r.filingDate ?? "",
+				r.paymentReference ?? "",
+				r.paidDate ?? "",
+			]
+				.map(value => this.toCsvCell(value))
+				.join(",")
+		)
+
+		const csv = [header.map(value => this.toCsvCell(value)).join(","), ...rows].join("\r\n")
+
+		await this.appendAudit({
+			action: "export",
+			entityId: null,
+			activity: `Exported ${records.length} tax record(s) as filing-support CSV.`,
+		})
+
+		return {
+			filename: `tax-filing-support-${new Date().toISOString().slice(0, 10)}.csv`,
+			csv,
+			rowCount: records.length,
+		}
 	}
 
 	private mapTaxType(row: TaxTypeRow): TaxTypeOutput {
@@ -499,6 +748,8 @@ export class TaxManagementService {
 			applicability: taxType.applicability as TaxApplicability,
 			applicableAccountCodes: [...(row.applicableAccountCodes ?? [])],
 			description: row.description ?? null,
+			frequency: (row.frequency as TaxTemplateOutput["frequency"]) ?? null,
+			nextDueDate: row.nextDueDate ? row.nextDueDate.toISOString() : null,
 			isActive: row.isActive,
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),
@@ -520,6 +771,23 @@ export class TaxManagementService {
 			adjustments: row.adjustments,
 			finalTax: row.finalTax,
 			status: row.status as TaxComputationStatus,
+			dueDate: row.dueDate ? row.dueDate.toISOString() : null,
+			grossSales: row.grossSales,
+			taxableSales: row.taxableSales,
+			exemptSales: row.exemptSales,
+			zeroRatedSales: row.zeroRatedSales,
+			outputVat: row.outputVat,
+			inputVat: row.inputVat,
+			payableAmount: row.payableAmount,
+			refundableAmount: row.refundableAmount,
+			filingReference: row.filingReference ?? null,
+			filingDate: row.filingDate ? row.filingDate.toISOString() : null,
+			paymentReference: row.paymentReference ?? null,
+			paidDate: row.paidDate ? row.paidDate.toISOString() : null,
+			journalEntryId: row.journalEntryId ?? null,
+			treasuryTransactionId: row.treasuryTransactionId ?? null,
+			amendedFromId: row.amendedFromId ?? null,
+			notes: row.notes ?? null,
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),
 		}
@@ -810,6 +1078,49 @@ export class TaxManagementService {
 	private normalizeNullableText(value?: string | null) {
 		const trimmed = value?.trim()
 		return trimmed ? trimmed : null
+	}
+
+	private parseNullableDate(value?: string | null) {
+		if (!value) return null
+		const parsed = new Date(value)
+		if (Number.isNaN(parsed.getTime())) {
+			throw new BadRequestException(`Invalid date value: ${value}`)
+		}
+		return parsed
+	}
+
+	private async ensureJournalEntryExists(id: number) {
+		const [row] = await this.db
+			.select({ id: glJournalEntries.id })
+			.from(glJournalEntries)
+			.where(eq(glJournalEntries.id, id))
+			.limit(1)
+		if (!row) {
+			throw new NotFoundException(`Journal entry #${id} not found.`)
+		}
+	}
+
+	private toCsvCell(value: string | number | null | undefined) {
+		const text = value === null || value === undefined ? "" : String(value)
+		if (/[",\r\n]/.test(text)) {
+			return `"${text.replace(/"/g, '""')}"`
+		}
+		return text
+	}
+
+	private async appendAudit(entry: {
+		action: "create" | "update" | "export" | "read"
+		entityId: string | null
+		activity: string
+	}) {
+		await this.db.insert(auditLogs).values({
+			action: entry.action,
+			module: "tax-management",
+			entityName: "tax_computation_records",
+			entityId: entry.entityId,
+			activity: entry.activity,
+			createdAt: new Date(),
+		})
 	}
 
 	private toNumber(value: string | number | null | undefined) {
