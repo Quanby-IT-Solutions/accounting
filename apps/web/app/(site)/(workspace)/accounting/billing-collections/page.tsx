@@ -15,6 +15,8 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { authClient } from "@/services/better-auth/auth-client"
 import {
 	Select,
 	SelectContent,
@@ -85,6 +87,11 @@ const PAYMENT_METHODS: BillingCollectionPaymentMethod[] = [
 	"ADA",
 	"Electronic",
 ]
+
+// Billing & Collections is restricted to the Super Administrator role: only roles
+// holding this capability may view the page or create bills/collections. In the
+// current role model the super_administrator is the only role granted capabilities.
+const BILLING_COLLECTIONS_CAPABILITY = "module.accounting.billing-and-collections" as const
 
 function formatCurrency(value: string | number) {
 	const parsed = typeof value === "number" ? value : Number(value)
@@ -501,6 +508,10 @@ function CollectionFormPanel({
 }
 
 export default function BillingCollectionsPage() {
+	const { data: session, isPending: isSessionPending } = authClient.useSession()
+	const currentRole = extractAppRoleOrDefault(session?.user)
+	const canAccess = canAccessAnyCapability(currentRole, [BILLING_COLLECTIONS_CAPABILITY])
+
 	const recordsQuery = useBillingRecordsQuery()
 	const collectionsQuery = useBillingCollectionsQuery()
 	const createRecordMutation = useCreateBillingRecordMutation()
@@ -772,18 +783,36 @@ export default function BillingCollectionsPage() {
 	const isLoading = recordsQuery.isLoading || collectionsQuery.isLoading
 	const pageError = recordsQuery.error ?? collectionsQuery.error
 
-	if (isLoading && records.length === 0 && collections.length === 0) {
+	if (isSessionPending || (isLoading && records.length === 0 && collections.length === 0)) {
 		return (
 			<PsmsModulePage
 				title="Billing & Collections"
 				description="Create bills, record collections, and manage overdue accounts from one accounting workspace."
 				headerChildren={
-					<Button type="button" onClick={openCreateBill}>
-						+ Create Bill
-					</Button>
+					canAccess ? (
+						<Button type="button" onClick={openCreateBill}>
+							+ Create Bill
+						</Button>
+					) : null
 				}
 			>
 				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	// Restrict Billing & Collections to the Super Administrator role. Only roles that
+	// hold the billing-and-collections capability may view the page or create bills
+	// and record collections.
+	if (!canAccess) {
+		return (
+			<PsmsModulePage
+				title="Billing & Collections"
+				description="Create bills, record collections, and keep overdue accounts visible for follow-up."
+			>
+				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+					You do not have access to this accounting page.
+				</div>
 			</PsmsModulePage>
 		)
 	}

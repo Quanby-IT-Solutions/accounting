@@ -12,6 +12,9 @@ import {
 	accounts,
 	auditLogs,
 	backupJobs,
+	billingCollections,
+	billingRecordLines,
+	billingRecords,
 	birReportRuns,
 	branches,
 	cashierShifts,
@@ -1869,6 +1872,198 @@ async function bootstrap() {
 		},
 	])
 
+	const billingRecordRows = await db
+		.insert(billingRecords)
+		.values([
+			{
+				billNo: "BILL-2026-0001",
+				payeeName: "Juan Dela Cruz",
+				fundCode: "GF",
+				totalAmount: "15000.00",
+				amountCollected: "0.00",
+				dueDate: new Date("2026-07-31T00:00:00+08:00"),
+				paymentReferenceNo: "PRN-GF-2026-0001",
+				status: "Draft",
+				fiscalYear: "2026",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				billNo: "BILL-2026-0002",
+				payeeName: "ABC Trading Corp.",
+				fundCode: "GF",
+				totalAmount: "25000.00",
+				amountCollected: "0.00",
+				dueDate: new Date("2026-07-20T00:00:00+08:00"),
+				paymentReferenceNo: "PRN-GF-2026-0002",
+				status: "Sent",
+				fiscalYear: "2026",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				billNo: "BILL-2026-0003",
+				payeeName: "City Procurement Office",
+				fundCode: "TRUST",
+				totalAmount: "40000.00",
+				amountCollected: "15000.00",
+				dueDate: new Date("2026-07-25T00:00:00+08:00"),
+				paymentReferenceNo: "PRN-TRUST-2026-0001",
+				status: "Partially Paid",
+				fiscalYear: "2026",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				billNo: "BILL-2026-0004",
+				payeeName: "Maria Santos",
+				fundCode: "SEF",
+				totalAmount: "30000.00",
+				amountCollected: "10000.00",
+				dueDate: new Date("2026-05-10T00:00:00+08:00"),
+				paymentReferenceNo: "PRN-SEF-2026-0001",
+				status: "Overdue",
+				fiscalYear: "2026",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				billNo: "BILL-2026-0005",
+				payeeName: "Quanby Demo Store",
+				fundCode: "GF",
+				totalAmount: "18000.00",
+				amountCollected: "18000.00",
+				dueDate: new Date("2026-06-01T00:00:00+08:00"),
+				paymentReferenceNo: "PRN-GF-2026-0003",
+				status: "Paid",
+				fiscalYear: "2026",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				billNo: "BILL-2026-0006",
+				payeeName: "ABC Trading Corp.",
+				fundCode: "GF",
+				totalAmount: "12500.00",
+				amountCollected: "0.00",
+				dueDate: new Date("2026-07-10T00:00:00+08:00"),
+				paymentReferenceNo: "PRN-GF-2026-0004",
+				status: "Sent",
+				fiscalYear: "2026",
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: billingRecords.id, billNo: billingRecords.billNo })
+
+	const billingRecordId = (billNo: string) =>
+		requireRow(
+			billingRecordRows.find(row => row.billNo === billNo),
+			`billing record ${billNo}`
+		).id
+
+	await db.insert(billingRecordLines).values([
+		{
+			billingRecordId: billingRecordId("BILL-2026-0001"),
+			lineNo: 1,
+			description: "Annual association membership dues",
+			amount: "15000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			billingRecordId: billingRecordId("BILL-2026-0002"),
+			lineNo: 1,
+			description: "Implementation and onboarding services",
+			amount: "25000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			billingRecordId: billingRecordId("BILL-2026-0003"),
+			lineNo: 1,
+			description: "Trust fund project billing - first tranche",
+			amount: "40000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			billingRecordId: billingRecordId("BILL-2026-0004"),
+			lineNo: 1,
+			description: "Special education fund assessment",
+			amount: "30000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			billingRecordId: billingRecordId("BILL-2026-0005"),
+			lineNo: 1,
+			description: "Monthly service charge",
+			amount: "18000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			billingRecordId: billingRecordId("BILL-2026-0006"),
+			lineNo: 1,
+			description: "Adjusted billing - base service fee",
+			amount: "7500.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			billingRecordId: billingRecordId("BILL-2026-0006"),
+			lineNo: 2,
+			description: "Adjusted billing - additional charges",
+			amount: "5000.00",
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	await db.insert(billingCollections).values([
+		{
+			billingRecordId: billingRecordId("BILL-2026-0003"),
+			collectionDate: new Date("2026-06-05T00:00:00+08:00"),
+			amountCollected: "15000.00",
+			paymentMethod: "Cash",
+			receiptNo: "BC-OR-2026-0001",
+			recordedById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			billingRecordId: billingRecordId("BILL-2026-0004"),
+			collectionDate: new Date("2026-05-05T00:00:00+08:00"),
+			amountCollected: "10000.00",
+			paymentMethod: "Check",
+			receiptNo: "BC-OR-2026-0002",
+			recordedById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			billingRecordId: billingRecordId("BILL-2026-0005"),
+			collectionDate: new Date("2026-05-28T00:00:00+08:00"),
+			amountCollected: "8000.00",
+			paymentMethod: "Bank Transfer",
+			receiptNo: "BC-OR-2026-0003",
+			recordedById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			billingRecordId: billingRecordId("BILL-2026-0005"),
+			collectionDate: new Date("2026-06-02T00:00:00+08:00"),
+			amountCollected: "10000.00",
+			paymentMethod: "Cash",
+			receiptNo: "BC-OR-2026-0004",
+			recordedById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
 	await db.insert(securityEvents).values({
 		userId: superAdminId,
 		eventType: "seed_completed",
@@ -1877,8 +2072,9 @@ async function bootstrap() {
 		details: {
 			softwareName: "Quanby POS + Accounting",
 			softwareVersion: "1.0.0",
-			modules: "Setup, Sales, Accounting Engine, Books, Reports, Audit, Backup and DR",
-			seededTables: 29,
+			modules:
+				"Setup, Sales, Billing and Collections, Accounting Engine, Books, Reports, Audit, Backup and DR",
+			seededTables: 32,
 		},
 	})
 

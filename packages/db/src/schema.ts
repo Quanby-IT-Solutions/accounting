@@ -753,6 +753,81 @@ export const salesReturns = createTable(
 )
 
 // ============================================================================
+// BILLING AND COLLECTIONS
+// ============================================================================
+
+export const billingRecords = createTable(
+	"billing_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		billNo: t.text("bill_no").notNull().unique(),
+		payeeName: t.text("payee_name").notNull(),
+		fundCode: t.text("fund_code").notNull(),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		amountCollected: t
+			.numeric("amount_collected", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		paymentReferenceNo: t.text("payment_reference_no"),
+		status: t.text("status").notNull().default("Draft"),
+		fiscalYear: t.text("fiscal_year"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("billing_records_status_idx").on(t.status),
+		index("billing_records_due_date_idx").on(t.dueDate),
+		index("billing_records_fund_code_idx").on(t.fundCode),
+	]
+)
+
+export const billingRecordLines = createTable(
+	"billing_record_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		billingRecordId: t
+			.integer("billing_record_id")
+			.notNull()
+			.references(() => billingRecords.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		description: t.text("description").notNull(),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("billing_record_lines_record_idx").on(t.billingRecordId),
+		index("billing_record_lines_record_line_idx").on(t.billingRecordId, t.lineNo),
+	]
+)
+
+export const billingCollections = createTable(
+	"billing_collections",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		billingRecordId: t
+			.integer("billing_record_id")
+			.notNull()
+			.references(() => billingRecords.id, { onDelete: "cascade" }),
+		collectionDate: t.timestamp("collection_date", { mode: "date" }),
+		amountCollected: t
+			.numeric("amount_collected", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		paymentMethod: t.text("payment_method"),
+		receiptNo: t.text("receipt_no"),
+		recordedById: t.text("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("billing_collections_record_idx").on(t.billingRecordId),
+		index("billing_collections_date_idx").on(t.collectionDate),
+	]
+)
+
+// ============================================================================
 // X/Z READING AND BIR REPORTING
 // ============================================================================
 
@@ -1103,6 +1178,9 @@ export const relations = defineRelations(
 		salesInvoiceLines,
 		salesDiscounts,
 		salesPayments,
+		billingRecords,
+		billingRecordLines,
+		billingCollections,
 		cashierShifts,
 		xReadings,
 		zReadings,
@@ -1202,6 +1280,22 @@ export const relations = defineRelations(
 				to: r.salesInvoices.id,
 			}),
 		},
+		billingRecords: {
+			lines: r.many.billingRecordLines(),
+			collections: r.many.billingCollections(),
+		},
+		billingRecordLines: {
+			record: r.one.billingRecords({
+				from: r.billingRecordLines.billingRecordId,
+				to: r.billingRecords.id,
+			}),
+		},
+		billingCollections: {
+			record: r.one.billingRecords({
+				from: r.billingCollections.billingRecordId,
+				to: r.billingRecords.id,
+			}),
+		},
 		journalEntries: {
 			lines: r.many.journalEntryLines(),
 		},
@@ -1269,6 +1363,9 @@ export const schema = Object.assign(
 		voidTransactions,
 		refundTransactions,
 		salesReturns,
+		billingRecords,
+		billingRecordLines,
+		billingCollections,
 		cashierShifts,
 		xReadings,
 		zReadings,
