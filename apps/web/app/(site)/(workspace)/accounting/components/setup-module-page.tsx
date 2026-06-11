@@ -107,6 +107,10 @@ export type SetupModulePageProps = {
 	onboardingDefaultDraft?: Partial<SetupRecord>
 	validateDraft?: (draft: SetupRecord, rows: SetupRecord[]) => string | null
 	canArchive?: (record: SetupRecord, rows: SetupRecord[]) => string | null
+	initialLoad?: () => Promise<SetupRecord[]>
+	onSave?: (draft: SetupRecord, mode: "create" | "edit") => Promise<string | null>
+	onArchive?: (record: SetupRecord) => Promise<string | null>
+	fieldOptions?: Record<string, string[]>
 }
 
 const DEFAULT_STATUSES = ["All", "Draft", "Active", "For Review", "Archived"] as const
@@ -244,6 +248,10 @@ export function SetupModulePage({
 	onboardingDefaultDraft,
 	validateDraft,
 	canArchive,
+	initialLoad,
+	onSave,
+	onArchive,
+	fieldOptions,
 }: SetupModulePageProps) {
 	const { data: session, isPending } = authClient.useSession()
 	const isOnboarding = useSetupOnboardingMode()
@@ -337,7 +345,7 @@ export function SetupModulePage({
 		setDialogMode("view")
 	}
 
-	function archiveRecord(record: SetupRecord) {
+	async function archiveRecord(record: SetupRecord) {
 		if (canArchive) {
 			const error = canArchive(record, rows)
 			if (error) {
@@ -346,9 +354,24 @@ export function SetupModulePage({
 			}
 		}
 		setRowActionError(null)
-		setRows(current =>
-			current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
-		)
+		if (onArchive) {
+			const error = await onArchive(record)
+			if (error) {
+				setRowActionError(error)
+				return
+			}
+			if (initialLoad) {
+				initialLoad().then(setRows).catch(() => {})
+			} else {
+				setRows(current =>
+					current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
+				)
+			}
+		} else {
+			setRows(current =>
+				current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
+			)
+		}
 	}
 
 	function restoreRecord(record: SetupRecord) {
@@ -460,7 +483,7 @@ export function SetupModulePage({
 		}
 		if (options.advance) {
 			if (nextStep) {
-				router.push(nextStep.href)
+				router.push(nextStep.href as never)
 			} else {
 				router.push("/dashboard")
 			}
@@ -504,7 +527,7 @@ export function SetupModulePage({
 			if (!didPersist) return
 
 			if (nextStep) {
-				router.push(nextStep.href)
+				router.push(nextStep.href as never)
 				return
 			}
 
@@ -526,7 +549,7 @@ export function SetupModulePage({
 				return
 			}
 
-			router.push(payload?.redirectTo ?? "/dashboard")
+			router.push((payload?.redirectTo ?? "/dashboard") as never)
 			router.refresh()
 		} catch {
 			setFormError("Unable to finish setup. Please try again.")
@@ -865,7 +888,7 @@ export function SetupModulePage({
 								type="button"
 								variant="outline"
 								disabled={!previousStep || isCompletingSetup}
-								onClick={() => previousStep && router.push(previousStep.href)}
+								onClick={() => previousStep && router.push(previousStep.href as never)}
 							>
 								<HugeiconsIcon icon={ArrowLeft01Icon} className="size-4" />
 								Previous
