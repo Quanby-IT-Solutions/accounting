@@ -1,0 +1,77 @@
+import { z } from "zod"
+
+const DateTimeStringSchema = z.string()
+const MoneyStringSchema = z.string().min(1)
+
+export const paymentTenderTypes = [
+	"cash",
+	"card",
+	"bank_transfer",
+	"ewallet",
+	"check",
+	"mixed_tender",
+	"on_account",
+] as const
+export const PaymentTenderTypeSchema = z.enum(paymentTenderTypes)
+
+export const paymentPostingStatuses = ["posted", "reversed"] as const
+export const PaymentPostingStatusSchema = z.enum(paymentPostingStatuses)
+
+export const reconciliationStatuses = ["pending", "reconciled"] as const
+export const ReconciliationStatusSchema = z.enum(reconciliationStatuses)
+
+export const PaymentSchema = z.object({
+	id: z.number().int().positive(),
+	paymentCode: z.string(),
+	salesInvoiceId: z.number().int().positive(),
+	saleReference: z.string(),
+	receiptNo: z.string(),
+	customerId: z.number().int().positive().nullable(),
+	customerName: z.string().nullable(),
+	tenderType: PaymentTenderTypeSchema,
+	amountTendered: MoneyStringSchema,
+	amountApplied: MoneyStringSchema,
+	changeAmount: MoneyStringSchema,
+	balanceDueAfter: MoneyStringSchema,
+	referenceNo: z.string().nullable(),
+	bankName: z.string().nullable(),
+	terminalId: z.number().int().positive(),
+	branchId: z.number().int().positive(),
+	reconciliationStatus: ReconciliationStatusSchema,
+	status: PaymentPostingStatusSchema,
+	notes: z.string().nullable(),
+	createdAt: DateTimeStringSchema,
+})
+
+export const ListPaymentsSchema = z.object({
+	search: z.string().optional(),
+	status: PaymentPostingStatusSchema.optional(),
+	tenderType: PaymentTenderTypeSchema.optional(),
+	reconciliationStatus: ReconciliationStatusSchema.optional(),
+	salesInvoiceId: z.number().int().positive().optional(),
+	customerId: z.number().int().positive().optional(),
+})
+
+export const PaymentIdSchema = z.object({
+	id: z.number().int().positive(),
+})
+
+export const CreatePaymentSchema = z.object({
+	salesInvoiceId: z.number().int().positive(),
+	tenderType: PaymentTenderTypeSchema,
+	amountTendered: MoneyStringSchema,
+	amountApplied: MoneyStringSchema.optional(),
+	referenceNo: z.string().optional(),
+	bankName: z.string().optional(),
+	notes: z.string().optional(),
+	receivedById: z.string().optional(),
+})
+
+export const ReversePaymentSchema = z.object({
+	id: z.number().int().positive(),
+	reason: z.string().optional(),
+	reversedById: z.string().optional(),
+})
+
+export type Payment = z.infer<typeof PaymentSchema>
+export type PaymentTenderType = z.infer<typeof PaymentTenderTypeSchema>

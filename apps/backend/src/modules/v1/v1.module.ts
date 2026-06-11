@@ -9,6 +9,7 @@ import { BiAnalyticsModule } from "./bi-analytics/bi-analytics.module"
 import { BillingCollectionsModule } from "./billing-collections/billing-collections.module"
 import { DashboardSnapshotModule } from "./dashboard-snapshot/dashboard-snapshot.module"
 import { DepartmentsModule } from "./departments/departments.module"
+import { DiscountsModule } from "./discounts/discounts.module"
 import { DocumentApprovalsModule } from "./document-approvals/document-approvals.module"
 import { ExamplesModule } from "./examples/examples.module"
 import { FinanceCoreModule } from "./finance-core/finance-core.module"
@@ -20,9 +21,11 @@ import { IntegrationCapabilitiesModule } from "./integration-capabilities/integr
 import { InventoryBatchesModule } from "./inventory-batches/inventory-batches.module"
 import { ItemsModule } from "./items/items.module"
 import { NotificationsModule } from "./notifications/notifications.module"
+import { PaymentsModule } from "./payments/payments.module"
 import { PagesModule } from "./pages/pages.module"
 import { ProcurementOpsModule } from "./procurement-ops/procurement-ops.module"
 import { ReconciliationModule } from "./reconciliation/reconciliation.module"
+import { SalesInvoiceOfficialReceiptModule } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.module"
 import { SecurityEventsModule } from "./security-events/security-events.module"
 import { SuppliersModule } from "./suppliers/suppliers.module"
 import { SystemConfigurabilityModule } from "./system-configurability/system-configurability.module"
@@ -54,7 +57,10 @@ import { UsersModule } from "./users/users.module"
 		DocumentApprovalsModule,
 		DashboardSnapshotModule,
 		NotificationsModule,
+		PaymentsModule,
 		SecurityEventsModule,
+		SalesInvoiceOfficialReceiptModule,
+		DiscountsModule,
 		SuppliersModule,
 		SystemConfigurabilityModule,
 		TaxManagementModule,

@@ -1,15 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import type { Route } from "next"
-import Link from "next/link"
-import {
-	CheckmarkCircle02Icon,
-	File01Icon,
-	Search01Icon,
-	TimeQuarterPassIcon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { useEffect, useMemo, useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
@@ -17,12 +8,54 @@ import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingCategorySlug,
+} from "@/features/accounting-fmis/accounting-modules"
+import {
+	useApproveDiscountMutation,
+	useCreateDiscountMutation,
+	useDiscountQuery,
+	useDiscountsQuery,
+	useRejectDiscountMutation,
+	useReverseDiscountMutation,
+	useUpdateDiscountMutation,
+} from "@/features/discounts/api/use-discounts"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
 const moduleSlug = "discounts"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const statusTabs = ["all", "pending_approval", "applied", "reversed"] as const
+const discountTypeOptions = [
+	"senior_citizen",
+	"pwd",
+	"solo_parent",
+	"national_athlete_coach",
+	"promo",
+	"manual",
+] as const
+
+type FormState = {
+	salesInvoiceId: string
+	discountType: (typeof discountTypeOptions)[number]
+	rate: string
+	amount: string
+	beneficiaryName: string
+	beneficiaryIdNo: string
+	referenceNo: string
+	notes: string
+}
+
+const EMPTY_FORM: FormState = {
+	salesInvoiceId: "",
+	discountType: "promo",
+	rate: "",
+	amount: "",
+	beneficiaryName: "",
+	beneficiaryIdNo: "",
+	referenceNo: "",
+	notes: "",
+}
 
 function parseNumeric(value: string | undefined) {
 	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
@@ -37,47 +70,71 @@ function formatCurrency(value: string | number | undefined) {
 	})}`
 }
 
-function formatNumber(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return amount.toLocaleString("en-PH")
-}
-
-function formatCellValue(value: string | undefined, format: AccountingColumnFormat = "text") {
+function formatDateTime(value: string | null) {
 	if (!value) return "-"
-	if (format === "currency") return formatCurrency(value)
-	if (format === "number") return formatNumber(value)
-	return value
+	return new Date(value).toLocaleString("en-PH")
 }
 
 function getStatusChipClass(status: string) {
 	const normalized = status.trim().toLowerCase()
 
-	if (["active", "paid", "posted", "generated", "completed"].includes(normalized)) {
+	if (["applied", "approved", "paid", "posted"].includes(normalized)) {
 		return "bg-primary/10 text-primary"
 	}
-	if (["reviewed", "filed", "exported", "closed"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
+	if (["pending_approval", "draft", "queued"].includes(normalized)) {
 		return "bg-amber-100 text-amber-700"
 	}
-	if (["voided", "refunded", "failed", "archived"].includes(normalized)) {
+	if (["reversed", "voided", "refunded", "failed", "archived"].includes(normalized)) {
 		return "bg-rose-100 text-rose-700"
 	}
 
 	return "bg-slate-100 text-slate-700"
 }
 
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
-}
-
 export default function DiscountsPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState("All")
+	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
+	const [isModalOpen, setIsModalOpen] = useState(false)
+	const [editingId, setEditingId] = useState<number | null>(null)
+	const [selectedId, setSelectedId] = useState<number | null>(null)
+	const [formError, setFormError] = useState<string | null>(null)
+	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
+
+	const listInput = useMemo(
+		() => ({
+			search: search.trim() || undefined,
+			status: statusFilter === "all" ? undefined : statusFilter,
+		}),
+		[search, statusFilter]
+	)
+
+	const discountsQuery = useDiscountsQuery(listInput)
+	const detailQuery = useDiscountQuery(selectedId, typeof selectedId === "number")
+	const createMutation = useCreateDiscountMutation()
+	const updateMutation = useUpdateDiscountMutation()
+	const approveMutation = useApproveDiscountMutation()
+	const rejectMutation = useRejectDiscountMutation()
+	const reverseMutation = useReverseDiscountMutation()
+
+	const discounts = discountsQuery.data ?? []
+
+	useEffect(() => {
+		if (formState.salesInvoiceId) return
+		const first = discounts[0]
+		if (!first) return
+		setFormState(prev => ({
+			...prev,
+			salesInvoiceId: String(first.salesInvoiceId),
+			discountType: first.discountType,
+			rate: first.rate,
+			amount: first.amount,
+			beneficiaryName: first.beneficiaryName ?? "",
+			beneficiaryIdNo: first.beneficiaryIdNo ?? "",
+			referenceNo: first.referenceNo ?? "",
+		}))
+	}, [discounts, formState.salesInvoiceId])
 
 	if (!accountingModule) {
 		return null
@@ -92,35 +149,6 @@ export default function DiscountsPage() {
 		},
 		{ label: accountingModule.shortTitle },
 	]
-
-	const visibleRows = useMemo(() => {
-		const query = search.trim().toLowerCase()
-		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch = query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			return matchesSearch && matchesStatus
-		})
-	}, [search, statusFilter])
-
-	const metricValues = useMemo(
-		() =>
-			accountingModule.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = accountingModule.defaultRows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
-
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = accountingModule.defaultRows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
-
-				return { ...metric, value: accountingModule.defaultRows.length }
-			}),
-		[]
-	)
 
 	if (isPending) {
 		return (
@@ -140,6 +168,108 @@ export default function DiscountsPage() {
 		)
 	}
 
+	const pendingCount = discounts.filter(discount => discount.status === "pending_approval").length
+	const appliedCount = discounts.filter(discount => discount.status === "applied").length
+	const reversedCount = discounts.filter(discount => discount.status === "reversed").length
+	const totalAmount = discounts.reduce((sum, discount) => sum + parseNumeric(discount.amount), 0)
+
+	function openCreateModal() {
+		setFormError(null)
+		setEditingId(null)
+		setFormState(EMPTY_FORM)
+		setIsModalOpen(true)
+	}
+
+	function openEditModal(id: number) {
+		const discount = discounts.find(row => row.id === id)
+		if (!discount) return
+		setFormError(null)
+		setEditingId(id)
+		setFormState({
+			salesInvoiceId: String(discount.salesInvoiceId),
+			discountType: discount.discountType,
+			rate: discount.rate,
+			amount: discount.amount,
+			beneficiaryName: discount.beneficiaryName ?? "",
+			beneficiaryIdNo: discount.beneficiaryIdNo ?? "",
+			referenceNo: discount.referenceNo ?? "",
+			notes: "",
+		})
+		setIsModalOpen(true)
+	}
+
+	async function handleSubmit() {
+		setFormError(null)
+		if (!formState.discountType) {
+			setFormError("Discount type is required.")
+			return
+		}
+		if (!formState.rate.trim() && !formState.amount.trim()) {
+			setFormError("Either rate or amount is required.")
+			return
+		}
+		if (parseNumeric(formState.rate) < 0 || parseNumeric(formState.amount) < 0) {
+			setFormError("Rate and amount cannot be negative.")
+			return
+		}
+		if (
+			["senior_citizen", "pwd"].includes(formState.discountType) &&
+			!formState.beneficiaryIdNo.trim() &&
+			!formState.referenceNo.trim()
+		) {
+			setFormError("Statutory discounts require an ID/reference number.")
+			return
+		}
+
+		try {
+			if (editingId) {
+				await updateMutation.mutateAsync({
+					id: editingId,
+					rate: formState.rate.trim() || undefined,
+					amount: formState.amount.trim() || undefined,
+					beneficiaryName: formState.beneficiaryName.trim() || undefined,
+					beneficiaryIdNo: formState.beneficiaryIdNo.trim() || undefined,
+					referenceNo: formState.referenceNo.trim() || undefined,
+					notes: formState.notes.trim() || undefined,
+				})
+			} else {
+				if (!formState.salesInvoiceId.trim()) {
+					setFormError("Sales Invoice ID is required.")
+					return
+				}
+				await createMutation.mutateAsync({
+					salesInvoiceId: Number(formState.salesInvoiceId),
+					discountType: formState.discountType,
+					rate: formState.rate.trim() || undefined,
+					amount: formState.amount.trim() || undefined,
+					beneficiaryName: formState.beneficiaryName.trim() || undefined,
+					beneficiaryIdNo: formState.beneficiaryIdNo.trim() || undefined,
+					referenceNo: formState.referenceNo.trim() || undefined,
+					notes: formState.notes.trim() || undefined,
+				})
+			}
+
+			setIsModalOpen(false)
+			setEditingId(null)
+			setFormState(EMPTY_FORM)
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Failed to save discount.")
+		}
+	}
+
+	async function handleApprove(id: number) {
+		await approveMutation.mutateAsync({ id })
+	}
+
+	async function handleReject(id: number) {
+		await rejectMutation.mutateAsync({ id })
+		if (selectedId === id) setSelectedId(null)
+	}
+
+	async function handleReverse(id: number) {
+		await reverseMutation.mutateAsync({ id })
+	}
+
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
@@ -147,32 +277,35 @@ export default function DiscountsPage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{accountingModule.category}</Badge>
-					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
+					<Badge variant="default">Live API</Badge>
+					<Badge variant="outline">{discounts.length} records</Badge>
 				</div>
 			}
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon}
-									className="size-5"
-								/>
-							}
-						/>
-					))}
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Total Discounts</div>
+						<div className="mt-1 text-lg font-semibold">{formatCurrency(totalAmount)}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Pending Approval</div>
+						<div className="mt-1 text-lg font-semibold">{pendingCount}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Applied</div>
+						<div className="mt-1 text-lg font-semibold">{appliedCount}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Reversed</div>
+						<div className="mt-1 text-lg font-semibold">{reversedCount}</div>
+					</div>
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex flex-wrap gap-2">
-							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
+							{statusTabs.map(status => (
 								<Button
 									key={status}
 									type="button"
@@ -180,55 +313,95 @@ export default function DiscountsPage() {
 									size="sm"
 									onClick={() => setStatusFilter(status)}
 								>
-									{status}
+									{status === "all" ? "All" : status}
 								</Button>
 							))}
 						</div>
-						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
+						<div className="flex w-full gap-2 md:max-w-xl">
 							<Input
 								value={search}
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-								className="pl-9"
 							/>
+							<Button type="button" onClick={openCreateModal}>
+								Add Discounts
+							</Button>
 						</div>
 					</div>
 
 					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-[880px] text-sm">
+						<table className="w-full min-w-[1100px] text-sm">
 							<thead>
 								<tr className="border-b bg-muted/60 text-left">
-									{accountingModule.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
-									))}
+									<th className="px-3 py-2 font-semibold">Discount Code</th>
+									<th className="px-3 py-2 font-semibold">Type</th>
+									<th className="px-3 py-2 font-semibold">Sale Ref</th>
+									<th className="px-3 py-2 font-semibold">Customer</th>
+									<th className="px-3 py-2 font-semibold">Rate</th>
+									<th className="px-3 py-2 font-semibold">Amount</th>
 									<th className="px-3 py-2 font-semibold">Status</th>
+									<th className="px-3 py-2 font-semibold">Approval Ref</th>
+									<th className="px-3 py-2 font-semibold">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
-								{visibleRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{accountingModule.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">{formatCellValue(row[column.key], column.format)}</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">{formatCellValue(row[column.subKey])}</div>
-												) : null}
-											</td>
-										))}
+								{discounts.map(discount => (
+									<tr key={discount.id} className="border-b last:border-0">
 										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}>
-												{row.status}
+											<div className="font-medium">{discount.discountCode}</div>
+											<div className="text-muted-foreground text-xs">{formatDateTime(discount.createdAt)}</div>
+										</td>
+										<td className="px-3 py-3 align-top">
+											<div>{discount.discountType}</div>
+											<div className="text-muted-foreground text-xs">{discount.statutoryCategory ?? "non-statutory"}</div>
+										</td>
+										<td className="px-3 py-3 align-top">
+											<div>{discount.saleReference}</div>
+											<div className="text-muted-foreground text-xs">{discount.receiptNo}</div>
+										</td>
+										<td className="px-3 py-3 align-top">
+											<div>{discount.customerName ?? "-"}</div>
+											<div className="text-muted-foreground text-xs">ID {discount.customerId ?? "-"}</div>
+										</td>
+										<td className="px-3 py-3 align-top">{discount.rate}</td>
+										<td className="px-3 py-3 align-top">{formatCurrency(discount.amount)}</td>
+										<td className="px-3 py-3 align-top">
+											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(discount.status)}`}>
+												{discount.status}
 											</span>
+										</td>
+										<td className="px-3 py-3 align-top">{discount.approvalReference ?? "-"}</td>
+										<td className="px-3 py-3 align-top">
+											<div className="flex flex-wrap gap-2">
+												<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(discount.id)}>
+													View
+												</Button>
+												{discount.status === "pending_approval" ? (
+													<>
+														<Button type="button" size="sm" onClick={() => handleApprove(discount.id)} disabled={approveMutation.isPending}>
+															Approve
+														</Button>
+														<Button type="button" size="sm" variant="outline" onClick={() => openEditModal(discount.id)}>
+															Edit
+														</Button>
+														<Button type="button" size="sm" variant="outline" onClick={() => handleReject(discount.id)} disabled={rejectMutation.isPending}>
+															Reject
+														</Button>
+													</>
+												) : null}
+												{discount.status === "applied" ? (
+													<Button type="button" size="sm" variant="outline" onClick={() => handleReverse(discount.id)} disabled={reverseMutation.isPending}>
+														Reverse
+													</Button>
+												) : null}
+											</div>
 										</td>
 									</tr>
 								))}
-								{visibleRows.length === 0 ? (
+								{discounts.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={accountingModule.columns.length + 1}>
-											No records match the current filters.
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={9}>
+											No discounts match the current filters.
 										</td>
 									</tr>
 								) : null}
@@ -237,21 +410,100 @@ export default function DiscountsPage() {
 					</div>
 				</div>
 
-				{accountingModule.linkedPages.length > 0 ? (
+				{isModalOpen ? (
 					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{accountingModule.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="rounded-md border p-3 text-sm transition hover:bg-muted/60"
-								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? <div className="text-muted-foreground mt-1 text-xs">{link.note}</div> : null}
-								</Link>
-							))}
+						<h3 className="text-sm font-semibold">{editingId ? "Edit Discount" : "Create Discount"}</h3>
+						<div className="mt-3 grid gap-3 md:grid-cols-3">
+							<Input
+								value={formState.salesInvoiceId}
+								onChange={event => setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))}
+								placeholder="Sales Invoice ID"
+								disabled={Boolean(editingId)}
+							/>
+							<Input
+								value={formState.discountType}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, discountType: event.target.value as FormState["discountType"] }))
+								}
+								placeholder={`Discount Type (${discountTypeOptions.join(", ")})`}
+								disabled={Boolean(editingId)}
+							/>
+							<Input
+								value={formState.rate}
+								onChange={event => setFormState(prev => ({ ...prev, rate: event.target.value }))}
+								placeholder="Rate (e.g. 0.20)"
+							/>
+							<Input
+								value={formState.amount}
+								onChange={event => setFormState(prev => ({ ...prev, amount: event.target.value }))}
+								placeholder="Amount"
+							/>
+							<Input
+								value={formState.beneficiaryName}
+								onChange={event => setFormState(prev => ({ ...prev, beneficiaryName: event.target.value }))}
+								placeholder="Beneficiary Name"
+							/>
+							<Input
+								value={formState.beneficiaryIdNo}
+								onChange={event => setFormState(prev => ({ ...prev, beneficiaryIdNo: event.target.value }))}
+								placeholder="Beneficiary ID/Reference"
+							/>
+							<Input
+								value={formState.referenceNo}
+								onChange={event => setFormState(prev => ({ ...prev, referenceNo: event.target.value }))}
+								placeholder="Approval/Reference No"
+							/>
+							<Input
+								value={formState.notes}
+								onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
+								placeholder="Notes"
+							/>
 						</div>
+
+						{formError ? <div className="mt-3 text-sm text-rose-600">{formError}</div> : null}
+
+						<div className="mt-4 flex flex-wrap gap-2">
+							<Button
+								type="button"
+								onClick={handleSubmit}
+								disabled={createMutation.isPending || updateMutation.isPending}
+							>
+								{editingId ? "Update Discount" : "Create Discount"}
+							</Button>
+							<Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
+								Cancel
+							</Button>
+						</div>
+					</div>
+				) : null}
+
+				{selectedId ? (
+					<div className="rounded-lg border bg-white p-4">
+						<div className="flex items-center justify-between">
+							<h3 className="text-sm font-semibold">Discount Detail</h3>
+							<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(null)}>
+								Close
+							</Button>
+						</div>
+						{detailQuery.isLoading ? <div className="text-muted-foreground mt-3 text-sm">Loading details...</div> : null}
+						{detailQuery.data ? (
+							<div className="mt-3 grid gap-2 text-sm md:grid-cols-2">
+								<div>Discount Code: {detailQuery.data.discountCode}</div>
+								<div>Status: {detailQuery.data.status}</div>
+								<div>Sale Reference: {detailQuery.data.saleReference}</div>
+								<div>Receipt No: {detailQuery.data.receiptNo}</div>
+								<div>Discount Type: {detailQuery.data.discountType}</div>
+								<div>Statutory Category: {detailQuery.data.statutoryCategory ?? "-"}</div>
+								<div>Rate: {detailQuery.data.rate}</div>
+								<div>Amount: {formatCurrency(detailQuery.data.amount)}</div>
+								<div>VAT Impact: {formatCurrency(detailQuery.data.vatImpactAmount)}</div>
+								<div>Customer: {detailQuery.data.customerName ?? "-"}</div>
+								<div>Reference No: {detailQuery.data.referenceNo ?? "-"}</div>
+								<div>Approval Ref: {detailQuery.data.approvalReference ?? "-"}</div>
+								<div>Posted Lock: {detailQuery.data.isPostedLocked ? "Locked" : "Editable"}</div>
+								<div>Created At: {formatDateTime(detailQuery.data.createdAt)}</div>
+							</div>
+						) : null}
 					</div>
 				) : null}
 			</div>
