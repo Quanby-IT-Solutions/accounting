@@ -1,6 +1,17 @@
-import "dotenv/config"
+import { existsSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { config as loadEnv } from "dotenv"
 
 import type { NextConfig } from "next"
+
+loadEnv()
+
+const webAppDir = dirname(fileURLToPath(import.meta.url))
+const sharedDbEnvPath = resolve(webAppDir, "../../packages/db/.env")
+if (!process.env.DATABASE_URL && existsSync(sharedDbEnvPath)) {
+	loadEnv({ path: sharedDbEnvPath })
+}
 
 import { env } from "./env"
 

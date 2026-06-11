@@ -189,6 +189,7 @@ export default function ChartOfAccountsPage() {
 			description="Maintain posting accounts used by POS sales, VAT, receivables, inventory, discounts, refunds, and books."
 			category="Setup"
 			accessCapability="setup.chart_of_accounts"
+			setupStep="accounts"
 			prefix="COA"
 			records={records}
 			showOnboardingRecords

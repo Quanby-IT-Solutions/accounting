@@ -202,6 +202,7 @@ export default function CompanyProfilePage() {
 			description="Maintain taxpayer identity, BIR registration, PTU/accreditation details, software name, and version visibility."
 			category="Setup"
 			accessCapability="setup.company_profile"
+			setupStep="company"
 			prefix="CP"
 			records={records}
 			beforeContent={<SetupIntro />}

@@ -89,6 +89,7 @@ export type SetupModulePageProps = {
 	description: string
 	category: string
 	accessCapability: AppCapability
+	setupStep?: "company" | "accounts" | "tax"
 	prefix: string
 	records: SetupRecord[]
 	columns: SetupColumn[]
@@ -224,6 +225,7 @@ export function SetupModulePage({
 	description,
 	category,
 	accessCapability,
+	setupStep,
 	prefix,
 	records,
 	columns,
@@ -402,17 +404,46 @@ export function SetupModulePage({
 		return true
 	}
 
+	async function persistSetupStep() {
+		if (!setupStep) return true
+
+		const response = await fetch("/api/setup/save-step", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({
+				step: setupStep,
+				draft,
+			}),
+		})
+		const payload = (await response.json().catch(() => null)) as {
+			message?: string
+		} | null
+
+		if (!response.ok) {
+			setFormError(payload?.message ?? "Unable to save setup step.")
+			return false
+		}
+
+		setFormError(null)
+		return true
+	}
+
 	async function continueOnboarding() {
 		const didSave = saveDraft({ closeDialog: false, skipEmptyDraftIfComplete: true })
 		if (!didSave) return
 
-		if (nextStep) {
-			router.push(nextStep.href)
-			return
-		}
-
 		setIsCompletingSetup(true)
 		try {
+			const didPersist = await persistSetupStep()
+			if (!didPersist) return
+
+			if (nextStep) {
+				router.push(nextStep.href)
+				return
+			}
+
 			const response = await fetch("/api/setup/complete", {
 				method: "POST",
 				headers: {
@@ -782,7 +813,9 @@ export function SetupModulePage({
 								onClick={continueOnboarding}
 							>
 								{isCompletingSetup
-									? "Completing Setup..."
+									? nextStep
+										? "Saving..."
+										: "Completing Setup..."
 									: nextStep
 										? "Save and Continue"
 										: "Finish Setup"}

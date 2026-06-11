@@ -122,6 +122,7 @@ export default function TaxConfigurationPage() {
 			description="Configure VAT, non-VAT, exempt, and zero-rated tax rules used by products, sales, and BIR reports."
 			category="Setup"
 			accessCapability="setup.tax_configuration"
+			setupStep="tax"
 			prefix="TAX"
 			records={records}
 			showOnboardingRecords

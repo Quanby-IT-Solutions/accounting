@@ -202,5 +202,8 @@ test.describe.serial("first-login setup onboarding", () => {
 		await expect(page.getByRole("heading", { name: "Current Tax Code Records" })).toBeVisible()
 		await expect(page.getByRole("cell", { name: "VAT12" })).toBeVisible()
 		await expect(page.getByRole("button", { name: "Finish Setup" })).toBeVisible()
+
+		await page.getByRole("button", { name: "Finish Setup" }).click()
+		await expect(page).toHaveURL(/\/dashboard$/, { timeout: 20_000 })
 	})
 })
