@@ -6,6 +6,9 @@ import {
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
+const VAT_TREATMENTS = new Set(["VATable"])
+const NON_VAT_TREATMENTS = new Set(["VAT Exempt", "Zero Rated", "Non-VAT", "Out of Scope"])
+
 const records: SetupRecord[] = [
 	{
 		id: "tax-vat12",
@@ -16,11 +19,11 @@ const records: SetupRecord[] = [
 		taxType: "VATable",
 		rate: "12.0000",
 		outputVatAccount: "2100 - Output VAT Payable",
-		effectiveFrom: "2026-04-01",
+		effectiveFrom: "2026-01-01",
 		effectiveTo: "",
 		isDefault: "Yes",
-		discountVatRule: "VATable base reduced by approved statutory discounts",
-		notes: "Default VAT code for standard retail items.",
+		discountVatRule: "VATable base reduced by approved statutory discounts (senior citizen, PWD, solo parent).",
+		taxNotes: "Standard VAT code for retail products. Required by BIR for VAT-registered taxpayers.",
 	},
 	{
 		id: "tax-vatex",
@@ -30,12 +33,12 @@ const records: SetupRecord[] = [
 		name: "VAT Exempt",
 		taxType: "VAT Exempt",
 		rate: "0.0000",
-		outputVatAccount: "2100 - Output VAT Payable",
-		effectiveFrom: "2026-04-01",
+		outputVatAccount: "",
+		effectiveFrom: "2026-01-01",
 		effectiveTo: "",
 		isDefault: "No",
-		discountVatRule: "No output VAT; report as exempt sales",
-		notes: "Used by exempt medicines and statutory sales.",
+		discountVatRule: "No output VAT; report as exempt sales. Statutory discounts reduce exempt base.",
+		taxNotes: "Used by exempt medicines, medical devices, and items under RA 10963.",
 	},
 	{
 		id: "tax-zero",
@@ -45,12 +48,12 @@ const records: SetupRecord[] = [
 		name: "Zero Rated",
 		taxType: "Zero Rated",
 		rate: "0.0000",
-		outputVatAccount: "2100 - Output VAT Payable",
-		effectiveFrom: "2026-04-01",
+		outputVatAccount: "",
+		effectiveFrom: "2026-01-01",
 		effectiveTo: "",
 		isDefault: "No",
-		discountVatRule: "Report as zero-rated sales",
-		notes: "Used by export service examples.",
+		discountVatRule: "Report as zero-rated sales. Output VAT is zero; input VAT is creditable.",
+		taxNotes: "Export sales, sales to ecozone enterprises, and BOI-registered buyers.",
 	},
 	{
 		id: "tax-nonvat",
@@ -60,16 +63,31 @@ const records: SetupRecord[] = [
 		name: "Non-VAT",
 		taxType: "Non-VAT",
 		rate: "0.0000",
-		outputVatAccount: "2100 - Output VAT Payable",
-		effectiveFrom: "2026-04-01",
+		outputVatAccount: "",
+		effectiveFrom: "2026-01-01",
 		effectiveTo: "",
 		isDefault: "No",
-		discountVatRule: "Outside VAT computation",
-		notes: "Used by non-VAT setup and training records.",
+		discountVatRule: "Outside VAT computation. Subject to percentage tax under TRAIN Law.",
+		taxNotes: "Non-VAT registered taxpayers. Sales below VAT threshold.",
+	},
+	{
+		id: "tax-oos",
+		referenceNo: "TAX-2026-0005",
+		status: "Active",
+		code: "OOS",
+		name: "Out of Scope",
+		taxType: "Out of Scope",
+		rate: "0.0000",
+		outputVatAccount: "",
+		effectiveFrom: "2026-01-01",
+		effectiveTo: "",
+		isDefault: "No",
+		discountVatRule: "Not within VAT or percentage tax scope. No output tax applies.",
+		taxNotes: "Government service charges, internal transfers, and non-taxable reimbursements.",
 	},
 	{
 		id: "tax-review",
-		referenceNo: "TAX-2026-0005",
+		referenceNo: "TAX-2026-0006",
 		status: "For Review",
 		code: "PROMO-VAT",
 		name: "Promo VAT Rule",
@@ -79,37 +97,51 @@ const records: SetupRecord[] = [
 		effectiveFrom: "2026-07-01",
 		effectiveTo: "2026-12-31",
 		isDefault: "No",
-		discountVatRule: "Pending accountant review",
-		notes: "Promotion-specific VAT rule under review.",
+		discountVatRule: "Promotion-specific VAT rule pending accountant review.",
+		taxNotes: "Temporary VAT rule for promotional pricing period. Subject to expiry.",
 	},
 ]
 
+function parseDate(value: unknown): Date | null {
+	if (typeof value !== "string" || !value.trim()) return null
+	const d = new Date(value)
+	return Number.isNaN(d.getTime()) ? null : d
+}
+
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	const active = rows.filter(row => row.status === "Active")
+	const hasActiveVat = active.some(
+		row => VAT_TREATMENTS.has(String(row.taxType)) && String(row.outputVatAccount ?? "").trim().length > 0
+	)
+	const hasActiveNonVat = active.some(row => NON_VAT_TREATMENTS.has(String(row.taxType)))
+	const allHaveEffectiveDates = active.every(row => Boolean(String(row.effectiveFrom ?? "").trim()))
+	const noInvalidPeriods = active.every(row => {
+		const from = parseDate(row.effectiveFrom)
+		const to = parseDate(row.effectiveTo)
+		if (!from) return false
+		if (to && to <= from) return false
+		return true
+	})
 	return [
 		{
-			label: "Active VAT code",
-			detail: "At least one active VATable tax code has an output VAT account.",
-			met: active.some(
-				row => row.taxType === "VATable" && String(row.outputVatAccount ?? "").trim().length > 0
-			),
+			label: "Active VAT code with output account",
+			detail: "At least one active VATable code maps to an output VAT account.",
+			met: hasActiveVat,
 		},
 		{
 			label: "Active non-VAT or exempt code",
-			detail: "At least one active VAT-exempt, zero-rated, or non-VAT code exists.",
-			met: active.some(row =>
-				["VAT Exempt", "Zero Rated", "Non-VAT"].includes(String(row.taxType ?? ""))
-			),
+			detail: "At least one active VAT-exempt, zero-rated, non-VAT, or out-of-scope code exists.",
+			met: hasActiveNonVat,
 		},
 		{
 			label: "Effective dates assigned",
-			detail: "Active tax rules have effective-from dates.",
-			met: active.every(row => String(row.effectiveFrom ?? "").trim().length > 0),
+			detail: "All active tax rules have valid effective-from dates.",
+			met: allHaveEffectiveDates,
 		},
 		{
-			label: "Default sales tax available",
-			detail: "A default active tax code can be applied to new products.",
-			met: active.some(row => row.isDefault === "Yes"),
+			label: "No invalid date periods",
+			detail: "Effective-to dates, when set, are after effective-from dates.",
+			met: noInvalidPeriods,
 		},
 	]
 }
@@ -119,7 +151,7 @@ export default function TaxConfigurationPage() {
 		<SetupModulePage
 			title="Tax Configuration"
 			shortTitle="Tax Code"
-			description="Configure VAT, non-VAT, exempt, and zero-rated tax rules used by products, sales, and BIR reports."
+			description="Configure VAT, non-VAT, exempt, zero-rated, and out-of-scope tax rules used by products, sales, and BIR reports."
 			category="Setup"
 			accessCapability="setup.tax_configuration"
 			setupStep="tax"
@@ -143,25 +175,25 @@ export default function TaxConfigurationPage() {
 					required: true,
 					options: ["VATable", "VAT Exempt", "Zero Rated", "Non-VAT", "Out of Scope"],
 				},
-				{ key: "rate", label: "Rate", type: "number", required: true },
-				{ key: "outputVatAccount", label: "Output VAT Account", required: true },
+				{ key: "rate", label: "Rate (%)", type: "number", required: true },
+				{ key: "outputVatAccount", label: "Output VAT Account" },
 				{ key: "effectiveFrom", label: "Effective From", type: "date", required: true },
-				{ key: "effectiveTo", label: "Effective To", type: "date" },
+				{ key: "effectiveTo", label: "Effective To (expiry)", type: "date" },
 				{
 					key: "isDefault",
-					label: "Default",
+					label: "Default Tax Code",
 					type: "select",
-					options: ["Yes", "No"],
 					required: true,
+					options: ["Yes", "No"],
 				},
 				{ key: "discountVatRule", label: "Discount VAT Rule", type: "textarea" },
-				{ key: "notes", label: "Notes", type: "textarea" },
+				{ key: "taxNotes", label: "Notes", type: "textarea" },
 			]}
 			metrics={rows => [
 				{
 					label: "Tax Codes",
-					value: String(rows.length),
-					detail: "Total tax configuration records.",
+					value: String(rows.filter(r => r.status !== "Archived").length),
+					detail: "Active and draft tax configuration records.",
 				},
 				{
 					label: "Active",
@@ -171,9 +203,11 @@ export default function TaxConfigurationPage() {
 				{
 					label: "VATable",
 					value: String(
-						rows.filter(row => row.status === "Active" && row.taxType === "VATable").length
+						rows.filter(
+							row => row.status === "Active" && VAT_TREATMENTS.has(String(row.taxType))
+						).length
 					),
-					detail: "Active VATable tax rules.",
+					detail: "Active VATable codes with output VAT mapping.",
 				},
 				{
 					label: "Required Checks",
@@ -183,33 +217,43 @@ export default function TaxConfigurationPage() {
 			]}
 			requirements={buildRequirements}
 			previewSections={[
-				{ title: "Tax Rule", fields: ["code", "name", "taxType", "rate", "isDefault"] },
+				{
+					title: "Tax Rule",
+					fields: ["code", "name", "taxType", "rate", "isDefault"],
+				},
 				{
 					title: "Accounting and Dates",
 					fields: ["outputVatAccount", "effectiveFrom", "effectiveTo"],
 				},
-				{ title: "VAT Treatment", fields: ["discountVatRule", "notes"] },
+				{
+					title: "VAT Treatment",
+					fields: ["discountVatRule", "taxNotes"],
+				},
 			]}
 			validationNotes={[
-				"Tax code, treatment, rate, output VAT account, and effective date are required.",
-				"Rate cannot be negative.",
+				"Tax code, treatment, rate, and effective-from date are required.",
+				"VATable codes require an output VAT account (2100).",
+				"Rate must be numeric and not negative.",
+				"Effective-to date, if set, must be after effective-from date.",
 				"Tax code must be unique for the company.",
 			]}
 			auditEvents={[
 				"Create, edit, activate, deactivate, archive, and restore tax codes.",
-				"Effective-date and default-tax changes.",
+				"Default-tax and effective-date changes.",
+				"Blocked archive attempts on default or sole active VATable codes.",
 				"Product mapping and sales tax calculation changes.",
 			]}
 			seedNotes={[
-				"Seed includes VAT12, VATEX, ZERO, and NONVAT.",
-				"VAT12 is the default active tax code.",
-				"All seeded tax codes map to Output VAT Payable for schema completeness.",
+				"Seed includes VAT12 (12%), VATEX, ZERO, NONVAT, and OOS.",
+				"VAT12 is the default active tax code for retail products.",
+				"VAT Exempt, Zero Rated, Non-VAT, and Out of Scope cover all BIR sales categories.",
+				"Promo VAT rule in For Review state shows dated expiry example.",
 			]}
 			linkedActions={[
 				{
 					label: "Chart of Accounts",
 					href: "/accounting/chart-of-accounts",
-					note: "Output VAT must map to a liability account.",
+					note: "Output VAT account 2100 must be active before mapping.",
 				},
 				{
 					label: "Products and Services",
@@ -225,8 +269,7 @@ export default function TaxConfigurationPage() {
 			defaultDraft={{
 				status: "Draft",
 				taxType: "VATable",
-				rate: "12.0000",
-				outputVatAccount: "2100 - Output VAT Payable",
+				rate: "0.0000",
 				isDefault: "No",
 			}}
 			onboardingDefaultDraft={{
@@ -236,16 +279,51 @@ export default function TaxConfigurationPage() {
 				taxType: "VATable",
 				rate: "12.0000",
 				outputVatAccount: "2100 - Output VAT Payable",
-				effectiveFrom: "2026-06-10",
+				effectiveFrom: "2026-06-01",
 				effectiveTo: "",
 				isDefault: "No",
 				discountVatRule: "VATable service base reduced by approved statutory discounts.",
-				notes: "Starter VAT code for taxable service items.",
+				taxNotes: "Starter VAT code for taxable service items.",
 			}}
 			validateDraft={(draft, rows) => {
-				const duplicate = rows.some(row => row.code === draft.code && row.id !== draft.id)
-				if (duplicate) return "Tax code must be unique."
-				if (Number(draft.rate) < 0) return "Rate cannot be negative."
+				const code = String(draft.code ?? "").trim()
+				if (code) {
+					const duplicate = rows.some(row => row.code === code && row.id !== draft.id)
+					if (duplicate) return "Tax code must be unique."
+				}
+
+				const rate = Number(draft.rate)
+				if (!Number.isFinite(rate) || rate < 0) return "Rate must be a non-negative number."
+
+				const treatment = String(draft.taxType ?? "")
+				if (VAT_TREATMENTS.has(treatment)) {
+					const outputAccount = String(draft.outputVatAccount ?? "").trim()
+					if (!outputAccount) return "VATable tax codes require an output VAT account."
+				}
+
+				const from = parseDate(draft.effectiveFrom)
+				const to = parseDate(draft.effectiveTo)
+				if (from && to && to <= from) {
+					return "Effective-to date must be after effective-from date."
+				}
+
+				return null
+			}}
+			canArchive={(record, rows) => {
+				if (record.isDefault === "Yes") {
+					return `Tax code ${record.code} is the default tax code. Assign another default before archiving.`
+				}
+				if (VAT_TREATMENTS.has(String(record.taxType))) {
+					const otherActiveVat = rows.filter(
+						r =>
+							r.id !== record.id &&
+							r.status === "Active" &&
+							VAT_TREATMENTS.has(String(r.taxType))
+					)
+					if (otherActiveVat.length === 0) {
+						return `Tax code ${record.code} is the only active VAT code. At least one active VATable code is required for sales and setup completion.`
+					}
+				}
 				return null
 			}}
 		/>
