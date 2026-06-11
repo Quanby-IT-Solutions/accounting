@@ -179,3 +179,48 @@ test("Void transactions can request and show pending status", async ({ page }) =
 	await expect(targetRow.getByRole("button", { name: "Approve" })).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
+
+test("Refund transactions validates reason and positive amount", async ({ page }) => {
+	await page.goto("/accounting/refund-transactions")
+	await page.getByRole("button", { name: "Add Refund Transactions" }).click()
+
+	await page.getByPlaceholder("Sales Invoice ID").fill("1")
+	await page.getByPlaceholder("Refund Method (cash, card, ewallet, bank_transfer, check, credit)").fill("cash")
+	await page.getByPlaceholder("Refund Amount").fill("0")
+	await page.getByRole("button", { name: "Create Refund Request" }).click()
+
+	await expect(page.getByText("Refund reason is required.")).toBeVisible()
+
+	await page.getByPlaceholder("Refund Reason").fill("e2e invalid amount")
+	await page.getByRole("button", { name: "Create Refund Request" }).click()
+
+	await expect(page.getByText("Refund amount must be positive.")).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})
+
+test("Refund transactions can request, approve, and post", async ({ page }) => {
+	await page.goto("/accounting/refund-transactions")
+	await page.getByRole("button", { name: "Add Refund Transactions" }).click()
+
+	await page.getByPlaceholder("Sales Invoice ID").fill("1")
+	await page.getByPlaceholder("Refund Reason").fill("e2e refund flow")
+	await page.getByPlaceholder("Refund Method (cash, card, ewallet, bank_transfer, check, credit)").fill("cash")
+	await page.getByPlaceholder("Refund Amount").fill("100")
+
+	await page.getByRole("button", { name: "Create Refund Request" }).click()
+
+	const targetRow = page.locator("tbody tr", { hasText: "e2e refund flow" }).first()
+	await expect(targetRow).toBeVisible()
+	await expect(targetRow).toContainText(/pending|approved/)
+
+	test.setTimeout(60_000)
+	const approveButton = targetRow.getByRole("button", { name: "Approve" })
+	if (await approveButton.isVisible()) {
+		await approveButton.click()
+		await expect(targetRow).toContainText("approved")
+	}
+
+	await targetRow.getByRole("button", { name: "Post" }).click()
+	await expect(targetRow).toContainText("posted")
+	await expectNoRuntimeFailure(page)
+})

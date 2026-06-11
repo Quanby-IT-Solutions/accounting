@@ -24,6 +24,7 @@ import { NotificationsModule } from "./notifications/notifications.module"
 import { PaymentsModule } from "./payments/payments.module"
 import { PagesModule } from "./pages/pages.module"
 import { ProcurementOpsModule } from "./procurement-ops/procurement-ops.module"
+import { RefundTransactionsModule } from "./refund-transactions/refund-transactions.module"
 import { ReconciliationModule } from "./reconciliation/reconciliation.module"
 import { SalesInvoiceOfficialReceiptModule } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.module"
 import { SecurityEventsModule } from "./security-events/security-events.module"
@@ -60,6 +61,7 @@ import { VoidTransactionsModule } from "./void-transactions/void-transactions.mo
 		NotificationsModule,
 		PaymentsModule,
 		VoidTransactionsModule,
+		RefundTransactionsModule,
 		SecurityEventsModule,
 		SalesInvoiceOfficialReceiptModule,
 		DiscountsModule,

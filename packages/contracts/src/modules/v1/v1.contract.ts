@@ -61,6 +61,7 @@ import { ppelcReportsContract } from "./ppelc-reports/ppelc-reports.contract.js"
 import { propertyCardsContract } from "./property-cards/property-cards.contract.js"
 import { propertyTransferReportsContract } from "./property-transfer-reports/property-transfer-reports.contract.js"
 import { purchaseRequestsContract } from "./purchase-requests/purchase-requests.contract.js"
+import { refundTransactionsContract } from "./refund-transactions/refund-transactions.contract.js"
 import {
 	reconciliationItemsContract,
 	reconciliationSessionsContract,
@@ -126,6 +127,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		discounts: discountsContract,
 		payments: paymentsContract,
 		voidTransactions: voidTransactionsContract,
+		refundTransactions: refundTransactionsContract,
 		departments: departmentsContract,
 		items: itemsContract,
 		budgetProposals: budgetProposalsContract,
