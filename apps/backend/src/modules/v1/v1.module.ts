@@ -32,6 +32,7 @@ import { SystemConfigurabilityModule } from "./system-configurability/system-con
 import { TaxManagementModule } from "./tax-management/tax-management.module"
 import { TreasuryModule } from "./treasury/treasury.module"
 import { UsersModule } from "./users/users.module"
+import { VoidTransactionsModule } from "./void-transactions/void-transactions.module"
 
 @Module({
 	imports: [
@@ -58,6 +59,7 @@ import { UsersModule } from "./users/users.module"
 		DashboardSnapshotModule,
 		NotificationsModule,
 		PaymentsModule,
+		VoidTransactionsModule,
 		SecurityEventsModule,
 		SalesInvoiceOfficialReceiptModule,
 		DiscountsModule,

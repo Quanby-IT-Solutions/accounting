@@ -162,3 +162,20 @@ test("Payments can create with cash over-tender and reverse", async ({ page }) =
 	await expect(page.locator("tbody tr", { hasText: "reversed" }).first()).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
+
+test("Void transactions can request and show pending status", async ({ page }) => {
+	await page.goto("/accounting/void-transactions")
+	await page.getByRole("button", { name: "Add Void Transactions" }).click()
+
+	await page.getByPlaceholder("Sales Invoice ID").fill("1")
+	await page.getByPlaceholder("Void Reason").fill("e2e void request")
+	await page.getByPlaceholder("Notes").fill("e2e")
+
+	await page.getByRole("button", { name: "Create Void Request" }).click()
+
+	const targetRow = page.locator("tbody tr", { hasText: "e2e void request" }).first()
+	await expect(targetRow).toBeVisible()
+	await expect(targetRow).toContainText("pending")
+	await expect(targetRow.getByRole("button", { name: "Approve" })).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})

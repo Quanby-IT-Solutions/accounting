@@ -1,17 +1,13 @@
 "use client"
 
-import Link from "next/link"
-import { ArrowRight01Icon, Building03Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
-
-import { Badge } from "@/core/components/ui/badge"
-import { Button } from "@/core/components/ui/button"
-
 import {
 	SetupModulePage,
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
+import { SetupProgressPanel } from "./components/setup-progress-panel"
+
+const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/
 
 const records: SetupRecord[] = [
 	{
@@ -24,13 +20,14 @@ const records: SetupRecord[] = [
 		branchCode: "00000",
 		rdoCode: "RDO 043 - Pasig",
 		birCertificateOfRegistrationNo: "BIR-2303-QBY-2026",
+		ptuAccreditationNo: "PTU-2026-QBY-0001",
 		businessStyle: "Cloud POS and Accounting Services",
 		businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 		registeredEmail: "admin@quanby.com",
 		registeredPhone: "+63 2 8000 0000",
 		softwareName: "Quanby POS + Accounting",
 		softwareVersion: "1.0.0",
-		notes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
+		complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
 	},
 	{
 		id: "company-002",
@@ -42,13 +39,14 @@ const records: SetupRecord[] = [
 		branchCode: "00001",
 		rdoCode: "RDO 080 - Cebu City",
 		birCertificateOfRegistrationNo: "BIR-2303-QBY-CEB-2026",
+		ptuAccreditationNo: "PTU-2026-QBY-0002",
 		businessStyle: "Retail branch operations",
 		businessAddress: "Cebu Business Park, Cebu City",
 		registeredEmail: "cebu@quanby.com",
 		registeredPhone: "+63 32 800 0000",
 		softwareName: "Quanby POS + Accounting",
 		softwareVersion: "1.0.0",
-		notes: "Branch PTU package prepared for review.",
+		complianceNotes: "Branch PTU package prepared for review.",
 	},
 	{
 		id: "company-003",
@@ -60,13 +58,14 @@ const records: SetupRecord[] = [
 		branchCode: "00002",
 		rdoCode: "RDO 113A - Davao City",
 		birCertificateOfRegistrationNo: "Pending",
+		ptuAccreditationNo: "",
 		businessStyle: "Retail branch operations",
 		businessAddress: "JP Laurel Avenue, Davao City",
 		registeredEmail: "davao@quanby.com",
 		registeredPhone: "+63 82 800 0000",
 		softwareName: "Quanby POS + Accounting",
 		softwareVersion: "1.0.0",
-		notes: "Awaiting final BIR certificate reference.",
+		complianceNotes: "Awaiting final BIR certificate and PTU reference.",
 	},
 	{
 		id: "company-004",
@@ -78,13 +77,14 @@ const records: SetupRecord[] = [
 		branchCode: "99999",
 		rdoCode: "RDO 043 - Pasig",
 		birCertificateOfRegistrationNo: "TRAINING-ONLY",
+		ptuAccreditationNo: "PTU-TRAINING-ONLY",
 		businessStyle: "Training environment",
 		businessAddress: "Internal training environment only",
 		registeredEmail: "training@quanby.local",
 		registeredPhone: "+63 2 8000 0999",
 		softwareName: "Quanby POS + Accounting",
 		softwareVersion: "0.9.8",
-		notes: "Archived after production setup activation.",
+		complianceNotes: "Archived after production setup activation.",
 	},
 ]
 
@@ -94,6 +94,14 @@ function hasValue(record: SetupRecord, key: string) {
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	const active = rows.find(row => row.status === "Active")
+	const requiredBirFields = [
+		"tin",
+		"branchCode",
+		"rdoCode",
+		"birCertificateOfRegistrationNo",
+		"ptuAccreditationNo",
+	]
+	const requiredContactFields = ["businessAddress", "registeredEmail", "registeredPhone"]
 	return [
 		{
 			label: "One active taxpayer profile",
@@ -101,24 +109,14 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			met: rows.filter(row => row.status === "Active").length === 1,
 		},
 		{
-			label: "BIR registration complete",
-			detail: "TIN, branch code, RDO code, and COR number are present.",
-			met: Boolean(
-				active &&
-				["tin", "branchCode", "rdoCode", "birCertificateOfRegistrationNo"].every(key =>
-					hasValue(active, key)
-				)
-			),
+			label: "BIR registration and PTU complete",
+			detail: "TIN, branch code, RDO code, BIR COR, and PTU/accreditation number are all present.",
+			met: Boolean(active && requiredBirFields.every(key => hasValue(active, key))),
 		},
 		{
 			label: "Registered contact details complete",
 			detail: "Registered address, email, and phone are available for reports and receipts.",
-			met: Boolean(
-				active &&
-				["businessAddress", "registeredEmail", "registeredPhone"].every(key =>
-					hasValue(active, key)
-				)
-			),
+			met: Boolean(active && requiredContactFields.every(key => hasValue(active, key))),
 		},
 		{
 			label: "Software identity visible",
@@ -128,70 +126,6 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			),
 		},
 	]
-}
-
-function SetupIntro() {
-	const setupSteps = [
-		["Company Profile", "/accounting/company-profile"],
-		["Chart of Accounts", "/accounting/chart-of-accounts"],
-		["Tax Configuration", "/accounting/tax-configuration"],
-	] as const
-
-	return (
-		<section className="overflow-hidden rounded-lg border bg-white shadow-sm">
-			<div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_21rem]">
-				<div className="p-5 md:p-6">
-					<div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-						<div className="max-w-2xl">
-							<Badge variant="default">First login setup</Badge>
-							<h2 className="mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
-								Setup your account
-							</h2>
-							<p className="text-muted-foreground mt-2 max-w-xl text-sm md:text-base">
-								Complete the required taxpayer, chart of accounts, and tax records before operating
-								modules unlock. Branches, terminals, items, and customers can be configured later.
-							</p>
-						</div>
-						<Button nativeButton={false} render={<Link href="/accounting/chart-of-accounts" />}>
-							Continue setup
-							<HugeiconsIcon icon={ArrowRight01Icon} className="size-4" />
-						</Button>
-					</div>
-					<div className="mt-5 grid gap-2 sm:grid-cols-3">
-						{setupSteps.map(([label, href], index) => (
-							<Link
-								key={href}
-								href={href}
-								className="hover:border-primary/50 hover:bg-primary/5 rounded-lg border p-3 text-sm transition"
-							>
-								<div className="text-muted-foreground text-xs">Step {index + 1}</div>
-								<div className="mt-1 font-semibold">{label}</div>
-							</Link>
-						))}
-					</div>
-				</div>
-				<div className="bg-muted/30 border-t p-5 md:p-6 lg:border-t-0 lg:border-l">
-					<div className="bg-primary text-primary-foreground flex size-12 items-center justify-center rounded-full">
-						<HugeiconsIcon icon={Building03Icon} className="size-6" />
-					</div>
-					<h3 className="mt-4 font-semibold">Workspace gate</h3>
-					<p className="text-muted-foreground mt-2 text-sm">
-						Operating pages stay locked until the setup checklist has complete records.
-					</p>
-					<div className="mt-4 space-y-2">
-						{["BIR identity", "Chart of accounts", "Tax setup"].map(item => (
-							<div key={item} className="flex items-center gap-2 text-sm">
-								<span className="flex size-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-									<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-3.5" />
-								</span>
-								{item}
-							</div>
-						))}
-					</div>
-				</div>
-			</div>
-		</section>
-	)
 }
 
 export default function CompanyProfilePage() {
@@ -205,11 +139,11 @@ export default function CompanyProfilePage() {
 			setupStep="company"
 			prefix="CP"
 			records={records}
-			beforeContent={<SetupIntro />}
+			beforeContent={<SetupProgressPanel />}
 			columns={[
 				{ key: "legalName", label: "Registered Name", subKey: "tradeName" },
 				{ key: "tin", label: "TIN", subKey: "rdoCode" },
-				{ key: "birCertificateOfRegistrationNo", label: "BIR COR", subKey: "branchCode" },
+				{ key: "birCertificateOfRegistrationNo", label: "BIR COR", subKey: "ptuAccreditationNo" },
 				{ key: "softwareVersion", label: "Software Version", subKey: "softwareName" },
 				{ key: "registeredEmail", label: "Contact", subKey: "registeredPhone" },
 			]}
@@ -217,16 +151,22 @@ export default function CompanyProfilePage() {
 				{ key: "legalName", label: "Registered Name", required: true },
 				{ key: "tradeName", label: "Trade Name", required: true },
 				{ key: "tin", label: "TIN", required: true, placeholder: "000-000-000-000" },
-				{ key: "branchCode", label: "Branch Code", required: true },
+				{ key: "branchCode", label: "Branch Code", required: true, placeholder: "00000" },
 				{ key: "rdoCode", label: "RDO Code", required: true },
 				{ key: "birCertificateOfRegistrationNo", label: "BIR COR No.", required: true },
+				{
+					key: "ptuAccreditationNo",
+					label: "PTU / Accreditation No.",
+					required: true,
+					placeholder: "PTU-2026-XXX-0001",
+				},
 				{ key: "businessStyle", label: "Business Style" },
 				{ key: "businessAddress", label: "Registered Address", type: "textarea", required: true },
 				{ key: "registeredEmail", label: "Registered Email", required: true },
 				{ key: "registeredPhone", label: "Registered Phone", required: true },
 				{ key: "softwareName", label: "Software Name", required: true },
 				{ key: "softwareVersion", label: "Software Version", required: true },
-				{ key: "notes", label: "Compliance Notes", type: "textarea" },
+				{ key: "complianceNotes", label: "Compliance Notes", type: "textarea" },
 			]}
 			metrics={rows => [
 				{ label: "Profiles", value: String(rows.length), detail: "Total company profile records." },
@@ -253,9 +193,10 @@ export default function CompanyProfilePage() {
 					fields: ["legalName", "tradeName", "tin", "branchCode", "rdoCode"],
 				},
 				{
-					title: "BIR and Software",
+					title: "BIR Registration and PTU",
 					fields: [
 						"birCertificateOfRegistrationNo",
+						"ptuAccreditationNo",
 						"businessStyle",
 						"softwareName",
 						"softwareVersion",
@@ -263,13 +204,15 @@ export default function CompanyProfilePage() {
 				},
 				{
 					title: "Registered Contact",
-					fields: ["businessAddress", "registeredEmail", "registeredPhone", "notes"],
+					fields: ["businessAddress", "registeredEmail", "registeredPhone", "complianceNotes"],
 				},
 			]}
 			validationNotes={[
-				"TIN, RDO, BIR COR, address, email, phone, software name, and version are required.",
-				"Only one production company profile can be Active.",
-				"Archived records stay visible for audit and historical report context.",
+				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
+				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, email, phone, software name, and version are all required.",
+				"Only one company profile can be Active at a time.",
+				"Draft and For Review records do not trigger setup completion.",
+				"Archived records remain visible for audit and historical report context.",
 			]}
 			auditEvents={[
 				"Create, edit, activate, archive, and restore company profile.",
@@ -277,9 +220,9 @@ export default function CompanyProfilePage() {
 				"Receipt/report exports that use taxpayer identity.",
 			]}
 			seedNotes={[
-				"Seed includes one active production company profile.",
-				"Seed includes draft, review, and archived examples for UI states.",
-				"Seed values satisfy required BIR and contact fields.",
+				"Seed includes one active production profile with all required fields including PTU.",
+				"Seed includes For Review and Draft examples for UI status states.",
+				"Archived training sandbox record provides audit and restore context.",
 			]}
 			linkedActions={[
 				{
@@ -311,17 +254,22 @@ export default function CompanyProfilePage() {
 				branchCode: "00000",
 				rdoCode: "RDO 043 - Pasig",
 				birCertificateOfRegistrationNo: "BIR-2303-QBY-2026",
+				ptuAccreditationNo: "PTU-2026-QBY-0001",
 				businessStyle: "Cloud POS and Accounting Services",
 				businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 				registeredEmail: "admin@quanby.com",
 				registeredPhone: "+63 2 8000 0000",
 				softwareName: "Quanby POS + Accounting",
 				softwareVersion: "1.0.0",
-				notes: "Initial setup profile for receipts, BIR reports, and accounting records.",
+				complianceNotes: "Initial setup profile for receipts, BIR reports, and accounting records.",
 			}}
 			validateDraft={(draft, rows) => {
-				const duplicateTin = rows.some(row => row.tin === draft.tin && row.id !== draft.id)
-				if (duplicateTin) return "TIN must be unique."
+				const tin = String(draft.tin ?? "").trim()
+				if (tin && !TIN_PATTERN.test(tin)) {
+					return "TIN must be in the format 000-000-000 or 000-000-000-000."
+				}
+				const duplicateTin = rows.some(row => row.tin === tin && row.id !== draft.id)
+				if (duplicateTin) return "TIN must be unique across all company profiles."
 				if (draft.status === "Active") {
 					const otherActive = rows.some(row => row.status === "Active" && row.id !== draft.id)
 					if (otherActive) return "Only one company profile can be Active."

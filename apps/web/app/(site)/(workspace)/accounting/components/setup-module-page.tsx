@@ -106,10 +106,7 @@ export type SetupModulePageProps = {
 	defaultDraft?: Partial<SetupRecord>
 	onboardingDefaultDraft?: Partial<SetupRecord>
 	validateDraft?: (draft: SetupRecord, rows: SetupRecord[]) => string | null
-	initialLoad?: () => Promise<SetupRecord[]>
-	onSave?: (draft: SetupRecord, mode: "create" | "edit") => Promise<string | null>
-	onArchive?: (record: SetupRecord) => Promise<string | null>
-	fieldOptions?: Record<string, string[]>
+	canArchive?: (record: SetupRecord, rows: SetupRecord[]) => string | null
 }
 
 const DEFAULT_STATUSES = ["All", "Draft", "Active", "For Review", "Archived"] as const
@@ -246,10 +243,7 @@ export function SetupModulePage({
 	defaultDraft,
 	onboardingDefaultDraft,
 	validateDraft,
-	initialLoad,
-	onSave,
-	onArchive,
-	fieldOptions,
+	canArchive,
 }: SetupModulePageProps) {
 	const { data: session, isPending } = authClient.useSession()
 	const isOnboarding = useSetupOnboardingMode()
@@ -266,6 +260,7 @@ export function SetupModulePage({
 	const [selectedRecord, setSelectedRecord] = useState<SetupRecord | null>(null)
 	const [draft, setDraft] = useState<SetupRecord>(() => makeDraft(fields, draftDefaults))
 	const [formError, setFormError] = useState<string | null>(null)
+	const [rowActionError, setRowActionError] = useState<string | null>(null)
 	const [isCompletingSetup, setIsCompletingSetup] = useState(false)
 	const [isSaving, setIsSaving] = useState(false)
 
@@ -342,27 +337,25 @@ export function SetupModulePage({
 		setDialogMode("view")
 	}
 
-	async function archiveRecord(record: SetupRecord) {
-		if (onArchive) {
-			const error = await onArchive(record).catch(
-				(err: unknown) => (err instanceof Error ? err.message : "Archive failed.")
-			)
+	function archiveRecord(record: SetupRecord) {
+		if (canArchive) {
+			const error = canArchive(record, rows)
 			if (error) {
-				setFormError(error)
+				setRowActionError(error)
 				return
 			}
-			if (initialLoad) {
-				initialLoad().then(setRows).catch(() => {})
-			} else {
-				setRows(current =>
-					current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
-				)
-			}
-		} else {
-			setRows(current =>
-				current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
-			)
 		}
+		setRowActionError(null)
+		setRows(current =>
+			current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
+		)
+	}
+
+	function restoreRecord(record: SetupRecord) {
+		setRowActionError(null)
+		setRows(current =>
+			current.map(row => (row.id === record.id ? { ...row, status: "Draft" } : row))
+		)
 	}
 
 	function validateRequiredFields(nextDraft: SetupRecord) {
@@ -590,7 +583,7 @@ export function SetupModulePage({
 					</header>
 
 					<nav className="overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur">
-						<div className="grid min-w-[520px] grid-cols-3 gap-2">
+						<div className="grid min-w-130 grid-cols-3 gap-2">
 							{SETUP_FLOW_STEPS.map((step, index) => {
 								const isActive = index === activeStepIndex
 								const isDone = index < activeStepIndex
@@ -683,7 +676,7 @@ export function SetupModulePage({
 														[field.key]: event.target.value,
 													}))
 												}
-												className="mt-1 min-h-20 rounded-2xl border-slate-200 !bg-white !text-slate-950 placeholder:text-slate-400"
+												className="mt-1 min-h-20 rounded-2xl border-slate-200 bg-white! text-slate-950! placeholder:text-slate-400"
 											/>
 										) : field.type === "select" ? (
 											<select
@@ -722,7 +715,7 @@ export function SetupModulePage({
 														[field.key]: event.target.value,
 													}))
 												}
-												className="mt-1 h-10 rounded-2xl border-slate-200 !bg-white !text-slate-950 placeholder:text-slate-400"
+												className="mt-1 h-10 rounded-2xl border-slate-200 bg-white! text-slate-950! placeholder:text-slate-400"
 											/>
 										)}
 									</div>
@@ -808,7 +801,7 @@ export function SetupModulePage({
 								</div>
 
 								<div className="mt-4 max-h-80 overflow-auto rounded-2xl border border-slate-200">
-									<table className="w-full min-w-[920px] text-sm">
+									<table className="w-full min-w-230 text-sm">
 										<thead className="bg-slate-50 text-left text-slate-700">
 											<tr>
 												<th className="px-3 py-2 font-semibold">Reference</th>
@@ -970,8 +963,14 @@ export function SetupModulePage({
 							</div>
 						</div>
 
+						{rowActionError ? (
+							<div className="border-destructive/40 bg-destructive/5 text-destructive mt-3 rounded-lg border p-3 text-sm">
+								{rowActionError}
+							</div>
+						) : null}
+
 						<ModuleTableShell>
-							<table className="w-full min-w-[980px] text-sm">
+							<table className="w-full min-w-245 text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-3 py-2 font-semibold">Reference</th>
@@ -1012,12 +1011,11 @@ export function SetupModulePage({
 													row={row}
 													onView={openView}
 													onEdit={openEdit}
-													customActions={[
-														{
-															label: "Archive",
-															onClick: archiveRecord,
-														},
-													]}
+													customActions={
+														row.status === "Archived"
+															? [{ label: "Restore", onClick: restoreRecord }]
+															: [{ label: "Archive", onClick: archiveRecord }]
+													}
 												/>
 											</td>
 										</tr>

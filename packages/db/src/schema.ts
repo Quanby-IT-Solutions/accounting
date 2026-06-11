@@ -13,7 +13,13 @@ export const userRoleEnum = pgEnum("user_role", ["super_administrator"])
 
 export const companyStatusEnum = pgEnum("company_status", ["draft", "active", "inactive"])
 export const setupCompletionStatusEnum = pgEnum("setup_completion_status", ["pending", "complete"])
-export const taxTypeEnum = pgEnum("tax_type", ["vatable", "vat_exempt", "zero_rated", "non_vat"])
+export const taxTypeEnum = pgEnum("tax_type", [
+	"vatable",
+	"vat_exempt",
+	"zero_rated",
+	"non_vat",
+	"out_of_scope",
+])
 export const accountTypeEnum = pgEnum("account_type", [
 	"asset",
 	"liability",
@@ -270,11 +276,14 @@ export const companies = createTable("companies", t => ({
 	branchCode: t.text("branch_code").notNull().default("00000"),
 	rdoCode: t.text("rdo_code").notNull(),
 	birCertificateOfRegistrationNo: t.text("bir_certificate_of_registration_no").notNull(),
+	ptuAccreditationNo: t.text("ptu_accreditation_no").notNull().default(""),
+	businessStyle: t.text("business_style"),
 	businessAddress: t.text("business_address").notNull(),
 	registeredEmail: t.text("registered_email").notNull(),
 	registeredPhone: t.text("registered_phone").notNull(),
 	softwareName: t.text("software_name").notNull().default("Quanby"),
 	softwareVersion: t.text("software_version").notNull().default("1.0.0"),
+	complianceNotes: t.text("compliance_notes"),
 	status: companyStatusEnum("status").notNull().default("draft"),
 	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
 	setupCompletedAt: t.timestamp("setup_completed_at", { mode: "date" }),
@@ -385,7 +394,9 @@ export const chartOfAccounts = createTable(
 		normalBalance: accountNormalBalanceEnum("normal_balance").notNull(),
 		parentAccountId: t.integer("parent_account_id"),
 		isPostingAccount: t.boolean("is_posting_account").notNull().default(true),
+		isSystemRequired: t.boolean("is_system_required").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
+		accountNotes: t.text("account_notes"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
@@ -415,6 +426,8 @@ export const taxConfigurations = createTable(
 		isActive: t.boolean("is_active").notNull().default(true),
 		effectiveFrom: t.timestamp("effective_from", { mode: "date" }).defaultNow().notNull(),
 		effectiveTo: t.timestamp("effective_to", { mode: "date" }),
+		discountVatRule: t.text("discount_vat_rule"),
+		taxNotes: t.text("tax_notes"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),

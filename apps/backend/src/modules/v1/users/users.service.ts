@@ -437,65 +437,83 @@ export class UsersService {
 		const user = await this.findOne(id)
 		const authContext = await getAuth().$context
 		const initiatedBy = options.initiatedBy ?? "System Administrator"
-		const credentialAccount = options.currentPassword
-			? await this.verifyCurrentPassword(id, options.currentPassword)
-			: await this.getCredentialAccount(id)
+		const action = options.reason ?? (options.currentPassword ? "self-service" : "admin-reset")
 
-		await this.assertPasswordPolicy(newPassword, {
-			email: user.email,
-			name: user.name,
-		})
-		await this.ensurePasswordNotReused(id, newPassword, credentialAccount?.password)
+		try {
+			const credentialAccount = options.currentPassword
+				? await this.verifyCurrentPassword(id, options.currentPassword)
+				: await this.getCredentialAccount(id)
 
-		const hashedPassword = await authContext.password.hash(newPassword)
-		const shouldForceChangeOnNextLogin =
-			options.forceChangeOnNextLogin ??
-			(!options.currentPassword && !options.clearMustChangePassword)
-		const shouldClearMustChangePassword = options.clearMustChangePassword ?? false
-		const passwordExpiresAt = this.createPasswordExpiryDate()
+			await this.assertPasswordPolicy(newPassword, {
+				email: user.email,
+				name: user.name,
+			})
+			await this.ensurePasswordNotReused(id, newPassword, credentialAccount?.password)
 
-		await this.db.transaction(async tx => {
-			if (!credentialAccount) {
-				await tx.insert(accounts).values({
-					accountId: user.id,
-					providerId: "credential",
+			const hashedPassword = await authContext.password.hash(newPassword)
+			const shouldForceChangeOnNextLogin =
+				options.forceChangeOnNextLogin ??
+				(!options.currentPassword && !options.clearMustChangePassword)
+			const shouldClearMustChangePassword = options.clearMustChangePassword ?? false
+			const passwordExpiresAt = this.createPasswordExpiryDate()
+
+			await this.db.transaction(async tx => {
+				if (!credentialAccount) {
+					await tx.insert(accounts).values({
+						accountId: user.id,
+						providerId: "credential",
+						userId: user.id,
+						password: hashedPassword,
+					})
+				} else {
+					await authContext.internalAdapter.updatePassword(user.id, hashedPassword)
+				}
+
+				await tx.insert(passwordHistory).values({
 					userId: user.id,
-					password: hashedPassword,
+					passwordHash: hashedPassword,
+					createdAt: new Date(),
 				})
-			} else {
-				await authContext.internalAdapter.updatePassword(user.id, hashedPassword)
-			}
 
-			await tx.insert(passwordHistory).values({
-				userId: user.id,
-				passwordHash: hashedPassword,
-				createdAt: new Date(),
+				await tx
+					.update(users)
+					.set({
+						passwordExpiresAt,
+						mustChangePassword: shouldClearMustChangePassword
+							? false
+							: shouldForceChangeOnNextLogin,
+						failedLoginCount: 0,
+						lockedAt: null,
+						updatedAt: new Date(),
+					})
+					.where(eq(users.id, user.id))
 			})
 
-			await tx
-				.update(users)
-				.set({
-					passwordExpiresAt,
-					mustChangePassword: shouldClearMustChangePassword ? false : shouldForceChangeOnNextLogin,
-					failedLoginCount: 0,
-					lockedAt: null,
-					updatedAt: new Date(),
+			await this.emailService.sendPasswordResetEmail(user.email, user.name, initiatedBy)
+			await this.securityEventsService.log("password_change", user.id, null, null, {
+				...this.buildUserSecurityDetails(user),
+				initiatedBy,
+				action,
+				forceChangeOnNextLogin: shouldForceChangeOnNextLogin,
+				passwordExpiresAt: passwordExpiresAt.toISOString(),
+			})
+
+			return {
+				message: "Password reset successfully",
+				id,
+			}
+		} catch (error) {
+			try {
+				await this.securityEventsService.log("password_change_failed", user.id, null, null, {
+					...this.buildUserSecurityDetails(user),
+					initiatedBy,
+					action,
+					failureReason: error instanceof Error ? error.message : "Unknown error",
 				})
-				.where(eq(users.id, user.id))
-		})
-
-		await this.emailService.sendPasswordResetEmail(user.email, user.name, initiatedBy)
-		await this.securityEventsService.log("password_change", user.id, null, null, {
-			...this.buildUserSecurityDetails(user),
-			initiatedBy,
-			action: options.reason ?? (options.currentPassword ? "self-service" : "admin-reset"),
-			forceChangeOnNextLogin: shouldForceChangeOnNextLogin,
-			passwordExpiresAt: passwordExpiresAt.toISOString(),
-		})
-
-		return {
-			message: "Password reset successfully",
-			id,
+			} catch {
+				// swallow logging error so the original error still propagates cleanly
+			}
+			throw error
 		}
 	}
 

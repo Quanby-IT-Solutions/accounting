@@ -1,3 +1,4 @@
+import { Fragment } from "react"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
@@ -10,6 +11,7 @@ import {
 	BreadcrumbLink,
 	BreadcrumbList,
 	BreadcrumbPage,
+	BreadcrumbSeparator,
 } from "@/core/components/ui/breadcrumb"
 import { Separator } from "@/core/components/ui/separator"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/core/components/ui/sidebar"
@@ -22,6 +24,25 @@ import {
 import { getSession } from "@/services/better-auth/auth-server"
 
 import { SetupOnboardingProvider } from "./accounting/components/setup-onboarding-context"
+
+type ShellCrumb = { label: string; href?: string }
+
+function buildShellBreadcrumbs(pathname: string): ShellCrumb[] {
+	const segments = pathname.split("/").filter(Boolean)
+	const crumbs: ShellCrumb[] = [{ label: "Home", href: "/" }]
+
+	segments.forEach((segment, index) => {
+		const href = "/" + segments.slice(0, index + 1).join("/")
+		const label = segment
+			.split("-")
+			.map(w => w.charAt(0).toUpperCase() + w.slice(1))
+			.join(" ")
+		const isLast = index === segments.length - 1
+		crumbs.push({ label, href: isLast ? undefined : href })
+	})
+
+	return crumbs
+}
 
 export default async function RootLayout({
 	children,
@@ -64,12 +85,20 @@ export default async function RootLayout({
 								/>
 								<Breadcrumb>
 									<BreadcrumbList>
-										<BreadcrumbItem className="hidden md:block">
-											<BreadcrumbLink href="/">Home</BreadcrumbLink>
-										</BreadcrumbItem>
-										<BreadcrumbItem>
-											<BreadcrumbPage>Dashboard</BreadcrumbPage>
-										</BreadcrumbItem>
+										{buildShellBreadcrumbs(pathname).map((crumb, index, all) => (
+											<Fragment key={crumb.label}>
+												<BreadcrumbItem className={index === 0 ? "hidden md:block" : ""}>
+													{crumb.href ? (
+														<BreadcrumbLink href={crumb.href}>{crumb.label}</BreadcrumbLink>
+													) : (
+														<BreadcrumbPage>{crumb.label}</BreadcrumbPage>
+													)}
+												</BreadcrumbItem>
+												{index < all.length - 1 ? (
+													<BreadcrumbSeparator className={index === 0 ? "hidden md:block" : ""} />
+												) : null}
+											</Fragment>
+										))}
 									</BreadcrumbList>
 								</Breadcrumb>
 							</div>
