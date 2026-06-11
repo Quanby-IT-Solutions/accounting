@@ -22,7 +22,9 @@ const REQUIRED_ACCOUNTS = [
 	["1020", "Cash in Bank", "asset", "debit"],
 	["1100", "Accounts Receivable", "asset", "debit"],
 	["1300", "Inventory", "asset", "debit"],
+	["2000", "Accounts Payable", "liability", "credit"],
 	["2100", "Output VAT Payable", "liability", "credit"],
+	["3100", "Retained Earnings", "equity", "credit"],
 	["4000", "Sales Revenue", "income", "credit"],
 	["4020", "Sales Returns", "contra_income", "debit"],
 	["4030", "Sales Discounts", "contra_income", "debit"],
@@ -84,6 +86,7 @@ function taxType(value: unknown) {
 	if (normalized === "non-vat" || normalized === "non vat" || normalized === "non_vat") {
 		return "non_vat"
 	}
+	if (normalized === "out of scope" || normalized === "out_of_scope") return "out_of_scope"
 	return "vatable"
 }
 
@@ -130,6 +133,8 @@ async function ensureCompanyForUser(
 			"birCertificateOfRegistrationNo",
 			"BIR-2303-QBY-2026"
 		),
+		ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", ""),
+		businessStyle: stringValue(draft, "businessStyle", ""),
 		businessAddress: stringValue(
 			draft,
 			"businessAddress",
@@ -139,6 +144,7 @@ async function ensureCompanyForUser(
 		registeredPhone: stringValue(draft, "registeredPhone", "+63 2 8000 0000"),
 		softwareName: stringValue(draft, "softwareName", "Quanby POS + Accounting"),
 		softwareVersion: stringValue(draft, "softwareVersion", "1.0.0"),
+		complianceNotes: stringValue(draft, "complianceNotes", ""),
 		status: companyStatus(draft.status),
 	}
 
@@ -152,11 +158,14 @@ async function ensureCompanyForUser(
 				"branch_code" = ${company.branchCode},
 				"rdo_code" = ${company.rdoCode},
 				"bir_certificate_of_registration_no" = ${company.birCertificateOfRegistrationNo},
+				"ptu_accreditation_no" = ${company.ptuAccreditationNo},
+				"business_style" = ${company.businessStyle || null},
 				"business_address" = ${company.businessAddress},
 				"registered_email" = ${company.registeredEmail},
 				"registered_phone" = ${company.registeredPhone},
 				"software_name" = ${company.softwareName},
 				"software_version" = ${company.softwareVersion},
+				"compliance_notes" = ${company.complianceNotes || null},
 				"status" = ${company.status}::company_status,
 				"updated_at" = ${now}
 			WHERE "id" = ${existingCompanyId}
@@ -182,11 +191,14 @@ async function ensureCompanyForUser(
 				"branch_code" = ${company.branchCode},
 				"rdo_code" = ${company.rdoCode},
 				"bir_certificate_of_registration_no" = ${company.birCertificateOfRegistrationNo},
+				"ptu_accreditation_no" = ${company.ptuAccreditationNo},
+				"business_style" = ${company.businessStyle || null},
 				"business_address" = ${company.businessAddress},
 				"registered_email" = ${company.registeredEmail},
 				"registered_phone" = ${company.registeredPhone},
 				"software_name" = ${company.softwareName},
 				"software_version" = ${company.softwareVersion},
+				"compliance_notes" = ${company.complianceNotes || null},
 				"status" = ${company.status}::company_status,
 				"updated_at" = ${now}
 			WHERE "id" = ${existingByTin.id}
@@ -208,11 +220,14 @@ async function ensureCompanyForUser(
 				"branch_code",
 				"rdo_code",
 				"bir_certificate_of_registration_no",
+				"ptu_accreditation_no",
+				"business_style",
 				"business_address",
 				"registered_email",
 				"registered_phone",
 				"software_name",
 				"software_version",
+				"compliance_notes",
 				"status",
 				"created_by_id",
 				"created_at",
@@ -225,11 +240,14 @@ async function ensureCompanyForUser(
 				${company.branchCode},
 				${company.rdoCode},
 				${company.birCertificateOfRegistrationNo},
+				${company.ptuAccreditationNo},
+				${company.businessStyle || null},
 				${company.businessAddress},
 				${company.registeredEmail},
 				${company.registeredPhone},
 				${company.softwareName},
 				${company.softwareVersion},
+				${company.complianceNotes || null},
 				${company.status}::company_status,
 				${userId},
 				${now},
