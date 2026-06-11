@@ -1509,6 +1509,147 @@ export const disasterRecoveryTests = createTable(
 )
 
 // ============================================================================
+// BANK RECONCILIATION (task #25)
+// ============================================================================
+
+export const reconciliationSessionStatusEnum = pgEnum("reconciliation_session_status", [
+	"Open",
+	"InReview",
+	"Closed",
+])
+
+export const reconciliationItemSideEnum = pgEnum("reconciliation_item_side", [
+	"Statement",
+	"Book",
+])
+
+export const reconciliationItemSourceEnum = pgEnum("reconciliation_item_source", [
+	"Bank Statement",
+	"Manual",
+	"Treasury",
+	"Payments",
+	"AP",
+	"AR",
+	"Billing",
+	"POS Deposit",
+])
+
+export const reconciliationItemMatchStatusEnum = pgEnum("reconciliation_item_match_status", [
+	"Unmatched",
+	"Matched",
+	"Excepted",
+	"Locked",
+])
+
+export const reconciliationExceptionTypeEnum = pgEnum("reconciliation_exception_type", [
+	"None",
+	"Bank Charge",
+	"Interest",
+	"Duplicate",
+	"Timing Difference",
+	"Missing Book Entry",
+	"Missing Statement Entry",
+	"Correction",
+])
+
+export const reconciliationSessions = createTable(
+	"reconciliation_sessions",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		bankAccountId: t
+			.integer("bank_account_id")
+			.notNull()
+			.references(() => treasuryBankAccounts.id, { onDelete: "cascade" }),
+		period: t.text("period").notNull(),
+		openingBalance: t
+			.numeric("opening_balance", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		statementBalance: t
+			.numeric("statement_balance", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		bookBalance: t.numeric("book_balance", { precision: 16, scale: 2 }).notNull().default("0"),
+		matchedAmount: t
+			.numeric("matched_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		unreconciledAmount: t
+			.numeric("unreconciled_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		variance: t.numeric("variance", { precision: 16, scale: 2 }).notNull().default("0"),
+		tolerance: t.numeric("tolerance", { precision: 16, scale: 2 }).notNull().default("0.05"),
+		status: reconciliationSessionStatusEnum("status").notNull().default("Open"),
+		notes: t.text("notes"),
+		closedAt: t.timestamp("closed_at", { mode: "date" }),
+		closedById: t.text("closed_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("reconciliation_sessions_bank_idx").on(t.bankAccountId),
+		index("reconciliation_sessions_status_idx").on(t.status),
+		index("reconciliation_sessions_period_idx").on(t.period),
+	]
+)
+
+export const reconciliationItems = createTable(
+	"reconciliation_items",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		sessionId: t
+			.integer("session_id")
+			.notNull()
+			.references(() => reconciliationSessions.id, { onDelete: "cascade" }),
+		side: reconciliationItemSideEnum("side").notNull(),
+		sourceModule: reconciliationItemSourceEnum("source_module").notNull().default("Manual"),
+		sourceRef: t.text("source_ref"),
+		transactionDate: t.timestamp("transaction_date", { mode: "date" }).notNull(),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		reference: t.text("reference"),
+		description: t.text("description"),
+		matchStatus: reconciliationItemMatchStatusEnum("match_status").notNull().default("Unmatched"),
+		exceptionType: reconciliationExceptionTypeEnum("exception_type").notNull().default("None"),
+		matchedItemId: t.integer("matched_item_id"),
+		resolutionNotes: t.text("resolution_notes"),
+		lockedAt: t.timestamp("locked_at", { mode: "date" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("reconciliation_items_session_idx").on(t.sessionId),
+		index("reconciliation_items_side_idx").on(t.side),
+		index("reconciliation_items_match_status_idx").on(t.matchStatus),
+		index("reconciliation_items_matched_idx").on(t.matchedItemId),
+	]
+)
+
+export const reconciliationAuditEvents = createTable(
+	"reconciliation_audit_events",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		sessionId: t
+			.integer("session_id")
+			.notNull()
+			.references(() => reconciliationSessions.id, { onDelete: "cascade" }),
+		itemId: t.integer("item_id"),
+		action: t.text("action").notNull(),
+		actorId: t.text("actor_id").references(() => users.id, { onDelete: "set null" }),
+		actorName: t.text("actor_name"),
+		payload: t
+			.jsonb("payload")
+			.$type<Record<string, unknown> | null>()
+			.default(sql`null::jsonb`),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("reconciliation_audit_session_idx").on(t.sessionId),
+		index("reconciliation_audit_action_idx").on(t.action),
+	]
+)
+
+// ============================================================================
 // RELATIONS
 // ============================================================================
 
@@ -1751,6 +1892,14 @@ export const schema = Object.assign(
 		auditLogs,
 		backupJobs,
 		disasterRecoveryTests,
+		reconciliationSessionStatusEnum,
+		reconciliationItemSideEnum,
+		reconciliationItemSourceEnum,
+		reconciliationItemMatchStatusEnum,
+		reconciliationExceptionTypeEnum,
+		reconciliationSessions,
+		reconciliationItems,
+		reconciliationAuditEvents,
 	},
 	relations
 )

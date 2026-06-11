@@ -23,51 +23,71 @@ import {
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
 import {
+	useAutoMatchReconciliationMutation,
 	useCompleteReconciliationSessionMutation,
 	useCreateReconciliationSessionMutation,
+	useExportReconciliationSessionMutation,
+	useImportReconciliationStatementMutation,
+	useManualMatchReconciliationMutation,
+	useReconciliationAuditQuery,
 	useReconciliationItemsQuery,
 	useReconciliationSessionsQuery,
-	useUpdateReconciliationItemMatchStatusMutation,
+	useReopenReconciliationSessionMutation,
+	useResolveReconciliationExceptionMutation,
+	useUnmatchReconciliationMutation,
 	type ReconciliationItem,
 	type ReconciliationSession,
 } from "@/features/reconciliation/api/use-reconciliation"
+import { useTreasuryBankAccountsQuery } from "@/features/treasury/api/use-treasury"
 
 import { RecordModal } from "./components/record-modal"
 
-type ReconciliationTab = "sessions" | "import" | "matching" | "exceptions" | "history"
+type ReconciliationTab = "sessions" | "matching" | "exceptions" | "audit" | "history"
+
+const EXCEPTION_TYPES = [
+	"None",
+	"Bank Charge",
+	"Interest",
+	"Duplicate",
+	"Timing Difference",
+	"Missing Book Entry",
+	"Missing Statement Entry",
+	"Correction",
+] as const
+type ExceptionType = (typeof EXCEPTION_TYPES)[number]
 
 type CreateSessionFormState = {
+	bankAccountId: string
 	period: string
-	dataSource: "Bank Statement" | "GL Extract" | "Treasury Data" | "Manual Entry"
-	entryMode: "csv" | "manual"
-	fileName: string
-	csvContent: string
-	manualItems: ManualItemFormState[]
+	openingBalance: string
+	statementBalance: string
+	tolerance: string
+	notes: string
 }
 
-type ManualItemFormState = {
+type ImportFormState = {
+	fileName: string
+	csvContent: string
+	manualRows: ManualRowState[]
+}
+
+type ManualRowState = {
 	transactionDate: string
 	amount: string
-	externalRef: string
+	reference: string
 	description: string
 }
 
 type ResolutionFormState = {
-	matchStatus: "Matched" | "Flagged"
-	internalRef: string
-	internalSource: "GL" | "Treasury" | "Manual"
-	internalDate: string
+	exceptionType: ExceptionType
 	resolutionNotes: string
 }
 
+type ManualMatchFormState = {
+	bookItemId: string
+}
+
 const ALL_FILTER_VALUE = "__all"
-const DATA_SOURCE_OPTIONS = [
-	"Bank Statement",
-	"GL Extract",
-	"Treasury Data",
-	"Manual Entry",
-] as const
-const INTERNAL_SOURCE_OPTIONS = ["GL", "Treasury", "Manual"] as const
 
 function formatCurrency(value: string | number) {
 	const parsed = typeof value === "number" ? value : Number(value)
@@ -90,24 +110,36 @@ function formatDate(value: string | null | undefined) {
 	})
 }
 
-function formatSessionStatus(status: ReconciliationSession["status"]) {
-	return status === "InProgress" ? "In Progress" : status
+function formatDateTime(value: string | null | undefined) {
+	if (!value) return "—"
+	const parsed = new Date(value)
+	if (Number.isNaN(parsed.getTime())) return value
+	return parsed.toLocaleString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+	})
 }
 
-function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message.trim().length > 0) return error.message
-	return fallback
+function formatSessionStatus(status: ReconciliationSession["status"]) {
+	if (status === "InReview") return "In Review"
+	return status
 }
 
 function getStatusBadgeClass(status: string) {
 	const normalized = status.toLowerCase()
-	if (["completed", "matched"].includes(normalized)) {
+	if (["closed", "matched", "locked"].includes(normalized)) {
 		return "bg-emerald-100 text-emerald-700"
 	}
-	if (["inprogress", "in progress", "partial"].includes(normalized)) {
+	if (["inreview", "in review"].includes(normalized)) {
 		return "bg-sky-100 text-sky-700"
 	}
-	if (["flagged"].includes(normalized)) {
+	if (["open"].includes(normalized)) {
+		return "bg-indigo-100 text-indigo-700"
+	}
+	if (["excepted"].includes(normalized)) {
 		return "bg-violet-100 text-violet-700"
 	}
 	if (["unmatched"].includes(normalized)) {
@@ -116,41 +148,33 @@ function getStatusBadgeClass(status: string) {
 	return "bg-slate-100 text-slate-700"
 }
 
-function getConfidenceBadgeClass(confidence: ReconciliationItem["confidence"]) {
-	if (confidence === "High") return "bg-emerald-100 text-emerald-700"
-	if (confidence === "Medium") return "bg-sky-100 text-sky-700"
-	if (confidence === "Low") return "bg-amber-100 text-amber-800"
-	return "bg-slate-100 text-slate-700"
+function getErrorMessage(error: unknown, fallback: string) {
+	if (error instanceof Error && error.message.trim().length > 0) return error.message
+	return fallback
 }
 
-function buildEmptyManualItem(): ManualItemFormState {
+function buildEmptyManualRow(): ManualRowState {
 	return {
 		transactionDate: new Date().toISOString().slice(0, 10),
 		amount: "0.00",
-		externalRef: "",
+		reference: "",
 		description: "",
 	}
 }
 
-function buildEmptyCreateForm(): CreateSessionFormState {
-	return {
-		period: new Date().toISOString().slice(0, 7),
-		dataSource: "Bank Statement",
-		entryMode: "csv",
-		fileName: "",
-		csvContent: "",
-		manualItems: [buildEmptyManualItem()],
-	}
+function buildEmptyImportForm(): ImportFormState {
+	return { fileName: "", csvContent: "", manualRows: [buildEmptyManualRow()] }
 }
 
-function buildResolutionForm(item: ReconciliationItem): ResolutionFormState {
+function buildEmptyCreateForm(): CreateSessionFormState {
+	const month = new Date().toISOString().slice(0, 7)
 	return {
-		matchStatus: item.matchStatus === "Flagged" ? "Flagged" : "Matched",
-		internalRef: item.internalRef ?? "",
-		internalSource: item.internalSource ?? "Manual",
-		internalDate:
-			item.internalDate ?? item.transactionDate ?? new Date().toISOString().slice(0, 10),
-		resolutionNotes: item.resolutionNotes ?? "",
+		bankAccountId: "",
+		period: month,
+		openingBalance: "0.00",
+		statementBalance: "0.00",
+		tolerance: "0.05",
+		notes: "",
 	}
 }
 
@@ -166,42 +190,70 @@ function EmptyRow({ colSpan, message }: { colSpan: number; message: string }) {
 
 export default function ReconciliationPage() {
 	const [activeTab, setActiveTab] = useState<ReconciliationTab>("sessions")
+	const [statusFilter, setStatusFilter] = useState<string>(ALL_FILTER_VALUE)
 	const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
 	const [sessionSearch, setSessionSearch] = useState("")
 	const [matchingSearch, setMatchingSearch] = useState("")
 	const [exceptionSearch, setExceptionSearch] = useState("")
 	const [historySearch, setHistorySearch] = useState("")
-	const [createForm, setCreateForm] = useState<CreateSessionFormState>(() => buildEmptyCreateForm())
+
+	const [createOpen, setCreateOpen] = useState(false)
+	const [createForm, setCreateForm] = useState<CreateSessionFormState>(buildEmptyCreateForm)
 	const [createError, setCreateError] = useState<string | null>(null)
-	const [resolveModalOpen, setResolveModalOpen] = useState(false)
-	const [selectedItem, setSelectedItem] = useState<ReconciliationItem | null>(null)
-	const [resolutionForm, setResolutionForm] = useState<ResolutionFormState | null>(null)
-	const [resolutionError, setResolutionError] = useState<string | null>(null)
+
+	const [importOpen, setImportOpen] = useState(false)
+	const [importForm, setImportForm] = useState<ImportFormState>(buildEmptyImportForm)
+	const [importError, setImportError] = useState<string | null>(null)
+
+	const [resolveOpen, setResolveOpen] = useState(false)
+	const [resolveItem, setResolveItem] = useState<ReconciliationItem | null>(null)
+	const [resolveForm, setResolveForm] = useState<ResolutionFormState>({
+		exceptionType: "Bank Charge",
+		resolutionNotes: "",
+	})
+	const [resolveError, setResolveError] = useState<string | null>(null)
+
+	const [manualMatchOpen, setManualMatchOpen] = useState(false)
+	const [manualMatchItem, setManualMatchItem] = useState<ReconciliationItem | null>(null)
+	const [manualMatchForm, setManualMatchForm] = useState<ManualMatchFormState>({ bookItemId: "" })
+	const [manualMatchError, setManualMatchError] = useState<string | null>(null)
 
 	const sessionsQuery = useReconciliationSessionsQuery(undefined, true)
 	const sessions = sessionsQuery.data ?? []
-	const currentSession = sessions.find(session => session.id === selectedSessionId) ?? null
+	const bankAccountsQuery = useTreasuryBankAccountsQuery(undefined, true)
+	const bankAccounts = bankAccountsQuery.data ?? []
+	const currentSession =
+		sessions.find(session => session.id === selectedSessionId) ?? null
 	const itemsQuery = useReconciliationItemsQuery(
 		selectedSessionId ? { sessionId: selectedSessionId } : undefined,
 		Boolean(selectedSessionId)
 	)
+	const auditQuery = useReconciliationAuditQuery(selectedSessionId, activeTab === "audit")
 	const currentItems = itemsQuery.data ?? []
+	const auditEvents = auditQuery.data ?? []
 
-	const createSessionMutation = useCreateReconciliationSessionMutation()
-	const completeSessionMutation = useCompleteReconciliationSessionMutation()
-	const updateItemMutation = useUpdateReconciliationItemMatchStatusMutation()
+	const createMutation = useCreateReconciliationSessionMutation()
+	const importMutation = useImportReconciliationStatementMutation()
+	const autoMatchMutation = useAutoMatchReconciliationMutation()
+	const completeMutation = useCompleteReconciliationSessionMutation()
+	const reopenMutation = useReopenReconciliationSessionMutation()
+	const exportMutation = useExportReconciliationSessionMutation()
+	const manualMatchMutation = useManualMatchReconciliationMutation()
+	const unmatchMutation = useUnmatchReconciliationMutation()
+	const resolveMutation = useResolveReconciliationExceptionMutation()
 
 	useEffect(() => {
-		const preferredSession =
-			sessions.find(session => session.status === "InProgress") ?? sessions[0] ?? null
-		if (!preferredSession) {
-			if (selectedSessionId !== null) {
-				setSelectedSessionId(null)
-			}
+		const preferred =
+			sessions.find(s => s.status === "InReview") ??
+			sessions.find(s => s.status === "Open") ??
+			sessions[0] ??
+			null
+		if (!preferred) {
+			if (selectedSessionId !== null) setSelectedSessionId(null)
 			return
 		}
-		if (selectedSessionId === null || !sessions.some(session => session.id === selectedSessionId)) {
-			setSelectedSessionId(preferredSession.id)
+		if (selectedSessionId === null || !sessions.some(s => s.id === selectedSessionId)) {
+			setSelectedSessionId(preferred.id)
 		}
 	}, [selectedSessionId, sessions])
 
@@ -209,84 +261,74 @@ export default function ReconciliationPage() {
 	const isInitialLoading = sessionsQuery.isLoading && sessions.length === 0
 
 	const summaryMetrics = useMemo(() => {
-		const inProgressSessions = sessions.filter(session => session.status === "InProgress")
-		const completedSessions = sessions.filter(session => session.status === "Completed")
+		const open = sessions.filter(s => s.status === "Open")
+		const inReview = sessions.filter(s => s.status === "InReview")
+		const closed = sessions.filter(s => s.status === "Closed")
+		const variance = sessions.filter(s => !s.withinTolerance && s.status !== "Closed")
+		const exceptionHeavy = sessions.filter(s => s.exceptionHeavy)
 		return {
-			inProgressSessions: inProgressSessions.length,
-			completedSessions: completedSessions.length,
-			unresolvedItems: inProgressSessions.reduce(
-				(sum, session) => sum + session.unmatchedItems + session.partialItems,
+			openSessions: open.length,
+			inReviewSessions: inReview.length,
+			closedSessions: closed.length,
+			varianceSessions: variance.length,
+			exceptionHeavySessions: exceptionHeavy.length,
+			unresolvedItems: sessions.reduce(
+				(sum, s) => sum + s.unmatchedItems + s.exceptionItems,
 				0
 			),
-			flaggedItems: sessions.reduce((sum, session) => sum + session.flaggedItems, 0),
 		}
 	}, [sessions])
 
-	const currentSessionMetrics = useMemo(() => {
-		if (!currentSession) {
-			return {
-				totalItems: 0,
-				resolvedItems: 0,
-				exceptionItems: 0,
-				completionRate: 0,
-			}
-		}
-		return {
-			totalItems: currentSession.totalItems,
-			resolvedItems: currentSession.resolvedItems,
-			exceptionItems: currentSession.unmatchedItems + currentSession.partialItems,
-			completionRate: currentSession.completionRate,
-		}
-	}, [currentSession])
-
 	const filteredSessions = useMemo(() => {
 		const search = sessionSearch.trim().toLowerCase()
-		if (!search) return sessions
-		return sessions.filter(session =>
-			[
-				session.period,
-				session.dataSource,
-				formatSessionStatus(session.status),
-				session.completedByName ?? "",
-			]
-				.join(" ")
-				.toLowerCase()
-				.includes(search)
-		)
-	}, [sessionSearch, sessions])
+		return sessions
+			.filter(s => {
+				if (statusFilter === ALL_FILTER_VALUE) return true
+				if (statusFilter === "Variance") return !s.withinTolerance && s.status !== "Closed"
+				if (statusFilter === "ExceptionHeavy") return s.exceptionHeavy
+				return s.status === statusFilter
+			})
+			.filter(s => {
+				if (!search) return true
+				return [s.period, s.bankAccountName, s.bankName ?? "", formatSessionStatus(s.status)]
+					.join(" ")
+					.toLowerCase()
+					.includes(search)
+			})
+	}, [sessionSearch, sessions, statusFilter])
 
 	const matchedItems = useMemo(() => {
-		const rows = currentItems.filter(item => item.internalRef && item.matchStatus !== "Unmatched")
+		const rows = currentItems.filter(
+			item => item.matchStatus === "Matched" || item.matchStatus === "Locked"
+		)
 		const search = matchingSearch.trim().toLowerCase()
 		if (!search) return rows
 		return rows.filter(item =>
-			[
-				item.externalRef ?? "",
-				item.internalRef ?? "",
-				item.description ?? "",
-				item.confidence ?? "",
-			]
+			[item.reference ?? "", item.description ?? "", item.sourceRef ?? ""]
 				.join(" ")
 				.toLowerCase()
 				.includes(search)
 		)
 	}, [currentItems, matchingSearch])
 
+	const unmatchedBookItems = useMemo(
+		() =>
+			currentItems.filter(item => item.side === "Book" && item.matchStatus === "Unmatched"),
+		[currentItems]
+	)
+
 	const exceptionItems = useMemo(() => {
 		const rows = currentItems.filter(
-			item =>
-				item.matchStatus === "Unmatched" ||
-				item.matchStatus === "Partial" ||
-				item.matchStatus === "Flagged"
+			item => item.matchStatus === "Unmatched" || item.matchStatus === "Excepted"
 		)
 		const search = exceptionSearch.trim().toLowerCase()
 		if (!search) return rows
 		return rows.filter(item =>
 			[
-				item.externalRef ?? "",
-				item.internalRef ?? "",
+				item.reference ?? "",
 				item.description ?? "",
 				item.resolutionNotes ?? "",
+				item.exceptionType,
 			]
 				.join(" ")
 				.toLowerCase()
@@ -295,177 +337,270 @@ export default function ReconciliationPage() {
 	}, [currentItems, exceptionSearch])
 
 	const historySessions = useMemo(() => {
-		const rows = sessions.filter(session => session.status === "Completed")
+		const rows = sessions.filter(s => s.status === "Closed")
 		const search = historySearch.trim().toLowerCase()
 		if (!search) return rows
-		return rows.filter(session =>
-			[session.period, session.dataSource, session.completedByName ?? ""]
+		return rows.filter(s =>
+			[s.period, s.bankAccountName, s.closedByName ?? ""]
 				.join(" ")
 				.toLowerCase()
 				.includes(search)
 		)
 	}, [historySearch, sessions])
 
-	function selectSession(session: ReconciliationSession) {
-		setSelectedSessionId(session.id)
-		if (session.status === "Completed") {
-			setActiveTab("history")
-			return
-		}
-		setActiveTab("matching")
+	function openCreateModal() {
+		setCreateForm(buildEmptyCreateForm())
+		setCreateError(null)
+		setCreateOpen(true)
 	}
 
-	function openResolveItemModal(item: ReconciliationItem) {
-		setSelectedItem(item)
-		setResolutionForm(buildResolutionForm(item))
-		setResolutionError(null)
-		setResolveModalOpen(true)
+	function openImportModal() {
+		setImportForm(buildEmptyImportForm())
+		setImportError(null)
+		setImportOpen(true)
 	}
 
-	function updateManualItem(index: number, field: keyof ManualItemFormState, value: string) {
-		setCreateForm(prev => ({
+	function openResolveModal(item: ReconciliationItem) {
+		setResolveItem(item)
+		setResolveForm({
+			exceptionType:
+				(item.exceptionType === "None"
+					? "Bank Charge"
+					: (item.exceptionType as ExceptionType)) ?? "Bank Charge",
+			resolutionNotes: item.resolutionNotes ?? "",
+		})
+		setResolveError(null)
+		setResolveOpen(true)
+	}
+
+	function openManualMatchModal(item: ReconciliationItem) {
+		setManualMatchItem(item)
+		setManualMatchForm({ bookItemId: "" })
+		setManualMatchError(null)
+		setManualMatchOpen(true)
+	}
+
+	function updateManualRow(index: number, field: keyof ManualRowState, value: string) {
+		setImportForm(prev => ({
 			...prev,
-			manualItems: prev.manualItems.map((item, itemIndex) =>
-				itemIndex === index ? { ...item, [field]: value } : item
+			manualRows: prev.manualRows.map((row, i) =>
+				i === index ? { ...row, [field]: value } : row
 			),
 		}))
 	}
 
-	function addManualItemRow() {
-		setCreateForm(prev => ({ ...prev, manualItems: [...prev.manualItems, buildEmptyManualItem()] }))
+	function addManualRow() {
+		setImportForm(prev => ({ ...prev, manualRows: [...prev.manualRows, buildEmptyManualRow()] }))
 	}
 
-	function removeManualItemRow(index: number) {
-		setCreateForm(prev => ({
+	function removeManualRow(index: number) {
+		setImportForm(prev => ({
 			...prev,
-			manualItems:
-				prev.manualItems.length === 1
-					? [buildEmptyManualItem()]
-					: prev.manualItems.filter((_, itemIndex) => itemIndex !== index),
+			manualRows:
+				prev.manualRows.length === 1
+					? [buildEmptyManualRow()]
+					: prev.manualRows.filter((_, i) => i !== index),
 		}))
 	}
 
 	async function handleReadImportFile(file: File) {
 		try {
 			const csvContent = await file.text()
-			setCreateForm(prev => ({
-				...prev,
-				entryMode: "csv",
-				fileName: file.name,
-				csvContent,
-			}))
-			setCreateError(null)
+			setImportForm(prev => ({ ...prev, fileName: file.name, csvContent }))
+			setImportError(null)
 		} catch (error) {
-			setCreateError(getErrorMessage(error, "Unable to read the selected CSV file."))
+			setImportError(getErrorMessage(error, "Unable to read the CSV file."))
 		}
 	}
 
+	function selectSession(session: ReconciliationSession) {
+		setSelectedSessionId(session.id)
+		setActiveTab(session.status === "Closed" ? "history" : "matching")
+	}
+
 	async function handleCreateSession() {
-		if (!createForm.period.trim()) {
-			setCreateError("Set the reconciliation period before creating the session.")
+		const bankAccountId = Number(createForm.bankAccountId)
+		if (!Number.isFinite(bankAccountId) || bankAccountId <= 0) {
+			setCreateError("Select a bank account.")
+			return
+		}
+		if (!/^\d{4}-\d{2}$/.test(createForm.period.trim())) {
+			setCreateError("Period must be in YYYY-MM format.")
 			return
 		}
 
-		const manualItems = createForm.manualItems.filter(item =>
-			[item.transactionDate, item.amount, item.externalRef, item.description].some(
+		try {
+			setCreateError(null)
+			const created = await createMutation.mutateAsync({
+				bankAccountId,
+				period: createForm.period.trim(),
+				openingBalance: createForm.openingBalance.trim() || undefined,
+				statementBalance: createForm.statementBalance.trim() || undefined,
+				tolerance: createForm.tolerance.trim() || undefined,
+				notes: createForm.notes.trim() || undefined,
+			})
+			toast.success(
+				`Reconciliation session for ${created.bankAccountName} (${created.period}) opened.`
+			)
+			setSelectedSessionId(created.id)
+			setCreateOpen(false)
+			setActiveTab("matching")
+		} catch (error) {
+			setCreateError(
+				getErrorMessage(error, "Unable to open the reconciliation session.")
+			)
+		}
+	}
+
+	async function handleImportStatement() {
+		if (!currentSession) {
+			setImportError("Select a session first.")
+			return
+		}
+		const manualRows = importForm.manualRows.filter(row =>
+			[row.transactionDate, row.amount, row.reference, row.description].some(
 				value => value.trim().length > 0
 			)
 		)
 
-		if (createForm.entryMode === "csv" && !createForm.csvContent.trim()) {
-			setCreateError("Upload a CSV extract to start a file-based reconciliation session.")
+		if (!importForm.csvContent.trim() && manualRows.length === 0) {
+			setImportError("Upload a CSV file or enter at least one statement row.")
 			return
 		}
 
-		if (createForm.entryMode === "manual") {
-			if (manualItems.length === 0) {
-				setCreateError("Add at least one manual reconciliation item.")
-				return
-			}
-			if (
-				manualItems.some(
-					item =>
-						!item.transactionDate ||
-						!Number.isFinite(Number(item.amount)) ||
-						Number(item.amount) <= 0
-				)
-			) {
-				setCreateError("Each manual row needs a valid transaction date and amount.")
-				return
-			}
-		}
-
 		try {
-			setCreateError(null)
-			const session = await createSessionMutation.mutateAsync({
-				period: createForm.period.trim(),
-				dataSource: createForm.dataSource,
-				entryMode: createForm.entryMode,
-				fileName: createForm.entryMode === "csv" ? createForm.fileName || undefined : undefined,
-				csvContent:
-					createForm.entryMode === "csv" ? createForm.csvContent.trim() || undefined : undefined,
-				manualItems:
-					createForm.entryMode === "manual"
-						? manualItems.map(item => ({
-								transactionDate: item.transactionDate,
-								amount: Number(item.amount).toFixed(2),
-								externalRef: item.externalRef.trim() || undefined,
-								description: item.description.trim() || undefined,
+			setImportError(null)
+			await importMutation.mutateAsync({
+				sessionId: currentSession.id,
+				fileName: importForm.fileName || undefined,
+				csvContent: importForm.csvContent.trim() || undefined,
+				items:
+					manualRows.length > 0
+						? manualRows.map(row => ({
+								transactionDate: row.transactionDate,
+								amount: Number(row.amount).toFixed(2),
+								reference: row.reference.trim() || undefined,
+								description: row.description.trim() || undefined,
 							}))
 						: undefined,
 			})
-			toast.success(`Reconciliation session for ${session.period} created.`)
-			setCreateForm(buildEmptyCreateForm())
-			setSelectedSessionId(session.id)
-			setActiveTab("matching")
+			toast.success("Statement items imported.")
+			setImportOpen(false)
 		} catch (error) {
-			setCreateError(getErrorMessage(error, "Unable to create the reconciliation session."))
+			setImportError(getErrorMessage(error, "Unable to import the statement."))
+		}
+	}
+
+	async function handleAutoMatch() {
+		if (!currentSession) return
+		try {
+			await autoMatchMutation.mutateAsync({ sessionId: currentSession.id })
+			toast.success("Auto-match completed.")
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Auto-match failed."))
 		}
 	}
 
 	async function handleCompleteSession(session: ReconciliationSession) {
-		if (!window.confirm(`Complete reconciliation session for ${session.period}?`)) return
-
+		if (
+			!window.confirm(
+				`Close reconciliation for ${session.bankAccountName} • ${session.period}? Matched items will be locked.`
+			)
+		) {
+			return
+		}
 		try {
-			await completeSessionMutation.mutateAsync({ id: session.id })
-			toast.success(`Reconciliation session ${session.period} marked complete.`)
-			setActiveTab("history")
+			await completeMutation.mutateAsync({ id: session.id })
+			toast.success(`Session ${session.period} closed and matched items locked.`)
 		} catch (error) {
-			toast.error(getErrorMessage(error, "Unable to complete the reconciliation session."))
+			toast.error(getErrorMessage(error, "Unable to close the session."))
 		}
 	}
 
-	async function handleResolveItem() {
-		if (!selectedItem || !resolutionForm) return
-		if (resolutionForm.matchStatus === "Matched" && !resolutionForm.internalRef.trim()) {
-			setResolutionError("Provide the internal record reference for the manual match.")
+	async function handleExport(session: ReconciliationSession) {
+		try {
+			const result = await exportMutation.mutateAsync({ id: session.id })
+			const blob = new Blob([result.content], { type: result.contentType })
+			const url = URL.createObjectURL(blob)
+			const link = document.createElement("a")
+			link.href = url
+			link.download = result.fileName
+			document.body.appendChild(link)
+			link.click()
+			document.body.removeChild(link)
+			URL.revokeObjectURL(url)
+			toast.success(`Exported ${result.fileName}.`)
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Unable to export the session."))
+		}
+	}
+
+	async function handleReopen(session: ReconciliationSession) {
+		if (!window.confirm(`Reopen ${session.period}? Locked items will be returned to matched.`)) {
 			return
 		}
-		if (resolutionForm.matchStatus === "Flagged" && !resolutionForm.resolutionNotes.trim()) {
-			setResolutionError("Document the exception or GL adjustment note before flagging the item.")
+		try {
+			await reopenMutation.mutateAsync({ id: session.id })
+			toast.success(`Session ${session.period} reopened.`)
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Unable to reopen the session."))
+		}
+	}
+
+	async function handleManualMatch() {
+		if (!currentSession || !manualMatchItem) return
+		const bookItemId = Number(manualMatchForm.bookItemId)
+		if (!Number.isFinite(bookItemId) || bookItemId <= 0) {
+			setManualMatchError("Pick a book-side item to match against.")
 			return
 		}
 
 		try {
-			setResolutionError(null)
-			await updateItemMutation.mutateAsync({
-				id: selectedItem.id,
-				matchStatus: resolutionForm.matchStatus,
-				internalRef: resolutionForm.internalRef.trim() || undefined,
-				internalSource: resolutionForm.internalSource,
-				internalDate: resolutionForm.internalDate || undefined,
-				resolutionNotes: resolutionForm.resolutionNotes.trim() || undefined,
+			setManualMatchError(null)
+			await manualMatchMutation.mutateAsync({
+				sessionId: currentSession.id,
+				statementItemId: manualMatchItem.id,
+				bookItemId,
+			})
+			toast.success("Items matched manually.")
+			setManualMatchOpen(false)
+			setManualMatchItem(null)
+		} catch (error) {
+			setManualMatchError(getErrorMessage(error, "Unable to match the items."))
+		}
+	}
+
+	async function handleUnmatch(item: ReconciliationItem) {
+		try {
+			await unmatchMutation.mutateAsync({ itemId: item.id })
+			toast.success("Items unmatched.")
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Unable to unmatch the item."))
+		}
+	}
+
+	async function handleResolveException() {
+		if (!resolveItem) return
+		if (!resolveForm.resolutionNotes.trim()) {
+			setResolveError("Resolution notes are required.")
+			return
+		}
+		try {
+			setResolveError(null)
+			await resolveMutation.mutateAsync({
+				itemId: resolveItem.id,
+				exceptionType: resolveForm.exceptionType,
+				resolutionNotes: resolveForm.resolutionNotes.trim(),
 			})
 			toast.success(
-				resolutionForm.matchStatus === "Matched"
-					? "Reconciliation item resolved and matched."
-					: "Reconciliation item flagged for follow-up."
+				resolveForm.exceptionType === "None"
+					? "Exception cleared."
+					: `Exception recorded as ${resolveForm.exceptionType}.`
 			)
-			setResolveModalOpen(false)
-			setSelectedItem(null)
-			setResolutionForm(null)
+			setResolveOpen(false)
+			setResolveItem(null)
 		} catch (error) {
-			setResolutionError(getErrorMessage(error, "Unable to update the reconciliation item."))
+			setResolveError(getErrorMessage(error, "Unable to record the exception."))
 		}
 	}
 
@@ -473,7 +608,7 @@ export default function ReconciliationPage() {
 		return (
 			<PsmsModulePage
 				title="Reconciliation"
-				description="Import external datasets, auto-match records, clear exceptions, and complete month-end reconciliation sessions."
+				description="Match bank statements to book transactions, resolve exceptions, and close reconciliation sessions."
 			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
@@ -483,16 +618,34 @@ export default function ReconciliationPage() {
 	return (
 		<PsmsModulePage
 			title="Reconciliation"
-			description="Import external datasets, auto-match records, clear exceptions, and complete month-end reconciliation sessions."
+			description="Match bank statements to book transactions, resolve exceptions, and close reconciliation sessions."
 			headerChildren={
 				<div className="flex flex-wrap gap-2">
 					<Button variant="outline" onClick={() => setActiveTab("sessions")}>
 						View Sessions
 					</Button>
-					<Button onClick={() => setActiveTab("import")}>New Session</Button>
-					{currentSession?.status === "InProgress" ? (
-						<Button variant="outline" onClick={() => handleCompleteSession(currentSession)}>
-							Validate &amp; Complete
+					<Button onClick={openCreateModal}>New Session</Button>
+					{currentSession && currentSession.status !== "Closed" ? (
+						<>
+							<Button variant="outline" onClick={openImportModal}>
+								Import Statement
+							</Button>
+							<Button variant="outline" onClick={handleAutoMatch}>
+								Run Auto-Match
+							</Button>
+							<Button onClick={() => handleCompleteSession(currentSession)}>
+								Validate &amp; Close
+							</Button>
+						</>
+					) : null}
+					{currentSession?.status === "Closed" ? (
+						<Button variant="outline" onClick={() => handleReopen(currentSession)}>
+							Reopen Session
+						</Button>
+					) : null}
+					{currentSession ? (
+						<Button variant="outline" onClick={() => handleExport(currentSession)}>
+							Export CSV
 						</Button>
 					) : null}
 				</div>
@@ -505,14 +658,16 @@ export default function ReconciliationPage() {
 					</div>
 				) : null}
 
-				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+					<ModuleMetricCard label="Open" value={summaryMetrics.openSessions} />
+					<ModuleMetricCard label="In Review" value={summaryMetrics.inReviewSessions} />
+					<ModuleMetricCard label="Closed" value={summaryMetrics.closedSessions} />
+					<ModuleMetricCard label="Variance" value={summaryMetrics.varianceSessions} />
 					<ModuleMetricCard
-						label="In Progress Sessions"
-						value={summaryMetrics.inProgressSessions}
+						label="Exception-Heavy"
+						value={summaryMetrics.exceptionHeavySessions}
 					/>
-					<ModuleMetricCard label="Completed Sessions" value={summaryMetrics.completedSessions} />
 					<ModuleMetricCard label="Open Exceptions" value={summaryMetrics.unresolvedItems} />
-					<ModuleMetricCard label="Flagged Items" value={summaryMetrics.flaggedItems} />
 				</div>
 
 				{currentSession ? (
@@ -520,10 +675,11 @@ export default function ReconciliationPage() {
 						<div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
 							<div>
 								<h3 className="text-base font-semibold">
-									Current Session • {currentSession.period}
+									{currentSession.bankAccountName} • {currentSession.period}
 								</h3>
 								<p className="text-muted-foreground mt-1 text-sm">
-									{currentSession.dataSource} imported on {formatDate(currentSession.importDate)}.
+									{currentSession.bankName ?? "—"} • Tolerance{" "}
+									{formatCurrency(currentSession.tolerance)}
 								</p>
 							</div>
 							<div className="flex flex-wrap items-center gap-2">
@@ -532,18 +688,42 @@ export default function ReconciliationPage() {
 								>
 									{formatSessionStatus(currentSession.status)}
 								</span>
-								<span className="text-muted-foreground text-sm">
-									{currentSession.resolvedItems}/{currentSession.totalItems} resolved
-								</span>
+								{!currentSession.withinTolerance && currentSession.status !== "Closed" ? (
+									<span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-700">
+										Variance &gt; Tolerance
+									</span>
+								) : null}
+								{currentSession.exceptionHeavy ? (
+									<span className="rounded-full bg-violet-100 px-2 py-1 text-xs font-semibold text-violet-700">
+										Exception-Heavy
+									</span>
+								) : null}
 							</div>
 						</div>
-						<div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-							<ModuleMetricCard label="Session Items" value={currentSessionMetrics.totalItems} />
-							<ModuleMetricCard label="Resolved" value={currentSessionMetrics.resolvedItems} />
-							<ModuleMetricCard label="Exceptions" value={currentSessionMetrics.exceptionItems} />
+						<div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
 							<ModuleMetricCard
-								label="Completion Rate"
-								value={`${currentSessionMetrics.completionRate.toFixed(2)}%`}
+								label="Opening Balance"
+								value={formatCurrency(currentSession.openingBalance)}
+							/>
+							<ModuleMetricCard
+								label="Statement Balance"
+								value={formatCurrency(currentSession.statementBalance)}
+							/>
+							<ModuleMetricCard
+								label="Book Balance"
+								value={formatCurrency(currentSession.bookBalance)}
+							/>
+							<ModuleMetricCard
+								label="Matched Amount"
+								value={formatCurrency(currentSession.matchedAmount)}
+							/>
+							<ModuleMetricCard
+								label="Unreconciled"
+								value={formatCurrency(currentSession.unreconciledAmount)}
+							/>
+							<ModuleMetricCard
+								label="Variance"
+								value={formatCurrency(currentSession.variance)}
 							/>
 						</div>
 					</div>
@@ -552,9 +732,9 @@ export default function ReconciliationPage() {
 				<Tabs value={activeTab} onValueChange={value => setActiveTab(value as ReconciliationTab)}>
 					<TabsList className="border-border/70 bg-muted/30 flex h-auto flex-wrap gap-1 rounded-xl border p-1.5">
 						<TabsTrigger value="sessions">Sessions</TabsTrigger>
-						<TabsTrigger value="import">Import</TabsTrigger>
 						<TabsTrigger value="matching">Matching</TabsTrigger>
 						<TabsTrigger value="exceptions">Exceptions</TabsTrigger>
+						<TabsTrigger value="audit">Audit Trail</TabsTrigger>
 						<TabsTrigger value="history">History</TabsTrigger>
 					</TabsList>
 
@@ -565,20 +745,36 @@ export default function ReconciliationPage() {
 									value={sessionSearch}
 									onChange={event => setSessionSearch(event.target.value)}
 									placeholder="Search reconciliation sessions"
-									className="md:col-span-3"
+									className="md:col-span-2"
 								/>
-								<Button onClick={() => setActiveTab("import")}>Start New Session</Button>
+								<Select
+									value={statusFilter}
+									onValueChange={value => setStatusFilter(value ?? ALL_FILTER_VALUE)}
+								>
+									<SelectTrigger>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={ALL_FILTER_VALUE}>All Statuses</SelectItem>
+										<SelectItem value="Open">Open</SelectItem>
+										<SelectItem value="InReview">In Review</SelectItem>
+										<SelectItem value="Closed">Closed</SelectItem>
+										<SelectItem value="Variance">Variance</SelectItem>
+										<SelectItem value="ExceptionHeavy">Exception-Heavy</SelectItem>
+									</SelectContent>
+								</Select>
+								<Button onClick={openCreateModal}>Open New Session</Button>
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="w-full min-w-210 border-collapse text-sm">
+								<table className="w-full min-w-240 border-collapse text-sm">
 									<thead>
 										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+											<th className="px-4 py-3">Bank Account</th>
 											<th className="px-4 py-3">Period</th>
-											<th className="px-4 py-3">Data Source</th>
-											<th className="px-4 py-3">Imported</th>
 											<th className="px-4 py-3">Status</th>
-											<th className="px-4 py-3">Resolved</th>
+											<th className="px-4 py-3">Variance</th>
+											<th className="px-4 py-3">Matched</th>
 											<th className="px-4 py-3">Exceptions</th>
 											<th className="px-4 py-3 text-right">Actions</th>
 										</tr>
@@ -592,9 +788,13 @@ export default function ReconciliationPage() {
 										) : (
 											filteredSessions.map(session => (
 												<tr key={session.id} className="border-t">
+													<td className="px-4 py-3">
+														<div className="font-medium">{session.bankAccountName}</div>
+														<div className="text-muted-foreground text-xs">
+															{session.bankName ?? "—"}
+														</div>
+													</td>
 													<td className="px-4 py-3 font-medium">{session.period}</td>
-													<td className="px-4 py-3">{session.dataSource}</td>
-													<td className="px-4 py-3">{formatDate(session.importDate)}</td>
 													<td className="px-4 py-3">
 														<span
 															className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(session.status)}`}
@@ -602,20 +802,19 @@ export default function ReconciliationPage() {
 															{formatSessionStatus(session.status)}
 														</span>
 													</td>
+													<td className="px-4 py-3">{formatCurrency(session.variance)}</td>
 													<td className="px-4 py-3">
-														{session.resolvedItems}/{session.totalItems}
+														{session.matchedItems}/{session.totalItems}
 													</td>
-													<td className="px-4 py-3">
-														{session.unmatchedItems + session.partialItems}
-													</td>
+													<td className="px-4 py-3">{session.exceptionItems}</td>
 													<td className="px-4 py-3 text-right">
 														<div className="flex justify-end gap-2">
 															<Button variant="outline" onClick={() => selectSession(session)}>
 																Open
 															</Button>
-															{session.status === "InProgress" ? (
+															{session.status !== "Closed" ? (
 																<Button onClick={() => handleCompleteSession(session)}>
-																	Complete
+																	Close
 																</Button>
 															) : null}
 														</div>
@@ -629,250 +828,244 @@ export default function ReconciliationPage() {
 						</div>
 					</TabsContent>
 
-					<TabsContent value="import" className="space-y-4 pt-3">
-						<div className="bg-card rounded-xl border p-4">
-							<div className="mb-4">
-								<h3 className="text-base font-semibold">Start Reconciliation Session</h3>
-								<p className="text-muted-foreground mt-1 text-sm">
-									Create a new reconciliation batch using a CSV extract or manual line entry.
-								</p>
-							</div>
-							<div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
-								<div className="space-y-4">
-									<div className="grid gap-3 md:grid-cols-2">
-										<div className="space-y-1.5">
-											<Label>Period</Label>
-											<Input
-												value={createForm.period}
-												onChange={event =>
-													setCreateForm(prev => ({ ...prev, period: event.target.value }))
-												}
-												placeholder="2026-04"
-											/>
-										</div>
-										<div className="space-y-1.5">
-											<Label>Data Source</Label>
-											<Select
-												value={createForm.dataSource}
-												onValueChange={value =>
-													setCreateForm(prev => ({
-														...prev,
-														dataSource:
-															(value as CreateSessionFormState["dataSource"]) ?? prev.dataSource,
-													}))
-												}
-											>
-												<SelectTrigger>
-													<SelectValue />
-												</SelectTrigger>
-												<SelectContent>
-													{DATA_SOURCE_OPTIONS.map(option => (
-														<SelectItem key={option} value={option}>
-															{option}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
-										</div>
-									</div>
-
-									<div className="space-y-1.5">
-										<Label>Entry Mode</Label>
-										<Select
-											value={createForm.entryMode}
-											onValueChange={value =>
-												setCreateForm(prev => ({
-													...prev,
-													entryMode:
-														(value as CreateSessionFormState["entryMode"]) ?? prev.entryMode,
-												}))
-											}
-										>
-											<SelectTrigger>
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent>
-												<SelectItem value="csv">CSV Import</SelectItem>
-												<SelectItem value="manual">Manual Entry</SelectItem>
-											</SelectContent>
-										</Select>
-									</div>
-
-									{createForm.entryMode === "csv" ? (
-										<div className="space-y-3 rounded-xl border border-dashed p-4">
-											<div className="space-y-1.5">
-												<Label>CSV Extract</Label>
-												<Input
-													type="file"
-													accept=".csv,text/csv"
-													onChange={async event => {
-														const file = event.target.files?.[0]
-														if (!file) return
-														await handleReadImportFile(file)
-													}}
-												/>
-											</div>
-											<p className="text-muted-foreground text-sm">
-												{createForm.fileName
-													? `Loaded ${createForm.fileName}. The service will parse date, description, amount, and reference columns.`
-													: "Upload a CSV bank statement, GL extract, or treasury file."}
-											</p>
-										</div>
-									) : (
-										<div className="space-y-3 rounded-xl border border-dashed p-4">
-											<div className="flex items-center justify-between">
-												<div>
-													<h4 className="font-medium">Manual Reconciliation Lines</h4>
-													<p className="text-muted-foreground text-sm">
-														Capture the external date, amount, and reference when no file is
-														available.
-													</p>
-												</div>
-												<Button variant="outline" onClick={addManualItemRow}>
-													Add Row
-												</Button>
-											</div>
-											<div className="space-y-4">
-												{createForm.manualItems.map((item, index) => (
-													<div
-														key={`${index}-${item.transactionDate}`}
-														className="grid gap-3 md:grid-cols-4"
-													>
-														<div className="space-y-1.5">
-															<Label>Date</Label>
-															<Input
-																type="date"
-																value={item.transactionDate}
-																onChange={event =>
-																	updateManualItem(index, "transactionDate", event.target.value)
-																}
-															/>
-														</div>
-														<div className="space-y-1.5">
-															<Label>Amount</Label>
-															<Input
-																type="number"
-																step="0.01"
-																value={item.amount}
-																onChange={event =>
-																	updateManualItem(index, "amount", event.target.value)
-																}
-															/>
-														</div>
-														<div className="space-y-1.5">
-															<Label>Reference</Label>
-															<Input
-																value={item.externalRef}
-																onChange={event =>
-																	updateManualItem(index, "externalRef", event.target.value)
-																}
-																placeholder="CHK-1042"
-															/>
-														</div>
-														<div className="space-y-1.5">
-															<Label>Description</Label>
-															<div className="flex gap-2">
-																<Input
-																	value={item.description}
-																	onChange={event =>
-																		updateManualItem(index, "description", event.target.value)
-																	}
-																	placeholder="Deposit in transit"
-																/>
-																<Button
-																	variant="outline"
-																	onClick={() => removeManualItemRow(index)}
-																>
-																	Remove
-																</Button>
-															</div>
-														</div>
-													</div>
-												))}
-											</div>
-										</div>
-									)}
-								</div>
-
-								<div className="space-y-4 rounded-xl border p-4">
-									<h4 className="font-medium">Implementation Notes</h4>
-									<ul className="text-muted-foreground list-disc space-y-2 pl-5 text-sm">
-										<li>
-											Auto-matching compares amount, transaction date, and normalized reference.
-										</li>
-										<li>Exact matches land as Matched; partial signal overlap lands as Partial.</li>
-										<li>Validation blocks completion until every item is Matched or Flagged.</li>
-									</ul>
-									<Button className="w-full" onClick={handleCreateSession}>
-										Create Reconciliation Session
-									</Button>
-								</div>
-							</div>
-
-							{createError ? (
-								<div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-									{createError}
-								</div>
-							) : null}
-						</div>
-					</TabsContent>
-
 					<TabsContent value="matching" className="space-y-4 pt-3">
 						<div className="bg-card rounded-xl border p-4">
 							<ModuleSearchFilterRow>
 								<Input
 									value={matchingSearch}
 									onChange={event => setMatchingSearch(event.target.value)}
-									placeholder="Search matched or partial items"
+									placeholder="Search matched or pending items"
+									className="md:col-span-2"
+								/>
+								{currentSession && currentSession.status !== "Closed" ? (
+									<>
+										<Button variant="outline" onClick={openImportModal}>
+											Import Statement
+										</Button>
+										<Button onClick={handleAutoMatch}>Run Auto-Match</Button>
+									</>
+								) : null}
+							</ModuleSearchFilterRow>
+
+							<div className="grid gap-4 lg:grid-cols-2">
+								<ModuleTableShell>
+									<div className="border-b px-4 py-2 text-xs font-semibold tracking-wide uppercase">
+										Statement Items
+									</div>
+									<table className="w-full border-collapse text-sm">
+										<thead>
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+												<th className="px-4 py-3">Date</th>
+												<th className="px-4 py-3">Ref</th>
+												<th className="px-4 py-3">Amount</th>
+												<th className="px-4 py-3">Status</th>
+												<th className="px-4 py-3 text-right">Action</th>
+											</tr>
+										</thead>
+										<tbody>
+											{!currentSession ? (
+												<EmptyRow colSpan={5} message="Select or create a session first." />
+											) : currentItems.filter(i => i.side === "Statement").length === 0 ? (
+												<EmptyRow colSpan={5} message="No statement items imported yet." />
+											) : (
+												currentItems
+													.filter(i => i.side === "Statement")
+													.map(item => (
+														<tr key={item.id} className="border-t">
+															<td className="px-4 py-3">{formatDate(item.transactionDate)}</td>
+															<td className="px-4 py-3 font-mono text-xs">
+																{item.reference ?? "—"}
+															</td>
+															<td className="px-4 py-3 font-semibold">
+																{formatCurrency(item.amount)}
+															</td>
+															<td className="px-4 py-3">
+																<span
+																	className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
+																>
+																	{item.matchStatus}
+																</span>
+															</td>
+															<td className="px-4 py-3 text-right">
+																{item.matchStatus === "Unmatched" &&
+																currentSession.status !== "Closed" ? (
+																	<Button
+																		variant="outline"
+																		onClick={() => openManualMatchModal(item)}
+																	>
+																		Match
+																	</Button>
+																) : item.matchStatus === "Matched" &&
+																	currentSession.status !== "Closed" ? (
+																	<Button
+																		variant="outline"
+																		onClick={() => handleUnmatch(item)}
+																	>
+																		Unmatch
+																	</Button>
+																) : item.matchStatus === "Locked" ? (
+																	<span className="text-muted-foreground text-xs">
+																		Locked
+																	</span>
+																) : null}
+															</td>
+														</tr>
+													))
+											)}
+										</tbody>
+									</table>
+								</ModuleTableShell>
+
+								<ModuleTableShell>
+									<div className="border-b px-4 py-2 text-xs font-semibold tracking-wide uppercase">
+										Book Items
+									</div>
+									<table className="w-full border-collapse text-sm">
+										<thead>
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+												<th className="px-4 py-3">Date</th>
+												<th className="px-4 py-3">Source</th>
+												<th className="px-4 py-3">Amount</th>
+												<th className="px-4 py-3">Status</th>
+											</tr>
+										</thead>
+										<tbody>
+											{!currentSession ? (
+												<EmptyRow colSpan={4} message="Select or create a session first." />
+											) : currentItems.filter(i => i.side === "Book").length === 0 ? (
+												<EmptyRow colSpan={4} message="No book-side items loaded." />
+											) : (
+												currentItems
+													.filter(i => i.side === "Book")
+													.map(item => (
+														<tr key={item.id} className="border-t">
+															<td className="px-4 py-3">{formatDate(item.transactionDate)}</td>
+															<td className="px-4 py-3">
+																<div className="font-medium">{item.sourceModule}</div>
+																<div className="text-muted-foreground text-xs">
+																	{item.sourceRef ?? "—"}
+																</div>
+															</td>
+															<td className="px-4 py-3 font-semibold">
+																{formatCurrency(item.amount)}
+															</td>
+															<td className="px-4 py-3">
+																<span
+																	className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
+																>
+																	{item.matchStatus}
+																</span>
+															</td>
+														</tr>
+													))
+											)}
+										</tbody>
+									</table>
+								</ModuleTableShell>
+							</div>
+
+							<div className="mt-4">
+								<h4 className="mb-2 text-sm font-semibold">Matched Pairs</h4>
+								<ModuleTableShell>
+									<table className="w-full border-collapse text-sm">
+										<thead>
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+												<th className="px-4 py-3">Statement</th>
+												<th className="px-4 py-3">Book</th>
+												<th className="px-4 py-3">Amount</th>
+												<th className="px-4 py-3">Status</th>
+											</tr>
+										</thead>
+										<tbody>
+											{matchedItems.length === 0 ? (
+												<EmptyRow colSpan={4} message="No matched pairs yet." />
+											) : (
+												matchedItems
+													.filter(i => i.side === "Statement")
+													.map(item => {
+														const partner = currentItems.find(
+															other => other.id === item.matchedItemId
+														)
+														return (
+															<tr key={item.id} className="border-t">
+																<td className="px-4 py-3">
+																	<div className="font-medium">{item.reference ?? "—"}</div>
+																	<div className="text-muted-foreground text-xs">
+																		{formatDate(item.transactionDate)}
+																	</div>
+																</td>
+																<td className="px-4 py-3">
+																	<div className="font-medium">
+																		{partner?.sourceModule ?? "—"}
+																	</div>
+																	<div className="text-muted-foreground text-xs">
+																		{partner?.sourceRef ?? partner?.reference ?? "—"}
+																	</div>
+																</td>
+																<td className="px-4 py-3 font-semibold">
+																	{formatCurrency(item.amount)}
+																</td>
+																<td className="px-4 py-3">
+																	<span
+																		className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
+																	>
+																		{item.matchStatus}
+																	</span>
+																</td>
+															</tr>
+														)
+													})
+											)}
+										</tbody>
+									</table>
+								</ModuleTableShell>
+							</div>
+						</div>
+					</TabsContent>
+
+					<TabsContent value="exceptions" className="space-y-4 pt-3">
+						<div className="bg-card rounded-xl border p-4">
+							<ModuleSearchFilterRow>
+								<Input
+									value={exceptionSearch}
+									onChange={event => setExceptionSearch(event.target.value)}
+									placeholder="Search unresolved or excepted items"
 									className="md:col-span-3"
 								/>
-								{currentSession?.status === "InProgress" ? (
-									<Button variant="outline" onClick={() => handleCompleteSession(currentSession)}>
-										Validate &amp; Complete
-									</Button>
-								) : null}
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
 								<table className="w-full min-w-240 border-collapse text-sm">
 									<thead>
 										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
-											<th className="px-4 py-3">External Ref</th>
+											<th className="px-4 py-3">Side</th>
 											<th className="px-4 py-3">Date</th>
-											<th className="px-4 py-3">Description</th>
+											<th className="px-4 py-3">Reference</th>
 											<th className="px-4 py-3">Amount</th>
-											<th className="px-4 py-3">Internal Match</th>
-											<th className="px-4 py-3">Confidence</th>
 											<th className="px-4 py-3">Status</th>
+											<th className="px-4 py-3">Exception</th>
+											<th className="px-4 py-3">Notes</th>
+											<th className="px-4 py-3 text-right">Action</th>
 										</tr>
 									</thead>
 									<tbody>
 										{!currentSession ? (
 											<EmptyRow
-												colSpan={7}
+												colSpan={8}
 												message="Select or create a reconciliation session first."
 											/>
-										) : matchedItems.length === 0 ? (
-											<EmptyRow colSpan={7} message="No matched pairs or partial candidates yet." />
+										) : exceptionItems.length === 0 ? (
+											<EmptyRow colSpan={8} message="No unresolved or excepted items." />
 										) : (
-											matchedItems.map(item => (
+											exceptionItems.map(item => (
 												<tr key={item.id} className="border-t">
-													<td className="px-4 py-3 font-mono text-xs">{item.externalRef ?? "—"}</td>
+													<td className="px-4 py-3">{item.side}</td>
 													<td className="px-4 py-3">{formatDate(item.transactionDate)}</td>
-													<td className="px-4 py-3">{item.description ?? "—"}</td>
-													<td className="px-4 py-3 font-semibold">{formatCurrency(item.amount)}</td>
-													<td className="px-4 py-3">
-														<div className="font-medium">{item.internalRef ?? "—"}</div>
-														<div className="text-muted-foreground text-xs">
-															{item.internalSource ?? "—"} • {formatDate(item.internalDate)}
-														</div>
+													<td className="px-4 py-3 font-mono text-xs">
+														{item.reference ?? item.sourceRef ?? "—"}
 													</td>
-													<td className="px-4 py-3">
-														<span
-															className={`rounded-full px-2 py-1 text-xs font-semibold ${getConfidenceBadgeClass(item.confidence)}`}
-														>
-															{item.confidence ?? "Pending Review"}
-														</span>
+													<td className="px-4 py-3 font-semibold">
+														{formatCurrency(item.amount)}
 													</td>
 													<td className="px-4 py-3">
 														<span
@@ -880,6 +1073,19 @@ export default function ReconciliationPage() {
 														>
 															{item.matchStatus}
 														</span>
+													</td>
+													<td className="px-4 py-3 text-xs">{item.exceptionType}</td>
+													<td className="px-4 py-3 text-sm">
+														{item.resolutionNotes ?? "—"}
+													</td>
+													<td className="px-4 py-3 text-right">
+														<Button
+															variant="outline"
+															onClick={() => openResolveModal(item)}
+															disabled={currentSession.status === "Closed"}
+														>
+															Resolve
+														</Button>
 													</td>
 												</tr>
 											))
@@ -890,77 +1096,33 @@ export default function ReconciliationPage() {
 						</div>
 					</TabsContent>
 
-					<TabsContent value="exceptions" className="space-y-4 pt-3">
+					<TabsContent value="audit" className="space-y-4 pt-3">
 						<div className="bg-card rounded-xl border p-4">
-							<ModuleSearchFilterRow>
-								<Input
-									value={exceptionSearch}
-									onChange={event => setExceptionSearch(event.target.value)}
-									placeholder="Search unresolved or flagged items"
-									className="md:col-span-3"
-								/>
-								<Select
-									value={currentSession?.status ?? ALL_FILTER_VALUE}
-									onValueChange={() => undefined}
-								>
-									<SelectTrigger disabled>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value={ALL_FILTER_VALUE}>No session selected</SelectItem>
-										<SelectItem value="InProgress">In Progress</SelectItem>
-										<SelectItem value="Completed">Completed</SelectItem>
-									</SelectContent>
-								</Select>
-							</ModuleSearchFilterRow>
-
 							<ModuleTableShell>
-								<table className="w-full min-w-250 border-collapse text-sm">
+								<table className="w-full border-collapse text-sm">
 									<thead>
 										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
-											<th className="px-4 py-3">External Ref</th>
-											<th className="px-4 py-3">Date</th>
-											<th className="px-4 py-3">Description</th>
-											<th className="px-4 py-3">Amount</th>
-											<th className="px-4 py-3">Status</th>
-											<th className="px-4 py-3">Notes</th>
-											<th className="px-4 py-3 text-right">Action</th>
+											<th className="px-4 py-3">Timestamp</th>
+											<th className="px-4 py-3">Action</th>
+											<th className="px-4 py-3">Actor</th>
+											<th className="px-4 py-3">Payload</th>
 										</tr>
 									</thead>
 									<tbody>
 										{!currentSession ? (
-											<EmptyRow
-												colSpan={7}
-												message="Select or create a reconciliation session first."
-											/>
-										) : exceptionItems.length === 0 ? (
-											<EmptyRow
-												colSpan={7}
-												message="No exception items for the selected session."
-											/>
+											<EmptyRow colSpan={4} message="Select a session to view audit events." />
+										) : auditEvents.length === 0 ? (
+											<EmptyRow colSpan={4} message="No audit events recorded yet." />
 										) : (
-											exceptionItems.map(item => (
-												<tr key={item.id} className="border-t">
-													<td className="px-4 py-3 font-mono text-xs">{item.externalRef ?? "—"}</td>
-													<td className="px-4 py-3">{formatDate(item.transactionDate)}</td>
-													<td className="px-4 py-3">{item.description ?? "—"}</td>
-													<td className="px-4 py-3 font-semibold">{formatCurrency(item.amount)}</td>
-													<td className="px-4 py-3">
-														<span
-															className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
-														>
-															{item.matchStatus}
-														</span>
+											auditEvents.map(event => (
+												<tr key={event.id} className="border-t">
+													<td className="px-4 py-3 text-xs">{formatDateTime(event.createdAt)}</td>
+													<td className="px-4 py-3 font-mono text-xs">{event.action}</td>
+													<td className="px-4 py-3 text-xs">
+														{event.actorName ?? event.actorId ?? "system"}
 													</td>
-													<td className="px-4 py-3 text-sm">{item.resolutionNotes ?? "—"}</td>
-													<td className="px-4 py-3 text-right">
-														<Button
-															variant="outline"
-															onClick={() => openResolveItemModal(item)}
-															disabled={currentSession.status !== "InProgress"}
-														>
-															Resolve
-														</Button>
+													<td className="text-muted-foreground px-4 py-3 font-mono text-xs">
+														{event.payload ? JSON.stringify(event.payload) : "—"}
 													</td>
 												</tr>
 											))
@@ -977,7 +1139,7 @@ export default function ReconciliationPage() {
 								<Input
 									value={historySearch}
 									onChange={event => setHistorySearch(event.target.value)}
-									placeholder="Search completed reconciliation periods"
+									placeholder="Search closed reconciliation sessions"
 									className="md:col-span-4"
 								/>
 							</ModuleSearchFilterRow>
@@ -986,28 +1148,39 @@ export default function ReconciliationPage() {
 								<table className="w-full min-w-220 border-collapse text-sm">
 									<thead>
 										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+											<th className="px-4 py-3">Bank Account</th>
 											<th className="px-4 py-3">Period</th>
-											<th className="px-4 py-3">Data Source</th>
-											<th className="px-4 py-3">Imported</th>
-											<th className="px-4 py-3">Completed By</th>
-											<th className="px-4 py-3">Resolved</th>
-											<th className="px-4 py-3">Flagged</th>
+											<th className="px-4 py-3">Closed</th>
+											<th className="px-4 py-3">Closed By</th>
+											<th className="px-4 py-3">Matched</th>
+											<th className="px-4 py-3">Variance</th>
+											<th className="px-4 py-3 text-right">Actions</th>
 										</tr>
 									</thead>
 									<tbody>
 										{historySessions.length === 0 ? (
-											<EmptyRow colSpan={6} message="No completed reconciliation sessions yet." />
+											<EmptyRow colSpan={7} message="No closed reconciliation sessions yet." />
 										) : (
 											historySessions.map(session => (
 												<tr key={session.id} className="border-t">
-													<td className="px-4 py-3 font-medium">{session.period}</td>
-													<td className="px-4 py-3">{session.dataSource}</td>
-													<td className="px-4 py-3">{formatDate(session.importDate)}</td>
-													<td className="px-4 py-3">{session.completedByName ?? "—"}</td>
+													<td className="px-4 py-3 font-medium">{session.bankAccountName}</td>
+													<td className="px-4 py-3">{session.period}</td>
+													<td className="px-4 py-3">{formatDateTime(session.closedAt)}</td>
+													<td className="px-4 py-3">{session.closedByName ?? "—"}</td>
 													<td className="px-4 py-3">
-														{session.resolvedItems}/{session.totalItems}
+														{session.matchedItems}/{session.totalItems}
 													</td>
-													<td className="px-4 py-3">{session.flaggedItems}</td>
+													<td className="px-4 py-3">{formatCurrency(session.variance)}</td>
+													<td className="px-4 py-3 text-right">
+														<div className="flex justify-end gap-2">
+															<Button variant="outline" onClick={() => handleExport(session)}>
+																Export
+															</Button>
+															<Button variant="outline" onClick={() => handleReopen(session)}>
+																Reopen
+															</Button>
+														</div>
+													</td>
 												</tr>
 											))
 										)}
@@ -1020,132 +1193,322 @@ export default function ReconciliationPage() {
 			</div>
 
 			<RecordModal
-				open={resolveModalOpen}
-				onOpenChange={setResolveModalOpen}
-				title={
-					selectedItem
-						? `Resolve ${selectedItem.externalRef ?? `item #${selectedItem.id}`}`
-						: "Resolve Item"
-				}
-				description="Confirm a manual match, capture the internal reference, or flag the item with an exception / GL adjustment note."
-				saveLabel="Save Resolution"
+				open={createOpen}
+				onOpenChange={setCreateOpen}
+				title="Open Reconciliation Session"
+				description="Open a new reconciliation session for a bank account and period. Book-side items in the period will be loaded automatically."
+				saveLabel="Open Session"
 				form={
-					selectedItem && resolutionForm ? (
-						<div className="space-y-4">
-							<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">
-								Review the imported line, then either confirm the internal record link or flag it
-								for follow-up.
-							</div>
-							<div className="grid gap-3 md:grid-cols-2">
-								<div className="space-y-1.5">
-									<Label>External Reference</Label>
-									<Input value={selectedItem.externalRef ?? ""} disabled />
-								</div>
-								<div className="space-y-1.5">
-									<Label>Amount</Label>
-									<Input value={formatCurrency(selectedItem.amount)} disabled />
-								</div>
-							</div>
-							<div className="grid gap-3 md:grid-cols-2">
-								<div className="space-y-1.5">
-									<Label>Resolution</Label>
-									<Select
-										value={resolutionForm.matchStatus}
-										onValueChange={value =>
-											setResolutionForm(prev =>
-												prev
-													? {
-															...prev,
-															matchStatus:
-																(value as ResolutionFormState["matchStatus"]) ?? prev.matchStatus,
-														}
-													: prev
-											)
-										}
-									>
-										<SelectTrigger>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="Matched">Matched</SelectItem>
-											<SelectItem value="Flagged">Flagged</SelectItem>
-										</SelectContent>
-									</Select>
-								</div>
-								<div className="space-y-1.5">
-									<Label>Internal Source</Label>
-									<Select
-										value={resolutionForm.internalSource}
-										onValueChange={value =>
-											setResolutionForm(prev =>
-												prev
-													? {
-															...prev,
-															internalSource:
-																(value as ResolutionFormState["internalSource"]) ??
-																prev.internalSource,
-														}
-													: prev
-											)
-										}
-									>
-										<SelectTrigger>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{INTERNAL_SOURCE_OPTIONS.map(option => (
-												<SelectItem key={option} value={option}>
-													{option}
+					<div className="space-y-4">
+						<div className="grid gap-3 md:grid-cols-2">
+							<div className="space-y-1.5">
+								<Label>Bank Account</Label>
+								<Select
+									value={createForm.bankAccountId}
+									onValueChange={value =>
+										setCreateForm(prev => ({ ...prev, bankAccountId: value ?? "" }))
+									}
+								>
+									<SelectTrigger>
+										<SelectValue>
+											{createForm.bankAccountId
+												? (bankAccounts.find(
+														a => String(a.id) === createForm.bankAccountId
+													)?.accountName ?? "Select a bank account")
+												: "Select a bank account"}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{bankAccounts
+											.filter(account => account.status === "Active")
+											.map(account => (
+												<SelectItem key={account.id} value={String(account.id)}>
+													{account.accountName} • {account.bankName}
 												</SelectItem>
 											))}
-										</SelectContent>
-									</Select>
-								</div>
+									</SelectContent>
+								</Select>
 							</div>
-							<div className="grid gap-3 md:grid-cols-2">
-								<div className="space-y-1.5">
-									<Label>Internal Reference</Label>
-									<Input
-										value={resolutionForm.internalRef}
-										onChange={event =>
-											setResolutionForm(prev =>
-												prev ? { ...prev, internalRef: event.target.value } : prev
-											)
-										}
-										placeholder="JE-2026-0007 / TRX-441"
-									/>
+							<div className="space-y-1.5">
+								<Label>Period</Label>
+								<Input
+									value={createForm.period}
+									onChange={event =>
+										setCreateForm(prev => ({ ...prev, period: event.target.value }))
+									}
+									placeholder="2026-05"
+								/>
+							</div>
+						</div>
+						<div className="grid gap-3 md:grid-cols-3">
+							<div className="space-y-1.5">
+								<Label>Opening Balance</Label>
+								<Input
+									type="number"
+									step="0.01"
+									value={createForm.openingBalance}
+									onChange={event =>
+										setCreateForm(prev => ({
+											...prev,
+											openingBalance: event.target.value,
+										}))
+									}
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Statement Balance</Label>
+								<Input
+									type="number"
+									step="0.01"
+									value={createForm.statementBalance}
+									onChange={event =>
+										setCreateForm(prev => ({
+											...prev,
+											statementBalance: event.target.value,
+										}))
+									}
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Tolerance</Label>
+								<Input
+									type="number"
+									step="0.01"
+									value={createForm.tolerance}
+									onChange={event =>
+										setCreateForm(prev => ({ ...prev, tolerance: event.target.value }))
+									}
+								/>
+							</div>
+						</div>
+						<div className="space-y-1.5">
+							<Label>Notes</Label>
+							<Textarea
+								rows={3}
+								value={createForm.notes}
+								onChange={event =>
+									setCreateForm(prev => ({ ...prev, notes: event.target.value }))
+								}
+								placeholder="Optional reconciliation notes."
+							/>
+						</div>
+					</div>
+				}
+				onSave={handleCreateSession}
+				error={createError}
+			/>
+
+			<RecordModal
+				open={importOpen}
+				onOpenChange={setImportOpen}
+				title="Import Bank Statement"
+				description="Upload a CSV statement or enter rows manually. Imported lines land as Unmatched on the Statement side."
+				saveLabel="Import"
+				form={
+					<div className="space-y-4">
+						<div className="space-y-1.5">
+							<Label>CSV File</Label>
+							<Input
+								type="file"
+								accept=".csv,text/csv"
+								onChange={async event => {
+									const file = event.target.files?.[0]
+									if (!file) return
+									await handleReadImportFile(file)
+								}}
+							/>
+							<p className="text-muted-foreground text-xs">
+								{importForm.fileName
+									? `Loaded ${importForm.fileName}.`
+									: "Optional — leave blank to enter rows manually."}
+							</p>
+						</div>
+						<div className="space-y-3 rounded-xl border border-dashed p-4">
+							<div className="flex items-center justify-between">
+								<h4 className="font-medium">Manual Rows</h4>
+								<Button variant="outline" onClick={addManualRow}>
+									Add Row
+								</Button>
+							</div>
+							{importForm.manualRows.map((row, index) => (
+								<div
+									key={`${index}-${row.transactionDate}`}
+									className="grid gap-3 md:grid-cols-4"
+								>
+									<div className="space-y-1.5">
+										<Label>Date</Label>
+										<Input
+											type="date"
+											value={row.transactionDate}
+											onChange={event =>
+												updateManualRow(index, "transactionDate", event.target.value)
+											}
+										/>
+									</div>
+									<div className="space-y-1.5">
+										<Label>Amount</Label>
+										<Input
+											type="number"
+											step="0.01"
+											value={row.amount}
+											onChange={event => updateManualRow(index, "amount", event.target.value)}
+										/>
+									</div>
+									<div className="space-y-1.5">
+										<Label>Reference</Label>
+										<Input
+											value={row.reference}
+											onChange={event =>
+												updateManualRow(index, "reference", event.target.value)
+											}
+											placeholder="CHK-1042"
+										/>
+									</div>
+									<div className="space-y-1.5">
+										<Label>Description</Label>
+										<div className="flex gap-2">
+											<Input
+												value={row.description}
+												onChange={event =>
+													updateManualRow(index, "description", event.target.value)
+												}
+												placeholder="Deposit in transit"
+											/>
+											<Button variant="outline" onClick={() => removeManualRow(index)}>
+												Remove
+											</Button>
+										</div>
+									</div>
 								</div>
-								<div className="space-y-1.5">
-									<Label>Internal Date</Label>
-									<Input
-										type="date"
-										value={resolutionForm.internalDate}
-										onChange={event =>
-											setResolutionForm(prev =>
-												prev ? { ...prev, internalDate: event.target.value } : prev
-											)
-										}
-									/>
+							))}
+						</div>
+					</div>
+				}
+				onSave={handleImportStatement}
+				error={importError}
+			/>
+
+			<RecordModal
+				open={manualMatchOpen}
+				onOpenChange={setManualMatchOpen}
+				title={
+					manualMatchItem
+						? `Manually match ${manualMatchItem.reference ?? `#${manualMatchItem.id}`}`
+						: "Manual Match"
+				}
+				description="Pick a book-side item to pair with this statement line."
+				saveLabel="Match"
+				form={
+					manualMatchItem ? (
+						<div className="space-y-4">
+							<div className="bg-muted/30 rounded-md border px-3 py-2 text-sm">
+								<div className="font-semibold">{formatCurrency(manualMatchItem.amount)}</div>
+								<div className="text-muted-foreground text-xs">
+									{formatDate(manualMatchItem.transactionDate)} •{" "}
+									{manualMatchItem.description ?? "—"}
 								</div>
 							</div>
 							<div className="space-y-1.5">
-								<Label>Resolution / GL Adjustment Note</Label>
-								<Textarea
-									value={resolutionForm.resolutionNotes}
-									onChange={event =>
-										setResolutionForm(prev =>
-											prev ? { ...prev, resolutionNotes: event.target.value } : prev
-										)
+								<Label>Book Item</Label>
+								<Select
+									value={manualMatchForm.bookItemId}
+									onValueChange={value =>
+										setManualMatchForm(prev => ({ ...prev, bookItemId: value ?? "" }))
 									}
-									placeholder="Explain the exception, note the supporting document, or record the GL adjustment requested."
-									rows={5}
+								>
+									<SelectTrigger>
+										<SelectValue>
+											{manualMatchForm.bookItemId
+												? (unmatchedBookItems.find(
+														i => String(i.id) === manualMatchForm.bookItemId
+													)?.sourceModule ?? "Pick a book-side item")
+												: "Pick a book-side item"}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{unmatchedBookItems.map(item => (
+											<SelectItem key={item.id} value={String(item.id)}>
+												{formatDate(item.transactionDate)} • {item.sourceModule} •{" "}
+												{formatCurrency(item.amount)}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+								{unmatchedBookItems.length === 0 ? (
+									<p className="text-muted-foreground text-xs">
+										No unmatched book items available.
+									</p>
+								) : null}
+							</div>
+						</div>
+					) : null
+				}
+				onSave={handleManualMatch}
+				error={manualMatchError}
+			/>
+
+			<RecordModal
+				open={resolveOpen}
+				onOpenChange={setResolveOpen}
+				title={
+					resolveItem
+						? `Resolve ${resolveItem.reference ?? `item #${resolveItem.id}`}`
+						: "Resolve Exception"
+				}
+				description="Tag the exception type that explains why this item can't be matched, or clear the exception with type None."
+				saveLabel="Save Resolution"
+				form={
+					resolveItem ? (
+						<div className="space-y-4">
+							<div className="bg-muted/30 rounded-md border px-3 py-2 text-sm">
+								<div className="font-semibold">{formatCurrency(resolveItem.amount)}</div>
+								<div className="text-muted-foreground text-xs">
+									{resolveItem.side} • {formatDate(resolveItem.transactionDate)} •{" "}
+									{resolveItem.description ?? "—"}
+								</div>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Exception Type</Label>
+								<Select
+									value={resolveForm.exceptionType}
+									onValueChange={value =>
+										setResolveForm(prev => ({
+											...prev,
+											exceptionType: ((value ?? prev.exceptionType) as ExceptionType) ?? prev.exceptionType,
+										}))
+									}
+								>
+									<SelectTrigger>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{EXCEPTION_TYPES.map(type => (
+											<SelectItem key={type} value={type}>
+												{type}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Resolution Notes</Label>
+								<Textarea
+									rows={4}
+									value={resolveForm.resolutionNotes}
+									onChange={event =>
+										setResolveForm(prev => ({
+											...prev,
+											resolutionNotes: event.target.value,
+										}))
+									}
+									placeholder="Explain the exception, supporting document, or GL adjustment."
 								/>
 							</div>
 						</div>
 					) : null
 				}
-				onSave={handleResolveItem}
-				error={resolutionError}
+				onSave={handleResolveException}
+				error={resolveError}
 			/>
 		</PsmsModulePage>
 	)

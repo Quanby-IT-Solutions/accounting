@@ -24,10 +24,45 @@ export class ReconciliationController {
 		)
 	}
 
+	@Implement(v1.reconciliationSessions.importStatement)
+	async importStatement() {
+		return implement(v1.reconciliationSessions.importStatement).handler(async ({ input }) =>
+			this.service.importStatement(input)
+		)
+	}
+
+	@Implement(v1.reconciliationSessions.autoMatch)
+	async autoMatch() {
+		return implement(v1.reconciliationSessions.autoMatch).handler(async ({ input }) =>
+			this.service.autoMatch(input)
+		)
+	}
+
 	@Implement(v1.reconciliationSessions.complete)
 	async completeSession() {
 		return implement(v1.reconciliationSessions.complete).handler(async ({ input }) =>
 			this.service.completeSession(input)
+		)
+	}
+
+	@Implement(v1.reconciliationSessions.reopen)
+	async reopenSession() {
+		return implement(v1.reconciliationSessions.reopen).handler(async ({ input }) =>
+			this.service.reopenSession(input)
+		)
+	}
+
+	@Implement(v1.reconciliationSessions.exportCsv)
+	async exportCsv() {
+		return implement(v1.reconciliationSessions.exportCsv).handler(async ({ input }) =>
+			this.service.exportCsv(input)
+		)
+	}
+
+	@Implement(v1.reconciliationSessions.listAuditEvents)
+	async listAuditEvents() {
+		return implement(v1.reconciliationSessions.listAuditEvents).handler(async ({ input }) =>
+			this.service.listAuditEvents(input)
 		)
 	}
 
@@ -38,10 +73,24 @@ export class ReconciliationController {
 		)
 	}
 
-	@Implement(v1.reconciliationItems.updateMatchStatus)
-	async updateMatchStatus() {
-		return implement(v1.reconciliationItems.updateMatchStatus).handler(async ({ input }) =>
-			this.service.updateItemMatchStatus(input)
+	@Implement(v1.reconciliationItems.manualMatch)
+	async manualMatch() {
+		return implement(v1.reconciliationItems.manualMatch).handler(async ({ input }) =>
+			this.service.manualMatch(input)
+		)
+	}
+
+	@Implement(v1.reconciliationItems.unmatch)
+	async unmatch() {
+		return implement(v1.reconciliationItems.unmatch).handler(async ({ input }) =>
+			this.service.unmatch(input)
+		)
+	}
+
+	@Implement(v1.reconciliationItems.resolveException)
+	async resolveException() {
+		return implement(v1.reconciliationItems.resolveException).handler(async ({ input }) =>
+			this.service.resolveException(input)
 		)
 	}
 }

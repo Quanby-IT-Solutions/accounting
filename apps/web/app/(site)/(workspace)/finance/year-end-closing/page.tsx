@@ -74,7 +74,9 @@ export default function Page() {
 		canOpenWorkspace && !isPending
 	)
 	const activeReconciliationSession =
-		reconciliationSessions?.find(session => session.status === "InProgress") ??
+		reconciliationSessions?.find(
+			session => session.status === "Open" || session.status === "InReview"
+		) ??
 		reconciliationSessions?.[0] ??
 		null
 	const { data: reconciliationItems } = useReconciliationItemsQuery(
@@ -87,15 +89,11 @@ export default function Page() {
 	const reconciliationSessionCount = reconciliationSessions?.length ?? 0
 	const unresolvedItems =
 		reconciliationItems?.filter(
-			item =>
-				item.matchStatus === "Unmatched" ||
-				item.matchStatus === "Partial" ||
-				item.matchStatus === "Flagged"
+			item => item.matchStatus === "Unmatched" || item.matchStatus === "Excepted"
 		).length ??
 		(activeReconciliationSession
 			? activeReconciliationSession.unmatchedItems +
-				activeReconciliationSession.partialItems +
-				activeReconciliationSession.flaggedItems
+				activeReconciliationSession.exceptionItems
 			: 0)
 	const totalAuditReports = auditReports?.length ?? 0
 
