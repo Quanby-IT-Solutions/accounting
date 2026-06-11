@@ -1,97 +1,70 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, desc, eq, gte, inArray, lte } from "drizzle-orm"
+import { and, desc, eq, inArray, ne } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
-	financeChartAccounts,
-	glJournalEntries,
-	glJournalEntryLines,
+	reconciliationAuditEvents,
 	reconciliationItems,
 	reconciliationSessions,
+	treasuryBankAccounts,
 	treasuryBankTransactions,
 	users,
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
-type ReconciliationSessionOutput = V1Outputs["reconciliationSessions"]["list"][number]
-type ReconciliationItemOutput = V1Outputs["reconciliationItems"]["list"][number]
+type SessionOutput = V1Outputs["reconciliationSessions"]["list"][number]
+type ItemOutput = V1Outputs["reconciliationItems"]["list"][number]
+type AuditEventOutput = V1Outputs["reconciliationSessions"]["listAuditEvents"][number]
 
-type ReconciliationSessionListInput = NonNullable<V1Inputs["reconciliationSessions"]["list"]>
-type ReconciliationSessionCreateInput = V1Inputs["reconciliationSessions"]["create"]
-type ReconciliationSessionCompleteInput = V1Inputs["reconciliationSessions"]["complete"]
-type ReconciliationItemListInput = NonNullable<V1Inputs["reconciliationItems"]["list"]>
-type ReconciliationItemUpdateInput = V1Inputs["reconciliationItems"]["updateMatchStatus"]
+type ListSessionsInput = NonNullable<V1Inputs["reconciliationSessions"]["list"]>
+type CreateSessionInput = V1Inputs["reconciliationSessions"]["create"]
+type ImportStatementInput = V1Inputs["reconciliationSessions"]["importStatement"]
+type AutoMatchInput = V1Inputs["reconciliationSessions"]["autoMatch"]
+type CompleteSessionInput = V1Inputs["reconciliationSessions"]["complete"]
+type ReopenSessionInput = V1Inputs["reconciliationSessions"]["reopen"]
+type ExportSessionInput = V1Inputs["reconciliationSessions"]["exportCsv"]
+type ExportSessionOutput = V1Outputs["reconciliationSessions"]["exportCsv"]
+type ListAuditEventsInput = V1Inputs["reconciliationSessions"]["listAuditEvents"]
+type ListItemsInput = NonNullable<V1Inputs["reconciliationItems"]["list"]>
+type ManualMatchInput = V1Inputs["reconciliationItems"]["manualMatch"]
+type UnmatchInput = V1Inputs["reconciliationItems"]["unmatch"]
+type ResolveExceptionInput = V1Inputs["reconciliationItems"]["resolveException"]
 
-type ReconciliationSessionRow = typeof reconciliationSessions.$inferSelect
-type ReconciliationItemRow = typeof reconciliationItems.$inferSelect
+type SessionRow = typeof reconciliationSessions.$inferSelect
+type ItemRow = typeof reconciliationItems.$inferSelect
+type BankAccountRow = typeof treasuryBankAccounts.$inferSelect
 
-type ImportedReconciliationRow = {
+type StatementRow = {
 	transactionDate: string
 	amount: string
-	externalRef: string | null
+	reference: string | null
 	description: string | null
-	sourceEntryMode: "csv" | "manual"
-	sourceFileName?: string | null
 }
 
-type DateWindow = {
-	start: Date
-	end: Date
-}
-
-type MatchingCandidate = {
-	source: NonNullable<ReconciliationItemOutput["internalSource"]>
-	internalRef: string
-	normalizedRef: string
-	transactionDate: string | null
-	amount: number
-	description: string
-	tieBreaker: number
-}
-
-type RankedCandidate = {
-	candidate: MatchingCandidate
-	status: ReconciliationItemOutput["matchStatus"]
-	confidence: ReconciliationItemOutput["confidence"] | null
-	confidenceScore: number | null
-	matchReason: string | null
+type RankedMatch = {
+	statementItem: ItemRow
+	bookItem: ItemRow
 	score: number
 	exactReference: boolean
 	exactDate: boolean
-	nearDate: boolean
-	preferredSource: boolean
+	amountDelta: number
+	dateDelta: number
 }
 
-type ReconciliationItemMetadata = {
-	note?: string | null
-	sourceEntryMode?: "csv" | "manual"
-	sourceFileName?: string | null
-	description?: string | null
-	transactionDate?: string | null
-	confidence?: ReconciliationItemOutput["confidence"] | null
-	confidenceScore?: number | null
-	internalSource?: ReconciliationItemOutput["internalSource"] | null
-	internalDate?: string | null
-	matchReason?: string | null
+const EXCEPTION_HEAVY_THRESHOLD = 3
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+function toIsoOrNull(value: Date | null | undefined) {
+	return value ? value.toISOString() : null
 }
 
-const CASH_ACCOUNT_KEYWORDS = ["cash", "bank"]
-const RESOLVED_MATCH_STATUSES = new Set<ReconciliationItemOutput["matchStatus"]>([
-	"Matched",
-	"Flagged",
-])
-
-function toDateOnly(value: Date | null | undefined) {
-	return value ? value.toISOString().slice(0, 10) : null
-}
-
-function toTimestamp(value: Date | null | undefined) {
+function toIso(value: Date | null | undefined) {
 	return value ? value.toISOString() : new Date(0).toISOString()
 }
 
-function toNumericString(value: string | number | null | undefined) {
-	return typeof value === "string" ? value : String(value ?? "0")
+function toDateOnly(value: Date | null | undefined) {
+	return value ? value.toISOString().slice(0, 10) : ""
 }
 
 function toNumber(value: string | number | null | undefined) {
@@ -99,54 +72,45 @@ function toNumber(value: string | number | null | undefined) {
 	return Number.isFinite(parsed) ? parsed : 0
 }
 
-function normalizeReference(reference?: string | null) {
-	return reference?.trim().replace(/\s+/g, " ").toUpperCase() || ""
-}
-
-function normalizeText(value?: string | null) {
-	return value?.trim().replace(/\s+/g, " ") || ""
-}
-
-function roundMoney(value: number) {
+function toMoneyString(value: number) {
 	return value.toFixed(2)
 }
 
-function addDays(date: Date, days: number) {
-	return new Date(date.getTime() + days * 24 * 60 * 60 * 1000)
+function normalizeReference(value: string | null | undefined) {
+	return value?.trim().replace(/\s+/g, " ").toUpperCase() ?? ""
 }
 
-function normalizeDateString(value: string) {
+function normalizeText(value: string | null | undefined) {
+	return value?.trim().replace(/\s+/g, " ") ?? ""
+}
+
+function parseDateOnly(value: string) {
 	const trimmed = value.trim()
 	if (!trimmed) return null
 
 	const isoMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/)
 	if (isoMatch) {
-		const year = isoMatch[1]
-		const month = isoMatch[2]
-		const day = isoMatch[3]
-		if (year && month && day) {
-			return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`
-		}
+		const year = isoMatch[1]!
+		const month = isoMatch[2]!.padStart(2, "0")
+		const day = isoMatch[3]!.padStart(2, "0")
+		return new Date(`${year}-${month}-${day}T00:00:00Z`)
 	}
 
 	const slashMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
 	if (slashMatch) {
-		const month = slashMatch[1]
-		const day = slashMatch[2]
-		const year = slashMatch[3]
-		if (year && month && day) {
-			return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`
-		}
+		const year = slashMatch[3]!
+		const month = slashMatch[1]!.padStart(2, "0")
+		const day = slashMatch[2]!.padStart(2, "0")
+		return new Date(`${year}-${month}-${day}T00:00:00Z`)
 	}
 
 	const parsed = new Date(trimmed)
-	if (Number.isNaN(parsed.getTime())) return null
-	return parsed.toISOString().slice(0, 10)
+	return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
 function parseAmount(value: string) {
 	const trimmed = value.trim()
-	if (!trimmed) return 0
+	if (!trimmed) return Number.NaN
 	const normalized = trimmed.replace(/[₱,\s]/g, "").replace(/^\((.*)\)$/, "-$1")
 	const parsed = Number(normalized)
 	return Number.isFinite(parsed) ? parsed : Number.NaN
@@ -154,159 +118,80 @@ function parseAmount(value: string) {
 
 function parseCsvRows(csvContent: string) {
 	const rows: string[][] = []
-	let currentCell = ""
-	let currentRow: string[] = []
+	let cell = ""
+	let row: string[] = []
 	let inQuotes = false
 
-	for (let index = 0; index < csvContent.length; index += 1) {
-		const character = csvContent[index]
-		const nextCharacter = csvContent[index + 1]
+	for (let i = 0; i < csvContent.length; i += 1) {
+		const ch = csvContent[i]
+		const next = csvContent[i + 1]
 
-		if (character === '"') {
-			if (inQuotes && nextCharacter === '"') {
-				currentCell += '"'
-				index += 1
+		if (ch === '"') {
+			if (inQuotes && next === '"') {
+				cell += '"'
+				i += 1
 			} else {
 				inQuotes = !inQuotes
 			}
 			continue
 		}
-
-		if (character === "," && !inQuotes) {
-			currentRow.push(currentCell.trim())
-			currentCell = ""
+		if (ch === "," && !inQuotes) {
+			row.push(cell.trim())
+			cell = ""
 			continue
 		}
-
-		if ((character === "\n" || character === "\r") && !inQuotes) {
-			if (character === "\r" && nextCharacter === "\n") {
-				index += 1
-			}
-			currentRow.push(currentCell.trim())
-			if (currentRow.some(cell => cell.length > 0)) {
-				rows.push(currentRow)
-			}
-			currentRow = []
-			currentCell = ""
+		if ((ch === "\n" || ch === "\r") && !inQuotes) {
+			if (ch === "\r" && next === "\n") i += 1
+			row.push(cell.trim())
+			if (row.some(c => c.length > 0)) rows.push(row)
+			row = []
+			cell = ""
 			continue
 		}
-
-		currentCell += character
+		cell += ch
 	}
-
-	currentRow.push(currentCell.trim())
-	if (currentRow.some(cell => cell.length > 0)) {
-		rows.push(currentRow)
-	}
-
+	row.push(cell.trim())
+	if (row.some(c => c.length > 0)) rows.push(row)
 	return rows
 }
 
 function resolveColumnIndex(headers: string[], aliases: string[]) {
-	const normalizedHeaders = headers.map(header =>
-		header
+	const normalized = headers.map(h =>
+		h
 			.trim()
 			.toLowerCase()
 			.replace(/[\s_-]+/g, " ")
 	)
-	return normalizedHeaders.findIndex(header => aliases.includes(header))
+	return normalized.findIndex(h => aliases.includes(h))
 }
 
-function buildDateWindow(rows: ImportedReconciliationRow[]): DateWindow | null {
-	const timestamps = rows
-		.map(row => new Date(row.transactionDate).getTime())
-		.filter(timestamp => Number.isFinite(timestamp))
-	if (timestamps.length === 0) return null
-
-	return {
-		start: addDays(new Date(Math.min(...timestamps)), -3),
-		end: addDays(new Date(Math.max(...timestamps)), 3),
-	}
-}
-
-function getAbsoluteDayDifference(left: string | null, right: string | null) {
-	if (!left || !right) return Number.POSITIVE_INFINITY
-	const leftDate = new Date(left)
-	const rightDate = new Date(right)
-	if (Number.isNaN(leftDate.getTime()) || Number.isNaN(rightDate.getTime())) {
-		return Number.POSITIVE_INFINITY
-	}
-	return Math.abs(leftDate.getTime() - rightDate.getTime()) / (24 * 60 * 60 * 1000)
-}
-
-function parseResolutionMetadata(value?: string | null): ReconciliationItemMetadata {
-	if (!value) return {}
-
-	try {
-		const parsed = JSON.parse(value) as Record<string, unknown>
-		if (!parsed || Array.isArray(parsed)) {
-			return { note: value }
-		}
-
-		return {
-			note: typeof parsed.note === "string" ? parsed.note : null,
-			sourceEntryMode:
-				parsed.sourceEntryMode === "csv" || parsed.sourceEntryMode === "manual"
-					? parsed.sourceEntryMode
-					: undefined,
-			sourceFileName: typeof parsed.sourceFileName === "string" ? parsed.sourceFileName : null,
-			description: typeof parsed.description === "string" ? parsed.description : null,
-			transactionDate: typeof parsed.transactionDate === "string" ? parsed.transactionDate : null,
-			confidence:
-				parsed.confidence === "High" ||
-				parsed.confidence === "Medium" ||
-				parsed.confidence === "Low"
-					? parsed.confidence
-					: null,
-			confidenceScore:
-				typeof parsed.confidenceScore === "number" && Number.isFinite(parsed.confidenceScore)
-					? parsed.confidenceScore
-					: null,
-			internalSource:
-				parsed.internalSource === "GL" ||
-				parsed.internalSource === "Treasury" ||
-				parsed.internalSource === "Manual"
-					? parsed.internalSource
-					: null,
-			internalDate: typeof parsed.internalDate === "string" ? parsed.internalDate : null,
-			matchReason: typeof parsed.matchReason === "string" ? parsed.matchReason : null,
-		}
-	} catch {
-		return { note: value }
-	}
-}
-
-function stringifyResolutionMetadata(metadata: ReconciliationItemMetadata) {
-	const normalized: Record<string, unknown> = {}
-
-	if (metadata.note?.trim()) normalized.note = metadata.note.trim()
-	if (metadata.sourceEntryMode) normalized.sourceEntryMode = metadata.sourceEntryMode
-	if (metadata.sourceFileName?.trim()) normalized.sourceFileName = metadata.sourceFileName.trim()
-	if (metadata.description?.trim()) normalized.description = normalizeText(metadata.description)
-	if (metadata.transactionDate) normalized.transactionDate = metadata.transactionDate
-	if (metadata.confidence) normalized.confidence = metadata.confidence
-	if (typeof metadata.confidenceScore === "number") {
-		normalized.confidenceScore = metadata.confidenceScore
-	}
-	if (metadata.internalSource) normalized.internalSource = metadata.internalSource
-	if (metadata.internalDate) normalized.internalDate = metadata.internalDate
-	if (metadata.matchReason?.trim()) normalized.matchReason = metadata.matchReason.trim()
-
-	return Object.keys(normalized).length > 0 ? JSON.stringify(normalized) : null
+function getPeriodWindow(period: string) {
+	const match = period.match(/^(\d{4})-(\d{2})$/)
+	if (!match) return null
+	const year = Number(match[1])
+	const month = Number(match[2])
+	const start = new Date(Date.UTC(year, month - 1, 1))
+	const end = new Date(Date.UTC(year, month, 0, 23, 59, 59))
+	return { start, end }
 }
 
 @Injectable()
 export class ReconciliationService {
 	private readonly db = createDBClient()
 
-	async listSessions(
-		input: ReconciliationSessionListInput
-	): Promise<ReconciliationSessionOutput[]> {
-		const rows = input.status
+	async listSessions(input: ListSessionsInput): Promise<SessionOutput[]> {
+		const filters = [
+			input.status ? eq(reconciliationSessions.status, input.status) : null,
+			input.bankAccountId
+				? eq(reconciliationSessions.bankAccountId, input.bankAccountId)
+				: null,
+		].filter((clause): clause is NonNullable<typeof clause> => clause !== null)
+
+		const rows = filters.length
 			? await this.db
 					.select()
 					.from(reconciliationSessions)
-					.where(eq(reconciliationSessions.status, input.status))
+					.where(and(...filters))
 					.orderBy(desc(reconciliationSessions.updatedAt), desc(reconciliationSessions.id))
 			: await this.db
 					.select()
@@ -317,161 +202,638 @@ export class ReconciliationService {
 		const search = input.search?.trim().toLowerCase()
 		if (!search) return sessions
 
-		return sessions.filter(session =>
-			[session.period, session.dataSource, session.status, session.completedByName ?? ""]
+		return sessions.filter(s =>
+			[s.period, s.bankAccountName, s.bankName ?? "", s.status, s.closedByName ?? ""]
 				.join(" ")
 				.toLowerCase()
 				.includes(search)
 		)
 	}
 
-	async createSession(
-		input: ReconciliationSessionCreateInput
-	): Promise<ReconciliationSessionOutput> {
-		const importedRows = this.collectImportedRows(input)
-		if (importedRows.length === 0) {
-			throw new BadRequestException("The reconciliation import did not produce any usable rows.")
+	async createSession(input: CreateSessionInput, actor?: AuditActor): Promise<SessionOutput> {
+		const bankAccount = await this.getBankAccount(input.bankAccountId)
+
+		const window = getPeriodWindow(input.period)
+		if (!window) {
+			throw new BadRequestException("Period must be in YYYY-MM format.")
 		}
 
-		const candidates = await this.loadMatchingCandidates(buildDateWindow(importedRows))
-		const now = new Date()
+		const duplicates = await this.db
+			.select({ id: reconciliationSessions.id })
+			.from(reconciliationSessions)
+			.where(
+				and(
+					eq(reconciliationSessions.bankAccountId, input.bankAccountId),
+					eq(reconciliationSessions.period, input.period),
+					ne(reconciliationSessions.status, "Closed")
+				)
+			)
+			.limit(1)
+		if (duplicates.length > 0) {
+			throw new BadRequestException(
+				`An open reconciliation session already exists for ${bankAccount.accountName} / ${input.period}.`
+			)
+		}
 
-		const createdSession = await this.db.transaction(async tx => {
-			const [session] = await tx
+		const now = new Date()
+		const openingBalance = input.openingBalance ?? bankAccount.openingBalance
+		const statementBalance =
+			input.statementBalance ?? bankAccount.currentBalance ?? "0.00"
+		const tolerance = input.tolerance ?? "0.05"
+
+		const session = await this.db.transaction(async tx => {
+			const [created] = await tx
 				.insert(reconciliationSessions)
 				.values({
-					period: input.period.trim(),
-					dataSource: input.dataSource,
-					importDate: now,
-					status: "InProgress",
+					bankAccountId: input.bankAccountId,
+					period: input.period,
+					openingBalance: toMoneyString(toNumber(openingBalance)),
+					statementBalance: toMoneyString(toNumber(statementBalance)),
+					bookBalance: "0.00",
+					matchedAmount: "0.00",
+					unreconciledAmount: "0.00",
+					variance: toMoneyString(toNumber(statementBalance) - toNumber(openingBalance)),
+					tolerance: toMoneyString(toNumber(tolerance)),
+					status: "Open",
+					notes: input.notes?.trim() || null,
 					createdAt: now,
 					updatedAt: now,
 				})
 				.returning()
 
-			if (!session) {
-				throw new BadRequestException("Failed to create reconciliation session.")
+			if (!created) {
+				throw new BadRequestException("Unable to create reconciliation session.")
 			}
 
-			await tx.insert(reconciliationItems).values(
-				importedRows.map(row => {
-					const match = this.findBestCandidate(row, candidates, input.dataSource)
-					return {
-						sessionId: session.id,
-						internalRef: match.internalRef,
-						externalRef: row.externalRef,
+			const bookSourceRows = await this.loadBookSourceRows(input.bankAccountId, window)
+			if (bookSourceRows.length > 0) {
+				await tx.insert(reconciliationItems).values(
+					bookSourceRows.map(row => ({
+						sessionId: created.id,
+						side: "Book" as const,
+						sourceModule: row.sourceModule,
+						sourceRef: row.sourceRef,
+						transactionDate: row.transactionDate,
 						amount: row.amount,
-						matchStatus: match.status,
-						resolutionNotes: stringifyResolutionMetadata({
-							note: null,
-							sourceEntryMode: row.sourceEntryMode,
-							sourceFileName: row.sourceFileName ?? null,
-							description: row.description,
-							transactionDate: row.transactionDate,
-							confidence: match.confidence,
-							confidenceScore: match.confidenceScore,
-							internalSource: match.internalSource,
-							internalDate: match.internalDate,
-							matchReason: match.matchReason,
-						}),
+						reference: row.reference,
+						description: row.description,
+						matchStatus: "Unmatched" as const,
+						exceptionType: "None" as const,
 						createdAt: now,
 						updatedAt: now,
-					}
-				})
-			)
+					}))
+				)
+			}
 
-			return session
+			await this.writeAudit(tx, {
+				sessionId: created.id,
+				action: "session.create",
+				actor,
+				payload: {
+					bankAccountId: input.bankAccountId,
+					period: input.period,
+					bookItemsLoaded: bookSourceRows.length,
+				},
+			})
+
+			return created
 		})
 
-		return this.hydrateSingleSession(createdSession)
+		await this.recalculateSessionTotals(session.id)
+		return this.getSessionDetail(session.id)
+	}
+
+	async importStatement(input: ImportStatementInput, actor?: AuditActor): Promise<SessionOutput> {
+		const session = await this.getSessionRow(input.sessionId)
+		this.ensureMutable(session)
+
+		const rows = this.collectStatementRows(input)
+		if (rows.length === 0) {
+			throw new BadRequestException("The statement import did not produce any usable rows.")
+		}
+
+		const now = new Date()
+		await this.db.transaction(async tx => {
+			await tx.insert(reconciliationItems).values(
+				rows.map(row => ({
+					sessionId: session.id,
+					side: "Statement" as const,
+					sourceModule: "Bank Statement" as const,
+					sourceRef: input.fileName?.trim() || null,
+					transactionDate: parseDateOnly(row.transactionDate) ?? new Date(),
+					amount: row.amount,
+					reference: row.reference,
+					description: row.description,
+					matchStatus: "Unmatched" as const,
+					exceptionType: "None" as const,
+					createdAt: now,
+					updatedAt: now,
+				}))
+			)
+			await this.writeAudit(tx, {
+				sessionId: session.id,
+				action: "session.import",
+				actor,
+				payload: { rowsImported: rows.length, fileName: input.fileName ?? null },
+			})
+		})
+
+		await this.recalculateSessionTotals(session.id)
+		return this.getSessionDetail(session.id)
+	}
+
+	async autoMatch(input: AutoMatchInput, actor?: AuditActor): Promise<SessionOutput> {
+		const session = await this.getSessionRow(input.sessionId)
+		this.ensureMutable(session)
+		const tolerance = toNumber(session.tolerance)
+
+		const items = await this.db
+			.select()
+			.from(reconciliationItems)
+			.where(eq(reconciliationItems.sessionId, session.id))
+
+		const statementItems = items.filter(
+			item => item.side === "Statement" && item.matchStatus === "Unmatched"
+		)
+		const bookItems = items.filter(
+			item => item.side === "Book" && item.matchStatus === "Unmatched"
+		)
+
+		const candidates: RankedMatch[] = []
+		for (const statementItem of statementItems) {
+			for (const bookItem of bookItems) {
+				const ranked = this.rankPair(statementItem, bookItem, tolerance)
+				if (ranked) candidates.push(ranked)
+			}
+		}
+
+		candidates.sort((a, b) => {
+			return (
+				b.score - a.score ||
+				a.amountDelta - b.amountDelta ||
+				a.dateDelta - b.dateDelta ||
+				a.statementItem.id - b.statementItem.id
+			)
+		})
+
+		const claimedStatement = new Set<number>()
+		const claimedBook = new Set<number>()
+		const finalMatches: RankedMatch[] = []
+		for (const candidate of candidates) {
+			if (claimedStatement.has(candidate.statementItem.id)) continue
+			if (claimedBook.has(candidate.bookItem.id)) continue
+			claimedStatement.add(candidate.statementItem.id)
+			claimedBook.add(candidate.bookItem.id)
+			finalMatches.push(candidate)
+		}
+
+		const now = new Date()
+		if (finalMatches.length > 0) {
+			await this.db.transaction(async tx => {
+				for (const match of finalMatches) {
+					await tx
+						.update(reconciliationItems)
+						.set({
+							matchStatus: "Matched",
+							matchedItemId: match.bookItem.id,
+							exceptionType: "None",
+							updatedAt: now,
+						})
+						.where(eq(reconciliationItems.id, match.statementItem.id))
+					await tx
+						.update(reconciliationItems)
+						.set({
+							matchStatus: "Matched",
+							matchedItemId: match.statementItem.id,
+							exceptionType: "None",
+							updatedAt: now,
+						})
+						.where(eq(reconciliationItems.id, match.bookItem.id))
+				}
+				await this.writeAudit(tx, {
+					sessionId: session.id,
+					action: "session.autoMatch",
+					actor,
+					payload: { matchesCreated: finalMatches.length },
+				})
+			})
+		} else {
+			await this.writeAudit(this.db, {
+				sessionId: session.id,
+				action: "session.autoMatch",
+				actor,
+				payload: { matchesCreated: 0 },
+			})
+		}
+
+		await this.recalculateSessionTotals(session.id)
+		return this.getSessionDetail(session.id)
+	}
+
+	async manualMatch(input: ManualMatchInput, actor?: AuditActor): Promise<ItemOutput[]> {
+		const session = await this.getSessionRow(input.sessionId)
+		this.ensureMutable(session)
+
+		const [statementItem, bookItem] = await Promise.all([
+			this.getItemRow(input.statementItemId),
+			this.getItemRow(input.bookItemId),
+		])
+
+		if (statementItem.sessionId !== session.id || bookItem.sessionId !== session.id) {
+			throw new BadRequestException("Items must belong to the same session.")
+		}
+		if (statementItem.side !== "Statement") {
+			throw new BadRequestException("statementItemId must reference a Statement-side item.")
+		}
+		if (bookItem.side !== "Book") {
+			throw new BadRequestException("bookItemId must reference a Book-side item.")
+		}
+		if (statementItem.matchStatus === "Matched" || bookItem.matchStatus === "Matched") {
+			throw new BadRequestException(
+				"One of the selected items is already matched. Unmatch it before re-matching."
+			)
+		}
+		if (statementItem.matchStatus === "Locked" || bookItem.matchStatus === "Locked") {
+			throw new BadRequestException("Locked items cannot be modified.")
+		}
+
+		const now = new Date()
+		await this.db.transaction(async tx => {
+			await tx
+				.update(reconciliationItems)
+				.set({
+					matchStatus: "Matched",
+					matchedItemId: bookItem.id,
+					exceptionType: "None",
+					updatedAt: now,
+				})
+				.where(eq(reconciliationItems.id, statementItem.id))
+			await tx
+				.update(reconciliationItems)
+				.set({
+					matchStatus: "Matched",
+					matchedItemId: statementItem.id,
+					exceptionType: "None",
+					updatedAt: now,
+				})
+				.where(eq(reconciliationItems.id, bookItem.id))
+			await this.writeAudit(tx, {
+				sessionId: session.id,
+				itemId: statementItem.id,
+				action: "item.manualMatch",
+				actor,
+				payload: {
+					statementItemId: statementItem.id,
+					bookItemId: bookItem.id,
+				},
+			})
+		})
+
+		await this.recalculateSessionTotals(session.id)
+		const updated = await this.db
+			.select()
+			.from(reconciliationItems)
+			.where(inArray(reconciliationItems.id, [statementItem.id, bookItem.id]))
+		return this.hydrateItems(updated)
+	}
+
+	async unmatch(input: UnmatchInput, actor?: AuditActor): Promise<ItemOutput[]> {
+		const item = await this.getItemRow(input.itemId)
+		const session = await this.getSessionRow(item.sessionId)
+		this.ensureMutable(session)
+		if (item.matchStatus === "Locked") {
+			throw new BadRequestException("Locked items cannot be unmatched.")
+		}
+		if (item.matchStatus !== "Matched" || item.matchedItemId === null) {
+			throw new BadRequestException("Item is not currently matched.")
+		}
+
+		const partnerId = item.matchedItemId
+		const now = new Date()
+		await this.db.transaction(async tx => {
+			await tx
+				.update(reconciliationItems)
+				.set({
+					matchStatus: "Unmatched",
+					matchedItemId: null,
+					updatedAt: now,
+				})
+				.where(inArray(reconciliationItems.id, [item.id, partnerId]))
+			await this.writeAudit(tx, {
+				sessionId: session.id,
+				itemId: item.id,
+				action: "item.unmatch",
+				actor,
+				payload: { itemId: item.id, partnerId },
+			})
+		})
+
+		await this.recalculateSessionTotals(session.id)
+		const updated = await this.db
+			.select()
+			.from(reconciliationItems)
+			.where(inArray(reconciliationItems.id, [item.id, partnerId]))
+		return this.hydrateItems(updated)
+	}
+
+	async resolveException(
+		input: ResolveExceptionInput,
+		actor?: AuditActor
+	): Promise<ItemOutput> {
+		const item = await this.getItemRow(input.itemId)
+		const session = await this.getSessionRow(item.sessionId)
+		this.ensureMutable(session)
+		if (item.matchStatus === "Locked") {
+			throw new BadRequestException("Locked items cannot be modified.")
+		}
+		if (item.matchStatus === "Matched") {
+			throw new BadRequestException(
+				"Unmatch the item before tagging an exception on it."
+			)
+		}
+
+		const now = new Date()
+		const [updated] = await this.db
+			.update(reconciliationItems)
+			.set({
+				matchStatus: input.exceptionType === "None" ? "Unmatched" : "Excepted",
+				exceptionType: input.exceptionType,
+				resolutionNotes: input.resolutionNotes.trim(),
+				updatedAt: now,
+			})
+			.where(eq(reconciliationItems.id, item.id))
+			.returning()
+		if (!updated) {
+			throw new NotFoundException(`Reconciliation item #${item.id} not found.`)
+		}
+
+		await this.writeAudit(this.db, {
+			sessionId: session.id,
+			itemId: item.id,
+			action: "item.resolveException",
+			actor,
+			payload: {
+				exceptionType: input.exceptionType,
+			},
+		})
+
+		await this.recalculateSessionTotals(session.id)
+		return this.hydrateSingleItem(updated)
 	}
 
 	async completeSession(
-		input: ReconciliationSessionCompleteInput
-	): Promise<ReconciliationSessionOutput> {
-		const existing = await this.getSessionRow(input.id)
-		if (existing.status === "Completed") {
-			return this.hydrateSingleSession(existing)
+		input: CompleteSessionInput,
+		actor?: AuditActor
+	): Promise<SessionOutput> {
+		const session = await this.getSessionRow(input.id)
+		if (session.status === "Closed") {
+			return this.getSessionDetail(session.id)
 		}
 
-		const itemRows = await this.db
-			.select({ matchStatus: reconciliationItems.matchStatus })
+		const items = await this.db
+			.select()
 			.from(reconciliationItems)
-			.where(eq(reconciliationItems.sessionId, input.id))
+			.where(eq(reconciliationItems.sessionId, session.id))
 
-		if (itemRows.length === 0) {
+		if (items.length === 0) {
 			throw new BadRequestException(
-				"Import or add reconciliation items before completing the session."
+				"Import statement and book items before closing the session."
 			)
 		}
 
-		const unresolvedCount = itemRows.filter(
-			item =>
-				!RESOLVED_MATCH_STATUSES.has(item.matchStatus as ReconciliationItemOutput["matchStatus"])
-		).length
-		if (unresolvedCount > 0) {
+		const blocking = items.filter(
+			item => item.matchStatus === "Unmatched" && item.exceptionType === "None"
+		)
+		if (blocking.length > 0) {
 			throw new BadRequestException(
-				"Resolve or flag every reconciliation item before completing the session."
+				`Resolve or tag an exception type on every unmatched item before closing (${blocking.length} blocking item${blocking.length === 1 ? "" : "s"}).`
 			)
 		}
 
-		const [updated] = await this.db
-			.update(reconciliationSessions)
-			.set({
-				status: "Completed",
-				completedById: input.completedById ?? existing.completedById,
-				updatedAt: new Date(),
+		const totals = this.computeSessionTotals(session, items)
+		if (!totals.withinTolerance) {
+			throw new BadRequestException(
+				`Reconciled balance is out of tolerance (variance ${totals.variance}, tolerance ${session.tolerance}). Adjust matches or tolerance before closing.`
+			)
+		}
+
+		const now = new Date()
+		await this.db.transaction(async tx => {
+			await tx
+				.update(reconciliationSessions)
+				.set({
+					status: "Closed",
+					closedAt: now,
+					closedById: input.completedById ?? session.closedById,
+					bookBalance: totals.bookBalance,
+					matchedAmount: totals.matchedAmount,
+					unreconciledAmount: totals.unreconciledAmount,
+					variance: totals.variance,
+					updatedAt: now,
+				})
+				.where(eq(reconciliationSessions.id, session.id))
+			await tx
+				.update(reconciliationItems)
+				.set({ matchStatus: "Locked", lockedAt: now, updatedAt: now })
+				.where(
+					and(
+						eq(reconciliationItems.sessionId, session.id),
+						eq(reconciliationItems.matchStatus, "Matched")
+					)
+				)
+			await this.writeAudit(tx, {
+				sessionId: session.id,
+				action: "session.close",
+				actor: actor ?? (input.completedById ? { id: input.completedById } : undefined),
+				payload: {
+					matchedAmount: totals.matchedAmount,
+					unreconciledAmount: totals.unreconciledAmount,
+					variance: totals.variance,
+				},
 			})
-			.where(eq(reconciliationSessions.id, input.id))
-			.returning()
+		})
 
-		if (!updated) {
-			throw new NotFoundException(`Reconciliation session #${input.id} not found.`)
-		}
-
-		return this.hydrateSingleSession(updated)
+		return this.getSessionDetail(session.id)
 	}
 
-	async listItems(input: ReconciliationItemListInput): Promise<ReconciliationItemOutput[]> {
-		const rows = input.sessionId
-			? input.matchStatus
-				? await this.db
-						.select()
-						.from(reconciliationItems)
-						.where(
-							and(
-								eq(reconciliationItems.sessionId, input.sessionId),
-								eq(reconciliationItems.matchStatus, input.matchStatus)
-							)
-						)
-						.orderBy(desc(reconciliationItems.updatedAt), desc(reconciliationItems.id))
-				: await this.db
-						.select()
-						.from(reconciliationItems)
-						.where(eq(reconciliationItems.sessionId, input.sessionId))
-						.orderBy(desc(reconciliationItems.updatedAt), desc(reconciliationItems.id))
-			: input.matchStatus
-				? await this.db
-						.select()
-						.from(reconciliationItems)
-						.where(eq(reconciliationItems.matchStatus, input.matchStatus))
-						.orderBy(desc(reconciliationItems.updatedAt), desc(reconciliationItems.id))
-				: await this.db
-						.select()
-						.from(reconciliationItems)
-						.orderBy(desc(reconciliationItems.updatedAt), desc(reconciliationItems.id))
+	async reopenSession(input: ReopenSessionInput, actor?: AuditActor): Promise<SessionOutput> {
+		const session = await this.getSessionRow(input.id)
+		if (session.status !== "Closed") {
+			return this.getSessionDetail(session.id)
+		}
 
-		const items = await this.hydrateItems(rows)
+		const now = new Date()
+		await this.db.transaction(async tx => {
+			await tx
+				.update(reconciliationSessions)
+				.set({ status: "Open", closedAt: null, updatedAt: now })
+				.where(eq(reconciliationSessions.id, session.id))
+			await tx
+				.update(reconciliationItems)
+				.set({ matchStatus: "Matched", lockedAt: null, updatedAt: now })
+				.where(
+					and(
+						eq(reconciliationItems.sessionId, session.id),
+						eq(reconciliationItems.matchStatus, "Locked")
+					)
+				)
+			await this.writeAudit(tx, {
+				sessionId: session.id,
+				action: "session.reopen",
+				actor,
+				payload: null,
+			})
+		})
+
+		await this.recalculateSessionTotals(session.id)
+		return this.getSessionDetail(session.id)
+	}
+
+	async exportCsv(
+		input: ExportSessionInput,
+		actor?: AuditActor
+	): Promise<ExportSessionOutput> {
+		const session = await this.getSessionDetail(input.id)
+		const itemRows = await this.db
+			.select()
+			.from(reconciliationItems)
+			.where(eq(reconciliationItems.sessionId, session.id))
+			.orderBy(reconciliationItems.side, reconciliationItems.transactionDate)
+		const items = this.hydrateItems(itemRows)
+
+		const header = [
+			"side",
+			"sourceModule",
+			"sourceRef",
+			"transactionDate",
+			"amount",
+			"reference",
+			"description",
+			"matchStatus",
+			"exceptionType",
+			"matchedItemId",
+			"resolutionNotes",
+			"lockedAt",
+		]
+
+		const escape = (value: string | number | null | undefined) => {
+			if (value === null || value === undefined) return ""
+			const str = String(value)
+			if (/[",\n\r]/.test(str)) return `"${str.replace(/"/g, '""')}"`
+			return str
+		}
+
+		const summaryLines = [
+			`# Bank Account,${escape(session.bankAccountName)}`,
+			`# Bank,${escape(session.bankName)}`,
+			`# Period,${escape(session.period)}`,
+			`# Status,${escape(session.status)}`,
+			`# Opening Balance,${escape(session.openingBalance)}`,
+			`# Statement Balance,${escape(session.statementBalance)}`,
+			`# Book Balance,${escape(session.bookBalance)}`,
+			`# Matched Amount,${escape(session.matchedAmount)}`,
+			`# Unreconciled Amount,${escape(session.unreconciledAmount)}`,
+			`# Variance,${escape(session.variance)}`,
+			`# Tolerance,${escape(session.tolerance)}`,
+		]
+
+		const itemLines = items.map(item =>
+			[
+				item.side,
+				item.sourceModule,
+				item.sourceRef,
+				item.transactionDate,
+				item.amount,
+				item.reference,
+				item.description,
+				item.matchStatus,
+				item.exceptionType,
+				item.matchedItemId,
+				item.resolutionNotes,
+				item.lockedAt,
+			]
+				.map(escape)
+				.join(",")
+		)
+
+		const csv = [...summaryLines, header.join(","), ...itemLines].join("\n") + "\n"
+
+		await this.writeAudit(this.db, {
+			sessionId: session.id,
+			action: "session.export",
+			actor,
+			payload: { itemCount: items.length, fileName: this.buildExportFileName(session) },
+		})
+
+		return {
+			fileName: this.buildExportFileName(session),
+			contentType: "text/csv" as const,
+			content: csv,
+		}
+	}
+
+	private buildExportFileName(session: { bankAccountName: string; period: string }) {
+		const slug = session.bankAccountName
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, "-")
+			.replace(/^-+|-+$/g, "")
+		return `reconciliation-${slug}-${session.period}.csv`
+	}
+
+	async listAuditEvents(input: ListAuditEventsInput): Promise<AuditEventOutput[]> {
+		const rows = await this.db
+			.select()
+			.from(reconciliationAuditEvents)
+			.where(eq(reconciliationAuditEvents.sessionId, input.sessionId))
+			.orderBy(desc(reconciliationAuditEvents.createdAt), desc(reconciliationAuditEvents.id))
+
+		return rows.map(row => ({
+			id: row.id,
+			sessionId: row.sessionId,
+			itemId: row.itemId ?? null,
+			action: row.action,
+			actorId: row.actorId ?? null,
+			actorName: row.actorName ?? null,
+			payload: (row.payload as Record<string, unknown> | null) ?? null,
+			createdAt: toIso(row.createdAt),
+		}))
+	}
+
+	async listItems(input: ListItemsInput): Promise<ItemOutput[]> {
+		const filters = [
+			input.sessionId ? eq(reconciliationItems.sessionId, input.sessionId) : null,
+			input.side ? eq(reconciliationItems.side, input.side) : null,
+			input.matchStatus ? eq(reconciliationItems.matchStatus, input.matchStatus) : null,
+		].filter((clause): clause is NonNullable<typeof clause> => clause !== null)
+
+		const rows = filters.length
+			? await this.db
+					.select()
+					.from(reconciliationItems)
+					.where(and(...filters))
+					.orderBy(
+						desc(reconciliationItems.transactionDate),
+						desc(reconciliationItems.id)
+					)
+			: await this.db
+					.select()
+					.from(reconciliationItems)
+					.orderBy(
+						desc(reconciliationItems.transactionDate),
+						desc(reconciliationItems.id)
+					)
+
+		const items = this.hydrateItems(rows)
 		const search = input.search?.trim().toLowerCase()
 		if (!search) return items
 
 		return items.filter(item =>
 			[
-				item.externalRef ?? "",
-				item.internalRef ?? "",
+				item.reference ?? "",
 				item.description ?? "",
+				item.sourceRef ?? "",
 				item.resolutionNotes ?? "",
-				item.transactionDate ?? "",
+				item.transactionDate,
 			]
 				.join(" ")
 				.toLowerCase()
@@ -479,402 +841,212 @@ export class ReconciliationService {
 		)
 	}
 
-	async updateItemMatchStatus(
-		input: ReconciliationItemUpdateInput
-	): Promise<ReconciliationItemOutput> {
-		const existing = await this.getItemRow(input.id)
-		const existingMetadata = parseResolutionMetadata(existing.resolutionNotes)
-		const nextInternalRef = input.internalRef?.trim() || existing.internalRef || null
-		const nextNote = input.resolutionNotes?.trim() ?? existingMetadata.note ?? null
-
-		if (input.matchStatus === "Matched" && !nextInternalRef) {
-			throw new BadRequestException(
-				"Provide the internal record reference when marking an item as matched."
-			)
+	private ensureMutable(session: SessionRow) {
+		if (session.status === "Closed") {
+			throw new BadRequestException("Closed sessions are locked. Reopen the session first.")
 		}
-
-		if (input.matchStatus === "Flagged" && !nextNote) {
-			throw new BadRequestException(
-				"Capture a follow-up note or GL adjustment note before flagging an item."
-			)
-		}
-
-		const nextMetadata: ReconciliationItemMetadata = {
-			note: nextNote,
-			sourceEntryMode: existingMetadata.sourceEntryMode,
-			sourceFileName: existingMetadata.sourceFileName,
-			description: existingMetadata.description,
-			transactionDate: existingMetadata.transactionDate,
-			confidence:
-				input.confidence ??
-				(input.matchStatus === "Matched"
-					? (existingMetadata.confidence ?? "Medium")
-					: input.matchStatus === "Flagged"
-						? (existingMetadata.confidence ?? "Low")
-						: (existingMetadata.confidence ?? null)),
-			confidenceScore:
-				input.matchStatus === "Matched"
-					? (existingMetadata.confidenceScore ?? 72)
-					: input.matchStatus === "Flagged"
-						? (existingMetadata.confidenceScore ?? 40)
-						: (existingMetadata.confidenceScore ?? null),
-			internalSource:
-				input.internalSource ??
-				existingMetadata.internalSource ??
-				(input.matchStatus === "Matched" && input.internalRef ? "Manual" : null),
-			internalDate: input.internalDate ?? existingMetadata.internalDate ?? null,
-			matchReason:
-				input.matchStatus === "Matched"
-					? "Manual reconciliation confirmation"
-					: input.matchStatus === "Flagged"
-						? "Flagged for follow-up or GL adjustment"
-						: (existingMetadata.matchReason ?? null),
-		}
-
-		const [updated] = await this.db
-			.update(reconciliationItems)
-			.set({
-				internalRef: nextInternalRef,
-				matchStatus: input.matchStatus,
-				resolutionNotes: stringifyResolutionMetadata(nextMetadata),
-				updatedAt: new Date(),
-			})
-			.where(eq(reconciliationItems.id, input.id))
-			.returning()
-
-		if (!updated) {
-			throw new NotFoundException(`Reconciliation item #${input.id} not found.`)
-		}
-
-		return this.hydrateSingleItem(updated)
 	}
 
-	private collectImportedRows(
-		input: ReconciliationSessionCreateInput
-	): ImportedReconciliationRow[] {
-		const csvRows = input.csvContent ? this.parseImportedCsv(input.csvContent, input.fileName) : []
-		const manualRows = (input.manualItems ?? []).map(item => ({
-			transactionDate: item.transactionDate,
-			amount: roundMoney(toNumber(item.amount)),
-			externalRef: item.externalRef?.trim() || null,
-			description: item.description?.trim() || null,
-			sourceEntryMode: "manual" as const,
-			sourceFileName: null,
-		}))
-
-		return [...csvRows, ...manualRows]
-	}
-
-	private async loadMatchingCandidates(
-		dateWindow: DateWindow | null
-	): Promise<MatchingCandidate[]> {
-		const treasuryRows = dateWindow
-			? await this.db
-					.select({
-						id: treasuryBankTransactions.id,
-						transactionDate: treasuryBankTransactions.transactionDate,
-						description: treasuryBankTransactions.description,
-						debitAmount: treasuryBankTransactions.debitAmount,
-						creditAmount: treasuryBankTransactions.creditAmount,
-						referenceNo: treasuryBankTransactions.referenceNo,
-					})
-					.from(treasuryBankTransactions)
-					.where(
-						and(
-							gte(treasuryBankTransactions.transactionDate, dateWindow.start),
-							lte(treasuryBankTransactions.transactionDate, dateWindow.end)
-						)
-					)
-			: await this.db
-					.select({
-						id: treasuryBankTransactions.id,
-						transactionDate: treasuryBankTransactions.transactionDate,
-						description: treasuryBankTransactions.description,
-						debitAmount: treasuryBankTransactions.debitAmount,
-						creditAmount: treasuryBankTransactions.creditAmount,
-						referenceNo: treasuryBankTransactions.referenceNo,
-					})
-					.from(treasuryBankTransactions)
-
-		const glEntryRows = dateWindow
-			? await this.db
-					.select({
-						id: glJournalEntries.id,
-						entryDate: glJournalEntries.entryDate,
-						description: glJournalEntries.description,
-						referenceNo: glJournalEntries.referenceNo,
-					})
-					.from(glJournalEntries)
-					.where(
-						and(
-							gte(glJournalEntries.entryDate, dateWindow.start),
-							lte(glJournalEntries.entryDate, dateWindow.end)
-						)
-					)
-			: await this.db
-					.select({
-						id: glJournalEntries.id,
-						entryDate: glJournalEntries.entryDate,
-						description: glJournalEntries.description,
-						referenceNo: glJournalEntries.referenceNo,
-					})
-					.from(glJournalEntries)
-
-		const glEntryIds = glEntryRows.map(entry => entry.id)
-		const glLineRows =
-			glEntryIds.length > 0
-				? await this.db
-						.select({
-							entryId: glJournalEntryLines.entryId,
-							lineNo: glJournalEntryLines.lineNo,
-							debitAmount: glJournalEntryLines.debitAmount,
-							creditAmount: glJournalEntryLines.creditAmount,
-							accountCode: financeChartAccounts.accountCode,
-							title: financeChartAccounts.title,
-							classification: financeChartAccounts.classification,
-						})
-						.from(glJournalEntryLines)
-						.leftJoin(
-							financeChartAccounts,
-							eq(glJournalEntryLines.accountId, financeChartAccounts.id)
-						)
-						.where(inArray(glJournalEntryLines.entryId, glEntryIds))
-				: []
-
-		const treasuryCandidates: MatchingCandidate[] = treasuryRows.map(row => ({
-			source: "Treasury",
-			internalRef: row.referenceNo?.trim() || `TRX-${row.id}`,
-			normalizedRef: normalizeReference(row.referenceNo),
-			transactionDate: toDateOnly(row.transactionDate),
-			amount: Math.max(toNumber(row.debitAmount), toNumber(row.creditAmount)),
-			description: row.description,
-			tieBreaker: row.id,
-		}))
-
-		const glLinesByEntryId = new Map<
-			number,
-			Array<{
-				lineNo: number
-				debitAmount: string | null
-				creditAmount: string | null
-				accountCode: string | null
-				title: string | null
-				classification: string | null
-			}>
-		>()
-		for (const line of glLineRows) {
-			const bucket = glLinesByEntryId.get(line.entryId) ?? []
-			bucket.push({
-				lineNo: line.lineNo,
-				debitAmount: line.debitAmount,
-				creditAmount: line.creditAmount,
-				accountCode: line.accountCode,
-				title: line.title,
-				classification: line.classification,
-			})
-			glLinesByEntryId.set(line.entryId, bucket)
-		}
-
-		const glCandidates: MatchingCandidate[] = glEntryRows.reduce<MatchingCandidate[]>(
-			(candidates, entry) => {
-				const lines = glLinesByEntryId.get(entry.id) ?? []
-				const amount = this.resolveGlCandidateAmount(lines)
-				if (amount <= 0) {
-					return candidates
-				}
-
-				candidates.push({
-					source: "GL",
-					internalRef: entry.referenceNo?.trim() || `JE-${entry.id}`,
-					normalizedRef: normalizeReference(entry.referenceNo),
-					transactionDate: toDateOnly(entry.entryDate),
-					amount,
-					description: entry.description,
-					tieBreaker: entry.id,
-				})
-
-				return candidates
-			},
-			[]
-		)
-
-		return [...treasuryCandidates, ...glCandidates]
-	}
-
-	private resolveGlCandidateAmount(
-		lines: Array<{
-			lineNo: number
-			debitAmount: string | null
-			creditAmount: string | null
-			accountCode: string | null
-			title: string | null
-			classification: string | null
+	private async loadBookSourceRows(
+		bankAccountId: number,
+		window: { start: Date; end: Date }
+	): Promise<
+		Array<{
+			sourceModule: ItemRow["sourceModule"]
+			sourceRef: string | null
+			transactionDate: Date
+			amount: string
+			reference: string | null
+			description: string | null
 		}>
-	) {
-		const rankedLines = lines
-			.map(line => {
-				const amount = Math.max(toNumber(line.debitAmount), toNumber(line.creditAmount))
-				const haystack = `${line.accountCode ?? ""} ${line.title ?? ""}`.toLowerCase()
-				const score = CASH_ACCOUNT_KEYWORDS.some(keyword => haystack.includes(keyword))
-					? 3
-					: line.classification?.toLowerCase() === "asset"
-						? 2
-						: 1
-				return { amount, score, lineNo: line.lineNo }
+	> {
+		const treasuryRows = await this.db
+			.select()
+			.from(treasuryBankTransactions)
+			.where(eq(treasuryBankTransactions.bankAccountId, bankAccountId))
+
+		return treasuryRows
+			.filter(row => {
+				const ts = row.transactionDate?.getTime() ?? 0
+				return ts >= window.start.getTime() && ts <= window.end.getTime()
 			})
-			.filter(line => line.amount > 0)
-			.sort((left, right) => right.score - left.score || left.lineNo - right.lineNo)
-
-		if (rankedLines[0]) {
-			return rankedLines[0].amount
-		}
-
-		const totalDebit = lines.reduce((sum, line) => sum + toNumber(line.debitAmount), 0)
-		const totalCredit = lines.reduce((sum, line) => sum + toNumber(line.creditAmount), 0)
-		return Math.max(totalDebit, totalCredit)
+			.map(row => {
+				const debit = toNumber(row.debitAmount)
+				const credit = toNumber(row.creditAmount)
+				const amount = credit >= debit ? credit : -debit
+				return {
+					sourceModule: this.mapTreasurySource(row.sourceDocumentType),
+					sourceRef: row.sourceDocumentNo ?? `TRX-${row.id}`,
+					transactionDate: row.transactionDate,
+					amount: toMoneyString(amount),
+					reference: row.referenceNo ?? null,
+					description: row.description ?? null,
+				}
+			})
 	}
 
-	private findBestCandidate(
-		row: ImportedReconciliationRow,
-		candidates: MatchingCandidate[],
-		dataSource: ReconciliationSessionOutput["dataSource"]
-	) {
-		const preferredSource = this.getPreferredSource(dataSource)
-		const rankedCandidates = candidates
-			.map(candidate => this.rankCandidate(row, candidate, preferredSource))
-			.filter((candidate): candidate is RankedCandidate => candidate !== null)
-			.sort((left, right) => {
-				return (
-					right.score - left.score ||
-					Number(right.exactReference) - Number(left.exactReference) ||
-					Number(right.exactDate) - Number(left.exactDate) ||
-					Number(right.nearDate) - Number(left.nearDate) ||
-					Number(right.preferredSource) - Number(left.preferredSource) ||
-					left.candidate.tieBreaker - right.candidate.tieBreaker
-				)
-			})
+	private mapTreasurySource(sourceDocumentType: string | null): ItemRow["sourceModule"] {
+		const normalized = (sourceDocumentType ?? "").toLowerCase()
+		if (normalized.includes("ap")) return "AP"
+		if (normalized.includes("ar")) return "AR"
+		if (normalized.includes("billing")) return "Billing"
+		if (normalized.includes("pos")) return "POS Deposit"
+		if (normalized.includes("payment")) return "Payments"
+		return "Treasury"
+	}
 
-		const bestCandidate = rankedCandidates[0]
-		if (!bestCandidate || bestCandidate.status === "Unmatched") {
-			return {
-				status: "Unmatched" as const,
-				internalRef: null,
-				confidence: null,
-				confidenceScore: null,
-				internalSource: null,
-				internalDate: null,
-				matchReason: null,
+	private collectStatementRows(input: ImportStatementInput): StatementRow[] {
+		const fromCsv = input.csvContent ? this.parseCsv(input.csvContent) : []
+		const fromItems = (input.items ?? []).map<StatementRow>(item => ({
+			transactionDate: item.transactionDate,
+			amount: toMoneyString(toNumber(item.amount)),
+			reference: item.reference?.trim() || null,
+			description: item.description?.trim() || null,
+		}))
+		return [...fromCsv, ...fromItems]
+	}
+
+	private parseCsv(csvContent: string): StatementRow[] {
+		const rows = parseCsvRows(csvContent)
+		if (rows.length === 0) return []
+
+		const headerRow = rows[0] ?? []
+		const headerIndexes = {
+			date: resolveColumnIndex(headerRow, [
+				"date",
+				"transaction date",
+				"posting date",
+				"value date",
+			]),
+			description: resolveColumnIndex(headerRow, [
+				"description",
+				"details",
+				"particulars",
+				"memo",
+			]),
+			amount: resolveColumnIndex(headerRow, ["amount", "transaction amount", "total amount"]),
+			debit: resolveColumnIndex(headerRow, ["debit", "debits", "withdrawal", "outflow"]),
+			credit: resolveColumnIndex(headerRow, ["credit", "credits", "deposit", "inflow"]),
+			reference: resolveColumnIndex(headerRow, [
+				"reference",
+				"reference no",
+				"ref",
+				"check no",
+				"document no",
+			]),
+		}
+
+		const hasHeader =
+			headerIndexes.date >= 0 &&
+			headerIndexes.description >= 0 &&
+			(headerIndexes.amount >= 0 ||
+				(headerIndexes.debit >= 0 && headerIndexes.credit >= 0))
+
+		const dataRows = hasHeader ? rows.slice(1) : rows
+		const indexes = hasHeader
+			? headerIndexes
+			: headerRow.length >= 5
+				? { date: 0, description: 1, amount: -1, debit: 2, credit: 3, reference: 4 }
+				: { date: 0, description: 1, amount: 2, debit: -1, credit: -1, reference: 3 }
+
+		const result: StatementRow[] = []
+		for (const row of dataRows) {
+			const rawDate = row[indexes.date] ?? ""
+			const rawDescription = row[indexes.description] ?? ""
+			const rawReference = indexes.reference >= 0 ? (row[indexes.reference] ?? "") : ""
+			const amount =
+				indexes.amount >= 0
+					? parseAmount(row[indexes.amount] ?? "")
+					: parseAmount(row[indexes.credit] ?? "") - parseAmount(row[indexes.debit] ?? "")
+			const parsedDate = parseDateOnly(rawDate)
+			const description = normalizeText(rawDescription)
+
+			if (!parsedDate || description.length === 0 || !Number.isFinite(amount)) {
+				continue
 			}
+
+			result.push({
+				transactionDate: toDateOnly(parsedDate),
+				amount: toMoneyString(amount),
+				reference: rawReference.trim() || null,
+				description,
+			})
 		}
 
-		return {
-			status: bestCandidate.status,
-			internalRef: bestCandidate.candidate.internalRef,
-			confidence: bestCandidate.confidence,
-			confidenceScore: bestCandidate.confidenceScore,
-			internalSource: bestCandidate.candidate.source,
-			internalDate: bestCandidate.candidate.transactionDate,
-			matchReason: bestCandidate.matchReason,
-		}
+		return result
 	}
 
-	private rankCandidate(
-		row: ImportedReconciliationRow,
-		candidate: MatchingCandidate,
-		preferredSource: ReconciliationItemOutput["internalSource"] | null
-	): RankedCandidate | null {
-		const importedAmount = toNumber(row.amount)
-		if (Math.abs(candidate.amount - importedAmount) > 0.01) return null
+	private rankPair(
+		statementItem: ItemRow,
+		bookItem: ItemRow,
+		tolerance: number
+	): RankedMatch | null {
+		const stmtAmount = toNumber(statementItem.amount)
+		const bookAmount = toNumber(bookItem.amount)
+		const amountDelta = Math.abs(stmtAmount - bookAmount)
+		if (amountDelta > Math.max(tolerance, 0.01)) return null
 
-		const normalizedExternalRef = normalizeReference(row.externalRef)
+		const dateDelta = Math.abs(
+			(statementItem.transactionDate.getTime() - bookItem.transactionDate.getTime()) /
+				MS_PER_DAY
+		)
+		if (dateDelta > 5) return null
+
 		const exactReference =
-			normalizedExternalRef.length > 0 && normalizedExternalRef === candidate.normalizedRef
+			normalizeReference(statementItem.reference).length > 0 &&
+			normalizeReference(statementItem.reference) === normalizeReference(bookItem.reference)
 		const fuzzyReference =
 			!exactReference &&
-			normalizedExternalRef.length > 0 &&
-			candidate.normalizedRef.length > 0 &&
-			(candidate.normalizedRef.includes(normalizedExternalRef) ||
-				normalizedExternalRef.includes(candidate.normalizedRef))
-		const exactDate = row.transactionDate === candidate.transactionDate
-		const nearDate =
-			!exactDate && getAbsoluteDayDifference(row.transactionDate, candidate.transactionDate) <= 3
-		const prefersSource = preferredSource !== null && candidate.source === preferredSource
+			normalizeReference(statementItem.reference).length > 0 &&
+			normalizeReference(bookItem.reference).length > 0 &&
+			(normalizeReference(statementItem.reference).includes(
+				normalizeReference(bookItem.reference)
+			) ||
+				normalizeReference(bookItem.reference).includes(
+					normalizeReference(statementItem.reference)
+				))
+		const exactDate = dateDelta < 0.5
 
-		let score = 55
-		if (exactDate) {
-			score += 25
-		} else if (nearDate) {
-			score += 10
-		}
-		if (exactReference) {
-			score += 20
-		} else if (fuzzyReference) {
-			score += 10
-		}
-		if (prefersSource) {
-			score += 2
-		}
-
-		const status: ReconciliationItemOutput["matchStatus"] =
-			exactDate && exactReference
-				? "Matched"
-				: exactDate || exactReference || fuzzyReference || nearDate
-					? "Partial"
-					: "Unmatched"
-		const confidence: ReconciliationItemOutput["confidence"] | null =
-			status === "Matched"
-				? score >= 95
-					? "High"
-					: "Medium"
-				: status === "Partial"
-					? score >= 80
-						? "Medium"
-						: "Low"
-					: null
-		const reasons = [
-			"Exact amount",
-			exactDate ? "exact date" : nearDate ? "near date" : null,
-			exactReference ? "exact reference" : fuzzyReference ? "similar reference" : null,
-			prefersSource ? `preferred ${candidate.source.toLowerCase()} source` : null,
-		].filter((reason): reason is string => Boolean(reason))
+		let score = 50
+		if (amountDelta <= 0.01) score += 25
+		else score += Math.max(0, 25 - amountDelta * 5)
+		if (exactDate) score += 20
+		else if (dateDelta <= 3) score += 10
+		if (exactReference) score += 25
+		else if (fuzzyReference) score += 10
 
 		return {
-			candidate,
-			status,
-			confidence,
-			confidenceScore: confidence ? Math.min(score, 100) : null,
-			matchReason: reasons.length > 0 ? reasons.join(", ") : null,
+			statementItem,
+			bookItem,
 			score,
 			exactReference,
 			exactDate,
-			nearDate,
-			preferredSource: prefersSource,
+			amountDelta,
+			dateDelta,
 		}
 	}
 
-	private getPreferredSource(dataSource: ReconciliationSessionOutput["dataSource"]) {
-		if (dataSource === "Bank Statement" || dataSource === "Treasury Data") {
-			return "Treasury" satisfies NonNullable<ReconciliationItemOutput["internalSource"]>
-		}
-		if (dataSource === "GL Extract") {
-			return "GL" satisfies NonNullable<ReconciliationItemOutput["internalSource"]>
-		}
-		return null
-	}
-
-	private async hydrateSessions(rows: ReconciliationSessionRow[]) {
+	private async hydrateSessions(rows: SessionRow[]): Promise<SessionOutput[]> {
 		if (rows.length === 0) return []
 
-		const sessionIds = rows.map(row => row.id)
-		const [itemRows, userRows] = await Promise.all([
+		const sessionIds = rows.map(r => r.id)
+		const bankAccountIds = Array.from(new Set(rows.map(r => r.bankAccountId)))
+		const closedByIds = Array.from(
+			new Set(rows.flatMap(r => (r.closedById ? [r.closedById] : [])))
+		)
+
+		const [itemRows, bankRows, userRows] = await Promise.all([
 			this.db
-				.select({
-					sessionId: reconciliationItems.sessionId,
-					matchStatus: reconciliationItems.matchStatus,
-				})
+				.select()
 				.from(reconciliationItems)
 				.where(inArray(reconciliationItems.sessionId, sessionIds)),
-			rows.some(row => Boolean(row.completedById))
+			bankAccountIds.length > 0
+				? this.db
+						.select()
+						.from(treasuryBankAccounts)
+						.where(inArray(treasuryBankAccounts.id, bankAccountIds))
+				: Promise.resolve([] as BankAccountRow[]),
+			closedByIds.length > 0
 				? this.db
 						.select({
 							id: users.id,
@@ -882,126 +1054,147 @@ export class ReconciliationService {
 							lastname: users.lastname,
 						})
 						.from(users)
-						.where(
-							inArray(
-								users.id,
-								rows.flatMap(row => (row.completedById ? [row.completedById] : []))
-							)
-						)
-				: Promise.resolve([]),
+						.where(inArray(users.id, closedByIds))
+				: Promise.resolve([] as Array<{ id: string; firstname: string; lastname: string }>),
 		])
 
-		const summaryBySessionId = new Map<
-			number,
-			{
-				totalItems: number
-				matchedItems: number
-				partialItems: number
-				unmatchedItems: number
-				flaggedItems: number
-				resolvedItems: number
-			}
-		>()
+		const itemsBySession = new Map<number, ItemRow[]>()
 		for (const item of itemRows) {
-			const summary = summaryBySessionId.get(item.sessionId) ?? {
-				totalItems: 0,
-				matchedItems: 0,
-				partialItems: 0,
-				unmatchedItems: 0,
-				flaggedItems: 0,
-				resolvedItems: 0,
-			}
-			summary.totalItems += 1
-			if (item.matchStatus === "Matched") summary.matchedItems += 1
-			if (item.matchStatus === "Partial") summary.partialItems += 1
-			if (item.matchStatus === "Unmatched") summary.unmatchedItems += 1
-			if (item.matchStatus === "Flagged") summary.flaggedItems += 1
-			if (
-				RESOLVED_MATCH_STATUSES.has(item.matchStatus as ReconciliationItemOutput["matchStatus"])
-			) {
-				summary.resolvedItems += 1
-			}
-			summaryBySessionId.set(item.sessionId, summary)
+			const bucket = itemsBySession.get(item.sessionId) ?? []
+			bucket.push(item)
+			itemsBySession.set(item.sessionId, bucket)
 		}
-
-		const userNameById = new Map(
-			userRows.map(user => [user.id, `${user.firstname} ${user.lastname}`.trim()] as const)
+		const bankById = new Map(bankRows.map(b => [b.id, b] as const))
+		const nameById = new Map(
+			userRows.map(u => [u.id, `${u.firstname} ${u.lastname}`.trim()] as const)
 		)
 
 		return rows.map(row => {
-			const summary = summaryBySessionId.get(row.id) ?? {
-				totalItems: 0,
-				matchedItems: 0,
-				partialItems: 0,
-				unmatchedItems: 0,
-				flaggedItems: 0,
-				resolvedItems: 0,
-			}
-			const completionRate =
-				summary.totalItems > 0
-					? Number(((summary.resolvedItems / summary.totalItems) * 100).toFixed(2))
-					: 0
-
+			const items = itemsBySession.get(row.id) ?? []
+			const totals = this.computeSessionTotals(row, items)
+			const bank = bankById.get(row.bankAccountId)
 			return {
 				id: row.id,
+				bankAccountId: row.bankAccountId,
+				bankAccountName: bank?.accountName ?? `Bank #${row.bankAccountId}`,
+				bankName: bank?.bankName ?? null,
 				period: row.period,
-				dataSource: row.dataSource as ReconciliationSessionOutput["dataSource"],
-				importDate: toTimestamp(row.importDate),
-				status: row.status as ReconciliationSessionOutput["status"],
-				completedById: row.completedById ?? null,
-				completedByName: row.completedById ? (userNameById.get(row.completedById) ?? null) : null,
-				totalItems: summary.totalItems,
-				matchedItems: summary.matchedItems,
-				partialItems: summary.partialItems,
-				unmatchedItems: summary.unmatchedItems,
-				flaggedItems: summary.flaggedItems,
-				resolvedItems: summary.resolvedItems,
-				completionRate,
-				createdAt: toTimestamp(row.createdAt),
-				updatedAt: toTimestamp(row.updatedAt),
+				openingBalance: row.openingBalance,
+				statementBalance: row.statementBalance,
+				bookBalance: totals.bookBalance,
+				matchedAmount: totals.matchedAmount,
+				unreconciledAmount: totals.unreconciledAmount,
+				variance: totals.variance,
+				tolerance: row.tolerance,
+				status: row.status as SessionOutput["status"],
+				notes: row.notes ?? null,
+				closedAt: toIsoOrNull(row.closedAt),
+				closedById: row.closedById ?? null,
+				closedByName: row.closedById ? (nameById.get(row.closedById) ?? null) : null,
+				totalItems: totals.totalItems,
+				statementItems: totals.statementItems,
+				bookItems: totals.bookItems,
+				matchedItems: totals.matchedItems,
+				unmatchedItems: totals.unmatchedItems,
+				exceptionItems: totals.exceptionItems,
+				lockedItems: totals.lockedItems,
+				blockingExceptions: totals.blockingExceptions,
+				completionRate: totals.completionRate,
+				withinTolerance: totals.withinTolerance,
+				exceptionHeavy: totals.exceptionItems >= EXCEPTION_HEAVY_THRESHOLD,
+				createdAt: toIso(row.createdAt),
+				updatedAt: toIso(row.updatedAt),
 			}
 		})
 	}
 
-	private async hydrateSingleSession(row: ReconciliationSessionRow) {
-		const [session] = await this.hydrateSessions([row])
-		if (!session) {
-			throw new NotFoundException(`Reconciliation session #${row.id} not found.`)
+	private computeSessionTotals(session: SessionRow, items: ItemRow[]) {
+		const statementItems = items.filter(i => i.side === "Statement")
+		const bookItems = items.filter(i => i.side === "Book")
+		const matchedItems = items.filter(i => i.matchStatus === "Matched" || i.matchStatus === "Locked")
+		const exceptionItems = items.filter(i => i.matchStatus === "Excepted")
+		const lockedItems = items.filter(i => i.matchStatus === "Locked")
+		const unmatchedItems = items.filter(i => i.matchStatus === "Unmatched")
+		const blockingExceptions = unmatchedItems.filter(i => i.exceptionType === "None").length
+
+		const matchedAmount = matchedItems
+			.filter(i => i.side === "Statement")
+			.reduce((sum, i) => sum + toNumber(i.amount), 0)
+		const unreconciledStatement = statementItems
+			.filter(i => i.matchStatus !== "Matched" && i.matchStatus !== "Locked")
+			.reduce((sum, i) => sum + toNumber(i.amount), 0)
+
+		const openingBalance = toNumber(session.openingBalance)
+		const statementBalance = toNumber(session.statementBalance)
+		const bookBalance =
+			openingBalance +
+			bookItems.reduce((sum, item) => sum + toNumber(item.amount), 0)
+		const variance = statementBalance - bookBalance
+		const tolerance = toNumber(session.tolerance)
+		const withinTolerance = Math.abs(variance) <= tolerance + 0.0001
+
+		const completionRate =
+			items.length === 0
+				? 0
+				: Number((((matchedItems.length + exceptionItems.length) / items.length) * 100).toFixed(2))
+
+		return {
+			totalItems: items.length,
+			statementItems: statementItems.length,
+			bookItems: bookItems.length,
+			matchedItems: matchedItems.length,
+			unmatchedItems: unmatchedItems.length,
+			exceptionItems: exceptionItems.length,
+			lockedItems: lockedItems.length,
+			blockingExceptions,
+			matchedAmount: toMoneyString(matchedAmount),
+			unreconciledAmount: toMoneyString(unreconciledStatement),
+			bookBalance: toMoneyString(bookBalance),
+			variance: toMoneyString(variance),
+			completionRate,
+			withinTolerance,
 		}
-		return session
 	}
 
-	private async hydrateItems(rows: ReconciliationItemRow[]) {
-		return rows.map(row => {
-			const metadata = parseResolutionMetadata(row.resolutionNotes)
-			const matchStatus = row.matchStatus as ReconciliationItemOutput["matchStatus"]
-			return {
-				id: row.id,
-				sessionId: row.sessionId,
-				internalRef: row.internalRef ?? null,
-				externalRef: row.externalRef ?? null,
-				amount: toNumericString(row.amount),
-				matchStatus,
-				resolutionNotes: metadata.note ?? null,
-				transactionDate: metadata.transactionDate ?? null,
-				description: metadata.description ?? null,
-				confidence: metadata.confidence ?? null,
-				confidenceScore: metadata.confidenceScore ?? null,
-				internalSource: metadata.internalSource ?? null,
-				internalDate: metadata.internalDate ?? null,
-				isResolved: RESOLVED_MATCH_STATUSES.has(matchStatus),
-				createdAt: toTimestamp(row.createdAt),
-				updatedAt: toTimestamp(row.updatedAt),
-			}
-		})
+	private async recalculateSessionTotals(sessionId: number) {
+		const [sessionRow] = await this.db
+			.select()
+			.from(reconciliationSessions)
+			.where(eq(reconciliationSessions.id, sessionId))
+			.limit(1)
+		if (!sessionRow) return
+		const items = await this.db
+			.select()
+			.from(reconciliationItems)
+			.where(eq(reconciliationItems.sessionId, sessionId))
+		const totals = this.computeSessionTotals(sessionRow, items)
+		const nextStatus: SessionRow["status"] =
+			sessionRow.status === "Closed"
+				? "Closed"
+				: totals.matchedItems > 0 || totals.exceptionItems > 0
+					? "InReview"
+					: "Open"
+
+		await this.db
+			.update(reconciliationSessions)
+			.set({
+				bookBalance: totals.bookBalance,
+				matchedAmount: totals.matchedAmount,
+				unreconciledAmount: totals.unreconciledAmount,
+				variance: totals.variance,
+				status: nextStatus,
+				updatedAt: new Date(),
+			})
+			.where(eq(reconciliationSessions.id, sessionId))
 	}
 
-	private async hydrateSingleItem(row: ReconciliationItemRow) {
-		const [item] = await this.hydrateItems([row])
-		if (!item) {
-			throw new NotFoundException(`Reconciliation item #${row.id} not found.`)
+	private async getSessionDetail(id: number) {
+		const row = await this.getSessionRow(id)
+		const [hydrated] = await this.hydrateSessions([row])
+		if (!hydrated) {
+			throw new NotFoundException(`Reconciliation session #${id} not found.`)
 		}
-		return item
+		return hydrated
 	}
 
 	private async getSessionRow(id: number) {
@@ -1028,71 +1221,72 @@ export class ReconciliationService {
 		return row
 	}
 
-	private parseImportedCsv(csvContent: string, fileName?: string) {
-		const csvRows = parseCsvRows(csvContent)
-		if (csvRows.length === 0) return []
-
-		const firstRow = csvRows[0] ?? []
-		const headerIndexes = {
-			date: resolveColumnIndex(firstRow, [
-				"date",
-				"transaction date",
-				"transaction_date",
-				"posting date",
-				"value date",
-			]),
-			description: resolveColumnIndex(firstRow, ["description", "details", "particulars", "memo"]),
-			amount: resolveColumnIndex(firstRow, ["amount", "transaction amount", "total amount"]),
-			debit: resolveColumnIndex(firstRow, ["debit", "debits", "withdrawal", "outflow"]),
-			credit: resolveColumnIndex(firstRow, ["credit", "credits", "deposit", "inflow"]),
-			reference: resolveColumnIndex(firstRow, [
-				"reference",
-				"reference no",
-				"reference_no",
-				"ref",
-				"check no",
-				"document no",
-			]),
+	private async getBankAccount(id: number) {
+		const [row] = await this.db
+			.select()
+			.from(treasuryBankAccounts)
+			.where(eq(treasuryBankAccounts.id, id))
+			.limit(1)
+		if (!row) {
+			throw new NotFoundException(`Bank account #${id} not found.`)
 		}
+		return row
+	}
 
-		const hasHeader =
-			headerIndexes.date >= 0 &&
-			headerIndexes.description >= 0 &&
-			(headerIndexes.amount >= 0 || (headerIndexes.debit >= 0 && headerIndexes.credit >= 0))
+	private hydrateItems(rows: ItemRow[]): ItemOutput[] {
+		return rows.map(row => ({
+			id: row.id,
+			sessionId: row.sessionId,
+			side: row.side as ItemOutput["side"],
+			sourceModule: row.sourceModule as ItemOutput["sourceModule"],
+			sourceRef: row.sourceRef ?? null,
+			transactionDate: toDateOnly(row.transactionDate),
+			amount: row.amount,
+			reference: row.reference ?? null,
+			description: row.description ?? null,
+			matchStatus: row.matchStatus as ItemOutput["matchStatus"],
+			exceptionType: row.exceptionType as ItemOutput["exceptionType"],
+			matchedItemId: row.matchedItemId ?? null,
+			resolutionNotes: row.resolutionNotes ?? null,
+			lockedAt: toIsoOrNull(row.lockedAt),
+			isLocked: row.matchStatus === "Locked",
+			isResolved:
+				row.matchStatus === "Matched" ||
+				row.matchStatus === "Locked" ||
+				row.matchStatus === "Excepted",
+			createdAt: toIso(row.createdAt),
+			updatedAt: toIso(row.updatedAt),
+		}))
+	}
 
-		const rows = hasHeader ? csvRows.slice(1) : csvRows
-		const indexes = hasHeader
-			? headerIndexes
-			: firstRow.length >= 5
-				? { date: 0, description: 1, amount: -1, debit: 2, credit: 3, reference: 4 }
-				: { date: 0, description: 1, amount: 2, debit: -1, credit: -1, reference: 3 }
-
-		const importedRows: ImportedReconciliationRow[] = []
-		for (const row of rows) {
-			const rawDate = row[indexes.date] ?? ""
-			const rawDescription = row[indexes.description] ?? ""
-			const rawReference = indexes.reference >= 0 ? (row[indexes.reference] ?? "") : ""
-			const amount =
-				indexes.amount >= 0
-					? parseAmount(row[indexes.amount] ?? "")
-					: Math.max(parseAmount(row[indexes.debit] ?? ""), parseAmount(row[indexes.credit] ?? ""))
-			const transactionDate = normalizeDateString(rawDate)
-			const description = normalizeText(rawDescription)
-
-			if (!transactionDate || description.length === 0 || !Number.isFinite(amount) || amount <= 0) {
-				continue
-			}
-
-			importedRows.push({
-				transactionDate,
-				amount: roundMoney(Math.abs(amount)),
-				externalRef: rawReference.trim() || null,
-				description,
-				sourceEntryMode: "csv",
-				sourceFileName: fileName?.trim() || null,
-			})
+	private hydrateSingleItem(row: ItemRow) {
+		const [item] = this.hydrateItems([row])
+		if (!item) {
+			throw new NotFoundException(`Reconciliation item #${row.id} not found.`)
 		}
+		return item
+	}
 
-		return importedRows
+	private async writeAudit(
+		tx: typeof this.db,
+		event: {
+			sessionId: number
+			itemId?: number | null
+			action: string
+			actor?: AuditActor
+			payload?: Record<string, unknown> | null
+		}
+	) {
+		await tx.insert(reconciliationAuditEvents).values({
+			sessionId: event.sessionId,
+			itemId: event.itemId ?? null,
+			action: event.action,
+			actorId: event.actor?.id ?? null,
+			actorName: event.actor?.name ?? null,
+			payload: event.payload ?? null,
+			createdAt: new Date(),
+		})
 	}
 }
+
+type AuditActor = { id?: string | null; name?: string | null }
