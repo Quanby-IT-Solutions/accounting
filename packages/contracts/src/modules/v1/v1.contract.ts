@@ -90,6 +90,7 @@ import {
 	treasuryReleaseUtilizationContract,
 } from "./treasury/treasury.contract.js"
 import { usersContract } from "./users/users.contract.js"
+import { voidTransactionsContract } from "./void-transactions/void-transactions.contract.js"
 
 /**
  * V1 contract router (versioned paths: /v1/todos, /v1/health, /v1/users)
@@ -124,6 +125,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		salesInvoices: salesInvoicesContract,
 		discounts: discountsContract,
 		payments: paymentsContract,
+		voidTransactions: voidTransactionsContract,
 		departments: departmentsContract,
 		items: itemsContract,
 		budgetProposals: budgetProposalsContract,
