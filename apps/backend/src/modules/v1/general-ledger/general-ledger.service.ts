@@ -283,13 +283,19 @@ export class GeneralLedgerService {
 					exchangeRate: currency.exchangeRateToPhp,
 					status: "Draft",
 					fiscalYear: period.fiscalYear,
+					// Entries created through this endpoint are manual journals
+					// (engine-generated entries are inserted by the accounting engine
+					// with isManual = false).
+					isManual: input.source?.sourceModule ? false : true,
 					sourceModule: input.source?.sourceModule ?? null,
 					sourceDocumentType: input.source?.sourceDocumentType ?? null,
 					sourceDocumentId: input.source?.sourceDocumentId ?? null,
+					sourceReference: input.source?.sourceDocumentId ?? null,
 					branchId: input.source?.branchId ?? null,
 					terminalId: input.source?.terminalId ?? null,
 					customerId: input.source?.customerId ?? null,
 					supplierId: input.source?.supplierId ?? null,
+					preparerId: input.createdById ?? null,
 					createdById: input.createdById ?? null,
 					createdAt: now,
 					updatedAt: now,
@@ -323,8 +329,14 @@ export class GeneralLedgerService {
 		if (existing.status === "Posted") {
 			throw new BadRequestException("Posted journal entries cannot be edited.")
 		}
+		if (existing.status === "Reversed") {
+			throw new BadRequestException("Reversed journal entries cannot be edited.")
+		}
 
 		const period = await this.getPeriodRow(input.periodId)
+		if (period.status === "Closed") {
+			throw new BadRequestException("Cannot edit a journal entry in a closed period.")
+		}
 		const currency = await this.getCurrencyRow(input.currencyCode)
 		const normalizedLines = await this.normalizeJournalLines(
 			input.lines,
@@ -400,11 +412,14 @@ export class GeneralLedgerService {
 			}))
 		)
 
+		const now = new Date()
 		await this.db
 			.update(glJournalEntries)
 			.set({
 				status: "Posted",
-				updatedAt: new Date(),
+				postedAt: now,
+				postedById: updatedById ?? entry.createdById,
+				updatedAt: now,
 				createdById: updatedById ?? entry.createdById,
 			})
 			.where(eq(glJournalEntries.id, id))
@@ -412,10 +427,95 @@ export class GeneralLedgerService {
 		return this.getJournalEntry(id)
 	}
 
+	async reverseJournalEntry(
+		id: number,
+		reason?: string,
+		reversedById?: string
+	): Promise<JournalEntryOutput> {
+		const original = await this.getJournalEntryRow(id)
+		if (original.status !== "Posted") {
+			throw new BadRequestException("Only a posted journal entry can be reversed.")
+		}
+
+		const period = await this.getPeriodByLabel(original.fiscalYear, original.period)
+		if (period.status === "Closed") {
+			throw new BadRequestException("Cannot reverse a journal entry in a closed period.")
+		}
+
+		const lines = await this.getJournalLineRows([id])
+		if (lines.length === 0) {
+			throw new BadRequestException("Journal entry has no lines to reverse.")
+		}
+
+		const referenceNo = await this.generateJournalReference(original.fiscalYear)
+		const now = new Date()
+
+		const reversalId = await this.db.transaction(async tx => {
+			const [created] = await tx
+				.insert(glJournalEntries)
+				.values({
+					entryDate: now,
+					description: `Reversal of ${original.referenceNo}${reason ? ` — ${reason.trim()}` : ""}`,
+					referenceNo,
+					period: original.period,
+					currencyCode: original.currencyCode,
+					exchangeRate: original.exchangeRate,
+					status: "Posted",
+					fiscalYear: original.fiscalYear,
+					isManual: original.isManual,
+					reversedEntryId: original.id,
+					sourceModule: original.sourceModule,
+					sourceDocumentType: original.sourceDocumentType,
+					sourceDocumentId: original.sourceDocumentId,
+					sourceReference: original.referenceNo,
+					branchId: original.branchId,
+					terminalId: original.terminalId,
+					customerId: original.customerId,
+					supplierId: original.supplierId,
+					preparerId: reversedById ?? original.preparerId,
+					postedById: reversedById ?? original.createdById,
+					postedAt: now,
+					createdById: reversedById ?? original.createdById,
+					createdAt: now,
+					updatedAt: now,
+				})
+				.returning({ id: glJournalEntries.id })
+
+			if (!created) throw new ConflictException("Failed to create reversal entry.")
+
+			// Swap debit and credit on every line.
+			await tx.insert(glJournalEntryLines).values(
+				lines.map((line, index) => ({
+					entryId: created.id,
+					lineNo: index + 1,
+					accountId: line.accountId,
+					debitAmount: line.creditAmount,
+					creditAmount: line.debitAmount,
+					currencyAmount: line.currencyAmount,
+					remarks: line.remarks,
+					createdAt: now,
+					updatedAt: now,
+				}))
+			)
+
+			await tx
+				.update(glJournalEntries)
+				.set({ status: "Reversed", updatedAt: now })
+				.where(eq(glJournalEntries.id, original.id))
+
+			return created.id
+		})
+
+		return this.getJournalEntry(reversalId)
+	}
+
 	async deleteJournalEntry(id: number) {
 		const entry = await this.getJournalEntryRow(id)
 		if (entry.status === "Posted") {
 			throw new BadRequestException("Posted journal entries cannot be deleted.")
+		}
+		if (entry.status === "Reversed") {
+			throw new BadRequestException("Reversed journal entries cannot be deleted.")
 		}
 
 		await this.db.delete(glJournalEntries).where(eq(glJournalEntries.id, id))
@@ -1094,6 +1194,8 @@ export class GeneralLedgerService {
 				fiscalYear: row.fiscalYear,
 				totalDebit: totals.debit.toFixed(2),
 				totalCredit: totals.credit.toFixed(2),
+				isManual: row.isManual,
+				reversedEntryId: row.reversedEntryId ?? null,
 				source: this.buildSourceTrace(row, dimensionNames),
 				createdAt: row.createdAt.toISOString(),
 				updatedAt: row.updatedAt.toISOString(),

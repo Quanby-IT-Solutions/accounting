@@ -24,6 +24,7 @@ import {
 	ListGlJournalEntriesSchema,
 	ListGlPeriodsSchema,
 	PostGlJournalEntrySchema,
+	ReverseGlJournalEntrySchema,
 	UpdateGlChartAccountSchema,
 	UpdateGlCurrencySchema,
 	UpdateGlJournalEntrySchema,
@@ -107,6 +108,15 @@ export const glJournalEntriesContract = {
 			tags: [GENERAL_LEDGER_TAG],
 		})
 		.input(PostGlJournalEntrySchema)
+		.output(GlJournalEntrySchema),
+	reverse: oc
+		.route({
+			method: "POST",
+			path: "/general-ledger/journal-entries/{id}/reverse",
+			summary: "Create a reversing journal entry linked to the original",
+			tags: [GENERAL_LEDGER_TAG],
+		})
+		.input(ReverseGlJournalEntrySchema)
 		.output(GlJournalEntrySchema),
 	delete: oc
 		.route({

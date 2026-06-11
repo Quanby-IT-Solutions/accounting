@@ -22,6 +22,7 @@ export type GlChartAccountUpdateInput = V1Inputs["glChartAccounts"]["update"]
 export type GlJournalEntryListInput = V1Inputs["glJournalEntries"]["list"]
 export type GlJournalEntryCreateInput = V1Inputs["glJournalEntries"]["create"]
 export type GlJournalEntryUpdateInput = V1Inputs["glJournalEntries"]["update"]
+export type GlJournalEntryReverseInput = V1Inputs["glJournalEntries"]["reverse"]
 
 export type GlPeriodListInput = V1Inputs["glPeriods"]["list"]
 export type GlPeriodCreateInput = V1Inputs["glPeriods"]["create"]
@@ -113,6 +114,15 @@ export function usePostGlJournalEntryMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(
 		orpc.glJournalEntries.post.mutationOptions({
+			onSuccess: async () => invalidateGeneralLedgerQueries(queryClient),
+		})
+	)
+}
+
+export function useReverseGlJournalEntryMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.glJournalEntries.reverse.mutationOptions({
 			onSuccess: async () => invalidateGeneralLedgerQueries(queryClient),
 		})
 	)

@@ -66,6 +66,13 @@ export class GeneralLedgerController {
 		)
 	}
 
+	@Implement(v1.glJournalEntries.reverse)
+	async reverseJournalEntry() {
+		return implement(v1.glJournalEntries.reverse).handler(async ({ input }) =>
+			this.service.reverseJournalEntry(input.id, input.reason, input.reversedById)
+		)
+	}
+
 	@Implement(v1.glJournalEntries.delete)
 	async deleteJournalEntry() {
 		return implement(v1.glJournalEntries.delete).handler(async ({ input }) =>

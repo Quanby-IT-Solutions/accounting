@@ -55,7 +55,7 @@ export const GlChartAccountIdSchema = z.object({
 	id: z.number(),
 })
 
-export const GlJournalEntryStatusSchema = z.enum(["Draft", "Posted"])
+export const GlJournalEntryStatusSchema = z.enum(["Draft", "For Review", "Posted", "Reversed"])
 
 export const GlJournalEntryLineSchema = z.object({
 	id: z.number(),
@@ -98,6 +98,8 @@ export const GlJournalEntrySchema = z.object({
 	fiscalYear: z.string(),
 	totalDebit: MoneyStringSchema,
 	totalCredit: MoneyStringSchema,
+	isManual: z.boolean(),
+	reversedEntryId: z.number().int().positive().nullable(),
 	source: GlSourceTraceSchema,
 	createdAt: DateTimeStringSchema,
 	updatedAt: DateTimeStringSchema,
@@ -164,6 +166,12 @@ export const GlJournalEntryIdSchema = z.object({
 export const PostGlJournalEntrySchema = z.object({
 	id: z.number(),
 	updatedById: z.string().optional(),
+})
+
+export const ReverseGlJournalEntrySchema = z.object({
+	id: z.number(),
+	reason: z.string().optional(),
+	reversedById: z.string().optional(),
 })
 
 export const GlPeriodStatusSchema = z.enum(["Open", "Closed"])
