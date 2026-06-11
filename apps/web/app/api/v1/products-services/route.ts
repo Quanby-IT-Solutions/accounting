@@ -150,10 +150,15 @@ export async function GET(request: NextRequest) {
 
 		return NextResponse.json({ records, taxCodes, accounts })
 	} catch (error) {
-		return NextResponse.json(
-			{ message: error instanceof Error ? error.message : "Failed to load items." },
-			{ status: 500 }
-		)
+		console.error("[products-services GET]", error)
+		const cause = (error as { cause?: unknown }).cause
+		const msg =
+			cause instanceof Error
+				? cause.message
+				: error instanceof Error
+					? error.message
+					: "Failed to load items."
+		return NextResponse.json({ message: msg }, { status: 500 })
 	}
 }
 

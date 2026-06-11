@@ -29,8 +29,8 @@ export const accountTypeEnum = pgEnum("account_type", [
 	"contra_income",
 ])
 export const accountNormalBalanceEnum = pgEnum("account_normal_balance", ["debit", "credit"])
-export const productTypeEnum = pgEnum("product_type", ["product", "service"])
-export const productStatusEnum = pgEnum("product_status", ["active", "inactive", "archived"])
+export const productTypeEnum = pgEnum("product_type", ["product", "service", "fee"])
+export const productStatusEnum = pgEnum("product_status", ["active", "inactive", "archived", "draft", "for_review"])
 export const customerTypeEnum = pgEnum("customer_type", [
 	"walk_in",
 	"individual",
@@ -488,6 +488,8 @@ export const productsServices = createTable(
 			.integer("cogs_account_id")
 			.notNull()
 			.references(() => chartOfAccounts.id),
+		discountable: t.boolean("discountable").notNull().default(true),
+		notes: t.text("notes"),
 		status: productStatusEnum("status").notNull().default("active"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
