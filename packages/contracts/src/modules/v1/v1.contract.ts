@@ -6,6 +6,7 @@ import {
 	accountsMaintenanceFiscalYearsContract,
 	accountsMaintenanceFundSourcesContract,
 } from "./accounts-maintenance/accounts-maintenance.contract.js"
+import { accountingEngineContract } from "./accounting-engine/accounting-engine.contract.js"
 import { apInvoicesContract } from "./accounts-payable/accounts-payable.contract.js"
 import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
@@ -152,6 +153,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		trialBalance: trialBalanceContract,
 		financialStatements: financialStatementsContract,
 		taxManagement: taxManagementContract,
+		accountingEngine: accountingEngineContract,
 		reconciliationSessions: reconciliationSessionsContract,
 		reconciliationItems: reconciliationItemsContract,
 		treasuryBankAccounts: treasuryBankAccountsContract,

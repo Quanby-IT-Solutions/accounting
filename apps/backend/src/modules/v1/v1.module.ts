@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common"
 
+import { AccountingEngineModule } from "./accounting-engine/accounting-engine.module"
 import { AccountsMaintenanceModule } from "./accounts-maintenance/accounts-maintenance.module"
 import { AccountsPayableModule } from "./accounts-payable/accounts-payable.module"
 import { AccountsReceivableModule } from "./accounts-receivable/accounts-receivable.module"
@@ -44,6 +45,7 @@ import { XReadingsModule } from "./x-readings/x-readings.module"
 		ExamplesModule,
 		HealthModule,
 		UsersModule,
+		AccountingEngineModule,
 		AccountsMaintenanceModule,
 		AssetAccountabilityModule,
 		DepartmentsModule,
