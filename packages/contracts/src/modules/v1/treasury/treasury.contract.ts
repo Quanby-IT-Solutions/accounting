@@ -4,17 +4,21 @@ import { z } from "zod"
 import {
 	CreateTreasuryBankAccountSchema,
 	CreateTreasuryBankTransactionSchema,
+	CreateTreasuryTransferSchema,
 	GetTreasuryCashPositionSchema,
 	ImportTreasuryBankStatementSchema,
 	ListTreasuryBankAccountsSchema,
 	ListTreasuryBankTransactionsSchema,
 	ListTreasuryReleaseUtilizationSchema,
+	ReverseTreasuryBankTransactionSchema,
 	TreasuryBankAccountIdSchema,
 	TreasuryBankAccountSchema,
 	TreasuryBankStatementImportResultSchema,
+	TreasuryBankTransactionIdSchema,
 	TreasuryBankTransactionSchema,
 	TreasuryCashPositionSchema,
 	TreasuryReleaseUtilizationSchema,
+	TreasuryTransferResultSchema,
 	UpdateTreasuryBankAccountSchema,
 } from "./treasury.schema.js"
 
@@ -87,6 +91,33 @@ export const treasuryBankTransactionsContract = {
 		})
 		.input(ImportTreasuryBankStatementSchema)
 		.output(TreasuryBankStatementImportResultSchema),
+	createTransfer: oc
+		.route({
+			method: "POST",
+			path: "/treasury/transfers",
+			summary: "Record a treasury bank-to-bank transfer",
+			tags: [TREASURY_TAG],
+		})
+		.input(CreateTreasuryTransferSchema)
+		.output(TreasuryTransferResultSchema),
+	reverse: oc
+		.route({
+			method: "POST",
+			path: "/treasury/bank-transactions/{id}/reverse",
+			summary: "Reverse a posted treasury bank transaction",
+			tags: [TREASURY_TAG],
+		})
+		.input(ReverseTreasuryBankTransactionSchema)
+		.output(TreasuryBankTransactionSchema),
+	delete: oc
+		.route({
+			method: "DELETE",
+			path: "/treasury/bank-transactions/{id}",
+			summary: "Delete an unposted, unreconciled treasury bank transaction",
+			tags: [TREASURY_TAG],
+		})
+		.input(TreasuryBankTransactionIdSchema)
+		.output(TreasuryBankTransactionIdSchema),
 } as const
 
 export const treasuryCashPositionContract = {

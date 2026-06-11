@@ -841,6 +841,23 @@ export const lguFmsStatusEnum = pgEnum("lgu_fms_status", [
 ])
 export const lguFmsQuarterEnum = pgEnum("lgu_fms_quarter", ["Q1", "Q2", "Q3", "Q4", "Full Year"])
 
+export const treasuryTransactionTypeEnum = pgEnum("treasury_transaction_type", [
+	"Deposit",
+	"Withdrawal",
+	"Transfer",
+	"Bank Charge",
+	"Interest",
+	"Fund Release",
+	"POS Deposit",
+	"AP Payment",
+	"AR Collection",
+	"Adjustment",
+])
+export const treasuryTransactionStatusEnum = pgEnum("treasury_transaction_status", [
+	"Posted",
+	"Reversed",
+])
+
 export const glCurrencies = createTable(
 	"gl_currencies",
 	t => ({
@@ -928,12 +945,18 @@ export const treasuryBankAccounts = createTable(
 		accountName: t.text("account_name").notNull(),
 		bankName: t.text("bank_name").notNull(),
 		accountNo: t.text("account_no").notNull(),
+		accountCode: t.text("account_code"),
 		currencyCode: t
 			.text("currency_code")
 			.references(() => glCurrencies.currencyCode, { onDelete: "set null" }),
+		cashGlAccountId: t
+			.integer("cash_gl_account_id")
+			.references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		openingBalance: t.numeric("opening_balance", { precision: 16, scale: 2 }).notNull().default("0"),
 		currentBalance: t.numeric("current_balance", { precision: 16, scale: 2 }).notNull().default("0"),
 		lastStatementDate: t.timestamp("last_statement_date", { mode: "date" }),
 		status: t.text("status").notNull().default("Active"),
+		notes: t.text("notes"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
@@ -952,6 +975,7 @@ export const treasuryBankTransactions = createTable(
 			.notNull()
 			.references(() => treasuryBankAccounts.id, { onDelete: "cascade" }),
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).notNull(),
+		transactionType: treasuryTransactionTypeEnum("transaction_type").notNull().default("Adjustment"),
 		description: t.text("description").notNull(),
 		debitAmount: t.numeric("debit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		creditAmount: t.numeric("credit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -959,6 +983,14 @@ export const treasuryBankTransactions = createTable(
 		glAccountId: t
 			.integer("gl_account_id")
 			.references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		journalEntryId: t
+			.integer("journal_entry_id")
+			.references(() => glJournalEntries.id, { onDelete: "set null" }),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceDocumentNo: t.text("source_document_no"),
+		transferGroupRef: t.text("transfer_group_ref"),
+		reversalOfId: t.integer("reversal_of_id"),
+		status: treasuryTransactionStatusEnum("status").notNull().default("Posted"),
 		isReconciled: t.boolean("is_reconciled").notNull().default(false),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -967,6 +999,8 @@ export const treasuryBankTransactions = createTable(
 		index("treasury_bank_transactions_account_idx").on(t.bankAccountId),
 		index("treasury_bank_transactions_date_idx").on(t.transactionDate),
 		index("treasury_bank_transactions_reconciled_idx").on(t.isReconciled),
+		index("treasury_bank_transactions_type_idx").on(t.transactionType),
+		index("treasury_bank_transactions_transfer_group_idx").on(t.transferGroupRef),
 	]
 )
 
@@ -1632,6 +1666,8 @@ export const schema = Object.assign(
 		billingCollections,
 		lguFmsStatusEnum,
 		lguFmsQuarterEnum,
+		treasuryTransactionTypeEnum,
+		treasuryTransactionStatusEnum,
 		glCurrencies,
 		financeChartAccounts,
 		glJournalEntries,

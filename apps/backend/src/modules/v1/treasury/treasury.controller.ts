@@ -59,6 +59,27 @@ export class TreasuryController {
 		)
 	}
 
+	@Implement(v1.treasuryBankTransactions.createTransfer)
+	async createTransfer() {
+		return implement(v1.treasuryBankTransactions.createTransfer).handler(async ({ input }) =>
+			this.service.createTransfer(input)
+		)
+	}
+
+	@Implement(v1.treasuryBankTransactions.reverse)
+	async reverseTransaction() {
+		return implement(v1.treasuryBankTransactions.reverse).handler(async ({ input }) =>
+			this.service.reverseTransaction(input)
+		)
+	}
+
+	@Implement(v1.treasuryBankTransactions.delete)
+	async deleteTransaction() {
+		return implement(v1.treasuryBankTransactions.delete).handler(async ({ input }) =>
+			this.service.deleteTransaction(input)
+		)
+	}
+
 	@Implement(v1.treasuryCashPosition.get)
 	async getCashPosition() {
 		return implement(v1.treasuryCashPosition.get).handler(async ({ input }) =>

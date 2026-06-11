@@ -72,10 +72,27 @@ test("bank accounts tab renders the seeded accounts", async ({ page }) => {
 
 test("transactions and release utilization tabs render", async ({ page }) => {
 	await page.getByRole("tab", { name: "Transactions" }).click()
+	await expect(page.getByRole("columnheader", { name: "Type" })).toBeVisible()
 	await expect(page.locator("tbody tr")).not.toHaveCount(0)
 
 	await page.getByRole("tab", { name: "Release Utilization" }).click()
 	await expect(page.locator("tbody tr")).not.toHaveCount(0)
+})
+
+test("record-transaction dialog exposes the transaction type, and transfer dialog opens", async ({
+	page,
+}) => {
+	await page.getByRole("button", { name: "Record Transaction" }).click()
+	await expect(page.getByRole("dialog")).toBeVisible()
+	await expect(page.getByText("Transaction Type")).toBeVisible()
+	await expect(page.getByText("Source Document Type")).toBeVisible()
+	await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click()
+	await expect(page.getByRole("dialog")).toBeHidden()
+
+	await page.getByRole("button", { name: "Record Transfer" }).click()
+	await expect(page.getByRole("dialog")).toBeVisible()
+	await expect(page.getByText("From Account")).toBeVisible()
+	await expect(page.getByText("To Account")).toBeVisible()
 })
 
 test("required field validation blocks saving a bank account with blank fields", async ({

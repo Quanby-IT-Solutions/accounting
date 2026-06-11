@@ -25,12 +25,18 @@ import {
 	ModuleSearchFilterRow,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
-import { useGlCurrenciesQuery } from "@/features/general-ledger/api/use-general-ledger"
+import {
+	useGlChartAccountsQuery,
+	useGlCurrenciesQuery,
+} from "@/features/general-ledger/api/use-general-ledger"
 import {
 	useCreateTreasuryBankAccountMutation,
 	useCreateTreasuryBankTransactionMutation,
+	useCreateTreasuryTransferMutation,
 	useDeactivateTreasuryBankAccountMutation,
+	useDeleteTreasuryTransactionMutation,
 	useImportTreasuryStatementMutation,
+	useReverseTreasuryTransactionMutation,
 	useTreasuryBankAccountsQuery,
 	useTreasuryBankTransactionsQuery,
 	useTreasuryCashPositionQuery,
@@ -41,6 +47,7 @@ import {
 	type TreasuryCashPosition,
 	type TreasuryReleaseUtilization,
 	type TreasuryStatementImportResult,
+	type TreasuryTransactionType,
 } from "@/features/treasury/api/use-treasury"
 
 import { RecordModal } from "./components/record-modal"
@@ -52,20 +59,36 @@ const TREASURY_CAPABILITY = "module.accounting.treasury" as const
 type TreasuryTab = "dashboard" | "bank-accounts" | "transactions" | "release-utilization"
 
 type AccountFormState = {
+	accountCode: string
 	accountName: string
 	bankName: string
 	accountNo: string
 	currencyCode: string
+	cashGlAccountId: string
+	openingBalance: string
 	currentBalance: string
 	lastStatementDate: string
+	notes: string
 }
 
 type TransactionFormState = {
 	bankAccountId: string
 	transactionDate: string
+	transactionType: TreasuryTransactionType
 	description: string
 	debitAmount: string
 	creditAmount: string
+	referenceNo: string
+	sourceDocumentType: string
+	sourceDocumentNo: string
+}
+
+type TransferFormState = {
+	fromBankAccountId: string
+	toBankAccountId: string
+	transactionDate: string
+	amount: string
+	description: string
 	referenceNo: string
 }
 
@@ -77,6 +100,20 @@ type StatementImportFormState = {
 
 const ALL_FILTER_VALUE = "__all"
 const NO_CURRENCY_VALUE = "__none"
+const NO_GL_ACCOUNT_VALUE = "__none"
+
+const TRANSACTION_TYPES: TreasuryTransactionType[] = [
+	"Deposit",
+	"Withdrawal",
+	"Transfer",
+	"Bank Charge",
+	"Interest",
+	"Fund Release",
+	"POS Deposit",
+	"AP Payment",
+	"AR Collection",
+	"Adjustment",
+]
 
 function formatCurrency(value: string | number) {
 	const parsed = typeof value === "number" ? value : Number(value)
@@ -124,23 +161,31 @@ function getStatusBadgeClass(status: string) {
 
 function buildEmptyAccountForm(defaultCurrency: string) {
 	return {
+		accountCode: "",
 		accountName: "",
 		bankName: "",
 		accountNo: "",
 		currencyCode: defaultCurrency,
+		cashGlAccountId: NO_GL_ACCOUNT_VALUE,
+		openingBalance: "0.00",
 		currentBalance: "0.00",
 		lastStatementDate: new Date().toISOString().slice(0, 10),
+		notes: "",
 	} satisfies AccountFormState
 }
 
 function mapAccountToForm(account: TreasuryBankAccount) {
 	return {
+		accountCode: account.accountCode ?? "",
 		accountName: account.accountName,
 		bankName: account.bankName,
 		accountNo: account.accountNo,
 		currencyCode: account.currencyCode ?? NO_CURRENCY_VALUE,
+		cashGlAccountId: account.cashGlAccountId ? String(account.cashGlAccountId) : NO_GL_ACCOUNT_VALUE,
+		openingBalance: account.openingBalance,
 		currentBalance: account.currentBalance,
 		lastStatementDate: account.lastStatementDate ?? "",
+		notes: account.notes ?? "",
 	} satisfies AccountFormState
 }
 
@@ -148,11 +193,25 @@ function buildEmptyTransactionForm(bankAccountId?: number) {
 	return {
 		bankAccountId: bankAccountId ? String(bankAccountId) : "",
 		transactionDate: new Date().toISOString().slice(0, 10),
+		transactionType: "Deposit",
 		description: "",
 		debitAmount: "0.00",
 		creditAmount: "0.00",
 		referenceNo: "",
+		sourceDocumentType: "",
+		sourceDocumentNo: "",
 	} satisfies TransactionFormState
+}
+
+function buildEmptyTransferForm(fromBankAccountId?: number, toBankAccountId?: number) {
+	return {
+		fromBankAccountId: fromBankAccountId ? String(fromBankAccountId) : "",
+		toBankAccountId: toBankAccountId ? String(toBankAccountId) : "",
+		transactionDate: new Date().toISOString().slice(0, 10),
+		amount: "0.00",
+		description: "",
+		referenceNo: "",
+	} satisfies TransferFormState
 }
 
 function buildEmptyImportForm(bankAccountId?: number) {
@@ -177,14 +236,24 @@ function AccountFormPanel({
 	form,
 	setForm,
 	currencyOptions,
+	glAccountOptions,
 }: {
 	form: AccountFormState
 	setForm: React.Dispatch<React.SetStateAction<AccountFormState>>
 	currencyOptions: string[]
+	glAccountOptions: Array<{ id: number; accountCode: string; title: string }>
 }) {
 	return (
 		<div className="space-y-4">
 			<div className="grid gap-3 md:grid-cols-2">
+				<div className="space-y-1.5">
+					<Label>Account Code</Label>
+					<Input
+						value={form.accountCode}
+						onChange={event => setForm(prev => ({ ...prev, accountCode: event.target.value }))}
+						placeholder="BNK-001"
+					/>
+				</div>
 				<div className="space-y-1.5">
 					<Label>Account Name</Label>
 					<Input
@@ -193,6 +262,9 @@ function AccountFormPanel({
 						placeholder="Operating Account"
 					/>
 				</div>
+			</div>
+
+			<div className="grid gap-3 md:grid-cols-2">
 				<div className="space-y-1.5">
 					<Label>Bank Name</Label>
 					<Input
@@ -201,9 +273,6 @@ function AccountFormPanel({
 						placeholder="Land Bank of the Philippines"
 					/>
 				</div>
-			</div>
-
-			<div className="grid gap-3 md:grid-cols-2">
 				<div className="space-y-1.5">
 					<Label>Account Number</Label>
 					<Input
@@ -212,6 +281,9 @@ function AccountFormPanel({
 						placeholder="1234-5678-90"
 					/>
 				</div>
+			</div>
+
+			<div className="grid gap-3 md:grid-cols-2">
 				<div className="space-y-1.5">
 					<Label>Currency</Label>
 					<Select
@@ -233,9 +305,43 @@ function AccountFormPanel({
 						</SelectContent>
 					</Select>
 				</div>
+				<div className="space-y-1.5">
+					<Label>Cash GL Account</Label>
+					<Select
+						value={form.cashGlAccountId || NO_GL_ACCOUNT_VALUE}
+						onValueChange={value =>
+							setForm(prev => ({ ...prev, cashGlAccountId: value ?? NO_GL_ACCOUNT_VALUE }))
+						}
+					>
+						<SelectTrigger>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={NO_GL_ACCOUNT_VALUE}>Not mapped</SelectItem>
+							{glAccountOptions.map(account => (
+								<SelectItem key={account.id} value={String(account.id)}>
+									{account.accountCode} — {account.title}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<p className="text-muted-foreground text-xs">
+						Used to post bank movements to the general ledger.
+					</p>
+				</div>
 			</div>
 
-			<div className="grid gap-3 md:grid-cols-2">
+			<div className="grid gap-3 md:grid-cols-3">
+				<div className="space-y-1.5">
+					<Label>Opening Balance</Label>
+					<Input
+						type="number"
+						step="0.01"
+						value={form.openingBalance}
+						onChange={event => setForm(prev => ({ ...prev, openingBalance: event.target.value }))}
+						placeholder="0.00"
+					/>
+				</div>
 				<div className="space-y-1.5">
 					<Label>Current Balance</Label>
 					<Input
@@ -256,6 +362,15 @@ function AccountFormPanel({
 						}
 					/>
 				</div>
+			</div>
+
+			<div className="space-y-1.5">
+				<Label>Notes</Label>
+				<Input
+					value={form.notes}
+					onChange={event => setForm(prev => ({ ...prev, notes: event.target.value }))}
+					placeholder="Optional notes about this account"
+				/>
 			</div>
 		</div>
 	)
@@ -294,7 +409,30 @@ function TransactionFormPanel({
 					</SelectContent>
 				</Select>
 			</div>
-			<div className="grid gap-3 md:grid-cols-3">
+			<div className="grid gap-3 md:grid-cols-2">
+				<div className="space-y-1.5">
+					<Label>Transaction Type</Label>
+					<Select
+						value={form.transactionType}
+						onValueChange={value =>
+							setForm(prev => ({
+								...prev,
+								transactionType: (value ?? "Deposit") as TreasuryTransactionType,
+							}))
+						}
+					>
+						<SelectTrigger>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{TRANSACTION_TYPES.map(type => (
+								<SelectItem key={type} value={type}>
+									{type}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
 				<div className="space-y-1.5">
 					<Label>Transaction Date</Label>
 					<Input
@@ -303,6 +441,8 @@ function TransactionFormPanel({
 						onChange={event => setForm(prev => ({ ...prev, transactionDate: event.target.value }))}
 					/>
 				</div>
+			</div>
+			<div className="grid gap-3 md:grid-cols-2">
 				<div className="space-y-1.5">
 					<Label>Debit</Label>
 					<Input
@@ -330,12 +470,125 @@ function TransactionFormPanel({
 					placeholder="Describe the bank movement"
 				/>
 			</div>
+			<div className="grid gap-3 md:grid-cols-3">
+				<div className="space-y-1.5">
+					<Label>Reference No.</Label>
+					<Input
+						value={form.referenceNo}
+						onChange={event => setForm(prev => ({ ...prev, referenceNo: event.target.value }))}
+						placeholder="FR-2026-0001"
+					/>
+				</div>
+				<div className="space-y-1.5">
+					<Label>Source Document Type</Label>
+					<Input
+						value={form.sourceDocumentType}
+						onChange={event =>
+							setForm(prev => ({ ...prev, sourceDocumentType: event.target.value }))
+						}
+						placeholder="AP Voucher / AR Collection"
+					/>
+				</div>
+				<div className="space-y-1.5">
+					<Label>Source Document No.</Label>
+					<Input
+						value={form.sourceDocumentNo}
+						onChange={event => setForm(prev => ({ ...prev, sourceDocumentNo: event.target.value }))}
+						placeholder="APV-2026-0118"
+					/>
+				</div>
+			</div>
+		</div>
+	)
+}
+
+function TransferFormPanel({
+	form,
+	setForm,
+	bankAccounts,
+}: {
+	form: TransferFormState
+	setForm: React.Dispatch<React.SetStateAction<TransferFormState>>
+	bankAccounts: TreasuryBankAccount[]
+}) {
+	return (
+		<div className="space-y-4">
+			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">
+				A transfer records two linked legs — a debit on the source account and a credit on the
+				destination. Source and destination must be different.
+			</div>
+			<div className="grid gap-3 md:grid-cols-2">
+				<div className="space-y-1.5">
+					<Label>From Account</Label>
+					<Select
+						value={form.fromBankAccountId}
+						onValueChange={value => setForm(prev => ({ ...prev, fromBankAccountId: value ?? "" }))}
+					>
+						<SelectTrigger>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{bankAccounts.map(account => (
+								<SelectItem key={account.id} value={String(account.id)}>
+									{account.bankName} — {account.accountName}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+				<div className="space-y-1.5">
+					<Label>To Account</Label>
+					<Select
+						value={form.toBankAccountId}
+						onValueChange={value => setForm(prev => ({ ...prev, toBankAccountId: value ?? "" }))}
+					>
+						<SelectTrigger>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{bankAccounts.map(account => (
+								<SelectItem key={account.id} value={String(account.id)}>
+									{account.bankName} — {account.accountName}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+			</div>
+			<div className="grid gap-3 md:grid-cols-2">
+				<div className="space-y-1.5">
+					<Label>Transfer Date</Label>
+					<Input
+						type="date"
+						value={form.transactionDate}
+						onChange={event => setForm(prev => ({ ...prev, transactionDate: event.target.value }))}
+					/>
+				</div>
+				<div className="space-y-1.5">
+					<Label>Amount</Label>
+					<Input
+						type="number"
+						step="0.01"
+						value={form.amount}
+						onChange={event => setForm(prev => ({ ...prev, amount: event.target.value }))}
+						placeholder="0.00"
+					/>
+				</div>
+			</div>
 			<div className="space-y-1.5">
-				<Label>Reference No.</Label>
+				<Label>Description</Label>
+				<Input
+					value={form.description}
+					onChange={event => setForm(prev => ({ ...prev, description: event.target.value }))}
+					placeholder="Reason for the transfer"
+				/>
+			</div>
+			<div className="space-y-1.5">
+				<Label>Reference No. (optional)</Label>
 				<Input
 					value={form.referenceNo}
 					onChange={event => setForm(prev => ({ ...prev, referenceNo: event.target.value }))}
-					placeholder="FR-2026-0001 / GL-2026-0007"
+					placeholder="Auto-generated if left blank"
 				/>
 			</div>
 		</div>
@@ -406,10 +659,12 @@ export default function TreasuryPage() {
 	const [activeTab, setActiveTab] = useState<TreasuryTab>("dashboard")
 	const [accountModalOpen, setAccountModalOpen] = useState(false)
 	const [transactionModalOpen, setTransactionModalOpen] = useState(false)
+	const [transferModalOpen, setTransferModalOpen] = useState(false)
 	const [importModalOpen, setImportModalOpen] = useState(false)
 	const [editingAccount, setEditingAccount] = useState<TreasuryBankAccount | null>(null)
 	const [accountError, setAccountError] = useState<string | null>(null)
 	const [transactionError, setTransactionError] = useState<string | null>(null)
+	const [transferError, setTransferError] = useState<string | null>(null)
 	const [importError, setImportError] = useState<string | null>(null)
 	const [lastImportResult, setLastImportResult] = useState<TreasuryStatementImportResult | null>(
 		null
@@ -432,6 +687,7 @@ export default function TreasuryPage() {
 	const [releasePageSize, setReleasePageSize] = useState(10)
 
 	const currenciesQuery = useGlCurrenciesQuery(undefined, true)
+	const glChartAccountsQuery = useGlChartAccountsQuery(undefined, true)
 	const bankAccountsQuery = useTreasuryBankAccountsQuery(undefined, true)
 	const transactionsQuery = useTreasuryBankTransactionsQuery(undefined, true)
 	const cashPositionQuery = useTreasuryCashPositionQuery(undefined, true)
@@ -442,6 +698,9 @@ export default function TreasuryPage() {
 	const deactivateBankAccountMutation = useDeactivateTreasuryBankAccountMutation()
 	const createBankTransactionMutation = useCreateTreasuryBankTransactionMutation()
 	const importStatementMutation = useImportTreasuryStatementMutation()
+	const createTransferMutation = useCreateTreasuryTransferMutation()
+	const reverseTransactionMutation = useReverseTreasuryTransactionMutation()
+	const deleteTransactionMutation = useDeleteTreasuryTransactionMutation()
 
 	const bankAccounts = bankAccountsQuery.data ?? []
 	const transactions = transactionsQuery.data ?? []
@@ -453,6 +712,15 @@ export default function TreasuryPage() {
 	)
 	const defaultCurrency =
 		currenciesQuery.data?.find(currency => currency.isBase)?.currencyCode ?? "PHP"
+	const glAccountOptions = useMemo(
+		() =>
+			(glChartAccountsQuery.data ?? []).map(account => ({
+				id: account.id,
+				accountCode: account.accountCode,
+				title: account.title,
+			})),
+		[glChartAccountsQuery.data]
+	)
 
 	const [accountForm, setAccountForm] = useState<AccountFormState>(() =>
 		buildEmptyAccountForm(defaultCurrency)
@@ -460,6 +728,7 @@ export default function TreasuryPage() {
 	const [transactionForm, setTransactionForm] = useState<TransactionFormState>(() =>
 		buildEmptyTransactionForm()
 	)
+	const [transferForm, setTransferForm] = useState<TransferFormState>(() => buildEmptyTransferForm())
 	const [importForm, setImportForm] = useState<StatementImportFormState>(() =>
 		buildEmptyImportForm()
 	)
@@ -707,6 +976,7 @@ export default function TreasuryPage() {
 		try {
 			setAccountError(null)
 			const payload = {
+				accountCode: accountForm.accountCode.trim() || undefined,
 				accountName: accountForm.accountName.trim(),
 				bankName: accountForm.bankName.trim(),
 				accountNo: accountForm.accountNo.trim(),
@@ -714,8 +984,14 @@ export default function TreasuryPage() {
 					accountForm.currencyCode && accountForm.currencyCode !== NO_CURRENCY_VALUE
 						? accountForm.currencyCode
 						: undefined,
+				cashGlAccountId:
+					accountForm.cashGlAccountId && accountForm.cashGlAccountId !== NO_GL_ACCOUNT_VALUE
+						? Number(accountForm.cashGlAccountId)
+						: undefined,
+				openingBalance: accountForm.openingBalance || "0.00",
 				currentBalance: accountForm.currentBalance || "0.00",
 				lastStatementDate: accountForm.lastStatementDate || undefined,
+				notes: accountForm.notes.trim() || undefined,
 			}
 			if (editingAccount) {
 				await updateBankAccountMutation.mutateAsync({ id: editingAccount.id, ...payload })
@@ -762,15 +1038,87 @@ export default function TreasuryPage() {
 			await createBankTransactionMutation.mutateAsync({
 				bankAccountId: Number(transactionForm.bankAccountId),
 				transactionDate: transactionForm.transactionDate,
+				transactionType: transactionForm.transactionType,
 				description: transactionForm.description.trim(),
 				debitAmount: transactionForm.debitAmount || "0.00",
 				creditAmount: transactionForm.creditAmount || "0.00",
 				referenceNo: transactionForm.referenceNo.trim() || undefined,
+				sourceDocumentType: transactionForm.sourceDocumentType.trim() || undefined,
+				sourceDocumentNo: transactionForm.sourceDocumentNo.trim() || undefined,
 			})
 			toast.success("Treasury transaction recorded.")
 			setTransactionModalOpen(false)
 		} catch (error) {
 			setTransactionError(getErrorMessage(error, "Unable to record the transaction."))
+		}
+	}
+
+	function openTransferModal() {
+		setTransferError(null)
+		const activeAccounts = bankAccounts.filter(account => account.status === "Active")
+		setTransferForm(buildEmptyTransferForm(activeAccounts[0]?.id, activeAccounts[1]?.id))
+		setTransferModalOpen(true)
+	}
+
+	async function handleSaveTransfer() {
+		if (!transferForm.fromBankAccountId || !transferForm.toBankAccountId) {
+			setTransferError("Select both the source and destination accounts.")
+			return
+		}
+		if (transferForm.fromBankAccountId === transferForm.toBankAccountId) {
+			setTransferError("Source and destination accounts must be different.")
+			return
+		}
+		if (Number(transferForm.amount || 0) <= 0) {
+			setTransferError("Transfer amount must be greater than zero.")
+			return
+		}
+		if (!transferForm.description.trim()) {
+			setTransferError("Describe the transfer before saving.")
+			return
+		}
+
+		try {
+			setTransferError(null)
+			await createTransferMutation.mutateAsync({
+				fromBankAccountId: Number(transferForm.fromBankAccountId),
+				toBankAccountId: Number(transferForm.toBankAccountId),
+				transactionDate: transferForm.transactionDate,
+				amount: Number(transferForm.amount).toFixed(2),
+				description: transferForm.description.trim(),
+				referenceNo: transferForm.referenceNo.trim() || undefined,
+			})
+			toast.success("Treasury transfer recorded.")
+			setTransferModalOpen(false)
+		} catch (error) {
+			setTransferError(getErrorMessage(error, "Unable to record the transfer."))
+		}
+	}
+
+	async function handleReverseTransaction(transaction: TreasuryBankTransaction) {
+		if (transaction.status === "Reversed") {
+			toast.error("This transaction has already been reversed.")
+			return
+		}
+		const reason = window.prompt(`Reason for reversing ${transaction.description}?`)
+		if (!reason || !reason.trim()) return
+
+		try {
+			await reverseTransactionMutation.mutateAsync({ id: transaction.id, reason: reason.trim() })
+			toast.success("Transaction reversed.")
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Unable to reverse the transaction."))
+		}
+	}
+
+	async function handleDeleteTransaction(transaction: TreasuryBankTransaction) {
+		if (!window.confirm(`Delete transaction "${transaction.description}"?`)) return
+
+		try {
+			await deleteTransactionMutation.mutateAsync({ id: transaction.id })
+			toast.success("Transaction deleted.")
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Unable to delete the transaction."))
 		}
 	}
 
@@ -853,6 +1201,13 @@ export default function TreasuryPage() {
 						disabled={bankAccounts.length === 0}
 					>
 						Record Transaction
+					</Button>
+					<Button
+						variant="outline"
+						onClick={openTransferModal}
+						disabled={bankAccounts.filter(account => account.status === "Active").length < 2}
+					>
+						Record Transfer
 					</Button>
 					<Button onClick={openImportModal} disabled={bankAccounts.length === 0}>
 						Import Statement
@@ -1199,17 +1554,19 @@ export default function TreasuryPage() {
 										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
 											<th className="px-4 py-3">Date</th>
 											<th className="px-4 py-3">Bank Account</th>
+											<th className="px-4 py-3">Type</th>
 											<th className="px-4 py-3">Description</th>
 											<th className="px-4 py-3">Debit</th>
 											<th className="px-4 py-3">Credit</th>
 											<th className="px-4 py-3">Reference</th>
 											<th className="px-4 py-3">GL Mapping</th>
-											<th className="px-4 py-3">Recon</th>
+											<th className="px-4 py-3">Status</th>
+											<th className="px-4 py-3 text-right">Actions</th>
 										</tr>
 									</thead>
 									<tbody>
 										{paginatedTransactions.length === 0 ? (
-											<EmptyRow colSpan={8} message="No transactions match the current filters." />
+											<EmptyRow colSpan={10} message="No transactions match the current filters." />
 										) : (
 											paginatedTransactions.map(transaction => (
 												<tr key={transaction.id} className="border-t">
@@ -1220,6 +1577,7 @@ export default function TreasuryPage() {
 															{transaction.bankName}
 														</div>
 													</td>
+													<td className="px-4 py-3">{transaction.transactionType}</td>
 													<td className="px-4 py-3">{transaction.description}</td>
 													<td className="px-4 py-3">{formatCurrency(transaction.debitAmount)}</td>
 													<td className="px-4 py-3">{formatCurrency(transaction.creditAmount)}</td>
@@ -1241,13 +1599,50 @@ export default function TreasuryPage() {
 														)}
 													</td>
 													<td className="px-4 py-3">
-														<span
-															className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(
-																transaction.isReconciled ? "Reconciled" : "For Review"
-															)}`}
-														>
-															{transaction.isReconciled ? "Reconciled" : "For Review"}
-														</span>
+														<div className="flex flex-col gap-1">
+															<span
+																className={`w-fit rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(
+																	transaction.status === "Reversed" ? "Inactive" : "Active"
+																)}`}
+															>
+																{transaction.status}
+															</span>
+															<span
+																className={`w-fit rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(
+																	transaction.isReconciled ? "Reconciled" : "For Review"
+																)}`}
+															>
+																{transaction.isReconciled ? "Reconciled" : "For Review"}
+															</span>
+														</div>
+													</td>
+													<td className="px-4 py-3 text-right">
+														<div className="flex justify-end">
+															<DataTableRowActions
+																row={transaction}
+																customActions={[
+																	...(transaction.status === "Posted" && !transaction.reversalOfId
+																		? [
+																				{
+																					label: "Reverse",
+																					onClick: (target: TreasuryBankTransaction) =>
+																						void handleReverseTransaction(target),
+																				},
+																			]
+																		: []),
+																	...(!transaction.isReconciled &&
+																	!(transaction.status === "Posted" && transaction.journalEntryId)
+																		? [
+																				{
+																					label: "Delete",
+																					onClick: (target: TreasuryBankTransaction) =>
+																						void handleDeleteTransaction(target),
+																				},
+																			]
+																		: []),
+																]}
+															/>
+														</div>
 													</td>
 												</tr>
 											))
@@ -1393,6 +1788,7 @@ export default function TreasuryPage() {
 						form={accountForm}
 						setForm={setAccountForm}
 						currencyOptions={currencyOptions}
+						glAccountOptions={glAccountOptions}
 					/>
 				}
 				onSave={handleSaveAccount}
@@ -1414,6 +1810,23 @@ export default function TreasuryPage() {
 				}
 				onSave={handleSaveTransaction}
 				error={transactionError}
+			/>
+
+			<RecordModal
+				open={transferModalOpen}
+				onOpenChange={setTransferModalOpen}
+				title="Record Treasury Transfer"
+				description="Move funds between two active bank accounts as a pair of linked transactions."
+				saveLabel="Save Transfer"
+				form={
+					<TransferFormPanel
+						form={transferForm}
+						setForm={setTransferForm}
+						bankAccounts={bankAccounts.filter(account => account.status === "Active")}
+					/>
+				}
+				onSave={handleSaveTransfer}
+				error={transferError}
 			/>
 
 			<RecordModal
