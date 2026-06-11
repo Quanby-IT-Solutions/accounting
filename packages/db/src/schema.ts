@@ -519,6 +519,7 @@ export const customers = createTable(
 		arStatus: customerArStatusEnum("ar_status").notNull().default("cash_only"),
 		isProtected: t.boolean("is_protected").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
+		notes: t.text("notes"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
