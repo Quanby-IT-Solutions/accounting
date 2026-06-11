@@ -6,13 +6,17 @@ import {
 	CreateGlCurrencySchema,
 	CreateGlJournalEntrySchema,
 	CreateGlPeriodSchema,
+	ExportGlLedgerSchema,
+	GetGlAccountLedgerSchema,
 	GlAccountBalanceTrendSchema,
+	GlAccountLedgerSchema,
 	GlChartAccountIdSchema,
 	GlChartAccountSchema,
 	GlCurrencyIdSchema,
 	GlCurrencySchema,
 	GlJournalEntryIdSchema,
 	GlJournalEntrySchema,
+	GlLedgerExportSchema,
 	GlPeriodSchema,
 	ListGlAccountBalanceTrendSchema,
 	ListGlChartAccountsSchema,
@@ -203,4 +207,25 @@ export const glAccountBalancesContract = {
 		})
 		.input(ListGlAccountBalanceTrendSchema.optional())
 		.output(z.array(GlAccountBalanceTrendSchema)),
+	ledger: oc
+		.route({
+			method: "GET",
+			path: "/general-ledger/account-balances/ledger",
+			summary: "Account ledger with beginning, running, and ending balances",
+			tags: [GENERAL_LEDGER_TAG],
+		})
+		.input(GetGlAccountLedgerSchema)
+		.output(GlAccountLedgerSchema),
+} as const
+
+export const glLedgerContract = {
+	export: oc
+		.route({
+			method: "POST",
+			path: "/general-ledger/ledger/export",
+			summary: "Export posted ledger activity for the selected filters",
+			tags: [GENERAL_LEDGER_TAG],
+		})
+		.input(ExportGlLedgerSchema)
+		.output(GlLedgerExportSchema),
 } as const

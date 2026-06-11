@@ -135,4 +135,18 @@ export class GeneralLedgerController {
 			this.service.getAccountBalanceTrend(input ?? {})
 		)
 	}
+
+	@Implement(v1.glAccountBalances.ledger)
+	async getAccountLedger() {
+		return implement(v1.glAccountBalances.ledger).handler(async ({ input }) =>
+			this.service.getAccountLedger(input)
+		)
+	}
+
+	@Implement(v1.glLedger.export)
+	async exportLedger() {
+		return implement(v1.glLedger.export).handler(async ({ input }) =>
+			this.service.exportLedger(input)
+		)
+	}
 }

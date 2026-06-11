@@ -906,6 +906,25 @@ export const glCurrencies = createTable(
 	t => [index("gl_currencies_active_idx").on(t.isActive)]
 )
 
+export const glPeriods = createTable(
+	"gl_periods",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		periodNo: t.integer("period_no").notNull(),
+		label: t.text("label").notNull(),
+		status: t.text("status").notNull().default("Open"),
+		closedAt: t.timestamp("closed_at", { mode: "date" }),
+		closedById: t.text("closed_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("gl_periods_fiscal_period_idx").on(t.fiscalYear, t.periodNo),
+		index("gl_periods_status_idx").on(t.status),
+	]
+)
+
 export const financeChartAccounts = createTable(
 	"finance_chart_accounts",
 	t => ({
@@ -913,11 +932,33 @@ export const financeChartAccounts = createTable(
 		accountCode: t.text("account_code").notNull().unique(),
 		title: t.text("title").notNull(),
 		classification: t.text("classification"),
+		// Drives running-balance direction in subsidiary/account ledgers. Nullable so
+		// existing rows keep working; the service falls back to classification when unset.
+		normalBalance: accountNormalBalanceEnum("normal_balance"),
 		isActive: t.boolean("is_active").notNull().default(true),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [index("finance_chart_accounts_title_idx").on(t.title)]
+)
+
+// Minimal supplier master so AP-sourced journal entries and supplier subsidiary
+// ledgers can resolve a name. Expanded by the AP module as it lands.
+export const suppliers = createTable(
+	"suppliers",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		supplierNo: t.text("supplier_no").notNull().unique(),
+		name: t.text("name").notNull(),
+		tin: t.text("tin"),
+		email: t.text("email"),
+		phone: t.text("phone"),
+		address: t.text("address"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("suppliers_name_idx").on(t.name)]
 )
 
 export const glJournalEntries = createTable(
@@ -934,6 +975,16 @@ export const glJournalEntries = createTable(
 		exchangeRate: t.numeric("exchange_rate", { precision: 16, scale: 6 }).notNull().default("1"),
 		status: t.text("status").notNull().default("Draft"),
 		fiscalYear: t.text("fiscal_year").notNull(),
+		// Source trace: which module/document produced this entry, so ledger lines can
+		// drill down to the originating record (sales invoice, AP voucher, etc.).
+		sourceModule: t.text("source_module"),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceDocumentId: t.text("source_document_id"),
+		// Reporting dimensions for subsidiary ledgers and ledger filters.
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
+		terminalId: t.integer("terminal_id").references(() => posTerminals.id, { onDelete: "set null" }),
+		customerId: t.integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
 		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -942,6 +993,10 @@ export const glJournalEntries = createTable(
 		index("gl_journal_entries_status_idx").on(t.status),
 		index("gl_journal_entries_period_idx").on(t.period),
 		index("gl_journal_entries_fiscal_year_idx").on(t.fiscalYear),
+		index("gl_journal_entries_source_idx").on(t.sourceModule),
+		index("gl_journal_entries_branch_idx").on(t.branchId),
+		index("gl_journal_entries_customer_idx").on(t.customerId),
+		index("gl_journal_entries_supplier_idx").on(t.supplierId),
 	]
 )
 
@@ -1397,38 +1452,214 @@ export const trialBalanceRuns = createTable(
 	"trial_balance_runs",
 	t => ({
 		id: t.serial("id").primaryKey(),
+		runNo: t.text("run_no"),
 		companyId: t
 			.text("company_id")
 			.notNull()
 			.references(() => companies.id, { onDelete: "cascade" }),
+		periodId: t.integer("period_id").references(() => glPeriods.id, { onDelete: "set null" }),
+		fiscalYear: t.text("fiscal_year"),
+		periodLabel: t.text("period_label"),
 		periodStart: t.timestamp("period_start", { mode: "date" }).notNull(),
 		periodEnd: t.timestamp("period_end", { mode: "date" }).notNull(),
+		status: t.text("status").notNull().default("generated"),
+		mode: t.text("mode").notNull().default("draft"),
 		totalDebit: t.numeric("total_debit", { precision: 16, scale: 2 }).notNull().default("0"),
 		totalCredit: t.numeric("total_credit", { precision: 16, scale: 2 }).notNull().default("0"),
+		variance: t.numeric("variance", { precision: 16, scale: 2 }).notNull().default("0"),
 		isBalanced: t.boolean("is_balanced").notNull().default(false),
+		sourceEntryCount: t.integer("source_entry_count").notNull().default(0),
+		sourceLineCount: t.integer("source_line_count").notNull().default(0),
 		generatedById: t.text("generated_by_id").references(() => users.id, { onDelete: "set null" }),
 		generatedAt: t.timestamp("generated_at", { mode: "date" }).defaultNow().notNull(),
+		reviewedById: t.text("reviewed_by_id").references(() => users.id, { onDelete: "set null" }),
+		reviewedAt: t.timestamp("reviewed_at", { mode: "date" }),
+		exportedById: t.text("exported_by_id").references(() => users.id, { onDelete: "set null" }),
+		exportedAt: t.timestamp("exported_at", { mode: "date" }),
+		exportFormat: t.text("export_format"),
+		finalizedById: t.text("finalized_by_id").references(() => users.id, { onDelete: "set null" }),
+		finalizedAt: t.timestamp("finalized_at", { mode: "date" }),
+		outputPath: t.text("output_path"),
+		notes: t.text("notes"),
 	}),
-	t => [index("trial_balance_company_period_idx").on(t.companyId, t.periodStart, t.periodEnd)]
+	t => [
+		index("trial_balance_company_period_idx").on(t.companyId, t.periodStart, t.periodEnd),
+		index("trial_balance_period_idx").on(t.periodId),
+		index("trial_balance_status_idx").on(t.status),
+		uniqueIndex("trial_balance_run_no_idx").on(t.runNo),
+	]
+)
+
+export const trialBalanceRunLines = createTable(
+	"trial_balance_run_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		trialBalanceRunId: t
+			.integer("trial_balance_run_id")
+			.notNull()
+			.references(() => trialBalanceRuns.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull(),
+		accountId: t.integer("account_id").references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		accountCode: t.text("account_code").notNull(),
+		accountName: t.text("account_name").notNull(),
+		classification: t.text("classification"),
+		normalBalance: accountNormalBalanceEnum("normal_balance"),
+		beginningBalance: t
+			.numeric("beginning_balance", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		beginningBalanceSide: t.text("beginning_balance_side").notNull().default("zero"),
+		periodDebit: t.numeric("period_debit", { precision: 16, scale: 2 }).notNull().default("0"),
+		periodCredit: t.numeric("period_credit", { precision: 16, scale: 2 }).notNull().default("0"),
+		endingDebit: t.numeric("ending_debit", { precision: 16, scale: 2 }).notNull().default("0"),
+		endingCredit: t.numeric("ending_credit", { precision: 16, scale: 2 }).notNull().default("0"),
+		variance: t.numeric("variance", { precision: 16, scale: 2 }).notNull().default("0"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("trial_balance_lines_run_line_idx").on(t.trialBalanceRunId, t.lineNo),
+		index("trial_balance_lines_run_idx").on(t.trialBalanceRunId),
+		index("trial_balance_lines_account_idx").on(t.accountId),
+	]
+)
+
+export const trialBalanceAnnotations = createTable(
+	"trial_balance_annotations",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		trialBalanceRunId: t
+			.integer("trial_balance_run_id")
+			.notNull()
+			.references(() => trialBalanceRuns.id, { onDelete: "cascade" }),
+		userId: t.text("user_id").references(() => users.id, { onDelete: "set null" }),
+		authorName: t.text("author_name"),
+		comment: t.text("comment").notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("trial_balance_annotations_run_idx").on(t.trialBalanceRunId),
+		index("trial_balance_annotations_user_idx").on(t.userId),
+	]
 )
 
 export const financialStatementRuns = createTable(
 	"financial_statement_runs",
 	t => ({
 		id: t.serial("id").primaryKey(),
+		runNo: t.text("run_no"),
 		companyId: t
 			.text("company_id")
 			.notNull()
 			.references(() => companies.id, { onDelete: "cascade" }),
 		statementType: t.text("statement_type").notNull(),
+		periodId: t.integer("period_id").references(() => glPeriods.id, { onDelete: "set null" }),
+		fiscalYear: t.text("fiscal_year"),
+		periodLabel: t.text("period_label"),
 		periodStart: t.timestamp("period_start", { mode: "date" }).notNull(),
 		periodEnd: t.timestamp("period_end", { mode: "date" }).notNull(),
-		status: reportStatusEnum("status").notNull().default("generated"),
+		// Optional comparative period for variance columns.
+		isComparative: t.boolean("is_comparative").notNull().default(false),
+		comparativePeriodId: t
+			.integer("comparative_period_id")
+			.references(() => glPeriods.id, { onDelete: "set null" }),
+		comparativeFiscalYear: t.text("comparative_fiscal_year"),
+		comparativePeriodLabel: t.text("comparative_period_label"),
+		// Lifecycle: draft | generated | reviewed | approved | exported | archived.
+		status: t.text("status").notNull().default("generated"),
+		// Source trial balance the statement was generated against, plus its validity
+		// at generation time. Approval is blocked while the source TB is out of balance.
+		trialBalanceRunId: t
+			.integer("trial_balance_run_id")
+			.references(() => trialBalanceRuns.id, { onDelete: "set null" }),
+		trialBalanceVariance: t
+			.numeric("trial_balance_variance", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		isTrialBalanceBalanced: t.boolean("is_trial_balance_balanced").notNull().default(false),
+		// Headline figure for the statement (net income, total assets, net cash change, etc.).
+		netAmount: t.numeric("net_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		comparativeNetAmount: t
+			.numeric("comparative_net_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		sourceEntryCount: t.integer("source_entry_count").notNull().default(0),
+		sourceLineCount: t.integer("source_line_count").notNull().default(0),
 		outputPath: t.text("output_path"),
+		exportFormat: t.text("export_format"),
+		notes: t.text("notes"),
+		reopenReason: t.text("reopen_reason"),
+		amendReason: t.text("amend_reason"),
 		generatedById: t.text("generated_by_id").references(() => users.id, { onDelete: "set null" }),
 		generatedAt: t.timestamp("generated_at", { mode: "date" }).defaultNow().notNull(),
+		reviewedById: t.text("reviewed_by_id").references(() => users.id, { onDelete: "set null" }),
+		reviewedAt: t.timestamp("reviewed_at", { mode: "date" }),
+		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
+		exportedById: t.text("exported_by_id").references(() => users.id, { onDelete: "set null" }),
+		exportedAt: t.timestamp("exported_at", { mode: "date" }),
+		archivedById: t.text("archived_by_id").references(() => users.id, { onDelete: "set null" }),
+		archivedAt: t.timestamp("archived_at", { mode: "date" }),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("financial_statement_company_period_idx").on(t.companyId, t.periodStart, t.periodEnd)]
+	t => [
+		index("financial_statement_company_period_idx").on(t.companyId, t.periodStart, t.periodEnd),
+		index("financial_statement_type_idx").on(t.statementType),
+		index("financial_statement_status_idx").on(t.status),
+		uniqueIndex("financial_statement_run_no_idx").on(t.runNo),
+	]
+)
+
+export const financialStatementLines = createTable(
+	"financial_statement_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		financialStatementRunId: t
+			.integer("financial_statement_run_id")
+			.notNull()
+			.references(() => financialStatementRuns.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull(),
+		section: t.text("section").notNull(),
+		label: t.text("label").notNull(),
+		accountId: t.integer("account_id").references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		accountCode: t.text("account_code"),
+		classification: t.text("classification"),
+		normalBalance: accountNormalBalanceEnum("normal_balance"),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		comparativeAmount: t
+			.numeric("comparative_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		variance: t.numeric("variance", { precision: 16, scale: 2 }).notNull().default("0"),
+		isSubtotal: t.boolean("is_subtotal").notNull().default(false),
+		isTotal: t.boolean("is_total").notNull().default(false),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("financial_statement_lines_run_line_idx").on(t.financialStatementRunId, t.lineNo),
+		index("financial_statement_lines_run_idx").on(t.financialStatementRunId),
+		index("financial_statement_lines_account_idx").on(t.accountId),
+	]
+)
+
+export const financialStatementAnnotations = createTable(
+	"financial_statement_annotations",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		financialStatementRunId: t
+			.integer("financial_statement_run_id")
+			.notNull()
+			.references(() => financialStatementRuns.id, { onDelete: "cascade" }),
+		userId: t.text("user_id").references(() => users.id, { onDelete: "set null" }),
+		authorName: t.text("author_name"),
+		comment: t.text("comment").notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("financial_statement_annotations_run_idx").on(t.financialStatementRunId),
+		index("financial_statement_annotations_user_idx").on(t.userId),
+	]
 )
 
 // ============================================================================
@@ -1730,7 +1961,9 @@ export const schema = Object.assign(
 		treasuryTransactionTypeEnum,
 		treasuryTransactionStatusEnum,
 		glCurrencies,
+		glPeriods,
 		financeChartAccounts,
+		suppliers,
 		glJournalEntries,
 		glJournalEntryLines,
 		treasuryBankAccounts,
@@ -1747,7 +1980,11 @@ export const schema = Object.assign(
 		journalEntryLines,
 		generalLedgerPostings,
 		trialBalanceRuns,
+		trialBalanceRunLines,
+		trialBalanceAnnotations,
 		financialStatementRuns,
+		financialStatementLines,
+		financialStatementAnnotations,
 		auditLogs,
 		backupJobs,
 		disasterRecoveryTests,

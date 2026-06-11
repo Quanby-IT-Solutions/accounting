@@ -11,6 +11,9 @@ export type GlJournalEntryLine = GlJournalEntry["lines"][number]
 export type GlPeriod = V1Outputs["glPeriods"]["list"][number]
 export type GlCurrency = V1Outputs["glCurrencies"]["list"][number]
 export type GlAccountBalanceTrend = V1Outputs["glAccountBalances"]["trend"][number]
+export type GlAccountLedger = V1Outputs["glAccountBalances"]["ledger"]
+export type GlLedgerLine = GlAccountLedger["lines"][number]
+export type GlLedgerExport = V1Outputs["glLedger"]["export"]
 
 export type GlChartAccountListInput = V1Inputs["glChartAccounts"]["list"]
 export type GlChartAccountCreateInput = V1Inputs["glChartAccounts"]["create"]
@@ -28,6 +31,8 @@ export type GlCurrencyCreateInput = V1Inputs["glCurrencies"]["create"]
 export type GlCurrencyUpdateInput = V1Inputs["glCurrencies"]["update"]
 
 export type GlTrendListInput = V1Inputs["glAccountBalances"]["trend"]
+export type GlAccountLedgerInput = V1Inputs["glAccountBalances"]["ledger"]
+export type GlLedgerExportInput = V1Inputs["glLedger"]["export"]
 
 async function invalidateGeneralLedgerQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await Promise.all([
@@ -204,4 +209,18 @@ export function useGlAccountBalanceTrendQuery(input?: GlTrendListInput, enabled 
 			enabled,
 		})
 	)
+}
+
+export function useGlAccountLedgerQuery(input: GlAccountLedgerInput | null, enabled = true) {
+	return useQuery(
+		orpc.glAccountBalances.ledger.queryOptions({
+			input: (input ?? { accountId: 0 }) as GlAccountLedgerInput,
+			staleTime: 60 * 1000,
+			enabled: enabled && input !== null,
+		})
+	)
+}
+
+export function useExportGlLedgerMutation() {
+	return useMutation(orpc.glLedger.export.mutationOptions())
 }

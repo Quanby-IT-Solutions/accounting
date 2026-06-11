@@ -425,9 +425,6 @@ export class VoidTransactionsService {
 		if (invoice.status !== "posted" && invoice.status !== "paid" && invoice.status !== "partially_paid") {
 			throw new BadRequestException("Only posted transactions can be voided.")
 		}
-		if (invoice.status === "voided" || invoice.status === "refunded") {
-			throw new BadRequestException("Transaction is already voided/refunded beyond allowable rules.")
-		}
 	}
 
 	private async assertNoExistingVoid(salesInvoiceId: number) {

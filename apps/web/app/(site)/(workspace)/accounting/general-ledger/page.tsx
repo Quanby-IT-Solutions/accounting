@@ -1,83 +1,137 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import type { Route } from "next"
-import Link from "next/link"
 import {
+	Alert02Icon,
 	CheckmarkCircle02Icon,
+	Download01Icon,
 	File01Icon,
-	Search01Icon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/core/components/ui/table"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
+import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import {
+	useExportGlLedgerMutation,
+	useGlAccountLedgerQuery,
+	useGlChartAccountsQuery,
+	useGlPeriodsQuery,
+	type GlAccountLedgerInput,
+} from "@/features/general-ledger/api/use-general-ledger"
 
 const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 
-function parseNumeric(value: string | undefined) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
+const SOURCE_MODULES = ["sales", "payments", "discounts", "accounts-payable", "accounts-receivable", "treasury"]
+
+function formatCurrency(value: string | number | null | undefined) {
+	const amount = typeof value === "number" ? value : Number(value ?? 0)
+	const safe = Number.isFinite(amount) ? amount : 0
+	return `PHP ${safe.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-function formatCurrency(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return `PHP ${amount.toLocaleString("en-PH", {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	})}`
-}
-
-function formatNumber(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return amount.toLocaleString("en-PH")
-}
-
-function formatCellValue(value: string | undefined, format: AccountingColumnFormat = "text") {
-	if (!value) return "-"
-	if (format === "currency") return formatCurrency(value)
-	if (format === "number") return formatNumber(value)
-	return value
-}
-
-function getStatusChipClass(status: string) {
-	const normalized = status.trim().toLowerCase()
-
-	if (["active", "paid", "posted", "generated", "completed"].includes(normalized)) {
-		return "bg-primary/10 text-primary"
-	}
-	if (["reviewed", "filed", "exported", "closed"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
-	}
-	if (["voided", "refunded", "failed", "archived"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
-	}
-
-	return "bg-slate-100 text-slate-700"
-}
-
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
+function triggerCsvDownload(fileName: string, content: string, mimeType: string) {
+	const blob = new Blob([content], { type: `${mimeType};charset=utf-8;` })
+	const url = URL.createObjectURL(blob)
+	const link = document.createElement("a")
+	link.href = url
+	link.download = fileName
+	document.body.appendChild(link)
+	link.click()
+	document.body.removeChild(link)
+	URL.revokeObjectURL(url)
 }
 
 export default function GeneralLedgerPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState("All")
+
+	const [accountId, setAccountId] = useState<number | null>(null)
+	const [periodId, setPeriodId] = useState<number | null>(null)
+	const [dateFrom, setDateFrom] = useState("")
+	const [dateTo, setDateTo] = useState("")
+	const [sourceModule, setSourceModule] = useState<string>("all")
+
+	const hasAccess = canAccessAnyCapability(currentRole, accountingModule ? [accountingModule.accessCapability] : [])
+
+	const accountsQuery = useGlChartAccountsQuery({ isActive: true }, hasAccess)
+	const periodsQuery = useGlPeriodsQuery(undefined, hasAccess)
+
+	const ledgerInput = useMemo<GlAccountLedgerInput | null>(() => {
+		if (!accountId) return null
+		return {
+			accountId,
+			periodId: periodId ?? undefined,
+			dateFrom: dateFrom || undefined,
+			dateTo: dateTo || undefined,
+			sourceModule: sourceModule === "all" ? undefined : sourceModule,
+		}
+	}, [accountId, periodId, dateFrom, dateTo, sourceModule])
+
+	const ledgerQuery = useGlAccountLedgerQuery(ledgerInput, hasAccess)
+	const exportMutation = useExportGlLedgerMutation()
+
+	const ledger = ledgerQuery.data
+
+	const metrics = useMemo(
+		() => [
+			{ label: "Beginning Balance", value: formatCurrency(ledger?.beginningBalance), icon: File01Icon },
+			{ label: "Total Debits", value: formatCurrency(ledger?.totalDebit), icon: TimeQuarterPassIcon },
+			{ label: "Total Credits", value: formatCurrency(ledger?.totalCredit), icon: TimeQuarterPassIcon },
+			{ label: "Ending Balance", value: formatCurrency(ledger?.endingBalance), icon: CheckmarkCircle02Icon },
+		],
+		[ledger]
+	)
+
+	async function handleExport() {
+		if (!accountId) {
+			toast.error("Select an account before exporting.")
+			return
+		}
+		try {
+			const result = await exportMutation.mutateAsync({
+				accountId,
+				periodId: periodId ?? undefined,
+				dateFrom: dateFrom || undefined,
+				dateTo: dateTo || undefined,
+				sourceModule: sourceModule === "all" ? undefined : sourceModule,
+				exportedById: session?.user?.id,
+			})
+			if (result.rowCount === 0) {
+				toast.message("No posted ledger activity matched the current filters.")
+				return
+			}
+			triggerCsvDownload(result.fileName, result.content, result.mimeType)
+			toast.success(`Exported ${result.rowCount} ledger line(s).`)
+		} catch {
+			toast.error("Failed to export the ledger. Please try again.")
+		}
+	}
 
 	if (!accountingModule) {
 		return null
@@ -93,35 +147,6 @@ export default function GeneralLedgerPage() {
 		{ label: accountingModule.shortTitle },
 	]
 
-	const visibleRows = useMemo(() => {
-		const query = search.trim().toLowerCase()
-		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch = query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			return matchesSearch && matchesStatus
-		})
-	}, [search, statusFilter])
-
-	const metricValues = useMemo(
-		() =>
-			accountingModule.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = accountingModule.defaultRows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
-
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = accountingModule.defaultRows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
-
-				return { ...metric, value: accountingModule.defaultRows.length }
-			}),
-		[]
-	)
-
 	if (isPending) {
 		return (
 			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
@@ -130,7 +155,7 @@ export default function GeneralLedgerPage() {
 		)
 	}
 
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+	if (!hasAccess) {
 		return (
 			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
@@ -140,6 +165,9 @@ export default function GeneralLedgerPage() {
 		)
 	}
 
+	const accounts = accountsQuery.data ?? []
+	const periods = periodsQuery.data ?? []
+
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
@@ -148,112 +176,201 @@ export default function GeneralLedgerPage() {
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">{accountingModule.category}</Badge>
-					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={handleExport}
+						disabled={!accountId || exportMutation.isPending}
+					>
+						<HugeiconsIcon icon={Download01Icon} className="mr-1 size-4" />
+						{exportMutation.isPending ? "Exporting…" : "Export CSV"}
+					</Button>
 				</div>
 			}
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
+					{metrics.map(metric => (
 						<ModuleMetricCard
 							key={metric.label}
 							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon}
-									className="size-5"
-								/>
-							}
+							value={ledger ? metric.value : "—"}
+							icon={<HugeiconsIcon icon={metric.icon} className="size-5" />}
 						/>
 					))}
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex flex-wrap gap-2">
-							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
-								<Button
-									key={status}
-									type="button"
-									variant={statusFilter === status ? "default" : "outline"}
-									size="sm"
-									onClick={() => setStatusFilter(status)}
-								>
-									{status}
-								</Button>
-							))}
-						</div>
-						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
-							<Input
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-								className="pl-9"
-							/>
-						</div>
-					</div>
-
-					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-[880px] text-sm">
-							<thead>
-								<tr className="border-b bg-muted/60 text-left">
-									{accountingModule.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
+					<div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
+						<div className="lg:col-span-2">
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">Account</label>
+							<Select
+								value={accountId ? String(accountId) : ""}
+								onValueChange={value => setAccountId(value ? Number(value) : null)}
+							>
+								<SelectTrigger>
+									<SelectValue placeholder="Select an account" />
+								</SelectTrigger>
+								<SelectContent>
+									{accounts.map(account => (
+										<SelectItem key={account.id} value={String(account.id)}>
+											{account.accountCode} — {account.title}
+										</SelectItem>
 									))}
-									<th className="px-3 py-2 font-semibold">Status</th>
-								</tr>
-							</thead>
-							<tbody>
-								{visibleRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{accountingModule.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">{formatCellValue(row[column.key], column.format)}</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">{formatCellValue(row[column.subKey])}</div>
-												) : null}
-											</td>
-										))}
-										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}>
-												{row.status}
-											</span>
-										</td>
-									</tr>
-								))}
-								{visibleRows.length === 0 ? (
-									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={accountingModule.columns.length + 1}>
-											No records match the current filters.
-										</td>
-									</tr>
-								) : null}
-							</tbody>
-						</table>
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">Period</label>
+							<Select
+								value={periodId ? String(periodId) : "all"}
+								onValueChange={value => setPeriodId(value === "all" ? null : Number(value))}
+							>
+								<SelectTrigger>
+									<SelectValue placeholder="All periods" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All periods</SelectItem>
+									{periods.map(period => (
+										<SelectItem key={period.id} value={String(period.id)}>
+											{period.label} ({period.fiscalYear})
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">Source module</label>
+							<Select value={sourceModule} onValueChange={setSourceModule}>
+								<SelectTrigger>
+									<SelectValue placeholder="All sources" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All sources</SelectItem>
+									{SOURCE_MODULES.map(source => (
+										<SelectItem key={source} value={source}>
+											{source}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="grid grid-cols-2 gap-2">
+							<div>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">From</label>
+								<Input type="date" value={dateFrom} onChange={event => setDateFrom(event.target.value)} />
+							</div>
+							<div>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">To</label>
+								<Input type="date" value={dateTo} onChange={event => setDateTo(event.target.value)} />
+							</div>
+						</div>
 					</div>
 				</div>
 
-				{accountingModule.linkedPages.length > 0 ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{accountingModule.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="rounded-md border p-3 text-sm transition hover:bg-muted/60"
-								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? <div className="text-muted-foreground mt-1 text-xs">{link.note}</div> : null}
-								</Link>
-							))}
-						</div>
-					</div>
+				{ledger?.hasImbalanceWarning ? (
+					<Alert variant="destructive">
+						<HugeiconsIcon icon={Alert02Icon} className="size-4" />
+						<AlertTitle>Ledger imbalance warning</AlertTitle>
+						<AlertDescription>
+							Posted activity for {ledger.accountCode} nets against its normal balance
+							({ledger.normalBalance}). Review the source journals for inconsistent data.
+						</AlertDescription>
+					</Alert>
 				) : null}
+
+				<div className="rounded-lg border bg-white p-4">
+					{!accountId ? (
+						<div className="text-muted-foreground py-12 text-center text-sm">
+							Select an account to view its posted ledger activity and running balance.
+						</div>
+					) : ledgerQuery.isLoading ? (
+						<div className="text-muted-foreground py-12 text-center text-sm">Loading ledger…</div>
+					) : ledgerQuery.isError ? (
+						<div className="text-destructive py-12 text-center text-sm">
+							Failed to load the ledger for this account.
+						</div>
+					) : ledger && ledger.lines.length > 0 ? (
+						<div className="overflow-x-auto">
+							<Table className="min-w-[960px]">
+								<TableHeader>
+									<TableRow>
+										<TableHead>Date</TableHead>
+										<TableHead>Reference</TableHead>
+										<TableHead>Description</TableHead>
+										<TableHead>Source</TableHead>
+										<TableHead className="text-right">Debit</TableHead>
+										<TableHead className="text-right">Credit</TableHead>
+										<TableHead className="text-right">Running balance</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									<TableRow className="bg-muted/40">
+										<TableCell colSpan={6} className="font-medium">
+											Beginning balance
+										</TableCell>
+										<TableCell className="text-right font-medium">
+											{formatCurrency(ledger.beginningBalance)}
+										</TableCell>
+									</TableRow>
+									{ledger.lines.map(line => {
+										const sourceLabel = line.source.sourceModule
+											? [line.source.sourceModule, line.source.sourceDocumentId]
+													.filter(Boolean)
+													.join(" #")
+											: "—"
+										return (
+											<TableRow key={line.lineId}>
+												<TableCell className="whitespace-nowrap">{line.entryDate}</TableCell>
+												<TableCell className="whitespace-nowrap font-medium">{line.referenceNo}</TableCell>
+												<TableCell>
+													<div>{line.description}</div>
+													{line.remarks ? (
+														<div className="text-muted-foreground text-xs">{line.remarks}</div>
+													) : null}
+												</TableCell>
+												<TableCell className="text-muted-foreground text-xs">
+													<div>{sourceLabel}</div>
+													{line.source.branchName ? <div>{line.source.branchName}</div> : null}
+													{line.source.customerName ? <div>{line.source.customerName}</div> : null}
+													{line.source.supplierName ? <div>{line.source.supplierName}</div> : null}
+												</TableCell>
+												<TableCell className="text-right">
+													{Number(line.debit) > 0 ? formatCurrency(line.debit) : "—"}
+												</TableCell>
+												<TableCell className="text-right">
+													{Number(line.credit) > 0 ? formatCurrency(line.credit) : "—"}
+												</TableCell>
+												<TableCell className="text-right font-medium">
+													{formatCurrency(line.runningBalance)}
+												</TableCell>
+											</TableRow>
+										)
+									})}
+									<TableRow className="bg-muted/40">
+										<TableCell colSpan={4} className="font-semibold">
+											Ending balance
+										</TableCell>
+										<TableCell className="text-right font-semibold">
+											{formatCurrency(ledger.totalDebit)}
+										</TableCell>
+										<TableCell className="text-right font-semibold">
+											{formatCurrency(ledger.totalCredit)}
+										</TableCell>
+										<TableCell className="text-right font-semibold">
+											{formatCurrency(ledger.endingBalance)}
+										</TableCell>
+									</TableRow>
+								</TableBody>
+							</Table>
+						</div>
+					) : (
+						<div className="text-muted-foreground py-12 text-center text-sm">
+							No posted activity for this account in the selected period or date range.
+						</div>
+					)}
+				</div>
 			</div>
 		</PsmsModulePage>
 	)

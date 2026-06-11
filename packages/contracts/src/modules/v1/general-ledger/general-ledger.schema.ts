@@ -15,11 +15,14 @@ export const GlChartAccountClassificationInputSchema = z.enum([
 	"Other",
 ])
 
+export const GlNormalBalanceSchema = z.enum(["debit", "credit"])
+
 export const GlChartAccountSchema = z.object({
 	id: z.number(),
 	accountCode: z.string(),
 	title: z.string(),
 	classification: z.string().nullable(),
+	normalBalance: GlNormalBalanceSchema.nullable(),
 	isActive: z.boolean(),
 	createdAt: DateTimeStringSchema,
 	updatedAt: DateTimeStringSchema,
@@ -35,6 +38,7 @@ export const CreateGlChartAccountSchema = z.object({
 	accountCode: z.string().min(1),
 	title: z.string().min(1),
 	classification: GlChartAccountClassificationInputSchema,
+	normalBalance: GlNormalBalanceSchema.optional(),
 	isActive: z.boolean().optional(),
 })
 
@@ -43,6 +47,7 @@ export const UpdateGlChartAccountSchema = z.object({
 	accountCode: z.string().min(1).optional(),
 	title: z.string().min(1).optional(),
 	classification: GlChartAccountClassificationInputSchema.optional(),
+	normalBalance: GlNormalBalanceSchema.optional(),
 	isActive: z.boolean().optional(),
 })
 
@@ -65,6 +70,20 @@ export const GlJournalEntryLineSchema = z.object({
 	remarks: z.string().nullable(),
 })
 
+export const GlSourceTraceSchema = z.object({
+	sourceModule: z.string().nullable(),
+	sourceDocumentType: z.string().nullable(),
+	sourceDocumentId: z.string().nullable(),
+	branchId: z.number().nullable(),
+	branchName: z.string().nullable(),
+	terminalId: z.number().nullable(),
+	terminalCode: z.string().nullable(),
+	customerId: z.number().nullable(),
+	customerName: z.string().nullable(),
+	supplierId: z.number().nullable(),
+	supplierName: z.string().nullable(),
+})
+
 export const GlJournalEntrySchema = z.object({
 	id: z.number(),
 	referenceNo: z.string(),
@@ -79,6 +98,7 @@ export const GlJournalEntrySchema = z.object({
 	fiscalYear: z.string(),
 	totalDebit: MoneyStringSchema,
 	totalCredit: MoneyStringSchema,
+	source: GlSourceTraceSchema,
 	createdAt: DateTimeStringSchema,
 	updatedAt: DateTimeStringSchema,
 	lines: z.array(GlJournalEntryLineSchema),
@@ -96,6 +116,24 @@ export const ListGlJournalEntriesSchema = z.object({
 	search: z.string().optional(),
 	fiscalYear: z.string().optional(),
 	periodId: z.number().int().positive().optional(),
+	accountId: z.number().int().positive().optional(),
+	dateFrom: DateStringSchema.optional(),
+	dateTo: DateStringSchema.optional(),
+	sourceModule: z.string().optional(),
+	branchId: z.number().int().positive().optional(),
+	terminalId: z.number().int().positive().optional(),
+	customerId: z.number().int().positive().optional(),
+	supplierId: z.number().int().positive().optional(),
+})
+
+export const GlSourceTraceInputSchema = z.object({
+	sourceModule: z.string().optional(),
+	sourceDocumentType: z.string().optional(),
+	sourceDocumentId: z.string().optional(),
+	branchId: z.number().int().positive().optional(),
+	terminalId: z.number().int().positive().optional(),
+	customerId: z.number().int().positive().optional(),
+	supplierId: z.number().int().positive().optional(),
 })
 
 export const CreateGlJournalEntrySchema = z.object({
@@ -104,6 +142,7 @@ export const CreateGlJournalEntrySchema = z.object({
 	periodId: z.number().int().positive(),
 	currencyCode: CurrencyCodeSchema.optional(),
 	lines: z.array(GlJournalEntryLineInputSchema).min(2),
+	source: GlSourceTraceInputSchema.optional(),
 	createdById: z.string().optional(),
 })
 
@@ -114,6 +153,7 @@ export const UpdateGlJournalEntrySchema = z.object({
 	periodId: z.number().int().positive(),
 	currencyCode: CurrencyCodeSchema.optional(),
 	lines: z.array(GlJournalEntryLineInputSchema).min(2),
+	source: GlSourceTraceInputSchema.optional(),
 	updatedById: z.string().optional(),
 })
 
@@ -214,9 +254,80 @@ export const ListGlAccountBalanceTrendSchema = z.object({
 	endDate: DateStringSchema.optional(),
 })
 
+// ── Account ledger (the core GL view: posted activity by account with running balance) ──
+
+const LedgerDimensionFiltersSchema = z.object({
+	sourceModule: z.string().optional(),
+	branchId: z.number().int().positive().optional(),
+	terminalId: z.number().int().positive().optional(),
+	customerId: z.number().int().positive().optional(),
+	supplierId: z.number().int().positive().optional(),
+})
+
+export const GetGlAccountLedgerSchema = LedgerDimensionFiltersSchema.extend({
+	accountId: z.number().int().positive(),
+	periodId: z.number().int().positive().optional(),
+	fiscalYear: z.string().optional(),
+	dateFrom: DateStringSchema.optional(),
+	dateTo: DateStringSchema.optional(),
+})
+
+export const GlLedgerLineSchema = z.object({
+	lineId: z.number(),
+	entryId: z.number(),
+	entryDate: DateStringSchema,
+	referenceNo: z.string(),
+	description: z.string(),
+	debit: MoneyStringSchema,
+	credit: MoneyStringSchema,
+	runningBalance: MoneyStringSchema,
+	remarks: z.string().nullable(),
+	source: GlSourceTraceSchema,
+})
+
+export const GlAccountLedgerSchema = z.object({
+	accountId: z.number(),
+	accountCode: z.string(),
+	title: z.string(),
+	classification: z.string().nullable(),
+	normalBalance: GlNormalBalanceSchema,
+	beginningBalance: MoneyStringSchema,
+	totalDebit: MoneyStringSchema,
+	totalCredit: MoneyStringSchema,
+	endingBalance: MoneyStringSchema,
+	// True when net debit/credit movement contradicts the account's normal balance,
+	// i.e. the ledger source data looks inconsistent and should be surfaced as a warning.
+	hasImbalanceWarning: z.boolean(),
+	lines: z.array(GlLedgerLineSchema),
+})
+
+// ── Ledger export (audited CSV for the current filter set) ──
+
+export const ExportGlLedgerSchema = LedgerDimensionFiltersSchema.extend({
+	accountId: z.number().int().positive().optional(),
+	status: GlJournalEntryStatusSchema.optional(),
+	periodId: z.number().int().positive().optional(),
+	fiscalYear: z.string().optional(),
+	dateFrom: DateStringSchema.optional(),
+	dateTo: DateStringSchema.optional(),
+	exportedById: z.string().optional(),
+})
+
+export const GlLedgerExportSchema = z.object({
+	fileName: z.string(),
+	mimeType: z.string(),
+	rowCount: z.number(),
+	content: z.string(),
+	generatedAt: DateTimeStringSchema,
+})
+
 export type GlChartAccount = z.infer<typeof GlChartAccountSchema>
 export type GlJournalEntry = z.infer<typeof GlJournalEntrySchema>
 export type GlJournalEntryLine = z.infer<typeof GlJournalEntryLineSchema>
 export type GlPeriod = z.infer<typeof GlPeriodSchema>
 export type GlCurrency = z.infer<typeof GlCurrencySchema>
 export type GlAccountBalanceTrend = z.infer<typeof GlAccountBalanceTrendSchema>
+export type GlAccountLedger = z.infer<typeof GlAccountLedgerSchema>
+export type GlLedgerLine = z.infer<typeof GlLedgerLineSchema>
+export type GlLedgerExport = z.infer<typeof GlLedgerExportSchema>
+export type GlNormalBalance = z.infer<typeof GlNormalBalanceSchema>

@@ -22,7 +22,21 @@
       "Bash(cmd /c \"dir /s /b %LOCALAPPDATA%\\\\Pub\\\\Cache\\\\hosted\\\\pub.dev\\\\awesome_snackbar_content* 2>nul\")",
       "Bash(cmd /c \"dir /s /b %LOCALAPPDATA%\\\\Pub\\\\Cache\\\\hosted\\\\pub.dev\\\\ 2>nul\")",
       "Bash(ls:*)",
-      "Bash(find:*)"
+      "Bash(find:*)",
+      "Bash(ls CLAUDE.md)",
+      "Bash(ls .cursorrules)",
+      "Bash(ls .cursor/rules/)",
+      "Bash(ls .github/copilot-instructions.md)",
+      "Bash(ls *.json *.md *.yaml *.yml *.toml)",
+      "Bash(node -e \"const p=require\\('./apps/backend/package.json'\\); console.log\\(JSON.stringify\\(p.scripts,null,1\\)\\)\")",
+      "Bash(node -e \"const p=require\\('./apps/web/package.json'\\); console.log\\(JSON.stringify\\(p.scripts,null,1\\)\\)\")",
+      "Bash(node -e \"const p=require\\('./packages/db/package.json'\\); console.log\\(JSON.stringify\\(p.scripts,null,1\\)\\)\")",
+      "Bash(node -e \"const p=require\\('./packages/contracts/package.json'\\); console.log\\(JSON.stringify\\(p.scripts,null,1\\)\\)\")",
+      "Bash(echo \"exit grep: $?\")",
+      "Bash(echo \"exit: $?\")",
+      "Bash(npx tsc *)",
+      "Bash(node -e \"const p=require\\('./packages/contracts/package.json'\\); console.log\\(JSON.stringify\\({main:p.main,types:p.types,exports:p.exports},null,2\\)\\)\")",
+      "Bash(pnpm build *)"
     ]
   }
 }

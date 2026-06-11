@@ -4,15 +4,20 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { and, asc, desc, eq, gte, ilike, inArray, lte, or } from "drizzle-orm"
+import { and, asc, desc, eq, gte, ilike, inArray, lt, lte, or } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	auditLogs,
+	branches,
+	customers,
 	financeChartAccounts,
 	glCurrencies,
 	glJournalEntries,
 	glJournalEntryLines,
 	glPeriods,
+	posTerminals,
+	suppliers,
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -40,6 +45,14 @@ type CurrencyUpdateInput = V1Inputs["glCurrencies"]["update"]
 type AccountBalanceTrendOutput = V1Outputs["glAccountBalances"]["trend"][number]
 type AccountBalanceTrendInput = NonNullable<V1Inputs["glAccountBalances"]["trend"]>
 
+type AccountLedgerOutput = V1Outputs["glAccountBalances"]["ledger"]
+type AccountLedgerInput = V1Inputs["glAccountBalances"]["ledger"]
+type LedgerLineOutput = AccountLedgerOutput["lines"][number]
+type SourceTrace = LedgerLineOutput["source"]
+
+type LedgerExportOutput = V1Outputs["glLedger"]["export"]
+type LedgerExportInput = V1Inputs["glLedger"]["export"]
+
 type ChartAccountRow = typeof financeChartAccounts.$inferSelect
 type JournalEntryRow = typeof glJournalEntries.$inferSelect
 type PeriodRow = typeof glPeriods.$inferSelect
@@ -65,6 +78,26 @@ type NormalizedJournalLine = {
 	creditAmount: string
 	currencyAmount: string
 	remarks: string | null
+}
+
+type DimensionNameMaps = {
+	branches: Map<number, string>
+	terminals: Map<number, string>
+	customers: Map<number, string>
+	suppliers: Map<number, string>
+}
+
+type DimensionRefs = {
+	branchId: number | null
+	terminalId: number | null
+	customerId: number | null
+	supplierId: number | null
+}
+
+type SourceTraceRow = DimensionRefs & {
+	sourceModule: string | null
+	sourceDocumentType: string | null
+	sourceDocumentId: string | null
 }
 
 @Injectable()
@@ -113,6 +146,7 @@ export class GeneralLedgerService {
 				accountCode,
 				title: input.title.trim(),
 				classification: input.classification,
+				normalBalance: input.normalBalance ?? null,
 				isActive: input.isActive ?? true,
 				createdAt: new Date(),
 				updatedAt: new Date(),
@@ -145,6 +179,7 @@ export class GeneralLedgerService {
 				accountCode: nextAccountCode,
 				title: input.title?.trim() ?? existing.title,
 				classification: input.classification ?? existing.classification,
+				normalBalance: input.normalBalance ?? existing.normalBalance,
 				isActive: input.isActive ?? existing.isActive,
 				updatedAt: new Date(),
 			})
@@ -175,7 +210,25 @@ export class GeneralLedgerService {
 			input.status ? eq(glJournalEntries.status, input.status) : undefined,
 			input.fiscalYear ? eq(glJournalEntries.fiscalYear, input.fiscalYear) : undefined,
 			periodFilter ? eq(glJournalEntries.period, periodFilter.label) : undefined,
+			input.dateFrom ? gte(glJournalEntries.entryDate, this.parseDate(input.dateFrom)) : undefined,
+			input.dateTo ? lte(glJournalEntries.entryDate, this.parseDate(input.dateTo)) : undefined,
+			input.sourceModule ? eq(glJournalEntries.sourceModule, input.sourceModule) : undefined,
+			input.branchId ? eq(glJournalEntries.branchId, input.branchId) : undefined,
+			input.terminalId ? eq(glJournalEntries.terminalId, input.terminalId) : undefined,
+			input.customerId ? eq(glJournalEntries.customerId, input.customerId) : undefined,
+			input.supplierId ? eq(glJournalEntries.supplierId, input.supplierId) : undefined,
 		].filter(Boolean)
+
+		// account filter lives on lines; resolve the matching entry ids first.
+		if (input.accountId) {
+			const entryIdRows = await this.db
+				.selectDistinct({ entryId: glJournalEntryLines.entryId })
+				.from(glJournalEntryLines)
+				.where(eq(glJournalEntryLines.accountId, input.accountId))
+			const entryIds = entryIdRows.map(row => row.entryId)
+			if (entryIds.length === 0) return []
+			conditions.push(inArray(glJournalEntries.id, entryIds))
+		}
 
 		const query = this.db.select().from(glJournalEntries)
 		const rows =
@@ -197,7 +250,7 @@ export class GeneralLedgerService {
 				entry.currencyCode ?? "",
 				entry.currencyName ?? "",
 				entry.status,
-				...entry.lines.flatMap(line => [line.accountCode, line.accountTitle, line.remarks ?? ""]),
+				...entry.lines.flatMap((line: { accountCode: any; accountTitle: any; remarks: any }) => [line.accountCode, line.accountTitle, line.remarks ?? ""]),
 			]
 				.join(" ")
 				.toLowerCase()
@@ -230,6 +283,13 @@ export class GeneralLedgerService {
 					exchangeRate: currency.exchangeRateToPhp,
 					status: "Draft",
 					fiscalYear: period.fiscalYear,
+					sourceModule: input.source?.sourceModule ?? null,
+					sourceDocumentType: input.source?.sourceDocumentType ?? null,
+					sourceDocumentId: input.source?.sourceDocumentId ?? null,
+					branchId: input.source?.branchId ?? null,
+					terminalId: input.source?.terminalId ?? null,
+					customerId: input.source?.customerId ?? null,
+					supplierId: input.source?.supplierId ?? null,
 					createdById: input.createdById ?? null,
 					createdAt: now,
 					updatedAt: now,
@@ -284,6 +344,13 @@ export class GeneralLedgerService {
 					currencyCode: currency.currencyCode,
 					exchangeRate: currency.exchangeRateToPhp,
 					fiscalYear: period.fiscalYear,
+					sourceModule: input.source?.sourceModule ?? existing.sourceModule,
+					sourceDocumentType: input.source?.sourceDocumentType ?? existing.sourceDocumentType,
+					sourceDocumentId: input.source?.sourceDocumentId ?? existing.sourceDocumentId,
+					branchId: input.source?.branchId ?? existing.branchId,
+					terminalId: input.source?.terminalId ?? existing.terminalId,
+					customerId: input.source?.customerId ?? existing.customerId,
+					supplierId: input.source?.supplierId ?? existing.supplierId,
 					updatedAt: now,
 				})
 				.where(eq(glJournalEntries.id, input.id))
@@ -643,16 +710,260 @@ export class GeneralLedgerService {
 			)
 	}
 
+	async getAccountLedger(input: AccountLedgerInput): Promise<AccountLedgerOutput> {
+		const account = await this.getChartAccountRow(input.accountId)
+		const normalBalance = this.resolveNormalBalance(account.normalBalance, account.classification)
+		const sign = normalBalance === "debit" ? 1 : -1
+
+		const period = input.periodId ? await this.getPeriodRow(input.periodId) : null
+		const dimensionConditions = [
+			input.sourceModule ? eq(glJournalEntries.sourceModule, input.sourceModule) : undefined,
+			input.branchId ? eq(glJournalEntries.branchId, input.branchId) : undefined,
+			input.terminalId ? eq(glJournalEntries.terminalId, input.terminalId) : undefined,
+			input.customerId ? eq(glJournalEntries.customerId, input.customerId) : undefined,
+			input.supplierId ? eq(glJournalEntries.supplierId, input.supplierId) : undefined,
+			input.fiscalYear ? eq(glJournalEntries.fiscalYear, input.fiscalYear) : undefined,
+			period ? eq(glJournalEntries.period, period.label) : undefined,
+		].filter(Boolean)
+
+		// Beginning balance: net posted movement on this account strictly before the window.
+		let beginningBalance = 0
+		if (input.dateFrom) {
+			const priorRows = await this.db
+				.select({
+					debit: glJournalEntryLines.debitAmount,
+					credit: glJournalEntryLines.creditAmount,
+				})
+				.from(glJournalEntryLines)
+				.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
+				.where(
+					and(
+						eq(glJournalEntryLines.accountId, input.accountId),
+						eq(glJournalEntries.status, "Posted"),
+						lt(glJournalEntries.entryDate, this.parseDate(input.dateFrom)),
+						...dimensionConditions
+					)
+				)
+			beginningBalance = priorRows.reduce(
+				(sum, row) => sum + sign * (Number(row.debit) - Number(row.credit)),
+				0
+			)
+		}
+
+		const windowConditions = [
+			eq(glJournalEntryLines.accountId, input.accountId),
+			eq(glJournalEntries.status, "Posted"),
+			input.dateFrom ? gte(glJournalEntries.entryDate, this.parseDate(input.dateFrom)) : undefined,
+			input.dateTo ? lte(glJournalEntries.entryDate, this.parseDate(input.dateTo)) : undefined,
+			...dimensionConditions,
+		].filter(Boolean)
+
+		const lineRows = await this.db
+			.select({
+				lineId: glJournalEntryLines.id,
+				entryId: glJournalEntries.id,
+				entryDate: glJournalEntries.entryDate,
+				referenceNo: glJournalEntries.referenceNo,
+				description: glJournalEntries.description,
+				debit: glJournalEntryLines.debitAmount,
+				credit: glJournalEntryLines.creditAmount,
+				remarks: glJournalEntryLines.remarks,
+				sourceModule: glJournalEntries.sourceModule,
+				sourceDocumentType: glJournalEntries.sourceDocumentType,
+				sourceDocumentId: glJournalEntries.sourceDocumentId,
+				branchId: glJournalEntries.branchId,
+				terminalId: glJournalEntries.terminalId,
+				customerId: glJournalEntries.customerId,
+				supplierId: glJournalEntries.supplierId,
+			})
+			.from(glJournalEntryLines)
+			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
+			.where(and(...windowConditions))
+			.orderBy(
+				asc(glJournalEntries.entryDate),
+				asc(glJournalEntries.id),
+				asc(glJournalEntryLines.lineNo)
+			)
+
+		const names = await this.resolveDimensionNames(
+			lineRows.map(row => ({
+				branchId: row.branchId,
+				terminalId: row.terminalId,
+				customerId: row.customerId,
+				supplierId: row.supplierId,
+			}))
+		)
+
+		let runningBalance = beginningBalance
+		let totalDebit = 0
+		let totalCredit = 0
+		const lines: LedgerLineOutput[] = lineRows.map(row => {
+			const debit = Number(row.debit)
+			const credit = Number(row.credit)
+			totalDebit += debit
+			totalCredit += credit
+			runningBalance += sign * (debit - credit)
+			return {
+				lineId: row.lineId,
+				entryId: row.entryId,
+				entryDate: this.formatDate(row.entryDate),
+				referenceNo: row.referenceNo,
+				description: row.description,
+				debit: debit.toFixed(2),
+				credit: credit.toFixed(2),
+				runningBalance: runningBalance.toFixed(2),
+				remarks: row.remarks,
+				source: this.buildSourceTrace(row, names),
+			}
+		})
+
+		const endingBalance = runningBalance
+		// Net movement contradicting the normal balance (e.g. an asset account whose
+		// posted activity nets to a credit balance) signals inconsistent source data.
+		const netMovement = sign * (totalDebit - totalCredit)
+		const hasImbalanceWarning = endingBalance < -0.009 && netMovement < -0.009
+
+		return {
+			accountId: account.id,
+			accountCode: account.accountCode,
+			title: account.title,
+			classification: account.classification,
+			normalBalance,
+			beginningBalance: beginningBalance.toFixed(2),
+			totalDebit: totalDebit.toFixed(2),
+			totalCredit: totalCredit.toFixed(2),
+			endingBalance: endingBalance.toFixed(2),
+			hasImbalanceWarning,
+			lines,
+		}
+	}
+
+	async exportLedger(input: LedgerExportInput): Promise<LedgerExportOutput> {
+		// Always restrict exports to posted activity for the selected filters.
+		const entries = await this.listJournalEntries({
+			status: "Posted",
+			accountId: input.accountId,
+			periodId: input.periodId,
+			fiscalYear: input.fiscalYear,
+			dateFrom: input.dateFrom,
+			dateTo: input.dateTo,
+			sourceModule: input.sourceModule,
+			branchId: input.branchId,
+			terminalId: input.terminalId,
+			customerId: input.customerId,
+			supplierId: input.supplierId,
+		})
+
+		const header = [
+			"Reference No",
+			"Entry Date",
+			"Period",
+			"Account Code",
+			"Account Title",
+			"Description",
+			"Debit",
+			"Credit",
+			"Source Module",
+			"Source Document",
+			"Branch",
+			"Terminal",
+			"Customer",
+			"Supplier",
+		]
+
+		const escape = (value: string | number | null) => {
+			const text = value === null || value === undefined ? "" : String(value)
+			return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+		}
+
+		const rows: string[] = [header.join(",")]
+		for (const entry of entries) {
+			const sourceDocument = [entry.source.sourceDocumentType, entry.source.sourceDocumentId]
+				.filter(Boolean)
+				.join(" #")
+			for (const line of entry.lines) {
+				rows.push(
+					[
+						entry.referenceNo,
+						entry.entryDate,
+						entry.period,
+						line.accountCode,
+						line.accountTitle,
+						entry.description,
+						line.debitAmount,
+						line.creditAmount,
+						entry.source.sourceModule,
+						sourceDocument,
+						entry.source.branchName,
+						entry.source.terminalCode,
+						entry.source.customerName,
+						entry.source.supplierName,
+					]
+						.map(escape)
+						.join(",")
+				)
+			}
+		}
+
+		const rowCount = rows.length - 1
+		const generatedAt = new Date()
+		const stamp = generatedAt.toISOString().slice(0, 10)
+
+		// Audit the export with the filter set used, so reviews can trace who pulled what.
+		try {
+			await this.db.insert(auditLogs).values({
+				userId: input.exportedById ?? null,
+				action: "export",
+				module: "general-ledger",
+				entityName: "General Ledger Export",
+				entityId: input.accountId ? String(input.accountId) : null,
+				activity: `Exported ${rowCount} ledger line(s).`,
+				newValues: {
+					accountId: input.accountId ?? null,
+					periodId: input.periodId ?? null,
+					fiscalYear: input.fiscalYear ?? null,
+					dateFrom: input.dateFrom ?? null,
+					dateTo: input.dateTo ?? null,
+					sourceModule: input.sourceModule ?? null,
+					rowCount,
+				},
+				createdAt: generatedAt,
+			})
+		} catch {
+			// Audit logging must never block the export itself.
+		}
+
+		return {
+			fileName: `general-ledger-${stamp}.csv`,
+			mimeType: "text/csv",
+			rowCount,
+			content: rows.join("\n"),
+			generatedAt: generatedAt.toISOString(),
+		}
+	}
+
 	private mapChartAccount(row: ChartAccountRow): ChartAccountOutput {
 		return {
 			id: row.id,
 			accountCode: row.accountCode,
 			title: row.title,
 			classification: row.classification,
+			normalBalance: row.normalBalance ?? null,
 			isActive: row.isActive,
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),
 		}
+	}
+
+	// Falls back to the account classification when no explicit normal balance is set,
+	// so legacy chart accounts still resolve a sensible debit/credit direction.
+	private resolveNormalBalance(
+		normalBalance: "debit" | "credit" | null,
+		classification: string | null
+	): "debit" | "credit" {
+		if (normalBalance) return normalBalance
+		const credit = ["Liability", "Equity", "Revenue", "Income"]
+		return credit.includes((classification ?? "").trim()) ? "credit" : "debit"
 	}
 
 	private mapPeriod(row: PeriodRow): PeriodOutput {
@@ -735,6 +1046,8 @@ export class GeneralLedgerService {
 			: []
 		const currencyByCode = new Map(currencyRows.map(row => [row.currencyCode, row] as const))
 
+		const dimensionNames = await this.resolveDimensionNames(rows)
+
 		const linesByEntry = new Map<number, HydratedJournalLineRow[]>()
 		for (const line of lineRows) {
 			const existing = linesByEntry.get(line.entryId) ?? []
@@ -781,11 +1094,74 @@ export class GeneralLedgerService {
 				fiscalYear: row.fiscalYear,
 				totalDebit: totals.debit.toFixed(2),
 				totalCredit: totals.credit.toFixed(2),
+				source: this.buildSourceTrace(row, dimensionNames),
 				createdAt: row.createdAt.toISOString(),
 				updatedAt: row.updatedAt.toISOString(),
 				lines,
 			}
 		})
+	}
+
+	private buildSourceTrace(row: SourceTraceRow, names: DimensionNameMaps): SourceTrace {
+		return {
+			sourceModule: row.sourceModule ?? null,
+			sourceDocumentType: row.sourceDocumentType ?? null,
+			sourceDocumentId: row.sourceDocumentId ?? null,
+			branchId: row.branchId ?? null,
+			branchName: row.branchId ? (names.branches.get(row.branchId) ?? null) : null,
+			terminalId: row.terminalId ?? null,
+			terminalCode: row.terminalId ? (names.terminals.get(row.terminalId) ?? null) : null,
+			customerId: row.customerId ?? null,
+			customerName: row.customerId ? (names.customers.get(row.customerId) ?? null) : null,
+			supplierId: row.supplierId ?? null,
+			supplierName: row.supplierId ? (names.suppliers.get(row.supplierId) ?? null) : null,
+		}
+	}
+
+	// Batch-resolve display names for the reporting dimensions referenced by a set of
+	// entries, so the source trace can show branch/terminal/customer/supplier labels.
+	private async resolveDimensionNames(rows: DimensionRefs[]): Promise<DimensionNameMaps> {
+		const collect = (values: Array<number | null>) =>
+			Array.from(new Set(values.filter((value): value is number => typeof value === "number")))
+
+		const branchIds = collect(rows.map(row => row.branchId))
+		const terminalIds = collect(rows.map(row => row.terminalId))
+		const customerIds = collect(rows.map(row => row.customerId))
+		const supplierIds = collect(rows.map(row => row.supplierId))
+
+		const [branchRows, terminalRows, customerRows, supplierRows] = await Promise.all([
+			branchIds.length
+				? this.db
+						.select({ id: branches.id, name: branches.name })
+						.from(branches)
+						.where(inArray(branches.id, branchIds))
+				: Promise.resolve([] as Array<{ id: number; name: string }>),
+			terminalIds.length
+				? this.db
+						.select({ id: posTerminals.id, code: posTerminals.terminalCode })
+						.from(posTerminals)
+						.where(inArray(posTerminals.id, terminalIds))
+				: Promise.resolve([] as Array<{ id: number; code: string }>),
+			customerIds.length
+				? this.db
+						.select({ id: customers.id, name: customers.name })
+						.from(customers)
+						.where(inArray(customers.id, customerIds))
+				: Promise.resolve([] as Array<{ id: number; name: string }>),
+			supplierIds.length
+				? this.db
+						.select({ id: suppliers.id, name: suppliers.name })
+						.from(suppliers)
+						.where(inArray(suppliers.id, supplierIds))
+				: Promise.resolve([] as Array<{ id: number; name: string }>),
+		])
+
+		return {
+			branches: new Map(branchRows.map(row => [row.id, row.name] as const)),
+			terminals: new Map(terminalRows.map(row => [row.id, row.code] as const)),
+			customers: new Map(customerRows.map(row => [row.id, row.name] as const)),
+			suppliers: new Map(supplierRows.map(row => [row.id, row.name] as const)),
+		}
 	}
 
 	private async getJournalLineRows(entryIds: number[]): Promise<HydratedJournalLineRow[]> {

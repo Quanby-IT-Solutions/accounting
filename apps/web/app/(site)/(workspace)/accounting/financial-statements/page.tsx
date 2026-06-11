@@ -1,83 +1,241 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import type { Route } from "next"
-import Link from "next/link"
 import {
+	Alert02Icon,
 	CheckmarkCircle02Icon,
+	Download01Icon,
 	File01Icon,
-	Search01Icon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import { Input } from "@/core/components/ui/input"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/core/components/ui/table"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
+import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { useGlPeriodsQuery } from "@/features/general-ledger/api/use-general-ledger"
+import {
+	useApproveFinancialStatementMutation,
+	useArchiveFinancialStatementMutation,
+	useExportFinancialStatementMutation,
+	useFinancialStatementRunQuery,
+	useFinancialStatementRunsQuery,
+	useGenerateFinancialStatementMutation,
+	useReopenFinancialStatementMutation,
+	useReviewFinancialStatementMutation,
+	type FinancialStatementGenerateInput,
+	type FinancialStatementRun,
+} from "@/features/financial-statements/api/use-financial-statements"
 
 const moduleSlug = "financial-statements"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 
-function parseNumeric(value: string | undefined) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
+type StatementType = FinancialStatementGenerateInput["statementType"]
+type StatementStatus = FinancialStatementRun["status"]
+
+const STATEMENT_TYPES: { value: StatementType; label: string }[] = [
+	{ value: "income_statement", label: "Income Statement" },
+	{ value: "balance_sheet", label: "Balance Sheet" },
+	{ value: "cash_flow", label: "Cash Flow Statement" },
+	{ value: "retained_earnings", label: "Statement of Retained Earnings" },
+]
+
+const STATEMENT_TYPE_LABEL: Record<StatementType, string> = {
+	income_statement: "Income Statement",
+	balance_sheet: "Balance Sheet",
+	cash_flow: "Cash Flow Statement",
+	retained_earnings: "Statement of Retained Earnings",
 }
 
-function formatCurrency(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return `PHP ${amount.toLocaleString("en-PH", {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	})}`
+function formatCurrency(value: string | number | null | undefined) {
+	const amount = typeof value === "number" ? value : Number(value ?? 0)
+	const safe = Number.isFinite(amount) ? amount : 0
+	return `PHP ${safe.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-function formatNumber(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return amount.toLocaleString("en-PH")
-}
-
-function formatCellValue(value: string | undefined, format: AccountingColumnFormat = "text") {
-	if (!value) return "-"
-	if (format === "currency") return formatCurrency(value)
-	if (format === "number") return formatNumber(value)
-	return value
-}
-
-function getStatusChipClass(status: string) {
-	const normalized = status.trim().toLowerCase()
-
-	if (["active", "paid", "posted", "generated", "completed"].includes(normalized)) {
-		return "bg-primary/10 text-primary"
+function statusChipClass(status: StatementStatus) {
+	switch (status) {
+		case "approved":
+		case "exported":
+			return "bg-emerald-100 text-emerald-700"
+		case "reviewed":
+			return "bg-primary/10 text-primary"
+		case "draft":
+			return "bg-amber-100 text-amber-700"
+		case "archived":
+			return "bg-rose-100 text-rose-700"
+		default:
+			return "bg-slate-100 text-slate-700"
 	}
-	if (["reviewed", "filed", "exported", "closed"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
-	}
-	if (["voided", "refunded", "failed", "archived"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
-	}
-
-	return "bg-slate-100 text-slate-700"
 }
 
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
+function triggerDownload(fileName: string, content: string, mimeType: string, encoding: "utf8" | "base64") {
+	const blob =
+		encoding === "base64"
+			? new Blob([Uint8Array.from(atob(content), char => char.charCodeAt(0))], { type: mimeType })
+			: new Blob([content], { type: `${mimeType};charset=utf-8;` })
+	const url = URL.createObjectURL(blob)
+	const link = document.createElement("a")
+	link.href = url
+	link.download = fileName
+	document.body.appendChild(link)
+	link.click()
+	document.body.removeChild(link)
+	URL.revokeObjectURL(url)
 }
 
 export default function FinancialStatementsPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState("All")
+
+	const [statementType, setStatementType] = useState<StatementType>("income_statement")
+	const [periodId, setPeriodId] = useState<number | null>(null)
+	const [comparativePeriodId, setComparativePeriodId] = useState<number | null>(null)
+	const [selectedRunId, setSelectedRunId] = useState<number | null>(null)
+
+	const hasAccess = canAccessAnyCapability(
+		currentRole,
+		accountingModule ? [accountingModule.accessCapability] : []
+	)
+
+	const periodsQuery = useGlPeriodsQuery(undefined, hasAccess)
+	const runsQuery = useFinancialStatementRunsQuery(undefined, hasAccess)
+	const runQuery = useFinancialStatementRunQuery(selectedRunId, hasAccess)
+
+	const generateMutation = useGenerateFinancialStatementMutation()
+	const reviewMutation = useReviewFinancialStatementMutation()
+	const approveMutation = useApproveFinancialStatementMutation()
+	const reopenMutation = useReopenFinancialStatementMutation()
+	const archiveMutation = useArchiveFinancialStatementMutation()
+	const exportMutation = useExportFinancialStatementMutation()
+
+	const runs = runsQuery.data ?? []
+	const periods = periodsQuery.data ?? []
+	const detail = runQuery.data
+
+	const metrics = useMemo(
+		() => [
+			{ label: "Statement Runs", value: String(runs.length), icon: File01Icon },
+			{
+				label: "Approved / Exported",
+				value: String(runs.filter(run => run.status === "approved" || run.status === "exported").length),
+				icon: CheckmarkCircle02Icon,
+			},
+			{
+				label: "Awaiting Review",
+				value: String(runs.filter(run => run.status === "generated" || run.status === "draft").length),
+				icon: TimeQuarterPassIcon,
+			},
+			{
+				label: "Out of Balance",
+				value: String(runs.filter(run => !run.isTrialBalanceBalanced).length),
+				icon: Alert02Icon,
+			},
+		],
+		[runs]
+	)
+
+	async function handleGenerate() {
+		if (!periodId) {
+			toast.error("Select a period before generating a statement.")
+			return
+		}
+		if (comparativePeriodId && comparativePeriodId === periodId) {
+			toast.error("The comparative period must differ from the statement period.")
+			return
+		}
+		try {
+			const result = await generateMutation.mutateAsync({
+				statementType,
+				periodId,
+				comparativePeriodId: comparativePeriodId ?? undefined,
+				generatedById: session?.user?.id,
+			})
+			setSelectedRunId(result.id)
+			toast.success(`Generated ${result.runNo}.`)
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to generate the statement.")
+		}
+	}
+
+	async function handleReview() {
+		if (!detail) return
+		try {
+			await reviewMutation.mutateAsync({ id: detail.id, reviewedById: session?.user?.id })
+			toast.success("Statement marked as reviewed.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to review the statement.")
+		}
+	}
+
+	async function handleApprove() {
+		if (!detail) return
+		try {
+			await approveMutation.mutateAsync({ id: detail.id, approvedById: session?.user?.id })
+			toast.success("Statement approved.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Approval is blocked while the trial balance is out of balance.")
+		}
+	}
+
+	async function handleReopen(mode: "reopen" | "amend") {
+		if (!detail) return
+		const reason = window.prompt(`Reason to ${mode} ${detail.runNo}:`)?.trim()
+		if (!reason) return
+		try {
+			await reopenMutation.mutateAsync({ id: detail.id, reason, mode, userId: session?.user?.id })
+			toast.success(`Statement ${mode === "amend" ? "amended" : "reopened"}.`)
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : `Failed to ${mode} the statement.`)
+		}
+	}
+
+	async function handleArchive() {
+		if (!detail) return
+		try {
+			await archiveMutation.mutateAsync({ id: detail.id, userId: session?.user?.id })
+			toast.success("Statement archived.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to archive the statement.")
+		}
+	}
+
+	async function handleExport(format: "csv" | "pdf") {
+		if (!detail) return
+		try {
+			const result = await exportMutation.mutateAsync({
+				id: detail.id,
+				format,
+				exportedById: session?.user?.id,
+			})
+			triggerDownload(result.fileName, result.content, result.mimeType, result.encoding)
+			toast.success(`Exported ${result.fileName}.`)
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Only approved statements can be exported.")
+		}
+	}
 
 	if (!accountingModule) {
 		return null
@@ -93,35 +251,6 @@ export default function FinancialStatementsPage() {
 		{ label: accountingModule.shortTitle },
 	]
 
-	const visibleRows = useMemo(() => {
-		const query = search.trim().toLowerCase()
-		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch = query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			return matchesSearch && matchesStatus
-		})
-	}, [search, statusFilter])
-
-	const metricValues = useMemo(
-		() =>
-			accountingModule.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = accountingModule.defaultRows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
-
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = accountingModule.defaultRows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
-
-				return { ...metric, value: accountingModule.defaultRows.length }
-			}),
-		[]
-	)
-
 	if (isPending) {
 		return (
 			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
@@ -130,7 +259,7 @@ export default function FinancialStatementsPage() {
 		)
 	}
 
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+	if (!hasAccess) {
 		return (
 			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
@@ -140,6 +269,11 @@ export default function FinancialStatementsPage() {
 		)
 	}
 
+	const canReview = detail?.status === "generated" || detail?.status === "draft"
+	const canApprove = detail?.status === "reviewed" || detail?.status === "generated"
+	const canExport = detail?.status === "approved" || detail?.status === "exported"
+	const canModify = detail ? detail.status !== "archived" : false
+
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
@@ -148,112 +282,247 @@ export default function FinancialStatementsPage() {
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">{accountingModule.category}</Badge>
-					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
 				</div>
 			}
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
+					{metrics.map(metric => (
 						<ModuleMetricCard
 							key={metric.label}
 							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon}
-									className="size-5"
-								/>
-							}
+							value={metric.value}
+							icon={<HugeiconsIcon icon={metric.icon} className="size-5" />}
 						/>
 					))}
 				</div>
 
+				{/* Generation controls */}
 				<div className="rounded-lg border bg-white p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex flex-wrap gap-2">
-							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
-								<Button
-									key={status}
-									type="button"
-									variant={statusFilter === status ? "default" : "outline"}
-									size="sm"
-									onClick={() => setStatusFilter(status)}
-								>
-									{status}
-								</Button>
-							))}
-						</div>
-						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
-							<Input
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-								className="pl-9"
-							/>
-						</div>
-					</div>
-
-					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-[880px] text-sm">
-							<thead>
-								<tr className="border-b bg-muted/60 text-left">
-									{accountingModule.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
+					<div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">Statement type</label>
+							<Select value={statementType} onValueChange={value => setStatementType(value as StatementType)}>
+								<SelectTrigger>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{STATEMENT_TYPES.map(type => (
+										<SelectItem key={type.value} value={type.value}>
+											{type.label}
+										</SelectItem>
 									))}
-									<th className="px-3 py-2 font-semibold">Status</th>
-								</tr>
-							</thead>
-							<tbody>
-								{visibleRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{accountingModule.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">{formatCellValue(row[column.key], column.format)}</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">{formatCellValue(row[column.subKey])}</div>
-												) : null}
-											</td>
-										))}
-										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}>
-												{row.status}
-											</span>
-										</td>
-									</tr>
-								))}
-								{visibleRows.length === 0 ? (
-									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={accountingModule.columns.length + 1}>
-											No records match the current filters.
-										</td>
-									</tr>
-								) : null}
-							</tbody>
-						</table>
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">Period</label>
+							<Select
+								value={periodId ? String(periodId) : ""}
+								onValueChange={value => setPeriodId(value ? Number(value) : null)}
+							>
+								<SelectTrigger>
+									<SelectValue placeholder="Select a period" />
+								</SelectTrigger>
+								<SelectContent>
+									{periods.map(period => (
+										<SelectItem key={period.id} value={String(period.id)}>
+											{period.label} ({period.fiscalYear})
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">
+								Comparative period (optional)
+							</label>
+							<Select
+								value={comparativePeriodId ? String(comparativePeriodId) : "none"}
+								onValueChange={value => setComparativePeriodId(value === "none" ? null : Number(value))}
+							>
+								<SelectTrigger>
+									<SelectValue placeholder="No comparison" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="none">No comparison</SelectItem>
+									{periods.map(period => (
+										<SelectItem key={period.id} value={String(period.id)}>
+											{period.label} ({period.fiscalYear})
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="flex items-end">
+							<Button
+								type="button"
+								className="w-full"
+								onClick={handleGenerate}
+								disabled={!periodId || generateMutation.isPending}
+							>
+								{generateMutation.isPending ? "Generating…" : "Generate statement"}
+							</Button>
+						</div>
 					</div>
 				</div>
 
-				{accountingModule.linkedPages.length > 0 ? (
+				<div className="grid gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+					{/* Runs list */}
 					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{accountingModule.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="rounded-md border p-3 text-sm transition hover:bg-muted/60"
-								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? <div className="text-muted-foreground mt-1 text-xs">{link.note}</div> : null}
-								</Link>
-							))}
-						</div>
+						<h3 className="mb-3 text-sm font-semibold">Statement runs</h3>
+						{runsQuery.isLoading ? (
+							<div className="text-muted-foreground py-8 text-center text-sm">Loading runs…</div>
+						) : runs.length === 0 ? (
+							<div className="text-muted-foreground py-8 text-center text-sm">
+								No statements yet. Generate one from a posted period.
+							</div>
+						) : (
+							<div className="space-y-2">
+								{runs.map(run => (
+									<button
+										key={run.id}
+										type="button"
+										onClick={() => setSelectedRunId(run.id)}
+										className={`w-full rounded-md border p-3 text-left text-sm transition hover:bg-muted/60 ${
+											selectedRunId === run.id ? "border-primary bg-primary/5" : ""
+										}`}
+									>
+										<div className="flex items-center justify-between gap-2">
+											<span className="font-medium">{run.runNo}</span>
+											<span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusChipClass(run.status)}`}>
+												{run.status}
+											</span>
+										</div>
+										<div className="text-muted-foreground mt-1 text-xs">
+											{STATEMENT_TYPE_LABEL[run.statementType]} · {run.periodLabel ?? run.periodStart}
+										</div>
+										<div className="mt-1 flex items-center justify-between text-xs">
+											<span>{formatCurrency(run.netAmount)}</span>
+											{!run.isTrialBalanceBalanced ? (
+												<span className="text-rose-600">TB out of balance</span>
+											) : null}
+										</div>
+									</button>
+								))}
+							</div>
+						)}
 					</div>
-				) : null}
+
+					{/* Detail */}
+					<div className="rounded-lg border bg-white p-4">
+						{!selectedRunId ? (
+							<div className="text-muted-foreground py-16 text-center text-sm">
+								Select a statement run to view its lines, review status, and export options.
+							</div>
+						) : runQuery.isLoading ? (
+							<div className="text-muted-foreground py-16 text-center text-sm">Loading statement…</div>
+						) : !detail ? (
+							<div className="text-destructive py-16 text-center text-sm">Failed to load the statement.</div>
+						) : (
+							<div className="space-y-4">
+								<div className="flex flex-wrap items-start justify-between gap-3">
+									<div>
+										<h3 className="text-base font-semibold">
+											{STATEMENT_TYPE_LABEL[detail.statementType]} · {detail.runNo}
+										</h3>
+										<p className="text-muted-foreground text-sm">
+											{detail.periodLabel ?? detail.periodStart}
+											{detail.isComparative && detail.comparativePeriodLabel
+												? ` vs ${detail.comparativePeriodLabel}`
+												: ""}
+										</p>
+									</div>
+									<span className={`rounded-full px-2 py-1 text-xs font-medium ${statusChipClass(detail.status)}`}>
+										{detail.status}
+									</span>
+								</div>
+
+								{!detail.isTrialBalanceBalanced ? (
+									<Alert variant="destructive">
+										<HugeiconsIcon icon={Alert02Icon} className="size-4" />
+										<AlertTitle>Trial balance out of balance</AlertTitle>
+										<AlertDescription>
+											The source trial balance has a variance of {formatCurrency(detail.trialBalanceVariance)}.
+											Approval is blocked until the underlying ledger is balanced.
+										</AlertDescription>
+									</Alert>
+								) : null}
+
+								<div className="flex flex-wrap gap-2">
+									<Button type="button" size="sm" variant="outline" onClick={handleReview} disabled={!canReview || reviewMutation.isPending}>
+										Review
+									</Button>
+									<Button type="button" size="sm" onClick={handleApprove} disabled={!canApprove || !detail.isTrialBalanceBalanced || approveMutation.isPending}>
+										Approve
+									</Button>
+									<Button type="button" size="sm" variant="outline" onClick={() => handleReopen("reopen")} disabled={!canModify || reopenMutation.isPending}>
+										Reopen
+									</Button>
+									<Button type="button" size="sm" variant="outline" onClick={() => handleReopen("amend")} disabled={!canModify || reopenMutation.isPending}>
+										Amend
+									</Button>
+									<Button type="button" size="sm" variant="outline" onClick={() => handleExport("csv")} disabled={!canExport || exportMutation.isPending}>
+										<HugeiconsIcon icon={Download01Icon} className="mr-1 size-4" />
+										CSV
+									</Button>
+									<Button type="button" size="sm" variant="outline" onClick={() => handleExport("pdf")} disabled={!canExport || exportMutation.isPending}>
+										<HugeiconsIcon icon={Download01Icon} className="mr-1 size-4" />
+										PDF
+									</Button>
+									<Button type="button" size="sm" variant="ghost" onClick={handleArchive} disabled={!canModify || archiveMutation.isPending}>
+										Archive
+									</Button>
+								</div>
+
+								<div className="overflow-x-auto">
+									<Table className="min-w-[640px]">
+										<TableHeader>
+											<TableRow>
+												<TableHead>Section</TableHead>
+												<TableHead>Line</TableHead>
+												<TableHead className="text-right">Amount</TableHead>
+												{detail.isComparative ? <TableHead className="text-right">Comparative</TableHead> : null}
+												{detail.isComparative ? <TableHead className="text-right">Variance</TableHead> : null}
+											</TableRow>
+										</TableHeader>
+										<TableBody>
+											{detail.lines.map(line => (
+												<TableRow key={line.id} className={line.isTotal ? "bg-muted/50 font-semibold" : line.isSubtotal ? "font-medium" : ""}>
+													<TableCell className="text-muted-foreground text-xs">{line.section}</TableCell>
+													<TableCell>{line.label}</TableCell>
+													<TableCell className="text-right">{formatCurrency(line.amount)}</TableCell>
+													{detail.isComparative ? (
+														<TableCell className="text-right">{formatCurrency(line.comparativeAmount)}</TableCell>
+													) : null}
+													{detail.isComparative ? (
+														<TableCell className="text-right">{formatCurrency(line.variance)}</TableCell>
+													) : null}
+												</TableRow>
+											))}
+										</TableBody>
+									</Table>
+								</div>
+
+								{detail.annotations.length > 0 ? (
+									<div>
+										<h4 className="mb-2 text-sm font-semibold">Notes & review trail</h4>
+										<div className="space-y-2">
+											{detail.annotations.map(annotation => (
+												<div key={annotation.id} className="rounded-md border p-2 text-sm">
+													<div className="text-muted-foreground text-xs">
+														{annotation.authorName ?? "System"} · {new Date(annotation.createdAt).toLocaleString()}
+													</div>
+													<div>{annotation.comment}</div>
+												</div>
+											))}
+										</div>
+									</div>
+								) : null}
+							</div>
+						)}
+					</div>
+				</div>
 			</div>
 		</PsmsModulePage>
 	)

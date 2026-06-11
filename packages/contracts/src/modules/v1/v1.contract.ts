@@ -35,12 +35,14 @@ import { discountsContract } from "./discounts/discounts.contract.js"
 import { documentApprovalsContract } from "./document-approvals/document-approvals.contract.js"
 import { v1Example } from "./examples/v1.example.js"
 import { expenditureReportsContract } from "./expenditure-reports/expenditure-reports.contract.js"
+import { financialStatementsContract } from "./financial-statements/financial-statements.contract.js"
 import { fundReleasesContract } from "./fund-releases/fund-releases.contract.js"
 import {
 	glAccountBalancesContract,
 	glChartAccountsContract,
 	glCurrenciesContract,
 	glJournalEntriesContract,
+	glLedgerContract,
 	glPeriodsContract,
 } from "./general-ledger/general-ledger.contract.js"
 import { healthContract } from "./health/health.contract.js"
@@ -91,6 +93,7 @@ import {
 	treasuryCashPositionContract,
 	treasuryReleaseUtilizationContract,
 } from "./treasury/treasury.contract.js"
+import { trialBalanceContract } from "./trial-balance/trial-balance.contract.js"
 import { usersContract } from "./users/users.contract.js"
 import { voidTransactionsContract } from "./void-transactions/void-transactions.contract.js"
 import { xReadingsContract } from "./x-readings/x-readings.contract.js"
@@ -145,6 +148,9 @@ export const v1Contract = oc.prefix("/v1").router(
 		glPeriods: glPeriodsContract,
 		glCurrencies: glCurrenciesContract,
 		glAccountBalances: glAccountBalancesContract,
+		glLedger: glLedgerContract,
+		trialBalance: trialBalanceContract,
+		financialStatements: financialStatementsContract,
 		taxManagement: taxManagementContract,
 		reconciliationSessions: reconciliationSessionsContract,
 		reconciliationItems: reconciliationItemsContract,

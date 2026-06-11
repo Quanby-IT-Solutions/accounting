@@ -13,6 +13,7 @@ import { DiscountsModule } from "./discounts/discounts.module"
 import { DocumentApprovalsModule } from "./document-approvals/document-approvals.module"
 import { ExamplesModule } from "./examples/examples.module"
 import { FinanceCoreModule } from "./finance-core/finance-core.module"
+import { FinancialStatementsModule } from "./financial-statements/financial-statements.module"
 import { GamDocumentsModule } from "./gam-documents/gam-documents.module"
 import { GamStateModule } from "./gam-state/gam-state.module"
 import { GeneralLedgerModule } from "./general-ledger/general-ledger.module"
@@ -33,6 +34,7 @@ import { SuppliersModule } from "./suppliers/suppliers.module"
 import { SystemConfigurabilityModule } from "./system-configurability/system-configurability.module"
 import { TaxManagementModule } from "./tax-management/tax-management.module"
 import { TreasuryModule } from "./treasury/treasury.module"
+import { TrialBalanceModule } from "./trial-balance/trial-balance.module"
 import { UsersModule } from "./users/users.module"
 import { VoidTransactionsModule } from "./void-transactions/void-transactions.module"
 import { XReadingsModule } from "./x-readings/x-readings.module"
@@ -75,6 +77,8 @@ import { XReadingsModule } from "./x-readings/x-readings.module"
 		ReconciliationModule,
 		IntegrationCapabilitiesModule,
 		TreasuryModule,
+		TrialBalanceModule,
+		FinancialStatementsModule,
 	],
 })
 export class V1Module {}

@@ -1,0 +1,103 @@
+"use client"
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { orpc } from "@/services/orpc/client"
+import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+
+export type FinancialStatementRun = V1Outputs["financialStatements"]["list"][number]
+export type FinancialStatementRunDetail = V1Outputs["financialStatements"]["get"]
+export type FinancialStatementLine = FinancialStatementRunDetail["lines"][number]
+export type FinancialStatementAnnotation = FinancialStatementRunDetail["annotations"][number]
+export type FinancialStatementExport = V1Outputs["financialStatements"]["export"]
+
+export type FinancialStatementListInput = V1Inputs["financialStatements"]["list"]
+export type FinancialStatementGenerateInput = V1Inputs["financialStatements"]["generate"]
+export type FinancialStatementReviewInput = V1Inputs["financialStatements"]["review"]
+export type FinancialStatementApproveInput = V1Inputs["financialStatements"]["approve"]
+export type FinancialStatementReopenInput = V1Inputs["financialStatements"]["reopen"]
+export type FinancialStatementArchiveInput = V1Inputs["financialStatements"]["archive"]
+export type FinancialStatementAnnotateInput = V1Inputs["financialStatements"]["annotate"]
+export type FinancialStatementExportInput = V1Inputs["financialStatements"]["export"]
+
+async function invalidateFinancialStatementQueries(queryClient: ReturnType<typeof useQueryClient>) {
+	await queryClient.invalidateQueries({ queryKey: orpc.financialStatements.key() })
+}
+
+export function useFinancialStatementRunsQuery(input?: FinancialStatementListInput, enabled = true) {
+	return useQuery(
+		orpc.financialStatements.list.queryOptions({
+			input: input ?? {},
+			staleTime: 30 * 1000,
+			enabled,
+		})
+	)
+}
+
+export function useFinancialStatementRunQuery(id: number | null, enabled = true) {
+	return useQuery(
+		orpc.financialStatements.get.queryOptions({
+			input: { id: id ?? 0 },
+			staleTime: 30 * 1000,
+			enabled: enabled && id !== null && id > 0,
+		})
+	)
+}
+
+export function useGenerateFinancialStatementMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.financialStatements.generate.mutationOptions({
+			onSuccess: async () => invalidateFinancialStatementQueries(queryClient),
+		})
+	)
+}
+
+export function useReviewFinancialStatementMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.financialStatements.review.mutationOptions({
+			onSuccess: async () => invalidateFinancialStatementQueries(queryClient),
+		})
+	)
+}
+
+export function useApproveFinancialStatementMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.financialStatements.approve.mutationOptions({
+			onSuccess: async () => invalidateFinancialStatementQueries(queryClient),
+		})
+	)
+}
+
+export function useReopenFinancialStatementMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.financialStatements.reopen.mutationOptions({
+			onSuccess: async () => invalidateFinancialStatementQueries(queryClient),
+		})
+	)
+}
+
+export function useArchiveFinancialStatementMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.financialStatements.archive.mutationOptions({
+			onSuccess: async () => invalidateFinancialStatementQueries(queryClient),
+		})
+	)
+}
+
+export function useAnnotateFinancialStatementMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.financialStatements.annotate.mutationOptions({
+			onSuccess: async () => invalidateFinancialStatementQueries(queryClient),
+		})
+	)
+}
+
+export function useExportFinancialStatementMutation() {
+	return useMutation(orpc.financialStatements.export.mutationOptions())
+}
