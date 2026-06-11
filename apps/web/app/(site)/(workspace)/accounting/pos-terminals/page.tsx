@@ -1,16 +1,36 @@
 "use client"
 
+import { useEffect, useState } from "react"
+
 import {
 	SetupModulePage,
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
-// Active branches available for terminal assignment
-const ACTIVE_BRANCHES = ["Head Office", "Cebu Branch", "Davao Branch"] as const
-const ALL_BRANCHES = [...ACTIVE_BRANCHES, "Training Branch"] as const
+async function loadTerminals(): Promise<SetupRecord[]> {
+	const res = await fetch("/api/v1/pos-terminals")
+	if (!res.ok) return []
+	const data = (await res.json()) as { records?: SetupRecord[] }
+	return data.records ?? []
+}
 
-function makeRecord(base: Omit<SetupRecord, "receiptSequence">): SetupRecord {
+async function saveTerminal(draft: SetupRecord, mode: "create" | "edit"): Promise<string | null> {
+	const res = await fetch("/api/v1/pos-terminals", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ ...draft, mode }),
+	})
+	const data = (await res.json()) as { message?: string }
+	if (!res.ok) return data.message ?? "Failed to save terminal."
+	return null
+}
+
+async function archiveTerminal(record: SetupRecord): Promise<string | null> {
+	return saveTerminal({ ...record, status: "Archived" }, "edit")
+}
+
+function makeRecord(base: SetupRecord): SetupRecord {
 	return {
 		...base,
 		receiptSequence: sequenceDisplay(
@@ -190,6 +210,18 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 }
 
 export default function PosTerminalsPage() {
+	const [branchOptions, setBranchOptions] = useState<string[]>([])
+
+	useEffect(() => {
+		fetch("/api/v1/branches")
+			.then(res => res.ok ? res.json() : { records: [] })
+			.then((data: { records?: SetupRecord[] }) => {
+				const names = (data.records ?? []).map(r => r.name).filter((n): n is string => !!n)
+				setBranchOptions(names)
+			})
+			.catch(() => {})
+	}, [])
+
 	return (
 		<SetupModulePage
 			title="POS Terminals"
@@ -216,7 +248,6 @@ export default function PosTerminalsPage() {
 					label: "Branch",
 					type: "select",
 					required: true,
-					options: ALL_BRANCHES,
 				},
 				{ key: "permitToUseNo", label: "Permit To Use No.", required: true },
 				{ key: "accreditationNo", label: "Accreditation No.", required: true },
@@ -312,6 +343,10 @@ export default function PosTerminalsPage() {
 					note: "Terminal sequences close on the business date.",
 				},
 			]}
+			initialLoad={loadTerminals}
+			onSave={saveTerminal}
+			onArchive={archiveTerminal}
+			fieldOptions={{ branch: branchOptions }}
 			defaultDraft={{
 				status: "Draft",
 				model: "Quanby Cloud POS",
@@ -345,13 +380,6 @@ export default function PosTerminalsPage() {
 
 				if (draft.status === "Active" && draft.onlineStatus === "Disabled")
 					return "An active terminal cannot have a Disabled online status."
-
-				// Branch connection: active terminals must not be assigned to an archived branch
-				if (draft.status === "Active" && draft.branch) {
-					const branchRecord = records.find(r => r.branch === draft.branch)
-					if (branchRecord?.branchStatus === "Archived")
-						return `Cannot activate a terminal on archived branch "${draft.branch}". Restore the branch first.`
-				}
 
 				return null
 			}}

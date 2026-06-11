@@ -106,6 +106,10 @@ export type SetupModulePageProps = {
 	defaultDraft?: Partial<SetupRecord>
 	onboardingDefaultDraft?: Partial<SetupRecord>
 	validateDraft?: (draft: SetupRecord, rows: SetupRecord[]) => string | null
+	initialLoad?: () => Promise<SetupRecord[]>
+	onSave?: (draft: SetupRecord, mode: "create" | "edit") => Promise<string | null>
+	onArchive?: (record: SetupRecord) => Promise<string | null>
+	fieldOptions?: Record<string, string[]>
 }
 
 const DEFAULT_STATUSES = ["All", "Draft", "Active", "For Review", "Archived"] as const
@@ -242,6 +246,10 @@ export function SetupModulePage({
 	defaultDraft,
 	onboardingDefaultDraft,
 	validateDraft,
+	initialLoad,
+	onSave,
+	onArchive,
+	fieldOptions,
 }: SetupModulePageProps) {
 	const { data: session, isPending } = authClient.useSession()
 	const isOnboarding = useSetupOnboardingMode()
@@ -250,7 +258,7 @@ export function SetupModulePage({
 	const draftDefaults = isOnboarding ? (onboardingDefaultDraft ?? defaultDraft) : defaultDraft
 	const [hasMounted, setHasMounted] = useState(false)
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [rows, setRows] = useState<SetupRecord[]>(records)
+	const [rows, setRows] = useState<SetupRecord[]>(() => (initialLoad ? [] : records))
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<(typeof DEFAULT_STATUSES)[number]>("All")
 	const [page, setPage] = useState(1)
@@ -259,6 +267,7 @@ export function SetupModulePage({
 	const [draft, setDraft] = useState<SetupRecord>(() => makeDraft(fields, draftDefaults))
 	const [formError, setFormError] = useState<string | null>(null)
 	const [isCompletingSetup, setIsCompletingSetup] = useState(false)
+	const [isSaving, setIsSaving] = useState(false)
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -298,6 +307,16 @@ export function SetupModulePage({
 		setHasMounted(true)
 	}, [])
 
+	useEffect(() => {
+		if (!initialLoad) return
+		initialLoad()
+			.then(loaded => {
+				setRows(loaded)
+			})
+			.catch(() => {})
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [])
+
 	function resetDraft() {
 		setDraft(makeDraft(fields, draftDefaults))
 		setSelectedRecord(null)
@@ -323,10 +342,27 @@ export function SetupModulePage({
 		setDialogMode("view")
 	}
 
-	function archiveRecord(record: SetupRecord) {
-		setRows(current =>
-			current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
-		)
+	async function archiveRecord(record: SetupRecord) {
+		if (onArchive) {
+			const error = await onArchive(record).catch(
+				(err: unknown) => (err instanceof Error ? err.message : "Archive failed.")
+			)
+			if (error) {
+				setFormError(error)
+				return
+			}
+			if (initialLoad) {
+				initialLoad().then(setRows).catch(() => {})
+			} else {
+				setRows(current =>
+					current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
+				)
+			}
+		} else {
+			setRows(current =>
+				current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
+			)
+		}
 	}
 
 	function validateRequiredFields(nextDraft: SetupRecord) {
@@ -346,7 +382,7 @@ export function SetupModulePage({
 		})
 	}
 
-	function saveDraft(
+	async function saveDraft(
 		options: {
 			closeDialog?: boolean
 			advance?: boolean
@@ -367,25 +403,60 @@ export function SetupModulePage({
 		}
 		setFormError(null)
 
-		if (dialogMode === "edit" && selectedRecord) {
-			setRows(current =>
-				current.map(row =>
-					row.id === selectedRecord.id
-						? { ...row, ...draft, id: selectedRecord.id, referenceNo: selectedRecord.referenceNo }
-						: row
-				)
-			)
+		if (onSave && !isOnboarding) {
+			setIsSaving(true)
+			try {
+				const error = await onSave(draft, dialogMode === "edit" ? "edit" : "create")
+				if (error) {
+					setFormError(error)
+					return false
+				}
+			} catch (err) {
+				setFormError(err instanceof Error ? err.message : "Save failed.")
+				return false
+			} finally {
+				setIsSaving(false)
+			}
+			if (initialLoad) {
+				initialLoad().then(setRows).catch(() => {})
+			} else {
+				if (dialogMode === "edit" && selectedRecord) {
+					setRows(current =>
+						current.map(row =>
+							row.id === selectedRecord.id
+								? { ...row, ...draft, id: selectedRecord.id, referenceNo: selectedRecord.referenceNo }
+								: row
+						)
+					)
+				} else {
+					const referenceNo = nextReference(prefix, rows)
+					setRows(current => [
+						{ ...draft, id: crypto.randomUUID(), referenceNo, status: draft.status || "Draft" },
+						...current,
+					])
+				}
+			}
 		} else {
-			const referenceNo = nextReference(prefix, rows)
-			setRows(current => [
-				{
-					...draft,
-					id: crypto.randomUUID(),
-					referenceNo,
-					status: draft.status || "Draft",
-				},
-				...current,
-			])
+			if (dialogMode === "edit" && selectedRecord) {
+				setRows(current =>
+					current.map(row =>
+						row.id === selectedRecord.id
+							? { ...row, ...draft, id: selectedRecord.id, referenceNo: selectedRecord.referenceNo }
+							: row
+					)
+				)
+			} else {
+				const referenceNo = nextReference(prefix, rows)
+				setRows(current => [
+					{
+						...draft,
+						id: crypto.randomUUID(),
+						referenceNo,
+						status: draft.status || "Draft",
+					},
+					...current,
+				])
+			}
 		}
 
 		if (closeDialog) {
@@ -431,7 +502,7 @@ export function SetupModulePage({
 	}
 
 	async function continueOnboarding() {
-		const didSave = saveDraft({ closeDialog: false, skipEmptyDraftIfComplete: true })
+		const didSave = await saveDraft({ closeDialog: false, skipEmptyDraftIfComplete: true })
 		if (!didSave) return
 
 		setIsCompletingSetup(true)
@@ -627,7 +698,7 @@ export function SetupModulePage({
 												className="mt-1 h-10 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm text-slate-950"
 											>
 												<option value="">Select {field.label}</option>
-												{field.options?.map(option => (
+												{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
 													<option key={option} value={option}>
 														{option}
 													</option>
@@ -1094,7 +1165,7 @@ export function SetupModulePage({
 											className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
 										>
 											<option value="">Select {field.label}</option>
-											{field.options?.map(option => (
+											{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
 												<option key={option} value={option}>
 													{option}
 												</option>
@@ -1147,8 +1218,8 @@ export function SetupModulePage({
 							{dialogMode === "view" ? "Close" : "Cancel"}
 						</Button>
 						{dialogMode !== "view" ? (
-							<Button type="button" onClick={() => saveDraft()}>
-								Save {shortTitle}
+							<Button type="button" onClick={() => saveDraft()} disabled={isSaving}>
+								{isSaving ? "Saving…" : `Save ${shortTitle}`}
 							</Button>
 						) : null}
 					</DialogFooter>

@@ -6,6 +6,28 @@ import {
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
+async function loadBranches(): Promise<SetupRecord[]> {
+	const res = await fetch("/api/v1/branches")
+	if (!res.ok) return []
+	const data = (await res.json()) as { records?: SetupRecord[] }
+	return data.records ?? []
+}
+
+async function saveBranch(draft: SetupRecord, mode: "create" | "edit"): Promise<string | null> {
+	const res = await fetch("/api/v1/branches", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ ...draft, mode }),
+	})
+	const data = (await res.json()) as { message?: string }
+	if (!res.ok) return data.message ?? "Failed to save branch."
+	return null
+}
+
+async function archiveBranch(record: SetupRecord): Promise<string | null> {
+	return saveBranch({ ...record, status: "Archived" }, "edit")
+}
+
 const records: SetupRecord[] = [
 	{
 		id: "branch-ho",
@@ -204,6 +226,9 @@ export default function BranchSetupPage() {
 					note: "Branch identity appears on report output.",
 				},
 			]}
+			initialLoad={loadBranches}
+			onSave={saveBranch}
+			onArchive={archiveBranch}
 			defaultDraft={{
 				status: "Draft",
 				branchType: "Branch",

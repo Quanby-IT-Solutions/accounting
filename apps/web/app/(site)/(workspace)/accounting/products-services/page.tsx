@@ -1,10 +1,33 @@
 "use client"
 
+import { useCallback, useState } from "react"
+
 import {
 	SetupModulePage,
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
+
+type ItemsResponse = {
+	records?: SetupRecord[]
+	taxCodes?: string[]
+	accounts?: string[]
+}
+
+async function saveItem(draft: SetupRecord, mode: "create" | "edit"): Promise<string | null> {
+	const res = await fetch("/api/v1/products-services", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ ...draft, mode }),
+	})
+	const data = (await res.json()) as { message?: string }
+	if (!res.ok) return data.message ?? "Failed to save item."
+	return null
+}
+
+async function archiveItem(record: SetupRecord): Promise<string | null> {
+	return saveItem({ ...record, status: "Archived" }, "edit")
+}
 
 const records: SetupRecord[] = [
 	{
@@ -105,14 +128,9 @@ const records: SetupRecord[] = [
 ]
 
 function hasMappings(row: SetupRecord) {
-	return [
-		"barcode",
-		"description",
-		"taxCode",
-		"salesAccount",
-		"inventoryAccount",
-		"cogsAccount",
-	].every(key => row[key]?.trim())
+	return ["barcode", "description", "taxCode", "salesAccount", "inventoryAccount", "cogsAccount"].every(
+		key => row[key]?.trim()
+	)
 }
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
@@ -144,6 +162,18 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 }
 
 export default function ProductsServicesPage() {
+	const [taxCodeOptions, setTaxCodeOptions] = useState<string[]>([])
+	const [accountOptions, setAccountOptions] = useState<string[]>([])
+
+	const loadItems = useCallback(async (): Promise<SetupRecord[]> => {
+		const res = await fetch("/api/v1/products-services")
+		if (!res.ok) return []
+		const data = (await res.json()) as ItemsResponse
+		setTaxCodeOptions(data.taxCodes ?? [])
+		setAccountOptions(data.accounts ?? [])
+		return data.records ?? []
+	}, [])
+
 	return (
 		<SetupModulePage
 			title="Products and Services"
@@ -179,17 +209,11 @@ export default function ProductsServicesPage() {
 					key: "taxCode",
 					label: "Tax Code",
 					type: "select",
-					options: [
-						"VAT12 - VAT 12%",
-						"VATEX - VAT Exempt",
-						"ZERO - Zero Rated",
-						"NONVAT - Non-VAT",
-					],
 					required: true,
 				},
-				{ key: "salesAccount", label: "Sales Account", required: true },
-				{ key: "inventoryAccount", label: "Inventory Account", required: true },
-				{ key: "cogsAccount", label: "COGS Account", required: true },
+				{ key: "salesAccount", label: "Sales Account", type: "select", required: true },
+				{ key: "inventoryAccount", label: "Inventory Account", type: "select", required: true },
+				{ key: "cogsAccount", label: "COGS Account", type: "select", required: true },
 				{
 					key: "discountable",
 					label: "Discountable",
@@ -265,16 +289,21 @@ export default function ProductsServicesPage() {
 					note: "Active items are selected on invoice lines.",
 				},
 			]}
+			initialLoad={loadItems}
+			onSave={saveItem}
+			onArchive={archiveItem}
+			fieldOptions={{
+				taxCode: taxCodeOptions,
+				salesAccount: accountOptions,
+				inventoryAccount: accountOptions,
+				cogsAccount: accountOptions,
+			}}
 			defaultDraft={{
 				status: "Draft",
 				type: "Product",
 				unit: "each",
 				unitPrice: "0.00",
 				cost: "0.00",
-				taxCode: "VAT12 - VAT 12%",
-				salesAccount: "4000 - Sales Revenue",
-				inventoryAccount: "1300 - Inventory",
-				cogsAccount: "5000 - Cost of Sales",
 				discountable: "Yes",
 			}}
 			validateDraft={(draft, rows) => {
