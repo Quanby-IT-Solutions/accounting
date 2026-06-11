@@ -829,6 +829,269 @@ export const billingCollections = createTable(
 )
 
 // ============================================================================
+// FMIS FINANCE-CORE (TREASURY DEPENDENCIES)
+// ============================================================================
+
+export const lguFmsStatusEnum = pgEnum("lgu_fms_status", [
+	"Draft",
+	"For Review",
+	"Approved",
+	"Released",
+	"Audited",
+])
+export const lguFmsQuarterEnum = pgEnum("lgu_fms_quarter", ["Q1", "Q2", "Q3", "Q4", "Full Year"])
+
+export const glCurrencies = createTable(
+	"gl_currencies",
+	t => ({
+		currencyCode: t.text("currency_code").primaryKey(),
+		name: t.text("name").notNull(),
+		exchangeRateToPhp: t
+			.numeric("exchange_rate_to_php", { precision: 16, scale: 6 })
+			.notNull()
+			.default("1"),
+		isBase: t.boolean("is_base").notNull().default(false),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("gl_currencies_active_idx").on(t.isActive)]
+)
+
+export const financeChartAccounts = createTable(
+	"finance_chart_accounts",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		accountCode: t.text("account_code").notNull().unique(),
+		title: t.text("title").notNull(),
+		classification: t.text("classification"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("finance_chart_accounts_title_idx").on(t.title)]
+)
+
+export const glJournalEntries = createTable(
+	"gl_journal_entries",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		entryDate: t.timestamp("entry_date", { mode: "date" }).notNull(),
+		description: t.text("description").notNull(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		period: t.text("period").notNull(),
+		currencyCode: t
+			.text("currency_code")
+			.references(() => glCurrencies.currencyCode),
+		exchangeRate: t.numeric("exchange_rate", { precision: 16, scale: 6 }).notNull().default("1"),
+		status: t.text("status").notNull().default("Draft"),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("gl_journal_entries_status_idx").on(t.status),
+		index("gl_journal_entries_period_idx").on(t.period),
+		index("gl_journal_entries_fiscal_year_idx").on(t.fiscalYear),
+	]
+)
+
+export const glJournalEntryLines = createTable(
+	"gl_journal_entry_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		entryId: t
+			.integer("entry_id")
+			.notNull()
+			.references(() => glJournalEntries.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		accountId: t.integer("account_id").references(() => financeChartAccounts.id),
+		debitAmount: t.numeric("debit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		creditAmount: t.numeric("credit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		currencyAmount: t.numeric("currency_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("gl_journal_entry_lines_entry_idx").on(t.entryId),
+		uniqueIndex("gl_journal_entry_lines_entry_line_idx").on(t.entryId, t.lineNo),
+		index("gl_journal_entry_lines_account_idx").on(t.accountId),
+	]
+)
+
+export const treasuryBankAccounts = createTable(
+	"treasury_bank_accounts",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		accountName: t.text("account_name").notNull(),
+		bankName: t.text("bank_name").notNull(),
+		accountNo: t.text("account_no").notNull(),
+		currencyCode: t
+			.text("currency_code")
+			.references(() => glCurrencies.currencyCode, { onDelete: "set null" }),
+		currentBalance: t.numeric("current_balance", { precision: 16, scale: 2 }).notNull().default("0"),
+		lastStatementDate: t.timestamp("last_statement_date", { mode: "date" }),
+		status: t.text("status").notNull().default("Active"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("treasury_bank_accounts_status_idx").on(t.status),
+		index("treasury_bank_accounts_bank_name_idx").on(t.bankName),
+	]
+)
+
+export const treasuryBankTransactions = createTable(
+	"treasury_bank_transactions",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		bankAccountId: t
+			.integer("bank_account_id")
+			.notNull()
+			.references(() => treasuryBankAccounts.id, { onDelete: "cascade" }),
+		transactionDate: t.timestamp("transaction_date", { mode: "date" }).notNull(),
+		description: t.text("description").notNull(),
+		debitAmount: t.numeric("debit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		creditAmount: t.numeric("credit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		referenceNo: t.text("reference_no"),
+		glAccountId: t
+			.integer("gl_account_id")
+			.references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		isReconciled: t.boolean("is_reconciled").notNull().default(false),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("treasury_bank_transactions_account_idx").on(t.bankAccountId),
+		index("treasury_bank_transactions_date_idx").on(t.transactionDate),
+		index("treasury_bank_transactions_reconciled_idx").on(t.isReconciled),
+	]
+)
+
+export const fundReleaseRecords = createTable(
+	"fund_release_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		title: t.text("title").notNull(),
+		departmentId: t.text("department_id"),
+		departmentName: t.text("department_name").notNull(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		preparedBy: t.text("prepared_by").notNull(),
+		preparedByDesignation: t.text("prepared_by_designation"),
+		reviewedBy: t.text("reviewed_by"),
+		reviewedByDesignation: t.text("reviewed_by_designation"),
+		approvedBy: t.text("approved_by"),
+		approvedByDesignation: t.text("approved_by_designation"),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceDocumentNo: t.text("source_document_no"),
+		status: lguFmsStatusEnum("status").notNull().default("Draft"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		submittedAt: t.timestamp("submitted_at", { mode: "date" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
+		releasedAt: t.timestamp("released_at", { mode: "date" }),
+		auditedAt: t.timestamp("audited_at", { mode: "date" }),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("fund_release_records_status_idx").on(t.status),
+		index("fund_release_records_fiscal_year_idx").on(t.fiscalYear),
+		index("fund_release_records_department_idx").on(t.departmentName),
+	]
+)
+
+export const fundReleaseLineItems = createTable(
+	"fund_release_line_items",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		recordId: t
+			.integer("record_id")
+			.notNull()
+			.references(() => fundReleaseRecords.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		accountCode: t.text("account_code"),
+		particulars: t.text("particulars").notNull(),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		quarter: lguFmsQuarterEnum("quarter").notNull().default("Full Year"),
+		fundSource: t.text("fund_source").notNull(),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("fund_release_line_items_record_idx").on(t.recordId),
+		uniqueIndex("fund_release_line_items_record_line_idx").on(t.recordId, t.lineNo),
+	]
+)
+
+export const expenditureReportRecords = createTable(
+	"expenditure_report_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		referenceNo: t.text("reference_no").notNull().unique(),
+		title: t.text("title").notNull(),
+		departmentId: t.text("department_id"),
+		departmentName: t.text("department_name").notNull(),
+		fiscalYear: t.text("fiscal_year").notNull(),
+		preparedBy: t.text("prepared_by").notNull(),
+		preparedByDesignation: t.text("prepared_by_designation"),
+		reviewedBy: t.text("reviewed_by"),
+		reviewedByDesignation: t.text("reviewed_by_designation"),
+		approvedBy: t.text("approved_by"),
+		approvedByDesignation: t.text("approved_by_designation"),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceDocumentNo: t.text("source_document_no"),
+		linkedFundReleaseRef: t.text("linked_fund_release_ref"),
+		status: lguFmsStatusEnum("status").notNull().default("Draft"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		remarks: t.text("remarks"),
+		submittedAt: t.timestamp("submitted_at", { mode: "date" }),
+		approvedAt: t.timestamp("approved_at", { mode: "date" }),
+		releasedAt: t.timestamp("released_at", { mode: "date" }),
+		auditedAt: t.timestamp("audited_at", { mode: "date" }),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("expenditure_report_records_status_idx").on(t.status),
+		index("expenditure_report_records_fiscal_year_idx").on(t.fiscalYear),
+		index("expenditure_report_records_department_idx").on(t.departmentName),
+	]
+)
+
+export const expenditureReportLineItems = createTable(
+	"expenditure_report_line_items",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		recordId: t
+			.integer("record_id")
+			.notNull()
+			.references(() => expenditureReportRecords.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		accountCode: t.text("account_code"),
+		particulars: t.text("particulars").notNull(),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		quarter: lguFmsQuarterEnum("quarter").notNull().default("Full Year"),
+		fundSource: t.text("fund_source").notNull(),
+		remarks: t.text("remarks"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("expenditure_report_line_items_record_idx").on(t.recordId),
+		uniqueIndex("expenditure_report_line_items_record_line_idx").on(t.recordId, t.lineNo),
+	]
+)
+
+// ============================================================================
 // X/Z READING AND BIR REPORTING
 // ============================================================================
 
@@ -1367,6 +1630,18 @@ export const schema = Object.assign(
 		billingRecords,
 		billingRecordLines,
 		billingCollections,
+		lguFmsStatusEnum,
+		lguFmsQuarterEnum,
+		glCurrencies,
+		financeChartAccounts,
+		glJournalEntries,
+		glJournalEntryLines,
+		treasuryBankAccounts,
+		treasuryBankTransactions,
+		fundReleaseRecords,
+		fundReleaseLineItems,
+		expenditureReportRecords,
+		expenditureReportLineItems,
 		cashierShifts,
 		xReadings,
 		zReadings,

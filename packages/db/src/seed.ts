@@ -23,8 +23,16 @@ import {
 	customers,
 	disasterRecoveryTests,
 	discountConfigurations,
+	expenditureReportLineItems,
+	expenditureReportRecords,
+	financeChartAccounts,
 	financialStatementRuns,
+	fundReleaseLineItems,
+	fundReleaseRecords,
 	generalLedgerPostings,
+	glCurrencies,
+	treasuryBankAccounts,
+	treasuryBankTransactions,
 	journalEntries,
 	journalEntryLines,
 	passwordHistory,
@@ -2064,6 +2072,307 @@ async function bootstrap() {
 		},
 	])
 
+	// ── Treasury (module 24): currencies, GL accounts, bank accounts, transactions,
+	//    fund releases, and expenditure reports (for cash position + release utilization)
+	await db.insert(glCurrencies).values([
+		{
+			currencyCode: "PHP",
+			name: "Philippine Peso",
+			exchangeRateToPhp: "1.000000",
+			isBase: true,
+			isActive: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			currencyCode: "USD",
+			name: "US Dollar",
+			exchangeRateToPhp: "56.500000",
+			isBase: false,
+			isActive: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	const financeAccountRows = await db
+		.insert(financeChartAccounts)
+		.values(
+			(
+				[
+					["1010", "Cash in Bank - Local Currency", "Asset"],
+					["1011", "Cash in Bank - Payroll", "Asset"],
+					["1012", "Cash in Bank - Trust Fund", "Asset"],
+					["4010", "Interest Income", "Income"],
+					["5010", "Bank Charges", "Expense"],
+				] as const
+			).map(([accountCode, title, classification]) => ({
+				accountCode,
+				title,
+				classification,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			}))
+		)
+		.returning({ id: financeChartAccounts.id, accountCode: financeChartAccounts.accountCode })
+
+	const financeAccountId = (code: string) =>
+		requireRow(
+			financeAccountRows.find(row => row.accountCode === code),
+			`finance account ${code}`
+		).id
+
+	const bankAccountRows = await db
+		.insert(treasuryBankAccounts)
+		.values([
+			{
+				accountName: "Main Operating Account",
+				bankName: "Land Bank of the Philippines",
+				accountNo: "1234-5678-90",
+				currencyCode: "PHP",
+				currentBalance: "2500000.00",
+				lastStatementDate: new Date("2026-05-31T00:00:00+08:00"),
+				status: "Active",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				accountName: "Payroll Account",
+				bankName: "Development Bank of the Philippines",
+				accountNo: "9876-5432-10",
+				currencyCode: "PHP",
+				currentBalance: "800000.00",
+				lastStatementDate: new Date("2026-05-31T00:00:00+08:00"),
+				status: "Active",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				accountName: "Trust Fund Account",
+				bankName: "Land Bank of the Philippines",
+				accountNo: "1122-3344-55",
+				currencyCode: "PHP",
+				currentBalance: "1200000.00",
+				lastStatementDate: new Date("2026-05-20T00:00:00+08:00"),
+				status: "Active",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				accountName: "Old Savings Account",
+				bankName: "Bank of the Philippine Islands",
+				accountNo: "5566-7788-99",
+				currencyCode: "PHP",
+				currentBalance: "0.00",
+				status: "Inactive",
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: treasuryBankAccounts.id, accountName: treasuryBankAccounts.accountName })
+
+	const bankAccountId = (name: string) =>
+		requireRow(
+			bankAccountRows.find(row => row.accountName === name),
+			`bank account ${name}`
+		).id
+
+	await db.insert(treasuryBankTransactions).values([
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-04T00:00:00+08:00"),
+			description: "AR collection deposit - Q2 billings",
+			debitAmount: "0.00",
+			creditAmount: "350000.00",
+			referenceNo: "DEP-2026-0001",
+			glAccountId: financeAccountId("1010"),
+			isReconciled: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-10T00:00:00+08:00"),
+			description: "AP payment to supplier - office supplies",
+			debitAmount: "85000.00",
+			creditAmount: "0.00",
+			referenceNo: "WTH-2026-0001",
+			glAccountId: financeAccountId("1010"),
+			isReconciled: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-15T00:00:00+08:00"),
+			description: "Fund transfer to Payroll Account",
+			debitAmount: "500000.00",
+			creditAmount: "0.00",
+			referenceNo: "TRF-2026-0001",
+			glAccountId: financeAccountId("1010"),
+			isReconciled: false,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Payroll Account"),
+			transactionDate: new Date("2026-05-15T00:00:00+08:00"),
+			description: "Fund transfer from Main Operating Account",
+			debitAmount: "0.00",
+			creditAmount: "500000.00",
+			referenceNo: "TRF-2026-0001",
+			glAccountId: financeAccountId("1011"),
+			isReconciled: false,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-31T00:00:00+08:00"),
+			description: "Monthly interest income",
+			debitAmount: "0.00",
+			creditAmount: "3200.00",
+			referenceNo: "INT-2026-0005",
+			glAccountId: financeAccountId("4010"),
+			isReconciled: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-31T00:00:00+08:00"),
+			description: "Monthly bank service charge",
+			debitAmount: "1500.00",
+			creditAmount: "0.00",
+			referenceNo: "CHG-2026-0005",
+			glAccountId: financeAccountId("5010"),
+			isReconciled: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Trust Fund Account"),
+			transactionDate: new Date("2026-05-18T00:00:00+08:00"),
+			description: "POS deposit consolidation",
+			debitAmount: "0.00",
+			creditAmount: "120000.00",
+			referenceNo: "DEP-2026-0002",
+			isReconciled: false,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	const fundReleaseRows = await db
+		.insert(fundReleaseRecords)
+		.values([
+			{
+				referenceNo: "FR-2026-0001",
+				title: "Q1 Infrastructure Fund Release",
+				departmentName: "Engineering Office",
+				fiscalYear: "2026",
+				preparedBy: "Quanby Admin",
+				preparedByDesignation: "Treasury Officer",
+				approvedBy: "Quanby Admin",
+				status: "Released",
+				totalAmount: "1000000.00",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				releasedAt: new Date("2026-04-15T00:00:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				referenceNo: "FR-2026-0002",
+				title: "Health Programs Allotment",
+				departmentName: "Health Office",
+				fiscalYear: "2026",
+				preparedBy: "Quanby Admin",
+				preparedByDesignation: "Treasury Officer",
+				status: "Approved",
+				totalAmount: "500000.00",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				approvedAt: new Date("2026-05-20T00:00:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: fundReleaseRecords.id, referenceNo: fundReleaseRecords.referenceNo })
+
+	const fundReleaseId = (ref: string) =>
+		requireRow(
+			fundReleaseRows.find(row => row.referenceNo === ref),
+			`fund release ${ref}`
+		).id
+
+	await db.insert(fundReleaseLineItems).values([
+		{
+			recordId: fundReleaseId("FR-2026-0001"),
+			lineNo: 1,
+			accountCode: "1010",
+			particulars: "Road rehabilitation - General Fund allocation",
+			amount: "1000000.00",
+			quarter: "Q1",
+			fundSource: "General Fund",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			recordId: fundReleaseId("FR-2026-0002"),
+			lineNo: 1,
+			accountCode: "1012",
+			particulars: "Health programs - Trust Fund allocation",
+			amount: "500000.00",
+			quarter: "Q2",
+			fundSource: "Trust Fund",
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	const expenditureRows = await db
+		.insert(expenditureReportRecords)
+		.values([
+			{
+				referenceNo: "EXP-2026-0001",
+				title: "Q1 Infrastructure Expenditure Report",
+				departmentName: "Engineering Office",
+				fiscalYear: "2026",
+				preparedBy: "Quanby Admin",
+				preparedByDesignation: "Treasury Officer",
+				linkedFundReleaseRef: "FR-2026-0001",
+				status: "Released",
+				totalAmount: "600000.00",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: expenditureReportRecords.id, referenceNo: expenditureReportRecords.referenceNo })
+
+	const expenditureId = (ref: string) =>
+		requireRow(
+			expenditureRows.find(row => row.referenceNo === ref),
+			`expenditure ${ref}`
+		).id
+
+	await db.insert(expenditureReportLineItems).values([
+		{
+			recordId: expenditureId("EXP-2026-0001"),
+			lineNo: 1,
+			accountCode: "1010",
+			particulars: "Road rehabilitation - works completed",
+			amount: "600000.00",
+			quarter: "Q1",
+			fundSource: "General Fund",
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
 	await db.insert(securityEvents).values({
 		userId: superAdminId,
 		eventType: "seed_completed",
@@ -2073,8 +2382,8 @@ async function bootstrap() {
 			softwareName: "Quanby POS + Accounting",
 			softwareVersion: "1.0.0",
 			modules:
-				"Setup, Sales, Billing and Collections, Accounting Engine, Books, Reports, Audit, Backup and DR",
-			seededTables: 32,
+				"Setup, Sales, Billing and Collections, Treasury, Accounting Engine, Books, Reports, Audit, Backup and DR",
+			seededTables: 42,
 		},
 	})
 

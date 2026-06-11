@@ -133,6 +133,7 @@ export type AppCapability =
 	| "module.accounting.asset-management"
 	| "module.accounting.budgeting-and-forecasting"
 	| "module.accounting.tax-management"
+	| "module.accounting.treasury"
 	| "module.accounting.reconciliation"
 	| "module.accounting.business-intelligence-and-analytics"
 	| "module.accounting.financial-reporting-other-reports-generation"
@@ -211,6 +212,7 @@ export const SUPERADMIN_CAPABILITIES: readonly AppCapability[] = [
 	"module.accounting.asset-management",
 	"module.accounting.budgeting-and-forecasting",
 	"module.accounting.tax-management",
+	"module.accounting.treasury",
 	"module.accounting.reconciliation",
 	"module.accounting.business-intelligence-and-analytics",
 	"module.accounting.financial-reporting-other-reports-generation",

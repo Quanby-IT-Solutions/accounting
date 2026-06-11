@@ -8,6 +8,8 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { authClient } from "@/services/better-auth/auth-client"
 import {
 	Select,
 	SelectContent,
@@ -42,6 +44,10 @@ import {
 } from "@/features/treasury/api/use-treasury"
 
 import { RecordModal } from "./components/record-modal"
+
+// Treasury is restricted to the Super Administrator role: only roles holding this
+// capability may view the page or create bank accounts/transactions/imports.
+const TREASURY_CAPABILITY = "module.accounting.treasury" as const
 
 type TreasuryTab = "dashboard" | "bank-accounts" | "transactions" | "release-utilization"
 
@@ -393,6 +399,10 @@ function StatementImportPanel({
 }
 
 export default function TreasuryPage() {
+	const { data: session, isPending: isSessionPending } = authClient.useSession()
+	const currentRole = extractAppRoleOrDefault(session?.user)
+	const canAccess = canAccessAnyCapability(currentRole, [TREASURY_CAPABILITY])
+
 	const [activeTab, setActiveTab] = useState<TreasuryTab>("dashboard")
 	const [accountModalOpen, setAccountModalOpen] = useState(false)
 	const [transactionModalOpen, setTransactionModalOpen] = useState(false)
@@ -802,13 +812,28 @@ export default function TreasuryPage() {
 		}
 	}
 
-	if (isInitialLoading) {
+	if (isSessionPending || isInitialLoading) {
 		return (
 			<PsmsModulePage
 				title="Treasury"
 				description="Manage cash position, bank balances, and statement imports for finance treasury operations."
 			>
 				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	// Restrict Treasury to the Super Administrator role. Only roles that hold the
+	// treasury capability may view the page or create bank accounts/transactions.
+	if (!canAccess) {
+		return (
+			<PsmsModulePage
+				title="Treasury"
+				description="Manage cash position, bank accounts, bank movements, and release utilization from one treasury workspace."
+			>
+				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+					You do not have access to this accounting page.
+				</div>
 			</PsmsModulePage>
 		)
 	}
