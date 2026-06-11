@@ -74,6 +74,7 @@ import { rpcppeReportsContract } from "./rpcppe-reports/rpcppe-reports.contract.
 import { rpcspReportsContract } from "./rpcsp-reports/rpcsp-reports.contract.js"
 import { rrspReportsContract } from "./rrsp-reports/rrsp-reports.contract.js"
 import { rspiReportsContract } from "./rspi-reports/rspi-reports.contract.js"
+import { salesReturnsContract } from "./sales-returns/sales-returns.contract.js"
 import { securityEventsContract } from "./security-events/security-events.contract.js"
 import { salesInvoicesContract } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.contract.js"
 import { splcReportsContract } from "./splc-reports/splc-reports.contract.js"
@@ -92,6 +93,7 @@ import {
 } from "./treasury/treasury.contract.js"
 import { usersContract } from "./users/users.contract.js"
 import { voidTransactionsContract } from "./void-transactions/void-transactions.contract.js"
+import { xReadingsContract } from "./x-readings/x-readings.contract.js"
 
 /**
  * V1 contract router (versioned paths: /v1/todos, /v1/health, /v1/users)
@@ -128,6 +130,8 @@ export const v1Contract = oc.prefix("/v1").router(
 		payments: paymentsContract,
 		voidTransactions: voidTransactionsContract,
 		refundTransactions: refundTransactionsContract,
+		salesReturns: salesReturnsContract,
+		xReadings: xReadingsContract,
 		departments: departmentsContract,
 		items: itemsContract,
 		budgetProposals: budgetProposalsContract,

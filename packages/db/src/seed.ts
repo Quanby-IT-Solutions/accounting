@@ -23,8 +23,16 @@ import {
 	customers,
 	disasterRecoveryTests,
 	discountConfigurations,
+	expenditureReportLineItems,
+	expenditureReportRecords,
+	financeChartAccounts,
 	financialStatementRuns,
+	fundReleaseLineItems,
+	fundReleaseRecords,
 	generalLedgerPostings,
+	glCurrencies,
+	treasuryBankAccounts,
+	treasuryBankTransactions,
 	journalEntries,
 	journalEntryLines,
 	passwordHistory,
@@ -1095,29 +1103,98 @@ async function bootstrap() {
 		createdAt: now,
 	})
 
-	await db.insert(refundTransactions).values({
-		salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
-		refundNo: "RF-HO-2026-000001",
-		refundMethod: "card",
-		reason: "Customer returned VAT-exempt item after receipt printing.",
-		refundAmount: "698.21",
-		outputVatAmount: "0.00",
-		processedById: superAdminId,
-		approvedById: superAdminId,
-		refundedAt: new Date("2026-05-18T16:20:00+08:00"),
-		createdAt: now,
-	})
+	const [linkedRefund] = await db
+		.insert(refundTransactions)
+		.values({
+			salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
+			refundNo: "RF-HO-2026-000001",
+			refundMethod: "card",
+			reason: "Customer returned VAT-exempt item after receipt printing.",
+			refundAmount: "698.21",
+			outputVatAmount: "0.00",
+			processedById: superAdminId,
+			approvedById: superAdminId,
+			refundedAt: new Date("2026-05-18T16:20:00+08:00"),
+			createdAt: now,
+		})
+		.returning({ id: refundTransactions.id })
 
-	await db.insert(salesReturns).values({
-		salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
-		returnNo: "RET-HO-2026-000001",
-		reason: "Returned sealed item; refund linked to original OR/SI.",
-		returnAmount: "698.21",
-		processedById: superAdminId,
-		approvedById: superAdminId,
-		returnedAt: new Date("2026-05-18T16:18:00+08:00"),
-		createdAt: now,
-	})
+	// Sales return examples: partial, full, restocked, damaged, linked-refund, and linked-credit.
+	await db.insert(salesReturns).values([
+		{
+			// Full return with restock, linked to a posted refund transaction.
+			salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
+			returnNo: "RET-HO-2026-000001",
+			reason: "Returned sealed item; refund linked to original OR/SI.",
+			quantitySold: "1.0000",
+			quantityReturned: "1.0000",
+			itemCondition: "good",
+			restock: true,
+			returnAmount: "698.21",
+			outputVatAmount: "0.00",
+			linkedRefundId: linkedRefund?.id ?? null,
+			reversalJournalEntryId: null,
+			notes: "Refund completed and inventory restored.",
+			processedById: superAdminId,
+			approvedById: superAdminId,
+			returnedAt: new Date("2026-05-18T16:18:00+08:00"),
+			createdAt: now,
+		},
+		{
+			// Partial return awaiting approval (pending).
+			salesInvoiceId: invoiceId("TXN-HO-2026-000001"),
+			returnNo: "RET-HO-2026-000002",
+			reason: "Customer returned 1 of 3 units; remaining units kept.",
+			quantitySold: "3.0000",
+			quantityReturned: "1.0000",
+			itemCondition: "good",
+			restock: true,
+			returnAmount: "1250.00",
+			outputVatAmount: "133.93",
+			creditMemoRef: null,
+			notes: "Awaiting branch manager approval.",
+			processedById: superAdminId,
+			approvedById: null,
+			returnedAt: new Date(0),
+			createdAt: now,
+		},
+		{
+			// Damaged item, not restockable, settled via AR credit memo.
+			salesInvoiceId: invoiceId("TXN-HO-2026-000001"),
+			returnNo: "RET-HO-2026-000003",
+			reason: "Item arrived damaged; scrapped instead of restocked.",
+			quantitySold: "2.0000",
+			quantityReturned: "1.0000",
+			itemCondition: "damaged",
+			restock: false,
+			returnAmount: "850.00",
+			outputVatAmount: "91.07",
+			creditMemoRef: "AR-CM-HO-2026-000001",
+			reversalJournalEntryId: null,
+			notes: "Credit memo applied to customer account.",
+			processedById: superAdminId,
+			approvedById: superAdminId,
+			returnedAt: new Date("2026-05-20T09:30:00+08:00"),
+			createdAt: now,
+		},
+		{
+			// Defective return that was rejected during review.
+			salesInvoiceId: invoiceId("TXN-HO-2026-000001"),
+			returnNo: "RET-HO-2026-000004",
+			reason: "[REJECTED] Outside return window; exception not approved.",
+			quantitySold: "1.0000",
+			quantityReturned: "1.0000",
+			itemCondition: "defective",
+			restock: false,
+			returnAmount: "500.00",
+			outputVatAmount: "53.57",
+			notes: null,
+			processedById: superAdminId,
+			approvedById: null,
+			returnedAt: new Date(0),
+			createdAt: now,
+		},
+	])
 
 	const shiftRows = await db
 		.insert(cashierShifts)
@@ -1187,10 +1264,17 @@ async function bootstrap() {
 			`shift ${shiftNo}`
 		).id
 
+	// X Reading examples: reviewed, variance, generated, and empty.
 	await db.insert(xReadings).values([
 		{
+			// Reviewed reading, balanced cash.
 			shiftId: shiftId("SHIFT-HO-001-AM"),
+			terminalId: terminalId("HO-POS-01"),
+			branchId: branchId("HO"),
 			reportNo: "X-HO-2026-000001",
+			businessDate: new Date("2026-05-15T00:00:00+08:00"),
+			periodStart: new Date("2026-05-15T08:00:00+08:00"),
+			periodEnd: new Date("2026-05-15T15:00:00+08:00"),
 			generatedById: superAdminId,
 			generatedAt: new Date("2026-05-15T15:00:00+08:00"),
 			fromReceiptNo: "OR-HO-2026-000001",
@@ -1200,13 +1284,32 @@ async function bootstrap() {
 			discounts: "0.00",
 			voids: "0.00",
 			refunds: "0.00",
+			returns: "0.00",
 			outputVat: "133.93",
+			vatableSales: "1116.07",
+			vatExemptSales: "0.00",
+			zeroRatedSales: "0.00",
 			netSales: "1250.00",
+			tenderBreakdown: { cash: 1250 },
+			openingCash: "5000.00",
+			expectedCash: "6250.00",
+			declaredCash: "6250.00",
+			cashVariance: "0.00",
+			status: "reviewed",
+			reviewedById: superAdminId,
+			reviewedAt: new Date("2026-05-15T15:30:00+08:00"),
+			annotations: "Counted and balanced by shift supervisor.",
 			cashierAccountability: "6250.00",
 		},
 		{
+			// Variance reading: declared cash short of expected with a recorded reason.
 			shiftId: shiftId("SHIFT-HO-002-PM"),
+			terminalId: terminalId("HO-POS-02"),
+			branchId: branchId("HO"),
 			reportNo: "X-HO-2026-000002",
+			businessDate: new Date("2026-05-16T00:00:00+08:00"),
+			periodStart: new Date("2026-05-16T12:00:00+08:00"),
+			periodEnd: new Date("2026-05-16T20:00:00+08:00"),
 			generatedById: superAdminId,
 			generatedAt: new Date("2026-05-16T20:00:00+08:00"),
 			fromReceiptNo: "OR-HO-2026-000002",
@@ -1216,13 +1319,30 @@ async function bootstrap() {
 			discounts: "0.00",
 			voids: "0.00",
 			refunds: "0.00",
+			returns: "0.00",
 			outputVat: "2678.57",
+			vatableSales: "22321.43",
+			vatExemptSales: "0.00",
+			zeroRatedSales: "0.00",
 			netSales: "25000.00",
+			tenderBreakdown: { card: 7200 },
+			openingCash: "4000.00",
+			expectedCash: "4000.00",
+			declaredCash: "3975.00",
+			cashVariance: "-25.00",
+			varianceNotes: "Cash short PHP 25.00 — confirmed miscount on small bills.",
+			status: "generated",
 			cashierAccountability: "3975.00",
 		},
 		{
+			// Generated reading with mixed tender.
 			shiftId: shiftId("SHIFT-CEB-001-AM"),
+			terminalId: terminalId("CEB-POS-01"),
+			branchId: branchId("CEB"),
 			reportNo: "X-CEB-2026-000001",
+			businessDate: new Date("2026-05-17T00:00:00+08:00"),
+			periodStart: new Date("2026-05-17T08:00:00+08:00"),
+			periodEnd: new Date("2026-05-17T16:00:00+08:00"),
 			generatedById: superAdminId,
 			generatedAt: new Date("2026-05-17T16:00:00+08:00"),
 			fromReceiptNo: "OR-CEB-2026-000001",
@@ -1232,9 +1352,51 @@ async function bootstrap() {
 			discounts: "500.00",
 			voids: "0.00",
 			refunds: "0.00",
+			returns: "0.00",
 			outputVat: "482.14",
+			vatableSales: "4017.86",
+			vatExemptSales: "0.00",
+			zeroRatedSales: "0.00",
 			netSales: "4500.00",
+			tenderBreakdown: { cash: 2000, ewallet: 2500 },
+			openingCash: "3000.00",
+			expectedCash: "5000.00",
+			declaredCash: "5000.00",
+			cashVariance: "0.00",
+			status: "generated",
 			cashierAccountability: "5000.00",
+		},
+		{
+			// Empty reading: shift opened but no source transactions yet.
+			shiftId: shiftId("SHIFT-DVO-001-OFFLINE"),
+			terminalId: terminalId("DVO-POS-01"),
+			branchId: branchId("DVO"),
+			reportNo: "X-DVO-2026-000001",
+			businessDate: new Date("2026-05-19T00:00:00+08:00"),
+			periodStart: new Date("2026-05-19T08:00:00+08:00"),
+			periodEnd: new Date("2026-05-19T09:00:00+08:00"),
+			generatedById: superAdminId,
+			generatedAt: new Date("2026-05-19T09:00:00+08:00"),
+			fromReceiptNo: null,
+			toReceiptNo: null,
+			transactionCount: 0,
+			grossSales: "0.00",
+			discounts: "0.00",
+			voids: "0.00",
+			refunds: "0.00",
+			returns: "0.00",
+			outputVat: "0.00",
+			vatableSales: "0.00",
+			vatExemptSales: "0.00",
+			zeroRatedSales: "0.00",
+			netSales: "0.00",
+			tenderBreakdown: {},
+			openingCash: "3000.00",
+			expectedCash: "3000.00",
+			declaredCash: "3000.00",
+			cashVariance: "0.00",
+			status: "generated",
+			cashierAccountability: "3000.00",
 		},
 	])
 
@@ -2121,6 +2283,344 @@ async function bootstrap() {
 		},
 	])
 
+	// ── Treasury (module 24): currencies, GL accounts, bank accounts, transactions,
+	//    fund releases, and expenditure reports (for cash position + release utilization)
+	await db.insert(glCurrencies).values([
+		{
+			currencyCode: "PHP",
+			name: "Philippine Peso",
+			exchangeRateToPhp: "1.000000",
+			isBase: true,
+			isActive: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			currencyCode: "USD",
+			name: "US Dollar",
+			exchangeRateToPhp: "56.500000",
+			isBase: false,
+			isActive: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	const financeAccountRows = await db
+		.insert(financeChartAccounts)
+		.values(
+			(
+				[
+					["1010", "Cash in Bank - Local Currency", "Asset"],
+					["1011", "Cash in Bank - Payroll", "Asset"],
+					["1012", "Cash in Bank - Trust Fund", "Asset"],
+					["4010", "Interest Income", "Income"],
+					["5010", "Bank Charges", "Expense"],
+				] as const
+			).map(([accountCode, title, classification]) => ({
+				accountCode,
+				title,
+				classification,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			}))
+		)
+		.returning({ id: financeChartAccounts.id, accountCode: financeChartAccounts.accountCode })
+
+	const financeAccountId = (code: string) =>
+		requireRow(
+			financeAccountRows.find(row => row.accountCode === code),
+			`finance account ${code}`
+		).id
+
+	const bankAccountRows = await db
+		.insert(treasuryBankAccounts)
+		.values([
+			{
+				accountCode: "BNK-001",
+				accountName: "Main Operating Account",
+				bankName: "Land Bank of the Philippines",
+				accountNo: "1234-5678-90",
+				currencyCode: "PHP",
+				cashGlAccountId: financeAccountId("1010"),
+				openingBalance: "2150000.00",
+				currentBalance: "2500000.00",
+				lastStatementDate: new Date("2026-05-31T00:00:00+08:00"),
+				status: "Active",
+				notes: "Primary operating account for daily disbursements and collections.",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				accountCode: "BNK-002",
+				accountName: "Payroll Account",
+				bankName: "Development Bank of the Philippines",
+				accountNo: "9876-5432-10",
+				currencyCode: "PHP",
+				cashGlAccountId: financeAccountId("1011"),
+				openingBalance: "300000.00",
+				currentBalance: "800000.00",
+				lastStatementDate: new Date("2026-05-31T00:00:00+08:00"),
+				status: "Active",
+				notes: "Dedicated payroll funding account.",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				accountCode: "BNK-003",
+				accountName: "Trust Fund Account",
+				bankName: "Land Bank of the Philippines",
+				accountNo: "1122-3344-55",
+				currencyCode: "PHP",
+				cashGlAccountId: financeAccountId("1012"),
+				openingBalance: "1080000.00",
+				currentBalance: "1200000.00",
+				lastStatementDate: new Date("2026-05-20T00:00:00+08:00"),
+				status: "Active",
+				notes: "Trust fund receipts held in custody.",
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				accountCode: "BNK-004",
+				accountName: "Old Savings Account",
+				bankName: "Bank of the Philippine Islands",
+				accountNo: "5566-7788-99",
+				currencyCode: "PHP",
+				openingBalance: "0.00",
+				currentBalance: "0.00",
+				status: "Inactive",
+				notes: "Closed legacy savings account retained for history.",
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: treasuryBankAccounts.id, accountName: treasuryBankAccounts.accountName })
+
+	const bankAccountId = (name: string) =>
+		requireRow(
+			bankAccountRows.find(row => row.accountName === name),
+			`bank account ${name}`
+		).id
+
+	await db.insert(treasuryBankTransactions).values([
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-04T00:00:00+08:00"),
+			transactionType: "AR Collection",
+			description: "AR collection deposit - Q2 billings",
+			debitAmount: "0.00",
+			creditAmount: "350000.00",
+			referenceNo: "DEP-2026-0001",
+			glAccountId: financeAccountId("1010"),
+			sourceDocumentType: "AR Collection",
+			sourceDocumentNo: "AR-2026-0042",
+			status: "Posted",
+			isReconciled: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-10T00:00:00+08:00"),
+			transactionType: "AP Payment",
+			description: "AP payment to supplier - office supplies",
+			debitAmount: "85000.00",
+			creditAmount: "0.00",
+			referenceNo: "WTH-2026-0001",
+			glAccountId: financeAccountId("1010"),
+			sourceDocumentType: "AP Voucher",
+			sourceDocumentNo: "APV-2026-0118",
+			status: "Posted",
+			isReconciled: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-15T00:00:00+08:00"),
+			transactionType: "Transfer",
+			description: "Fund transfer to Payroll Account",
+			debitAmount: "500000.00",
+			creditAmount: "0.00",
+			referenceNo: "TRF-2026-0001",
+			glAccountId: financeAccountId("1010"),
+			transferGroupRef: "TRF-2026-0001",
+			status: "Posted",
+			isReconciled: false,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Payroll Account"),
+			transactionDate: new Date("2026-05-15T00:00:00+08:00"),
+			transactionType: "Transfer",
+			description: "Fund transfer from Main Operating Account",
+			debitAmount: "0.00",
+			creditAmount: "500000.00",
+			referenceNo: "TRF-2026-0001",
+			glAccountId: financeAccountId("1011"),
+			transferGroupRef: "TRF-2026-0001",
+			status: "Posted",
+			isReconciled: false,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-31T00:00:00+08:00"),
+			transactionType: "Interest",
+			description: "Monthly interest income",
+			debitAmount: "0.00",
+			creditAmount: "3200.00",
+			referenceNo: "INT-2026-0005",
+			glAccountId: financeAccountId("4010"),
+			status: "Posted",
+			isReconciled: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Main Operating Account"),
+			transactionDate: new Date("2026-05-31T00:00:00+08:00"),
+			transactionType: "Bank Charge",
+			description: "Monthly bank service charge",
+			debitAmount: "1500.00",
+			creditAmount: "0.00",
+			referenceNo: "CHG-2026-0005",
+			glAccountId: financeAccountId("5010"),
+			status: "Posted",
+			isReconciled: true,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			bankAccountId: bankAccountId("Trust Fund Account"),
+			transactionDate: new Date("2026-05-18T00:00:00+08:00"),
+			transactionType: "POS Deposit",
+			description: "POS deposit consolidation",
+			debitAmount: "0.00",
+			creditAmount: "120000.00",
+			referenceNo: "DEP-2026-0002",
+			sourceDocumentType: "POS Deposit",
+			sourceDocumentNo: "POS-2026-0500",
+			status: "Posted",
+			isReconciled: false,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	const fundReleaseRows = await db
+		.insert(fundReleaseRecords)
+		.values([
+			{
+				referenceNo: "FR-2026-0001",
+				title: "Q1 Infrastructure Fund Release",
+				departmentName: "Engineering Office",
+				fiscalYear: "2026",
+				preparedBy: "Quanby Admin",
+				preparedByDesignation: "Treasury Officer",
+				approvedBy: "Quanby Admin",
+				status: "Released",
+				totalAmount: "1000000.00",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				releasedAt: new Date("2026-04-15T00:00:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				referenceNo: "FR-2026-0002",
+				title: "Health Programs Allotment",
+				departmentName: "Health Office",
+				fiscalYear: "2026",
+				preparedBy: "Quanby Admin",
+				preparedByDesignation: "Treasury Officer",
+				status: "Approved",
+				totalAmount: "500000.00",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				approvedAt: new Date("2026-05-20T00:00:00+08:00"),
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: fundReleaseRecords.id, referenceNo: fundReleaseRecords.referenceNo })
+
+	const fundReleaseId = (ref: string) =>
+		requireRow(
+			fundReleaseRows.find(row => row.referenceNo === ref),
+			`fund release ${ref}`
+		).id
+
+	await db.insert(fundReleaseLineItems).values([
+		{
+			recordId: fundReleaseId("FR-2026-0001"),
+			lineNo: 1,
+			accountCode: "1010",
+			particulars: "Road rehabilitation - General Fund allocation",
+			amount: "1000000.00",
+			quarter: "Q1",
+			fundSource: "General Fund",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			recordId: fundReleaseId("FR-2026-0002"),
+			lineNo: 1,
+			accountCode: "1012",
+			particulars: "Health programs - Trust Fund allocation",
+			amount: "500000.00",
+			quarter: "Q2",
+			fundSource: "Trust Fund",
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	const expenditureRows = await db
+		.insert(expenditureReportRecords)
+		.values([
+			{
+				referenceNo: "EXP-2026-0001",
+				title: "Q1 Infrastructure Expenditure Report",
+				departmentName: "Engineering Office",
+				fiscalYear: "2026",
+				preparedBy: "Quanby Admin",
+				preparedByDesignation: "Treasury Officer",
+				linkedFundReleaseRef: "FR-2026-0001",
+				status: "Released",
+				totalAmount: "600000.00",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: expenditureReportRecords.id, referenceNo: expenditureReportRecords.referenceNo })
+
+	const expenditureId = (ref: string) =>
+		requireRow(
+			expenditureRows.find(row => row.referenceNo === ref),
+			`expenditure ${ref}`
+		).id
+
+	await db.insert(expenditureReportLineItems).values([
+		{
+			recordId: expenditureId("EXP-2026-0001"),
+			lineNo: 1,
+			accountCode: "1010",
+			particulars: "Road rehabilitation - works completed",
+			amount: "600000.00",
+			quarter: "Q1",
+			fundSource: "General Fund",
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
 	await db.insert(securityEvents).values({
 		userId: superAdminId,
 		eventType: "seed_completed",
@@ -2130,8 +2630,8 @@ async function bootstrap() {
 			softwareName: "Quanby POS + Accounting",
 			softwareVersion: "1.0.0",
 			modules:
-				"Setup, Sales, Billing and Collections, Accounting Engine, Books, Reports, Audit, Backup and DR",
-			seededTables: 32,
+				"Setup, Sales, Billing and Collections, Treasury, Accounting Engine, Books, Reports, Audit, Backup and DR",
+			seededTables: 42,
 		},
 	})
 

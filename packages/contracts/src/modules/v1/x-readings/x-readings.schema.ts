@@ -1,0 +1,106 @@
+import { z } from "zod"
+
+const DateTimeStringSchema = z.string()
+const MoneyStringSchema = z.string()
+
+export const xReadingStatuses = ["generated", "reviewed"] as const
+export const XReadingStatusSchema = z.enum(xReadingStatuses)
+
+export const TenderBreakdownEntrySchema = z.object({
+	method: z.string(),
+	amount: MoneyStringSchema,
+})
+
+export const XReadingSchema = z.object({
+	id: z.number().int().positive(),
+	reportNo: z.string(),
+	shiftId: z.number().int().positive(),
+	shiftNo: z.string(),
+	terminalId: z.number().int().positive(),
+	terminalCode: z.string(),
+	branchId: z.number().int().positive(),
+	branchName: z.string(),
+	cashierId: z.string().nullable(),
+	cashierName: z.string().nullable(),
+	businessDate: DateTimeStringSchema,
+	periodStart: DateTimeStringSchema.nullable(),
+	periodEnd: DateTimeStringSchema.nullable(),
+	generatedById: z.string().nullable(),
+	generatedAt: DateTimeStringSchema,
+	fromReceiptNo: z.string().nullable(),
+	toReceiptNo: z.string().nullable(),
+	transactionCount: z.number().int(),
+	grossSales: MoneyStringSchema,
+	discounts: MoneyStringSchema,
+	voids: MoneyStringSchema,
+	refunds: MoneyStringSchema,
+	returns: MoneyStringSchema,
+	outputVat: MoneyStringSchema,
+	vatableSales: MoneyStringSchema,
+	vatExemptSales: MoneyStringSchema,
+	zeroRatedSales: MoneyStringSchema,
+	netSales: MoneyStringSchema,
+	tenderBreakdown: z.array(TenderBreakdownEntrySchema),
+	openingCash: MoneyStringSchema,
+	expectedCash: MoneyStringSchema,
+	declaredCash: MoneyStringSchema,
+	cashVariance: MoneyStringSchema,
+	cashierAccountability: MoneyStringSchema,
+	varianceNotes: z.string().nullable(),
+	annotations: z.string().nullable(),
+	status: XReadingStatusSchema,
+	reviewedById: z.string().nullable(),
+	reviewedAt: DateTimeStringSchema.nullable(),
+	printedAt: DateTimeStringSchema.nullable(),
+	exportedAt: DateTimeStringSchema.nullable(),
+})
+
+export const ListXReadingsSchema = z.object({
+	search: z.string().optional(),
+	status: XReadingStatusSchema.optional(),
+	terminalId: z.number().int().positive().optional(),
+	branchId: z.number().int().positive().optional(),
+	shiftId: z.number().int().positive().optional(),
+	businessDateFrom: z.string().optional(),
+	businessDateTo: z.string().optional(),
+})
+
+export const XReadingIdSchema = z.object({
+	id: z.number().int().positive(),
+})
+
+export const GenerateXReadingSchema = z.object({
+	terminalId: z.number().int().positive(),
+	shiftId: z.number().int().positive().optional(),
+	businessDate: z.string().optional(),
+	periodStart: z.string().optional(),
+	periodEnd: z.string().optional(),
+	declaredCash: z.number().min(0).optional(),
+	varianceNotes: z.string().optional(),
+	generatedById: z.string().optional(),
+})
+
+export const ReviewXReadingSchema = z.object({
+	id: z.number().int().positive(),
+	reviewedById: z.string().optional(),
+	annotations: z.string().optional(),
+})
+
+export const UpdateXReadingSchema = z.object({
+	id: z.number().int().positive(),
+	annotations: z.string().optional(),
+	varianceNotes: z.string().optional(),
+	actorById: z.string().optional(),
+})
+
+export const PrintXReadingSchema = z.object({
+	id: z.number().int().positive(),
+	actorById: z.string().optional(),
+})
+
+export const ExportXReadingSchema = z.object({
+	id: z.number().int().positive(),
+	actorById: z.string().optional(),
+})
+
+export type XReading = z.infer<typeof XReadingSchema>

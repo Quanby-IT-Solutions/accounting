@@ -224,3 +224,145 @@ test("Refund transactions can request, approve, and post", async ({ page }) => {
 	await expect(targetRow).toContainText("posted")
 	await expectNoRuntimeFailure(page)
 })
+
+test("Sales Return loads directly with seeded rows", async ({ page }) => {
+	await page.goto("/accounting/sales-return")
+	await expect(page.getByRole("heading", { name: "Sales Return" })).toBeVisible()
+	await expect(page.getByRole("button", { name: "Add Sales Return" })).toBeVisible()
+	await expect(page.getByPlaceholder("Search sales return records")).toBeVisible()
+	await expect(page.locator("tbody tr")).not.toHaveCount(0)
+	await expectNoRuntimeFailure(page)
+})
+
+test("Sales Return validates reason, quantity, and positive amount", async ({ page }) => {
+	await page.goto("/accounting/sales-return")
+	await page.getByRole("button", { name: "Add Sales Return" }).click()
+
+	await page.getByPlaceholder("Sales Invoice ID").fill("1")
+	await page.getByPlaceholder("Return Amount").fill("0")
+	await page.getByRole("button", { name: "Create Sales Return" }).click()
+	await expect(page.getByText("Return reason is required.")).toBeVisible()
+
+	await page.getByPlaceholder("Return Reason").fill("e2e invalid amount")
+	await page.getByRole("button", { name: "Create Sales Return" }).click()
+	await expect(page.getByText("Return amount must be positive.")).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})
+
+// Mutation round-trips hit a remote database, so allow generous waits on results.
+const MUTATION_TIMEOUT = 30_000
+
+test("Sales Return can request a return and expose the approval workflow", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/sales-return")
+	await page.getByRole("button", { name: "Add Sales Return" }).click()
+
+	await page.getByPlaceholder("Sales Invoice ID").fill("1")
+	await page.getByPlaceholder("Return Reason").fill("e2e return flow")
+	await page.getByPlaceholder("Item Condition (good, damaged, defective, expired)").fill("good")
+	await page.getByPlaceholder("Quantity Returned").fill("1")
+	await page.getByPlaceholder("Return Amount").fill("100")
+
+	await page.getByRole("button", { name: "Create Sales Return" }).click()
+
+	// Request persists as a pending return that exposes approve/reject actions; the
+	// approve -> post -> inventory/COGS reversal cycle is covered at the service layer.
+	const targetRow = page.locator("tbody tr", { hasText: "e2e return flow" }).first()
+	await expect(targetRow).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(targetRow).toContainText("pending", { timeout: MUTATION_TIMEOUT })
+	await expect(targetRow.getByRole("button", { name: "Approve" })).toBeVisible()
+	await expect(targetRow.getByRole("button", { name: "Reject" })).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})
+
+test("Sales Return blocks quantity beyond eligible amount", async ({ page }) => {
+	test.setTimeout(60_000)
+	await page.goto("/accounting/sales-return")
+	await page.getByRole("button", { name: "Add Sales Return" }).click()
+
+	await page.getByPlaceholder("Sales Invoice ID").fill("1")
+	await page.getByPlaceholder("Return Reason").fill("e2e over-quantity")
+	await page.getByPlaceholder("Item Condition (good, damaged, defective, expired)").fill("good")
+	await page.getByPlaceholder("Quantity Returned").fill("9999")
+	await page.getByPlaceholder("Return Amount").fill("100")
+
+	await page.getByRole("button", { name: "Create Sales Return" }).click()
+	// Backend rejects the over-quantity return; the form surfaces the error and no record is created.
+	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.locator("tbody tr", { hasText: "e2e over-quantity" })).toHaveCount(0)
+})
+
+test("X Reading loads directly with seeded rows", async ({ page }) => {
+	await page.goto("/accounting/x-reading")
+	await expect(page.getByRole("heading", { name: "End-of-Shift / X Reading" })).toBeVisible()
+	await expect(page.getByRole("button", { name: "Add X Reading" })).toBeVisible()
+	await expect(page.getByPlaceholder("Search x reading records")).toBeVisible()
+	await expect(page.locator("tbody tr")).not.toHaveCount(0)
+	await expectNoRuntimeFailure(page)
+})
+
+test("X Reading can be generated from terminal source transactions", async ({ page }) => {
+	test.setTimeout(60_000)
+	await page.goto("/accounting/x-reading")
+	await page.getByRole("button", { name: "Add X Reading" }).click()
+
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByRole("button", { name: "Generate X Reading" }).click()
+
+	// A successful generate closes the form without closing the day (no Z reading side effects).
+	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.locator("tbody").getByText("generated").first()).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})
+
+test("X Reading allows multiple readings for the same terminal/day", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/x-reading")
+
+	for (let index = 0; index < 2; index++) {
+		if (!(await page.getByPlaceholder("Terminal ID").isVisible())) {
+			await page.getByRole("button", { name: "Add X Reading" }).click()
+		}
+		await page.getByPlaceholder("Terminal ID").fill("1")
+		await page.getByRole("button", { name: "Generate X Reading" }).click()
+		// Each successful generate closes the form; wait for it before the next one.
+		await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	}
+
+	await expectNoRuntimeFailure(page)
+})
+
+test("X Reading requires variance reason beyond threshold", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/x-reading")
+	await page.getByRole("button", { name: "Add X Reading" }).click()
+
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByPlaceholder("Declared Cash (optional)").fill("100")
+	await page.getByRole("button", { name: "Generate X Reading" }).click()
+	// Declared cash differs from expected beyond the threshold with no reason: blocked, form stays open.
+	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeVisible()
+
+	await page.getByPlaceholder("Variance Notes").fill("e2e drawer short, recounted")
+	await page.getByRole("button", { name: "Generate X Reading" }).click()
+	// With a reason supplied the generate succeeds and the form closes.
+	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expectNoRuntimeFailure(page)
+})
+
+test("X Reading can be reviewed after generation", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/x-reading")
+	await page.getByRole("button", { name: "Add X Reading" }).click()
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByRole("button", { name: "Generate X Reading" }).click()
+	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+
+	const reviewButton = page.getByRole("button", { name: "Review" }).first()
+	await expect(reviewButton).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await reviewButton.click()
+
+	await expect(page.locator("tbody").getByText("reviewed").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expectNoRuntimeFailure(page)
+})

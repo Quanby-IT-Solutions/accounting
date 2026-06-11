@@ -1,30 +1,50 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import type { Route } from "next"
-import Link from "next/link"
-import {
-	CheckmarkCircle02Icon,
-	File01Icon,
-	Search01Icon,
-	TimeQuarterPassIcon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
+import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import {
+	useApproveSalesReturnMutation,
+	usePostSalesReturnMutation,
+	useRejectSalesReturnMutation,
+	useRequestSalesReturnMutation,
+	useSalesReturnQuery,
+	useSalesReturnsQuery,
+} from "@/features/sales-returns/api/use-sales-returns"
+import { authClient } from "@/services/better-auth/auth-client"
 
 const moduleSlug = "sales-return"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const statusTabs = ["all", "pending", "approved", "rejected", "posted"] as const
+const conditionOptions = ["good", "damaged", "defective", "expired"] as const
 
-function parseNumeric(value: string | undefined) {
+type FormState = {
+	salesInvoiceId: string
+	returnReason: string
+	itemCondition: string
+	quantityReturned: string
+	returnAmount: string
+	creditMemoRef: string
+	notes: string
+}
+
+const EMPTY_FORM: FormState = {
+	salesInvoiceId: "1",
+	returnReason: "",
+	itemCondition: "good",
+	quantityReturned: "1",
+	returnAmount: "100",
+	creditMemoRef: "",
+	notes: "",
+}
+
+function parseNumeric(value: string | number | undefined) {
 	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
 	return Number.isFinite(parsed) ? parsed : 0
 }
@@ -37,51 +57,48 @@ function formatCurrency(value: string | number | undefined) {
 	})}`
 }
 
-function formatNumber(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return amount.toLocaleString("en-PH")
-}
-
-function formatCellValue(value: string | undefined, format: AccountingColumnFormat = "text") {
+function formatDateTime(value: string | null) {
 	if (!value) return "-"
-	if (format === "currency") return formatCurrency(value)
-	if (format === "number") return formatNumber(value)
-	return value
+	const date = new Date(value)
+	if (date.getTime() <= 0) return "-"
+	return date.toLocaleString("en-PH")
 }
 
 function getStatusChipClass(status: string) {
-	const normalized = status.trim().toLowerCase()
-
-	if (["active", "paid", "posted", "generated", "completed"].includes(normalized)) {
-		return "bg-primary/10 text-primary"
-	}
-	if (["reviewed", "filed", "exported", "closed"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
-	}
-	if (["voided", "refunded", "failed", "archived"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
-	}
-
+	if (status === "posted") return "bg-emerald-100 text-emerald-700"
+	if (status === "approved") return "bg-sky-100 text-sky-700"
+	if (status === "pending") return "bg-amber-100 text-amber-700"
+	if (status === "rejected") return "bg-rose-100 text-rose-700"
 	return "bg-slate-100 text-slate-700"
-}
-
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
 }
 
 export default function SalesReturnPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState("All")
+	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
+	const [selectedId, setSelectedId] = useState<number | null>(null)
+	const [isCreateOpen, setIsCreateOpen] = useState(false)
+	const [formError, setFormError] = useState<string | null>(null)
+	const [actionError, setActionError] = useState<string | null>(null)
+	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
 
-	if (!accountingModule) {
-		return null
-	}
+	const listInput = useMemo(
+		() => ({
+			search: search.trim() || undefined,
+			approvalStatus: statusFilter === "all" ? undefined : statusFilter,
+		}),
+		[search, statusFilter]
+	)
+
+	const returnsQuery = useSalesReturnsQuery(listInput)
+	const detailQuery = useSalesReturnQuery(selectedId, typeof selectedId === "number")
+	const requestMutation = useRequestSalesReturnMutation()
+	const approveMutation = useApproveSalesReturnMutation()
+	const rejectMutation = useRejectSalesReturnMutation()
+	const postMutation = usePostSalesReturnMutation()
+
+	if (!accountingModule) return null
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -92,35 +109,6 @@ export default function SalesReturnPage() {
 		},
 		{ label: accountingModule.shortTitle },
 	]
-
-	const visibleRows = useMemo(() => {
-		const query = search.trim().toLowerCase()
-		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch = query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			return matchesSearch && matchesStatus
-		})
-	}, [search, statusFilter])
-
-	const metricValues = useMemo(
-		() =>
-			accountingModule.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = accountingModule.defaultRows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
-
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = accountingModule.defaultRows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
-
-				return { ...metric, value: accountingModule.defaultRows.length }
-			}),
-		[]
-	)
 
 	if (isPending) {
 		return (
@@ -140,6 +128,117 @@ export default function SalesReturnPage() {
 		)
 	}
 
+	const liveReturns = returnsQuery.data ?? []
+	const fallbackRows = accountingModule.defaultRows.map((row, index) => ({
+		id: -(index + 1),
+		returnNo: row.returnNo ?? `RET-SAMPLE-${String(index + 1).padStart(3, "0")}`,
+		salesInvoiceId: 1,
+		salesInvoiceLineId: null as number | null,
+		originalReceiptNo: row.originalOrSi ?? "OR-SAMPLE-000001",
+		originalSaleReference: row.originalOrSi ?? "TXN-SAMPLE-000001",
+		customerName: null as string | null,
+		terminalId: 1,
+		branchId: 1,
+		itemName: row.item ?? "Returned item",
+		quantitySold: row.quantity ?? "1",
+		quantityReturned: row.quantity ?? "1",
+		eligibleQuantity: "0",
+		itemCondition: "good" as const,
+		restock: true,
+		returnReason: row.reason ?? "Sample seeded row",
+		returnAmount: String(row.adjustmentAmount ?? "0"),
+		outputVatAmount: "0.00",
+		linkedRefundId: null as number | null,
+		linkedRefundRef: null as string | null,
+		creditMemoRef: row.refundLink ?? null,
+		requestedById: null as string | null,
+		approvedById: null as string | null,
+		approvalStatus: (String(row.status || "pending").toLowerCase() as
+			| "pending"
+			| "approved"
+			| "rejected"
+			| "posted"),
+		postingStatus: (String(row.status || "").toLowerCase() === "posted" ? "posted" : "unposted") as
+			| "posted"
+			| "unposted",
+		reversalJournalEntryId: null as number | null,
+		reversalJournalRef: null as string | null,
+		originalNetAmount: String(row.adjustmentAmount ?? "0"),
+		returnableAmount: "0.00",
+		notes: row.notes ?? "Sample seeded record",
+		createdAt: new Date().toISOString(),
+		returnedAt: new Date(0).toISOString(),
+	}))
+
+	const rows = liveReturns.length > 0 ? liveReturns : fallbackRows
+	const pendingCount = rows.filter(item => item.approvalStatus === "pending").length
+	const approvedCount = rows.filter(item => item.approvalStatus === "approved").length
+	const rejectedCount = rows.filter(item => item.approvalStatus === "rejected").length
+	const postedCount = rows.filter(item => item.approvalStatus === "posted").length
+
+	async function handleRequest() {
+		setFormError(null)
+		if (!formState.salesInvoiceId.trim()) {
+			setFormError("Original Sales Invoice ID is required.")
+			return
+		}
+		if (!formState.returnReason.trim()) {
+			setFormError("Return reason is required.")
+			return
+		}
+		if (parseNumeric(formState.quantityReturned) <= 0) {
+			setFormError("Returned quantity must be positive.")
+			return
+		}
+		if (parseNumeric(formState.returnAmount) <= 0) {
+			setFormError("Return amount must be positive.")
+			return
+		}
+
+		try {
+			await requestMutation.mutateAsync({
+				salesInvoiceId: Number(formState.salesInvoiceId),
+				returnReason: formState.returnReason.trim(),
+				itemCondition: formState.itemCondition as (typeof conditionOptions)[number],
+				quantityReturned: parseNumeric(formState.quantityReturned),
+				returnAmount: parseNumeric(formState.returnAmount),
+				creditMemoRef: formState.creditMemoRef.trim() || undefined,
+				notes: formState.notes.trim() || undefined,
+			})
+			setIsCreateOpen(false)
+			setFormState(EMPTY_FORM)
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Failed to request sales return.")
+		}
+	}
+
+	async function handleApprove(id: number) {
+		setActionError(null)
+		try {
+			await approveMutation.mutateAsync({ id })
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to approve sales return.")
+		}
+	}
+
+	async function handleReject(id: number) {
+		setActionError(null)
+		try {
+			await rejectMutation.mutateAsync({ id, reason: "Rejected from UI" })
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to reject sales return.")
+		}
+	}
+
+	async function handlePost(id: number) {
+		setActionError(null)
+		try {
+			await postMutation.mutateAsync({ id })
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to post sales return.")
+		}
+	}
+
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
@@ -147,32 +246,38 @@ export default function SalesReturnPage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{accountingModule.category}</Badge>
-					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
+					<Badge variant="default">Live API</Badge>
+					<Badge variant="outline">{rows.length} records</Badge>
 				</div>
 			}
 		>
 			<div className="space-y-4">
+				{actionError ? (
+					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{actionError}</p>
+				) : null}
 				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon}
-									className="size-5"
-								/>
-							}
-						/>
-					))}
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Pending</div>
+						<div className="mt-1 text-lg font-semibold">{pendingCount}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Approved</div>
+						<div className="mt-1 text-lg font-semibold">{approvedCount}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Rejected</div>
+						<div className="mt-1 text-lg font-semibold">{rejectedCount}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Posted</div>
+						<div className="mt-1 text-lg font-semibold">{postedCount}</div>
+					</div>
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex flex-wrap gap-2">
-							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
+							{statusTabs.map(status => (
 								<Button
 									key={status}
 									type="button"
@@ -180,55 +285,117 @@ export default function SalesReturnPage() {
 									size="sm"
 									onClick={() => setStatusFilter(status)}
 								>
-									{status}
+									{status === "all" ? "All" : status}
 								</Button>
 							))}
 						</div>
-						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
+						<div className="flex w-full gap-2 md:max-w-xl">
 							<Input
 								value={search}
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-								className="pl-9"
 							/>
+							<Button type="button" onClick={() => setIsCreateOpen(prev => !prev)}>
+								Add {accountingModule.shortTitle}
+							</Button>
 						</div>
 					</div>
 
 					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-[880px] text-sm">
+						<table className="w-full min-w-7xl text-sm">
 							<thead>
 								<tr className="border-b bg-muted/60 text-left">
-									{accountingModule.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
-									))}
+									<th className="px-3 py-2 font-semibold">Return Ref</th>
+									<th className="px-3 py-2 font-semibold">Original Sale</th>
+									<th className="px-3 py-2 font-semibold">Item</th>
+									<th className="px-3 py-2 font-semibold">Qty Sold / Returned</th>
+									<th className="px-3 py-2 font-semibold">Condition</th>
+									<th className="px-3 py-2 font-semibold">Restock</th>
+									<th className="px-3 py-2 font-semibold">Reason</th>
+									<th className="px-3 py-2 font-semibold">Adjustment</th>
+									<th className="px-3 py-2 font-semibold">Refund / Credit</th>
 									<th className="px-3 py-2 font-semibold">Status</th>
+									<th className="px-3 py-2 font-semibold">Reversal Journal</th>
+									<th className="px-3 py-2 font-semibold">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
-								{visibleRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{accountingModule.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">{formatCellValue(row[column.key], column.format)}</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">{formatCellValue(row[column.subKey])}</div>
-												) : null}
+								{rows.map(item => {
+									const isLive = item.id > 0
+									return (
+										<tr key={item.id} className="border-b last:border-0">
+											<td className="px-3 py-3 align-top">
+												<div className="font-medium">{item.returnNo}</div>
+												<div className="text-muted-foreground text-xs">Invoice #{item.salesInvoiceId}</div>
 											</td>
-										))}
-										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}>
-												{row.status}
-											</span>
-										</td>
-									</tr>
-								))}
-								{visibleRows.length === 0 ? (
+											<td className="px-3 py-3 align-top">
+												<div>{item.originalReceiptNo}</div>
+												<div className="text-muted-foreground text-xs">{item.originalSaleReference}</div>
+											</td>
+											<td className="px-3 py-3 align-top">{item.itemName}</td>
+											<td className="px-3 py-3 align-top">
+												{Number(item.quantitySold).toString()} / {Number(item.quantityReturned).toString()}
+											</td>
+											<td className="px-3 py-3 align-top capitalize">{item.itemCondition}</td>
+											<td className="px-3 py-3 align-top">{item.restock ? "Yes" : "No"}</td>
+											<td className="px-3 py-3 align-top">{item.returnReason}</td>
+											<td className="px-3 py-3 align-top">{formatCurrency(item.returnAmount)}</td>
+											<td className="px-3 py-3 align-top">{item.linkedRefundRef ?? item.creditMemoRef ?? "-"}</td>
+											<td className="px-3 py-3 align-top">
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.approvalStatus)}`}
+												>
+													{item.approvalStatus}
+												</span>
+											</td>
+											<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
+											<td className="px-3 py-3 align-top">
+												<div className="flex flex-wrap gap-2">
+													<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(item.id)}>
+														View
+													</Button>
+													{isLive && item.approvalStatus === "pending" ? (
+														<>
+															<Button
+																type="button"
+																size="sm"
+																variant="outline"
+																onClick={() => handleApprove(item.id)}
+																disabled={approveMutation.isPending}
+															>
+																Approve
+															</Button>
+															<Button
+																type="button"
+																size="sm"
+																variant="outline"
+																onClick={() => handleReject(item.id)}
+																disabled={rejectMutation.isPending}
+															>
+																Reject
+															</Button>
+														</>
+													) : null}
+													{isLive && item.approvalStatus === "approved" ? (
+														<Button
+															type="button"
+															size="sm"
+															variant="outline"
+															onClick={() => handlePost(item.id)}
+															disabled={postMutation.isPending}
+														>
+															Post
+														</Button>
+													) : null}
+												</div>
+											</td>
+										</tr>
+									)
+								})}
+								{rows.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={accountingModule.columns.length + 1}>
-											No records match the current filters.
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
+											No sales return records match current filters.
 										</td>
 									</tr>
 								) : null}
@@ -237,21 +404,110 @@ export default function SalesReturnPage() {
 					</div>
 				</div>
 
-				{accountingModule.linkedPages.length > 0 ? (
+				{isCreateOpen ? (
 					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{accountingModule.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="rounded-md border p-3 text-sm transition hover:bg-muted/60"
-								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? <div className="text-muted-foreground mt-1 text-xs">{link.note}</div> : null}
-								</Link>
-							))}
+						<h3 className="text-sm font-semibold">Request Sales Return</h3>
+						<div className="mt-3 grid gap-3 md:grid-cols-3">
+							<Input
+								value={formState.salesInvoiceId}
+								onChange={event => setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))}
+								placeholder="Sales Invoice ID"
+							/>
+							<Input
+								value={formState.returnReason}
+								onChange={event => setFormState(prev => ({ ...prev, returnReason: event.target.value }))}
+								placeholder="Return Reason"
+							/>
+							<Input
+								value={formState.itemCondition}
+								onChange={event => setFormState(prev => ({ ...prev, itemCondition: event.target.value }))}
+								placeholder="Item Condition (good, damaged, defective, expired)"
+							/>
+							<Input
+								value={formState.quantityReturned}
+								onChange={event => setFormState(prev => ({ ...prev, quantityReturned: event.target.value }))}
+								placeholder="Quantity Returned"
+							/>
+							<Input
+								value={formState.returnAmount}
+								onChange={event => setFormState(prev => ({ ...prev, returnAmount: event.target.value }))}
+								placeholder="Return Amount"
+							/>
+							<Input
+								value={formState.creditMemoRef}
+								onChange={event => setFormState(prev => ({ ...prev, creditMemoRef: event.target.value }))}
+								placeholder="Credit Memo Reference (optional)"
+							/>
+							<Input
+								value={formState.notes}
+								onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
+								placeholder="Notes"
+							/>
 						</div>
+						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
+						<div className="mt-3">
+							<Button type="button" onClick={handleRequest} disabled={requestMutation.isPending}>
+								Create Sales Return
+							</Button>
+						</div>
+					</div>
+				) : null}
+
+				{selectedId ? (
+					<div className="rounded-lg border bg-white p-4">
+						<h3 className="text-sm font-semibold">Sales Return Detail</h3>
+						{detailQuery.isLoading ? <p className="text-muted-foreground mt-2 text-sm">Loading detail...</p> : null}
+						{detailQuery.data ? (
+							<div className="mt-3 grid gap-3 md:grid-cols-3">
+								<div>
+									<div className="text-muted-foreground text-xs">Return Reference</div>
+									<div className="font-medium">{detailQuery.data.returnNo}</div>
+								</div>
+								<div>
+									<div className="text-muted-foreground text-xs">Original Receipt</div>
+									<div className="font-medium">{detailQuery.data.originalReceiptNo}</div>
+								</div>
+								<div>
+									<div className="text-muted-foreground text-xs">Item</div>
+									<div className="font-medium">{detailQuery.data.itemName}</div>
+								</div>
+								<div>
+									<div className="text-muted-foreground text-xs">Qty Sold / Returned</div>
+									<div className="font-medium">
+										{Number(detailQuery.data.quantitySold).toString()} /{" "}
+										{Number(detailQuery.data.quantityReturned).toString()}
+									</div>
+								</div>
+								<div>
+									<div className="text-muted-foreground text-xs">Condition / Restock</div>
+									<div className="font-medium capitalize">
+										{detailQuery.data.itemCondition} · {detailQuery.data.restock ? "Restocked" : "No restock"}
+									</div>
+								</div>
+								<div>
+									<div className="text-muted-foreground text-xs">Refund / Credit</div>
+									<div className="font-medium">
+										{detailQuery.data.linkedRefundRef ?? detailQuery.data.creditMemoRef ?? "-"}
+									</div>
+								</div>
+								<div>
+									<div className="text-muted-foreground text-xs">Reversal Journal Ref</div>
+									<div className="font-medium">{detailQuery.data.reversalJournalRef ?? "-"}</div>
+								</div>
+								<div>
+									<div className="text-muted-foreground text-xs">Status</div>
+									<div className="font-medium">{detailQuery.data.approvalStatus}</div>
+								</div>
+								<div>
+									<div className="text-muted-foreground text-xs">Posted At</div>
+									<div className="font-medium">{formatDateTime(detailQuery.data.returnedAt)}</div>
+								</div>
+								<div>
+									<div className="text-muted-foreground text-xs">Adjustment</div>
+									<div className="font-medium">{formatCurrency(detailQuery.data.returnAmount)}</div>
+								</div>
+							</div>
+						) : null}
 					</div>
 				) : null}
 			</div>

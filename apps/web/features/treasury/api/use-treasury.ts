@@ -18,6 +18,9 @@ export type TreasuryBankAccountUpdateInput = V1Inputs["treasuryBankAccounts"]["u
 export type TreasuryBankTransactionListInput = V1Inputs["treasuryBankTransactions"]["list"]
 export type TreasuryBankTransactionCreateInput = V1Inputs["treasuryBankTransactions"]["create"]
 export type TreasuryStatementImportInput = V1Inputs["treasuryBankTransactions"]["importStatement"]
+export type TreasuryTransferInput = V1Inputs["treasuryBankTransactions"]["createTransfer"]
+export type TreasuryReverseTransactionInput = V1Inputs["treasuryBankTransactions"]["reverse"]
+export type TreasuryTransactionType = TreasuryBankTransaction["transactionType"]
 
 export type TreasuryCashPositionInput = V1Inputs["treasuryCashPosition"]["get"]
 export type TreasuryReleaseUtilizationListInput = V1Inputs["treasuryReleaseUtilization"]["list"]
@@ -94,6 +97,33 @@ export function useImportTreasuryStatementMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(
 		orpc.treasuryBankTransactions.importStatement.mutationOptions({
+			onSuccess: async () => invalidateTreasuryQueries(queryClient),
+		})
+	)
+}
+
+export function useCreateTreasuryTransferMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.treasuryBankTransactions.createTransfer.mutationOptions({
+			onSuccess: async () => invalidateTreasuryQueries(queryClient),
+		})
+	)
+}
+
+export function useReverseTreasuryTransactionMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.treasuryBankTransactions.reverse.mutationOptions({
+			onSuccess: async () => invalidateTreasuryQueries(queryClient),
+		})
+	)
+}
+
+export function useDeleteTreasuryTransactionMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.treasuryBankTransactions.delete.mutationOptions({
 			onSuccess: async () => invalidateTreasuryQueries(queryClient),
 		})
 	)
