@@ -210,7 +210,14 @@ export default function GeneralLedgerPage() {
 								onValueChange={value => setAccountId(value ? Number(value) : null)}
 							>
 								<SelectTrigger>
-									<SelectValue placeholder="Select an account" />
+									<SelectValue>
+										{(() => {
+											const account = accounts.find(a => a.id === accountId)
+											return account
+												? `${account.accountCode} — ${account.title}`
+												: "Select an account"
+										})()}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									{accounts.map(account => (
@@ -228,7 +235,12 @@ export default function GeneralLedgerPage() {
 								onValueChange={value => setPeriodId(value === "all" ? null : Number(value))}
 							>
 								<SelectTrigger>
-									<SelectValue placeholder="All periods" />
+									<SelectValue>
+										{(() => {
+											const period = periods.find(p => p.id === periodId)
+											return period ? `${period.label} (${period.fiscalYear})` : "All periods"
+										})()}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="all">All periods</SelectItem>
@@ -242,9 +254,9 @@ export default function GeneralLedgerPage() {
 						</div>
 						<div>
 							<label className="text-muted-foreground mb-1 block text-xs font-medium">Source module</label>
-							<Select value={sourceModule} onValueChange={setSourceModule}>
+							<Select value={sourceModule} onValueChange={value => setSourceModule(value ?? "")}>
 								<SelectTrigger>
-									<SelectValue placeholder="All sources" />
+									<SelectValue>{sourceModule === "all" ? "All sources" : sourceModule}</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="all">All sources</SelectItem>

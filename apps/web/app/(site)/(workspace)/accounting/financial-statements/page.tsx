@@ -322,7 +322,14 @@ export default function FinancialStatementsPage() {
 								onValueChange={value => setPeriodId(value ? Number(value) : null)}
 							>
 								<SelectTrigger>
-									<SelectValue placeholder="Select a period" />
+									<SelectValue>
+										{(() => {
+											const period = periods.find(p => p.id === periodId)
+											return period
+												? `${period.label} (${period.fiscalYear})`
+												: "Select a period"
+										})()}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									{periods.map(period => (
@@ -342,7 +349,12 @@ export default function FinancialStatementsPage() {
 								onValueChange={value => setComparativePeriodId(value === "none" ? null : Number(value))}
 							>
 								<SelectTrigger>
-									<SelectValue placeholder="No comparison" />
+									<SelectValue>
+										{(() => {
+											const period = periods.find(p => p.id === comparativePeriodId)
+											return period ? `${period.label} (${period.fiscalYear})` : "No comparison"
+										})()}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="none">No comparison</SelectItem>
