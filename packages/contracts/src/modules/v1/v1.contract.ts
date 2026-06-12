@@ -99,6 +99,7 @@ import { usersContract } from "./users/users.contract.js"
 import { voidTransactionsContract } from "./void-transactions/void-transactions.contract.js"
 import { xReadingsContract } from "./x-readings/x-readings.contract.js"
 import { zReadingsContract } from "./z-readings/z-readings.contract.js"
+import { accountsPayableContract } from "./accounts-payable-ap/accounts-payable-ap.contract.js"
 
 /**
  * V1 contract router (versioned paths: /v1/todos, /v1/health, /v1/users)
@@ -138,6 +139,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		salesReturns: salesReturnsContract,
 		xReadings: xReadingsContract,
 		zReadings: zReadingsContract,
+		accountsPayable: accountsPayableContract,
 		departments: departmentsContract,
 		items: itemsContract,
 		budgetProposals: budgetProposalsContract,

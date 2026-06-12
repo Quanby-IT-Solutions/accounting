@@ -1,0 +1,212 @@
+import { z } from "zod"
+
+const DateTimeStringSchema = z.string()
+const MoneyStringSchema = z.string()
+
+export const apPurchaseOrderStatuses = ["draft", "approved", "closed", "cancelled"] as const
+export const ApPurchaseOrderStatusSchema = z.enum(apPurchaseOrderStatuses)
+
+export const apInvoiceApprovals = ["pending", "approved", "disputed", "cancelled"] as const
+export const ApInvoiceApprovalSchema = z.enum(apInvoiceApprovals)
+
+export const apInvoiceDiscrepancies = ["none", "quantity", "price", "tax", "missing_receipt", "duplicate"] as const
+export const ApInvoiceDiscrepancySchema = z.enum(apInvoiceDiscrepancies)
+
+export const apPostingStatuses = ["unposted", "posted", "reversed"] as const
+export const ApPostingStatusSchema = z.enum(apPostingStatuses)
+
+export const apVoucherStatuses = ["draft", "approved", "paid", "cancelled", "reversed"] as const
+export const ApVoucherStatusSchema = z.enum(apVoucherStatuses)
+
+// ── Purchase Orders ──────────────────────────────────────────────────────────
+
+export const ApLineSchema = z.object({
+	id: z.number().int().positive(),
+	lineNo: z.number().int(),
+	description: z.string(),
+	quantity: MoneyStringSchema,
+	unitCost: MoneyStringSchema,
+	taxAmount: MoneyStringSchema,
+	lineTotal: MoneyStringSchema,
+})
+
+export const ApPurchaseOrderSchema = z.object({
+	id: z.number().int().positive(),
+	poNo: z.string(),
+	supplierId: z.number().int().positive().nullable(),
+	supplierName: z.string().nullable(),
+	supplierTin: z.string().nullable(),
+	poDate: DateTimeStringSchema,
+	expectedDelivery: DateTimeStringSchema.nullable(),
+	status: ApPurchaseOrderStatusSchema,
+	grossAmount: MoneyStringSchema,
+	taxAmount: MoneyStringSchema,
+	totalAmount: MoneyStringSchema,
+	notes: z.string().nullable(),
+	lineCount: z.number().int(),
+	lines: z.array(ApLineSchema),
+	createdAt: DateTimeStringSchema,
+})
+
+export const CreateApLineSchema = z.object({
+	description: z.string().min(1),
+	quantity: z.number().positive(),
+	unitCost: z.number().min(0),
+	taxAmount: z.number().min(0).optional(),
+})
+
+export const CreateApPurchaseOrderSchema = z.object({
+	supplierId: z.number().int().positive(),
+	poDate: z.string().optional(),
+	expectedDelivery: z.string().optional(),
+	notes: z.string().optional(),
+	lines: z.array(CreateApLineSchema).min(1),
+	createdById: z.string().optional(),
+})
+
+export const ApPurchaseOrderIdSchema = z.object({ id: z.number().int().positive() })
+
+export const ApprovePurchaseOrderSchema = z.object({
+	id: z.number().int().positive(),
+	actorById: z.string().optional(),
+})
+
+export const ListApPurchaseOrdersSchema = z.object({
+	search: z.string().optional(),
+	status: ApPurchaseOrderStatusSchema.optional(),
+	supplierId: z.number().int().positive().optional(),
+})
+
+// ── Supplier Invoices ────────────────────────────────────────────────────────
+
+export const ApSupplierInvoiceSchema = z.object({
+	id: z.number().int().positive(),
+	invoiceNo: z.string(),
+	supplierId: z.number().int().positive().nullable(),
+	supplierName: z.string().nullable(),
+	supplierTin: z.string().nullable(),
+	invoiceDate: DateTimeStringSchema,
+	dueDate: DateTimeStringSchema.nullable(),
+	purchaseOrderId: z.number().int().positive().nullable(),
+	purchaseOrderNo: z.string().nullable(),
+	hasReceipt: z.boolean(),
+	grossAmount: MoneyStringSchema,
+	taxAmount: MoneyStringSchema,
+	totalAmount: MoneyStringSchema,
+	amountPaid: MoneyStringSchema,
+	balanceDue: MoneyStringSchema,
+	discrepancyStatus: ApInvoiceDiscrepancySchema,
+	discrepancyNotes: z.string().nullable(),
+	approvalStatus: ApInvoiceApprovalSchema,
+	postingStatus: ApPostingStatusSchema,
+	journalEntryId: z.number().int().positive().nullable(),
+	journalEntryRef: z.string().nullable(),
+	notes: z.string().nullable(),
+	lineCount: z.number().int(),
+	lines: z.array(ApLineSchema),
+	createdAt: DateTimeStringSchema,
+})
+
+export const CreateApSupplierInvoiceSchema = z.object({
+	supplierId: z.number().int().positive(),
+	invoiceNo: z.string().min(1),
+	invoiceDate: z.string().optional(),
+	dueDate: z.string().optional(),
+	purchaseOrderId: z.number().int().positive().optional(),
+	hasReceipt: z.boolean().optional(),
+	lines: z.array(CreateApLineSchema).min(1),
+	// Override the PO-tolerance / discrepancy block when a discrepancy is intentional.
+	approveDiscrepancy: z.boolean().optional(),
+	// Approve and post the invoice to the ledger in the same call when clean.
+	autoPost: z.boolean().optional(),
+	notes: z.string().optional(),
+	createdById: z.string().optional(),
+})
+
+export const ApSupplierInvoiceIdSchema = z.object({ id: z.number().int().positive() })
+
+export const ApproveSupplierInvoiceSchema = z.object({
+	id: z.number().int().positive(),
+	actorById: z.string().optional(),
+})
+
+export const DisputeSupplierInvoiceSchema = z.object({
+	id: z.number().int().positive(),
+	reason: z.string().optional(),
+	actorById: z.string().optional(),
+})
+
+export const PostSupplierInvoiceSchema = z.object({
+	id: z.number().int().positive(),
+	actorById: z.string().optional(),
+})
+
+export const CancelSupplierInvoiceSchema = z.object({
+	id: z.number().int().positive(),
+	reason: z.string().optional(),
+	actorById: z.string().optional(),
+})
+
+export const ListApSupplierInvoicesSchema = z.object({
+	search: z.string().optional(),
+	approvalStatus: ApInvoiceApprovalSchema.optional(),
+	postingStatus: ApPostingStatusSchema.optional(),
+	discrepancyStatus: ApInvoiceDiscrepancySchema.optional(),
+	supplierId: z.number().int().positive().optional(),
+})
+
+// ── Vouchers / Payments ──────────────────────────────────────────────────────
+
+export const ApVoucherSchema = z.object({
+	id: z.number().int().positive(),
+	voucherNo: z.string(),
+	supplierInvoiceId: z.number().int().positive(),
+	supplierInvoiceNo: z.string(),
+	supplierName: z.string().nullable(),
+	amount: MoneyStringSchema,
+	status: ApVoucherStatusSchema,
+	paymentMethod: z.string().nullable(),
+	paymentReference: z.string().nullable(),
+	voucherJournalRef: z.string().nullable(),
+	paymentJournalRef: z.string().nullable(),
+	paidAt: DateTimeStringSchema.nullable(),
+	notes: z.string().nullable(),
+	createdAt: DateTimeStringSchema,
+})
+
+export const CreateApVoucherSchema = z.object({
+	supplierInvoiceId: z.number().int().positive(),
+	amount: z.number().positive().optional(),
+	paymentMethod: z.string().optional(),
+	paymentReference: z.string().optional(),
+	// Post the disbursement payment (AP control -> cash/bank) immediately on creation.
+	payImmediately: z.boolean().optional(),
+	notes: z.string().optional(),
+	actorById: z.string().optional(),
+})
+
+export const ApVoucherIdSchema = z.object({ id: z.number().int().positive() })
+
+export const PayApVoucherSchema = z.object({
+	id: z.number().int().positive(),
+	amount: z.number().positive().optional(),
+	paymentMethod: z.string().optional(),
+	paymentReference: z.string().optional(),
+	actorById: z.string().optional(),
+})
+
+export const ReverseApVoucherSchema = z.object({
+	id: z.number().int().positive(),
+	reason: z.string().optional(),
+	actorById: z.string().optional(),
+})
+
+export const ListApVouchersSchema = z.object({
+	search: z.string().optional(),
+	status: ApVoucherStatusSchema.optional(),
+	supplierInvoiceId: z.number().int().positive().optional(),
+})
+
+export type ApPurchaseOrder = z.infer<typeof ApPurchaseOrderSchema>
+export type ApSupplierInvoice = z.infer<typeof ApSupplierInvoiceSchema>
+export type ApVoucher = z.infer<typeof ApVoucherSchema>

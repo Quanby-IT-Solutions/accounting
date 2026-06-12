@@ -78,6 +78,34 @@ export const salesReturnConditionEnum = pgEnum("sales_return_condition", [
 export const shiftStatusEnum = pgEnum("shift_status", ["open", "closed", "approved"])
 export const xReadingStatusEnum = pgEnum("x_reading_status", ["generated", "reviewed"])
 export const zReadingStatusEnum = pgEnum("z_reading_status", ["closed", "reviewed", "filed", "voided"])
+export const apPurchaseOrderStatusEnum = pgEnum("ap_purchase_order_status", [
+	"draft",
+	"approved",
+	"closed",
+	"cancelled",
+])
+export const apInvoiceApprovalEnum = pgEnum("ap_invoice_approval", [
+	"pending",
+	"approved",
+	"disputed",
+	"cancelled",
+])
+export const apInvoiceDiscrepancyEnum = pgEnum("ap_invoice_discrepancy", [
+	"none",
+	"quantity",
+	"price",
+	"tax",
+	"missing_receipt",
+	"duplicate",
+])
+export const apPostingStatusEnum = pgEnum("ap_posting_status", ["unposted", "posted", "reversed"])
+export const apVoucherStatusEnum = pgEnum("ap_voucher_status", [
+	"draft",
+	"approved",
+	"paid",
+	"cancelled",
+	"reversed",
+])
 export const reportStatusEnum = pgEnum("report_status", [
 	"draft",
 	"generated",
@@ -1114,6 +1142,132 @@ export const apPayments = createTable(
 		index("ap_payments_invoice_idx").on(t.invoiceId),
 		index("ap_payments_date_idx").on(t.paymentDate),
 	]
+)
+
+// ============================================================================
+// ACCOUNTS PAYABLE: PO -> SUPPLIER INVOICE -> VOUCHER -> PAYMENT
+// ============================================================================
+
+export const apPurchaseOrders = createTable(
+	"ap_purchase_orders",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "set null" }),
+		poNo: t.text("po_no").notNull().unique(),
+		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+		poDate: t.timestamp("po_date", { mode: "date" }).defaultNow().notNull(),
+		expectedDelivery: t.timestamp("expected_delivery", { mode: "date" }),
+		status: apPurchaseOrderStatusEnum("status").notNull().default("draft"),
+		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		notes: t.text("notes"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("ap_po_supplier_idx").on(t.supplierId), index("ap_po_status_idx").on(t.status)]
+)
+
+export const apPurchaseOrderLines = createTable(
+	"ap_purchase_order_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		purchaseOrderId: t
+			.integer("purchase_order_id")
+			.notNull()
+			.references(() => apPurchaseOrders.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		description: t.text("description").notNull(),
+		quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("0"),
+		unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
+		taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [uniqueIndex("ap_po_lines_po_line_idx").on(t.purchaseOrderId, t.lineNo)]
+)
+
+export const apSupplierInvoices = createTable(
+	"ap_supplier_invoices",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "set null" }),
+		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+		invoiceNo: t.text("invoice_no").notNull(),
+		invoiceDate: t.timestamp("invoice_date", { mode: "date" }).defaultNow().notNull(),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		purchaseOrderId: t
+			.integer("purchase_order_id")
+			.references(() => apPurchaseOrders.id, { onDelete: "set null" }),
+		hasReceipt: t.boolean("has_receipt").notNull().default(true),
+		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
+		balanceDue: t.numeric("balance_due", { precision: 16, scale: 2 }).notNull().default("0"),
+		discrepancyStatus: apInvoiceDiscrepancyEnum("discrepancy_status").notNull().default("none"),
+		discrepancyNotes: t.text("discrepancy_notes"),
+		approvalStatus: apInvoiceApprovalEnum("approval_status").notNull().default("pending"),
+		postingStatus: apPostingStatusEnum("posting_status").notNull().default("unposted"),
+		journalEntryId: t.integer("journal_entry_id"),
+		reversalJournalEntryId: t.integer("reversal_journal_entry_id"),
+		notes: t.text("notes"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ap_si_supplier_idx").on(t.supplierId),
+		index("ap_si_approval_idx").on(t.approvalStatus),
+		index("ap_si_supplier_invoiceno_idx").on(t.supplierId, t.invoiceNo),
+	]
+)
+
+export const apSupplierInvoiceLines = createTable(
+	"ap_supplier_invoice_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		supplierInvoiceId: t
+			.integer("supplier_invoice_id")
+			.notNull()
+			.references(() => apSupplierInvoices.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull().default(1),
+		description: t.text("description").notNull(),
+		quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("0"),
+		unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
+		taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
+		matchedPoLineId: t.integer("matched_po_line_id"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [uniqueIndex("ap_si_lines_invoice_line_idx").on(t.supplierInvoiceId, t.lineNo)]
+)
+
+export const apVouchers = createTable(
+	"ap_vouchers",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "set null" }),
+		voucherNo: t.text("voucher_no").notNull().unique(),
+		supplierInvoiceId: t
+			.integer("supplier_invoice_id")
+			.notNull()
+			.references(() => apSupplierInvoices.id, { onDelete: "restrict" }),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		status: apVoucherStatusEnum("status").notNull().default("draft"),
+		paymentMethod: t.text("payment_method"),
+		paymentReference: t.text("payment_reference"),
+		voucherJournalEntryId: t.integer("voucher_journal_entry_id"),
+		paymentJournalEntryId: t.integer("payment_journal_entry_id"),
+		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+		paidAt: t.timestamp("paid_at", { mode: "date" }),
+		notes: t.text("notes"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("ap_vouchers_invoice_idx").on(t.supplierInvoiceId), index("ap_vouchers_status_idx").on(t.status)]
 )
 
 export const arInvoices = createTable(
@@ -2426,6 +2580,11 @@ export const schema = Object.assign(
 		shiftStatusEnum,
 		xReadingStatusEnum,
 		zReadingStatusEnum,
+		apPurchaseOrderStatusEnum,
+		apInvoiceApprovalEnum,
+		apInvoiceDiscrepancyEnum,
+		apPostingStatusEnum,
+		apVoucherStatusEnum,
 		reportStatusEnum,
 		backupStatusEnum,
 		branchStatusEnum,
@@ -2472,6 +2631,11 @@ export const schema = Object.assign(
 		apInvoices,
 		apInvoiceLines,
 		apPayments,
+		apPurchaseOrders,
+		apPurchaseOrderLines,
+		apSupplierInvoices,
+		apSupplierInvoiceLines,
+		apVouchers,
 		arInvoices,
 		arInvoiceLines,
 		arPayments,

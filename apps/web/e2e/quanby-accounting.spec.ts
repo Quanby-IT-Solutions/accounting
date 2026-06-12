@@ -458,3 +458,123 @@ test("Z Reading locks included transactions on close", async ({ page }) => {
 	})
 	await expectNoRuntimeFailure(page)
 })
+
+// Unique-per-run supplier invoice numbers so AP create tests are re-runnable without a reseed.
+const AP_RUN_TAG = Date.now()
+function uniqueInvoiceNo(suffix: string) {
+	return `E2E-${AP_RUN_TAG}-${suffix}`
+}
+
+test("Accounts Payable loads purchase orders, invoices, and vouchers", async ({ page }) => {
+	await page.goto("/accounting/accounts-payable")
+	await expect(page.getByRole("heading", { name: "Accounts Payable" })).toBeVisible()
+	await expect(page.getByRole("button", { name: "Purchase Orders", exact: true })).toBeVisible()
+	await expect(page.getByRole("button", { name: "Add Purchase Order" })).toBeVisible()
+	await expect(page.getByPlaceholder("Search accounts payable records")).toBeVisible()
+	await expect(page.locator("tbody tr")).not.toHaveCount(0)
+	await expectNoRuntimeFailure(page)
+})
+
+test("Accounts Payable can create a purchase order", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/accounts-payable")
+	await page.getByRole("button", { name: "Add Purchase Order" }).click()
+
+	await page.getByPlaceholder("Supplier ID").fill("1")
+	await page.getByPlaceholder("Line Description").fill("e2e PO supplies")
+	await page.getByPlaceholder("Quantity").fill("5")
+	await page.getByPlaceholder("Unit Cost").fill("500")
+	await page.getByPlaceholder("Tax Amount").fill("300")
+	await page.getByRole("button", { name: "Create Purchase Order" }).click()
+
+	await expect(page.getByRole("button", { name: "Create Purchase Order" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.locator("tbody").getByText("draft").first()).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})
+
+test("Accounts Payable can create and post a supplier invoice", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/accounts-payable")
+	await page.getByRole("button", { name: "Supplier Invoices", exact: true }).click()
+	await page.getByRole("button", { name: "Add Supplier Invoice" }).click()
+
+	await page.getByPlaceholder("Supplier ID").fill("1")
+	await page.getByPlaceholder("Supplier Invoice No").fill(uniqueInvoiceNo("post"))
+	await page.getByPlaceholder("Line Description").fill("e2e clean item")
+	await page.getByPlaceholder("Quantity").fill("2")
+	await page.getByPlaceholder("Unit Cost").fill("500")
+	await page.getByPlaceholder("Tax Amount").fill("120")
+	await page.getByRole("button", { name: "Create & Post Invoice" }).click()
+
+	// Clean invoice approves + posts to the ledger in one call; the form closes on success.
+	await expect(page.getByRole("button", { name: "Create & Post Invoice" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.locator("tbody").getByText("posted").first()).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})
+
+test("Accounts Payable blocks an invoice that exceeds PO tolerance", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/accounts-payable")
+	await page.getByRole("button", { name: "Supplier Invoices", exact: true }).click()
+	await page.getByRole("button", { name: "Add Supplier Invoice" }).click()
+
+	await page.getByPlaceholder("Supplier ID").fill("1")
+	await page.getByPlaceholder("Supplier Invoice No").fill(uniqueInvoiceNo("disc"))
+	await page.getByPlaceholder("Matched PO ID (optional)").fill("1")
+	await page.getByPlaceholder("Line Description").fill("e2e over tolerance")
+	await page.getByPlaceholder("Quantity").fill("100")
+	await page.getByPlaceholder("Unit Cost").fill("1000")
+	await page.getByPlaceholder("Tax Amount").fill("0")
+	await page.getByRole("button", { name: "Create Supplier Invoice" }).click()
+
+	// Matched invoice far exceeds the PO without an override -> blocked, form stays open.
+	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Create Supplier Invoice" })).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})
+
+test("Accounts Payable blocks a duplicate supplier invoice number", async ({ page }) => {
+	test.setTimeout(90_000)
+	const dupNo = uniqueInvoiceNo("dup")
+	await page.goto("/accounting/accounts-payable")
+	await page.getByRole("button", { name: "Supplier Invoices", exact: true }).click()
+
+	// First invoice with the number succeeds.
+	await page.getByRole("button", { name: "Add Supplier Invoice" }).click()
+	await page.getByPlaceholder("Supplier ID").fill("1")
+	await page.getByPlaceholder("Supplier Invoice No").fill(dupNo)
+	await page.getByPlaceholder("Line Description").fill("e2e dup base")
+	await page.getByPlaceholder("Quantity").fill("1")
+	await page.getByPlaceholder("Unit Cost").fill("100")
+	await page.getByPlaceholder("Tax Amount").fill("0")
+	await page.getByRole("button", { name: "Create Supplier Invoice" }).click()
+	await expect(page.getByRole("button", { name: "Create Supplier Invoice" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+
+	// Re-using the same supplier invoice number is blocked.
+	await page.getByRole("button", { name: "Add Supplier Invoice" }).click()
+	await page.getByPlaceholder("Supplier ID").fill("1")
+	await page.getByPlaceholder("Supplier Invoice No").fill(dupNo)
+	await page.getByPlaceholder("Line Description").fill("e2e dup repeat")
+	await page.getByPlaceholder("Quantity").fill("1")
+	await page.getByPlaceholder("Unit Cost").fill("100")
+	await page.getByRole("button", { name: "Create Supplier Invoice" }).click()
+	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expectNoRuntimeFailure(page)
+})
+
+test("Accounts Payable can disburse a voucher and post the payment", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/accounts-payable")
+	await page.getByRole("button", { name: "Vouchers", exact: true }).click()
+	await page.getByRole("button", { name: "Add Voucher" }).click()
+
+	// Seeded invoice #1 is approved + posted with an open balance; pay part of it.
+	await page.getByPlaceholder("Supplier Invoice ID").fill("1")
+	await page.getByPlaceholder("Amount (optional)").fill("1000")
+	await page.getByPlaceholder("Payment Reference").fill("e2e-disbursement")
+	await page.getByRole("button", { name: "Create & Pay Voucher" }).click()
+
+	await expect(page.getByRole("button", { name: "Create & Pay Voucher" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.locator("tbody").getByText("paid").first()).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})

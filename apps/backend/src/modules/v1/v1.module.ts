@@ -40,6 +40,7 @@ import { UsersModule } from "./users/users.module"
 import { VoidTransactionsModule } from "./void-transactions/void-transactions.module"
 import { XReadingsModule } from "./x-readings/x-readings.module"
 import { ZReadingsModule } from "./z-readings/z-readings.module"
+import { AccountsPayableApModule } from "./accounts-payable-ap/accounts-payable-ap.module"
 
 @Module({
 	imports: [
@@ -72,6 +73,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		SalesReturnsModule,
 		XReadingsModule,
 		ZReadingsModule,
+		AccountsPayableApModule,
 		SecurityEventsModule,
 		SalesInvoiceOfficialReceiptModule,
 		DiscountsModule,

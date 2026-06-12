@@ -1,0 +1,133 @@
+import { oc } from "@orpc/contract"
+import { z } from "zod"
+
+import {
+	ApprovePurchaseOrderSchema,
+	ApproveSupplierInvoiceSchema,
+	ApPurchaseOrderIdSchema,
+	ApPurchaseOrderSchema,
+	ApSupplierInvoiceIdSchema,
+	ApSupplierInvoiceSchema,
+	ApVoucherIdSchema,
+	ApVoucherSchema,
+	CancelSupplierInvoiceSchema,
+	CreateApPurchaseOrderSchema,
+	CreateApSupplierInvoiceSchema,
+	CreateApVoucherSchema,
+	DisputeSupplierInvoiceSchema,
+	ListApPurchaseOrdersSchema,
+	ListApSupplierInvoicesSchema,
+	ListApVouchersSchema,
+	PayApVoucherSchema,
+	PostSupplierInvoiceSchema,
+	ReverseApVoucherSchema,
+} from "./accounts-payable-ap.schema.js"
+
+const AP_TAG = "Accounts Payable"
+
+export const accountsPayableContract = {
+	// Purchase orders
+	listPurchaseOrders: oc
+		.route({ method: "GET", path: "/ap/purchase-orders", summary: "List AP purchase orders", tags: [AP_TAG] })
+		.input(ListApPurchaseOrdersSchema.optional())
+		.output(z.array(ApPurchaseOrderSchema)),
+
+	getPurchaseOrder: oc
+		.route({ method: "GET", path: "/ap/purchase-orders/{id}", summary: "Get AP purchase order", tags: [AP_TAG] })
+		.input(ApPurchaseOrderIdSchema)
+		.output(ApPurchaseOrderSchema),
+
+	createPurchaseOrder: oc
+		.route({ method: "POST", path: "/ap/purchase-orders", summary: "Create a purchase order", tags: [AP_TAG] })
+		.input(CreateApPurchaseOrderSchema)
+		.output(ApPurchaseOrderSchema),
+
+	approvePurchaseOrder: oc
+		.route({ method: "POST", path: "/ap/purchase-orders/{id}/approve", summary: "Approve a purchase order", tags: [AP_TAG] })
+		.input(ApprovePurchaseOrderSchema)
+		.output(ApPurchaseOrderSchema),
+
+	// Supplier invoices
+	listInvoices: oc
+		.route({ method: "GET", path: "/ap/supplier-invoices", summary: "List supplier invoices", tags: [AP_TAG] })
+		.input(ListApSupplierInvoicesSchema.optional())
+		.output(z.array(ApSupplierInvoiceSchema)),
+
+	getInvoice: oc
+		.route({ method: "GET", path: "/ap/supplier-invoices/{id}", summary: "Get supplier invoice", tags: [AP_TAG] })
+		.input(ApSupplierInvoiceIdSchema)
+		.output(ApSupplierInvoiceSchema),
+
+	createInvoice: oc
+		.route({
+			method: "POST",
+			path: "/ap/supplier-invoices",
+			summary: "Create a supplier invoice (matches PO, detects discrepancies, optional post)",
+			tags: [AP_TAG],
+		})
+		.input(CreateApSupplierInvoiceSchema)
+		.output(ApSupplierInvoiceSchema),
+
+	approveInvoice: oc
+		.route({ method: "POST", path: "/ap/supplier-invoices/{id}/approve", summary: "Approve a supplier invoice", tags: [AP_TAG] })
+		.input(ApproveSupplierInvoiceSchema)
+		.output(ApSupplierInvoiceSchema),
+
+	disputeInvoice: oc
+		.route({ method: "POST", path: "/ap/supplier-invoices/{id}/dispute", summary: "Dispute a supplier invoice", tags: [AP_TAG] })
+		.input(DisputeSupplierInvoiceSchema)
+		.output(ApSupplierInvoiceSchema),
+
+	postInvoice: oc
+		.route({
+			method: "POST",
+			path: "/ap/supplier-invoices/{id}/post",
+			summary: "Post AP invoice to inventory/expense, input tax, and AP control",
+			tags: [AP_TAG],
+		})
+		.input(PostSupplierInvoiceSchema)
+		.output(ApSupplierInvoiceSchema),
+
+	cancelInvoice: oc
+		.route({
+			method: "POST",
+			path: "/ap/supplier-invoices/{id}/cancel",
+			summary: "Cancel / reverse a supplier invoice",
+			tags: [AP_TAG],
+		})
+		.input(CancelSupplierInvoiceSchema)
+		.output(ApSupplierInvoiceSchema),
+
+	// Vouchers / payments
+	listVouchers: oc
+		.route({ method: "GET", path: "/ap/vouchers", summary: "List disbursement vouchers", tags: [AP_TAG] })
+		.input(ListApVouchersSchema.optional())
+		.output(z.array(ApVoucherSchema)),
+
+	createVoucher: oc
+		.route({
+			method: "POST",
+			path: "/ap/vouchers",
+			summary: "Create a disbursement voucher from an approved invoice (optional immediate payment)",
+			tags: [AP_TAG],
+		})
+		.input(CreateApVoucherSchema)
+		.output(ApVoucherSchema),
+
+	payVoucher: oc
+		.route({
+			method: "POST",
+			path: "/ap/vouchers/{id}/pay",
+			summary: "Post voucher payment to AP control and cash/bank",
+			tags: [AP_TAG],
+		})
+		.input(PayApVoucherSchema)
+		.output(ApVoucherSchema),
+
+	reverseVoucher: oc
+		.route({ method: "POST", path: "/ap/vouchers/{id}/reverse", summary: "Reverse a voucher payment", tags: [AP_TAG] })
+		.input(ReverseApVoucherSchema)
+		.output(ApVoucherSchema),
+} as const
+
+export type AccountsPayableContract = typeof accountsPayableContract

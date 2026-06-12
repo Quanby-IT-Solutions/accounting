@@ -12,6 +12,11 @@ import {
 	accounts,
 	apInvoiceLines,
 	apInvoices,
+	apPurchaseOrderLines,
+	apPurchaseOrders,
+	apSupplierInvoiceLines,
+	apSupplierInvoices,
+	apVouchers,
 	arInvoiceLines,
 	arInvoices,
 	auditLogs,
@@ -3121,6 +3126,160 @@ async function bootstrap() {
 			supplierRows.find(row => row.supplierNo === no),
 			`supplier ${no}`
 		).id
+
+	// ── Accounts Payable: PO -> invoice -> voucher -> payment ─────────────────
+	const [apPo1] = await db
+		.insert(apPurchaseOrders)
+		.values({
+			companyId: company.id,
+			poNo: "PO-2026-000001",
+			supplierId: supplierId("SUP-001"),
+			poDate: new Date("2026-05-02T09:00:00+08:00"),
+			expectedDelivery: new Date("2026-05-09T09:00:00+08:00"),
+			status: "approved",
+			grossAmount: "10000.00",
+			taxAmount: "1200.00",
+			totalAmount: "11200.00",
+			notes: "Quarterly office supplies replenishment.",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		})
+		.returning({ id: apPurchaseOrders.id })
+	if (apPo1) {
+		await db.insert(apPurchaseOrderLines).values({
+			purchaseOrderId: apPo1.id,
+			lineNo: 1,
+			description: "Bond paper, toner, and supplies",
+			quantity: "10.0000",
+			unitCost: "1000.00",
+			taxAmount: "1200.00",
+			lineTotal: "11200.00",
+			createdAt: now,
+		})
+	}
+
+	const apSupplierInvoiceRows = await db
+		.insert(apSupplierInvoices)
+		.values([
+			{
+				// Matched, approved, posted, awaiting disbursement.
+				companyId: company.id,
+				supplierId: supplierId("SUP-001"),
+				invoiceNo: "APX-2026-1001",
+				invoiceDate: new Date("2026-05-10T09:00:00+08:00"),
+				dueDate: new Date("2026-06-09T09:00:00+08:00"),
+				purchaseOrderId: apPo1?.id ?? null,
+				hasReceipt: true,
+				grossAmount: "10000.00",
+				taxAmount: "1200.00",
+				totalAmount: "11200.00",
+				amountPaid: "0.00",
+				balanceDue: "11200.00",
+				discrepancyStatus: "none",
+				approvalStatus: "approved",
+				postingStatus: "posted",
+				notes: "Matched 3-way to PO and receiving report.",
+				createdById: superAdminId,
+				approvedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				// Price discrepancy, disputed.
+				companyId: company.id,
+				supplierId: supplierId("SUP-002"),
+				invoiceNo: "RYS-2026-0044",
+				invoiceDate: new Date("2026-05-12T09:00:00+08:00"),
+				dueDate: new Date("2026-06-11T09:00:00+08:00"),
+				hasReceipt: true,
+				grossAmount: "5000.00",
+				taxAmount: "600.00",
+				totalAmount: "5600.00",
+				amountPaid: "0.00",
+				balanceDue: "5600.00",
+				discrepancyStatus: "price",
+				discrepancyNotes: "Billed rate exceeds engagement letter; pending supplier credit memo.",
+				approvalStatus: "disputed",
+				postingStatus: "unposted",
+				notes: "Awaiting supplier correction.",
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				// Fully paid example.
+				companyId: company.id,
+				supplierId: supplierId("SUP-001"),
+				invoiceNo: "APX-2026-0990",
+				invoiceDate: new Date("2026-04-20T09:00:00+08:00"),
+				dueDate: new Date("2026-05-20T09:00:00+08:00"),
+				hasReceipt: true,
+				grossAmount: "3000.00",
+				taxAmount: "360.00",
+				totalAmount: "3360.00",
+				amountPaid: "3360.00",
+				balanceDue: "0.00",
+				discrepancyStatus: "none",
+				approvalStatus: "approved",
+				postingStatus: "posted",
+				notes: "Settled via disbursement voucher.",
+				createdById: superAdminId,
+				approvedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				// Cancelled example.
+				companyId: company.id,
+				supplierId: supplierId("SUP-002"),
+				invoiceNo: "RYS-2026-0009",
+				invoiceDate: new Date("2026-04-15T09:00:00+08:00"),
+				hasReceipt: false,
+				grossAmount: "2000.00",
+				taxAmount: "240.00",
+				totalAmount: "2240.00",
+				amountPaid: "0.00",
+				balanceDue: "0.00",
+				discrepancyStatus: "missing_receipt",
+				approvalStatus: "cancelled",
+				postingStatus: "unposted",
+				notes: "Cancelled — duplicate of APX-2026-0990 scope.",
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		.returning({ id: apSupplierInvoices.id, invoiceNo: apSupplierInvoices.invoiceNo })
+
+	const apSupplierInvoiceId = (no: string) => apSupplierInvoiceRows.find(row => row.invoiceNo === no)?.id
+	const paidInvoiceId = apSupplierInvoiceId("APX-2026-0990")
+	if (paidInvoiceId) {
+		await db.insert(apSupplierInvoiceLines).values({
+			supplierInvoiceId: paidInvoiceId,
+			lineNo: 1,
+			description: "Consumables",
+			quantity: "3.0000",
+			unitCost: "1000.00",
+			taxAmount: "360.00",
+			lineTotal: "3360.00",
+			createdAt: now,
+		})
+		await db.insert(apVouchers).values({
+			companyId: company.id,
+			voucherNo: "DV-2026-000001",
+			supplierInvoiceId: paidInvoiceId,
+			amount: "3360.00",
+			status: "paid",
+			paymentMethod: "bank_transfer",
+			paymentReference: "BT-APX-0990",
+			approvedById: superAdminId,
+			paidAt: new Date("2026-05-18T09:00:00+08:00"),
+			notes: "Cleared via bank transfer.",
+			createdAt: now,
+			updatedAt: now,
+		})
+	}
 
 	// ── Tax types ────────────────────────────────────────────────────────────
 	const taxTypeRows = await db
