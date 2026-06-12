@@ -253,6 +253,15 @@ test("Sales Return validates reason, quantity, and positive amount", async ({ pa
 // Mutation round-trips hit a remote database, so allow generous waits on results.
 const MUTATION_TIMEOUT = 30_000
 
+// Far-future, unique-per-run business date (YYYY-MM-DD) so the Z-reading day-close
+// tests don't collide with seeded data or earlier runs (duplicate-Z prevention is
+// keyed on terminal/business-date). Kept under year 9999 for valid ISO formatting.
+const Z_RUN_TAG = Date.now()
+function uniqueBusinessDate(offsetDays = 0) {
+	const dayIndex = (Math.floor(Z_RUN_TAG / 1000) % 2_000_000) + offsetDays
+	return new Date(Date.UTC(2040, 0, 1) + dayIndex * 86_400_000).toISOString().slice(0, 10)
+}
+
 test("Sales Return can request a return and expose the approval workflow", async ({ page }) => {
 	test.setTimeout(90_000)
 	await page.goto("/accounting/sales-return")
@@ -365,5 +374,87 @@ test("X Reading can be reviewed after generation", async ({ page }) => {
 	await reviewButton.click()
 
 	await expect(page.locator("tbody").getByText("reviewed").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expectNoRuntimeFailure(page)
+})
+
+test("Z Reading loads directly with seeded rows", async ({ page }) => {
+	await page.goto("/accounting/z-reading")
+	await expect(page.getByRole("heading", { name: "End-of-Day / Z Reading" })).toBeVisible()
+	await expect(page.getByRole("button", { name: "Add Z Reading" })).toBeVisible()
+	await expect(page.getByPlaceholder("Search z reading records")).toBeVisible()
+	await expect(page.locator("tbody tr")).not.toHaveCount(0)
+	await expectNoRuntimeFailure(page)
+})
+
+test("Z Reading can close the business day for a terminal", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/z-reading")
+	await page.getByRole("button", { name: "Add Z Reading" }).click()
+
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill(uniqueBusinessDate(0))
+	await page.getByRole("button", { name: "Close Business Day" }).click()
+
+	// A successful close closes the form and yields a "closed" Z reading.
+	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.locator("tbody").getByText("closed").first()).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})
+
+test("Z Reading prevents duplicate close for the same terminal/date", async ({ page }) => {
+	test.setTimeout(90_000)
+	const businessDate = uniqueBusinessDate(1)
+	await page.goto("/accounting/z-reading")
+
+	// First close for the date succeeds.
+	await page.getByRole("button", { name: "Add Z Reading" }).click()
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill(businessDate)
+	await page.getByRole("button", { name: "Close Business Day" }).click()
+	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+
+	// Second close for the same terminal/date is blocked.
+	await page.getByRole("button", { name: "Add Z Reading" }).click()
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill(businessDate)
+	await page.getByRole("button", { name: "Close Business Day" }).click()
+	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeVisible()
+	await expectNoRuntimeFailure(page)
+})
+
+test("Z Reading requires variance notes for a cash discrepancy", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/z-reading")
+	await page.getByRole("button", { name: "Add Z Reading" }).click()
+
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill(uniqueBusinessDate(2))
+	await page.getByPlaceholder("Declared Cash (optional)").fill("5000")
+	await page.getByRole("button", { name: "Close Business Day" }).click()
+	// Declared cash diverges from expected with no reason -> blocked, form stays open.
+	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+
+	await page.getByPlaceholder("Variance Notes").fill("e2e drawer over, recounted and logged")
+	await page.getByRole("button", { name: "Close Business Day" }).click()
+	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expectNoRuntimeFailure(page)
+})
+
+test("Z Reading locks included transactions on close", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/z-reading")
+	await page.getByRole("button", { name: "Add Z Reading" }).click()
+
+	// Close the seeded day that has a source transaction (OR-HO-2026-000003) so it is
+	// locked and counted. Whether closed this run or a prior one, the reading reports
+	// 1 txn / 1 locked — tolerant of re-runs without a reseed.
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill("2026-05-18")
+	await page.getByRole("button", { name: "Close Business Day" }).click()
+
+	await expect(page.locator("tbody tr", { hasText: "OR-HO-2026-000003" })).toContainText("1 / 1", {
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expectNoRuntimeFailure(page)
 })

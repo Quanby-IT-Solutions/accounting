@@ -39,6 +39,7 @@ import { TrialBalanceModule } from "./trial-balance/trial-balance.module"
 import { UsersModule } from "./users/users.module"
 import { VoidTransactionsModule } from "./void-transactions/void-transactions.module"
 import { XReadingsModule } from "./x-readings/x-readings.module"
+import { ZReadingsModule } from "./z-readings/z-readings.module"
 
 @Module({
 	imports: [
@@ -70,6 +71,7 @@ import { XReadingsModule } from "./x-readings/x-readings.module"
 		RefundTransactionsModule,
 		SalesReturnsModule,
 		XReadingsModule,
+		ZReadingsModule,
 		SecurityEventsModule,
 		SalesInvoiceOfficialReceiptModule,
 		DiscountsModule,

@@ -77,6 +77,7 @@ export const salesReturnConditionEnum = pgEnum("sales_return_condition", [
 ])
 export const shiftStatusEnum = pgEnum("shift_status", ["open", "closed", "approved"])
 export const xReadingStatusEnum = pgEnum("x_reading_status", ["generated", "reviewed"])
+export const zReadingStatusEnum = pgEnum("z_reading_status", ["closed", "reviewed", "filed", "voided"])
 export const reportStatusEnum = pgEnum("report_status", [
 	"draft",
 	"generated",
@@ -604,6 +605,9 @@ export const salesInvoices = createTable(
 		offlineId: t.text("offline_id"),
 		postedAt: t.timestamp("posted_at", { mode: "date" }),
 		printedAt: t.timestamp("printed_at", { mode: "date" }),
+		// Set when a Z reading closes the business day; locks the record from ordinary edits.
+		zReadingId: t.integer("z_reading_id"),
+		lockedAt: t.timestamp("locked_at", { mode: "date" }),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
@@ -1621,6 +1625,9 @@ export const xReadings = createTable(
 		reviewedAt: t.timestamp("reviewed_at", { mode: "date" }),
 		printedAt: t.timestamp("printed_at", { mode: "date" }),
 		exportedAt: t.timestamp("exported_at", { mode: "date" }),
+		// Set when a Z reading closes the business day covering this reading.
+		zReadingId: t.integer("z_reading_id"),
+		lockedAt: t.timestamp("locked_at", { mode: "date" }),
 		cashierAccountability: t
 			.numeric("cashier_accountability", { precision: 16, scale: 2 })
 			.notNull()
@@ -1648,6 +1655,8 @@ export const zReadings = createTable(
 		businessDate: t.timestamp("business_date", { mode: "date" }).notNull(),
 		generatedById: t.text("generated_by_id").references(() => users.id, { onDelete: "set null" }),
 		generatedAt: t.timestamp("generated_at", { mode: "date" }).defaultNow().notNull(),
+		businessDateStart: t.timestamp("business_date_start", { mode: "date" }),
+		businessDateEnd: t.timestamp("business_date_end", { mode: "date" }),
 		fromReceiptNo: t.text("from_receipt_no"),
 		toReceiptNo: t.text("to_receipt_no"),
 		resetCounter: t.integer("reset_counter").notNull(),
@@ -1656,8 +1665,31 @@ export const zReadings = createTable(
 		discounts: t.numeric("discounts", { precision: 16, scale: 2 }).notNull().default("0"),
 		voids: t.numeric("voids", { precision: 16, scale: 2 }).notNull().default("0"),
 		refunds: t.numeric("refunds", { precision: 16, scale: 2 }).notNull().default("0"),
+		returns: t.numeric("returns", { precision: 16, scale: 2 }).notNull().default("0"),
 		outputVat: t.numeric("output_vat", { precision: 16, scale: 2 }).notNull().default("0"),
+		vatableSales: t.numeric("vatable_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		vatExemptSales: t.numeric("vat_exempt_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		zeroRatedSales: t.numeric("zero_rated_sales", { precision: 16, scale: 2 }).notNull().default("0"),
 		netSales: t.numeric("net_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		tenderBreakdown: t
+			.jsonb("tender_breakdown")
+			.$type<Record<string, number>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+		openingCash: t.numeric("opening_cash", { precision: 16, scale: 2 }).notNull().default("0"),
+		expectedCash: t.numeric("expected_cash", { precision: 16, scale: 2 }).notNull().default("0"),
+		declaredCash: t.numeric("declared_cash", { precision: 16, scale: 2 }).notNull().default("0"),
+		cashVariance: t.numeric("cash_variance", { precision: 16, scale: 2 }).notNull().default("0"),
+		closingCash: t.numeric("closing_cash", { precision: 16, scale: 2 }).notNull().default("0"),
+		varianceNotes: t.text("variance_notes"),
+		notes: t.text("notes"),
+		lockedTransactionCount: t.integer("locked_transaction_count").notNull().default(0),
+		closeStatus: zReadingStatusEnum("close_status").notNull().default("closed"),
+		reviewedById: t.text("reviewed_by_id").references(() => users.id, { onDelete: "set null" }),
+		reviewedAt: t.timestamp("reviewed_at", { mode: "date" }),
+		filedAt: t.timestamp("filed_at", { mode: "date" }),
+		printedAt: t.timestamp("printed_at", { mode: "date" }),
+		exportedAt: t.timestamp("exported_at", { mode: "date" }),
 		status: reportStatusEnum("status").notNull().default("generated"),
 	}),
 	t => [uniqueIndex("z_reading_terminal_date_idx").on(t.terminalId, t.businessDate)]
@@ -2393,6 +2425,7 @@ export const schema = Object.assign(
 		salesReturnConditionEnum,
 		shiftStatusEnum,
 		xReadingStatusEnum,
+		zReadingStatusEnum,
 		reportStatusEnum,
 		backupStatusEnum,
 		branchStatusEnum,
