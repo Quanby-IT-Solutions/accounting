@@ -6,255 +6,744 @@ import Link from "next/link"
 import {
 	CheckmarkCircle02Icon,
 	File01Icon,
-	Search01Icon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
-import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
+import {
+	useCreateGlJournalEntryMutation,
+	useGlChartAccountsQuery,
+	useGlJournalEntriesQuery,
+	useGlPeriodsQuery,
+	usePostGlJournalEntryMutation,
+	useReverseGlJournalEntryMutation,
+	useReviewGlJournalEntryMutation,
+	useUpdateGlJournalEntryMutation,
+	type GlJournalEntry,
+} from "@/features/general-ledger/api/use-general-ledger"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
-const moduleSlug = "general-journal"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+type StatusFilter = "All" | GlJournalEntry["status"]
 
-function parseNumeric(value: string | undefined) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
+const STATUS_FILTERS: StatusFilter[] = ["All", "Draft", "For Review", "Posted", "Reversed"]
+
+type LineDraft = { accountId: string; debit: string; credit: string; remarks: string }
+
+function emptyLine(): LineDraft {
+	return { accountId: "", debit: "0.00", credit: "0.00", remarks: "" }
 }
 
-function formatCurrency(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return `PHP ${amount.toLocaleString("en-PH", {
+function formatCurrency(value: string | number | null | undefined) {
+	const parsed = typeof value === "number" ? value : Number(value ?? 0)
+	return new Intl.NumberFormat("en-PH", {
+		style: "currency",
+		currency: "PHP",
 		minimumFractionDigits: 2,
 		maximumFractionDigits: 2,
-	})}`
+	}).format(Number.isFinite(parsed) ? parsed : 0)
 }
 
-function formatNumber(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return amount.toLocaleString("en-PH")
+function formatDate(value: string | null | undefined) {
+	if (!value) return "—"
+	const parsed = new Date(value)
+	if (Number.isNaN(parsed.getTime())) return value
+	return parsed.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "2-digit" })
 }
 
-function formatCellValue(value: string | undefined, format: AccountingColumnFormat = "text") {
-	if (!value) return "-"
-	if (format === "currency") return formatCurrency(value)
-	if (format === "number") return formatNumber(value)
-	return value
+function getStatusBadgeClass(status: string) {
+	switch (status) {
+		case "Posted":
+			return "bg-primary/10 text-primary"
+		case "For Review":
+			return "bg-amber-100 text-amber-700"
+		case "Draft":
+			return "bg-slate-100 text-slate-600"
+		case "Reversed":
+			return "bg-rose-100 text-rose-700"
+		default:
+			return "bg-slate-100 text-slate-700"
+	}
 }
 
-function getStatusChipClass(status: string) {
-	const normalized = status.trim().toLowerCase()
-
-	if (["active", "paid", "posted", "generated", "completed"].includes(normalized)) {
-		return "bg-primary/10 text-primary"
-	}
-	if (["reviewed", "filed", "exported", "closed"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
-	}
-	if (["voided", "refunded", "failed", "archived"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
-	}
-
-	return "bg-slate-100 text-slate-700"
-}
-
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
+function getErrorMessage(error: unknown, fallback: string) {
+	if (error instanceof Error && error.message.trim().length > 0) return error.message
+	return fallback
 }
 
 export default function GeneralJournalPage() {
-	const { data: session, isPending } = authClient.useSession()
+	const { data: session } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
+	const isSuperAdmin = currentRole === "super_administrator"
+	const userId = (session?.user as { id?: string } | undefined)?.id
+
+	const [statusFilter, setStatusFilter] = useState<StatusFilter>("All")
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState("All")
+	const [generatedOnly, setGeneratedOnly] = useState(false)
+	const [selectedId, setSelectedId] = useState<number | null>(null)
+	const [reverseReason, setReverseReason] = useState("")
 
-	if (!accountingModule) {
-		return null
-	}
+	const [isCreateOpen, setIsCreateOpen] = useState(false)
+	const [formMode, setFormMode] = useState<"create" | "edit">("create")
+	const [editingId, setEditingId] = useState<number | null>(null)
+	const [createDate, setCreateDate] = useState("")
+	const [createPeriodId, setCreatePeriodId] = useState("")
+	const [createDescription, setCreateDescription] = useState("")
+	const [createNotes, setCreateNotes] = useState("")
+	const [createLines, setCreateLines] = useState<LineDraft[]>([emptyLine(), emptyLine()])
+	const [createError, setCreateError] = useState<string | null>(null)
 
-	const breadcrumbs = [
-		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby POS + Accounting", href: "/accounting" },
-		{
-			label: accountingModule.category,
-			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
-		},
-		{ label: accountingModule.shortTitle },
-	]
+	const entriesQuery = useGlJournalEntriesQuery({})
+	const periodsQuery = useGlPeriodsQuery({})
+	const accountsQuery = useGlChartAccountsQuery({ isActive: true })
+	const createMutation = useCreateGlJournalEntryMutation()
+	const updateMutation = useUpdateGlJournalEntryMutation()
+	const postMutation = usePostGlJournalEntryMutation()
+	const reverseMutation = useReverseGlJournalEntryMutation()
+	const reviewMutation = useReviewGlJournalEntryMutation()
 
-	const visibleRows = useMemo(() => {
-		const query = search.trim().toLowerCase()
-		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch = query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			return matchesSearch && matchesStatus
+	const entries = useMemo(() => entriesQuery.data ?? [], [entriesQuery.data])
+	const periods = useMemo(() => periodsQuery.data ?? [], [periodsQuery.data])
+	const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data])
+
+	const visibleEntries = useMemo(() => {
+		const q = search.trim().toLowerCase()
+		return entries.filter(entry => {
+			const matchesStatus = statusFilter === "All" || entry.status === statusFilter
+			const matchesGenerated = !generatedOnly || entry.isManual === false
+			const matchesSearch =
+				q.length === 0 ||
+				[
+					entry.referenceNo,
+					entry.period,
+					entry.description,
+					entry.source.sourceModule ?? "",
+					entry.source.sourceDocumentId ?? "",
+				]
+					.join(" ")
+					.toLowerCase()
+					.includes(q)
+			return matchesStatus && matchesGenerated && matchesSearch
 		})
-	}, [search, statusFilter])
+	}, [entries, search, statusFilter, generatedOnly])
 
-	const metricValues = useMemo(
-		() =>
-			accountingModule.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = accountingModule.defaultRows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
+	const metrics = useMemo(() => {
+		const posted = entries.filter(e => e.status === "Posted").length
+		const pending = entries.filter(e => e.status === "Draft" || e.status === "For Review").length
+		const reversed = entries.filter(e => e.status === "Reversed").length
+		return { total: entries.length, posted, pending, reversed }
+	}, [entries])
 
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = accountingModule.defaultRows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
+	const statusCount = (status: StatusFilter) =>
+		status === "All" ? entries.length : entries.filter(e => e.status === status).length
 
-				return { ...metric, value: accountingModule.defaultRows.length }
-			}),
-		[]
+	const detail = useMemo(
+		() => entries.find(e => e.id === selectedId) ?? null,
+		[entries, selectedId]
 	)
 
-	if (isPending) {
-		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
-				<ModuleLoadingSkeleton />
-			</PsmsModulePage>
-		)
+	// ── Create form helpers ─────────────────────────────────────────────────
+
+	const createTotals = useMemo(() => {
+		const debit = createLines.reduce((sum, l) => sum + (Number(l.debit) || 0), 0)
+		const credit = createLines.reduce((sum, l) => sum + (Number(l.credit) || 0), 0)
+		return { debit, credit, balanced: debit > 0 && Math.abs(debit - credit) < 0.005 }
+	}, [createLines])
+
+	function openCreate() {
+		setFormMode("create")
+		setEditingId(null)
+		setCreateDate("")
+		setCreatePeriodId(periods.find(p => p.status !== "Closed")?.id?.toString() ?? "")
+		setCreateDescription("")
+		setCreateNotes("")
+		setCreateLines([emptyLine(), emptyLine()])
+		setCreateError(null)
+		setIsCreateOpen(true)
 	}
 
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+	function openEdit(entry: GlJournalEntry) {
+		setFormMode("edit")
+		setEditingId(entry.id)
+		setCreateDate(entry.entryDate.slice(0, 10))
+		setCreatePeriodId(entry.periodId ? String(entry.periodId) : "")
+		setCreateDescription(entry.description)
+		setCreateNotes(entry.notes ?? "")
+		setCreateLines(
+			entry.lines.map(line => ({
+				accountId: line.accountId ? String(line.accountId) : "",
+				debit: line.debitAmount,
+				credit: line.creditAmount,
+				remarks: line.remarks ?? "",
+			}))
+		)
+		setCreateError(null)
+		setSelectedId(null)
+		setIsCreateOpen(true)
+	}
+
+	async function handleSubmit() {
+		if (!createDate) return setCreateError("Journal date is required.")
+		if (!createPeriodId) return setCreateError("Period is required.")
+		if (!createDescription.trim()) return setCreateError("Description is required.")
+		if (createLines.length < 2) return setCreateError("At least two journal lines are required.")
+
+		const lines = createLines.map(l => ({
+			accountId: Number(l.accountId),
+			debitAmount: (Number(l.debit) || 0).toFixed(2),
+			creditAmount: (Number(l.credit) || 0).toFixed(2),
+			remarks: l.remarks || undefined,
+		}))
+		for (const line of lines) {
+			if (!line.accountId) return setCreateError("Every line needs an account.")
+			const d = Number(line.debitAmount)
+			const c = Number(line.creditAmount)
+			if ((d > 0 && c > 0) || (d <= 0 && c <= 0)) {
+				return setCreateError("Each line must have either a debit or a credit amount, not both.")
+			}
+		}
+		if (!createTotals.balanced) return setCreateError("Total debit must equal total credit.")
+
+		try {
+			setCreateError(null)
+			if (formMode === "edit" && editingId !== null) {
+				await updateMutation.mutateAsync({
+					id: editingId,
+					entryDate: createDate,
+					description: createDescription.trim(),
+					periodId: Number(createPeriodId),
+					lines,
+					notes: createNotes || undefined,
+					updatedById: userId,
+				})
+				toast.success("Journal entry updated.")
+			} else {
+				await createMutation.mutateAsync({
+					entryDate: createDate,
+					description: createDescription.trim(),
+					periodId: Number(createPeriodId),
+					lines,
+					notes: createNotes || undefined,
+					createdById: userId,
+				})
+				toast.success("Manual journal entry created.")
+			}
+			setIsCreateOpen(false)
+		} catch (error) {
+			setCreateError(getErrorMessage(error, "Unable to save the journal entry."))
+		}
+	}
+
+	async function handlePost(entry: GlJournalEntry) {
+		try {
+			await postMutation.mutateAsync({ id: entry.id, updatedById: userId })
+			toast.success(`${entry.referenceNo} posted.`)
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Unable to post this entry."))
+		}
+	}
+
+	async function handleReview(entry: GlJournalEntry) {
+		try {
+			await reviewMutation.mutateAsync({ id: entry.id, reviewedById: userId })
+			toast.success(`${entry.referenceNo} submitted for review.`)
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Unable to submit for review."))
+		}
+	}
+
+	async function handleReverse(entry: GlJournalEntry) {
+		try {
+			await reverseMutation.mutateAsync({
+				id: entry.id,
+				reason: reverseReason.trim() || undefined,
+				reversedById: userId,
+			})
+			toast.success(`${entry.referenceNo} reversed.`)
+			setReverseReason("")
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Unable to reverse this entry."))
+		}
+	}
+
+	const description = "Review, post, and reverse generated or manual journal entries."
+
+	if (entriesQuery.isLoading) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
-					You do not have access to this accounting page.
-				</div>
+			<PsmsModulePage title="General Journal" description={description}>
+				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
 	}
 
 	return (
 		<PsmsModulePage
-			title={accountingModule.title}
-			description={accountingModule.description}
-			breadcrumbs={breadcrumbs}
+			title="General Journal"
+			description={description}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{accountingModule.category}</Badge>
-					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
-				</div>
+				isSuperAdmin ? (
+					<Button onClick={openCreate}>New Journal</Button>
+				) : (
+					<span className="text-muted-foreground text-xs">
+						Manual journals are restricted to Super Administrator.
+					</span>
+				)
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon}
-									className="size-5"
-								/>
-							}
-						/>
-					))}
+				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
+					<ModuleMetricCard
+						label="Total Entries"
+						value={metrics.total}
+						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
+					/>
+					<ModuleMetricCard
+						label="Posted"
+						value={metrics.posted}
+						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
+					/>
+					<ModuleMetricCard
+						label="Draft / For Review"
+						value={metrics.pending}
+						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
+					/>
+					<ModuleMetricCard
+						label="Reversed"
+						value={metrics.reversed}
+						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
+					/>
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex flex-wrap gap-2">
-							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
-								<Button
-									key={status}
-									type="button"
-									variant={statusFilter === status ? "default" : "outline"}
-									size="sm"
-									onClick={() => setStatusFilter(status)}
-								>
-									{status}
-								</Button>
-							))}
-						</div>
-						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
-							<Input
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-								className="pl-9"
-							/>
-						</div>
+					<div className="mb-3 flex flex-wrap items-center gap-2">
+						{STATUS_FILTERS.map(status => (
+							<button
+								key={status}
+								type="button"
+								onClick={() => setStatusFilter(status)}
+								className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+									statusFilter === status
+										? "border-green-600 bg-green-700 text-white"
+										: "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+								}`}
+							>
+								{status} ({statusCount(status)})
+							</button>
+						))}
+						<button
+							type="button"
+							onClick={() => setGeneratedOnly(v => !v)}
+							className={`ml-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+								generatedOnly
+									? "border-sky-600 bg-sky-600 text-white"
+									: "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+							}`}
+						>
+							Generated (engine)
+						</button>
 					</div>
+					<Input
+						value={search}
+						onChange={e => setSearch(e.target.value)}
+						placeholder="Search by reference, period, description, or source…"
+						className="mb-3"
+					/>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-[880px] text-sm">
+					<div className="overflow-x-auto">
+						<table className="min-w-full text-xs">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
-									{accountingModule.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
-									))}
-									<th className="px-3 py-2 font-semibold">Status</th>
+								<tr className="border-b bg-green-700 text-white">
+									<th className="px-3 py-2 text-left font-semibold">Reference No.</th>
+									<th className="px-3 py-2 text-left font-semibold">Date</th>
+									<th className="px-3 py-2 text-left font-semibold">Period</th>
+									<th className="px-3 py-2 text-left font-semibold">Source</th>
+									<th className="px-3 py-2 text-right font-semibold">Debit</th>
+									<th className="px-3 py-2 text-right font-semibold">Credit</th>
+									<th className="px-3 py-2 text-left font-semibold">Status</th>
+									<th className="px-3 py-2 text-right font-semibold">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
-								{visibleRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{accountingModule.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">{formatCellValue(row[column.key], column.format)}</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">{formatCellValue(row[column.subKey])}</div>
-												) : null}
-											</td>
-										))}
-										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}>
-												{row.status}
-											</span>
-										</td>
-									</tr>
-								))}
-								{visibleRows.length === 0 ? (
+								{visibleEntries.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={accountingModule.columns.length + 1}>
-											No records match the current filters.
+										<td colSpan={8} className="text-muted-foreground px-3 py-6 text-center">
+											No journal entries found.
 										</td>
 									</tr>
-								) : null}
+								) : (
+									visibleEntries.map(entry => (
+										<tr key={entry.id} className="border-b last:border-0 hover:bg-slate-50">
+											<td className="px-3 py-2 font-mono font-medium">
+												{entry.referenceNo}
+												<span
+													className={`ml-1 rounded px-1 text-[10px] ${entry.isManual ? "bg-slate-100 text-slate-500" : "bg-sky-100 text-sky-700"}`}
+												>
+													{entry.isManual ? "manual" : "generated"}
+												</span>
+											</td>
+											<td className="px-3 py-2 text-slate-600">{formatDate(entry.entryDate)}</td>
+											<td className="px-3 py-2">{entry.period}</td>
+											<td className="px-3 py-2 text-slate-600">
+												{entry.source.sourceModule ?? "—"}
+											</td>
+											<td className="px-3 py-2 text-right font-mono">
+												{formatCurrency(entry.totalDebit)}
+											</td>
+											<td className="px-3 py-2 text-right font-mono">
+												{formatCurrency(entry.totalCredit)}
+											</td>
+											<td className="px-3 py-2">
+												<span
+													className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${getStatusBadgeClass(entry.status)}`}
+												>
+													{entry.status}
+												</span>
+											</td>
+											<td className="px-3 py-2 text-right">
+												<Button
+													size="sm"
+													variant="outline"
+													onClick={() => {
+														setSelectedId(entry.id)
+														setReverseReason("")
+													}}
+												>
+													View
+												</Button>
+											</td>
+										</tr>
+									))
+								)}
 							</tbody>
 						</table>
 					</div>
 				</div>
+			</div>
 
-				{accountingModule.linkedPages.length > 0 ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{accountingModule.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="rounded-md border p-3 text-sm transition hover:bg-muted/60"
+			{/* ── Detail ── */}
+			<Dialog
+				open={selectedId !== null}
+				onOpenChange={open => {
+					if (!open) setSelectedId(null)
+				}}
+			>
+				<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+					<DialogHeader>
+						<DialogTitle>{detail ? detail.referenceNo : "Journal Entry"}</DialogTitle>
+						<DialogDescription>
+							{detail ? `${detail.period} · ${detail.description}` : ""}
+						</DialogDescription>
+					</DialogHeader>
+
+					{detail ? (
+						<div className="space-y-4 text-sm">
+							<div className="flex flex-wrap items-center gap-2">
+								<span
+									className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${getStatusBadgeClass(detail.status)}`}
 								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? <div className="text-muted-foreground mt-1 text-xs">{link.note}</div> : null}
-								</Link>
+									{detail.status}
+								</span>
+								<span className="text-muted-foreground text-xs">
+									{detail.isManual ? "Manual entry" : "Generated entry"}
+								</span>
+								{detail.reversedEntryId ? (
+									<span className="text-xs text-rose-600">
+										Reverses entry #{detail.reversedEntryId}
+									</span>
+								) : null}
+							</div>
+
+							{/* Source trace + ledger drill links */}
+							<div className="rounded-md border bg-slate-50 p-3 text-xs">
+								<p className="mb-1 font-semibold text-slate-600">Source & Ledger Trace</p>
+								<p className="text-slate-600">
+									Source: {detail.source.sourceModule ?? "—"}
+									{detail.source.sourceDocumentId ? ` · ${detail.source.sourceDocumentId}` : ""}
+								</p>
+								<div className="mt-2 flex flex-wrap gap-2">
+									{detail.source.sourceModule === "accounting-engine" ? (
+										<Link
+											href={"/accounting/accounting-engine" as Route}
+											className="text-primary underline"
+										>
+											Open source batch
+										</Link>
+									) : null}
+									<Link
+										href={"/accounting/general-ledger" as Route}
+										className="text-primary underline"
+									>
+										View ledger impact
+									</Link>
+								</div>
+							</div>
+
+							{/* Lines */}
+							<div>
+								<h4 className="mb-1 text-xs font-semibold text-slate-600">Journal Lines</h4>
+								<table className="min-w-full text-xs">
+									<thead>
+										<tr className="border-b text-left text-slate-500">
+											<th className="py-1 pr-2">Account</th>
+											<th className="py-1 pr-2 text-right">Debit</th>
+											<th className="py-1 pr-2 text-right">Credit</th>
+											<th className="py-1">Memo</th>
+										</tr>
+									</thead>
+									<tbody>
+										{detail.lines.map(line => (
+											<tr key={line.id} className="border-b last:border-0">
+												<td className="py-1 pr-2 font-mono">
+													{line.accountCode} · {line.accountTitle}
+												</td>
+												<td className="py-1 pr-2 text-right font-mono">
+													{formatCurrency(line.debitAmount)}
+												</td>
+												<td className="py-1 pr-2 text-right font-mono">
+													{formatCurrency(line.creditAmount)}
+												</td>
+												<td className="py-1 text-slate-500">{line.remarks ?? "—"}</td>
+											</tr>
+										))}
+									</tbody>
+									<tfoot>
+										<tr className="border-t font-semibold">
+											<td className="py-1 pr-2 text-right">Totals</td>
+											<td className="py-1 pr-2 text-right font-mono">
+												{formatCurrency(detail.totalDebit)}
+											</td>
+											<td className="py-1 pr-2 text-right font-mono">
+												{formatCurrency(detail.totalCredit)}
+											</td>
+											<td />
+										</tr>
+									</tfoot>
+								</table>
+							</div>
+
+							{detail.notes ? (
+								<div className="rounded-md border bg-amber-50 p-3 text-xs text-amber-700">
+									<p className="mb-0.5 font-semibold">Notes</p>
+									<p>{detail.notes}</p>
+								</div>
+							) : null}
+
+							{/* Actions */}
+							<div className="flex flex-wrap items-center gap-2 border-t pt-3">
+								{isSuperAdmin && detail.status === "Draft" && (
+									<Button size="sm" variant="outline" onClick={() => openEdit(detail)}>
+										Edit
+									</Button>
+								)}
+								{detail.status === "Draft" && (
+									<Button
+										size="sm"
+										variant="outline"
+										onClick={() => handleReview(detail)}
+										disabled={reviewMutation.isPending}
+									>
+										Submit for Review
+									</Button>
+								)}
+								{(detail.status === "Draft" || detail.status === "For Review") && (
+									<Button
+										size="sm"
+										onClick={() => handlePost(detail)}
+										disabled={postMutation.isPending}
+									>
+										Post
+									</Button>
+								)}
+								{detail.status === "Posted" && (
+									<div className="flex w-full flex-wrap items-center gap-2">
+										<Input
+											value={reverseReason}
+											onChange={e => setReverseReason(e.target.value)}
+											placeholder="Reversal reason (optional)"
+											className="h-8 max-w-xs"
+										/>
+										<Button
+											size="sm"
+											variant="outline"
+											onClick={() => handleReverse(detail)}
+											disabled={reverseMutation.isPending}
+										>
+											Reverse
+										</Button>
+									</div>
+								)}
+								{detail.status === "Posted" || detail.status === "Reversed" ? (
+									<span className="text-muted-foreground text-xs">
+										Posted entries cannot be edited.
+									</span>
+								) : null}
+							</div>
+						</div>
+					) : null}
+				</DialogContent>
+			</Dialog>
+
+			{/* ── Create manual journal (Super Administrator) ── */}
+			<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+				<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+					<DialogHeader>
+						<DialogTitle>
+							{formMode === "edit" ? "Edit Journal Entry" : "New Manual Journal"}
+						</DialogTitle>
+						<DialogDescription>
+							Balanced debit and credit lines are required before posting.
+						</DialogDescription>
+					</DialogHeader>
+
+					<div className="space-y-3 text-sm">
+						<div className="grid gap-3 md:grid-cols-2">
+							<div className="space-y-1.5">
+								<label className="text-sm font-medium">Journal Date</label>
+								<input
+									type="date"
+									value={createDate}
+									onChange={e => setCreateDate(e.target.value)}
+									className="bg-background h-9 w-full rounded-md border px-2 text-sm"
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<label className="text-sm font-medium">Period</label>
+								<select
+									value={createPeriodId}
+									onChange={e => setCreatePeriodId(e.target.value)}
+									className="bg-background h-9 w-full rounded-md border px-2 text-sm"
+								>
+									<option value="">— Select period —</option>
+									{periods.map(period => (
+										<option key={period.id} value={period.id}>
+											{period.label} ({period.status})
+										</option>
+									))}
+								</select>
+							</div>
+						</div>
+						<div className="space-y-1.5">
+							<label className="text-sm font-medium">Description</label>
+							<Input
+								value={createDescription}
+								onChange={e => setCreateDescription(e.target.value)}
+								placeholder="e.g. Accrual of December utilities"
+							/>
+						</div>
+						<div className="space-y-1.5">
+							<label className="text-sm font-medium">Notes (optional)</label>
+							<Input
+								value={createNotes}
+								onChange={e => setCreateNotes(e.target.value)}
+								placeholder="Internal remarks for this entry"
+							/>
+						</div>
+
+						<div className="space-y-2">
+							<div className="flex items-center justify-between">
+								<label className="text-sm font-medium">Lines</label>
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() => setCreateLines(prev => [...prev, emptyLine()])}
+								>
+									Add Line
+								</Button>
+							</div>
+							{createLines.map((line, index) => (
+								<div key={index} className="grid grid-cols-12 items-center gap-1.5">
+									<select
+										value={line.accountId}
+										onChange={e =>
+											setCreateLines(prev =>
+												prev.map((l, i) => (i === index ? { ...l, accountId: e.target.value } : l))
+											)
+										}
+										className="bg-background col-span-5 h-8 rounded-md border px-1.5 text-xs"
+									>
+										<option value="">— Account —</option>
+										{accounts.map(account => (
+											<option key={account.id} value={account.id}>
+												{account.accountCode} — {account.title}
+											</option>
+										))}
+									</select>
+									<Input
+										type="number"
+										step="0.01"
+										value={line.debit}
+										onChange={e =>
+											setCreateLines(prev =>
+												prev.map((l, i) => (i === index ? { ...l, debit: e.target.value } : l))
+											)
+										}
+										placeholder="Debit"
+										className="col-span-3 h-8 text-xs"
+									/>
+									<Input
+										type="number"
+										step="0.01"
+										value={line.credit}
+										onChange={e =>
+											setCreateLines(prev =>
+												prev.map((l, i) => (i === index ? { ...l, credit: e.target.value } : l))
+											)
+										}
+										placeholder="Credit"
+										className="col-span-3 h-8 text-xs"
+									/>
+									<button
+										type="button"
+										onClick={() =>
+											setCreateLines(prev =>
+												prev.length > 2 ? prev.filter((_, i) => i !== index) : prev
+											)
+										}
+										className="col-span-1 text-slate-400 hover:text-rose-600"
+										aria-label="Remove line"
+									>
+										×
+									</button>
+								</div>
 							))}
+							<div className="flex justify-end gap-4 text-xs">
+								<span>Debit: {formatCurrency(createTotals.debit)}</span>
+								<span>Credit: {formatCurrency(createTotals.credit)}</span>
+								<span className={createTotals.balanced ? "text-emerald-600" : "text-rose-600"}>
+									{createTotals.balanced ? "Balanced" : "Unbalanced"}
+								</span>
+							</div>
+						</div>
+
+						{createError ? <p className="text-xs text-rose-600">{createError}</p> : null}
+
+						<div className="flex justify-end gap-2 border-t pt-3">
+							<Button variant="outline" onClick={() => setIsCreateOpen(false)}>
+								Cancel
+							</Button>
+							<Button
+								onClick={handleSubmit}
+								disabled={createMutation.isPending || updateMutation.isPending}
+							>
+								{formMode === "edit" ? "Save Changes" : "Create Journal"}
+							</Button>
 						</div>
 					</div>
-				) : null}
-			</div>
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
 	)
 }

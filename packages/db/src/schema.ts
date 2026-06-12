@@ -1007,6 +1007,8 @@ export const glJournalEntries = createTable(
 		exchangeRate: t.numeric("exchange_rate", { precision: 16, scale: 6 }).notNull().default("1"),
 		status: t.text("status").notNull().default("Draft"),
 		fiscalYear: t.text("fiscal_year").notNull(),
+		// Free-text remarks for the whole entry (task #29 supported field).
+		notes: t.text("notes"),
 		// Source trace: which module/document produced this entry, so ledger lines can
 		// drill down to the originating record (sales invoice, AP voucher, etc.).
 		sourceModule: t.text("source_module"),

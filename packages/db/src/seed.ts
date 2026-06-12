@@ -3526,6 +3526,7 @@ async function bootstrap() {
 				exchangeRate: "1.000000",
 				status: "Draft",
 				fiscalYear: "2026",
+				notes: "Accrue May utilities pending the supplier billing statement.",
 				isManual: true,
 				preparerId: superAdminId,
 				createdById: superAdminId,
@@ -3581,6 +3582,44 @@ async function bootstrap() {
 				createdAt: now,
 				updatedAt: now,
 			},
+			{
+				// Generated journal loaded from the accounting engine (isManual = false).
+				entryDate: new Date("2026-05-10T00:00:00+08:00"),
+				description: "Generated from accounting engine batch JB-000002",
+				referenceNo: "JE-2026-0006",
+				period: "May 2026",
+				currencyCode: "PHP",
+				exchangeRate: "1.000000",
+				status: "Posted",
+				fiscalYear: "2026",
+				isManual: false,
+				sourceModule: "accounting-engine",
+				sourceDocumentType: "journal-batch",
+				sourceDocumentId: "JB-000002",
+				sourceReference: "JB-000002",
+				postedById: superAdminId,
+				postedAt: new Date("2026-05-10T10:00:00+08:00"),
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				// Submitted for review (reviewer assigned, not yet posted).
+				entryDate: new Date("2026-05-11T00:00:00+08:00"),
+				description: "Manual journal submitted for review",
+				referenceNo: "JE-2026-0007",
+				period: "May 2026",
+				currencyCode: "PHP",
+				exchangeRate: "1.000000",
+				status: "For Review",
+				fiscalYear: "2026",
+				isManual: true,
+				preparerId: superAdminId,
+				reviewerId: superAdminId,
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
 		])
 		.returning({ id: glJournalEntries.id, referenceNo: glJournalEntries.referenceNo })
 	const glEntryId = (ref: string) =>
@@ -3628,6 +3667,12 @@ async function bootstrap() {
 		// JE-0005 (reversal — swapped)
 		{ entryId: reversalEntry!.id, lineNo: 1, accountId: financeAccountId("5030"), debitAmount: "0.00", creditAmount: "20000.00", currencyAmount: "20000.00", remarks: "Reversal", createdAt: now, updatedAt: now },
 		{ entryId: reversalEntry!.id, lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "20000.00", creditAmount: "0.00", currencyAmount: "20000.00", remarks: "Reversal", createdAt: now, updatedAt: now },
+		// JE-0006 (generated from engine, posted)
+		{ entryId: glEntryId("JE-2026-0006"), lineNo: 1, accountId: financeAccountId("5020"), debitAmount: "30000.00", creditAmount: "0.00", currencyAmount: "30000.00", remarks: "Supplies expense", createdAt: now, updatedAt: now },
+		{ entryId: glEntryId("JE-2026-0006"), lineNo: 2, accountId: financeAccountId("2110"), debitAmount: "0.00", creditAmount: "30000.00", currencyAmount: "30000.00", remarks: "Accounts payable", createdAt: now, updatedAt: now },
+		// JE-0007 (for review)
+		{ entryId: glEntryId("JE-2026-0007"), lineNo: 1, accountId: financeAccountId("5010"), debitAmount: "8000.00", creditAmount: "0.00", currencyAmount: "8000.00", remarks: "Bank charges", createdAt: now, updatedAt: now },
+		{ entryId: glEntryId("JE-2026-0007"), lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "0.00", creditAmount: "8000.00", currencyAmount: "8000.00", remarks: "Cash", createdAt: now, updatedAt: now },
 	])
 
 	// ── Tax computation records (Draft / For Review / Filed / Paid / Amended) ─

@@ -128,6 +128,15 @@ export function useReverseGlJournalEntryMutation() {
 	)
 }
 
+export function useReviewGlJournalEntryMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.glJournalEntries.review.mutationOptions({
+			onSuccess: async () => invalidateGeneralLedgerQueries(queryClient),
+		})
+	)
+}
+
 export function useDeleteGlJournalEntryMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(

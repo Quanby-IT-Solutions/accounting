@@ -1,6 +1,7 @@
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
@@ -259,7 +260,17 @@ export class GeneralLedgerService {
 		})
 	}
 
-	async createJournalEntry(input: JournalEntryCreateInput): Promise<JournalEntryOutput> {
+	async createJournalEntry(
+		input: JournalEntryCreateInput,
+		actorRole?: string
+	): Promise<JournalEntryOutput> {
+		// Manual journals (created through this endpoint) are restricted to the
+		// Super Administrator. Engine-generated entries are inserted by the
+		// accounting engine and never pass through here.
+		if (actorRole !== undefined && actorRole !== "super_administrator") {
+			throw new ForbiddenException("Only a Super Administrator can create manual journal entries.")
+		}
+
 		const period = await this.getPeriodRow(input.periodId)
 		const currency = await this.getCurrencyRow(input.currencyCode)
 		const normalizedLines = await this.normalizeJournalLines(
@@ -283,6 +294,7 @@ export class GeneralLedgerService {
 					exchangeRate: currency.exchangeRateToPhp,
 					status: "Draft",
 					fiscalYear: period.fiscalYear,
+					notes: this.normalizeNullableText(input.notes),
 					// Entries created through this endpoint are manual journals
 					// (engine-generated entries are inserted by the accounting engine
 					// with isManual = false).
@@ -321,20 +333,36 @@ export class GeneralLedgerService {
 			return created.id
 		})
 
+		await this.auditJournal(
+			"create",
+			createdId,
+			`Created ${input.source?.sourceModule ? "generated" : "manual"} journal entry ${referenceNo}.`,
+			input.createdById
+		)
 		return this.getJournalEntry(createdId)
 	}
 
 	async updateJournalEntry(input: JournalEntryUpdateInput): Promise<JournalEntryOutput> {
 		const existing = await this.getJournalEntryRow(input.id)
-		if (existing.status === "Posted") {
-			throw new BadRequestException("Posted journal entries cannot be edited.")
-		}
-		if (existing.status === "Reversed") {
-			throw new BadRequestException("Reversed journal entries cannot be edited.")
+		if (existing.status === "Posted" || existing.status === "Reversed") {
+			// Editing a posted/reversed entry would amount to reopening a closed book.
+			await this.auditJournal(
+				"update",
+				input.id,
+				`Blocked reopen attempt: edit of ${existing.status} entry ${existing.referenceNo}.`,
+				input.updatedById
+			)
+			throw new BadRequestException(`${existing.status} journal entries cannot be edited.`)
 		}
 
 		const period = await this.getPeriodRow(input.periodId)
 		if (period.status === "Closed") {
+			await this.auditJournal(
+				"update",
+				input.id,
+				`Blocked reopen attempt: edit of ${existing.referenceNo} in closed period ${period.label}.`,
+				input.updatedById
+			)
 			throw new BadRequestException("Cannot edit a journal entry in a closed period.")
 		}
 		const currency = await this.getCurrencyRow(input.currencyCode)
@@ -356,6 +384,7 @@ export class GeneralLedgerService {
 					currencyCode: currency.currencyCode,
 					exchangeRate: currency.exchangeRateToPhp,
 					fiscalYear: period.fiscalYear,
+					notes: input.notes === undefined ? existing.notes : this.normalizeNullableText(input.notes),
 					sourceModule: input.source?.sourceModule ?? existing.sourceModule,
 					sourceDocumentType: input.source?.sourceDocumentType ?? existing.sourceDocumentType,
 					sourceDocumentId: input.source?.sourceDocumentId ?? existing.sourceDocumentId,
@@ -383,6 +412,12 @@ export class GeneralLedgerService {
 			)
 		})
 
+		await this.auditJournal(
+			"update",
+			input.id,
+			`Edited journal entry ${existing.referenceNo}.`,
+			input.updatedById
+		)
 		return this.getJournalEntry(input.id)
 	}
 
@@ -391,9 +426,18 @@ export class GeneralLedgerService {
 		if (entry.status === "Posted") {
 			throw new BadRequestException("Journal entry is already posted.")
 		}
+		if (entry.status === "Reversed") {
+			throw new BadRequestException("Reversed journal entries cannot be posted.")
+		}
 
 		const period = await this.getPeriodByLabel(entry.fiscalYear, entry.period)
 		if (period.status === "Closed") {
+			await this.auditJournal(
+				"update",
+				id,
+				`Blocked reopen attempt: post of ${entry.referenceNo} into closed period ${entry.period}.`,
+				updatedById
+			)
 			throw new BadRequestException("Cannot post a journal entry to a closed period.")
 		}
 
@@ -424,6 +468,28 @@ export class GeneralLedgerService {
 			})
 			.where(eq(glJournalEntries.id, id))
 
+		await this.auditJournal("post", id, `Posted journal entry ${entry.referenceNo}.`, updatedById)
+		return this.getJournalEntry(id)
+	}
+
+	async reviewJournalEntry(id: number, reviewedById?: string): Promise<JournalEntryOutput> {
+		const entry = await this.getJournalEntryRow(id)
+		if (entry.status !== "Draft") {
+			throw new BadRequestException("Only a draft journal entry can be submitted for review.")
+		}
+
+		const now = new Date()
+		await this.db
+			.update(glJournalEntries)
+			.set({ status: "For Review", reviewerId: reviewedById ?? entry.reviewerId, updatedAt: now })
+			.where(eq(glJournalEntries.id, id))
+
+		await this.auditJournal(
+			"update",
+			id,
+			`Submitted journal entry ${entry.referenceNo} for review.`,
+			reviewedById
+		)
 		return this.getJournalEntry(id)
 	}
 
@@ -439,6 +505,12 @@ export class GeneralLedgerService {
 
 		const period = await this.getPeriodByLabel(original.fiscalYear, original.period)
 		if (period.status === "Closed") {
+			await this.auditJournal(
+				"update",
+				id,
+				`Blocked reopen attempt: reverse of ${original.referenceNo} in closed period ${original.period}.`,
+				reversedById
+			)
 			throw new BadRequestException("Cannot reverse a journal entry in a closed period.")
 		}
 
@@ -506,7 +578,34 @@ export class GeneralLedgerService {
 			return created.id
 		})
 
+		await this.auditJournal(
+			"void",
+			original.id,
+			`Reversed journal entry ${original.referenceNo} via reversal #${reversalId}.`,
+			reversedById
+		)
 		return this.getJournalEntry(reversalId)
+	}
+
+	private async auditJournal(
+		action: "create" | "update" | "post" | "void",
+		entryId: number,
+		activity: string,
+		userId?: string | null
+	) {
+		try {
+			await this.db.insert(auditLogs).values({
+				userId: userId ?? null,
+				action,
+				module: "general-ledger",
+				entityName: "gl_journal_entries",
+				entityId: String(entryId),
+				activity,
+				createdAt: new Date(),
+			})
+		} catch {
+			// Audit logging is best-effort; never block the journal operation on it.
+		}
 	}
 
 	async deleteJournalEntry(id: number) {
@@ -1194,6 +1293,7 @@ export class GeneralLedgerService {
 				fiscalYear: row.fiscalYear,
 				totalDebit: totals.debit.toFixed(2),
 				totalCredit: totals.credit.toFixed(2),
+				notes: row.notes ?? null,
 				isManual: row.isManual,
 				reversedEntryId: row.reversedEntryId ?? null,
 				source: this.buildSourceTrace(row, dimensionNames),

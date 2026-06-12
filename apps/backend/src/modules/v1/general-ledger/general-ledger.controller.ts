@@ -1,6 +1,7 @@
 import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { v1 } from "@/config/api-versions.config"
 
@@ -46,9 +47,13 @@ export class GeneralLedgerController {
 	}
 
 	@Implement(v1.glJournalEntries.create)
-	async createJournalEntry() {
+	async createJournalEntry(
+		@Session()
+		session: UserSession
+	) {
+		const actorRole = (session.user as { role?: string }).role
 		return implement(v1.glJournalEntries.create).handler(async ({ input }) =>
-			this.service.createJournalEntry(input)
+			this.service.createJournalEntry({ ...input, createdById: input.createdById ?? session.user.id }, actorRole)
 		)
 	}
 
@@ -70,6 +75,13 @@ export class GeneralLedgerController {
 	async reverseJournalEntry() {
 		return implement(v1.glJournalEntries.reverse).handler(async ({ input }) =>
 			this.service.reverseJournalEntry(input.id, input.reason, input.reversedById)
+		)
+	}
+
+	@Implement(v1.glJournalEntries.review)
+	async reviewJournalEntry() {
+		return implement(v1.glJournalEntries.review).handler(async ({ input }) =>
+			this.service.reviewJournalEntry(input.id, input.reviewedById)
 		)
 	}
 

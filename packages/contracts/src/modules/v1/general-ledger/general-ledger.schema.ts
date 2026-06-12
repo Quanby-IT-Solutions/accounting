@@ -98,6 +98,7 @@ export const GlJournalEntrySchema = z.object({
 	fiscalYear: z.string(),
 	totalDebit: MoneyStringSchema,
 	totalCredit: MoneyStringSchema,
+	notes: z.string().nullable(),
 	isManual: z.boolean(),
 	reversedEntryId: z.number().int().positive().nullable(),
 	source: GlSourceTraceSchema,
@@ -144,6 +145,7 @@ export const CreateGlJournalEntrySchema = z.object({
 	periodId: z.number().int().positive(),
 	currencyCode: CurrencyCodeSchema.optional(),
 	lines: z.array(GlJournalEntryLineInputSchema).min(2),
+	notes: z.string().optional(),
 	source: GlSourceTraceInputSchema.optional(),
 	createdById: z.string().optional(),
 })
@@ -155,6 +157,7 @@ export const UpdateGlJournalEntrySchema = z.object({
 	periodId: z.number().int().positive(),
 	currencyCode: CurrencyCodeSchema.optional(),
 	lines: z.array(GlJournalEntryLineInputSchema).min(2),
+	notes: z.string().optional(),
 	source: GlSourceTraceInputSchema.optional(),
 	updatedById: z.string().optional(),
 })
@@ -172,6 +175,11 @@ export const ReverseGlJournalEntrySchema = z.object({
 	id: z.number(),
 	reason: z.string().optional(),
 	reversedById: z.string().optional(),
+})
+
+export const ReviewGlJournalEntrySchema = z.object({
+	id: z.number(),
+	reviewedById: z.string().optional(),
 })
 
 export const GlPeriodStatusSchema = z.enum(["Open", "Closed"])

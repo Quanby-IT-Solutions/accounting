@@ -31,9 +31,9 @@ const modules: readonly QuanbyModule[] = [
 	{ slug: "sales-return", title: "Sales Return", shortTitle: "Sales Return" },
 	{ slug: "x-reading", title: "End-of-Shift / X Reading", shortTitle: "X Reading" },
 	{ slug: "z-reading", title: "End-of-Day / Z Reading", shortTitle: "Z Reading" },
-	// accounting-engine has a dedicated backend-wired spec (accounting-engine.spec.ts)
-	// and no longer matches the generic "Add <module>" static-page smoke shape.
-	{ slug: "general-journal", title: "General Journal", shortTitle: "General Journal" },
+	// accounting-engine and general-journal are backend-wired and have dedicated specs
+	// (accounting-engine.spec.ts / general-journal.spec.ts); they no longer match the
+	// generic "Add <module>" static-page smoke shape.
 	{ slug: "general-ledger", title: "General Ledger", shortTitle: "General Ledger" },
 	{ slug: "trial-balance", title: "Trial Balance", shortTitle: "Trial Balance" },
 	{ slug: "financial-statements", title: "Financial Statements", shortTitle: "Financial Statements" },

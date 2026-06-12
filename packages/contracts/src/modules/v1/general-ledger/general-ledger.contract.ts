@@ -25,6 +25,7 @@ import {
 	ListGlPeriodsSchema,
 	PostGlJournalEntrySchema,
 	ReverseGlJournalEntrySchema,
+	ReviewGlJournalEntrySchema,
 	UpdateGlChartAccountSchema,
 	UpdateGlCurrencySchema,
 	UpdateGlJournalEntrySchema,
@@ -117,6 +118,15 @@ export const glJournalEntriesContract = {
 			tags: [GENERAL_LEDGER_TAG],
 		})
 		.input(ReverseGlJournalEntrySchema)
+		.output(GlJournalEntrySchema),
+	review: oc
+		.route({
+			method: "POST",
+			path: "/general-ledger/journal-entries/{id}/review",
+			summary: "Submit a draft journal entry for review",
+			tags: [GENERAL_LEDGER_TAG],
+		})
+		.input(ReviewGlJournalEntrySchema)
 		.output(GlJournalEntrySchema),
 	delete: oc
 		.route({
