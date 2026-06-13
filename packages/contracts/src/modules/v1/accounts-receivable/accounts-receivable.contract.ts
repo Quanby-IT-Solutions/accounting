@@ -2,9 +2,13 @@ import { oc } from "@orpc/contract"
 import { z } from "zod"
 
 import {
+	ArAgingSummaryRowSchema,
+	ArCreditMemoSchema,
 	ArInvoiceIdSchema,
 	ArInvoiceSchema,
+	CreateArCreditMemoSchema,
 	CreateArInvoiceSchema,
+	ListArCreditMemosSchema,
 	ListArInvoicesSchema,
 	RecordArPaymentSchema,
 	SetArInvoiceStatusSchema,
@@ -83,6 +87,36 @@ export const arInvoicesContract = {
 		})
 		.input(ArInvoiceIdSchema)
 		.output(z.object({ ok: z.boolean(), id: z.number() })),
+
+	listCreditMemos: oc
+		.route({
+			method: "GET",
+			path: "/accounts-receivable/credit-memos",
+			summary: "List AR credit memos",
+			tags: [ACCOUNTS_RECEIVABLE_TAG],
+		})
+		.input(ListArCreditMemosSchema.optional())
+		.output(z.array(ArCreditMemoSchema)),
+
+	createCreditMemo: oc
+		.route({
+			method: "POST",
+			path: "/accounts-receivable/credit-memos",
+			summary: "Create and apply AR credit memo",
+			tags: [ACCOUNTS_RECEIVABLE_TAG],
+		})
+		.input(CreateArCreditMemoSchema)
+		.output(ArCreditMemoSchema),
+
+	agingSummary: oc
+		.route({
+			method: "GET",
+			path: "/accounts-receivable/aging-summary",
+			summary: "Get AR aging summary",
+			tags: [ACCOUNTS_RECEIVABLE_TAG],
+		})
+		.input(z.object({}).optional())
+		.output(z.array(ArAgingSummaryRowSchema)),
 } as const
 
 export type ArInvoicesContract = typeof arInvoicesContract

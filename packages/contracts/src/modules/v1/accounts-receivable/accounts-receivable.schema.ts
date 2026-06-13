@@ -24,6 +24,12 @@ export const arAgingBuckets = [
 ] as const
 export const ArAgingBucketSchema = z.enum(arAgingBuckets)
 
+export const arCreditMemoStatuses = ["Draft", "Applied", "Voided"] as const
+export const ArCreditMemoStatusSchema = z.enum(arCreditMemoStatuses)
+
+export const customerArStatuses = ["cash_only", "good_standing", "watchlist", "blocked"] as const
+export const CustomerArStatusSchema = z.enum(customerArStatuses)
+
 export const ArInvoiceLineSchema = z.object({
 	id: z.number(),
 	lineNo: z.number(),
@@ -57,15 +63,22 @@ export const ArPaymentSchema = z.object({
 export const ArInvoiceSchema = z.object({
 	id: z.number(),
 	invoiceNo: z.string(),
+	customerId: z.number().int().positive().nullable(),
 	memberCustomerName: z.string(),
+	customerArStatus: CustomerArStatusSchema.nullable(),
 	creditLimit: MoneyStringSchema,
 	invoiceDate: DateStringSchema.nullable(),
 	dueDate: DateStringSchema.nullable(),
 	paymentTerms: z.string().nullable(),
 	totalAmount: MoneyStringSchema,
 	amountPaid: MoneyStringSchema,
+	creditMemoAmount: MoneyStringSchema,
+	balance: MoneyStringSchema,
 	outstandingBalance: MoneyStringSchema,
 	status: ArInvoiceStatusSchema,
+	sourceSalesInvoiceId: z.number().int().positive().nullable(),
+	sourceSalesInvoiceNo: z.string().nullable(),
+	notes: z.string().nullable(),
 	fiscalYear: z.string().nullable(),
 	creditLimitExceeded: z.boolean(),
 	creditLimitWarning: z.string().nullable(),
@@ -80,6 +93,8 @@ export const ArInvoiceSchema = z.object({
 export const ListArInvoicesSchema = z.object({
 	search: z.string().optional(),
 	status: ArInvoiceStatusSchema.optional(),
+	agingBucket: ArAgingBucketSchema.optional(),
+	customerId: z.number().int().positive().optional(),
 })
 
 export const ArInvoiceIdSchema = z.object({
@@ -87,23 +102,26 @@ export const ArInvoiceIdSchema = z.object({
 })
 
 export const CreateArInvoiceSchema = z.object({
+	customerId: z.number().int().positive(),
 	memberCustomerName: z.string().min(1),
-	creditLimit: MoneyStringSchema,
 	invoiceDate: DateStringSchema,
 	dueDate: DateStringSchema,
 	paymentTerms: z.string().min(1),
 	fiscalYear: z.string().optional(),
+	sourceSalesInvoiceId: z.number().int().positive().optional(),
+	notes: z.string().optional(),
 	lineItems: z.array(CreateArInvoiceLineSchema).min(1),
 })
 
 export const UpdateArInvoiceSchema = z.object({
 	id: z.number().int().positive(),
+	customerId: z.number().int().positive(),
 	memberCustomerName: z.string().min(1),
-	creditLimit: MoneyStringSchema,
 	invoiceDate: DateStringSchema,
 	dueDate: DateStringSchema,
 	paymentTerms: z.string().min(1),
 	fiscalYear: z.string().optional(),
+	notes: z.string().optional(),
 	lineItems: z.array(CreateArInvoiceLineSchema).min(1),
 })
 
@@ -121,6 +139,43 @@ export const RecordArPaymentSchema = z.object({
 	recordedById: z.string().optional(),
 })
 
+export const ArCreditMemoSchema = z.object({
+	id: z.number().int().positive(),
+	memoNo: z.string(),
+	invoiceId: z.number().int().positive(),
+	customerId: z.number().int().positive().nullable(),
+	memoDate: DateStringSchema.nullable(),
+	amount: MoneyStringSchema,
+	reason: z.string(),
+	status: ArCreditMemoStatusSchema,
+	notes: z.string().nullable(),
+	createdById: z.string().nullable(),
+	createdAt: DateTimeStringSchema,
+	updatedAt: DateTimeStringSchema,
+})
+
+export const ListArCreditMemosSchema = z.object({
+	search: z.string().optional(),
+	invoiceId: z.number().int().positive().optional(),
+	customerId: z.number().int().positive().optional(),
+})
+
+export const CreateArCreditMemoSchema = z.object({
+	invoiceId: z.number().int().positive(),
+	memoDate: DateStringSchema,
+	amount: MoneyStringSchema,
+	reason: z.string().min(1),
+	notes: z.string().optional(),
+	createdById: z.string().optional(),
+})
+
+export const ArAgingSummaryRowSchema = z.object({
+	bucket: ArAgingBucketSchema,
+	count: z.number().int().nonnegative(),
+	totalOutstanding: MoneyStringSchema,
+	invoices: z.array(ArInvoiceSchema),
+})
+
 export type ArInvoice = z.infer<typeof ArInvoiceSchema>
 export type ArInvoiceLine = z.infer<typeof ArInvoiceLineSchema>
 export type ArPayment = z.infer<typeof ArPaymentSchema>
@@ -130,3 +185,5 @@ export type ArAgingBucket = z.infer<typeof ArAgingBucketSchema>
 export type CreateArInvoiceInput = z.infer<typeof CreateArInvoiceSchema>
 export type UpdateArInvoiceInput = z.infer<typeof UpdateArInvoiceSchema>
 export type RecordArPaymentInput = z.infer<typeof RecordArPaymentSchema>
+export type ArCreditMemo = z.infer<typeof ArCreditMemoSchema>
+export type ArCreditMemoStatus = z.infer<typeof ArCreditMemoStatusSchema>

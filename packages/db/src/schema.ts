@@ -1277,6 +1277,7 @@ export const arInvoices = createTable(
 	t => ({
 		id: t.serial("id").primaryKey(),
 		invoiceNo: t.text("invoice_no").notNull().unique(),
+		customerId: t.integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
 		memberCustomerName: t.text("member_customer_name").notNull(),
 		creditLimit: t.numeric("credit_limit", { precision: 16, scale: 2 }).notNull().default("0"),
 		invoiceDate: t.timestamp("invoice_date", { mode: "date" }),
@@ -1284,13 +1285,23 @@ export const arInvoices = createTable(
 		paymentTerms: t.text("payment_terms"),
 		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
+		creditMemoAmount: t
+			.numeric("credit_memo_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		status: t.text("status").notNull().default("Draft"),
+		sourceSalesInvoiceId: t
+			.integer("source_sales_invoice_id")
+			.references(() => salesInvoices.id, { onDelete: "set null" }),
+		sourceSalesInvoiceNo: t.text("source_sales_invoice_no"),
+		notes: t.text("notes"),
 		fiscalYear: t.text("fiscal_year"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
 		index("ar_invoices_status_idx").on(t.status),
+		index("ar_invoices_customer_idx").on(t.customerId),
 		index("ar_invoices_due_date_idx").on(t.dueDate),
 		index("ar_invoices_fiscal_year_idx").on(t.fiscalYear),
 	]
@@ -1341,6 +1352,33 @@ export const arPayments = createTable(
 	t => [
 		index("ar_payments_invoice_idx").on(t.invoiceId),
 		index("ar_payments_date_idx").on(t.paymentDate),
+	]
+)
+
+export const arCreditMemos = createTable(
+	"ar_credit_memos",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		memoNo: t.text("memo_no").notNull().unique(),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => arInvoices.id, { onDelete: "cascade" }),
+		customerId: t.integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+		memoDate: t.timestamp("memo_date", { mode: "date" }),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		reason: t.text("reason").notNull(),
+		status: t.text("status").notNull().default("Draft"),
+		notes: t.text("notes"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("ar_credit_memos_invoice_idx").on(t.invoiceId),
+		index("ar_credit_memos_customer_idx").on(t.customerId),
+		index("ar_credit_memos_date_idx").on(t.memoDate),
+		index("ar_credit_memos_status_idx").on(t.status),
 	]
 )
 

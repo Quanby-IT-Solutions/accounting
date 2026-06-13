@@ -1,829 +1,504 @@
 "use client"
 
-import { useState } from "react"
-import {
-	AlertCircleIcon,
-	CheckmarkCircle02Icon,
-	File01Icon,
-	NoteIcon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { useMemo, useState } from "react"
 
-import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
-import { StepperTabs } from "@/core/components/ui/stepper-tabs"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
-	ModuleMetricCard,
-	ModulePagination,
-	ModuleTableShell,
-} from "@/features/gam/components/module-primitives"
+	useArAgingSummaryQuery,
+	useArCreditMemosQuery,
+	useArInvoicesQuery,
+	useCreateArCreditMemoMutation,
+	useCreateArInvoiceMutation,
+	useRecordArPaymentMutation,
+	useSetArInvoiceStatusMutation,
+	useUpdateArInvoiceMutation,
+	type ArInvoice,
+	type ArInvoiceStatus,
+} from "@/features/accounts-receivable/api/use-accounts-receivable"
+import { authClient } from "@/services/better-auth/auth-client"
 
-import {
-	ARInvoicePreview,
-	CreditMemoPreview,
-	OverduePreview,
-	PaymentPreview,
-} from "./components/ar-document-preview"
-import {
-	AR_INVOICE_FILTER_TABS,
-	ARInvoiceForm,
-	EMPTY_AR_INVOICE_DRAFT,
-	matchesARInvoiceFilter,
-	type ARInvoiceDraft,
-	type ARInvoiceFilter,
-} from "./components/ar-invoice-form"
-import { ARRecordPicker } from "./components/ar-record-picker"
-import {
-	DEFAULT_AR_INVOICES,
-	DEFAULT_CREDIT_MEMOS,
-	DEFAULT_OVERDUE_ACCOUNTS,
-	DEFAULT_PAYMENTS,
-	getARStatusChip,
-	nextInvoiceNo,
-	nextMemoNo,
-	nextOverdueRef,
-	nextReceiptNo,
-	type ARInvoice,
-	type ARRecordType,
-	type CreditMemo,
-	type OverdueAccount,
-	type PaymentCollection,
-} from "./components/ar-types"
-import {
-	CreditMemoForm,
-	EMPTY_CREDIT_MEMO_DRAFT,
-	type CreditMemoDraft,
-} from "./components/credit-memo-form"
-import { EMPTY_OVERDUE_DRAFT, OverdueForm, type OverdueDraft } from "./components/overdue-form"
-import { EMPTY_PAYMENT_DRAFT, PaymentForm, type PaymentDraft } from "./components/payment-form"
-import { RecordModal } from "./components/record-modal"
+const STATUSES: Array<"All" | ArInvoiceStatus> = [
+	"All",
+	"Draft",
+	"Sent",
+	"Partially Paid",
+	"Paid",
+	"Overdue",
+]
 
-// ─── Main Page ────────────────────────────────────────────────────────────────
+function parseMoney(value: string | number | undefined) {
+	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
+	return Number.isFinite(parsed) ? parsed : 0
+}
+
+function formatPhp(value: string | number | undefined) {
+	return `PHP ${parseMoney(value).toLocaleString("en-PH", {
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+	})}`
+}
+
+function toDateOnly(value: string) {
+	if (!value) return ""
+	return value.slice(0, 10)
+}
+
+type InvoiceFormState = {
+	id: number | null
+	customerId: string
+	customerName: string
+	invoiceDate: string
+	dueDate: string
+	paymentTerms: string
+	notes: string
+	description: string
+	quantity: string
+	unitPrice: string
+}
+
+const EMPTY_INVOICE_FORM: InvoiceFormState = {
+	id: null,
+	customerId: "1",
+	customerName: "",
+	invoiceDate: new Date().toISOString().slice(0, 10),
+	dueDate: new Date().toISOString().slice(0, 10),
+	paymentTerms: "30 Days",
+	notes: "",
+	description: "",
+	quantity: "1",
+	unitPrice: "0.00",
+}
+
+type PaymentFormState = {
+	invoiceId: string
+	paymentDate: string
+	amountPaid: string
+	paymentMethod: "Cash" | "Check" | "Bank Transfer" | "ADA" | "Electronic"
+	receiptNo: string
+}
+
+const EMPTY_PAYMENT_FORM: PaymentFormState = {
+	invoiceId: "",
+	paymentDate: new Date().toISOString().slice(0, 10),
+	amountPaid: "0.00",
+	paymentMethod: "Cash",
+	receiptNo: "",
+}
+
+type CreditMemoFormState = {
+	invoiceId: string
+	memoDate: string
+	amount: string
+	reason: string
+	notes: string
+}
+
+const EMPTY_CREDIT_MEMO_FORM: CreditMemoFormState = {
+	invoiceId: "",
+	memoDate: new Date().toISOString().slice(0, 10),
+	amount: "0.00",
+	reason: "",
+	notes: "",
+}
 
 export default function AccountsReceivablePage() {
-	// ── Module State ──────────────────────────────────────────────────────────
-	const [arInvoices, setArInvoices] = useState<ARInvoice[]>(DEFAULT_AR_INVOICES)
-	const [payments, setPayments] = useState<PaymentCollection[]>(DEFAULT_PAYMENTS)
-	const [creditMemos, setCreditMemos] = useState<CreditMemo[]>(DEFAULT_CREDIT_MEMOS)
-	const [overdueAccounts, setOverdueAccounts] = useState<OverdueAccount[]>(DEFAULT_OVERDUE_ACCOUNTS)
+	const { isPending } = authClient.useSession()
+	const [activeStatus, setActiveStatus] = useState<(typeof STATUSES)[number]>("All")
+	const [search, setSearch] = useState("")
+	const [invoiceError, setInvoiceError] = useState<string | null>(null)
+	const [paymentError, setPaymentError] = useState<string | null>(null)
+	const [creditMemoError, setCreditMemoError] = useState<string | null>(null)
+	const [invoiceForm, setInvoiceForm] = useState<InvoiceFormState>(EMPTY_INVOICE_FORM)
+	const [paymentForm, setPaymentForm] = useState<PaymentFormState>(EMPTY_PAYMENT_FORM)
+	const [creditMemoForm, setCreditMemoForm] = useState<CreditMemoFormState>(EMPTY_CREDIT_MEMO_FORM)
 
-	// ── UI State ──────────────────────────────────────────────────────────────
-	const [activeTab, setActiveTab] = useState("ar-invoices")
-	const [arInvFilter, setArInvFilter] = useState<ARInvoiceFilter>("All")
-	const [searchQuery, setSearchQuery] = useState("")
-	const [invPage, setInvPage] = useState(1)
-	const [payPage, setPayPage] = useState(1)
-	const [cmPage, setCmPage] = useState(1)
-	const [odPage, setOdPage] = useState(1)
-	const PAGE_SIZE = 10
+	const invoiceListQuery = useArInvoicesQuery({
+		search: search.trim() || undefined,
+		status: activeStatus === "All" ? undefined : activeStatus,
+	})
+	const creditMemoListQuery = useArCreditMemosQuery({ search: search.trim() || undefined })
+	const agingSummaryQuery = useArAgingSummaryQuery()
 
-	// ── Type Picker ───────────────────────────────────────────────────────────
-	const [isTypeSelectorOpen, setIsTypeSelectorOpen] = useState(false)
+	const createInvoice = useCreateArInvoiceMutation()
+	const updateInvoice = useUpdateArInvoiceMutation()
+	const setInvoiceStatus = useSetArInvoiceStatusMutation()
+	const recordPayment = useRecordArPaymentMutation()
+	const createCreditMemo = useCreateArCreditMemoMutation()
 
-	// ── AR Invoice Modal ──────────────────────────────────────────────────────
-	const [isInvModalOpen, setIsInvModalOpen] = useState(false)
-	const [editingInv, setEditingInv] = useState<ARInvoice | null>(null)
-	const [invDraft, setInvDraft] = useState<ARInvoiceDraft>(EMPTY_AR_INVOICE_DRAFT)
-	const [invError, setInvError] = useState<string | null>(null)
+	const invoices = invoiceListQuery.data ?? []
+	const creditMemos = creditMemoListQuery.data ?? []
+	const agingSummary = agingSummaryQuery.data ?? []
 
-	// ── Payment Modal ─────────────────────────────────────────────────────────
-	const [isPayModalOpen, setIsPayModalOpen] = useState(false)
-	const [editingPay, setEditingPay] = useState<PaymentCollection | null>(null)
-	const [payDraft, setPayDraft] = useState<PaymentDraft>(EMPTY_PAYMENT_DRAFT)
-	const [payError, setPayError] = useState<string | null>(null)
-
-	// ── Credit Memo Modal ─────────────────────────────────────────────────────
-	const [isCmModalOpen, setIsCmModalOpen] = useState(false)
-	const [editingCm, setEditingCm] = useState<CreditMemo | null>(null)
-	const [cmDraft, setCmDraft] = useState<CreditMemoDraft>(EMPTY_CREDIT_MEMO_DRAFT)
-	const [cmError, setCmError] = useState<string | null>(null)
-
-	// ── Overdue Modal ─────────────────────────────────────────────────────────
-	const [isOdModalOpen, setIsOdModalOpen] = useState(false)
-	const [editingOd, setEditingOd] = useState<OverdueAccount | null>(null)
-	const [odDraft, setOdDraft] = useState<OverdueDraft>(EMPTY_OVERDUE_DRAFT)
-	const [odError, setOdError] = useState<string | null>(null)
-
-	// ── Record type picker ────────────────────────────────────────────────────
-	function handleTypeSelect(type: ARRecordType) {
-		if (type === "ar-invoice") openCreateInv()
-		else if (type === "payment") openCreatePay()
-		else if (type === "credit-memo") openCreateCm()
-		else if (type === "overdue") openCreateOd()
-	}
-
-	// ── Computed ──────────────────────────────────────────────────────────────
-	const filteredInvoices = arInvoices
-		.filter(inv => matchesARInvoiceFilter(inv.status, arInvFilter))
-		.filter(inv =>
-			searchQuery
-				? inv.invoiceNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-					inv.client.toLowerCase().includes(searchQuery.toLowerCase()) ||
-					inv.description.toLowerCase().includes(searchQuery.toLowerCase())
-				: true
+	const paymentRows = useMemo(() => {
+		const rows = invoices.flatMap(invoice =>
+			invoice.payments.map(payment => ({
+				invoiceNo: invoice.invoiceNo,
+				customer: invoice.memberCustomerName,
+				payment,
+			}))
 		)
-	const invPaged = filteredInvoices.slice((invPage - 1) * PAGE_SIZE, invPage * PAGE_SIZE)
-	const invTotalPages = Math.max(1, Math.ceil(filteredInvoices.length / PAGE_SIZE))
+		return rows.sort((a, b) => b.payment.createdAt.localeCompare(a.payment.createdAt))
+	}, [invoices])
 
-	const filteredPayments = payments.filter(p =>
-		searchQuery
-			? p.receiptNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-				p.client.toLowerCase().includes(searchQuery.toLowerCase())
-			: true
-	)
-	const payPaged = filteredPayments.slice((payPage - 1) * PAGE_SIZE, payPage * PAGE_SIZE)
-	const payTotalPages = Math.max(1, Math.ceil(filteredPayments.length / PAGE_SIZE))
+	const metrics = useMemo(() => {
+		return {
+			totalInvoices: invoices.length,
+			totalReceivable: invoices.reduce((sum, invoice) => sum + parseMoney(invoice.balance), 0),
+			totalCollected: invoices.reduce((sum, invoice) => sum + parseMoney(invoice.amountPaid), 0),
+			totalCredited: invoices.reduce((sum, invoice) => sum + parseMoney(invoice.creditMemoAmount), 0),
+			overdueCount: invoices.filter(invoice => invoice.status === "Overdue").length,
+		}
+	}, [invoices])
 
-	const filteredCms = creditMemos.filter(cm =>
-		searchQuery
-			? cm.memoNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-				cm.client.toLowerCase().includes(searchQuery.toLowerCase())
-			: true
-	)
-	const cmPaged = filteredCms.slice((cmPage - 1) * PAGE_SIZE, cmPage * PAGE_SIZE)
-	const cmTotalPages = Math.max(1, Math.ceil(filteredCms.length / PAGE_SIZE))
+	const breadcrumbs = [
+		{ label: "Dashboard", href: "/dashboard" },
+		{ label: "Quanby POS + Accounting", href: "/accounting" },
+		{ label: "Finance", href: "/accounting?category=finance" },
+		{ label: "Accounts Receivable" },
+	]
 
-	const filteredOd = overdueAccounts.filter(od =>
-		searchQuery
-			? od.refNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-				od.client.toLowerCase().includes(searchQuery.toLowerCase())
-			: true
-	)
-	const odPaged = filteredOd.slice((odPage - 1) * PAGE_SIZE, odPage * PAGE_SIZE)
-	const odTotalPages = Math.max(1, Math.ceil(filteredOd.length / PAGE_SIZE))
-
-	// ── AR Invoice Handlers ───────────────────────────────────────────────────
-	function openCreateInv() {
-		setEditingInv(null)
-		setInvDraft(EMPTY_AR_INVOICE_DRAFT)
-		setInvError(null)
-		setIsInvModalOpen(true)
-	}
-	function openEditInv(inv: ARInvoice) {
-		setEditingInv(inv)
-		setInvDraft({
-			client: inv.client,
-			description: inv.description,
-			amount: inv.amount,
-			dateIssued: inv.dateIssued,
-			dueDate: inv.dueDate,
-			paymentMode: inv.paymentMode,
-			status: inv.status,
-			notes: inv.notes,
+	function prepareEditInvoice(invoice: ArInvoice) {
+		setInvoiceError(null)
+		setInvoiceForm({
+			id: invoice.id,
+			customerId: String(invoice.customerId ?? ""),
+			customerName: invoice.memberCustomerName,
+			invoiceDate: invoice.invoiceDate ?? new Date().toISOString().slice(0, 10),
+			dueDate: invoice.dueDate ?? new Date().toISOString().slice(0, 10),
+			paymentTerms: invoice.paymentTerms ?? "30 Days",
+			notes: invoice.notes ?? "",
+			description: invoice.lineItems[0]?.description ?? "",
+			quantity: invoice.lineItems[0]?.quantity ?? "1",
+			unitPrice: invoice.lineItems[0]?.unitPrice ?? "0.00",
 		})
-		setInvError(null)
-		setIsInvModalOpen(true)
-	}
-	function saveInv() {
-		if (!invDraft.client.trim()) {
-			setInvError("Client is required.")
-			return
-		}
-		if (!invDraft.amount.trim()) {
-			setInvError("Amount is required.")
-			return
-		}
-		setInvError(null)
-		if (editingInv) {
-			setArInvoices(prev =>
-				prev.map(inv => (inv.id === editingInv.id ? { ...inv, ...invDraft } : inv))
-			)
-		} else {
-			setArInvoices(prev => [
-				{ id: crypto.randomUUID(), invoiceNo: nextInvoiceNo(arInvoices), ...invDraft },
-				...prev,
-			])
-		}
-		setIsInvModalOpen(false)
-	}
-	function deleteInv(id: string) {
-		setArInvoices(prev => prev.filter(inv => inv.id !== id))
 	}
 
-	// ── Payment Handlers ──────────────────────────────────────────────────────
-	function openCreatePay() {
-		setEditingPay(null)
-		setPayDraft(EMPTY_PAYMENT_DRAFT)
-		setPayError(null)
-		setIsPayModalOpen(true)
-	}
-	function openEditPay(pay: PaymentCollection) {
-		setEditingPay(pay)
-		setPayDraft({
-			client: pay.client,
-			invoiceRef: pay.invoiceRef,
-			amountReceived: pay.amountReceived,
-			paymentDate: pay.paymentDate,
-			paymentMode: pay.paymentMode,
-			status: pay.status,
-			notes: pay.notes,
-		})
-		setPayError(null)
-		setIsPayModalOpen(true)
-	}
-	function savePay() {
-		if (!payDraft.client.trim()) {
-			setPayError("Client is required.")
+	async function saveInvoice() {
+		setInvoiceError(null)
+		if (!invoiceForm.customerId.trim()) {
+			setInvoiceError("Customer is required.")
 			return
 		}
-		if (!payDraft.amountReceived.trim()) {
-			setPayError("Amount received is required.")
+		if (!invoiceForm.customerName.trim()) {
+			setInvoiceError("Customer name is required.")
 			return
 		}
-		setPayError(null)
-		if (editingPay) {
-			setPayments(prev => prev.map(p => (p.id === editingPay.id ? { ...p, ...payDraft } : p)))
-		} else {
-			setPayments(prev => [
-				{ id: crypto.randomUUID(), receiptNo: nextReceiptNo(payments), ...payDraft },
-				...prev,
-			])
+		if (!invoiceForm.invoiceDate || !invoiceForm.dueDate) {
+			setInvoiceError("Invoice date and due date are required.")
+			return
 		}
-		setIsPayModalOpen(false)
-	}
-	function deletePay(id: string) {
-		setPayments(prev => prev.filter(p => p.id !== id))
+		if (!invoiceForm.description.trim()) {
+			setInvoiceError("At least one invoice line is required.")
+			return
+		}
+
+		const payload = {
+			customerId: Number(invoiceForm.customerId),
+			memberCustomerName: invoiceForm.customerName.trim(),
+			invoiceDate: invoiceForm.invoiceDate,
+			dueDate: invoiceForm.dueDate,
+			paymentTerms: invoiceForm.paymentTerms.trim() || "30 Days",
+			notes: invoiceForm.notes.trim() || undefined,
+			lineItems: [
+				{
+					description: invoiceForm.description.trim(),
+					quantity: invoiceForm.quantity.trim() || "1",
+					unitPrice: invoiceForm.unitPrice.trim() || "0.00",
+				},
+			],
+		}
+
+		try {
+			if (invoiceForm.id != null) {
+				await updateInvoice.mutateAsync({ id: invoiceForm.id, ...payload })
+			} else {
+				await createInvoice.mutateAsync(payload)
+			}
+			setInvoiceForm(EMPTY_INVOICE_FORM)
+		} catch (error) {
+			setInvoiceError(error instanceof Error ? error.message : "Failed to save AR invoice.")
+		}
 	}
 
-	// ── Credit Memo Handlers ──────────────────────────────────────────────────
-	function openCreateCm() {
-		setEditingCm(null)
-		setCmDraft(EMPTY_CREDIT_MEMO_DRAFT)
-		setCmError(null)
-		setIsCmModalOpen(true)
-	}
-	function openEditCm(cm: CreditMemo) {
-		setEditingCm(cm)
-		setCmDraft({
-			client: cm.client,
-			invoiceRef: cm.invoiceRef,
-			reason: cm.reason,
-			amount: cm.amount,
-			date: cm.date,
-			status: cm.status,
-			notes: cm.notes,
-		})
-		setCmError(null)
-		setIsCmModalOpen(true)
-	}
-	function saveCm() {
-		if (!cmDraft.client.trim()) {
-			setCmError("Client is required.")
+	async function submitPayment() {
+		setPaymentError(null)
+		if (!paymentForm.invoiceId.trim()) {
+			setPaymentError("Invoice is required.")
 			return
 		}
-		if (!cmDraft.amount.trim()) {
-			setCmError("Amount is required.")
+		if (parseMoney(paymentForm.amountPaid) <= 0) {
+			setPaymentError("Collection amount must be greater than zero.")
 			return
 		}
-		setCmError(null)
-		if (editingCm) {
-			setCreditMemos(prev => prev.map(cm => (cm.id === editingCm.id ? { ...cm, ...cmDraft } : cm)))
-		} else {
-			setCreditMemos(prev => [
-				{ id: crypto.randomUUID(), memoNo: nextMemoNo(creditMemos), ...cmDraft },
-				...prev,
-			])
+
+		try {
+			await recordPayment.mutateAsync({
+				id: Number(paymentForm.invoiceId),
+				paymentDate: paymentForm.paymentDate,
+				amountPaid: paymentForm.amountPaid,
+				paymentMethod: paymentForm.paymentMethod,
+				receiptNo: paymentForm.receiptNo.trim() || undefined,
+			})
+			setPaymentForm(EMPTY_PAYMENT_FORM)
+		} catch (error) {
+			setPaymentError(error instanceof Error ? error.message : "Failed to record payment.")
 		}
-		setIsCmModalOpen(false)
-	}
-	function deleteCm(id: string) {
-		setCreditMemos(prev => prev.filter(cm => cm.id !== id))
 	}
 
-	// ── Overdue Handlers ──────────────────────────────────────────────────────
-	function openCreateOd() {
-		setEditingOd(null)
-		setOdDraft(EMPTY_OVERDUE_DRAFT)
-		setOdError(null)
-		setIsOdModalOpen(true)
-	}
-	function openEditOd(od: OverdueAccount) {
-		setEditingOd(od)
-		setOdDraft({
-			client: od.client,
-			invoiceRef: od.invoiceRef,
-			daysPastDue: od.daysPastDue,
-			amount: od.amount,
-			lastPaymentDate: od.lastPaymentDate,
-			action: od.action,
-			status: od.status,
-			notes: od.notes,
-		})
-		setOdError(null)
-		setIsOdModalOpen(true)
-	}
-	function saveOd() {
-		if (!odDraft.client.trim()) {
-			setOdError("Client is required.")
+	async function submitCreditMemo() {
+		setCreditMemoError(null)
+		if (!creditMemoForm.invoiceId.trim()) {
+			setCreditMemoError("Invoice is required.")
 			return
 		}
-		if (!odDraft.amount.trim()) {
-			setOdError("Amount is required.")
+		if (!creditMemoForm.reason.trim()) {
+			setCreditMemoError("Reason is required.")
 			return
 		}
-		setOdError(null)
-		if (editingOd) {
-			setOverdueAccounts(prev =>
-				prev.map(od => (od.id === editingOd.id ? { ...od, ...odDraft } : od))
-			)
-		} else {
-			setOverdueAccounts(prev => [
-				{ id: crypto.randomUUID(), refNo: nextOverdueRef(overdueAccounts), ...odDraft },
-				...prev,
-			])
+		if (parseMoney(creditMemoForm.amount) <= 0) {
+			setCreditMemoError("Credit memo amount must be greater than zero.")
+			return
 		}
-		setIsOdModalOpen(false)
-	}
-	function deleteOd(id: string) {
-		setOverdueAccounts(prev => prev.filter(od => od.id !== id))
+
+		try {
+			await createCreditMemo.mutateAsync({
+				invoiceId: Number(creditMemoForm.invoiceId),
+				memoDate: creditMemoForm.memoDate,
+				amount: creditMemoForm.amount,
+				reason: creditMemoForm.reason.trim(),
+				notes: creditMemoForm.notes.trim() || undefined,
+			})
+			setCreditMemoForm(EMPTY_CREDIT_MEMO_FORM)
+		} catch (error) {
+			setCreditMemoError(error instanceof Error ? error.message : "Failed to create credit memo.")
+		}
 	}
 
-	// ── Metrics ───────────────────────────────────────────────────────────────
-	const totalOutstanding = arInvoices.filter(inv =>
-		["Sent", "Partially Paid", "Overdue"].includes(inv.status)
-	).length
-	const totalOverdue = arInvoices.filter(inv => inv.status === "Overdue").length
-	const pendingCms = creditMemos.filter(cm => ["Draft", "Approved"].includes(cm.status)).length
-	const activeOverdue = overdueAccounts.filter(
-		od => od.status !== "Settled" && od.status !== "Written Off"
-	).length
-
-	const tabBtnCls =
-		"rounded-lg px-4 py-2 text-sm font-medium transition-colors data-[state=active]:bg-primary data-[state=active]:text-white"
+	if (isPending) {
+		return (
+			<PsmsModulePage
+				title="Accounts Receivable"
+				description="Track credit invoices, collections, credit memos, and overdue balances."
+				breadcrumbs={breadcrumbs}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
 
 	return (
 		<PsmsModulePage
 			title="Accounts Receivable"
-			description="Monitor and manage credit extended to members. Issue invoices, collect payments, process credit memos, and resolve overdue accounts."
+			description="Issue AR invoices, record full/partial collections, apply credit memos, and monitor aging buckets."
+			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Button type="button" onClick={() => setIsTypeSelectorOpen(true)} className="shadow-sm">
-						+ New AR Record
-					</Button>
+					<Badge variant="default">Live API</Badge>
+					<Badge variant="outline">Route: /accounting/accounts-receivable</Badge>
 				</div>
 			}
 		>
 			<div className="space-y-4">
-				{/* ── Metrics ── */}
-				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
-					<ModuleMetricCard
-						label="Total AR Invoices"
-						value={arInvoices.length}
-						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Outstanding / Pending"
-						value={totalOutstanding}
-						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Overdue Accounts"
-						value={totalOverdue}
-						icon={<HugeiconsIcon icon={AlertCircleIcon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Credit Memos Pending"
-						value={pendingCms}
-						icon={<HugeiconsIcon icon={NoteIcon} className="size-5" />}
-					/>
+				<div className="grid gap-3 md:grid-cols-5">
+					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">AR Invoices</div><div className="mt-1 text-lg font-semibold">{metrics.totalInvoices}</div></div>
+					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">Open Balance</div><div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalReceivable)}</div></div>
+					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">Collected</div><div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalCollected)}</div></div>
+					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">Credit Memos</div><div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalCredited)}</div></div>
+					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">Overdue Accounts</div><div className="mt-1 text-lg font-semibold">{metrics.overdueCount}</div></div>
 				</div>
 
-				{/* ── Search + Quick Add ── */}
-				<div className="flex flex-wrap items-center justify-between gap-2">
-					<Input
-						className="max-w-xs"
-						placeholder="Search by invoice, client, receipt..."
-						value={searchQuery}
-						onChange={e => {
-							setSearchQuery(e.target.value)
-							setInvPage(1)
-							setPayPage(1)
-							setCmPage(1)
-							setOdPage(1)
-						}}
-					/>
-					<div className="flex flex-wrap items-center gap-1.5">
-						<span className="text-muted-foreground text-xs">Quick add:</span>
-						<button
-							type="button"
-							onClick={openCreateInv}
-							className="rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100"
-						>
-							+ Invoice
-						</button>
-						<button
-							type="button"
-							onClick={openCreatePay}
-							className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-						>
-							+ Payment
-						</button>
-						<button
-							type="button"
-							onClick={openCreateCm}
-							className="rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100"
-						>
-							+ Credit Memo
-						</button>
-						<button
-							type="button"
-							onClick={openCreateOd}
-							className="rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-700 hover:bg-orange-100"
-						>
-							+ Overdue
-						</button>
+				<div className="rounded-lg border bg-white p-4 space-y-3">
+					<div className="flex flex-wrap gap-2">
+						{STATUSES.map(status => (
+							<Button key={status} size="sm" variant={activeStatus === status ? "default" : "outline"} onClick={() => setActiveStatus(status)}>
+								{status}
+							</Button>
+						))}
+					</div>
+					<Input placeholder="Search invoice no, customer, terms, or status" value={search} onChange={event => setSearch(event.target.value)} />
+				</div>
+
+				<div className="grid gap-4 lg:grid-cols-3">
+					<div className="rounded-lg border bg-white p-4 space-y-2">
+						<div className="font-semibold">Create / Edit AR Invoice</div>
+						<Input placeholder="Customer ID" value={invoiceForm.customerId} onChange={event => setInvoiceForm(prev => ({ ...prev, customerId: event.target.value }))} />
+						<Input placeholder="Customer name" value={invoiceForm.customerName} onChange={event => setInvoiceForm(prev => ({ ...prev, customerName: event.target.value }))} />
+						<div className="grid gap-2 md:grid-cols-2">
+							<Input type="date" value={invoiceForm.invoiceDate} onChange={event => setInvoiceForm(prev => ({ ...prev, invoiceDate: event.target.value }))} />
+							<Input type="date" value={invoiceForm.dueDate} onChange={event => setInvoiceForm(prev => ({ ...prev, dueDate: event.target.value }))} />
+						</div>
+						<Input placeholder="Payment terms" value={invoiceForm.paymentTerms} onChange={event => setInvoiceForm(prev => ({ ...prev, paymentTerms: event.target.value }))} />
+						<Input placeholder="Line description" value={invoiceForm.description} onChange={event => setInvoiceForm(prev => ({ ...prev, description: event.target.value }))} />
+						<div className="grid gap-2 md:grid-cols-2">
+							<Input placeholder="Quantity" value={invoiceForm.quantity} onChange={event => setInvoiceForm(prev => ({ ...prev, quantity: event.target.value }))} />
+							<Input placeholder="Unit price" value={invoiceForm.unitPrice} onChange={event => setInvoiceForm(prev => ({ ...prev, unitPrice: event.target.value }))} />
+						</div>
+						<Input placeholder="Notes" value={invoiceForm.notes} onChange={event => setInvoiceForm(prev => ({ ...prev, notes: event.target.value }))} />
+						{invoiceError ? <p className="text-sm text-rose-600">{invoiceError}</p> : null}
+						<div className="flex gap-2">
+							<Button type="button" onClick={saveInvoice} disabled={createInvoice.isPending || updateInvoice.isPending}>
+								{invoiceForm.id != null ? "Update Invoice" : "Create Invoice"}
+							</Button>
+							<Button type="button" variant="outline" onClick={() => setInvoiceForm(EMPTY_INVOICE_FORM)}>Reset</Button>
+						</div>
+					</div>
+
+					<div className="rounded-lg border bg-white p-4 space-y-2">
+						<div className="font-semibold">Record Collection</div>
+						<Input placeholder="Invoice ID" value={paymentForm.invoiceId} onChange={event => setPaymentForm(prev => ({ ...prev, invoiceId: event.target.value }))} />
+						<Input type="date" value={paymentForm.paymentDate} onChange={event => setPaymentForm(prev => ({ ...prev, paymentDate: event.target.value }))} />
+						<Input placeholder="Amount" value={paymentForm.amountPaid} onChange={event => setPaymentForm(prev => ({ ...prev, amountPaid: event.target.value }))} />
+						<Input placeholder="Payment method (Cash, Check, Bank Transfer, ADA, Electronic)" value={paymentForm.paymentMethod} onChange={event => setPaymentForm(prev => ({ ...prev, paymentMethod: event.target.value as PaymentFormState["paymentMethod"] }))} />
+						<Input placeholder="Receipt no (optional)" value={paymentForm.receiptNo} onChange={event => setPaymentForm(prev => ({ ...prev, receiptNo: event.target.value }))} />
+						{paymentError ? <p className="text-sm text-rose-600">{paymentError}</p> : null}
+						<Button type="button" onClick={submitPayment} disabled={recordPayment.isPending}>Record Collection</Button>
+					</div>
+
+					<div className="rounded-lg border bg-white p-4 space-y-2">
+						<div className="font-semibold">Create Credit Memo</div>
+						<Input placeholder="Invoice ID" value={creditMemoForm.invoiceId} onChange={event => setCreditMemoForm(prev => ({ ...prev, invoiceId: event.target.value }))} />
+						<Input type="date" value={creditMemoForm.memoDate} onChange={event => setCreditMemoForm(prev => ({ ...prev, memoDate: event.target.value }))} />
+						<Input placeholder="Amount" value={creditMemoForm.amount} onChange={event => setCreditMemoForm(prev => ({ ...prev, amount: event.target.value }))} />
+						<Input placeholder="Reason" value={creditMemoForm.reason} onChange={event => setCreditMemoForm(prev => ({ ...prev, reason: event.target.value }))} />
+						<Input placeholder="Notes" value={creditMemoForm.notes} onChange={event => setCreditMemoForm(prev => ({ ...prev, notes: event.target.value }))} />
+						{creditMemoError ? <p className="text-sm text-rose-600">{creditMemoError}</p> : null}
+						<Button type="button" onClick={submitCreditMemo} disabled={createCreditMemo.isPending}>Apply Credit Memo</Button>
 					</div>
 				</div>
 
-				{/* ── Tabs ── */}
-				<Tabs value={activeTab} onValueChange={setActiveTab}>
-					<TabsList className="border-border/70 bg-muted/30 mb-2 flex h-auto flex-wrap gap-1 rounded-xl border p-1.5">
-						<TabsTrigger value="ar-invoices" className={tabBtnCls}>
-							AR Invoices
-							{totalOutstanding > 0 && (
-								<Badge className="ml-2 h-5 px-1.5 py-0 text-[10px]">{totalOutstanding}</Badge>
-							)}
-						</TabsTrigger>
-						<TabsTrigger value="payment-collections" className={tabBtnCls}>
-							Payment Collections
-						</TabsTrigger>
-						<TabsTrigger value="credit-memos" className={tabBtnCls}>
-							Credit Memos
-							{pendingCms > 0 && (
-								<Badge className="ml-2 h-5 px-1.5 py-0 text-[10px]">{pendingCms}</Badge>
-							)}
-						</TabsTrigger>
-						<TabsTrigger value="overdue" className={tabBtnCls}>
-							Overdue Accounts
-							{activeOverdue > 0 && (
-								<Badge variant="destructive" className="ml-2 h-5 px-1.5 py-0 text-[10px]">
-									{activeOverdue}
-								</Badge>
-							)}
-						</TabsTrigger>
-					</TabsList>
+				<div className="rounded-lg border bg-white p-4 overflow-x-auto">
+					<div className="mb-2 font-semibold">AR Invoices</div>
+					<table className="w-full min-w-7xl text-sm">
+						<thead>
+							<tr className="border-b bg-muted/60 text-left">
+								<th className="px-3 py-2 font-semibold">Invoice</th>
+								<th className="px-3 py-2 font-semibold">Customer</th>
+								<th className="px-3 py-2 font-semibold">Invoice / Due</th>
+								<th className="px-3 py-2 font-semibold">Terms</th>
+								<th className="px-3 py-2 font-semibold">Amount Due</th>
+								<th className="px-3 py-2 font-semibold">Collected</th>
+								<th className="px-3 py-2 font-semibold">Credit Memo</th>
+								<th className="px-3 py-2 font-semibold">Balance</th>
+								<th className="px-3 py-2 font-semibold">Aging</th>
+								<th className="px-3 py-2 font-semibold">Status</th>
+								<th className="px-3 py-2 font-semibold">Actions</th>
+							</tr>
+						</thead>
+						<tbody>
+							{invoices.map(invoice => (
+								<tr key={invoice.id} className="border-b last:border-0">
+									<td className="px-3 py-3 align-top"><div className="font-medium">{invoice.invoiceNo}</div><div className="text-xs text-muted-foreground">ID #{invoice.id}</div></td>
+									<td className="px-3 py-3 align-top"><div>{invoice.memberCustomerName}</div><div className="text-xs text-muted-foreground">Customer #{invoice.customerId ?? "-"}</div></td>
+									<td className="px-3 py-3 align-top">{toDateOnly(invoice.invoiceDate ?? "")} / {toDateOnly(invoice.dueDate ?? "")}</td>
+									<td className="px-3 py-3 align-top">{invoice.paymentTerms ?? "-"}</td>
+									<td className="px-3 py-3 align-top">{formatPhp(invoice.totalAmount)}</td>
+									<td className="px-3 py-3 align-top">{formatPhp(invoice.amountPaid)}</td>
+									<td className="px-3 py-3 align-top">{formatPhp(invoice.creditMemoAmount)}</td>
+									<td className="px-3 py-3 align-top">{formatPhp(invoice.balance)}</td>
+									<td className="px-3 py-3 align-top">{invoice.agingBucket}</td>
+									<td className="px-3 py-3 align-top"><Badge variant="outline">{invoice.status}</Badge></td>
+									<td className="px-3 py-3 align-top">
+										<div className="flex flex-wrap gap-1">
+											<Button size="sm" variant="outline" onClick={() => prepareEditInvoice(invoice)}>Edit</Button>
+											{invoice.status === "Draft" ? (
+												<Button size="sm" variant="outline" onClick={() => setInvoiceStatus.mutate({ id: invoice.id, status: "Sent" })}>Send</Button>
+											) : null}
+										</div>
+									</td>
+								</tr>
+							))}
+							{invoices.length === 0 ? <tr><td className="px-3 py-8 text-center text-muted-foreground" colSpan={11}>No AR invoices found.</td></tr> : null}
+						</tbody>
+					</table>
+				</div>
 
-					{/* ─── AR Invoices ─── */}
-					<TabsContent value="ar-invoices" className="space-y-3">
-						<StepperTabs
-							items={AR_INVOICE_FILTER_TABS.map(tab => ({
-								...tab,
-								count: arInvoices.filter(inv =>
-									matchesARInvoiceFilter(inv.status, tab.value as ARInvoiceFilter)
-								).length,
-							}))}
-							value={arInvFilter}
-							onValueChange={v => {
-								setArInvFilter(v as ARInvoiceFilter)
-								setInvPage(1)
-							}}
-						/>
-						<ModuleTableShell>
-							<table className="w-full min-w-175 border-collapse text-sm">
-								<thead>
-									<tr className="border-border bg-muted/40 text-muted-foreground border-b text-left text-xs font-semibold tracking-wide uppercase">
-										<th className="px-3 py-2.5">Invoice No.</th>
-										<th className="px-3 py-2.5">Client</th>
-										<th className="px-3 py-2.5">Description</th>
-										<th className="px-3 py-2.5">Amount Due</th>
-										<th className="px-3 py-2.5">Date Issued</th>
-										<th className="px-3 py-2.5">Due Date</th>
-										<th className="px-3 py-2.5">Payment Mode</th>
-										<th className="px-3 py-2.5">Status</th>
-										<th className="px-3 py-2.5 text-right">Actions</th>
+				<div className="grid gap-4 lg:grid-cols-2">
+					<div className="rounded-lg border bg-white p-4 overflow-x-auto">
+						<div className="mb-2 font-semibold">Collections</div>
+						<table className="w-full min-w-3xl text-sm">
+							<thead>
+								<tr className="border-b bg-muted/60 text-left">
+									<th className="px-3 py-2 font-semibold">Receipt</th>
+									<th className="px-3 py-2 font-semibold">Invoice</th>
+									<th className="px-3 py-2 font-semibold">Customer</th>
+									<th className="px-3 py-2 font-semibold">Date</th>
+									<th className="px-3 py-2 font-semibold">Method</th>
+									<th className="px-3 py-2 font-semibold">Amount</th>
+								</tr>
+							</thead>
+							<tbody>
+								{paymentRows.map(row => (
+									<tr key={row.payment.id} className="border-b last:border-0">
+										<td className="px-3 py-3">{row.payment.receiptNo ?? "-"}</td>
+										<td className="px-3 py-3">{row.invoiceNo}</td>
+										<td className="px-3 py-3">{row.customer}</td>
+										<td className="px-3 py-3">{toDateOnly(row.payment.paymentDate ?? "")}</td>
+										<td className="px-3 py-3">{row.payment.paymentMethod ?? "-"}</td>
+										<td className="px-3 py-3">{formatPhp(row.payment.amountPaid)}</td>
 									</tr>
-								</thead>
-								<tbody>
-									{invPaged.length === 0 ? (
-										<tr>
-											<td colSpan={9} className="text-muted-foreground py-8 text-center text-sm">
-												No AR invoices found.
-											</td>
-										</tr>
-									) : (
-										invPaged.map(inv => (
-											<tr
-												key={inv.id}
-												className="border-border/50 hover:bg-muted/20 border-b transition-colors"
-											>
-												<td className="px-3 py-2.5 font-mono text-xs font-semibold text-sky-700">
-													{inv.invoiceNo}
-												</td>
-												<td className="px-3 py-2.5 font-medium">{inv.client}</td>
-												<td className="text-muted-foreground max-w-48 truncate px-3 py-2.5">
-													{inv.description}
-												</td>
-												<td className="px-3 py-2.5 font-mono font-semibold">{inv.amount}</td>
-												<td className="text-muted-foreground px-3 py-2.5">{inv.dateIssued}</td>
-												<td className="text-muted-foreground px-3 py-2.5">{inv.dueDate}</td>
-												<td className="text-muted-foreground px-3 py-2.5">{inv.paymentMode}</td>
-												<td className="px-3 py-2.5">
-													<span
-														className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getARStatusChip(inv.status)}`}
-													>
-														{inv.status}
-													</span>
-												</td>
-												<td className="px-3 py-2.5 text-right">
-													<DataTableRowActions
-														row={inv}
-														onEdit={openEditInv}
-														onDelete={r => deleteInv(r.id)}
-													/>
-												</td>
-											</tr>
-										))
-									)}
-								</tbody>
-							</table>
-						</ModuleTableShell>
-						<ModulePagination page={invPage} totalPages={invTotalPages} onPageChange={setInvPage} />
-					</TabsContent>
+								))}
+								{paymentRows.length === 0 ? <tr><td className="px-3 py-8 text-center text-muted-foreground" colSpan={6}>No collections recorded yet.</td></tr> : null}
+							</tbody>
+						</table>
+					</div>
 
-					{/* ─── Payment Collections ─── */}
-					<TabsContent value="payment-collections" className="space-y-3">
-						<div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-							<strong>Payment Collections</strong> — Record and track all payments received from
-							clients and members. Each entry generates an official receipt.
-						</div>
-						<ModuleTableShell>
-							<table className="w-full min-w-175 border-collapse text-sm">
-								<thead>
-									<tr className="border-border bg-muted/40 text-muted-foreground border-b text-left text-xs font-semibold tracking-wide uppercase">
-										<th className="px-3 py-2.5">Receipt No. (OR)</th>
-										<th className="px-3 py-2.5">Client</th>
-										<th className="px-3 py-2.5">Invoice Ref.</th>
-										<th className="px-3 py-2.5">Amount Received</th>
-										<th className="px-3 py-2.5">Payment Date</th>
-										<th className="px-3 py-2.5">Payment Mode</th>
-										<th className="px-3 py-2.5">Status</th>
-										<th className="px-3 py-2.5 text-right">Actions</th>
+					<div className="rounded-lg border bg-white p-4 overflow-x-auto">
+						<div className="mb-2 font-semibold">Credit Memos</div>
+						<table className="w-full min-w-3xl text-sm">
+							<thead>
+								<tr className="border-b bg-muted/60 text-left">
+									<th className="px-3 py-2 font-semibold">Memo No.</th>
+									<th className="px-3 py-2 font-semibold">Invoice ID</th>
+									<th className="px-3 py-2 font-semibold">Date</th>
+									<th className="px-3 py-2 font-semibold">Amount</th>
+									<th className="px-3 py-2 font-semibold">Status</th>
+									<th className="px-3 py-2 font-semibold">Reason</th>
+								</tr>
+							</thead>
+							<tbody>
+								{creditMemos.map(memo => (
+									<tr key={memo.id} className="border-b last:border-0">
+										<td className="px-3 py-3">{memo.memoNo}</td>
+										<td className="px-3 py-3">{memo.invoiceId}</td>
+										<td className="px-3 py-3">{toDateOnly(memo.memoDate ?? "")}</td>
+										<td className="px-3 py-3">{formatPhp(memo.amount)}</td>
+										<td className="px-3 py-3"><Badge variant="outline">{memo.status}</Badge></td>
+										<td className="px-3 py-3">{memo.reason}</td>
 									</tr>
-								</thead>
-								<tbody>
-									{payPaged.length === 0 ? (
-										<tr>
-											<td colSpan={8} className="text-muted-foreground py-8 text-center text-sm">
-												No payment collections found.
-											</td>
-										</tr>
-									) : (
-										payPaged.map(pay => (
-											<tr
-												key={pay.id}
-												className="border-border/50 hover:bg-muted/20 border-b transition-colors"
-											>
-												<td className="px-3 py-2.5 font-mono text-xs font-semibold text-emerald-700">
-													{pay.receiptNo}
-												</td>
-												<td className="px-3 py-2.5 font-medium">{pay.client}</td>
-												<td className="text-muted-foreground px-3 py-2.5 font-mono text-xs">
-													{pay.invoiceRef}
-												</td>
-												<td className="px-3 py-2.5 font-mono font-semibold">
-													{pay.amountReceived}
-												</td>
-												<td className="text-muted-foreground px-3 py-2.5">{pay.paymentDate}</td>
-												<td className="text-muted-foreground px-3 py-2.5">{pay.paymentMode}</td>
-												<td className="px-3 py-2.5">
-													<span
-														className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getARStatusChip(pay.status)}`}
-													>
-														{pay.status}
-													</span>
-												</td>
-												<td className="px-3 py-2.5 text-right">
-													<DataTableRowActions
-														row={pay}
-														onEdit={openEditPay}
-														onDelete={r => deletePay(r.id)}
-													/>
-												</td>
-											</tr>
-										))
-									)}
-								</tbody>
-							</table>
-						</ModuleTableShell>
-						<ModulePagination page={payPage} totalPages={payTotalPages} onPageChange={setPayPage} />
-					</TabsContent>
+								))}
+								{creditMemos.length === 0 ? <tr><td className="px-3 py-8 text-center text-muted-foreground" colSpan={6}>No credit memos yet.</td></tr> : null}
+							</tbody>
+						</table>
+					</div>
+				</div>
 
-					{/* ─── Credit Memos ─── */}
-					<TabsContent value="credit-memos" className="space-y-3">
-						<div className="rounded-md border border-purple-200 bg-purple-50 px-4 py-3 text-sm text-purple-700">
-							<strong>Credit Memos</strong> — Issue and manage credit adjustments for overpayments,
-							cancellations, and rate corrections.
-						</div>
-						<ModuleTableShell>
-							<table className="w-full min-w-175 border-collapse text-sm">
-								<thead>
-									<tr className="border-border bg-muted/40 text-muted-foreground border-b text-left text-xs font-semibold tracking-wide uppercase">
-										<th className="px-3 py-2.5">Memo No.</th>
-										<th className="px-3 py-2.5">Client</th>
-										<th className="px-3 py-2.5">Invoice Ref.</th>
-										<th className="px-3 py-2.5">Reason</th>
-										<th className="px-3 py-2.5">Amount</th>
-										<th className="px-3 py-2.5">Date</th>
-										<th className="px-3 py-2.5">Status</th>
-										<th className="px-3 py-2.5 text-right">Actions</th>
-									</tr>
-								</thead>
-								<tbody>
-									{cmPaged.length === 0 ? (
-										<tr>
-											<td colSpan={8} className="text-muted-foreground py-8 text-center text-sm">
-												No credit memos found.
-											</td>
-										</tr>
-									) : (
-										cmPaged.map(cm => (
-											<tr
-												key={cm.id}
-												className="border-border/50 hover:bg-muted/20 border-b transition-colors"
-											>
-												<td className="px-3 py-2.5 font-mono text-xs font-semibold text-purple-700">
-													{cm.memoNo}
-												</td>
-												<td className="px-3 py-2.5 font-medium">{cm.client}</td>
-												<td className="text-muted-foreground px-3 py-2.5 font-mono text-xs">
-													{cm.invoiceRef}
-												</td>
-												<td className="text-muted-foreground px-3 py-2.5">{cm.reason}</td>
-												<td className="px-3 py-2.5 font-mono font-semibold">{cm.amount}</td>
-												<td className="text-muted-foreground px-3 py-2.5">{cm.date}</td>
-												<td className="px-3 py-2.5">
-													<span
-														className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getARStatusChip(cm.status)}`}
-													>
-														{cm.status}
-													</span>
-												</td>
-												<td className="px-3 py-2.5 text-right">
-													<DataTableRowActions
-														row={cm}
-														onEdit={openEditCm}
-														onDelete={r => deleteCm(r.id)}
-													/>
-												</td>
-											</tr>
-										))
-									)}
-								</tbody>
-							</table>
-						</ModuleTableShell>
-						<ModulePagination page={cmPage} totalPages={cmTotalPages} onPageChange={setCmPage} />
-					</TabsContent>
-
-					{/* ─── Overdue Accounts ─── */}
-					<TabsContent value="overdue" className="space-y-3">
-						<div className="rounded-md border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-700">
-							<strong>Overdue Accounts</strong> — Track and follow up on overdue receivables. Issue
-							demand notices and escalate delinquent accounts to the legal unit.
-						</div>
-						<ModuleTableShell>
-							<table className="w-full min-w-190 border-collapse text-sm">
-								<thead>
-									<tr className="border-border bg-muted/40 text-muted-foreground border-b text-left text-xs font-semibold tracking-wide uppercase">
-										<th className="px-3 py-2.5">Ref No.</th>
-										<th className="px-3 py-2.5">Client</th>
-										<th className="px-3 py-2.5">Invoice Ref.</th>
-										<th className="px-3 py-2.5">Days Past Due</th>
-										<th className="px-3 py-2.5">Outstanding</th>
-										<th className="px-3 py-2.5">Follow-up Action</th>
-										<th className="px-3 py-2.5">Status</th>
-										<th className="px-3 py-2.5 text-right">Actions</th>
-									</tr>
-								</thead>
-								<tbody>
-									{odPaged.length === 0 ? (
-										<tr>
-											<td colSpan={8} className="text-muted-foreground py-8 text-center text-sm">
-												No overdue accounts found.
-											</td>
-										</tr>
-									) : (
-										odPaged.map(od => (
-											<tr
-												key={od.id}
-												className="border-border/50 hover:bg-muted/20 border-b transition-colors"
-											>
-												<td className="px-3 py-2.5 font-mono text-xs font-semibold text-orange-700">
-													{od.refNo}
-												</td>
-												<td className="px-3 py-2.5 font-medium">{od.client}</td>
-												<td className="text-muted-foreground px-3 py-2.5 font-mono text-xs">
-													{od.invoiceRef}
-												</td>
-												<td className="px-3 py-2.5">
-													<span className="font-semibold text-red-600">{od.daysPastDue} days</span>
-												</td>
-												<td className="px-3 py-2.5 font-mono font-semibold text-red-700">
-													{od.amount}
-												</td>
-												<td className="text-muted-foreground px-3 py-2.5">{od.action}</td>
-												<td className="px-3 py-2.5">
-													<span
-														className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getARStatusChip(od.status)}`}
-													>
-														{od.status}
-													</span>
-												</td>
-												<td className="px-3 py-2.5 text-right">
-													<DataTableRowActions
-														row={od}
-														onEdit={openEditOd}
-														onDelete={r => deleteOd(r.id)}
-													/>
-												</td>
-											</tr>
-										))
-									)}
-								</tbody>
-							</table>
-						</ModuleTableShell>
-						<ModulePagination page={odPage} totalPages={odTotalPages} onPageChange={setOdPage} />
-					</TabsContent>
-				</Tabs>
+				<div className="rounded-lg border bg-white p-4 overflow-x-auto">
+					<div className="mb-2 font-semibold">Aging Summary</div>
+					<table className="w-full min-w-2xl text-sm">
+						<thead>
+							<tr className="border-b bg-muted/60 text-left">
+								<th className="px-3 py-2 font-semibold">Bucket</th>
+								<th className="px-3 py-2 font-semibold">Invoices</th>
+								<th className="px-3 py-2 font-semibold">Outstanding</th>
+							</tr>
+						</thead>
+						<tbody>
+							{agingSummary.map(row => (
+								<tr key={row.bucket} className="border-b last:border-0">
+									<td className="px-3 py-3">{row.bucket}</td>
+									<td className="px-3 py-3">{row.count}</td>
+									<td className="px-3 py-3">{formatPhp(row.totalOutstanding)}</td>
+								</tr>
+							))}
+							{agingSummary.length === 0 ? <tr><td className="px-3 py-8 text-center text-muted-foreground" colSpan={3}>No aging data available.</td></tr> : null}
+						</tbody>
+					</table>
+				</div>
 			</div>
-
-			{/* ── Record Type Picker Modal ── */}
-			<ARRecordPicker
-				open={isTypeSelectorOpen}
-				onOpenChange={setIsTypeSelectorOpen}
-				onSelect={handleTypeSelect}
-			/>
-
-			{/* ── AR Invoice Modal ── */}
-			<RecordModal
-				open={isInvModalOpen}
-				onOpenChange={setIsInvModalOpen}
-				title={editingInv ? `Edit ${editingInv.invoiceNo}` : "New Billing Invoice"}
-				description={
-					editingInv
-						? "Update the details of this AR invoice."
-						: "Issue a new accounts receivable billing invoice to a client or member."
-				}
-				saveLabel={editingInv ? "Save Changes" : "Create Invoice"}
-				form={<ARInvoiceForm draft={invDraft} setDraft={setInvDraft} />}
-				preview={<ARInvoicePreview draft={invDraft} invoiceNo={editingInv?.invoiceNo} />}
-				onSave={saveInv}
-				error={invError}
-			/>
-
-			{/* ── Payment Modal ── */}
-			<RecordModal
-				open={isPayModalOpen}
-				onOpenChange={setIsPayModalOpen}
-				title={editingPay ? `Edit ${editingPay.receiptNo}` : "Record Payment Collection"}
-				description={
-					editingPay
-						? "Update the details of this payment."
-						: "Record a payment received from a client and issue an official receipt."
-				}
-				saveLabel={editingPay ? "Save Changes" : "Record Payment"}
-				form={<PaymentForm draft={payDraft} setDraft={setPayDraft} />}
-				preview={<PaymentPreview draft={payDraft} receiptNo={editingPay?.receiptNo} />}
-				onSave={savePay}
-				error={payError}
-			/>
-
-			{/* ── Credit Memo Modal ── */}
-			<RecordModal
-				open={isCmModalOpen}
-				onOpenChange={setIsCmModalOpen}
-				title={editingCm ? `Edit ${editingCm.memoNo}` : "New Credit Memo"}
-				description={
-					editingCm
-						? "Update the details of this credit memo."
-						: "Issue a credit memo for overpayment, cancellation, or adjustment."
-				}
-				saveLabel={editingCm ? "Save Changes" : "Issue Credit Memo"}
-				form={<CreditMemoForm draft={cmDraft} setDraft={setCmDraft} />}
-				preview={<CreditMemoPreview draft={cmDraft} memoNo={editingCm?.memoNo} />}
-				onSave={saveCm}
-				error={cmError}
-			/>
-
-			{/* ── Overdue Modal ── */}
-			<RecordModal
-				open={isOdModalOpen}
-				onOpenChange={setIsOdModalOpen}
-				title={editingOd ? `Edit ${editingOd.refNo}` : "Log Overdue Account"}
-				description={
-					editingOd
-						? "Update the overdue account details."
-						: "Log an overdue receivable and issue a demand or follow-up notice."
-				}
-				saveLabel={editingOd ? "Save Changes" : "Log Account"}
-				form={<OverdueForm draft={odDraft} setDraft={setOdDraft} />}
-				preview={<OverduePreview draft={odDraft} refNo={editingOd?.refNo} />}
-				onSave={saveOd}
-				error={odError}
-			/>
 		</PsmsModulePage>
 	)
 }

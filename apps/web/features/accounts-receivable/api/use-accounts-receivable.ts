@@ -13,6 +13,10 @@ export type ArInvoiceCreateInput = V1Inputs["arInvoices"]["create"]
 export type ArInvoiceUpdateInput = V1Inputs["arInvoices"]["update"]
 export type ArInvoiceSetStatusInput = V1Inputs["arInvoices"]["setStatus"]
 export type ArInvoiceRecordPaymentInput = V1Inputs["arInvoices"]["recordPayment"]
+export type ArCreditMemo = V1Outputs["arInvoices"]["listCreditMemos"][number]
+export type ArAgingSummaryRow = V1Outputs["arInvoices"]["agingSummary"][number]
+export type ArCreditMemoListInput = V1Inputs["arInvoices"]["listCreditMemos"]
+export type ArCreditMemoCreateInput = V1Inputs["arInvoices"]["createCreditMemo"]
 export type ArInvoiceStatus = ArInvoice["status"]
 export type ArPaymentMethod = ArInvoiceRecordPaymentInput["paymentMethod"]
 export type ArAgingBucket = ArInvoice["agingBucket"]
@@ -80,6 +84,35 @@ export function useDeleteArInvoiceMutation() {
 	return useMutation(
 		orpc.arInvoices.delete.mutationOptions({
 			onSuccess: async () => invalidateAccountsReceivableQueries(queryClient),
+		})
+	)
+}
+
+export function useArCreditMemosQuery(input?: ArCreditMemoListInput, enabled = true) {
+	return useQuery(
+		orpc.arInvoices.listCreditMemos.queryOptions({
+			input: input ?? {},
+			staleTime: 30 * 1000,
+			enabled,
+		})
+	)
+}
+
+export function useCreateArCreditMemoMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.arInvoices.createCreditMemo.mutationOptions({
+			onSuccess: async () => invalidateAccountsReceivableQueries(queryClient),
+		})
+	)
+}
+
+export function useArAgingSummaryQuery(enabled = true) {
+	return useQuery(
+		orpc.arInvoices.agingSummary.queryOptions({
+			input: {},
+			staleTime: 30 * 1000,
+			enabled,
 		})
 	)
 }

@@ -52,4 +52,23 @@ export class AccountsReceivableController {
 			this.service.delete(input.id)
 		)
 	}
+
+	@Implement(v1.arInvoices.listCreditMemos)
+	async listCreditMemos() {
+		return implement(v1.arInvoices.listCreditMemos).handler(async ({ input }) =>
+			this.service.listCreditMemos(input ?? {})
+		)
+	}
+
+	@Implement(v1.arInvoices.createCreditMemo)
+	async createCreditMemo() {
+		return implement(v1.arInvoices.createCreditMemo).handler(async ({ input }) =>
+			this.service.createCreditMemo(input)
+		)
+	}
+
+	@Implement(v1.arInvoices.agingSummary)
+	async agingSummary() {
+		return implement(v1.arInvoices.agingSummary).handler(async () => this.service.getAgingReport())
+	}
 }
