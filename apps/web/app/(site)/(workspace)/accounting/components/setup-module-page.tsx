@@ -674,7 +674,7 @@ export function SetupModulePage({
 							</div>
 						</div>
 
-						<div className="grid gap-6 p-5 md:p-7 xl:grid-cols-[minmax(0,1fr)_18rem]">
+						<div className="grid gap-6 p-5 md:p-7 lg:grid-cols-[minmax(0,1fr)_18rem]">
 							<div className="grid gap-4 sm:grid-cols-2">
 								{fields.map(field => (
 									<div
@@ -933,7 +933,7 @@ export function SetupModulePage({
 			<div className="space-y-4">
 				{beforeContent}
 
-				<div className="grid gap-3 md:grid-cols-4">
+				<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
 					{metricCards.map((metric, index) => (
 						<ModuleMetricCard
 							key={metric.label}
@@ -945,24 +945,26 @@ export function SetupModulePage({
 					))}
 				</div>
 
-				<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+				<div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
 					<div className="rounded-lg border bg-white p-4">
 						<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-							<div className="flex flex-wrap gap-2">
-								{DEFAULT_STATUSES.map(status => (
-									<Button
-										key={status}
-										type="button"
-										variant={statusFilter === status ? "default" : "outline"}
-										size="sm"
-										onClick={() => {
-											setStatusFilter(status)
-											setPage(1)
-										}}
-									>
-										{status}
-									</Button>
-								))}
+							<div className="overflow-x-auto">
+								<div className="flex min-w-max gap-2 sm:min-w-0 sm:flex-wrap">
+									{DEFAULT_STATUSES.map(status => (
+										<Button
+											key={status}
+											type="button"
+											variant={statusFilter === status ? "default" : "outline"}
+											size="sm"
+											onClick={() => {
+												setStatusFilter(status)
+												setPage(1)
+											}}
+										>
+											{status}
+										</Button>
+									))}
+								</div>
 							</div>
 							<div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
 								<div className="relative w-full lg:w-80">
