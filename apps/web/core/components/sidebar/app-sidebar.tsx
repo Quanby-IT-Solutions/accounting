@@ -9,6 +9,7 @@ import {
 	ClipboardList,
 	LayoutDashboard,
 	NoteIcon,
+	Settings02Icon,
 	Shield01Icon,
 } from "@hugeicons/core-free-icons"
 import type { IconSvgElement } from "@hugeicons/react"
@@ -50,6 +51,7 @@ const dashboardItem: NavMainItem = {
 
 const categoryIcons: Record<AccountingModuleCategory, IconSvgElement> = {
 	"Setup": Building,
+	"Optional": Settings02Icon,
 	"Sales": ClipboardList,
 	"Books of Accounts": BookOpen,
 	"Reports": NoteIcon,

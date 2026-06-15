@@ -19,9 +19,7 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.get)
 	async get() {
-		return implement(v1.salesInvoices.get).handler(async ({ input }) =>
-			this.service.get(input.id)
-		)
+		return implement(v1.salesInvoices.get).handler(async ({ input }) => this.service.get(input.id))
 	}
 
 	@Implement(v1.salesInvoices.create)
@@ -40,7 +38,9 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.post)
 	async post() {
-		return implement(v1.salesInvoices.post).handler(async ({ input }) => this.service.post(input.id))
+		return implement(v1.salesInvoices.post).handler(async ({ input }) =>
+			this.service.post(input.id)
+		)
 	}
 
 	@Implement(v1.salesInvoices.recordPayment)
@@ -54,6 +54,20 @@ export class SalesInvoiceOfficialReceiptController {
 	async preview() {
 		return implement(v1.salesInvoices.preview).handler(async ({ input }) =>
 			this.service.preview(input.id)
+		)
+	}
+
+	@Implement(v1.salesInvoices.getTemplate)
+	async getTemplate() {
+		return implement(v1.salesInvoices.getTemplate).handler(async ({ input }) =>
+			this.service.getTemplate(input.companyId)
+		)
+	}
+
+	@Implement(v1.salesInvoices.updateTemplate)
+	async updateTemplate() {
+		return implement(v1.salesInvoices.updateTemplate).handler(async ({ input }) =>
+			this.service.updateTemplate(input)
 		)
 	}
 }

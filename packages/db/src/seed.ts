@@ -44,16 +44,15 @@ import {
 	glJournalEntryLines,
 	glPeriods,
 	journalBatchAuditEvents,
-	journalBatchLines,
 	journalBatches,
-	treasuryBankAccounts,
-	treasuryBankTransactions,
+	journalBatchLines,
 	journalEntries,
 	journalEntryLines,
 	passwordHistory,
 	posTerminals,
 	productsServices,
 	receiptSequences,
+	receiptTemplates,
 	reconciliationAuditEvents,
 	reconciliationItems,
 	reconciliationSessions,
@@ -70,6 +69,8 @@ import {
 	taxConfigurations,
 	taxScheduleTemplates,
 	taxTypes,
+	treasuryBankAccounts,
+	treasuryBankTransactions,
 	trialBalanceRuns,
 	users,
 	voidTransactions,
@@ -167,6 +168,7 @@ async function bootstrap() {
 					branchCode: "00000",
 					rdoCode: "043",
 					birCertificateOfRegistrationNo: "BIR-2303-QBY-2026",
+					ptuAccreditationNo: "PTU-2026-QBY-0001",
 					businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 					registeredEmail: "admin@quanby.com",
 					registeredPhone: "+63 2 8000 0000",
@@ -796,6 +798,20 @@ async function bootstrap() {
 			},
 		])
 	)
+
+	await db.insert(receiptTemplates).values({
+		companyId: company.id,
+		brandName: "Quanby",
+		brandSubtitle: "POS + Accounting",
+		documentTitle: "Official Receipt",
+		accentColor: "#1da1f2",
+		footerHtml:
+			"<p><strong>Thank you for choosing Quanby.</strong></p><p>This receipt is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
+		showVatBreakdown: true,
+		showDraftBadge: true,
+		createdAt: now,
+		updatedAt: now,
+	})
 
 	await db.execute(sql`
 		UPDATE "users"
@@ -2700,7 +2716,10 @@ async function bootstrap() {
 				updatedAt: now,
 			},
 		])
-		.returning({ id: expenditureReportRecords.id, referenceNo: expenditureReportRecords.referenceNo })
+		.returning({
+			id: expenditureReportRecords.id,
+			referenceNo: expenditureReportRecords.referenceNo,
+		})
 
 	const expenditureId = (ref: string) =>
 		requireRow(
@@ -2812,8 +2831,7 @@ async function bootstrap() {
 	const reconciliationSessionId = (period: string, bankAccount: string) =>
 		requireRow(
 			reconciliationSessionRows.find(
-				row =>
-					row.period === period && row.bankAccountId === bankAccountId(bankAccount)
+				row => row.period === period && row.bankAccountId === bankAccountId(bankAccount)
 			),
 			`reconciliation session ${bankAccount} ${period}`
 		).id
@@ -3252,7 +3270,8 @@ async function bootstrap() {
 		])
 		.returning({ id: apSupplierInvoices.id, invoiceNo: apSupplierInvoices.invoiceNo })
 
-	const apSupplierInvoiceId = (no: string) => apSupplierInvoiceRows.find(row => row.invoiceNo === no)?.id
+	const apSupplierInvoiceId = (no: string) =>
+		apSupplierInvoiceRows.find(row => row.invoiceNo === no)?.id
 	const paidInvoiceId = apSupplierInvoiceId("APX-2026-0990")
 	if (paidInvoiceId) {
 		await db.insert(apSupplierInvoiceLines).values({
@@ -3653,26 +3672,166 @@ async function bootstrap() {
 
 	await db.insert(glJournalEntryLines).values([
 		// JE-0001 (draft, balanced)
-		{ entryId: glEntryId("JE-2026-0001"), lineNo: 1, accountId: financeAccountId("5010"), debitAmount: "12000.00", creditAmount: "0.00", currencyAmount: "12000.00", remarks: "Utilities", createdAt: now, updatedAt: now },
-		{ entryId: glEntryId("JE-2026-0001"), lineNo: 2, accountId: financeAccountId("2110"), debitAmount: "0.00", creditAmount: "12000.00", currencyAmount: "12000.00", remarks: "Accrued payable", createdAt: now, updatedAt: now },
+		{
+			entryId: glEntryId("JE-2026-0001"),
+			lineNo: 1,
+			accountId: financeAccountId("5010"),
+			debitAmount: "12000.00",
+			creditAmount: "0.00",
+			currencyAmount: "12000.00",
+			remarks: "Utilities",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			entryId: glEntryId("JE-2026-0001"),
+			lineNo: 2,
+			accountId: financeAccountId("2110"),
+			debitAmount: "0.00",
+			creditAmount: "12000.00",
+			currencyAmount: "12000.00",
+			remarks: "Accrued payable",
+			createdAt: now,
+			updatedAt: now,
+		},
 		// JE-0002 (posted)
-		{ entryId: glEntryId("JE-2026-0002"), lineNo: 1, accountId: financeAccountId("5040"), debitAmount: "45000.00", creditAmount: "0.00", currencyAmount: "45000.00", remarks: "Rent", createdAt: now, updatedAt: now },
-		{ entryId: glEntryId("JE-2026-0002"), lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "0.00", creditAmount: "45000.00", currencyAmount: "45000.00", remarks: "Cash", createdAt: now, updatedAt: now },
+		{
+			entryId: glEntryId("JE-2026-0002"),
+			lineNo: 1,
+			accountId: financeAccountId("5040"),
+			debitAmount: "45000.00",
+			creditAmount: "0.00",
+			currencyAmount: "45000.00",
+			remarks: "Rent",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			entryId: glEntryId("JE-2026-0002"),
+			lineNo: 2,
+			accountId: financeAccountId("1010"),
+			debitAmount: "0.00",
+			creditAmount: "45000.00",
+			currencyAmount: "45000.00",
+			remarks: "Cash",
+			createdAt: now,
+			updatedAt: now,
+		},
 		// JE-0003 (original, reversed)
-		{ entryId: glEntryId("JE-2026-0003"), lineNo: 1, accountId: financeAccountId("5030"), debitAmount: "20000.00", creditAmount: "0.00", currencyAmount: "20000.00", remarks: "Professional fee", createdAt: now, updatedAt: now },
-		{ entryId: glEntryId("JE-2026-0003"), lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "0.00", creditAmount: "20000.00", currencyAmount: "20000.00", remarks: "Cash", createdAt: now, updatedAt: now },
+		{
+			entryId: glEntryId("JE-2026-0003"),
+			lineNo: 1,
+			accountId: financeAccountId("5030"),
+			debitAmount: "20000.00",
+			creditAmount: "0.00",
+			currencyAmount: "20000.00",
+			remarks: "Professional fee",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			entryId: glEntryId("JE-2026-0003"),
+			lineNo: 2,
+			accountId: financeAccountId("1010"),
+			debitAmount: "0.00",
+			creditAmount: "20000.00",
+			currencyAmount: "20000.00",
+			remarks: "Cash",
+			createdAt: now,
+			updatedAt: now,
+		},
 		// JE-0004 (closed-period draft)
-		{ entryId: glEntryId("JE-2026-0004"), lineNo: 1, accountId: financeAccountId("5020"), debitAmount: "5000.00", creditAmount: "0.00", currencyAmount: "5000.00", remarks: "Supplies", createdAt: now, updatedAt: now },
-		{ entryId: glEntryId("JE-2026-0004"), lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "0.00", creditAmount: "5000.00", currencyAmount: "5000.00", remarks: "Cash", createdAt: now, updatedAt: now },
+		{
+			entryId: glEntryId("JE-2026-0004"),
+			lineNo: 1,
+			accountId: financeAccountId("5020"),
+			debitAmount: "5000.00",
+			creditAmount: "0.00",
+			currencyAmount: "5000.00",
+			remarks: "Supplies",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			entryId: glEntryId("JE-2026-0004"),
+			lineNo: 2,
+			accountId: financeAccountId("1010"),
+			debitAmount: "0.00",
+			creditAmount: "5000.00",
+			currencyAmount: "5000.00",
+			remarks: "Cash",
+			createdAt: now,
+			updatedAt: now,
+		},
 		// JE-0005 (reversal — swapped)
-		{ entryId: reversalEntry!.id, lineNo: 1, accountId: financeAccountId("5030"), debitAmount: "0.00", creditAmount: "20000.00", currencyAmount: "20000.00", remarks: "Reversal", createdAt: now, updatedAt: now },
-		{ entryId: reversalEntry!.id, lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "20000.00", creditAmount: "0.00", currencyAmount: "20000.00", remarks: "Reversal", createdAt: now, updatedAt: now },
+		{
+			entryId: reversalEntry!.id,
+			lineNo: 1,
+			accountId: financeAccountId("5030"),
+			debitAmount: "0.00",
+			creditAmount: "20000.00",
+			currencyAmount: "20000.00",
+			remarks: "Reversal",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			entryId: reversalEntry!.id,
+			lineNo: 2,
+			accountId: financeAccountId("1010"),
+			debitAmount: "20000.00",
+			creditAmount: "0.00",
+			currencyAmount: "20000.00",
+			remarks: "Reversal",
+			createdAt: now,
+			updatedAt: now,
+		},
 		// JE-0006 (generated from engine, posted)
-		{ entryId: glEntryId("JE-2026-0006"), lineNo: 1, accountId: financeAccountId("5020"), debitAmount: "30000.00", creditAmount: "0.00", currencyAmount: "30000.00", remarks: "Supplies expense", createdAt: now, updatedAt: now },
-		{ entryId: glEntryId("JE-2026-0006"), lineNo: 2, accountId: financeAccountId("2110"), debitAmount: "0.00", creditAmount: "30000.00", currencyAmount: "30000.00", remarks: "Accounts payable", createdAt: now, updatedAt: now },
+		{
+			entryId: glEntryId("JE-2026-0006"),
+			lineNo: 1,
+			accountId: financeAccountId("5020"),
+			debitAmount: "30000.00",
+			creditAmount: "0.00",
+			currencyAmount: "30000.00",
+			remarks: "Supplies expense",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			entryId: glEntryId("JE-2026-0006"),
+			lineNo: 2,
+			accountId: financeAccountId("2110"),
+			debitAmount: "0.00",
+			creditAmount: "30000.00",
+			currencyAmount: "30000.00",
+			remarks: "Accounts payable",
+			createdAt: now,
+			updatedAt: now,
+		},
 		// JE-0007 (for review)
-		{ entryId: glEntryId("JE-2026-0007"), lineNo: 1, accountId: financeAccountId("5010"), debitAmount: "8000.00", creditAmount: "0.00", currencyAmount: "8000.00", remarks: "Bank charges", createdAt: now, updatedAt: now },
-		{ entryId: glEntryId("JE-2026-0007"), lineNo: 2, accountId: financeAccountId("1010"), debitAmount: "0.00", creditAmount: "8000.00", currencyAmount: "8000.00", remarks: "Cash", createdAt: now, updatedAt: now },
+		{
+			entryId: glEntryId("JE-2026-0007"),
+			lineNo: 1,
+			accountId: financeAccountId("5010"),
+			debitAmount: "8000.00",
+			creditAmount: "0.00",
+			currencyAmount: "8000.00",
+			remarks: "Bank charges",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			entryId: glEntryId("JE-2026-0007"),
+			lineNo: 2,
+			accountId: financeAccountId("1010"),
+			debitAmount: "0.00",
+			creditAmount: "8000.00",
+			currencyAmount: "8000.00",
+			remarks: "Cash",
+			createdAt: now,
+			updatedAt: now,
+		},
 	])
 
 	// ── Tax computation records (Draft / For Review / Filed / Paid / Amended) ─
@@ -3881,27 +4040,161 @@ async function bootstrap() {
 		).id
 
 	await db.insert(journalBatchLines).values([
-		{ batchId: batchId("JB-000001"), lineNo: 1, accountId: financeAccountId("1010"), accountCode: "1010", debit: "11200.00", credit: "0.00", memo: "Cash from sale", createdAt: now },
-		{ batchId: batchId("JB-000001"), lineNo: 2, accountId: financeAccountId("4030"), accountCode: "4030", debit: "0.00", credit: "10000.00", memo: "Sales revenue", createdAt: now },
-		{ batchId: batchId("JB-000001"), lineNo: 3, accountId: financeAccountId("2210"), accountCode: "2210", debit: "0.00", credit: "1200.00", memo: "Output VAT", createdAt: now },
-		{ batchId: batchId("JB-000002"), lineNo: 1, accountId: financeAccountId("5020"), accountCode: "5020", debit: "30000.00", credit: "0.00", memo: "Supplies expense", createdAt: now },
-		{ batchId: batchId("JB-000002"), lineNo: 2, accountId: financeAccountId("2110"), accountCode: "2110", debit: "0.00", credit: "30000.00", memo: "Accounts payable", createdAt: now },
-		{ batchId: batchId("JB-000003"), lineNo: 1, accountId: financeAccountId("1011"), accountCode: "1011", debit: "45000.00", credit: "0.00", memo: "Payroll account", createdAt: now },
-		{ batchId: batchId("JB-000003"), lineNo: 2, accountId: financeAccountId("1010"), accountCode: "1010", debit: "0.00", credit: "45000.00", memo: "Operating account", createdAt: now },
-		{ batchId: batchId("JB-000004"), lineNo: 1, accountId: financeAccountId("4030"), accountCode: "4030", debit: "5000.00", credit: "0.00", memo: "Refund (unbalanced)", createdAt: now },
-		{ batchId: batchId("JB-000004"), lineNo: 2, accountId: financeAccountId("1010"), accountCode: "1010", debit: "0.00", credit: "4500.00", memo: "Cash refund", createdAt: now },
-		{ batchId: batchId("JB-000005"), lineNo: 1, accountId: null, accountCode: "9999", debit: "8000.00", credit: "0.00", memo: "Unmapped account", createdAt: now },
-		{ batchId: batchId("JB-000005"), lineNo: 2, accountId: financeAccountId("1010"), accountCode: "1010", debit: "0.00", credit: "8000.00", memo: "Cash", createdAt: now },
+		{
+			batchId: batchId("JB-000001"),
+			lineNo: 1,
+			accountId: financeAccountId("1010"),
+			accountCode: "1010",
+			debit: "11200.00",
+			credit: "0.00",
+			memo: "Cash from sale",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000001"),
+			lineNo: 2,
+			accountId: financeAccountId("4030"),
+			accountCode: "4030",
+			debit: "0.00",
+			credit: "10000.00",
+			memo: "Sales revenue",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000001"),
+			lineNo: 3,
+			accountId: financeAccountId("2210"),
+			accountCode: "2210",
+			debit: "0.00",
+			credit: "1200.00",
+			memo: "Output VAT",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000002"),
+			lineNo: 1,
+			accountId: financeAccountId("5020"),
+			accountCode: "5020",
+			debit: "30000.00",
+			credit: "0.00",
+			memo: "Supplies expense",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000002"),
+			lineNo: 2,
+			accountId: financeAccountId("2110"),
+			accountCode: "2110",
+			debit: "0.00",
+			credit: "30000.00",
+			memo: "Accounts payable",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000003"),
+			lineNo: 1,
+			accountId: financeAccountId("1011"),
+			accountCode: "1011",
+			debit: "45000.00",
+			credit: "0.00",
+			memo: "Payroll account",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000003"),
+			lineNo: 2,
+			accountId: financeAccountId("1010"),
+			accountCode: "1010",
+			debit: "0.00",
+			credit: "45000.00",
+			memo: "Operating account",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000004"),
+			lineNo: 1,
+			accountId: financeAccountId("4030"),
+			accountCode: "4030",
+			debit: "5000.00",
+			credit: "0.00",
+			memo: "Refund (unbalanced)",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000004"),
+			lineNo: 2,
+			accountId: financeAccountId("1010"),
+			accountCode: "1010",
+			debit: "0.00",
+			credit: "4500.00",
+			memo: "Cash refund",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000005"),
+			lineNo: 1,
+			accountId: null,
+			accountCode: "9999",
+			debit: "8000.00",
+			credit: "0.00",
+			memo: "Unmapped account",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000005"),
+			lineNo: 2,
+			accountId: financeAccountId("1010"),
+			accountCode: "1010",
+			debit: "0.00",
+			credit: "8000.00",
+			memo: "Cash",
+			createdAt: now,
+		},
 	])
 
 	await db.insert(journalBatchAuditEvents).values([
-		{ batchId: batchId("JB-000001"), action: "generate", detail: "sales:SI-2026-0001 — generated balanced batch", createdAt: now },
-		{ batchId: batchId("JB-000002"), action: "generate", detail: "accounts-payable:AP-2026-0002 — generated balanced batch", createdAt: now },
-		{ batchId: batchId("JB-000002"), action: "post", detail: "Posted to journal entry JE-2026-0002.", createdAt: now },
-		{ batchId: batchId("JB-000003"), action: "review", detail: "Status set to reviewed.", createdAt: now },
-		{ batchId: batchId("JB-000004"), action: "generate_exception", detail: "refunds:RF-2026-0003 — unbalanced", createdAt: now },
-		{ batchId: batchId("JB-000005"), action: "generate_exception", detail: "billing:BL-2026-0009 — missing mapping", createdAt: now },
-		{ batchId: batchId("JB-000005"), action: "retry", detail: "Retry #1: Awaiting chart-account mapping for 9999. → exception", createdAt: now },
+		{
+			batchId: batchId("JB-000001"),
+			action: "generate",
+			detail: "sales:SI-2026-0001 — generated balanced batch",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000002"),
+			action: "generate",
+			detail: "accounts-payable:AP-2026-0002 — generated balanced batch",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000002"),
+			action: "post",
+			detail: "Posted to journal entry JE-2026-0002.",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000003"),
+			action: "review",
+			detail: "Status set to reviewed.",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000004"),
+			action: "generate_exception",
+			detail: "refunds:RF-2026-0003 — unbalanced",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000005"),
+			action: "generate_exception",
+			detail: "billing:BL-2026-0009 — missing mapping",
+			createdAt: now,
+		},
+		{
+			batchId: batchId("JB-000005"),
+			action: "retry",
+			detail: "Retry #1: Awaiting chart-account mapping for 9999. → exception",
+			createdAt: now,
+		},
 	])
 
 	await db.insert(securityEvents).values({

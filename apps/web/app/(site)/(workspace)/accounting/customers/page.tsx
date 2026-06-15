@@ -187,9 +187,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		{
 			label: "Credit control assigned",
 			detail: "Active customers have AR status and a valid credit limit.",
-			met: active.every(
-				r => Boolean(r.arStatus?.trim()) && Number(r.creditLimit ?? 0) >= 0
-			),
+			met: active.every(r => Boolean(r.arStatus?.trim()) && Number(r.creditLimit ?? 0) >= 0),
 		},
 	]
 }
@@ -200,7 +198,7 @@ export default function CustomersPage() {
 			title="Customers"
 			shortTitle="Customer"
 			description="Maintain customer master records, protected walk-in customer, BIR-facing details, and credit-sale eligibility."
-			category="Setup"
+			category="Optional"
 			accessCapability="setup.customers"
 			prefix="CUST"
 			records={records}
@@ -315,8 +313,7 @@ export default function CustomersPage() {
 				},
 			]}
 			canArchive={record => {
-				if (record.isProtected === "Yes")
-					return "Protected walk-in customer cannot be archived."
+				if (record.isProtected === "Yes") return "Protected walk-in customer cannot be archived."
 				return null
 			}}
 			initialLoad={loadCustomers}

@@ -63,7 +63,7 @@ export default function UsersRolesPage() {
 			title="Users and Roles"
 			shortTitle="User"
 			description="Confirm the single Super Administrator account, workspace context, terminal access, and security status."
-			category="Setup"
+			category="Optional"
 			accessCapability="setup.users_roles"
 			prefix="UAM"
 			records={records}

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import type { Route } from "next"
 import Link from "next/link"
 import {
 	ArrowRight01Icon,
@@ -37,10 +38,16 @@ function useSetupChecklist() {
 		let cancelled = false
 		fetch("/api/setup/checklist")
 			.then(r => (r.ok ? r.json() : null))
-			.then(json => { if (!cancelled) setData(json) })
+			.then(json => {
+				if (!cancelled) setData(json)
+			})
 			.catch(() => {})
-			.finally(() => { if (!cancelled) setLoading(false) })
-		return () => { cancelled = true }
+			.finally(() => {
+				if (!cancelled) setLoading(false)
+			})
+		return () => {
+			cancelled = true
+		}
 	}, [])
 
 	return { data, loading }
@@ -57,13 +64,13 @@ function StepCard({
 }) {
 	return (
 		<Link
-			href={step.href}
+			href={step.href as Route}
 			className={[
 				"flex items-start gap-3 rounded-lg border p-4 text-sm transition",
 				step.complete
 					? "border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50"
 					: isNext
-						? "border-primary/40 bg-primary/5 ring-1 ring-primary/20 hover:bg-primary/10"
+						? "border-primary/40 bg-primary/5 ring-primary/20 hover:bg-primary/10 ring-1"
 						: "hover:border-border hover:bg-muted/40 border bg-transparent",
 			].join(" ")}
 		>
@@ -88,12 +95,18 @@ function StepCard({
 						{step.label}
 					</span>
 					{step.isRequired && !step.complete && (
-						<Badge variant="outline" className="border-destructive/40 text-destructive h-4 px-1 py-0 text-[10px]">
+						<Badge
+							variant="outline"
+							className="border-destructive/40 text-destructive h-4 px-1 py-0 text-[10px]"
+						>
 							Required
 						</Badge>
 					)}
 					{step.complete && (
-						<Badge variant="outline" className="h-4 border-emerald-300 px-1 py-0 text-[10px] text-emerald-600">
+						<Badge
+							variant="outline"
+							className="h-4 border-emerald-300 px-1 py-0 text-[10px] text-emerald-600"
+						>
 							Done
 						</Badge>
 					)}
@@ -141,7 +154,7 @@ function AllCompleteCard() {
 					<h2 className="mt-2 text-xl font-semibold tracking-tight text-emerald-900">
 						Your workspace is fully configured
 					</h2>
-					<p className="text-sm text-emerald-700 mt-1">
+					<p className="mt-1 text-sm text-emerald-700">
 						All 8 setup steps are complete. Transaction and operating modules are fully unlocked.
 					</p>
 				</div>
@@ -182,7 +195,11 @@ export function SetupProgressPanel() {
 						</p>
 					</div>
 					{data.nextHref && (
-						<Button className="shrink-0" nativeButton={false} render={<Link href={data.nextHref} />}>
+						<Button
+							className="shrink-0"
+							nativeButton={false}
+							render={<Link href={data.nextHref as Route} />}
+						>
 							Continue setup
 							<HugeiconsIcon icon={ArrowRight01Icon} className="size-4" />
 						</Button>

@@ -128,9 +128,14 @@ const records: SetupRecord[] = [
 ]
 
 function hasMappings(row: SetupRecord) {
-	return ["barcode", "description", "taxCode", "salesAccount", "inventoryAccount", "cogsAccount"].every(
-		key => row[key]?.trim()
-	)
+	return [
+		"barcode",
+		"description",
+		"taxCode",
+		"salesAccount",
+		"inventoryAccount",
+		"cogsAccount",
+	].every(key => row[key]?.trim())
 }
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
@@ -179,7 +184,7 @@ export default function ProductsServicesPage() {
 			title="Products and Services"
 			shortTitle="Item"
 			description="Maintain sellable products and services with required tax, sales, inventory, and COGS mappings."
-			category="Setup"
+			category="Optional"
 			accessCapability="setup.products_services"
 			prefix="PS"
 			records={records}
