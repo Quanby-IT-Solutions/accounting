@@ -9,6 +9,11 @@ const SETUP_ROUTE_PREFIXES = [
 	SETUP_START_PATH,
 	"/accounting/chart-of-accounts",
 	"/accounting/tax-configuration",
+	"/accounting/branch-setup",
+	"/accounting/pos-terminals",
+	"/accounting/products-services",
+	"/accounting/customers",
+	"/accounting/users-roles",
 ] as const
 
 type SetupRequirementKey = "companyProfile" | "chartOfAccounts" | "taxConfiguration"
@@ -82,15 +87,18 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 					AND NULLIF(trim(tc.business_address), '') IS NOT NULL
 					AND NULLIF(trim(tc.registered_email), '') IS NOT NULL
 					AND NULLIF(trim(tc.registered_phone), '') IS NOT NULL
+					AND NULLIF(trim(tc.ptu_accreditation_no), '') IS NOT NULL
+					AND NULLIF(trim(tc.software_name), '') IS NOT NULL
+					AND NULLIF(trim(tc.software_version), '') IS NOT NULL
 				) AS "companyProfile",
 				EXISTS (
 					SELECT 1
 					FROM chart_of_accounts coa
 					WHERE coa.company_id = tc.id
 						AND coa.is_active = true
-						AND coa.account_code IN ('1010', '1020', '1100', '1300', '2100', '4000', '4020', '4030', '5000')
+						AND coa.account_code IN ('1010','1020','1100','1300','2000','2100','3100','4000','4020','4030','5000')
 					GROUP BY coa.company_id
-					HAVING COUNT(DISTINCT coa.account_code) >= 9
+					HAVING COUNT(DISTINCT coa.account_code) >= 11
 				) AS "chartOfAccounts",
 				(
 					EXISTS (
@@ -104,7 +112,7 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 						SELECT 1 FROM tax_configurations tax
 						WHERE tax.company_id = tc.id
 							AND tax.is_active = true
-							AND tax.tax_type IN ('vat_exempt', 'zero_rated', 'non_vat')
+							AND tax.tax_type IN ('vat_exempt', 'zero_rated', 'non_vat', 'out_of_scope')
 					)
 				) AS "taxConfiguration",
 				(tc.setup_completed_at IS NOT NULL) AS "companyMarkedComplete",
