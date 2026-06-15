@@ -33,6 +33,7 @@ import {
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
+import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import { useGlPeriodsQuery } from "@/features/general-ledger/api/use-general-ledger"
@@ -114,6 +115,8 @@ export default function FinancialStatementsPage() {
 	const [periodId, setPeriodId] = useState<number | null>(null)
 	const [comparativePeriodId, setComparativePeriodId] = useState<number | null>(null)
 	const [selectedRunId, setSelectedRunId] = useState<number | null>(null)
+	const [isGenerateOpen, setIsGenerateOpen] = useState(false)
+	const [generateFormError, setGenerateFormError] = useState<string | null>(null)
 
 	const hasAccess = canAccessAnyCapability(
 		currentRole,
@@ -159,10 +162,12 @@ export default function FinancialStatementsPage() {
 
 	async function handleGenerate() {
 		if (!periodId) {
+			setGenerateFormError("Select a period before generating a statement.")
 			toast.error("Select a period before generating a statement.")
 			return
 		}
 		if (comparativePeriodId && comparativePeriodId === periodId) {
+			setGenerateFormError("The comparative period must differ from the statement period.")
 			toast.error("The comparative period must differ from the statement period.")
 			return
 		}
@@ -174,8 +179,11 @@ export default function FinancialStatementsPage() {
 				generatedById: session?.user?.id,
 			})
 			setSelectedRunId(result.id)
+			setIsGenerateOpen(false)
+			setGenerateFormError(null)
 			toast.success(`Generated ${result.runNo}.`)
 		} catch (error) {
+			setGenerateFormError(error instanceof Error ? error.message : "Failed to generate the statement.")
 			toast.error(error instanceof Error ? error.message : "Failed to generate the statement.")
 		}
 	}
@@ -282,6 +290,16 @@ export default function FinancialStatementsPage() {
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">{accountingModule.category}</Badge>
+					<Button
+						type="button"
+						size="sm"
+						onClick={() => {
+							setGenerateFormError(null)
+							setIsGenerateOpen(true)
+						}}
+					>
+						Generate Statement
+					</Button>
 				</div>
 			}
 		>
@@ -536,6 +554,105 @@ export default function FinancialStatementsPage() {
 					</div>
 				</div>
 			</div>
+			<CreateRecordModal
+				open={isGenerateOpen}
+				onOpenChange={setIsGenerateOpen}
+				title="Generate Financial Statement"
+				description="Create a financial statement run from the selected GL period."
+				createLabel="Generate Statement"
+				form={
+					<div className="space-y-4">
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">Statement type</label>
+							<Select value={statementType} onValueChange={value => setStatementType(value as StatementType)}>
+								<SelectTrigger>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{STATEMENT_TYPES.map(type => (
+										<SelectItem key={type.value} value={type.value}>
+											{type.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">Period</label>
+							<Select
+								value={periodId ? String(periodId) : ""}
+								onValueChange={value => setPeriodId(value ? Number(value) : null)}
+							>
+								<SelectTrigger>
+									<SelectValue>
+										{(() => {
+											const period = periods.find(p => p.id === periodId)
+											return period ? `${period.label} (${period.fiscalYear})` : "Select a period"
+										})()}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{periods.map(period => (
+										<SelectItem key={period.id} value={String(period.id)}>
+											{period.label} ({period.fiscalYear})
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">
+								Comparative period
+							</label>
+							<Select
+								value={comparativePeriodId ? String(comparativePeriodId) : "none"}
+								onValueChange={value => setComparativePeriodId(value === "none" ? null : Number(value))}
+							>
+								<SelectTrigger>
+									<SelectValue>
+										{(() => {
+											const period = periods.find(p => p.id === comparativePeriodId)
+											return period ? `${period.label} (${period.fiscalYear})` : "No comparison"
+										})()}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="none">No comparison</SelectItem>
+									{periods.map(period => (
+										<SelectItem key={period.id} value={String(period.id)}>
+											{period.label} ({period.fiscalYear})
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+					</div>
+				}
+				preview={
+					<div className="space-y-3 text-sm">
+						<div className="rounded-md border bg-white p-3">
+							<div className="text-muted-foreground text-xs">Statement</div>
+							<div className="font-medium">{STATEMENT_TYPE_LABEL[statementType]}</div>
+						</div>
+						<div className="rounded-md border bg-white p-3">
+							<div className="text-muted-foreground text-xs">Period</div>
+							<div className="font-medium">
+								{(() => {
+									const period = periods.find(p => p.id === periodId)
+									return period ? `${period.label} (${period.fiscalYear})` : "No period selected"
+								})()}
+							</div>
+							<div className="text-muted-foreground mt-1 text-xs">
+								{comparativePeriodId ? "Comparative statement will be generated" : "Single-period statement"}
+							</div>
+						</div>
+					</div>
+				}
+				onCreate={handleGenerate}
+				error={generateFormError}
+				isLoading={generateMutation.isPending}
+				disabled={periods.length === 0}
+			/>
 		</PsmsModulePage>
 	)
 }

@@ -10,16 +10,30 @@ import {
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
+import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { useGlPeriodsQuery } from "@/features/general-ledger/api/use-general-ledger"
+import {
+	useGenerateTrialBalanceMutation,
+	type TrialBalanceGenerateInput,
+} from "@/features/trial-balance/api/use-trial-balance"
 
 const moduleSlug = "trial-balance"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -78,10 +92,19 @@ export default function TrialBalancePage() {
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState("All")
+	const [isGenerateOpen, setIsGenerateOpen] = useState(false)
+	const [generatePeriodId, setGeneratePeriodId] = useState<number | null>(null)
+	const [generateMode, setGenerateMode] = useState<TrialBalanceGenerateInput["mode"]>("draft")
+	const [generateFormError, setGenerateFormError] = useState<string | null>(null)
 
 	if (!accountingModule) {
 		return null
 	}
+
+	const hasAccess = canAccessAnyCapability(currentRole, [accountingModule.accessCapability])
+	const periodsQuery = useGlPeriodsQuery(undefined, hasAccess)
+	const generateMutation = useGenerateTrialBalanceMutation()
+	const periods = periodsQuery.data ?? []
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -122,6 +145,25 @@ export default function TrialBalancePage() {
 		[]
 	)
 
+	async function handleGenerateTrialBalance() {
+		if (!generatePeriodId) {
+			setGenerateFormError("Select a GL period.")
+			return
+		}
+		try {
+			const result = await generateMutation.mutateAsync({
+				periodId: generatePeriodId,
+				mode: generateMode,
+				generatedById: session?.user?.id,
+			})
+			setIsGenerateOpen(false)
+			setGenerateFormError(null)
+			toast.success(`Generated trial balance ${result.runNo}.`)
+		} catch (error) {
+			setGenerateFormError(error instanceof Error ? error.message : "Failed to generate the trial balance.")
+		}
+	}
+
 	if (isPending) {
 		return (
 			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
@@ -130,7 +172,7 @@ export default function TrialBalancePage() {
 		)
 	}
 
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+	if (!hasAccess) {
 		return (
 			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
@@ -149,6 +191,18 @@ export default function TrialBalancePage() {
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">{accountingModule.category}</Badge>
 					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
+					<Button
+						type="button"
+						size="sm"
+						onClick={() => {
+							setGeneratePeriodId(null)
+							setGenerateMode("draft")
+							setGenerateFormError(null)
+							setIsGenerateOpen(true)
+						}}
+					>
+						Generate Trial Balance
+					</Button>
 				</div>
 			}
 		>
@@ -255,6 +309,79 @@ export default function TrialBalancePage() {
 					</div>
 				) : null}
 			</div>
+			<CreateRecordModal
+				open={isGenerateOpen}
+				onOpenChange={setIsGenerateOpen}
+				title="Generate Trial Balance"
+				description="Create a trial balance run from posted GL entries for the selected period."
+				createLabel="Generate Run"
+				form={
+					<div className="space-y-4">
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">GL period</label>
+							<Select
+								value={generatePeriodId ? String(generatePeriodId) : ""}
+								onValueChange={value => setGeneratePeriodId(value ? Number(value) : null)}
+							>
+								<SelectTrigger>
+									<SelectValue>
+										{(() => {
+											const period = periods.find(p => p.id === generatePeriodId)
+											return period ? `${period.label} (${period.fiscalYear})` : "Select a period"
+										})()}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{periods.map(period => (
+										<SelectItem key={period.id} value={String(period.id)}>
+											{period.label} ({period.fiscalYear}) - {period.status}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">Run mode</label>
+							<Select
+								value={generateMode}
+								onValueChange={value => setGenerateMode(value as TrialBalanceGenerateInput["mode"])}
+							>
+								<SelectTrigger>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="draft">Draft</SelectItem>
+									<SelectItem value="official">Official</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
+					</div>
+				}
+				preview={
+					<div className="space-y-3 text-sm">
+						<div className="rounded-md border bg-white p-3">
+							<div className="text-muted-foreground text-xs">Source</div>
+							<div className="font-medium">Posted GL journal entries only</div>
+						</div>
+						<div className="rounded-md border bg-white p-3">
+							<div className="text-muted-foreground text-xs">Selected period</div>
+							<div className="font-medium">
+								{(() => {
+									const period = periods.find(p => p.id === generatePeriodId)
+									return period ? `${period.label} (${period.fiscalYear})` : "No period selected"
+								})()}
+							</div>
+							<div className="text-muted-foreground mt-1 text-xs">
+								{generateMode === "official" ? "Requires a closed period" : "Draft runs can be generated for open periods"}
+							</div>
+						</div>
+					</div>
+				}
+				onCreate={handleGenerateTrialBalance}
+				error={generateFormError}
+				isLoading={generateMutation.isPending}
+				disabled={periods.length === 0}
+			/>
 		</PsmsModulePage>
 	)
 }

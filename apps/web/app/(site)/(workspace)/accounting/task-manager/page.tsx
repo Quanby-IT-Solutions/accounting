@@ -63,7 +63,6 @@ export type TaskCategory =
 	| "Financial Report"
 	| "Approval"
 	| "Audit"
-	| "Reconciliation"
 	| "Compliance"
 	| "Other"
 
@@ -143,7 +142,6 @@ const TASK_CATEGORIES: TaskCategory[] = [
 	"Financial Report",
 	"Approval",
 	"Audit",
-	"Reconciliation",
 	"Compliance",
 	"Other",
 ]
