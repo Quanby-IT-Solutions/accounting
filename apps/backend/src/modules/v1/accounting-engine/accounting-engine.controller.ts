@@ -1,6 +1,7 @@
 import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { v1 } from "@/config/api-versions.config"
 
@@ -25,30 +26,30 @@ export class AccountingEngineController {
 	}
 
 	@Implement(v1.accountingEngine.generate)
-	async generate() {
+	async generate(@Session() session: UserSession) {
 		return implement(v1.accountingEngine.generate).handler(async ({ input }) =>
-			this.service.generateBatch(input)
+			this.service.generateBatch(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.accountingEngine.post)
-	async post() {
+	async post(@Session() session: UserSession) {
 		return implement(v1.accountingEngine.post).handler(async ({ input }) =>
-			this.service.postBatch(input)
+			this.service.postBatch(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.accountingEngine.retry)
-	async retry() {
+	async retry(@Session() session: UserSession) {
 		return implement(v1.accountingEngine.retry).handler(async ({ input }) =>
-			this.service.retryBatch(input)
+			this.service.retryBatch(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.accountingEngine.setStatus)
-	async setStatus() {
+	async setStatus(@Session() session: UserSession) {
 		return implement(v1.accountingEngine.setStatus).handler(async ({ input }) =>
-			this.service.setBatchStatus(input)
+			this.service.setBatchStatus(input, session.user.id)
 		)
 	}
 }

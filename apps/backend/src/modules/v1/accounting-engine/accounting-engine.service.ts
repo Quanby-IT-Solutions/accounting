@@ -9,6 +9,7 @@ import {
 	journalBatchAuditEvents,
 	journalBatches,
 	journalBatchLines,
+	users,
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -64,13 +65,16 @@ export class AccountingEngineService {
 				: undefined,
 		].filter(Boolean)
 
-		const query = this.db.select().from(journalBatches)
+		const query = this.db
+			.select({ batch: journalBatches, generatedByName: users.name })
+			.from(journalBatches)
+			.leftJoin(users, eq(users.id, journalBatches.generatedById))
 		const rows =
 			conditions.length > 0
 				? await query.where(and(...conditions)).orderBy(desc(journalBatches.id))
 				: await query.orderBy(desc(journalBatches.id))
 
-		return rows.map(row => this.mapBatch(row))
+		return rows.map(row => this.mapBatch(row.batch, row.generatedByName))
 	}
 
 	async getBatch(id: number): Promise<BatchDetailOutput> {
@@ -78,7 +82,10 @@ export class AccountingEngineService {
 		return this.hydrateBatch(batch)
 	}
 
-	async generateBatch(input: GenerateInput): Promise<BatchDetailOutput> {
+	async generateBatch(
+		input: GenerateInput,
+		generatedById?: string | null
+	): Promise<BatchDetailOutput> {
 		// Block duplicate generation for an already-posted source.
 		await this.ensureNoPostedDuplicate(input.sourceModule, input.sourceRecordId)
 
@@ -99,6 +106,7 @@ export class AccountingEngineService {
 					totalCredit: validation.totalCredit,
 					exceptionType: validation.exceptionType,
 					exceptionReason: validation.exceptionReason,
+					generatedById: generatedById ?? null,
 					generatedAt: now,
 					createdAt: now,
 					updatedAt: now,
@@ -134,6 +142,7 @@ export class AccountingEngineService {
 				detail: validation.exceptionReason
 					? `${input.sourceModule}:${input.sourceRecordId} — ${validation.exceptionReason}`
 					: `${input.sourceModule}:${input.sourceRecordId} — ${input.description}`,
+				actorId: generatedById ?? null,
 			})
 
 			return renamed ?? created
@@ -142,7 +151,7 @@ export class AccountingEngineService {
 		return this.hydrateBatch(batch)
 	}
 
-	async postBatch(input: PostInput): Promise<BatchDetailOutput> {
+	async postBatch(input: PostInput, actorId?: string | null): Promise<BatchDetailOutput> {
 		const batch = await this.getBatchRow(input.id)
 
 		if (batch.status === "posted" || batch.status === "closed" || batch.journalEntryId) {
@@ -214,6 +223,7 @@ export class AccountingEngineService {
 				batchId: batch.id,
 				action: "post",
 				detail: `Posted to journal entry ${entry.referenceNo} (#${entry.id}).`,
+				actorId: actorId ?? null,
 			})
 
 			return updated ?? batch
@@ -222,7 +232,7 @@ export class AccountingEngineService {
 		return this.hydrateBatch(posted)
 	}
 
-	async retryBatch(input: RetryInput): Promise<BatchDetailOutput> {
+	async retryBatch(input: RetryInput, actorId?: string | null): Promise<BatchDetailOutput> {
 		const batch = await this.getBatchRow(input.id)
 
 		if (batch.status === "posted" || batch.status === "closed") {
@@ -284,6 +294,7 @@ export class AccountingEngineService {
 				batchId: batch.id,
 				action: "retry",
 				detail: `Retry #${batch.retryCount + 1}: ${input.reason.trim()} → ${status}`,
+				actorId: actorId ?? null,
 			})
 
 			return updated ?? batch
@@ -292,7 +303,7 @@ export class AccountingEngineService {
 		return this.hydrateBatch(retried)
 	}
 
-	async setBatchStatus(input: SetStatusInput): Promise<BatchDetailOutput> {
+	async setBatchStatus(input: SetStatusInput, actorId?: string | null): Promise<BatchDetailOutput> {
 		const batch = await this.getBatchRow(input.id)
 
 		if (input.status === "reviewed" && batch.status !== "queued") {
@@ -316,6 +327,7 @@ export class AccountingEngineService {
 			batchId: batch.id,
 			action: input.status === "reviewed" ? "review" : "close",
 			detail: `Status set to ${input.status}.`,
+			actorId: actorId ?? null,
 		})
 
 		return this.hydrateBatch(updated)
@@ -445,14 +457,32 @@ export class AccountingEngineService {
 
 		const titleByCode = new Map(accountRows.map(row => [row.accountCode, row.title]))
 
+		// Resolve display names for the generator and every audit actor in one query.
+		const userIds = Array.from(
+			new Set(
+				[batch.generatedById, ...auditRows.map(row => row.actorId)].filter(
+					(id): id is string => Boolean(id)
+				)
+			)
+		)
+		const userRows = userIds.length
+			? await this.db
+					.select({ id: users.id, name: users.name })
+					.from(users)
+					.where(inArray(users.id, userIds))
+			: []
+		const nameById = new Map(userRows.map(row => [row.id, row.name]))
+
 		return {
-			...this.mapBatch(batch),
+			...this.mapBatch(batch, batch.generatedById ? (nameById.get(batch.generatedById) ?? null) : null),
 			lines: lineRows.map(line => this.mapLine(line, titleByCode)),
-			auditTrail: auditRows.map(row => this.mapAudit(row)),
+			auditTrail: auditRows.map(row =>
+				this.mapAudit(row, row.actorId ? (nameById.get(row.actorId) ?? null) : null)
+			),
 		}
 	}
 
-	private mapBatch(row: BatchRow): BatchOutput {
+	private mapBatch(row: BatchRow, generatedByName: string | null): BatchOutput {
 		return {
 			id: row.id,
 			batchNo: row.batchNo,
@@ -467,6 +497,8 @@ export class AccountingEngineService {
 			exceptionReason: row.exceptionReason ?? null,
 			retryReason: row.retryReason ?? null,
 			retryCount: row.retryCount,
+			generatedById: row.generatedById ?? null,
+			generatedByName,
 			generatedAt: row.generatedAt.toISOString(),
 			postedAt: row.postedAt ? row.postedAt.toISOString() : null,
 			createdAt: row.createdAt.toISOString(),
@@ -487,11 +519,16 @@ export class AccountingEngineService {
 		}
 	}
 
-	private mapAudit(row: typeof journalBatchAuditEvents.$inferSelect): BatchAuditOutput {
+	private mapAudit(
+		row: typeof journalBatchAuditEvents.$inferSelect,
+		actorName: string | null
+	): BatchAuditOutput {
 		return {
 			id: row.id,
 			action: row.action,
 			detail: row.detail ?? null,
+			actorId: row.actorId ?? null,
+			actorName,
 			createdAt: row.createdAt.toISOString(),
 		}
 	}
