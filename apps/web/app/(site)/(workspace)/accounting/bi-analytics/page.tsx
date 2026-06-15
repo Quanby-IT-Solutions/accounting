@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
@@ -1895,7 +1895,9 @@ export default function BiAnalyticsPage() {
 							/>
 							<ModuleMetricCard
 								label="Projected Ending Cash"
-								value={dashboard ? formatCurrency(dashboard.forecast.projectedEndingCash) : "â‚±0.00"}
+								value={
+									dashboard ? formatCurrency(dashboard.forecast.projectedEndingCash) : "â‚±0.00"
+								}
 							/>
 						</div>
 
@@ -2276,8 +2278,8 @@ export default function BiAnalyticsPage() {
 															<div>
 																<p className="font-semibold">{annotation.authorName}</p>
 																<p className="text-muted-foreground mt-1 text-xs">
-																	{annotation.widgetTitle ?? annotation.kpiName ?? "General note"} â€¢{" "}
-																	{formatAnnotationDate(annotation.updatedAt)}
+																	{annotation.widgetTitle ?? annotation.kpiName ?? "General note"}{" "}
+																	â€¢ {formatAnnotationDate(annotation.updatedAt)}
 																</p>
 															</div>
 															<div className="flex gap-2">
