@@ -2,6 +2,7 @@ import type { AppCapability } from "@repo/contracts"
 
 export type AccountingModuleCategory =
 	| "Setup"
+	| "Optional"
 	| "Sales"
 	| "Books of Accounts"
 	| "Reports"
@@ -272,6 +273,16 @@ const saleFields = [
 	field("notes", "Notes", { type: "textarea" }),
 	field("lineItemsJson", "Line Items JSON"),
 	field("templateJson", "Template JSON"),
+]
+
+const receiptTemplateFields = [
+	field("brandName", "Brand Name", { required: true }),
+	field("brandSubtitle", "Brand Subtitle"),
+	field("documentTitle", "Document Title", { required: true }),
+	field("accentColor", "Accent Color"),
+	field("footerHtml", "Footer Content", { type: "textarea" }),
+	field("showVatBreakdown", "Show VAT Breakdown"),
+	field("showDraftBadge", "Show Draft Badge"),
 ]
 
 const discountFields = [
@@ -682,7 +693,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		title: "Branch Setup",
 		shortTitle: "Branch Setup",
 		prefix: "BR",
-		category: "Setup",
+		category: "Optional",
 		description:
 			"Maintain branch code, address, RDO code, Permit to Use details, and head-office/branch status.",
 		coverage: "new",
@@ -748,7 +759,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		title: "POS Terminals",
 		shortTitle: "POS Terminals",
 		prefix: "POS",
-		category: "Setup",
+		category: "Optional",
 		description:
 			"Register POS machines, machine identification numbers, serial numbers, software version, PTU details, and online/offline status.",
 		coverage: "new",
@@ -818,7 +829,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		title: "Products and Services",
 		shortTitle: "Products and Services",
 		prefix: "PS",
-		category: "Setup",
+		category: "Optional",
 		description:
 			"Maintain SKU, barcode, product/service type, pricing, tax rule, and sales account mappings.",
 		coverage: "new",
@@ -898,7 +909,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		title: "Customers",
 		shortTitle: "Customers",
 		prefix: "CUS",
-		category: "Setup",
+		category: "Optional",
 		description:
 			"Maintain customer records for named invoices, credit sales, receivables, and BIR-facing details.",
 		coverage: "new",
@@ -974,7 +985,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		title: "Users and Roles",
 		shortTitle: "Users and Roles",
 		prefix: "UAM",
-		category: "Setup",
+		category: "Optional",
 		description:
 			"Manage Quanby users under one Super Administrator role with full POS, accounting, reporting, and compliance access.",
 		coverage: "new",
@@ -1059,6 +1070,52 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 				terminalAccess: "All terminals",
 				lastReview: "2026-06-03",
 				notes: "Technical admin under the single role model.",
+			}),
+		],
+	},
+	{
+		slug: "receipt-template",
+		title: "Receipt Template",
+		shortTitle: "Receipt Template",
+		prefix: "RT",
+		category: "Optional",
+		description:
+			"Customize the receipt document used by Sales Invoice / OR previews, downloads, and PDF exports.",
+		coverage: "new",
+		accessCapability: "sales.invoice_receipt",
+		capabilities: ["Receipt layout", "Export template", "Sales invoice preview"],
+		linkedPages: [
+			{
+				label: "Sales Invoice / OR",
+				href: "/accounting/sales-invoice-official-receipt",
+				note: "Receipt template changes reflect in invoice previews and exports.",
+			},
+		],
+		columns: [
+			column("brandName", "Brand", { subKey: "brandSubtitle" }),
+			column("documentTitle", "Document Title"),
+			column("accentColor", "Accent"),
+			column("showVatBreakdown", "VAT"),
+			column("showDraftBadge", "Draft Badge"),
+		],
+		formFields: receiptTemplateFields,
+		statusTabs: SETUP_TABS,
+		statusOptions: SETUP_STATUSES,
+		metrics: defaultMetrics("Active"),
+		previewSections: [
+			section("Header", ["brandName", "brandSubtitle", "documentTitle", "accentColor"]),
+			section("Display Rules", ["showVatBreakdown", "showDraftBadge", "footerHtml"]),
+		],
+		defaultRows: [
+			row("RT-2026-0001", "Active", {
+				brandName: "Quanby",
+				brandSubtitle: "POS + Accounting",
+				documentTitle: "Official Receipt",
+				accentColor: "#1da1f2",
+				showVatBreakdown: "Yes",
+				showDraftBadge: "Yes",
+				footerHtml:
+					"<p>This receipt is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
 			}),
 		],
 	},
@@ -2392,15 +2449,23 @@ export function getAccountingCategorySlug(category: AccountingModuleCategory) {
 export function getAccountingCategoryBySlug(slug: string | null | undefined) {
 	if (!slug) return null
 	return (
-		(["Setup", "Sales", "Books of Accounts", "Reports", "Audit and Compliance"] as const).find(
-			category => getAccountingCategorySlug(category) === slug
-		) ?? null
+		(
+			[
+				"Setup",
+				"Optional",
+				"Sales",
+				"Books of Accounts",
+				"Reports",
+				"Audit and Compliance",
+			] as const
+		).find(category => getAccountingCategorySlug(category) === slug) ?? null
 	)
 }
 
 export function getAccountingModulesByCategory() {
 	const categories: Record<AccountingModuleCategory, AccountingModuleDefinition[]> = {
 		"Setup": [],
+		"Optional": [],
 		"Sales": [],
 		"Books of Accounts": [],
 		"Reports": [],

@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto"
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
+import { randomUUID } from "node:crypto"
 import { and, desc, eq, inArray } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -14,6 +14,7 @@ import {
 	posTerminals,
 	productsServices,
 	receiptSequences,
+	receiptTemplates,
 	salesInvoiceLines,
 	salesInvoices,
 	salesPayments,
@@ -28,11 +29,13 @@ type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
 type SalesInvoiceCreateInput = V1Inputs["salesInvoices"]["create"]
 type SalesInvoiceUpdateInput = V1Inputs["salesInvoices"]["update"]
 type SalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
+type ReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTemplate"]
 type SalesInvoiceStatus = SalesInvoiceOutput["status"]
 
 type SalesInvoiceRow = typeof salesInvoices.$inferSelect
 type SalesInvoiceLineRow = typeof salesInvoiceLines.$inferSelect
 type SalesPaymentRow = typeof salesPayments.$inferSelect
+type ReceiptTemplateRow = typeof receiptTemplates.$inferSelect
 
 type ComputedLine = {
 	lineNo: number
@@ -121,6 +124,40 @@ function normalizeSearch(value?: string) {
 	return value?.trim().toLowerCase() ?? ""
 }
 
+const defaultReceiptTemplate = {
+	brandName: "Quanby",
+	brandSubtitle: "POS + Accounting",
+	documentTitle: "Official Receipt",
+	accentColor: "#1da1f2",
+	footerHtml:
+		"<p>This receipt is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
+	showVatBreakdown: true,
+	showDraftBadge: true,
+} as const
+
+function cleanReceiptHtml(value: string) {
+	return value
+		.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+		.replace(/\son\w+="[^"]*"/gi, "")
+		.replace(/\son\w+='[^']*'/gi, "")
+		.trim()
+}
+
+function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
+	return {
+		brandName: input.brandName.trim().slice(0, 80) || defaultReceiptTemplate.brandName,
+		brandSubtitle: input.brandSubtitle.trim().slice(0, 120),
+		documentTitle: input.documentTitle.trim().slice(0, 60) || defaultReceiptTemplate.documentTitle,
+		accentColor: /^#[0-9a-f]{6}$/i.test(input.accentColor)
+			? input.accentColor
+			: defaultReceiptTemplate.accentColor,
+		footerHtml:
+			cleanReceiptHtml(input.footerHtml).slice(0, 4000) || defaultReceiptTemplate.footerHtml,
+		showVatBreakdown: input.showVatBreakdown,
+		showDraftBadge: input.showDraftBadge,
+	}
+}
+
 @Injectable()
 export class SalesInvoiceOfficialReceiptService {
 	private readonly db = createDBClient()
@@ -136,7 +173,9 @@ export class SalesInvoiceOfficialReceiptService {
 		const query = this.db.select().from(salesInvoices)
 		const rows =
 			filters.length > 0
-				? await query.where(and(...filters)).orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
+				? await query
+						.where(and(...filters))
+						.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
 				: await query.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
 
 		const invoices = await this.hydrateInvoices(rows)
@@ -461,7 +500,8 @@ export class SalesInvoiceOfficialReceiptService {
 		const now = new Date()
 		const nextAmountPaid = (toNumber(invoice.amountPaid) + amount).toFixed(2)
 		const nextBalanceDue = computeBalanceDue(invoice.netAmount, nextAmountPaid)
-		const nextStatus: SalesInvoiceStatus = toNumber(nextBalanceDue) <= 0.009 ? "paid" : "partially_paid"
+		const nextStatus: SalesInvoiceStatus =
+			toNumber(nextBalanceDue) <= 0.009 ? "paid" : "partially_paid"
 
 		await this.db.transaction(async tx => {
 			await tx.insert(salesPayments).values({
@@ -497,7 +537,10 @@ export class SalesInvoiceOfficialReceiptService {
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
 		])
 
-		const tenderedAmount = invoice.payments.reduce((sum, payment) => sum + toNumber(payment.amount), 0)
+		const tenderedAmount = invoice.payments.reduce(
+			(sum, payment) => sum + toNumber(payment.amount),
+			0
+		)
 		const changeAmount = Math.max(tenderedAmount - toNumber(invoice.netAmount), 0)
 
 		return {
@@ -545,7 +588,52 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
-	private async assertCreateUpdatePreconditions(input: SalesInvoiceCreateInput | SalesInvoiceUpdateInput) {
+	async getTemplate(companyId: string) {
+		await this.getCompany(companyId)
+		const [template] = await this.db
+			.select()
+			.from(receiptTemplates)
+			.where(eq(receiptTemplates.companyId, companyId))
+			.limit(1)
+
+		return this.mapReceiptTemplate(template ?? null, companyId)
+	}
+
+	async updateTemplate(input: ReceiptTemplateInput) {
+		await this.getCompany(input.companyId)
+		const now = new Date()
+		const values = normalizeReceiptTemplateInput(input)
+		const [existing] = await this.db
+			.select({ id: receiptTemplates.id })
+			.from(receiptTemplates)
+			.where(eq(receiptTemplates.companyId, input.companyId))
+			.limit(1)
+
+		if (existing) {
+			const [updated] = await this.db
+				.update(receiptTemplates)
+				.set({ ...values, updatedAt: now })
+				.where(eq(receiptTemplates.id, existing.id))
+				.returning()
+			return this.mapReceiptTemplate(updated ?? null, input.companyId)
+		}
+
+		const [created] = await this.db
+			.insert(receiptTemplates)
+			.values({
+				companyId: input.companyId,
+				...values,
+				createdAt: now,
+				updatedAt: now,
+			})
+			.returning()
+
+		return this.mapReceiptTemplate(created ?? null, input.companyId)
+	}
+
+	private async assertCreateUpdatePreconditions(
+		input: SalesInvoiceCreateInput | SalesInvoiceUpdateInput
+	) {
 		await this.getCompany(input.companyId)
 		const branch = await this.getBranch(input.branchId)
 		const terminal = await this.getTerminal(input.terminalId)
@@ -645,7 +733,10 @@ export class SalesInvoiceOfficialReceiptService {
 			if (line.productServiceId && !product) {
 				throw new BadRequestException(`Product/service ${line.productServiceId} not found.`)
 			}
-			if (product && (!product.salesAccountId || !product.inventoryAccountId || !product.cogsAccountId)) {
+			if (
+				product &&
+				(!product.salesAccountId || !product.inventoryAccountId || !product.cogsAccountId)
+			) {
 				throw new BadRequestException(
 					`Product/service ${product.id} does not have complete tax/account mappings.`
 				)
@@ -741,7 +832,9 @@ export class SalesInvoiceOfficialReceiptService {
 			.limit(1)
 
 		if (!settlementAccount) {
-			throw new BadRequestException("Posting blocked: no active settlement asset account configured.")
+			throw new BadRequestException(
+				"Posting blocked: no active settlement asset account configured."
+			)
 		}
 
 		const aggregates = new Map<number, AccountAggregate>()
@@ -777,7 +870,8 @@ export class SalesInvoiceOfficialReceiptService {
 				addCredit(accountId, vat)
 			}
 			if (line.cogsAccountId && cogs > 0.009) addDebit(line.cogsAccountId, cogs)
-			if (line.inventoryAccountId && inventory > 0.009) addCredit(line.inventoryAccountId, inventory)
+			if (line.inventoryAccountId && inventory > 0.009)
+				addCredit(line.inventoryAccountId, inventory)
 		}
 
 		return Array.from(aggregates.values())
@@ -872,7 +966,11 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async getInvoiceRow(id: number) {
-		const [invoice] = await this.db.select().from(salesInvoices).where(eq(salesInvoices.id, id)).limit(1)
+		const [invoice] = await this.db
+			.select()
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, id))
+			.limit(1)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
 		return invoice
 	}
@@ -887,9 +985,37 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async getCompany(companyId: string) {
-		const [company] = await this.db.select().from(companies).where(eq(companies.id, companyId)).limit(1)
+		const [company] = await this.db
+			.select()
+			.from(companies)
+			.where(eq(companies.id, companyId))
+			.limit(1)
 		if (!company) throw new NotFoundException(`Company ${companyId} not found.`)
 		return company
+	}
+
+	private mapReceiptTemplate(row: ReceiptTemplateRow | null, companyId: string) {
+		const template = row ?? {
+			id: null,
+			companyId,
+			...defaultReceiptTemplate,
+			createdAt: null,
+			updatedAt: null,
+		}
+
+		return {
+			id: template.id,
+			companyId: template.companyId,
+			brandName: template.brandName,
+			brandSubtitle: template.brandSubtitle,
+			documentTitle: template.documentTitle,
+			accentColor: template.accentColor,
+			footerHtml: template.footerHtml,
+			showVatBreakdown: template.showVatBreakdown,
+			showDraftBadge: template.showDraftBadge,
+			createdAt: template.createdAt ? toTimestamp(template.createdAt) : null,
+			updatedAt: template.updatedAt ? toTimestamp(template.updatedAt) : null,
+		}
 	}
 
 	private async getBranch(branchId: number) {
@@ -909,7 +1035,11 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async getCustomer(customerId: number) {
-		const [customer] = await this.db.select().from(customers).where(eq(customers.id, customerId)).limit(1)
+		const [customer] = await this.db
+			.select()
+			.from(customers)
+			.where(eq(customers.id, customerId))
+			.limit(1)
 		if (!customer) throw new NotFoundException(`Customer ${customerId} not found.`)
 		return customer
 	}

@@ -38,6 +38,24 @@ const DEFAULT_TAX_CODES = [
 	["NONVAT", "Non-VAT", "non_vat", "0.0000", false],
 ] as const
 
+const COMPANY_DRAFT_KEYS = [
+	"legalName",
+	"tradeName",
+	"tin",
+	"branchCode",
+	"rdoCode",
+	"birCertificateOfRegistrationNo",
+	"ptuAccreditationNo",
+	"businessStyle",
+	"businessAddress",
+	"registeredEmail",
+	"registeredPhone",
+	"softwareName",
+	"softwareVersion",
+	"complianceNotes",
+	"status",
+]
+
 function rowsFromExecuteResult<T extends QueryRow>(result: unknown): T[] {
 	if (Array.isArray(result)) return result as T[]
 	if (result && typeof result === "object" && "rows" in result) {
@@ -49,6 +67,10 @@ function rowsFromExecuteResult<T extends QueryRow>(result: unknown): T[] {
 function stringValue(draft: SetupDraft, key: string, fallback: string) {
 	const value = draft[key]
 	return typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback
+}
+
+function hasCompanyDraftValues(draft: SetupDraft) {
+	return COMPANY_DRAFT_KEYS.some(key => key in draft)
 }
 
 function booleanFromYesNo(value: unknown, fallback: boolean) {
@@ -122,6 +144,12 @@ async function ensureCompanyForUser(
 ) {
 	const now = new Date()
 	const existingCompanyId = await getUserCompanyId(db, userId)
+	const shouldUpdateCompany = hasCompanyDraftValues(draft)
+
+	if (existingCompanyId && !shouldUpdateCompany) {
+		return existingCompanyId
+	}
+
 	const company = {
 		legalName: stringValue(draft, "legalName", "Quanby Demo Retail Corporation"),
 		tradeName: stringValue(draft, "tradeName", "Quanby Demo Store"),
@@ -133,7 +161,7 @@ async function ensureCompanyForUser(
 			"birCertificateOfRegistrationNo",
 			"BIR-2303-QBY-2026"
 		),
-		ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", ""),
+		ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", "PTU-2026-QBY-0001"),
 		businessStyle: stringValue(draft, "businessStyle", ""),
 		businessAddress: stringValue(
 			draft,

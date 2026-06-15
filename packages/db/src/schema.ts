@@ -30,7 +30,13 @@ export const accountTypeEnum = pgEnum("account_type", [
 ])
 export const accountNormalBalanceEnum = pgEnum("account_normal_balance", ["debit", "credit"])
 export const productTypeEnum = pgEnum("product_type", ["product", "service", "fee"])
-export const productStatusEnum = pgEnum("product_status", ["active", "inactive", "archived", "draft", "for_review"])
+export const productStatusEnum = pgEnum("product_status", [
+	"active",
+	"inactive",
+	"archived",
+	"draft",
+	"for_review",
+])
 export const customerTypeEnum = pgEnum("customer_type", [
 	"walk_in",
 	"individual",
@@ -77,7 +83,12 @@ export const salesReturnConditionEnum = pgEnum("sales_return_condition", [
 ])
 export const shiftStatusEnum = pgEnum("shift_status", ["open", "closed", "approved"])
 export const xReadingStatusEnum = pgEnum("x_reading_status", ["generated", "reviewed"])
-export const zReadingStatusEnum = pgEnum("z_reading_status", ["closed", "reviewed", "filed", "voided"])
+export const zReadingStatusEnum = pgEnum("z_reading_status", [
+	"closed",
+	"reviewed",
+	"filed",
+	"voided",
+])
 export const apPurchaseOrderStatusEnum = pgEnum("ap_purchase_order_status", [
 	"draft",
 	"approved",
@@ -582,6 +593,32 @@ export const receiptSequences = createTable(
 	t => [uniqueIndex("receipt_seq_terminal_type_idx").on(t.terminalId, t.documentType)]
 )
 
+export const receiptTemplates = createTable(
+	"receipt_templates",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		brandName: t.text("brand_name").notNull().default("Quanby"),
+		brandSubtitle: t.text("brand_subtitle").notNull().default("POS + Accounting"),
+		documentTitle: t.text("document_title").notNull().default("Official Receipt"),
+		accentColor: t.text("accent_color").notNull().default("#1da1f2"),
+		footerHtml: t
+			.text("footer_html")
+			.notNull()
+			.default(
+				"<p>This receipt is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>"
+			),
+		showVatBreakdown: t.boolean("show_vat_breakdown").notNull().default(true),
+		showDraftBadge: t.boolean("show_draft_badge").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [uniqueIndex("receipt_templates_company_idx").on(t.companyId)]
+)
+
 // ============================================================================
 // SALES, PAYMENTS, AND DOCUMENT CONTROLS
 // ============================================================================
@@ -1001,9 +1038,7 @@ export const glJournalEntries = createTable(
 		description: t.text("description").notNull(),
 		referenceNo: t.text("reference_no").notNull().unique(),
 		period: t.text("period").notNull(),
-		currencyCode: t
-			.text("currency_code")
-			.references(() => glCurrencies.currencyCode),
+		currencyCode: t.text("currency_code").references(() => glCurrencies.currencyCode),
 		exchangeRate: t.numeric("exchange_rate", { precision: 16, scale: 6 }).notNull().default("1"),
 		status: t.text("status").notNull().default("Draft"),
 		fiscalYear: t.text("fiscal_year").notNull(),
@@ -1016,7 +1051,9 @@ export const glJournalEntries = createTable(
 		sourceDocumentId: t.text("source_document_id"),
 		// Reporting dimensions for subsidiary ledgers and ledger filters.
 		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
-		terminalId: t.integer("terminal_id").references(() => posTerminals.id, { onDelete: "set null" }),
+		terminalId: t
+			.integer("terminal_id")
+			.references(() => posTerminals.id, { onDelete: "set null" }),
 		customerId: t.integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
 		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
 		// General Journal (task #29): source reference, preparer/reviewer split,
@@ -1056,7 +1093,10 @@ export const glJournalEntryLines = createTable(
 		accountId: t.integer("account_id").references(() => financeChartAccounts.id),
 		debitAmount: t.numeric("debit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		creditAmount: t.numeric("credit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
-		currencyAmount: t.numeric("currency_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		currencyAmount: t
+			.numeric("currency_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		remarks: t.text("remarks"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -1269,7 +1309,10 @@ export const apVouchers = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("ap_vouchers_invoice_idx").on(t.supplierInvoiceId), index("ap_vouchers_status_idx").on(t.status)]
+	t => [
+		index("ap_vouchers_invoice_idx").on(t.supplierInvoiceId),
+		index("ap_vouchers_status_idx").on(t.status),
+	]
 )
 
 export const arInvoices = createTable(
@@ -1446,11 +1489,17 @@ export const taxComputationRecords = createTable(
 		grossSales: t.numeric("gross_sales", { precision: 16, scale: 2 }).notNull().default("0"),
 		taxableSales: t.numeric("taxable_sales", { precision: 16, scale: 2 }).notNull().default("0"),
 		exemptSales: t.numeric("exempt_sales", { precision: 16, scale: 2 }).notNull().default("0"),
-		zeroRatedSales: t.numeric("zero_rated_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		zeroRatedSales: t
+			.numeric("zero_rated_sales", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		outputVat: t.numeric("output_vat", { precision: 16, scale: 2 }).notNull().default("0"),
 		inputVat: t.numeric("input_vat", { precision: 16, scale: 2 }).notNull().default("0"),
 		payableAmount: t.numeric("payable_amount", { precision: 16, scale: 2 }).notNull().default("0"),
-		refundableAmount: t.numeric("refundable_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		refundableAmount: t
+			.numeric("refundable_amount", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		// Filing + settlement trace (#26).
 		filingReference: t.text("filing_reference"),
 		filingDate: t.timestamp("filing_date", { mode: "date" }),
@@ -1521,7 +1570,9 @@ export const journalBatchLines = createTable(
 			.notNull()
 			.references(() => journalBatches.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
-		accountId: t.integer("account_id").references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		accountId: t
+			.integer("account_id")
+			.references(() => financeChartAccounts.id, { onDelete: "set null" }),
 		accountCode: t.text("account_code"),
 		debit: t.numeric("debit", { precision: 16, scale: 2 }).notNull().default("0"),
 		credit: t.numeric("credit", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -1565,8 +1616,14 @@ export const treasuryBankAccounts = createTable(
 		cashGlAccountId: t
 			.integer("cash_gl_account_id")
 			.references(() => financeChartAccounts.id, { onDelete: "set null" }),
-		openingBalance: t.numeric("opening_balance", { precision: 16, scale: 2 }).notNull().default("0"),
-		currentBalance: t.numeric("current_balance", { precision: 16, scale: 2 }).notNull().default("0"),
+		openingBalance: t
+			.numeric("opening_balance", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		currentBalance: t
+			.numeric("current_balance", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		lastStatementDate: t.timestamp("last_statement_date", { mode: "date" }),
 		status: t.text("status").notNull().default("Active"),
 		notes: t.text("notes"),
@@ -1588,7 +1645,9 @@ export const treasuryBankTransactions = createTable(
 			.notNull()
 			.references(() => treasuryBankAccounts.id, { onDelete: "cascade" }),
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).notNull(),
-		transactionType: treasuryTransactionTypeEnum("transaction_type").notNull().default("Adjustment"),
+		transactionType: treasuryTransactionTypeEnum("transaction_type")
+			.notNull()
+			.default("Adjustment"),
 		description: t.text("description").notNull(),
 		debitAmount: t.numeric("debit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		creditAmount: t.numeric("credit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -1782,7 +1841,9 @@ export const xReadings = createTable(
 			.integer("shift_id")
 			.notNull()
 			.references(() => cashierShifts.id, { onDelete: "cascade" }),
-		terminalId: t.integer("terminal_id").references(() => posTerminals.id, { onDelete: "set null" }),
+		terminalId: t
+			.integer("terminal_id")
+			.references(() => posTerminals.id, { onDelete: "set null" }),
 		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
 		reportNo: t.text("report_no").notNull().unique(),
 		businessDate: t.timestamp("business_date", { mode: "date" }),
@@ -1800,8 +1861,14 @@ export const xReadings = createTable(
 		returns: t.numeric("returns", { precision: 16, scale: 2 }).notNull().default("0"),
 		outputVat: t.numeric("output_vat", { precision: 16, scale: 2 }).notNull().default("0"),
 		vatableSales: t.numeric("vatable_sales", { precision: 16, scale: 2 }).notNull().default("0"),
-		vatExemptSales: t.numeric("vat_exempt_sales", { precision: 16, scale: 2 }).notNull().default("0"),
-		zeroRatedSales: t.numeric("zero_rated_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		vatExemptSales: t
+			.numeric("vat_exempt_sales", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		zeroRatedSales: t
+			.numeric("zero_rated_sales", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		netSales: t.numeric("net_sales", { precision: 16, scale: 2 }).notNull().default("0"),
 		tenderBreakdown: t
 			.jsonb("tender_breakdown")
@@ -1862,8 +1929,14 @@ export const zReadings = createTable(
 		returns: t.numeric("returns", { precision: 16, scale: 2 }).notNull().default("0"),
 		outputVat: t.numeric("output_vat", { precision: 16, scale: 2 }).notNull().default("0"),
 		vatableSales: t.numeric("vatable_sales", { precision: 16, scale: 2 }).notNull().default("0"),
-		vatExemptSales: t.numeric("vat_exempt_sales", { precision: 16, scale: 2 }).notNull().default("0"),
-		zeroRatedSales: t.numeric("zero_rated_sales", { precision: 16, scale: 2 }).notNull().default("0"),
+		vatExemptSales: t
+			.numeric("vat_exempt_sales", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		zeroRatedSales: t
+			.numeric("zero_rated_sales", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
 		netSales: t.numeric("net_sales", { precision: 16, scale: 2 }).notNull().default("0"),
 		tenderBreakdown: t
 			.jsonb("tender_breakdown")
@@ -2054,7 +2127,9 @@ export const trialBalanceRunLines = createTable(
 			.notNull()
 			.references(() => trialBalanceRuns.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull(),
-		accountId: t.integer("account_id").references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		accountId: t
+			.integer("account_id")
+			.references(() => financeChartAccounts.id, { onDelete: "set null" }),
 		accountCode: t.text("account_code").notNull(),
 		accountName: t.text("account_name").notNull(),
 		classification: t.text("classification"),
@@ -2176,7 +2251,9 @@ export const financialStatementLines = createTable(
 		lineNo: t.integer("line_no").notNull(),
 		section: t.text("section").notNull(),
 		label: t.text("label").notNull(),
-		accountId: t.integer("account_id").references(() => financeChartAccounts.id, { onDelete: "set null" }),
+		accountId: t
+			.integer("account_id")
+			.references(() => financeChartAccounts.id, { onDelete: "set null" }),
 		accountCode: t.text("account_code"),
 		classification: t.text("classification"),
 		normalBalance: accountNormalBalanceEnum("normal_balance"),
@@ -2304,10 +2381,7 @@ export const reconciliationSessionStatusEnum = pgEnum("reconciliation_session_st
 	"Closed",
 ])
 
-export const reconciliationItemSideEnum = pgEnum("reconciliation_item_side", [
-	"Statement",
-	"Book",
-])
+export const reconciliationItemSideEnum = pgEnum("reconciliation_item_side", ["Statement", "Book"])
 
 export const reconciliationItemSourceEnum = pgEnum("reconciliation_item_source", [
 	"Bank Statement",
@@ -2356,10 +2430,7 @@ export const reconciliationSessions = createTable(
 			.notNull()
 			.default("0"),
 		bookBalance: t.numeric("book_balance", { precision: 16, scale: 2 }).notNull().default("0"),
-		matchedAmount: t
-			.numeric("matched_amount", { precision: 16, scale: 2 })
-			.notNull()
-			.default("0"),
+		matchedAmount: t.numeric("matched_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		unreconciledAmount: t
 			.numeric("unreconciled_amount", { precision: 16, scale: 2 })
 			.notNull()
@@ -2458,6 +2529,7 @@ export const relations = defineRelations(
 		productsServices,
 		customers,
 		receiptSequences,
+		receiptTemplates,
 		salesInvoices,
 		salesInvoiceLines,
 		salesDiscounts,
@@ -2502,6 +2574,10 @@ export const relations = defineRelations(
 			accounts: r.many.chartOfAccounts(),
 			products: r.many.productsServices(),
 			customers: r.many.customers(),
+			receiptTemplate: r.one.receiptTemplates({
+				from: r.companies.id,
+				to: r.receiptTemplates.companyId,
+			}),
 		},
 		setupChecklist: {
 			company: r.one.companies({
@@ -2534,6 +2610,9 @@ export const relations = defineRelations(
 		},
 		posTerminals: {
 			branch: r.one.branches({ from: r.posTerminals.branchId, to: r.branches.id }),
+		},
+		receiptTemplates: {
+			company: r.one.companies({ from: r.receiptTemplates.companyId, to: r.companies.id }),
 		},
 		salesInvoices: {
 			company: r.one.companies({ from: r.salesInvoices.companyId, to: r.companies.id }),
@@ -2648,6 +2727,7 @@ export const schema = Object.assign(
 		productsServices,
 		customers,
 		receiptSequences,
+		receiptTemplates,
 		salesInvoices,
 		salesInvoiceLines,
 		salesDiscounts,

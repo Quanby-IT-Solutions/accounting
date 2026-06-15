@@ -189,8 +189,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			detail: "Active terminal has prefix, start, end, and next number within range.",
 			met: active.some(
 				row =>
-					Boolean(row.sequencePrefix?.trim()) &&
-					Number(row.sequenceNext) <= Number(row.sequenceEnd)
+					Boolean(row.sequencePrefix?.trim()) && Number(row.sequenceNext) <= Number(row.sequenceEnd)
 			),
 		},
 		{
@@ -204,7 +203,9 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		{
 			label: "Production terminals ready",
 			detail: "Active terminals are online and training mode is disabled.",
-			met: active.length > 0 && active.every(row => row.onlineStatus !== "Disabled" && row.trainingMode === "Disabled"),
+			met:
+				active.length > 0 &&
+				active.every(row => row.onlineStatus !== "Disabled" && row.trainingMode === "Disabled"),
 		},
 	]
 }
@@ -214,7 +215,7 @@ export default function PosTerminalsPage() {
 
 	useEffect(() => {
 		fetch("/api/v1/branches")
-			.then(res => res.ok ? res.json() : { records: [] })
+			.then(res => (res.ok ? res.json() : { records: [] }))
 			.then((data: { records?: SetupRecord[] }) => {
 				const names = (data.records ?? []).map(r => r.name).filter((n): n is string => !!n)
 				setBranchOptions(names)
@@ -227,7 +228,7 @@ export default function PosTerminalsPage() {
 			title="POS Terminals"
 			shortTitle="Terminal"
 			description="Register terminal identity, serial numbers, accreditation, PTU, receipt sequence, and online state for sales posting."
-			category="Setup"
+			category="Optional"
 			accessCapability="setup.pos_terminals"
 			prefix="POS"
 			records={records}
@@ -239,8 +240,18 @@ export default function PosTerminalsPage() {
 				{ key: "onlineStatus", label: "State", subKey: "trainingMode" },
 			]}
 			fields={[
-				{ key: "terminalCode", label: "Terminal Code", required: true, placeholder: "e.g. HO-POS-03" },
-				{ key: "machineIdentificationNo", label: "Machine Identification No. (MIN)", required: true, placeholder: "e.g. MIN-HO-0003" },
+				{
+					key: "terminalCode",
+					label: "Terminal Code",
+					required: true,
+					placeholder: "e.g. HO-POS-03",
+				},
+				{
+					key: "machineIdentificationNo",
+					label: "Machine Identification No. (MIN)",
+					required: true,
+					placeholder: "e.g. MIN-HO-0003",
+				},
 				{ key: "serialNo", label: "Serial No.", required: true, placeholder: "e.g. SN-HO-0003" },
 				{ key: "model", label: "Model", required: true, placeholder: "e.g. Quanby Cloud POS" },
 				{
@@ -252,10 +263,33 @@ export default function PosTerminalsPage() {
 				{ key: "permitToUseNo", label: "Permit To Use No.", required: true },
 				{ key: "accreditationNo", label: "Accreditation No.", required: true },
 				{ key: "softwareVersion", label: "Software Version", required: true, placeholder: "1.0.0" },
-				{ key: "sequencePrefix", label: "Receipt Sequence Prefix", required: true, placeholder: "e.g. OR-HO" },
-				{ key: "sequenceStart", label: "Sequence Start No.", type: "number", required: true, placeholder: "1" },
-				{ key: "sequenceEnd", label: "Sequence End No.", type: "number", required: true, placeholder: "999999" },
-				{ key: "sequenceNext", label: "Next Receipt No.", type: "number", required: true, placeholder: "1" },
+				{
+					key: "sequencePrefix",
+					label: "Receipt Sequence Prefix",
+					required: true,
+					placeholder: "e.g. OR-HO",
+				},
+				{
+					key: "sequenceStart",
+					label: "Sequence Start No.",
+					type: "number",
+					required: true,
+					placeholder: "1",
+				},
+				{
+					key: "sequenceEnd",
+					label: "Sequence End No.",
+					type: "number",
+					required: true,
+					placeholder: "999999",
+				},
+				{
+					key: "sequenceNext",
+					label: "Next Receipt No.",
+					type: "number",
+					required: true,
+					placeholder: "1",
+				},
 				{
 					key: "onlineStatus",
 					label: "Online Status",
@@ -289,7 +323,11 @@ export default function PosTerminalsPage() {
 				{
 					label: "Sequences",
 					value: String(
-						rows.filter(row => Boolean(row.sequencePrefix?.trim()) && Number(row.sequenceNext) <= Number(row.sequenceEnd)).length
+						rows.filter(
+							row =>
+								Boolean(row.sequencePrefix?.trim()) &&
+								Number(row.sequenceNext) <= Number(row.sequenceEnd)
+						).length
 					),
 					detail: "Terminals with valid active receipt sequence.",
 				},

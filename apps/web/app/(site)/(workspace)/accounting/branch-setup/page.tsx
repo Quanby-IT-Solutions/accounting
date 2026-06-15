@@ -133,7 +133,7 @@ export default function BranchSetupPage() {
 			title="Branch Setup"
 			shortTitle="Branch"
 			description="Maintain branch identity, RDO, permit-to-use details, and head office designation for receipts and BIR reports."
-			category="Setup"
+			category="Optional"
 			accessCapability="setup.branch_setup"
 			prefix="BR"
 			records={records}

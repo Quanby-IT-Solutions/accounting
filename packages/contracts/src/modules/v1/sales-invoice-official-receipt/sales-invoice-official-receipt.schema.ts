@@ -151,6 +151,35 @@ export const RecordSalesPaymentSchema = z.object({
 	receivedById: z.string().optional(),
 })
 
+export const ReceiptTemplateSchema = z.object({
+	id: z.number().int().positive().nullable(),
+	companyId: z.string().min(1),
+	brandName: z.string(),
+	brandSubtitle: z.string(),
+	documentTitle: z.string(),
+	accentColor: z.string(),
+	footerHtml: z.string(),
+	showVatBreakdown: z.boolean(),
+	showDraftBadge: z.boolean(),
+	createdAt: DateTimeStringSchema.nullable(),
+	updatedAt: DateTimeStringSchema.nullable(),
+})
+
+export const GetReceiptTemplateSchema = z.object({
+	companyId: z.string().min(1),
+})
+
+export const UpdateReceiptTemplateSchema = z.object({
+	companyId: z.string().min(1),
+	brandName: z.string().min(1).max(80),
+	brandSubtitle: z.string().max(120),
+	documentTitle: z.string().min(1).max(60),
+	accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+	footerHtml: z.string().max(4000),
+	showVatBreakdown: z.boolean(),
+	showDraftBadge: z.boolean(),
+})
+
 export const SalesInvoiceReceiptPreviewSchema = z.object({
 	invoiceId: z.number().int().positive(),
 	documentLabel: z.string(),
@@ -202,3 +231,4 @@ export type SalesInvoice = z.infer<typeof SalesInvoiceSchema>
 export type SalesInvoiceStatus = z.infer<typeof SalesInvoiceStatusSchema>
 export type CreateSalesInvoiceInput = z.infer<typeof CreateSalesInvoiceSchema>
 export type UpdateSalesInvoiceInput = z.infer<typeof UpdateSalesInvoiceSchema>
+export type ReceiptTemplate = z.infer<typeof ReceiptTemplateSchema>

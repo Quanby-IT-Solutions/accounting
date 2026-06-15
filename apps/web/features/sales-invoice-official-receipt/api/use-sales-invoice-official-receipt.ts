@@ -10,6 +10,8 @@ export type SalesInvoiceListInput = V1Inputs["salesInvoices"]["list"]
 export type CreateSalesInvoiceInput = V1Inputs["salesInvoices"]["create"]
 export type UpdateSalesInvoiceInput = V1Inputs["salesInvoices"]["update"]
 export type RecordSalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
+export type ReceiptTemplate = V1Outputs["salesInvoices"]["getTemplate"]
+export type UpdateReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTemplate"]
 
 async function invalidateSalesInvoiceQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
@@ -37,6 +39,14 @@ export function useSalesInvoicePreviewQuery(id: number | null, enabled = true) {
 	return useQuery({
 		...orpc.salesInvoices.preview.queryOptions({ input: { id: id ?? 0 } }),
 		enabled: enabled && typeof id === "number" && id > 0,
+		staleTime: 30 * 1000,
+	})
+}
+
+export function useReceiptTemplateQuery(companyId: string, enabled = true) {
+	return useQuery({
+		...orpc.salesInvoices.getTemplate.queryOptions({ input: { companyId } }),
+		enabled: enabled && companyId.trim().length > 0,
 		staleTime: 30 * 1000,
 	})
 }
@@ -73,6 +83,17 @@ export function useRecordSalesPaymentMutation() {
 	return useMutation(
 		orpc.salesInvoices.recordPayment.mutationOptions({
 			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
+		})
+	)
+}
+
+export function useUpdateReceiptTemplateMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.salesInvoices.updateTemplate.mutationOptions({
+			onSuccess: async () => {
+				await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
+			},
 		})
 	)
 }

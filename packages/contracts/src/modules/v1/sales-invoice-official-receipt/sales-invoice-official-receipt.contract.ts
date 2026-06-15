@@ -3,12 +3,15 @@ import { z } from "zod"
 
 import {
 	CreateSalesInvoiceSchema,
+	GetReceiptTemplateSchema,
 	ListSalesInvoicesSchema,
 	PostSalesInvoiceSchema,
+	ReceiptTemplateSchema,
 	RecordSalesPaymentSchema,
 	SalesInvoiceIdSchema,
 	SalesInvoiceReceiptPreviewSchema,
 	SalesInvoiceSchema,
+	UpdateReceiptTemplateSchema,
 	UpdateSalesInvoiceSchema,
 } from "./sales-invoice-official-receipt.schema.js"
 
@@ -84,6 +87,26 @@ export const salesInvoicesContract = {
 		})
 		.input(SalesInvoiceIdSchema)
 		.output(SalesInvoiceReceiptPreviewSchema),
+
+	getTemplate: oc
+		.route({
+			method: "GET",
+			path: "/sales-invoice-official-receipt/receipt-template/{companyId}",
+			summary: "Get receipt template settings",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(GetReceiptTemplateSchema)
+		.output(ReceiptTemplateSchema),
+
+	updateTemplate: oc
+		.route({
+			method: "PUT",
+			path: "/sales-invoice-official-receipt/receipt-template/{companyId}",
+			summary: "Update receipt template settings",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(UpdateReceiptTemplateSchema)
+		.output(ReceiptTemplateSchema),
 } as const
 
 export type SalesInvoicesContract = typeof salesInvoicesContract

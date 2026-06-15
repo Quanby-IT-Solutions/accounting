@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo } from "react"
+import type { Route } from "next"
 import { useRouter } from "next/navigation"
 import {
 	Alert02Icon,
@@ -12,6 +13,8 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis } from "recharts"
+
+import { toLegacyAccessRole, type AppRole, type QuanbyAppRole } from "@repo/contracts"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Avatar, AvatarFallback } from "@/core/components/ui/avatar"
@@ -25,27 +28,31 @@ import {
 } from "@/core/components/ui/chart"
 import { canAccessAnyCapability, extractAppRole, getAppRoleLabel } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingModulesByCategory,
+} from "@/features/accounting-fmis/accounting-modules"
 import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { toLegacyAccessRole, type AppRole, type QuanbyAppRole } from "@repo/contracts"
-
 import { EnduserDashboard } from "@/features/dashboard/components/enduser-dashboard"
 import { SupplyDashboard } from "@/features/dashboard/components/supply-dashboard"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
 type DashboardRole = AppRole
 
 const roleDescriptionMap: Record<DashboardRole, string> = {
-	super_administrator: "Review Quanby system health, users, compliance controls, and cross-module activity.",
+	super_administrator:
+		"Review Quanby system health, users, compliance controls, and cross-module activity.",
 	department_user: "Track requests, issued items, and item lifecycle actions for your office.",
 	supply_property_officer: "Monitor requisitions, issuance workload, returns, and stock risk.",
-	procurement_bac_officer: "Track procurement workloads, supplier coordination, and approval backlogs.",
+	procurement_bac_officer:
+		"Track procurement workloads, supplier coordination, and approval backlogs.",
 	inspection_officer: "Manage inspection queues, acceptance reviews, and disposal decisions.",
 	accounting_officer: "Review depreciation, reconciliation, and period-close readiness.",
 	budget_officer: "Track budget proposals, allocation readiness, and fund release movement.",
 	treasury_collections_officer: "Monitor collections, treasury status, and release utilization.",
 	internal_auditor: "Review audit visibility, BI outputs, and control exceptions.",
-	system_admin: "Review operational health, approval bottlenecks, and cross-module activity volume.",
+	system_admin:
+		"Review operational health, approval bottlenecks, and cross-module activity volume.",
 }
 
 function isQuanbyDashboardRole(role: DashboardRole): role is QuanbyAppRole {
@@ -63,7 +70,8 @@ function roleIcon(role: DashboardRole) {
 	if (role === "supply_property_officer" || role === "procurement_bac_officer") {
 		return <HugeiconsIcon icon={Building} className="size-5" />
 	}
-	if (role === "inspection_officer") return <HugeiconsIcon icon={TaskDone01Icon} className="size-5" />
+	if (role === "inspection_officer")
+		return <HugeiconsIcon icon={TaskDone01Icon} className="size-5" />
 	if (
 		role === "accounting_officer" ||
 		role === "budget_officer" ||
@@ -127,26 +135,32 @@ function QuanbyDashboard({
 		<PsmsModulePage title={roleLabel} description={roleDescription}>
 			<div className="space-y-5">
 				<div className="grid gap-3 md:grid-cols-3">
-					<div className="rounded-lg border bg-card p-4">
+					<div className="bg-card rounded-lg border p-4">
 						<div className="text-muted-foreground text-sm">Available Pages</div>
 						<div className="mt-2 text-3xl font-semibold">{visibleModules.length}</div>
 						<div className="text-muted-foreground mt-1 text-xs">
-							{activeRole === "super_administrator" ? "Full Quanby module access" : getAppRoleLabel(activeRole)}
+							{activeRole === "super_administrator"
+								? "Full Quanby module access"
+								: getAppRoleLabel(activeRole)}
 						</div>
 					</div>
-					<div className="rounded-lg border bg-card p-4">
+					<div className="bg-card rounded-lg border p-4">
 						<div className="text-muted-foreground text-sm">Setup Coverage</div>
 						<div className="mt-2 text-3xl font-semibold">{setupModules}</div>
-						<div className="text-muted-foreground mt-1 text-xs">Company, branches, terminals, users, tax, products, customers</div>
+						<div className="text-muted-foreground mt-1 text-xs">
+							Company, branches, terminals, users, tax, products, customers
+						</div>
 					</div>
-					<div className="rounded-lg border bg-card p-4">
+					<div className="bg-card rounded-lg border p-4">
 						<div className="text-muted-foreground text-sm">Sales and Compliance</div>
 						<div className="mt-2 text-3xl font-semibold">{salesModules + complianceModules}</div>
-						<div className="text-muted-foreground mt-1 text-xs">POS sales, readings, BIR reports, audit, backup and recovery</div>
+						<div className="text-muted-foreground mt-1 text-xs">
+							POS sales, readings, BIR reports, audit, backup and recovery
+						</div>
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-card">
+				<div className="bg-card rounded-lg border">
 					<div className="border-b p-4">
 						<div className="font-semibold">Quanby Workspace</div>
 						<div className="text-muted-foreground text-sm">
@@ -165,7 +179,7 @@ function QuanbyDashboard({
 										<button
 											key={module.slug}
 											type="button"
-											onClick={() => router.push(`/accounting/${module.slug}`)}
+											onClick={() => router.push(`/accounting/${module.slug}` as Route)}
 											className="hover:bg-accent focus-visible:ring-ring rounded-md border p-3 text-left transition focus-visible:ring-2 focus-visible:outline-none"
 										>
 											<div className="flex items-center justify-between gap-2">
@@ -248,7 +262,8 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 		},
 	} satisfies ChartConfig
 	const trendChartData =
-		(legacyRoleBucket === "accounting" || activeRole === "system_admin") && depreciationMonthly.length > 0
+		(legacyRoleBucket === "accounting" || activeRole === "system_admin") &&
+		depreciationMonthly.length > 0
 			? depreciationMonthly.slice(-12).map(point => ({
 					label: point.month,
 					value: Number(point.value) || 0,
@@ -824,7 +839,6 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 		</PsmsModulePage>
 	)
 }
-
 
 export default function DashboardPage() {
 	return <RoleDashboard />

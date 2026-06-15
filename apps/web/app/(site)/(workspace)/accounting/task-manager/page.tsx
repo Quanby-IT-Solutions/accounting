@@ -117,7 +117,7 @@ const TASK_PRIORITIES: TaskPriority[] = ["Low", "Medium", "High", "Critical"]
 
 // ─── Default Data ─────────────────────────────────────────────────────────────
 
-export const DEFAULT_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
+const DEFAULT_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
 	{
 		id: "wtpl-001",
 		templateCode: "WTPL-BUDGET-01",
@@ -174,7 +174,7 @@ export const DEFAULT_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
 	},
 ]
 
-export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
+const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 	{
 		id: "task-001",
 		taskCode: "TASK-2026-0001",
