@@ -129,6 +129,8 @@ export default function FinancialStatementsPage() {
 	const [periodId, setPeriodId] = useState<number | null>(null)
 	const [comparativePeriodId, setComparativePeriodId] = useState<number | null>(null)
 	const [selectedRunId, setSelectedRunId] = useState<number | null>(null)
+	const [isGenerateOpen, setIsGenerateOpen] = useState(false)
+	const [generateFormError, setGenerateFormError] = useState<string | null>(null)
 
 	const hasAccess = canAccessAnyCapability(
 		currentRole,
@@ -178,10 +180,12 @@ export default function FinancialStatementsPage() {
 
 	async function handleGenerate() {
 		if (!periodId) {
+			setGenerateFormError("Select a period before generating a statement.")
 			toast.error("Select a period before generating a statement.")
 			return
 		}
 		if (comparativePeriodId && comparativePeriodId === periodId) {
+			setGenerateFormError("The comparative period must differ from the statement period.")
 			toast.error("The comparative period must differ from the statement period.")
 			return
 		}
@@ -193,8 +197,11 @@ export default function FinancialStatementsPage() {
 				generatedById: session?.user?.id,
 			})
 			setSelectedRunId(result.id)
+			setIsGenerateOpen(false)
+			setGenerateFormError(null)
 			toast.success(`Generated ${result.runNo}.`)
 		} catch (error) {
+			setGenerateFormError(error instanceof Error ? error.message : "Failed to generate the statement.")
 			toast.error(error instanceof Error ? error.message : "Failed to generate the statement.")
 		}
 	}
@@ -315,6 +322,16 @@ export default function FinancialStatementsPage() {
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">{accountingModule.category}</Badge>
+					<Button
+						type="button"
+						size="sm"
+						onClick={() => {
+							setGenerateFormError(null)
+							setIsGenerateOpen(true)
+						}}
+					>
+						Generate Statement
+					</Button>
 				</div>
 			}
 		>
@@ -669,6 +686,7 @@ export default function FinancialStatementsPage() {
 					</Dialog>
 				</div>
 			</div>
+			
 		</PsmsModulePage>
 	)
 }

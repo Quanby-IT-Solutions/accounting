@@ -34,9 +34,11 @@ import {
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
+import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import {
+	useCreateGlJournalEntryMutation,
 	useExportGlLedgerMutation,
 	useGlAccountLedgerQuery,
 	useGlChartAccountsQuery,
@@ -76,6 +78,15 @@ export default function GeneralLedgerPage() {
 	const [dateFrom, setDateFrom] = useState("")
 	const [dateTo, setDateTo] = useState("")
 	const [sourceModule, setSourceModule] = useState<string>("all")
+	const [isCreateEntryOpen, setIsCreateEntryOpen] = useState(false)
+	const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10))
+	const [entryPeriodId, setEntryPeriodId] = useState<number | null>(null)
+	const [entryDescription, setEntryDescription] = useState("")
+	const [debitAccountId, setDebitAccountId] = useState<number | null>(null)
+	const [creditAccountId, setCreditAccountId] = useState<number | null>(null)
+	const [entryAmount, setEntryAmount] = useState("")
+	const [entryNotes, setEntryNotes] = useState("")
+	const [entryFormError, setEntryFormError] = useState<string | null>(null)
 
 	const hasAccess = canAccessAnyCapability(currentRole, accountingModule ? [accountingModule.accessCapability] : [])
 
@@ -94,6 +105,7 @@ export default function GeneralLedgerPage() {
 	}, [accountId, periodId, dateFrom, dateTo, sourceModule])
 
 	const ledgerQuery = useGlAccountLedgerQuery(ledgerInput, hasAccess)
+	const createEntryMutation = useCreateGlJournalEntryMutation()
 	const exportMutation = useExportGlLedgerMutation()
 
 	const ledger = ledgerQuery.data
@@ -130,6 +142,73 @@ export default function GeneralLedgerPage() {
 			toast.success(`Exported ${result.rowCount} ledger line(s).`)
 		} catch {
 			toast.error("Failed to export the ledger. Please try again.")
+		}
+	}
+
+	function resetEntryDraft() {
+		setEntryDate(new Date().toISOString().slice(0, 10))
+		setEntryPeriodId(periodId)
+		setEntryDescription("")
+		setDebitAccountId(null)
+		setCreditAccountId(null)
+		setEntryAmount("")
+		setEntryNotes("")
+		setEntryFormError(null)
+	}
+
+	async function handleCreateJournalEntry() {
+		const amount = Number(entryAmount)
+		if (!entryPeriodId) {
+			setEntryFormError("Select a posting period.")
+			return
+		}
+		if (!entryDescription.trim()) {
+			setEntryFormError("Description is required.")
+			return
+		}
+		if (!debitAccountId || !creditAccountId) {
+			setEntryFormError("Select debit and credit accounts.")
+			return
+		}
+		if (debitAccountId === creditAccountId) {
+			setEntryFormError("Debit and credit accounts must be different.")
+			return
+		}
+		if (!Number.isFinite(amount) || amount <= 0) {
+			setEntryFormError("Enter an amount greater than zero.")
+			return
+		}
+		try {
+			const result = await createEntryMutation.mutateAsync({
+				entryDate,
+				description: entryDescription.trim(),
+				periodId: entryPeriodId,
+				currencyCode: "PHP",
+				lines: [
+					{
+						accountId: debitAccountId,
+						debitAmount: amount.toFixed(2),
+						creditAmount: "0.00",
+						remarks: entryNotes.trim() || undefined,
+					},
+					{
+						accountId: creditAccountId,
+						debitAmount: "0.00",
+						creditAmount: amount.toFixed(2),
+						remarks: entryNotes.trim() || undefined,
+					},
+				],
+				notes: entryNotes.trim() || undefined,
+				source: { sourceModule: "manual" },
+				createdById: session?.user?.id,
+			})
+			setAccountId(debitAccountId)
+			setPeriodId(entryPeriodId)
+			setIsCreateEntryOpen(false)
+			resetEntryDraft()
+			toast.success(`Created journal entry ${result.referenceNo}.`)
+		} catch (error) {
+			setEntryFormError(error instanceof Error ? error.message : "Failed to create the journal entry.")
 		}
 	}
 
@@ -176,6 +255,16 @@ export default function GeneralLedgerPage() {
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">{accountingModule.category}</Badge>
+					<Button
+						type="button"
+						size="sm"
+						onClick={() => {
+							resetEntryDraft()
+							setIsCreateEntryOpen(true)
+						}}
+					>
+						New Journal Entry
+					</Button>
 					<Button
 						type="button"
 						size="sm"
@@ -384,6 +473,138 @@ export default function GeneralLedgerPage() {
 					)}
 				</div>
 			</div>
+			<CreateRecordModal
+				open={isCreateEntryOpen}
+				onOpenChange={setIsCreateEntryOpen}
+				title="New Journal Entry"
+				description="Create a balanced manual journal entry against an open GL period."
+				createLabel="Create Entry"
+				form={
+					<div className="space-y-4">
+						<div className="grid gap-3 md:grid-cols-2">
+							<div>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">Entry date</label>
+								<Input type="date" value={entryDate} onChange={event => setEntryDate(event.target.value)} />
+							</div>
+							<div>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">Period</label>
+								<Select
+									value={entryPeriodId ? String(entryPeriodId) : ""}
+									onValueChange={value => setEntryPeriodId(value ? Number(value) : null)}
+								>
+									<SelectTrigger>
+										<SelectValue>
+											{(() => {
+												const period = periods.find(p => p.id === entryPeriodId)
+												return period ? `${period.label} (${period.fiscalYear})` : "Select a period"
+											})()}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{periods.map(period => (
+											<SelectItem key={period.id} value={String(period.id)}>
+												{period.label} ({period.fiscalYear})
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						</div>
+						<div>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">Description</label>
+							<Input value={entryDescription} onChange={event => setEntryDescription(event.target.value)} />
+						</div>
+						<div className="grid gap-3 md:grid-cols-2">
+							<div>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">Debit account</label>
+								<Select
+									value={debitAccountId ? String(debitAccountId) : ""}
+									onValueChange={value => setDebitAccountId(value ? Number(value) : null)}
+								>
+									<SelectTrigger>
+										<SelectValue>
+											{(() => {
+												const account = accounts.find(a => a.id === debitAccountId)
+												return account ? `${account.accountCode} - ${account.title}` : "Select debit account"
+											})()}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{accounts.map(account => (
+											<SelectItem key={account.id} value={String(account.id)}>
+												{account.accountCode} - {account.title}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">Credit account</label>
+								<Select
+									value={creditAccountId ? String(creditAccountId) : ""}
+									onValueChange={value => setCreditAccountId(value ? Number(value) : null)}
+								>
+									<SelectTrigger>
+										<SelectValue>
+											{(() => {
+												const account = accounts.find(a => a.id === creditAccountId)
+												return account ? `${account.accountCode} - ${account.title}` : "Select credit account"
+											})()}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{accounts.map(account => (
+											<SelectItem key={account.id} value={String(account.id)}>
+												{account.accountCode} - {account.title}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						</div>
+						<div className="grid gap-3 md:grid-cols-2">
+							<div>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">Amount</label>
+								<Input
+									type="number"
+									min="0"
+									step="0.01"
+									value={entryAmount}
+									onChange={event => setEntryAmount(event.target.value)}
+								/>
+							</div>
+							<div>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">Notes</label>
+								<Input value={entryNotes} onChange={event => setEntryNotes(event.target.value)} />
+							</div>
+						</div>
+					</div>
+				}
+				preview={
+					<div className="space-y-3 text-sm">
+						<div className="rounded-md border bg-white p-3">
+							<div className="font-semibold">{entryDescription || "Manual journal entry"}</div>
+							<div className="text-muted-foreground mt-1">{entryDate}</div>
+						</div>
+						<div className="rounded-md border bg-white p-3">
+							<div className="flex justify-between">
+								<span>Debit</span>
+								<span>{formatCurrency(entryAmount || 0)}</span>
+							</div>
+							<div className="flex justify-between">
+								<span>Credit</span>
+								<span>{formatCurrency(entryAmount || 0)}</span>
+							</div>
+							<div className="mt-2 border-t pt-2 font-medium">Balanced draft</div>
+						</div>
+					</div>
+				}
+				onCreate={handleCreateJournalEntry}
+				onReset={resetEntryDraft}
+				error={entryFormError}
+				isLoading={createEntryMutation.isPending}
+				disabled={accounts.length < 2 || periods.length === 0}
+			/>
 		</PsmsModulePage>
 	)
 }

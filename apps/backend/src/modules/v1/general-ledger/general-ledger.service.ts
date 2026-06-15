@@ -11,6 +11,7 @@ import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
 	branches,
+	chartOfAccounts,
 	customers,
 	financeChartAccounts,
 	glCurrencies,
@@ -106,6 +107,8 @@ export class GeneralLedgerService {
 	private readonly db = createDBClient()
 
 	async listChartAccounts(input: ChartAccountListInput): Promise<ChartAccountOutput[]> {
+		await this.syncFinanceChartAccountsFromPrimaryChart()
+
 		const conditions = [
 			input.search?.trim()
 				? or(
@@ -1151,6 +1154,64 @@ export class GeneralLedgerService {
 			isActive: row.isActive,
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),
+		}
+	}
+
+	private async syncFinanceChartAccountsFromPrimaryChart() {
+		const primaryRows = await this.db
+			.select({
+				accountCode: chartOfAccounts.accountCode,
+				accountName: chartOfAccounts.accountName,
+				accountType: chartOfAccounts.accountType,
+				normalBalance: chartOfAccounts.normalBalance,
+				isActive: chartOfAccounts.isActive,
+			})
+			.from(chartOfAccounts)
+			.where(and(eq(chartOfAccounts.isActive, true), eq(chartOfAccounts.isPostingAccount, true)))
+			.orderBy(asc(chartOfAccounts.accountCode))
+
+		if (primaryRows.length === 0) return
+		const primaryByCode = new Map(primaryRows.map(row => [row.accountCode, row] as const))
+		const uniquePrimaryRows = Array.from(primaryByCode.values())
+
+		const existingRows = await this.db
+			.select({ accountCode: financeChartAccounts.accountCode })
+			.from(financeChartAccounts)
+			.where(inArray(financeChartAccounts.accountCode, uniquePrimaryRows.map(row => row.accountCode)))
+		const existingCodes = new Set(existingRows.map(row => row.accountCode))
+		const missingRows = uniquePrimaryRows.filter(row => !existingCodes.has(row.accountCode))
+
+		if (missingRows.length === 0) return
+
+		const now = new Date()
+		await this.db.insert(financeChartAccounts).values(
+			missingRows.map(row => ({
+				accountCode: row.accountCode,
+				title: row.accountName,
+				classification: this.mapPrimaryAccountType(row.accountType),
+				normalBalance: row.normalBalance,
+				isActive: row.isActive,
+				createdAt: now,
+				updatedAt: now,
+			}))
+		)
+	}
+
+	private mapPrimaryAccountType(accountType: string | null) {
+		switch (accountType) {
+			case "asset":
+				return "Asset"
+			case "liability":
+				return "Liability"
+			case "equity":
+				return "Equity"
+			case "income":
+			case "contra_income":
+				return "Income"
+			case "expense":
+				return "Expense"
+			default:
+				return accountType
 		}
 	}
 

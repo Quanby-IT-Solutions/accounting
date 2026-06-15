@@ -40,6 +40,7 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/accounting/trial-balance": { capabilities: ["accounting.trial_balance"] },
 	"/accounting/financial-statements": { capabilities: ["accounting.financial_statements"] },
 	"/accounting/bir-reports": { capabilities: ["reports.bir"] },
+	"/accounting/task-manager": { capabilities: ["module.accounting.workflow-task-management"] },
 	"/accounting/audit-trail": { capabilities: ["audit.trail"] },
 	"/accounting/backup-disaster-recovery": { capabilities: ["compliance.backup_dr"] },
 }
