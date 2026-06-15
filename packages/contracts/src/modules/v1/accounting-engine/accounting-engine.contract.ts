@@ -74,6 +74,16 @@ export const accountingEngineContract = {
 		})
 		.input(SetJournalBatchStatusSchema)
 		.output(JournalBatchDetailSchema),
+
+	traceSource: oc
+		.route({
+			method: "POST",
+			path: "/accounting-engine/batches/{id}/trace",
+			summary: "Record a source-trace-open audit event for a batch",
+			tags: [ACCOUNTING_ENGINE_TAG],
+		})
+		.input(JournalBatchIdSchema)
+		.output(JournalBatchDetailSchema),
 } as const
 
 export type AccountingEngineContract = typeof accountingEngineContract

@@ -74,3 +74,12 @@ export function useSetJournalBatchStatusMutation() {
 		})
 	)
 }
+
+export function useTraceJournalBatchSourceMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.accountingEngine.traceSource.mutationOptions({
+			onSuccess: async () => invalidate(queryClient),
+		})
+	)
+}

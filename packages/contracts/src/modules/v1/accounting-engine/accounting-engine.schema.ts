@@ -67,6 +67,8 @@ export const JournalBatchSchema = z.object({
 	exceptionReason: z.string().nullable(),
 	retryReason: z.string().nullable(),
 	retryCount: z.number().int().nonnegative(),
+	generatedById: z.string().nullable(),
+	generatedByName: z.string().nullable(),
 	generatedAt: DateTimeStringSchema,
 	postedAt: DateTimeStringSchema.nullable(),
 	createdAt: DateTimeStringSchema,
@@ -77,6 +79,8 @@ export const JournalBatchAuditEventSchema = z.object({
 	id: z.number(),
 	action: z.string(),
 	detail: z.string().nullable(),
+	actorId: z.string().nullable(),
+	actorName: z.string().nullable(),
 	createdAt: DateTimeStringSchema,
 })
 
