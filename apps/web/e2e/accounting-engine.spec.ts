@@ -162,6 +162,28 @@ test("retry requires a reason and can clear an exception with corrected lines", 
 	expect(retried.retryReason).toContain("Corrected")
 })
 
+test("opening a source trace records a source_trace_open audit event", async ({ page }) => {
+	const genRes = await page.request.post(`${API}/accounting-engine/batches`, {
+		data: {
+			sourceModule: "sales",
+			sourceRecordId: "SI-E2E-TRACE",
+			description: "E2E source trace",
+			lines: BALANCED,
+		},
+		failOnStatusCode: false,
+	})
+	expect(genRes.ok()).toBeTruthy()
+	const batch = unwrap<{ id: number }>(await genRes.json())
+
+	const traceRes = await page.request.post(
+		`${API}/accounting-engine/batches/${batch.id}/trace`,
+		{ data: { id: batch.id }, failOnStatusCode: false }
+	)
+	expect(traceRes.ok()).toBeTruthy()
+	const detail = unwrap<{ auditTrail: Array<{ action: string }> }>(await traceRes.json())
+	expect(detail.auditTrail.some(event => event.action === "source_trace_open")).toBe(true)
+})
+
 test("posting a balanced batch creates a traceable journal entry; unbalanced is blocked", async ({
 	page,
 }) => {

@@ -333,6 +333,22 @@ export class AccountingEngineService {
 		return this.hydrateBatch(updated)
 	}
 
+	async traceSource(
+		input: { id: number },
+		actorId?: string | null
+	): Promise<BatchDetailOutput> {
+		const batch = await this.getBatchRow(input.id)
+
+		await this.db.insert(journalBatchAuditEvents).values({
+			batchId: batch.id,
+			action: "source_trace_open",
+			detail: `Opened source ${batch.sourceModule}:${batch.sourceRecordId}.`,
+			actorId: actorId ?? null,
+		})
+
+		return this.hydrateBatch(batch)
+	}
+
 	// ── Validation ─────────────────────────────────────────────────────────
 
 	private async validateGeneration(

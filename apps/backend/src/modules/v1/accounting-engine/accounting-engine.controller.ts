@@ -52,4 +52,11 @@ export class AccountingEngineController {
 			this.service.setBatchStatus(input, session.user.id)
 		)
 	}
+
+	@Implement(v1.accountingEngine.traceSource)
+	async traceSource(@Session() session: UserSession) {
+		return implement(v1.accountingEngine.traceSource).handler(async ({ input }) =>
+			this.service.traceSource(input, session.user.id)
+		)
+	}
 }
