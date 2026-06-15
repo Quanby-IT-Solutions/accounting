@@ -36,6 +36,8 @@ Maintain taxpayer identity, BIR registration, software visibility, and the first
 
 ## Data, Audit, Seed, And Tests
 
+E2E spec: `apps/web/e2e/05-company-profile.spec.ts`
+
 - [ ] Confirm `packages/db/src/schema.ts` makes required company setup fields not nullable where appropriate.
 - [ ] Add seed data for one complete active company and at least one draft/review sample.
 - [ ] Audit create, edit, activate, archive, restore, setup-complete calculation, and export.

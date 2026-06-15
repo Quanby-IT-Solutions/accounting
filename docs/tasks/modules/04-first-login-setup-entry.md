@@ -35,6 +35,8 @@ Show "Setup your account" immediately after first login and require setup comple
 
 ## Tests
 
+E2E spec: `apps/web/e2e/04-first-login-setup.spec.ts`
+
 - [ ] Fresh seeded login shows setup panel.
 - [ ] Incomplete setup blocks dashboard.
 - [ ] Completing each setup step updates progress.
