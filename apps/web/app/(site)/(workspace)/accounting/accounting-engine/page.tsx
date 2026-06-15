@@ -1,15 +1,13 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import type { Route } from "next"
 import { useRouter } from "next/navigation"
-import {
-	CheckmarkCircle02Icon,
-	File01Icon,
-	TimeQuarterPassIcon,
-} from "@hugeicons/core-free-icons"
+import { CheckmarkCircle02Icon, File01Icon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import {
@@ -21,8 +19,6 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Textarea } from "@/core/components/ui/textarea"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import {
 	useJournalBatchesQuery,
 	useJournalBatchQuery,
@@ -32,21 +28,30 @@ import {
 	useTraceJournalBatchSourceMutation,
 	type JournalBatch,
 } from "@/features/accounting-engine/api/use-accounting-engine"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
 type StatusFilter = "All" | JournalBatch["status"]
 
-const STATUS_FILTERS: StatusFilter[] = ["All", "queued", "posted", "reviewed", "exception", "closed"]
+const STATUS_FILTERS: StatusFilter[] = [
+	"All",
+	"queued",
+	"posted",
+	"reviewed",
+	"exception",
+	"closed",
+]
 
 // Source modules that have a dedicated page to trace the originating document to.
-const SOURCE_ROUTES: Record<string, string> = {
-	sales: "/accounting/sales-invoice-official-receipt",
-	payments: "/accounting/payments",
-	discounts: "/accounting/discounts",
-	voids: "/accounting/void-transactions",
-	refunds: "/accounting/refund-transactions",
-	returns: "/accounting/sales-return",
+const SOURCE_ROUTES: Record<string, Route> = {
+	"sales": "/accounting/sales-invoice-official-receipt",
+	"payments": "/accounting/payments",
+	"discounts": "/accounting/discounts",
+	"voids": "/accounting/void-transactions",
+	"refunds": "/accounting/refund-transactions",
+	"returns": "/accounting/sales-return",
 	"tax-management": "/accounting/tax-configuration",
-	manual: "/accounting/general-journal",
+	"manual": "/accounting/general-journal",
 }
 
 function formatCurrency(value: string | number | null | undefined) {
@@ -280,16 +285,13 @@ export default function AccountingEnginePage() {
 												{batch.journalEntryId ? `#${batch.journalEntryId}` : "—"}
 											</td>
 											<td className="px-3 py-2 text-right">
-												<Button
-													size="sm"
-													variant="outline"
-													onClick={() => {
-														setSelectedId(batch.id)
+												<DataTableRowActions
+													row={batch}
+													onView={row => {
+														setSelectedId(row.id)
 														setRetryReason("")
 													}}
-												>
-													View
-												</Button>
+												/>
 											</td>
 										</tr>
 									))

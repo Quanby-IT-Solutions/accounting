@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -329,6 +330,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 	}
 
 	const invoices = invoicesQuery.data ?? []
+	type SalesInvoiceRow = (typeof invoices)[number]
 	const postedCount = invoices.filter(invoice => ["posted", "paid"].includes(invoice.status)).length
 	const draftCount = invoices.filter(invoice => invoice.status === "draft").length
 	const totalSales = invoices.reduce((sum, invoice) => sum + Number(invoice.netAmount), 0)
@@ -381,6 +383,9 @@ export default function SalesInvoiceOfficialReceiptPage() {
 				netAmount: parseMoney(previewQuery.data.summary.grandTotal),
 			} satisfies ReceiptPreviewData)
 		: null
+	const selectedInvoice = previewId ? invoices.find(invoice => invoice.id === previewId) : null
+	const modalPreviewReceipt =
+		selectedPreviewReceipt ?? (selectedInvoice ? buildReceiptFromInvoice(selectedInvoice) : null)
 
 	function openCreateDialog() {
 		setFormError(null)
@@ -650,42 +655,30 @@ export default function SalesInvoiceOfficialReceiptPage() {
 											</span>
 										</td>
 										<td className="px-3 py-3 align-top">
-											<div className="flex flex-wrap justify-end gap-2">
-												<Button
-													type="button"
-													size="sm"
-													variant="outline"
-													onClick={() => setPreviewId(invoice.id)}
-												>
-													View
-												</Button>
-												<Button
-													type="button"
-													size="sm"
-													variant="outline"
-													onClick={() => handleExportInvoiceReceipt(invoice, "download")}
-												>
-													Download
-												</Button>
-												<Button
-													type="button"
-													size="sm"
-													variant="outline"
-													onClick={() => handleExportInvoiceReceipt(invoice, "pdf")}
-												>
-													Export PDF
-												</Button>
-												{invoice.status === "draft" ? (
-													<Button
-														type="button"
-														size="sm"
-														onClick={() => handlePost(invoice.id)}
-														disabled={postMutation.isPending}
-													>
-														Post
-													</Button>
-												) : null}
-											</div>
+											<DataTableRowActions
+												row={invoice}
+												onView={(row: SalesInvoiceRow) => setPreviewId(row.id)}
+												customActions={[
+													{
+														label: "Download",
+														onClick: (row: SalesInvoiceRow) =>
+															handleExportInvoiceReceipt(row, "download"),
+													},
+													{
+														label: "Export PDF",
+														onClick: (row: SalesInvoiceRow) =>
+															handleExportInvoiceReceipt(row, "pdf"),
+													},
+													...(invoice.status === "draft"
+														? [
+																{
+																	label: postMutation.isPending ? "Posting..." : "Post",
+																	onClick: (row: SalesInvoiceRow) => handlePost(row.id),
+																},
+															]
+														: []),
+												]}
+											/>
 										</td>
 									</tr>
 								))}
@@ -934,14 +927,19 @@ export default function SalesInvoiceOfficialReceiptPage() {
 							</DialogDescription>
 						</DialogHeader>
 
-						{previewQuery.isLoading ? (
+						{previewQuery.isLoading && !modalPreviewReceipt ? (
 							<div className="text-muted-foreground bg-card rounded-lg border p-6 text-sm">
 								Loading preview...
 							</div>
 						) : null}
-						{selectedPreviewReceipt ? (
+						{previewQuery.isError && !modalPreviewReceipt ? (
+							<div className="text-destructive bg-card rounded-lg border p-6 text-sm">
+								Unable to load receipt preview.
+							</div>
+						) : null}
+						{modalPreviewReceipt ? (
 							<div className="bg-accent rounded-lg border p-4">
-								<ReceiptDocument receipt={selectedPreviewReceipt} template={receiptTemplate} />
+								<ReceiptDocument receipt={modalPreviewReceipt} template={receiptTemplate} />
 							</div>
 						) : null}
 
@@ -949,18 +947,18 @@ export default function SalesInvoiceOfficialReceiptPage() {
 							<Button type="button" variant="outline" onClick={() => setPreviewId(null)}>
 								Close
 							</Button>
-							{selectedPreviewReceipt ? (
+							{modalPreviewReceipt ? (
 								<div className="flex flex-wrap justify-end gap-2">
 									<Button
 										type="button"
 										variant="outline"
-										onClick={() => exportReceiptDocument(selectedPreviewReceipt, "download")}
+										onClick={() => exportReceiptDocument(modalPreviewReceipt, "download")}
 									>
 										Download
 									</Button>
 									<Button
 										type="button"
-										onClick={() => exportReceiptDocument(selectedPreviewReceipt, "pdf")}
+										onClick={() => exportReceiptDocument(modalPreviewReceipt, "pdf")}
 									>
 										Export PDF
 									</Button>

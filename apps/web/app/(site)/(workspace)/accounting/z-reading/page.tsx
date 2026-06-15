@@ -2,12 +2,25 @@
 
 import { useMemo, useState } from "react"
 
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
+import { authClient } from "@/services/better-auth/auth-client"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingCategorySlug,
+} from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useCloseZReadingMutation,
@@ -18,7 +31,6 @@ import {
 	useZReadingQuery,
 	useZReadingsQuery,
 } from "@/features/z-readings/api/use-z-readings"
-import { authClient } from "@/services/better-auth/auth-client"
 
 const moduleSlug = "z-reading"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -109,7 +121,11 @@ export default function ZReadingPage() {
 
 	if (isPending) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -117,7 +133,11 @@ export default function ZReadingPage() {
 
 	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
@@ -133,7 +153,9 @@ export default function ZReadingPage() {
 		terminalCode: row.terminal ?? "T-SAMPLE",
 		branchId: 1,
 		branchName: "Sample Branch",
-		businessDate: row.businessDate ? new Date(row.businessDate).toISOString() : new Date().toISOString(),
+		businessDate: row.businessDate
+			? new Date(row.businessDate).toISOString()
+			: new Date().toISOString(),
 		periodStart: null as string | null,
 		periodEnd: null as string | null,
 		generatedById: null as string | null,
@@ -174,6 +196,8 @@ export default function ZReadingPage() {
 	}))
 
 	const rows = liveReadings.length > 0 ? liveReadings : fallbackRows
+	const selectedReading = selectedId !== null ? rows.find(item => item.id === selectedId) : null
+	const detail = detailQuery.data ?? selectedReading
 	const closedCount = rows.filter(item => item.status === "closed").length
 	const reviewedCount = rows.filter(item => item.status === "reviewed").length
 	const filedCount = rows.filter(item => item.status === "filed").length
@@ -190,7 +214,9 @@ export default function ZReadingPage() {
 			await closeMutation.mutateAsync({
 				terminalId: Number(formState.terminalId),
 				businessDate: formState.businessDate.trim() || undefined,
-				declaredCash: formState.declaredCash.trim() ? parseNumeric(formState.declaredCash) : undefined,
+				declaredCash: formState.declaredCash.trim()
+					? parseNumeric(formState.declaredCash)
+					: undefined,
 				varianceNotes: formState.varianceNotes.trim() || undefined,
 				notes: formState.notes.trim() || undefined,
 			})
@@ -251,7 +277,9 @@ export default function ZReadingPage() {
 		>
 			<div className="space-y-4">
 				{actionError ? (
-					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{actionError}</p>
+					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+						{actionError}
+					</p>
 				) : null}
 				<div className="grid gap-3 md:grid-cols-4">
 					<div className="rounded-lg border bg-white p-4">
@@ -293,7 +321,7 @@ export default function ZReadingPage() {
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
 							/>
-							<Button type="button" onClick={() => setIsCreateOpen(prev => !prev)}>
+							<Button type="button" onClick={() => setIsCreateOpen(true)}>
 								Add {accountingModule.shortTitle}
 							</Button>
 						</div>
@@ -302,7 +330,7 @@ export default function ZReadingPage() {
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-7xl text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Z No.</th>
 									<th className="px-3 py-2 font-semibold">Terminal / Branch</th>
 									<th className="px-3 py-2 font-semibold">Business Date</th>
@@ -323,7 +351,9 @@ export default function ZReadingPage() {
 											<td className="px-3 py-3 align-top">
 												<div className="font-medium">{item.reportNo}</div>
 												<div className="text-muted-foreground text-xs">
-													{item.fromReceiptNo ? `${item.fromReceiptNo} → ${item.toReceiptNo}` : "No receipts"}
+													{item.fromReceiptNo
+														? `${item.fromReceiptNo} → ${item.toReceiptNo}`
+														: "No receipts"}
 												</div>
 											</td>
 											<td className="px-3 py-3 align-top">
@@ -337,7 +367,9 @@ export default function ZReadingPage() {
 											</td>
 											<td className="px-3 py-3 align-top">
 												<div>{formatCurrency(item.grossSales)}</div>
-												<div className="text-muted-foreground text-xs">{formatCurrency(item.netSales)}</div>
+												<div className="text-muted-foreground text-xs">
+													{formatCurrency(item.netSales)}
+												</div>
 											</td>
 											<td className="px-3 py-3 align-top">{formatCurrency(item.outputVat)}</td>
 											<td className="px-3 py-3 align-top">{formatCurrency(item.cashVariance)}</td>
@@ -348,56 +380,41 @@ export default function ZReadingPage() {
 													{item.status}
 												</span>
 											</td>
-											<td className="px-3 py-3 align-top">
-												<div className="flex flex-wrap gap-2">
-													<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(item.id)}>
-														View
-													</Button>
-													{isLive && item.status === "closed" ? (
-														<Button
-															type="button"
-															size="sm"
-															variant="outline"
-															onClick={() => handleReview(item.id)}
-															disabled={reviewMutation.isPending}
-														>
-															Review
-														</Button>
-													) : null}
-													{isLive && item.status === "reviewed" ? (
-														<Button
-															type="button"
-															size="sm"
-															variant="outline"
-															onClick={() => handleFile(item.id)}
-															disabled={fileMutation.isPending}
-														>
-															File
-														</Button>
-													) : null}
-													{isLive ? (
-														<>
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => handlePrint(item.id)}
-																disabled={printMutation.isPending}
-															>
-																Print
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => handleExport(item.id)}
-																disabled={exportMutation.isPending}
-															>
-																Export
-															</Button>
-														</>
-													) : null}
-												</div>
+											<td className="px-3 py-3 text-right align-top">
+												<DataTableRowActions
+													row={item}
+													onView={row => setSelectedId(row.id)}
+													customActions={[
+														...(isLive && item.status === "closed"
+															? [
+																	{
+																		label: "Review",
+																		onClick: (row: typeof item) => handleReview(row.id),
+																	},
+																]
+															: []),
+														...(isLive && item.status === "reviewed"
+															? [
+																	{
+																		label: "File",
+																		onClick: (row: typeof item) => handleFile(row.id),
+																	},
+																]
+															: []),
+														...(isLive
+															? [
+																	{
+																		label: "Print",
+																		onClick: (row: typeof item) => handlePrint(row.id),
+																	},
+																	{
+																		label: "Export",
+																		onClick: (row: typeof item) => handleExport(row.id),
+																	},
+																]
+															: []),
+													]}
+												/>
 											</td>
 										</tr>
 									)
@@ -414,31 +431,42 @@ export default function ZReadingPage() {
 					</div>
 				</div>
 
-				{isCreateOpen ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Close Business Day</h3>
-						<p className="text-muted-foreground mt-1 text-xs">
-							Closes the terminal day once, locks included transactions, and feeds BIR reports, analytics, and books.
-						</p>
+				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>Close Business Day</DialogTitle>
+							<DialogDescription>
+								Close the terminal day once, lock included transactions, and feed BIR reports,
+								analytics, and books.
+							</DialogDescription>
+						</DialogHeader>
 						<div className="mt-3 grid gap-3 md:grid-cols-2">
 							<Input
 								value={formState.terminalId}
-								onChange={event => setFormState(prev => ({ ...prev, terminalId: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, terminalId: event.target.value }))
+								}
 								placeholder="Terminal ID"
 							/>
 							<Input
 								value={formState.businessDate}
-								onChange={event => setFormState(prev => ({ ...prev, businessDate: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, businessDate: event.target.value }))
+								}
 								placeholder="Business Date (YYYY-MM-DD)"
 							/>
 							<Input
 								value={formState.declaredCash}
-								onChange={event => setFormState(prev => ({ ...prev, declaredCash: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
+								}
 								placeholder="Declared Cash (optional)"
 							/>
 							<Input
 								value={formState.varianceNotes}
-								onChange={event => setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
+								}
 								placeholder="Variance Notes"
 							/>
 							<Input
@@ -448,95 +476,111 @@ export default function ZReadingPage() {
 							/>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
-						<div className="mt-3">
+						<DialogFooter className="mt-3">
+							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+								Cancel
+							</Button>
 							<Button type="button" onClick={handleClose} disabled={closeMutation.isPending}>
 								Close Business Day
 							</Button>
-						</div>
-					</div>
-				) : null}
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 
-				{selectedId ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Z Reading Detail</h3>
-						{detailQuery.isLoading ? <p className="text-muted-foreground mt-2 text-sm">Loading detail...</p> : null}
-						{detailQuery.data ? (
+				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
+						<DialogHeader>
+							<DialogTitle>Z Reading Detail</DialogTitle>
+							<DialogDescription>View the selected Z Reading record.</DialogDescription>
+						</DialogHeader>
+						{detailQuery.isLoading && !detail ? (
+							<p className="text-muted-foreground mt-2 text-sm">Loading detail...</p>
+						) : null}
+						{detail ? (
 							<div className="mt-3 space-y-4">
 								<div className="grid gap-3 md:grid-cols-3">
 									<div>
 										<div className="text-muted-foreground text-xs">Z No.</div>
-										<div className="font-medium">{detailQuery.data.reportNo}</div>
+										<div className="font-medium">{detail.reportNo}</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Terminal / Branch</div>
 										<div className="font-medium">
-											{detailQuery.data.terminalCode} · {detailQuery.data.branchName}
+											{detail.terminalCode} · {detail.branchName}
 										</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Business Date / Reset</div>
 										<div className="font-medium">
-											{formatDate(detailQuery.data.businessDate)} · #{detailQuery.data.resetCounter}
+											{formatDate(detail.businessDate)} · #{detail.resetCounter}
 										</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Receipt Range</div>
 										<div className="font-medium">
-											{detailQuery.data.fromReceiptNo
-												? `${detailQuery.data.fromReceiptNo} → ${detailQuery.data.toReceiptNo}`
+											{detail.fromReceiptNo
+												? `${detail.fromReceiptNo} → ${detail.toReceiptNo}`
 												: "No receipts"}
 										</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Gross / Net</div>
 										<div className="font-medium">
-											{formatCurrency(detailQuery.data.grossSales)} · {formatCurrency(detailQuery.data.netSales)}
+											{formatCurrency(detail.grossSales)} · {formatCurrency(detail.netSales)}
 										</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Voids / Refunds / Returns</div>
 										<div className="font-medium">
-											{formatCurrency(detailQuery.data.voids)} · {formatCurrency(detailQuery.data.refunds)} ·{" "}
-											{formatCurrency(detailQuery.data.returns)}
+											{formatCurrency(detail.voids)} · {formatCurrency(detail.refunds)} ·{" "}
+											{formatCurrency(detail.returns)}
 										</div>
 									</div>
 									<div>
-										<div className="text-muted-foreground text-xs">VAT (Vatable / Exempt / Zero)</div>
+										<div className="text-muted-foreground text-xs">
+											VAT (Vatable / Exempt / Zero)
+										</div>
 										<div className="font-medium">
-											{formatCurrency(detailQuery.data.vatableSales)} · {formatCurrency(detailQuery.data.vatExemptSales)} ·{" "}
-											{formatCurrency(detailQuery.data.zeroRatedSales)}
+											{formatCurrency(detail.vatableSales)} ·{" "}
+											{formatCurrency(detail.vatExemptSales)} ·{" "}
+											{formatCurrency(detail.zeroRatedSales)}
 										</div>
 									</div>
 									<div>
-										<div className="text-muted-foreground text-xs">Expected / Declared / Variance</div>
+										<div className="text-muted-foreground text-xs">
+											Expected / Declared / Variance
+										</div>
 										<div className="font-medium">
-											{formatCurrency(detailQuery.data.expectedCash)} · {formatCurrency(detailQuery.data.declaredCash)} ·{" "}
-											{formatCurrency(detailQuery.data.cashVariance)}
+											{formatCurrency(detail.expectedCash)} · {formatCurrency(detail.declaredCash)}{" "}
+											· {formatCurrency(detail.cashVariance)}
 										</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Locked Transactions</div>
-										<div className="font-medium">{detailQuery.data.lockedTransactionCount}</div>
+										<div className="font-medium">{detail.lockedTransactionCount}</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Status</div>
-										<div className="font-medium">{detailQuery.data.status}</div>
+										<div className="font-medium">{detail.status}</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Variance Notes</div>
-										<div className="font-medium">{detailQuery.data.varianceNotes ?? "-"}</div>
+										<div className="font-medium">{detail.varianceNotes ?? "-"}</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Notes</div>
-										<div className="font-medium">{detailQuery.data.notes ?? "-"}</div>
+										<div className="font-medium">{detail.notes ?? "-"}</div>
 									</div>
 								</div>
-								{detailQuery.data.tenderBreakdown.length > 0 ? (
+								{detail.tenderBreakdown.length > 0 ? (
 									<div>
 										<div className="text-muted-foreground text-xs">Tender Breakdown</div>
 										<div className="mt-1 flex flex-wrap gap-2">
-											{detailQuery.data.tenderBreakdown.map(tender => (
-												<span key={tender.method} className="rounded-full bg-slate-100 px-2 py-1 text-xs">
+											{detail.tenderBreakdown.map(tender => (
+												<span
+													key={tender.method}
+													className="rounded-full bg-slate-100 px-2 py-1 text-xs"
+												>
 													{tender.method}: {formatCurrency(tender.amount)}
 												</span>
 											))}
@@ -545,8 +589,13 @@ export default function ZReadingPage() {
 								) : null}
 							</div>
 						) : null}
-					</div>
-				) : null}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
+								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</PsmsModulePage>
 	)

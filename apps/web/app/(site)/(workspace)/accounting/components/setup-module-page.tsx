@@ -266,11 +266,16 @@ export function SetupModulePage({
 	const [page, setPage] = useState(1)
 	const [dialogMode, setDialogMode] = useState<"create" | "edit" | "view" | null>(null)
 	const [selectedRecord, setSelectedRecord] = useState<SetupRecord | null>(null)
+	const [pendingRowAction, setPendingRowAction] = useState<{
+		type: "archive" | "restore"
+		record: SetupRecord
+	} | null>(null)
 	const [draft, setDraft] = useState<SetupRecord>(() => makeDraft(fields, draftDefaults))
 	const [formError, setFormError] = useState<string | null>(null)
 	const [rowActionError, setRowActionError] = useState<string | null>(null)
 	const [isCompletingSetup, setIsCompletingSetup] = useState(false)
 	const [isSaving, setIsSaving] = useState(false)
+	const [isRowActionSaving, setIsRowActionSaving] = useState(false)
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -350,7 +355,7 @@ export function SetupModulePage({
 			const error = canArchive(record, rows)
 			if (error) {
 				setRowActionError(error)
-				return
+				return false
 			}
 		}
 		setRowActionError(null)
@@ -358,10 +363,12 @@ export function SetupModulePage({
 			const error = await onArchive(record)
 			if (error) {
 				setRowActionError(error)
-				return
+				return false
 			}
 			if (initialLoad) {
-				initialLoad().then(setRows).catch(() => {})
+				initialLoad()
+					.then(setRows)
+					.catch(() => {})
 			} else {
 				setRows(current =>
 					current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
@@ -372,6 +379,7 @@ export function SetupModulePage({
 				current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
 			)
 		}
+		return true
 	}
 
 	function restoreRecord(record: SetupRecord) {
@@ -379,6 +387,21 @@ export function SetupModulePage({
 		setRows(current =>
 			current.map(row => (row.id === record.id ? { ...row, status: "Draft" } : row))
 		)
+		return true
+	}
+
+	async function confirmPendingRowAction() {
+		if (!pendingRowAction) return
+		setIsRowActionSaving(true)
+		try {
+			const success =
+				pendingRowAction.type === "archive"
+					? await archiveRecord(pendingRowAction.record)
+					: restoreRecord(pendingRowAction.record)
+			if (success) setPendingRowAction(null)
+		} finally {
+			setIsRowActionSaving(false)
+		}
 	}
 
 	function validateRequiredFields(nextDraft: SetupRecord) {
@@ -434,13 +457,20 @@ export function SetupModulePage({
 				setIsSaving(false)
 			}
 			if (initialLoad) {
-				initialLoad().then(setRows).catch(() => {})
+				initialLoad()
+					.then(setRows)
+					.catch(() => {})
 			} else {
 				if (dialogMode === "edit" && selectedRecord) {
 					setRows(current =>
 						current.map(row =>
 							row.id === selectedRecord.id
-								? { ...row, ...draft, id: selectedRecord.id, referenceNo: selectedRecord.referenceNo }
+								? {
+										...row,
+										...draft,
+										id: selectedRecord.id,
+										referenceNo: selectedRecord.referenceNo,
+									}
 								: row
 						)
 					)
@@ -1038,8 +1068,20 @@ export function SetupModulePage({
 													onEdit={openEdit}
 													customActions={
 														row.status === "Archived"
-															? [{ label: "Restore", onClick: restoreRecord }]
-															: [{ label: "Archive", onClick: archiveRecord }]
+															? [
+																	{
+																		label: "Restore",
+																		onClick: record =>
+																			setPendingRowAction({ type: "restore", record }),
+																	},
+																]
+															: [
+																	{
+																		label: "Archive",
+																		onClick: record =>
+																			setPendingRowAction({ type: "archive", record }),
+																	},
+																]
 													}
 												/>
 											</td>
@@ -1245,6 +1287,51 @@ export function SetupModulePage({
 								{isSaving ? "Saving…" : `Save ${shortTitle}`}
 							</Button>
 						) : null}
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			<Dialog
+				open={pendingRowAction !== null}
+				onOpenChange={open => !open && setPendingRowAction(null)}
+			>
+				<DialogContent className="sm:max-w-md">
+					<DialogHeader>
+						<DialogTitle>
+							{pendingRowAction?.type === "restore"
+								? `Restore ${shortTitle}`
+								: `Archive ${shortTitle}`}
+						</DialogTitle>
+						<DialogDescription>
+							{pendingRowAction?.type === "restore"
+								? "This will move the record back to draft status."
+								: "This will archive the record and remove it from active setup use."}
+						</DialogDescription>
+					</DialogHeader>
+					{pendingRowAction ? (
+						<div className="bg-muted/30 rounded-lg border p-3 text-sm">
+							<div className="font-medium">{pendingRowAction.record.referenceNo}</div>
+							<div className="text-muted-foreground mt-1">
+								Current status: {pendingRowAction.record.status}
+							</div>
+						</div>
+					) : null}
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => setPendingRowAction(null)}
+							disabled={isRowActionSaving}
+						>
+							Cancel
+						</Button>
+						<Button type="button" onClick={confirmPendingRowAction} disabled={isRowActionSaving}>
+							{isRowActionSaving
+								? "Saving..."
+								: pendingRowAction?.type === "restore"
+									? "Restore"
+									: "Archive"}
+						</Button>
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>

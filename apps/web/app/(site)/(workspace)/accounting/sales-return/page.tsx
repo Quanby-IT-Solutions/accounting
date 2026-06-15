@@ -2,12 +2,25 @@
 
 import { useMemo, useState } from "react"
 
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
+import { authClient } from "@/services/better-auth/auth-client"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingCategorySlug,
+} from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useApproveSalesReturnMutation,
@@ -17,7 +30,6 @@ import {
 	useSalesReturnQuery,
 	useSalesReturnsQuery,
 } from "@/features/sales-returns/api/use-sales-returns"
-import { authClient } from "@/services/better-auth/auth-client"
 
 const moduleSlug = "sales-return"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -112,7 +124,11 @@ export default function SalesReturnPage() {
 
 	if (isPending) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -120,7 +136,11 @@ export default function SalesReturnPage() {
 
 	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
@@ -153,11 +173,11 @@ export default function SalesReturnPage() {
 		creditMemoRef: row.refundLink ?? null,
 		requestedById: null as string | null,
 		approvedById: null as string | null,
-		approvalStatus: (String(row.status || "pending").toLowerCase() as
+		approvalStatus: String(row.status || "pending").toLowerCase() as
 			| "pending"
 			| "approved"
 			| "rejected"
-			| "posted"),
+			| "posted",
 		postingStatus: (String(row.status || "").toLowerCase() === "posted" ? "posted" : "unposted") as
 			| "posted"
 			| "unposted",
@@ -171,6 +191,8 @@ export default function SalesReturnPage() {
 	}))
 
 	const rows = liveReturns.length > 0 ? liveReturns : fallbackRows
+	const selectedReturn = selectedId !== null ? rows.find(item => item.id === selectedId) : null
+	const detail = detailQuery.data ?? selectedReturn
 	const pendingCount = rows.filter(item => item.approvalStatus === "pending").length
 	const approvedCount = rows.filter(item => item.approvalStatus === "approved").length
 	const rejectedCount = rows.filter(item => item.approvalStatus === "rejected").length
@@ -253,7 +275,9 @@ export default function SalesReturnPage() {
 		>
 			<div className="space-y-4">
 				{actionError ? (
-					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{actionError}</p>
+					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+						{actionError}
+					</p>
 				) : null}
 				<div className="grid gap-3 md:grid-cols-4">
 					<div className="rounded-lg border bg-white p-4">
@@ -295,7 +319,7 @@ export default function SalesReturnPage() {
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
 							/>
-							<Button type="button" onClick={() => setIsCreateOpen(prev => !prev)}>
+							<Button type="button" onClick={() => setIsCreateOpen(true)}>
 								Add {accountingModule.shortTitle}
 							</Button>
 						</div>
@@ -304,7 +328,7 @@ export default function SalesReturnPage() {
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-7xl text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Return Ref</th>
 									<th className="px-3 py-2 font-semibold">Original Sale</th>
 									<th className="px-3 py-2 font-semibold">Item</th>
@@ -326,21 +350,28 @@ export default function SalesReturnPage() {
 										<tr key={item.id} className="border-b last:border-0">
 											<td className="px-3 py-3 align-top">
 												<div className="font-medium">{item.returnNo}</div>
-												<div className="text-muted-foreground text-xs">Invoice #{item.salesInvoiceId}</div>
+												<div className="text-muted-foreground text-xs">
+													Invoice #{item.salesInvoiceId}
+												</div>
 											</td>
 											<td className="px-3 py-3 align-top">
 												<div>{item.originalReceiptNo}</div>
-												<div className="text-muted-foreground text-xs">{item.originalSaleReference}</div>
+												<div className="text-muted-foreground text-xs">
+													{item.originalSaleReference}
+												</div>
 											</td>
 											<td className="px-3 py-3 align-top">{item.itemName}</td>
 											<td className="px-3 py-3 align-top">
-												{Number(item.quantitySold).toString()} / {Number(item.quantityReturned).toString()}
+												{Number(item.quantitySold).toString()} /{" "}
+												{Number(item.quantityReturned).toString()}
 											</td>
 											<td className="px-3 py-3 align-top capitalize">{item.itemCondition}</td>
 											<td className="px-3 py-3 align-top">{item.restock ? "Yes" : "No"}</td>
 											<td className="px-3 py-3 align-top">{item.returnReason}</td>
 											<td className="px-3 py-3 align-top">{formatCurrency(item.returnAmount)}</td>
-											<td className="px-3 py-3 align-top">{item.linkedRefundRef ?? item.creditMemoRef ?? "-"}</td>
+											<td className="px-3 py-3 align-top">
+												{item.linkedRefundRef ?? item.creditMemoRef ?? "-"}
+											</td>
 											<td className="px-3 py-3 align-top">
 												<span
 													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.approvalStatus)}`}
@@ -349,45 +380,33 @@ export default function SalesReturnPage() {
 												</span>
 											</td>
 											<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
-											<td className="px-3 py-3 align-top">
-												<div className="flex flex-wrap gap-2">
-													<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(item.id)}>
-														View
-													</Button>
-													{isLive && item.approvalStatus === "pending" ? (
-														<>
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => handleApprove(item.id)}
-																disabled={approveMutation.isPending}
-															>
-																Approve
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => handleReject(item.id)}
-																disabled={rejectMutation.isPending}
-															>
-																Reject
-															</Button>
-														</>
-													) : null}
-													{isLive && item.approvalStatus === "approved" ? (
-														<Button
-															type="button"
-															size="sm"
-															variant="outline"
-															onClick={() => handlePost(item.id)}
-															disabled={postMutation.isPending}
-														>
-															Post
-														</Button>
-													) : null}
-												</div>
+											<td className="px-3 py-3 text-right align-top">
+												<DataTableRowActions
+													row={item}
+													onView={row => setSelectedId(row.id)}
+													customActions={[
+														...(isLive && item.approvalStatus === "pending"
+															? [
+																	{
+																		label: "Approve",
+																		onClick: (row: typeof item) => handleApprove(row.id),
+																	},
+																	{
+																		label: "Reject",
+																		onClick: (row: typeof item) => handleReject(row.id),
+																	},
+																]
+															: []),
+														...(isLive && item.approvalStatus === "approved"
+															? [
+																	{
+																		label: "Post",
+																		onClick: (row: typeof item) => handlePost(row.id),
+																	},
+																]
+															: []),
+													]}
+												/>
 											</td>
 										</tr>
 									)
@@ -404,38 +423,55 @@ export default function SalesReturnPage() {
 					</div>
 				</div>
 
-				{isCreateOpen ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Request Sales Return</h3>
+				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>Request Sales Return</DialogTitle>
+							<DialogDescription>
+								Create a sales return request for approval, refund, credit, and restocking.
+							</DialogDescription>
+						</DialogHeader>
 						<div className="mt-3 grid gap-3 md:grid-cols-3">
 							<Input
 								value={formState.salesInvoiceId}
-								onChange={event => setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
+								}
 								placeholder="Sales Invoice ID"
 							/>
 							<Input
 								value={formState.returnReason}
-								onChange={event => setFormState(prev => ({ ...prev, returnReason: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, returnReason: event.target.value }))
+								}
 								placeholder="Return Reason"
 							/>
 							<Input
 								value={formState.itemCondition}
-								onChange={event => setFormState(prev => ({ ...prev, itemCondition: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, itemCondition: event.target.value }))
+								}
 								placeholder="Item Condition (good, damaged, defective, expired)"
 							/>
 							<Input
 								value={formState.quantityReturned}
-								onChange={event => setFormState(prev => ({ ...prev, quantityReturned: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, quantityReturned: event.target.value }))
+								}
 								placeholder="Quantity Returned"
 							/>
 							<Input
 								value={formState.returnAmount}
-								onChange={event => setFormState(prev => ({ ...prev, returnAmount: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, returnAmount: event.target.value }))
+								}
 								placeholder="Return Amount"
 							/>
 							<Input
 								value={formState.creditMemoRef}
-								onChange={event => setFormState(prev => ({ ...prev, creditMemoRef: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, creditMemoRef: event.target.value }))
+								}
 								placeholder="Credit Memo Reference (optional)"
 							/>
 							<Input
@@ -445,71 +481,84 @@ export default function SalesReturnPage() {
 							/>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
-						<div className="mt-3">
+						<DialogFooter className="mt-3">
+							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+								Cancel
+							</Button>
 							<Button type="button" onClick={handleRequest} disabled={requestMutation.isPending}>
 								Create Sales Return
 							</Button>
-						</div>
-					</div>
-				) : null}
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 
-				{selectedId ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Sales Return Detail</h3>
-						{detailQuery.isLoading ? <p className="text-muted-foreground mt-2 text-sm">Loading detail...</p> : null}
-						{detailQuery.data ? (
+				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+						<DialogHeader>
+							<DialogTitle>Sales Return Detail</DialogTitle>
+							<DialogDescription>View the selected sales return record.</DialogDescription>
+						</DialogHeader>
+						{detailQuery.isLoading && !detail ? (
+							<p className="text-muted-foreground mt-2 text-sm">Loading detail...</p>
+						) : null}
+						{detail ? (
 							<div className="mt-3 grid gap-3 md:grid-cols-3">
 								<div>
 									<div className="text-muted-foreground text-xs">Return Reference</div>
-									<div className="font-medium">{detailQuery.data.returnNo}</div>
+									<div className="font-medium">{detail.returnNo}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Original Receipt</div>
-									<div className="font-medium">{detailQuery.data.originalReceiptNo}</div>
+									<div className="font-medium">{detail.originalReceiptNo}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Item</div>
-									<div className="font-medium">{detailQuery.data.itemName}</div>
+									<div className="font-medium">{detail.itemName}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Qty Sold / Returned</div>
 									<div className="font-medium">
-										{Number(detailQuery.data.quantitySold).toString()} /{" "}
-										{Number(detailQuery.data.quantityReturned).toString()}
+										{Number(detail.quantitySold).toString()} /{" "}
+										{Number(detail.quantityReturned).toString()}
 									</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Condition / Restock</div>
 									<div className="font-medium capitalize">
-										{detailQuery.data.itemCondition} · {detailQuery.data.restock ? "Restocked" : "No restock"}
+										{detail.itemCondition} · {detail.restock ? "Restocked" : "No restock"}
 									</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Refund / Credit</div>
 									<div className="font-medium">
-										{detailQuery.data.linkedRefundRef ?? detailQuery.data.creditMemoRef ?? "-"}
+										{detail.linkedRefundRef ?? detail.creditMemoRef ?? "-"}
 									</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Reversal Journal Ref</div>
-									<div className="font-medium">{detailQuery.data.reversalJournalRef ?? "-"}</div>
+									<div className="font-medium">{detail.reversalJournalRef ?? "-"}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Status</div>
-									<div className="font-medium">{detailQuery.data.approvalStatus}</div>
+									<div className="font-medium">{detail.approvalStatus}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Posted At</div>
-									<div className="font-medium">{formatDateTime(detailQuery.data.returnedAt)}</div>
+									<div className="font-medium">{formatDateTime(detail.returnedAt)}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Adjustment</div>
-									<div className="font-medium">{formatCurrency(detailQuery.data.returnAmount)}</div>
+									<div className="font-medium">{formatCurrency(detail.returnAmount)}</div>
 								</div>
 							</div>
 						) : null}
-					</div>
-				) : null}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
+								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</PsmsModulePage>
 	)

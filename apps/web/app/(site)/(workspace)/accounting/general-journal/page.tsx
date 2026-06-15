@@ -3,14 +3,11 @@
 import { useMemo, useState } from "react"
 import type { Route } from "next"
 import Link from "next/link"
-import {
-	CheckmarkCircle02Icon,
-	File01Icon,
-	TimeQuarterPassIcon,
-} from "@hugeicons/core-free-icons"
+import { CheckmarkCircle02Icon, File01Icon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import {
@@ -23,6 +20,8 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import {
 	useCreateGlJournalEntryMutation,
 	useGlChartAccountsQuery,
@@ -34,8 +33,6 @@ import {
 	useUpdateGlJournalEntryMutation,
 	type GlJournalEntry,
 } from "@/features/general-ledger/api/use-general-ledger"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
 type StatusFilter = "All" | GlJournalEntry["status"]
 
@@ -413,16 +410,13 @@ export default function GeneralJournalPage() {
 												</span>
 											</td>
 											<td className="px-3 py-2 text-right">
-												<Button
-													size="sm"
-													variant="outline"
-													onClick={() => {
-														setSelectedId(entry.id)
+												<DataTableRowActions
+													row={entry}
+													onView={row => {
+														setSelectedId(row.id)
 														setReverseReason("")
 													}}
-												>
-													View
-												</Button>
+												/>
 											</td>
 										</tr>
 									))
