@@ -2,12 +2,25 @@
 
 import { useMemo, useState } from "react"
 
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
+import { authClient } from "@/services/better-auth/auth-client"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingCategorySlug,
+} from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useExportXReadingMutation,
@@ -17,7 +30,6 @@ import {
 	useXReadingQuery,
 	useXReadingsQuery,
 } from "@/features/x-readings/api/use-x-readings"
-import { authClient } from "@/services/better-auth/auth-client"
 
 const moduleSlug = "x-reading"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -103,7 +115,11 @@ export default function XReadingPage() {
 
 	if (isPending) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -111,7 +127,11 @@ export default function XReadingPage() {
 
 	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
@@ -160,9 +180,9 @@ export default function XReadingPage() {
 			cashierAccountability: String(parseNumeric(row.accountability) || opening + cashSales),
 			varianceNotes: null as string | null,
 			annotations: row.notes ?? null,
-			status: (String(row.status || "generated").toLowerCase() === "reviewed" ? "reviewed" : "generated") as
-				| "generated"
-				| "reviewed",
+			status: (String(row.status || "generated").toLowerCase() === "reviewed"
+				? "reviewed"
+				: "generated") as "generated" | "reviewed",
 			reviewedById: null as string | null,
 			reviewedAt: null as string | null,
 			printedAt: null as string | null,
@@ -171,10 +191,14 @@ export default function XReadingPage() {
 	})
 
 	const rows = liveReadings.length > 0 ? liveReadings : fallbackRows
+	const selectedReading = selectedId !== null ? rows.find(item => item.id === selectedId) : null
+	const detail = detailQuery.data ?? selectedReading
 	const generatedCount = rows.filter(item => item.status === "generated").length
 	const reviewedCount = rows.filter(item => item.status === "reviewed").length
 	const netSalesTotal = rows.reduce((total, item) => total + parseNumeric(item.netSales), 0)
-	const varianceCount = rows.filter(item => Math.abs(parseNumeric(item.cashVariance)) > 0.009).length
+	const varianceCount = rows.filter(
+		item => Math.abs(parseNumeric(item.cashVariance)) > 0.009
+	).length
 
 	async function handleGenerate() {
 		setFormError(null)
@@ -187,7 +211,9 @@ export default function XReadingPage() {
 			await generateMutation.mutateAsync({
 				terminalId: Number(formState.terminalId),
 				businessDate: formState.businessDate.trim() || undefined,
-				declaredCash: formState.declaredCash.trim() ? parseNumeric(formState.declaredCash) : undefined,
+				declaredCash: formState.declaredCash.trim()
+					? parseNumeric(formState.declaredCash)
+					: undefined,
 				varianceNotes: formState.varianceNotes.trim() || undefined,
 			})
 			setIsCreateOpen(false)
@@ -238,7 +264,9 @@ export default function XReadingPage() {
 		>
 			<div className="space-y-4">
 				{actionError ? (
-					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{actionError}</p>
+					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+						{actionError}
+					</p>
 				) : null}
 				<div className="grid gap-3 md:grid-cols-4">
 					<div className="rounded-lg border bg-white p-4">
@@ -280,7 +308,7 @@ export default function XReadingPage() {
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
 							/>
-							<Button type="button" onClick={() => setIsCreateOpen(prev => !prev)}>
+							<Button type="button" onClick={() => setIsCreateOpen(true)}>
 								Add {accountingModule.shortTitle}
 							</Button>
 						</div>
@@ -289,7 +317,7 @@ export default function XReadingPage() {
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-7xl text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Report</th>
 									<th className="px-3 py-2 font-semibold">Terminal / Branch</th>
 									<th className="px-3 py-2 font-semibold">Shift / Cashier</th>
@@ -311,7 +339,9 @@ export default function XReadingPage() {
 											<td className="px-3 py-3 align-top">
 												<div className="font-medium">{item.reportNo}</div>
 												<div className="text-muted-foreground text-xs">
-													{item.fromReceiptNo ? `${item.fromReceiptNo} → ${item.toReceiptNo}` : "No receipts"}
+													{item.fromReceiptNo
+														? `${item.fromReceiptNo} → ${item.toReceiptNo}`
+														: "No receipts"}
 												</div>
 											</td>
 											<td className="px-3 py-3 align-top">
@@ -320,18 +350,24 @@ export default function XReadingPage() {
 											</td>
 											<td className="px-3 py-3 align-top">
 												<div>{item.shiftNo}</div>
-												<div className="text-muted-foreground text-xs">{item.cashierName ?? "-"}</div>
+												<div className="text-muted-foreground text-xs">
+													{item.cashierName ?? "-"}
+												</div>
 											</td>
 											<td className="px-3 py-3 align-top">{formatDateTime(item.businessDate)}</td>
 											<td className="px-3 py-3 align-top">{item.transactionCount}</td>
 											<td className="px-3 py-3 align-top">
 												<div>{formatCurrency(item.grossSales)}</div>
-												<div className="text-muted-foreground text-xs">{formatCurrency(item.netSales)}</div>
+												<div className="text-muted-foreground text-xs">
+													{formatCurrency(item.netSales)}
+												</div>
 											</td>
 											<td className="px-3 py-3 align-top">{formatCurrency(item.outputVat)}</td>
 											<td className="px-3 py-3 align-top">
 												<div>{formatCurrency(item.expectedCash)}</div>
-												<div className="text-muted-foreground text-xs">{formatCurrency(item.declaredCash)}</div>
+												<div className="text-muted-foreground text-xs">
+													{formatCurrency(item.declaredCash)}
+												</div>
 											</td>
 											<td className="px-3 py-3 align-top">{formatCurrency(item.cashVariance)}</td>
 											<td className="px-3 py-3 align-top">
@@ -341,45 +377,33 @@ export default function XReadingPage() {
 													{item.status}
 												</span>
 											</td>
-											<td className="px-3 py-3 align-top">
-												<div className="flex flex-wrap gap-2">
-													<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(item.id)}>
-														View
-													</Button>
-													{isLive && item.status === "generated" ? (
-														<Button
-															type="button"
-															size="sm"
-															variant="outline"
-															onClick={() => handleReview(item.id)}
-															disabled={reviewMutation.isPending}
-														>
-															Review
-														</Button>
-													) : null}
-													{isLive ? (
-														<>
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => handlePrint(item.id)}
-																disabled={printMutation.isPending}
-															>
-																Print
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => handleExport(item.id)}
-																disabled={exportMutation.isPending}
-															>
-																Export
-															</Button>
-														</>
-													) : null}
-												</div>
+											<td className="px-3 py-3 text-right align-top">
+												<DataTableRowActions
+													row={item}
+													onView={row => setSelectedId(row.id)}
+													customActions={[
+														...(isLive && item.status === "generated"
+															? [
+																	{
+																		label: "Review",
+																		onClick: (row: typeof item) => handleReview(row.id),
+																	},
+																]
+															: []),
+														...(isLive
+															? [
+																	{
+																		label: "Print",
+																		onClick: (row: typeof item) => handlePrint(row.id),
+																	},
+																	{
+																		label: "Export",
+																		onClick: (row: typeof item) => handleExport(row.id),
+																	},
+																]
+															: []),
+													]}
+												/>
 											</td>
 										</tr>
 									)
@@ -396,122 +420,149 @@ export default function XReadingPage() {
 					</div>
 				</div>
 
-				{isCreateOpen ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Generate X Reading</h3>
-						<p className="text-muted-foreground mt-1 text-xs">
-							Generates a shift reading from source transactions without closing or resetting the business day.
-						</p>
+				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>Generate X Reading</DialogTitle>
+							<DialogDescription>
+								Generate a shift reading from source transactions without closing or resetting the
+								business day.
+							</DialogDescription>
+						</DialogHeader>
 						<div className="mt-3 grid gap-3 md:grid-cols-2">
 							<Input
 								value={formState.terminalId}
-								onChange={event => setFormState(prev => ({ ...prev, terminalId: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, terminalId: event.target.value }))
+								}
 								placeholder="Terminal ID"
 							/>
 							<Input
 								value={formState.businessDate}
-								onChange={event => setFormState(prev => ({ ...prev, businessDate: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, businessDate: event.target.value }))
+								}
 								placeholder="Business Date (YYYY-MM-DD, optional)"
 							/>
 							<Input
 								value={formState.declaredCash}
-								onChange={event => setFormState(prev => ({ ...prev, declaredCash: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
+								}
 								placeholder="Declared Cash (optional)"
 							/>
 							<Input
 								value={formState.varianceNotes}
-								onChange={event => setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
+								}
 								placeholder="Variance Notes"
 							/>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
-						<div className="mt-3">
+						<DialogFooter className="mt-3">
+							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+								Cancel
+							</Button>
 							<Button type="button" onClick={handleGenerate} disabled={generateMutation.isPending}>
 								Generate X Reading
 							</Button>
-						</div>
-					</div>
-				) : null}
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 
-				{selectedId ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">X Reading Detail</h3>
-						{detailQuery.isLoading ? <p className="text-muted-foreground mt-2 text-sm">Loading detail...</p> : null}
-						{detailQuery.data ? (
+				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
+						<DialogHeader>
+							<DialogTitle>X Reading Detail</DialogTitle>
+							<DialogDescription>View the selected X Reading record.</DialogDescription>
+						</DialogHeader>
+						{detailQuery.isLoading && !detail ? (
+							<p className="text-muted-foreground mt-2 text-sm">Loading detail...</p>
+						) : null}
+						{detail ? (
 							<div className="mt-3 space-y-4">
 								<div className="grid gap-3 md:grid-cols-3">
 									<div>
 										<div className="text-muted-foreground text-xs">Report</div>
-										<div className="font-medium">{detailQuery.data.reportNo}</div>
+										<div className="font-medium">{detail.reportNo}</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Terminal / Branch</div>
 										<div className="font-medium">
-											{detailQuery.data.terminalCode} · {detailQuery.data.branchName}
+											{detail.terminalCode} · {detail.branchName}
 										</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Receipt Range</div>
 										<div className="font-medium">
-											{detailQuery.data.fromReceiptNo
-												? `${detailQuery.data.fromReceiptNo} → ${detailQuery.data.toReceiptNo}`
+											{detail.fromReceiptNo
+												? `${detail.fromReceiptNo} → ${detail.toReceiptNo}`
 												: "Empty reading"}
 										</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Gross Sales</div>
-										<div className="font-medium">{formatCurrency(detailQuery.data.grossSales)}</div>
+										<div className="font-medium">{formatCurrency(detail.grossSales)}</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Discounts</div>
-										<div className="font-medium">{formatCurrency(detailQuery.data.discounts)}</div>
+										<div className="font-medium">{formatCurrency(detail.discounts)}</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Voids / Refunds / Returns</div>
 										<div className="font-medium">
-											{formatCurrency(detailQuery.data.voids)} · {formatCurrency(detailQuery.data.refunds)} ·{" "}
-											{formatCurrency(detailQuery.data.returns)}
+											{formatCurrency(detail.voids)} · {formatCurrency(detail.refunds)} ·{" "}
+											{formatCurrency(detail.returns)}
 										</div>
 									</div>
 									<div>
-										<div className="text-muted-foreground text-xs">VAT (Vatable / Exempt / Zero)</div>
+										<div className="text-muted-foreground text-xs">
+											VAT (Vatable / Exempt / Zero)
+										</div>
 										<div className="font-medium">
-											{formatCurrency(detailQuery.data.vatableSales)} · {formatCurrency(detailQuery.data.vatExemptSales)} ·{" "}
-											{formatCurrency(detailQuery.data.zeroRatedSales)}
+											{formatCurrency(detail.vatableSales)} ·{" "}
+											{formatCurrency(detail.vatExemptSales)} ·{" "}
+											{formatCurrency(detail.zeroRatedSales)}
 										</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Output VAT / Net Sales</div>
 										<div className="font-medium">
-											{formatCurrency(detailQuery.data.outputVat)} · {formatCurrency(detailQuery.data.netSales)}
+											{formatCurrency(detail.outputVat)} · {formatCurrency(detail.netSales)}
 										</div>
 									</div>
 									<div>
-										<div className="text-muted-foreground text-xs">Expected / Declared / Variance</div>
+										<div className="text-muted-foreground text-xs">
+											Expected / Declared / Variance
+										</div>
 										<div className="font-medium">
-											{formatCurrency(detailQuery.data.expectedCash)} · {formatCurrency(detailQuery.data.declaredCash)} ·{" "}
-											{formatCurrency(detailQuery.data.cashVariance)}
+											{formatCurrency(detail.expectedCash)} · {formatCurrency(detail.declaredCash)}{" "}
+											· {formatCurrency(detail.cashVariance)}
 										</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Status</div>
-										<div className="font-medium">{detailQuery.data.status}</div>
+										<div className="font-medium">{detail.status}</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Variance Notes</div>
-										<div className="font-medium">{detailQuery.data.varianceNotes ?? "-"}</div>
+										<div className="font-medium">{detail.varianceNotes ?? "-"}</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Annotations</div>
-										<div className="font-medium">{detailQuery.data.annotations ?? "-"}</div>
+										<div className="font-medium">{detail.annotations ?? "-"}</div>
 									</div>
 								</div>
-								{detailQuery.data.tenderBreakdown.length > 0 ? (
+								{detail.tenderBreakdown.length > 0 ? (
 									<div>
 										<div className="text-muted-foreground text-xs">Tender Breakdown</div>
 										<div className="mt-1 flex flex-wrap gap-2">
-											{detailQuery.data.tenderBreakdown.map(tender => (
-												<span key={tender.method} className="rounded-full bg-slate-100 px-2 py-1 text-xs">
+											{detail.tenderBreakdown.map(tender => (
+												<span
+													key={tender.method}
+													className="rounded-full bg-slate-100 px-2 py-1 text-xs"
+												>
 													{tender.method}: {formatCurrency(tender.amount)}
 												</span>
 											))}
@@ -520,8 +571,13 @@ export default function XReadingPage() {
 								) : null}
 							</div>
 						) : null}
-					</div>
-				) : null}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
+								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</PsmsModulePage>
 	)

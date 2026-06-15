@@ -2,12 +2,25 @@
 
 import { useMemo, useState } from "react"
 
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
+import { authClient } from "@/services/better-auth/auth-client"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingCategorySlug,
+} from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useCreatePaymentMutation,
@@ -15,7 +28,6 @@ import {
 	usePaymentsQuery,
 	useReversePaymentMutation,
 } from "@/features/payments/api/use-payments"
-import { authClient } from "@/services/better-auth/auth-client"
 
 const moduleSlug = "payments"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -111,7 +123,11 @@ export default function PaymentsPage() {
 
 	if (isPending) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -119,7 +135,11 @@ export default function PaymentsPage() {
 
 	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
@@ -128,9 +148,15 @@ export default function PaymentsPage() {
 	}
 
 	const payments = paymentsQuery.data ?? []
+	const selectedPayment =
+		selectedId !== null ? payments.find(payment => payment.id === selectedId) : null
+	const detail = detailQuery.data ?? selectedPayment
 	const postedCount = payments.filter(payment => payment.status === "posted").length
 	const reversedCount = payments.filter(payment => payment.status === "reversed").length
-	const totalApplied = payments.reduce((sum, payment) => sum + parseNumeric(payment.amountApplied), 0)
+	const totalApplied = payments.reduce(
+		(sum, payment) => sum + parseNumeric(payment.amountApplied),
+		0
+	)
 	const totalChange = payments.reduce((sum, payment) => sum + parseNumeric(payment.changeAmount), 0)
 
 	async function handleCreate() {
@@ -222,7 +248,7 @@ export default function PaymentsPage() {
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
 							/>
-							<Button type="button" onClick={() => setIsCreateOpen(prev => !prev)}>
+							<Button type="button" onClick={() => setIsCreateOpen(true)}>
 								Add Payments
 							</Button>
 						</div>
@@ -231,7 +257,7 @@ export default function PaymentsPage() {
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-[1220px] text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Payment</th>
 									<th className="px-3 py-2 font-semibold">Sale / Invoice Ref</th>
 									<th className="px-3 py-2 font-semibold">Customer</th>
@@ -252,7 +278,9 @@ export default function PaymentsPage() {
 									<tr key={payment.id} className="border-b last:border-0">
 										<td className="px-3 py-3 align-top">
 											<div className="font-medium">{payment.paymentCode}</div>
-											<div className="text-muted-foreground text-xs">{formatDateTime(payment.createdAt)}</div>
+											<div className="text-muted-foreground text-xs">
+												{formatDateTime(payment.createdAt)}
+											</div>
 										</td>
 										<td className="px-3 py-3 align-top">
 											<div>{payment.saleReference}</div>
@@ -260,16 +288,24 @@ export default function PaymentsPage() {
 										</td>
 										<td className="px-3 py-3 align-top">
 											<div>{payment.customerName ?? "-"}</div>
-											<div className="text-muted-foreground text-xs">ID {payment.customerId ?? "-"}</div>
+											<div className="text-muted-foreground text-xs">
+												ID {payment.customerId ?? "-"}
+											</div>
 										</td>
 										<td className="px-3 py-3 align-top">{payment.tenderType}</td>
-										<td className="px-3 py-3 align-top">{formatCurrency(payment.amountTendered)}</td>
+										<td className="px-3 py-3 align-top">
+											{formatCurrency(payment.amountTendered)}
+										</td>
 										<td className="px-3 py-3 align-top">{formatCurrency(payment.amountApplied)}</td>
 										<td className="px-3 py-3 align-top">{formatCurrency(payment.changeAmount)}</td>
-										<td className="px-3 py-3 align-top">{formatCurrency(payment.balanceDueAfter)}</td>
+										<td className="px-3 py-3 align-top">
+											{formatCurrency(payment.balanceDueAfter)}
+										</td>
 										<td className="px-3 py-3 align-top">
 											<div>{payment.bankName ?? "-"}</div>
-											<div className="text-muted-foreground text-xs">{payment.referenceNo ?? "-"}</div>
+											<div className="text-muted-foreground text-xs">
+												{payment.referenceNo ?? "-"}
+											</div>
 										</td>
 										<td className="px-3 py-3 align-top">
 											<div>Terminal {payment.terminalId}</div>
@@ -277,27 +313,27 @@ export default function PaymentsPage() {
 										</td>
 										<td className="px-3 py-3 align-top">{payment.reconciliationStatus}</td>
 										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}>
+											<span
+												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
+											>
 												{payment.status}
 											</span>
 										</td>
-										<td className="px-3 py-3 align-top">
-											<div className="flex flex-wrap gap-2">
-												<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(payment.id)}>
-													View
-												</Button>
-												{payment.status === "posted" ? (
-													<Button
-														type="button"
-														size="sm"
-														variant="outline"
-														onClick={() => handleReverse(payment.id)}
-														disabled={reverseMutation.isPending}
-													>
-														Reverse
-													</Button>
-												) : null}
-											</div>
+										<td className="px-3 py-3 text-right align-top">
+											<DataTableRowActions
+												row={payment}
+												onView={row => setSelectedId(row.id)}
+												customActions={
+													payment.status === "posted"
+														? [
+																{
+																	label: "Reverse",
+																	onClick: row => handleReverse(row.id),
+																},
+															]
+														: []
+												}
+											/>
 										</td>
 									</tr>
 								))}
@@ -313,40 +349,58 @@ export default function PaymentsPage() {
 					</div>
 				</div>
 
-				{isCreateOpen ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Record Payment</h3>
+				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>Record Payment</DialogTitle>
+							<DialogDescription>
+								Add a payment and apply it to a sales invoice or official receipt.
+							</DialogDescription>
+						</DialogHeader>
 						<div className="mt-3 grid gap-3 md:grid-cols-3">
 							<Input
 								value={formState.salesInvoiceId}
-								onChange={event => setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
+								}
 								placeholder="Sales Invoice ID"
 							/>
 							<Input
 								value={formState.tenderType}
 								onChange={event =>
-									setFormState(prev => ({ ...prev, tenderType: event.target.value as FormState["tenderType"] }))
+									setFormState(prev => ({
+										...prev,
+										tenderType: event.target.value as FormState["tenderType"],
+									}))
 								}
 								placeholder={`Tender Type (${tenderTypes.join(", ")})`}
 							/>
 							<Input
 								value={formState.amountTendered}
-								onChange={event => setFormState(prev => ({ ...prev, amountTendered: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, amountTendered: event.target.value }))
+								}
 								placeholder="Amount Tendered"
 							/>
 							<Input
 								value={formState.amountApplied}
-								onChange={event => setFormState(prev => ({ ...prev, amountApplied: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, amountApplied: event.target.value }))
+								}
 								placeholder="Amount Applied (optional)"
 							/>
 							<Input
 								value={formState.referenceNo}
-								onChange={event => setFormState(prev => ({ ...prev, referenceNo: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, referenceNo: event.target.value }))
+								}
 								placeholder="Bank/Reference Number"
 							/>
 							<Input
 								value={formState.bankName}
-								onChange={event => setFormState(prev => ({ ...prev, bankName: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, bankName: event.target.value }))
+								}
 								placeholder="Bank / Provider"
 							/>
 							<Input
@@ -356,48 +410,53 @@ export default function PaymentsPage() {
 							/>
 						</div>
 						{formError ? <div className="mt-3 text-sm text-rose-600">{formError}</div> : null}
-						<div className="mt-4 flex flex-wrap gap-2">
-							<Button type="button" onClick={handleCreate} disabled={createMutation.isPending}>
-								Create Payment
-							</Button>
+						<DialogFooter className="mt-4">
 							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
 								Cancel
 							</Button>
-						</div>
-					</div>
-				) : null}
-
-				{selectedId ? (
-					<div className="rounded-lg border bg-white p-4">
-						<div className="flex items-center justify-between">
-							<h3 className="text-sm font-semibold">Payment Detail</h3>
-							<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(null)}>
-								Close
+							<Button type="button" onClick={handleCreate} disabled={createMutation.isPending}>
+								Create Payment
 							</Button>
-						</div>
-						{detailQuery.isLoading ? <div className="text-muted-foreground mt-3 text-sm">Loading...</div> : null}
-						{detailQuery.data ? (
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+
+				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>Payment Detail</DialogTitle>
+							<DialogDescription>View the selected payment record.</DialogDescription>
+						</DialogHeader>
+						{detailQuery.isLoading && !detail ? (
+							<div className="text-muted-foreground mt-3 text-sm">Loading...</div>
+						) : null}
+						{detail ? (
 							<div className="mt-3 grid gap-2 text-sm md:grid-cols-2">
-								<div>Payment Code: {detailQuery.data.paymentCode}</div>
-								<div>Status: {detailQuery.data.status}</div>
-								<div>Sale Ref: {detailQuery.data.saleReference}</div>
-								<div>Receipt No: {detailQuery.data.receiptNo}</div>
-								<div>Tender Type: {detailQuery.data.tenderType}</div>
-								<div>Reconciliation: {detailQuery.data.reconciliationStatus}</div>
-								<div>Amount Tendered: {formatCurrency(detailQuery.data.amountTendered)}</div>
-								<div>Amount Applied: {formatCurrency(detailQuery.data.amountApplied)}</div>
-								<div>Change: {formatCurrency(detailQuery.data.changeAmount)}</div>
-								<div>Balance Due: {formatCurrency(detailQuery.data.balanceDueAfter)}</div>
-								<div>Reference: {detailQuery.data.referenceNo ?? "-"}</div>
-								<div>Bank: {detailQuery.data.bankName ?? "-"}</div>
-								<div>Terminal: {detailQuery.data.terminalId}</div>
-								<div>Branch: {detailQuery.data.branchId}</div>
-								<div>Created At: {formatDateTime(detailQuery.data.createdAt)}</div>
-								<div>Notes: {detailQuery.data.notes ?? "-"}</div>
+								<div>Payment Code: {detail.paymentCode}</div>
+								<div>Status: {detail.status}</div>
+								<div>Sale Ref: {detail.saleReference}</div>
+								<div>Receipt No: {detail.receiptNo}</div>
+								<div>Tender Type: {detail.tenderType}</div>
+								<div>Reconciliation: {detail.reconciliationStatus}</div>
+								<div>Amount Tendered: {formatCurrency(detail.amountTendered)}</div>
+								<div>Amount Applied: {formatCurrency(detail.amountApplied)}</div>
+								<div>Change: {formatCurrency(detail.changeAmount)}</div>
+								<div>Balance Due: {formatCurrency(detail.balanceDueAfter)}</div>
+								<div>Reference: {detail.referenceNo ?? "-"}</div>
+								<div>Bank: {detail.bankName ?? "-"}</div>
+								<div>Terminal: {detail.terminalId}</div>
+								<div>Branch: {detail.branchId}</div>
+								<div>Created At: {formatDateTime(detail.createdAt)}</div>
+								<div>Notes: {detail.notes ?? "-"}</div>
 							</div>
 						) : null}
-					</div>
-				) : null}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
+								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</PsmsModulePage>
 	)

@@ -2,12 +2,25 @@
 
 import { useMemo, useState } from "react"
 
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
+import { authClient } from "@/services/better-auth/auth-client"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingCategorySlug,
+} from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useApproveRefundTransactionMutation,
@@ -17,7 +30,6 @@ import {
 	useRejectRefundTransactionMutation,
 	useRequestRefundTransactionMutation,
 } from "@/features/refund-transactions/api/use-refund-transactions"
-import { authClient } from "@/services/better-auth/auth-client"
 
 const moduleSlug = "refund-transactions"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -110,7 +122,11 @@ export default function RefundTransactionsPage() {
 
 	if (isPending) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -118,7 +134,11 @@ export default function RefundTransactionsPage() {
 
 	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
@@ -144,8 +164,15 @@ export default function RefundTransactionsPage() {
 		linkedReturnRef: row.refundLink ?? null,
 		requestedById: null,
 		approvedById: row.approver ?? null,
-		approvalStatus: (String(row.status || "pending").toLowerCase() as "pending" | "approved" | "rejected" | "posted"),
-		postingStatus: String(row.status || "").toLowerCase() === "posted" ? ("posted" as const) : ("unposted" as const),
+		approvalStatus: String(row.status || "pending").toLowerCase() as
+			| "pending"
+			| "approved"
+			| "rejected"
+			| "posted",
+		postingStatus:
+			String(row.status || "").toLowerCase() === "posted"
+				? ("posted" as const)
+				: ("unposted" as const),
 		reversalJournalEntryId: null,
 		reversalJournalRef: null,
 		originalNetAmount: String(row.grossRefund ?? "0"),
@@ -156,6 +183,8 @@ export default function RefundTransactionsPage() {
 	}))
 
 	const rows = liveRefunds.length > 0 ? liveRefunds : fallbackRows
+	const selectedRefund = selectedId !== null ? rows.find(item => item.id === selectedId) : null
+	const detail = detailQuery.data ?? selectedRefund
 	const pendingCount = rows.filter(item => item.approvalStatus === "pending").length
 	const approvedCount = rows.filter(item => item.approvalStatus === "approved").length
 	const rejectedCount = rows.filter(item => item.approvalStatus === "rejected").length
@@ -165,7 +194,9 @@ export default function RefundTransactionsPage() {
 		setFormError(null)
 		const salesInvoiceId = Number(formState.salesInvoiceId)
 		const refundAmount = Number(formState.refundAmount)
-		const outputVatAmount = formState.outputVatAmount.trim().length ? Number(formState.outputVatAmount) : undefined
+		const outputVatAmount = formState.outputVatAmount.trim().length
+			? Number(formState.outputVatAmount)
+			: undefined
 
 		if (!Number.isInteger(salesInvoiceId) || salesInvoiceId <= 0) {
 			setFormError("Original sale is required.")
@@ -183,7 +214,10 @@ export default function RefundTransactionsPage() {
 			setFormError("Refund method is invalid.")
 			return
 		}
-		if (outputVatAmount !== undefined && (!Number.isFinite(outputVatAmount) || outputVatAmount < 0)) {
+		if (
+			outputVatAmount !== undefined &&
+			(!Number.isFinite(outputVatAmount) || outputVatAmount < 0)
+		) {
 			setFormError("VAT reversal must be zero or positive.")
 			return
 		}
@@ -258,7 +292,7 @@ export default function RefundTransactionsPage() {
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
 							/>
-							<Button type="button" onClick={() => setIsCreateOpen(prev => !prev)}>
+							<Button type="button" onClick={() => setIsCreateOpen(true)}>
 								Add Refund Transactions
 							</Button>
 						</div>
@@ -267,7 +301,7 @@ export default function RefundTransactionsPage() {
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-[1480px] text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Refund Ref</th>
 									<th className="px-3 py-2 font-semibold">Original OR/SI</th>
 									<th className="px-3 py-2 font-semibold">Customer</th>
@@ -290,7 +324,9 @@ export default function RefundTransactionsPage() {
 										<tr key={item.id} className="border-b last:border-0">
 											<td className="px-3 py-3 align-top">
 												<div className="font-medium">{item.refundNo}</div>
-												<div className="text-muted-foreground text-xs">Invoice #{item.salesInvoiceId}</div>
+												<div className="text-muted-foreground text-xs">
+													Invoice #{item.salesInvoiceId}
+												</div>
 											</td>
 											<td className="px-3 py-3 align-top">{item.originalReceiptNo}</td>
 											<td className="px-3 py-3 align-top">{item.customerName ?? "-"}</td>
@@ -301,54 +337,54 @@ export default function RefundTransactionsPage() {
 											<td className="px-3 py-3 align-top">{item.refundReason}</td>
 											<td className="px-3 py-3 align-top">{item.refundMethod}</td>
 											<td className="px-3 py-3 align-top">{formatCurrency(item.refundAmount)}</td>
-											<td className="px-3 py-3 align-top">{formatCurrency(item.outputVatAmount)}</td>
-											<td className="px-3 py-3 align-top">{formatCurrency(item.tenderReversalAmount)}</td>
+											<td className="px-3 py-3 align-top">
+												{formatCurrency(item.outputVatAmount)}
+											</td>
+											<td className="px-3 py-3 align-top">
+												{formatCurrency(item.tenderReversalAmount)}
+											</td>
 											<td className="px-3 py-3 align-top">{item.linkedReturnRef ?? "-"}</td>
 											<td className="px-3 py-3 align-top">
-												<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.approvalStatus)}`}>
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.approvalStatus)}`}
+												>
 													{item.approvalStatus}
 												</span>
 											</td>
 											<td className="px-3 py-3 align-top">{item.postingStatus}</td>
-											<td className="px-3 py-3 align-top">
-												<div className="flex flex-wrap gap-2">
-													<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(item.id)}>
-														View
-													</Button>
-													{isLive && item.approvalStatus === "pending" ? (
-														<>
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => approveMutation.mutate({ id: item.id })}
-																disabled={approveMutation.isPending}
-															>
-																Approve
-															</Button>
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => rejectMutation.mutate({ id: item.id, reason: "Rejected from UI" })}
-																disabled={rejectMutation.isPending}
-															>
-																Reject
-															</Button>
-														</>
-													) : null}
-													{isLive && item.approvalStatus === "approved" ? (
-														<Button
-															type="button"
-															size="sm"
-															variant="outline"
-															onClick={() => postMutation.mutate({ id: item.id })}
-															disabled={postMutation.isPending}
-														>
-															Post
-														</Button>
-													) : null}
-												</div>
+											<td className="px-3 py-3 text-right align-top">
+												<DataTableRowActions
+													row={item}
+													onView={row => setSelectedId(row.id)}
+													customActions={[
+														...(isLive && item.approvalStatus === "pending"
+															? [
+																	{
+																		label: "Approve",
+																		onClick: (row: typeof item) =>
+																			approveMutation.mutate({ id: row.id }),
+																	},
+																	{
+																		label: "Reject",
+																		onClick: (row: typeof item) =>
+																			rejectMutation.mutate({
+																				id: row.id,
+																				reason: "Rejected from UI",
+																			}),
+																	},
+																]
+															: []),
+														...(isLive && item.approvalStatus === "approved"
+															? [
+																	{
+																		label: "Post",
+																		onClick: (row: typeof item) =>
+																			postMutation.mutate({ id: row.id }),
+																	},
+																]
+															: []),
+													]}
+												/>
 											</td>
 										</tr>
 									)
@@ -365,38 +401,55 @@ export default function RefundTransactionsPage() {
 					</div>
 				</div>
 
-				{isCreateOpen ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Request Refund Transaction</h3>
+				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>Request Refund Transaction</DialogTitle>
+							<DialogDescription>
+								Create a refund request and route it through approval and posting.
+							</DialogDescription>
+						</DialogHeader>
 						<div className="mt-3 grid gap-3 md:grid-cols-4">
 							<Input
 								value={formState.salesInvoiceId}
-								onChange={event => setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
+								}
 								placeholder="Sales Invoice ID"
 							/>
 							<Input
 								value={formState.refundReason}
-								onChange={event => setFormState(prev => ({ ...prev, refundReason: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, refundReason: event.target.value }))
+								}
 								placeholder="Refund Reason"
 							/>
 							<Input
 								value={formState.refundMethod}
-								onChange={event => setFormState(prev => ({ ...prev, refundMethod: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, refundMethod: event.target.value }))
+								}
 								placeholder="Refund Method (cash, card, ewallet, bank_transfer, check, credit)"
 							/>
 							<Input
 								value={formState.refundAmount}
-								onChange={event => setFormState(prev => ({ ...prev, refundAmount: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, refundAmount: event.target.value }))
+								}
 								placeholder="Refund Amount"
 							/>
 							<Input
 								value={formState.outputVatAmount}
-								onChange={event => setFormState(prev => ({ ...prev, outputVatAmount: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, outputVatAmount: event.target.value }))
+								}
 								placeholder="VAT Reversal (optional)"
 							/>
 							<Input
 								value={formState.linkedReturnRef}
-								onChange={event => setFormState(prev => ({ ...prev, linkedReturnRef: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, linkedReturnRef: event.target.value }))
+								}
 								placeholder="Linked Return Ref (optional)"
 							/>
 							<Input
@@ -406,72 +459,85 @@ export default function RefundTransactionsPage() {
 							/>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
-						<div className="mt-3">
+						<DialogFooter className="mt-3">
+							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+								Cancel
+							</Button>
 							<Button type="button" onClick={handleRequest} disabled={requestMutation.isPending}>
 								Create Refund Request
 							</Button>
-						</div>
-					</div>
-				) : null}
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 
-				{selectedId ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">Refund Transaction Detail</h3>
-						{detailQuery.isLoading ? <p className="text-muted-foreground mt-2 text-sm">Loading detail...</p> : null}
-						{detailQuery.data ? (
+				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+						<DialogHeader>
+							<DialogTitle>Refund Transaction Detail</DialogTitle>
+							<DialogDescription>View the selected refund transaction record.</DialogDescription>
+						</DialogHeader>
+						{detailQuery.isLoading && !detail ? (
+							<p className="text-muted-foreground mt-2 text-sm">Loading detail...</p>
+						) : null}
+						{detail ? (
 							<div className="mt-3 grid gap-3 md:grid-cols-4">
 								<div>
 									<div className="text-muted-foreground text-xs">Refund Reference</div>
-									<div className="font-medium">{detailQuery.data.refundNo}</div>
+									<div className="font-medium">{detail.refundNo}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Original Receipt</div>
-									<div className="font-medium">{detailQuery.data.originalReceiptNo}</div>
+									<div className="font-medium">{detail.originalReceiptNo}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Refund Method</div>
-									<div className="font-medium">{detailQuery.data.refundMethod}</div>
+									<div className="font-medium">{detail.refundMethod}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Linked Return</div>
-									<div className="font-medium">{detailQuery.data.linkedReturnRef ?? "-"}</div>
+									<div className="font-medium">{detail.linkedReturnRef ?? "-"}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Approval Status</div>
-									<div className="font-medium">{detailQuery.data.approvalStatus}</div>
+									<div className="font-medium">{detail.approvalStatus}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Posting Status</div>
-									<div className="font-medium">{detailQuery.data.postingStatus}</div>
+									<div className="font-medium">{detail.postingStatus}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Refunded At</div>
-									<div className="font-medium">{formatDateTime(detailQuery.data.refundedAt)}</div>
+									<div className="font-medium">{formatDateTime(detail.refundedAt)}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Reversal Journal Ref</div>
-									<div className="font-medium">{detailQuery.data.reversalJournalRef ?? "-"}</div>
+									<div className="font-medium">{detail.reversalJournalRef ?? "-"}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Refund Amount</div>
-									<div className="font-medium">{formatCurrency(detailQuery.data.refundAmount)}</div>
+									<div className="font-medium">{formatCurrency(detail.refundAmount)}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">VAT Reversal</div>
-									<div className="font-medium">{formatCurrency(detailQuery.data.outputVatAmount)}</div>
+									<div className="font-medium">{formatCurrency(detail.outputVatAmount)}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Tender Reversal</div>
-									<div className="font-medium">{formatCurrency(detailQuery.data.tenderReversalAmount)}</div>
+									<div className="font-medium">{formatCurrency(detail.tenderReversalAmount)}</div>
 								</div>
 								<div>
 									<div className="text-muted-foreground text-xs">Refundable Balance</div>
-									<div className="font-medium">{formatCurrency(detailQuery.data.refundableBalance)}</div>
+									<div className="font-medium">{formatCurrency(detail.refundableBalance)}</div>
 								</div>
 							</div>
 						) : null}
-					</div>
-				) : null}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
+								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</PsmsModulePage>
 	)

@@ -2,9 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react"
 
+import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -119,6 +128,9 @@ export default function DiscountsPage() {
 	const reverseMutation = useReverseDiscountMutation()
 
 	const discounts = discountsQuery.data ?? []
+	const selectedDiscount =
+		selectedId !== null ? discounts.find(discount => discount.id === selectedId) : null
+	const detail = detailQuery.data ?? selectedDiscount
 
 	useEffect(() => {
 		if (formState.salesInvoiceId) return
@@ -152,7 +164,11 @@ export default function DiscountsPage() {
 
 	if (isPending) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -160,7 +176,11 @@ export default function DiscountsPage() {
 
 	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
@@ -332,7 +352,7 @@ export default function DiscountsPage() {
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-[1100px] text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Discount Code</th>
 									<th className="px-3 py-2 font-semibold">Type</th>
 									<th className="px-3 py-2 font-semibold">Sale Ref</th>
@@ -349,11 +369,15 @@ export default function DiscountsPage() {
 									<tr key={discount.id} className="border-b last:border-0">
 										<td className="px-3 py-3 align-top">
 											<div className="font-medium">{discount.discountCode}</div>
-											<div className="text-muted-foreground text-xs">{formatDateTime(discount.createdAt)}</div>
+											<div className="text-muted-foreground text-xs">
+												{formatDateTime(discount.createdAt)}
+											</div>
 										</td>
 										<td className="px-3 py-3 align-top">
 											<div>{discount.discountType}</div>
-											<div className="text-muted-foreground text-xs">{discount.statutoryCategory ?? "non-statutory"}</div>
+											<div className="text-muted-foreground text-xs">
+												{discount.statutoryCategory ?? "non-statutory"}
+											</div>
 										</td>
 										<td className="px-3 py-3 align-top">
 											<div>{discount.saleReference}</div>
@@ -361,40 +385,52 @@ export default function DiscountsPage() {
 										</td>
 										<td className="px-3 py-3 align-top">
 											<div>{discount.customerName ?? "-"}</div>
-											<div className="text-muted-foreground text-xs">ID {discount.customerId ?? "-"}</div>
+											<div className="text-muted-foreground text-xs">
+												ID {discount.customerId ?? "-"}
+											</div>
 										</td>
 										<td className="px-3 py-3 align-top">{discount.rate}</td>
 										<td className="px-3 py-3 align-top">{formatCurrency(discount.amount)}</td>
 										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(discount.status)}`}>
+											<span
+												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(discount.status)}`}
+											>
 												{discount.status}
 											</span>
 										</td>
 										<td className="px-3 py-3 align-top">{discount.approvalReference ?? "-"}</td>
-										<td className="px-3 py-3 align-top">
-											<div className="flex flex-wrap gap-2">
-												<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(discount.id)}>
-													View
-												</Button>
-												{discount.status === "pending_approval" ? (
-													<>
-														<Button type="button" size="sm" onClick={() => handleApprove(discount.id)} disabled={approveMutation.isPending}>
-															Approve
-														</Button>
-														<Button type="button" size="sm" variant="outline" onClick={() => openEditModal(discount.id)}>
-															Edit
-														</Button>
-														<Button type="button" size="sm" variant="outline" onClick={() => handleReject(discount.id)} disabled={rejectMutation.isPending}>
-															Reject
-														</Button>
-													</>
-												) : null}
-												{discount.status === "applied" ? (
-													<Button type="button" size="sm" variant="outline" onClick={() => handleReverse(discount.id)} disabled={reverseMutation.isPending}>
-														Reverse
-													</Button>
-												) : null}
-											</div>
+										<td className="px-3 py-3 text-right align-top">
+											<DataTableRowActions
+												row={discount}
+												onView={row => setSelectedId(row.id)}
+												onEdit={
+													discount.status === "pending_approval"
+														? row => openEditModal(row.id)
+														: undefined
+												}
+												customActions={[
+													...(discount.status === "pending_approval"
+														? [
+																{
+																	label: "Approve",
+																	onClick: (row: typeof discount) => handleApprove(row.id),
+																},
+																{
+																	label: "Reject",
+																	onClick: (row: typeof discount) => handleReject(row.id),
+																},
+															]
+														: []),
+													...(discount.status === "applied"
+														? [
+																{
+																	label: "Reverse",
+																	onClick: (row: typeof discount) => handleReverse(row.id),
+																},
+															]
+														: []),
+												]}
+											/>
 										</td>
 									</tr>
 								))}
@@ -410,20 +446,32 @@ export default function DiscountsPage() {
 					</div>
 				</div>
 
-				{isModalOpen ? (
-					<div className="rounded-lg border bg-white p-4">
-						<h3 className="text-sm font-semibold">{editingId ? "Edit Discount" : "Create Discount"}</h3>
+				<Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>{editingId ? "Edit Discount" : "Create Discount"}</DialogTitle>
+							<DialogDescription>
+								{editingId
+									? "Update the selected discount details."
+									: "Create a discount and route it through approval when required."}
+							</DialogDescription>
+						</DialogHeader>
 						<div className="mt-3 grid gap-3 md:grid-cols-3">
 							<Input
 								value={formState.salesInvoiceId}
-								onChange={event => setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
+								}
 								placeholder="Sales Invoice ID"
 								disabled={Boolean(editingId)}
 							/>
 							<Input
 								value={formState.discountType}
 								onChange={event =>
-									setFormState(prev => ({ ...prev, discountType: event.target.value as FormState["discountType"] }))
+									setFormState(prev => ({
+										...prev,
+										discountType: event.target.value as FormState["discountType"],
+									}))
 								}
 								placeholder={`Discount Type (${discountTypeOptions.join(", ")})`}
 								disabled={Boolean(editingId)}
@@ -440,17 +488,23 @@ export default function DiscountsPage() {
 							/>
 							<Input
 								value={formState.beneficiaryName}
-								onChange={event => setFormState(prev => ({ ...prev, beneficiaryName: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, beneficiaryName: event.target.value }))
+								}
 								placeholder="Beneficiary Name"
 							/>
 							<Input
 								value={formState.beneficiaryIdNo}
-								onChange={event => setFormState(prev => ({ ...prev, beneficiaryIdNo: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, beneficiaryIdNo: event.target.value }))
+								}
 								placeholder="Beneficiary ID/Reference"
 							/>
 							<Input
 								value={formState.referenceNo}
-								onChange={event => setFormState(prev => ({ ...prev, referenceNo: event.target.value }))}
+								onChange={event =>
+									setFormState(prev => ({ ...prev, referenceNo: event.target.value }))
+								}
 								placeholder="Approval/Reference No"
 							/>
 							<Input
@@ -462,7 +516,10 @@ export default function DiscountsPage() {
 
 						{formError ? <div className="mt-3 text-sm text-rose-600">{formError}</div> : null}
 
-						<div className="mt-4 flex flex-wrap gap-2">
+						<DialogFooter className="mt-4">
+							<Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
+								Cancel
+							</Button>
 							<Button
 								type="button"
 								onClick={handleSubmit}
@@ -470,42 +527,44 @@ export default function DiscountsPage() {
 							>
 								{editingId ? "Update Discount" : "Create Discount"}
 							</Button>
-							<Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
-								Cancel
-							</Button>
-						</div>
-					</div>
-				) : null}
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 
-				{selectedId ? (
-					<div className="rounded-lg border bg-white p-4">
-						<div className="flex items-center justify-between">
-							<h3 className="text-sm font-semibold">Discount Detail</h3>
-							<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(null)}>
-								Close
-							</Button>
-						</div>
-						{detailQuery.isLoading ? <div className="text-muted-foreground mt-3 text-sm">Loading details...</div> : null}
-						{detailQuery.data ? (
+				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>Discount Detail</DialogTitle>
+							<DialogDescription>View the selected discount record.</DialogDescription>
+						</DialogHeader>
+						{detailQuery.isLoading && !detail ? (
+							<div className="text-muted-foreground mt-3 text-sm">Loading details...</div>
+						) : null}
+						{detail ? (
 							<div className="mt-3 grid gap-2 text-sm md:grid-cols-2">
-								<div>Discount Code: {detailQuery.data.discountCode}</div>
-								<div>Status: {detailQuery.data.status}</div>
-								<div>Sale Reference: {detailQuery.data.saleReference}</div>
-								<div>Receipt No: {detailQuery.data.receiptNo}</div>
-								<div>Discount Type: {detailQuery.data.discountType}</div>
-								<div>Statutory Category: {detailQuery.data.statutoryCategory ?? "-"}</div>
-								<div>Rate: {detailQuery.data.rate}</div>
-								<div>Amount: {formatCurrency(detailQuery.data.amount)}</div>
-								<div>VAT Impact: {formatCurrency(detailQuery.data.vatImpactAmount)}</div>
-								<div>Customer: {detailQuery.data.customerName ?? "-"}</div>
-								<div>Reference No: {detailQuery.data.referenceNo ?? "-"}</div>
-								<div>Approval Ref: {detailQuery.data.approvalReference ?? "-"}</div>
-								<div>Posted Lock: {detailQuery.data.isPostedLocked ? "Locked" : "Editable"}</div>
-								<div>Created At: {formatDateTime(detailQuery.data.createdAt)}</div>
+								<div>Discount Code: {detail.discountCode}</div>
+								<div>Status: {detail.status}</div>
+								<div>Sale Reference: {detail.saleReference}</div>
+								<div>Receipt No: {detail.receiptNo}</div>
+								<div>Discount Type: {detail.discountType}</div>
+								<div>Statutory Category: {detail.statutoryCategory ?? "-"}</div>
+								<div>Rate: {detail.rate}</div>
+								<div>Amount: {formatCurrency(detail.amount)}</div>
+								<div>VAT Impact: {formatCurrency(detail.vatImpactAmount)}</div>
+								<div>Customer: {detail.customerName ?? "-"}</div>
+								<div>Reference No: {detail.referenceNo ?? "-"}</div>
+								<div>Approval Ref: {detail.approvalReference ?? "-"}</div>
+								<div>Posted Lock: {detail.isPostedLocked ? "Locked" : "Editable"}</div>
+								<div>Created At: {formatDateTime(detail.createdAt)}</div>
 							</div>
 						) : null}
-					</div>
-				) : null}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
+								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</PsmsModulePage>
 	)
