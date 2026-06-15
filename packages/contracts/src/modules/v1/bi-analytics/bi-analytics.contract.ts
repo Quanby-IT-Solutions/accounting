@@ -4,6 +4,7 @@ import { z } from "zod"
 import {
 	BiAnnotationIdSchema,
 	BiAnnotationSchema,
+	BiDashboardExportSchema,
 	BiDashboardSchema,
 	BiDashboardWidgetIdSchema,
 	BiDashboardWidgetSchema,
@@ -13,6 +14,7 @@ import {
 	CreateBiAnnotationSchema,
 	CreateBiDashboardWidgetSchema,
 	CreateBiKpiSchema,
+	ExportBiDashboardSchema,
 	GetBiDashboardSchema,
 	ListBiAnnotationsSchema,
 	ListBiDashboardWidgetsSchema,
@@ -34,6 +36,15 @@ export const biDashboardContract = {
 		})
 		.input(GetBiDashboardSchema.optional())
 		.output(BiDashboardSchema),
+	export: oc
+		.route({
+			method: "POST",
+			path: "/bi-analytics/dashboard/export",
+			summary: "Record a BI dashboard export",
+			tags: [BI_ANALYTICS_TAG],
+		})
+		.input(ExportBiDashboardSchema)
+		.output(BiDashboardExportSchema),
 } as const
 
 export const biDashboardWidgetsContract = {

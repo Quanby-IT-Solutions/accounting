@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import Link from "next/link"
+import { useMemo, useState } from "react"
 import {
 	Calendar03Icon,
 	CheckListIcon,
@@ -12,6 +13,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { format } from "date-fns"
+import { toast } from "sonner"
 
 import type { AppCapability } from "@repo/contracts"
 
@@ -29,15 +31,34 @@ import { CreateRecordModal } from "@/features/gam/components/create-record-modal
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
-import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
+import {
+	useArchiveTaskManagerTaskMutation,
+	useCreateTaskManagerTaskMutation,
+	useCreateTaskManagerTemplateMutation,
+	useDeleteTaskManagerTemplateMutation,
+	useTaskManagerTasksQuery,
+	useTaskManagerTemplatesQuery,
+	useUpdateTaskManagerTaskMutation,
+	useUpdateTaskManagerTaskStatusMutation,
+	useUpdateTaskManagerTemplateMutation,
+	type TaskManagerTask,
+	type TaskManagerTemplate,
+} from "@/features/task-manager/api/use-task-manager"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type TaskPriority = "Low" | "Medium" | "High" | "Critical"
 
-export type TaskStatus = "Pending" | "In Progress" | "For Review" | "Completed" | "Cancelled"
+export type TaskStatus = "Open" | "In Progress" | "Blocked" | "Done" | "Cancelled" | "Archived"
 
 export type TaskCategory =
+	| "Setup Review"
+	| "Report Filing"
+	| "Reconciliation Follow-up"
+	| "Backup Review"
+	| "Overdue AR"
+	| "AP Discrepancy"
+	| "Tax Filing"
 	| "Budget Review"
 	| "Financial Report"
 	| "Approval"
@@ -47,7 +68,7 @@ export type TaskCategory =
 	| "Other"
 
 export type WorkflowTask = {
-	id: string
+	id: number
 	taskCode: string
 	title: string
 	category: TaskCategory
@@ -61,10 +82,17 @@ export type WorkflowTask = {
 	description: string
 	relatedModule: string
 	notes: string
+	sourceModule: string
+	sourceRecordId: string
+	sourceRecordLabel: string
+	sourceHref: string
+	checklistItems: TaskManagerTask["checklistItems"]
+	commentCount: number
+	isDueSoon: boolean
 }
 
 export type WorkflowTemplate = {
-	id: string
+	id: number
 	templateCode: string
 	templateName: string
 	category: TaskCategory
@@ -74,7 +102,7 @@ export type WorkflowTemplate = {
 	status: "Active" | "Inactive"
 }
 
-type TaskStatusFilter = "All" | TaskStatus | "Overdue"
+type TaskStatusFilter = "All" | TaskStatus | "Overdue" | "Due Soon"
 
 type ActiveTab = "tasks" | "templates"
 
@@ -104,6 +132,13 @@ type TemplateDraft = {
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const TASK_CATEGORIES: TaskCategory[] = [
+	"Setup Review",
+	"Report Filing",
+	"Reconciliation Follow-up",
+	"Backup Review",
+	"Overdue AR",
+	"AP Discrepancy",
+	"Tax Filing",
 	"Budget Review",
 	"Financial Report",
 	"Approval",
@@ -117,7 +152,7 @@ const TASK_PRIORITIES: TaskPriority[] = ["Low", "Medium", "High", "Critical"]
 
 // ─── Default Data ─────────────────────────────────────────────────────────────
 
-export const DEFAULT_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
+export const DEFAULT_WORKFLOW_TEMPLATES: Array<Record<string, unknown>> = [
 	{
 		id: "wtpl-001",
 		templateCode: "WTPL-BUDGET-01",
@@ -174,7 +209,7 @@ export const DEFAULT_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
 	},
 ]
 
-export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
+export const DEFAULT_WORKFLOW_TASKS: Array<Record<string, unknown>> = [
 	{
 		id: "task-001",
 		taskCode: "TASK-2026-0001",
@@ -448,41 +483,26 @@ export const DEFAULT_WORKFLOW_TASKS: WorkflowTask[] = [
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function isOverdue(task: WorkflowTask): boolean {
-	if (!task.deadline || task.status === "Completed" || task.status === "Cancelled") return false
+	if (!task.deadline || task.status === "Done" || task.status === "Cancelled" || task.status === "Archived") return false
 	const due = new Date(task.deadline)
 	return due < new Date()
-}
-
-function createTaskCode(tasks: WorkflowTask[]): string {
-	const highest = tasks.reduce((max, t) => {
-		const match = t.taskCode.match(/TASK-\d{4}-(\d+)/)
-		const n = match && match[1] ? parseInt(match[1], 10) : 0
-		return Math.max(max, n)
-	}, 0)
-	return `TASK-2026-${String(highest + 1).padStart(4, "0")}`
-}
-
-function createTplCode(templates: WorkflowTemplate[]): string {
-	const highest = templates.reduce((max, t) => {
-		const match = t.templateCode.match(/WTPL-\w+-(\d+)/)
-		const n = match && match[1] ? parseInt(match[1], 10) : 0
-		return Math.max(max, n)
-	}, 0)
-	return `WTPL-NEW-${String(highest + 1).padStart(2, "0")}`
 }
 
 function getStatusChipClass(status: TaskStatus | string) {
 	switch (status) {
 		case "Completed":
+		case "Done":
 			return "bg-emerald-100 text-emerald-700"
 		case "In Progress":
 			return "bg-sky-100 text-sky-700"
-		case "For Review":
+		case "Blocked":
 			return "bg-amber-100 text-amber-700"
-		case "Pending":
+		case "Open":
 			return "bg-slate-100 text-slate-600"
 		case "Cancelled":
 			return "bg-slate-200 text-slate-500 line-through"
+		case "Archived":
+			return "bg-zinc-100 text-zinc-500"
 		default:
 			return "bg-slate-100 text-slate-600"
 	}
@@ -504,6 +524,7 @@ function getPriorityChipClass(priority: TaskPriority) {
 function matchesFilter(task: WorkflowTask, filter: TaskStatusFilter): boolean {
 	if (filter === "All") return true
 	if (filter === "Overdue") return isOverdue(task)
+	if (filter === "Due Soon") return task.isDueSoon
 	return task.status === filter
 }
 
@@ -535,6 +556,54 @@ function createEmptyTemplateDraft(): TemplateDraft {
 		estimatedDays: "",
 		description: "",
 		status: "Active",
+	}
+}
+
+function formatBackendDate(value: string | null | undefined): string {
+	if (!value) return ""
+	const date = new Date(value)
+	return Number.isNaN(date.getTime()) ? "" : format(date, "MM/dd/yyyy")
+}
+
+function toWorkflowTask(task: TaskManagerTask): WorkflowTask {
+	const relatedModule = [task.sourceModule, task.sourceRecordLabel ?? task.sourceRecordId]
+		.filter(Boolean)
+		.join(" - ")
+	return {
+		id: task.id,
+		taskCode: task.taskCode,
+		title: task.title,
+		category: task.category,
+		assignedTo: task.assigneeName ?? task.assigneeId ?? "",
+		assignedBy: task.assignedByName ?? task.assignedById ?? "",
+		priority: task.priority,
+		status: task.status,
+		deadline: formatBackendDate(task.dueDate),
+		startDate: formatBackendDate(task.startDate),
+		completedDate: formatBackendDate(task.completedAt),
+		description: task.description ?? "",
+		relatedModule,
+		notes: task.notes ?? "",
+		sourceModule: task.sourceModule ?? "",
+		sourceRecordId: task.sourceRecordId ?? "",
+		sourceRecordLabel: task.sourceRecordLabel ?? "",
+		sourceHref: task.sourceHref ?? "",
+		checklistItems: task.checklistItems,
+		commentCount: task.commentCount,
+		isDueSoon: task.isDueSoon,
+	}
+}
+
+function toWorkflowTemplate(template: TaskManagerTemplate): WorkflowTemplate {
+	return {
+		id: template.id,
+		templateCode: template.templateCode,
+		templateName: template.templateName,
+		category: template.category,
+		defaultPriority: template.defaultPriority,
+		estimatedDays: template.estimatedDays,
+		description: template.description ?? "",
+		status: template.status,
 	}
 }
 
@@ -598,7 +667,7 @@ function TaskForm({
 	const activeTemplates = templates.filter(t => t.status === "Active")
 
 	function applyTemplate(templateId: string) {
-		const tpl = templates.find(t => t.id === templateId)
+		const tpl = templates.find(t => t.id === Number(templateId))
 		if (!tpl) return
 		setDraft(prev => ({
 			...prev,
@@ -984,35 +1053,31 @@ function TemplatePreview({ draft }: { draft: TemplateDraft }) {
 // ─── Main Workbench ───────────────────────────────────────────────────────────
 
 export default function TaskManagerPage() {
-	const { data: session } = authClient.useSession()
+	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const role = extractAppRoleOrDefault(session?.user)
+	const isEnabled = !isSessionLoading && Boolean(session?.user)
+	const tasksQuery = useTaskManagerTasksQuery({ includeArchived: true }, isEnabled)
+	const templatesQuery = useTaskManagerTemplatesQuery(undefined, isEnabled)
+	const createTaskMutation = useCreateTaskManagerTaskMutation()
+	const updateTaskMutation = useUpdateTaskManagerTaskMutation()
+	const updateTaskStatusMutation = useUpdateTaskManagerTaskStatusMutation()
+	const archiveTaskMutation = useArchiveTaskManagerTaskMutation()
+	const createTemplateMutation = useCreateTaskManagerTemplateMutation()
+	const updateTemplateMutation = useUpdateTaskManagerTemplateMutation()
+	const deleteTemplateMutation = useDeleteTaskManagerTemplateMutation()
 
-	const {
-		value: tasks,
-		setValue: setTasks,
-		isHydrating: tasksLoading,
-	} = useGamCollectionState<WorkflowTask[]>({
-		moduleKey: "accounting-task-manager",
-		collectionKey: "tasks",
-		initialValue: DEFAULT_WORKFLOW_TASKS,
-	})
-
-	const {
-		value: templates,
-		setValue: setTemplates,
-		isHydrating: templatesLoading,
-	} = useGamCollectionState<WorkflowTemplate[]>({
-		moduleKey: "accounting-task-manager",
-		collectionKey: "templates",
-		initialValue: DEFAULT_WORKFLOW_TEMPLATES,
-	})
+	const tasks = useMemo(() => (tasksQuery.data ?? []).map(toWorkflowTask), [tasksQuery.data])
+	const templates = useMemo(
+		() => (templatesQuery.data ?? []).map(toWorkflowTemplate),
+		[templatesQuery.data]
+	)
 
 	// ── Task modal state
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [isEditOpen, setIsEditOpen] = useState(false)
 	const [draft, setDraft] = useState<TaskDraft>(createEmptyTaskDraft)
 	const [editDraft, setEditDraft] = useState<TaskDraft>(createEmptyTaskDraft)
-	const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
+	const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
 	const [formError, setFormError] = useState<string | null>(null)
 
 	// ── Template modal state
@@ -1021,7 +1086,7 @@ export default function TaskManagerPage() {
 	const [templateDraft, setTemplateDraft] = useState<TemplateDraft>(createEmptyTemplateDraft)
 	const [editTemplateDraft, setEditTemplateDraft] =
 		useState<TemplateDraft>(createEmptyTemplateDraft)
-	const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null)
+	const [editingTemplateId, setEditingTemplateId] = useState<number | null>(null)
 	const [templateFormError, setTemplateFormError] = useState<string | null>(null)
 
 	// ── Tab & filter state
@@ -1031,24 +1096,10 @@ export default function TaskManagerPage() {
 	const [templatePage, setTemplatePage] = useState(1)
 	const PAGE_SIZE = 10
 
-	const isLoading = tasksLoading || templatesLoading
+	const isLoading = isSessionLoading || tasksQuery.isLoading || templatesQuery.isLoading
 
-	const hasSeededTasks = useRef(false)
-	const hasSeededTemplates = useRef(false)
 
 	// ── Seed defaults on first load (backend has no data yet)
-	useEffect(() => {
-		if (hasSeededTasks.current || tasksLoading || tasks.length > 0) return
-		hasSeededTasks.current = true
-		setTasks(DEFAULT_WORKFLOW_TASKS)
-	}, [tasksLoading, tasks.length, setTasks])
-
-	useEffect(() => {
-		if (hasSeededTemplates.current || templatesLoading || templates.length > 0) return
-		hasSeededTemplates.current = true
-		setTemplates(DEFAULT_WORKFLOW_TEMPLATES)
-	}, [templatesLoading, templates.length, setTemplates])
-
 	// ── Access check
 	if (!canAccessAnyCapability(role, ["workspace.accounting" as AppCapability])) {
 		return (
@@ -1066,7 +1117,7 @@ export default function TaskManagerPage() {
 	const totalTasks = tasks.length
 	const inProgressCount = tasks.filter(t => t.status === "In Progress").length
 	const overdueCount = tasks.filter(t => isOverdue(t)).length
-	const completedCount = tasks.filter(t => t.status === "Completed").length
+	const completedCount = tasks.filter(t => t.status === "Done").length
 
 	// ── Filtered tasks
 	const filteredTasks = tasks.filter(t => matchesFilter(t, statusFilter))
@@ -1079,35 +1130,31 @@ export default function TaskManagerPage() {
 	)
 
 	// ── Task handlers
-	function handleCreate() {
+	async function handleCreate() {
 		if (!draft.title.trim()) {
 			setFormError("Task title is required.")
 			return
 		}
-		if (!draft.assignedTo.trim()) {
-			setFormError("Assigned To is required.")
-			return
+		try {
+			await createTaskMutation.mutateAsync({
+				title: draft.title.trim(),
+				category: draft.category,
+				assigneeName: draft.assignedTo.trim() || undefined,
+				assignedByName: draft.assignedBy.trim() || undefined,
+				priority: draft.priority,
+				dueDate: draft.deadline || undefined,
+				startDate: draft.startDate || undefined,
+				description: draft.description.trim() || undefined,
+				sourceModule: draft.relatedModule.trim() || undefined,
+				notes: draft.notes.trim() || undefined,
+			})
+			setIsCreateOpen(false)
+			setDraft(createEmptyTaskDraft())
+			setFormError(null)
+			toast.success("Task created.")
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Failed to create task.")
 		}
-		const newTask: WorkflowTask = {
-			id: `task-${Date.now()}`,
-			taskCode: createTaskCode(tasks),
-			title: draft.title.trim(),
-			category: draft.category,
-			assignedTo: draft.assignedTo.trim(),
-			assignedBy: draft.assignedBy.trim(),
-			priority: draft.priority,
-			status: "Pending",
-			deadline: draft.deadline,
-			startDate: draft.startDate,
-			completedDate: "",
-			description: draft.description.trim(),
-			relatedModule: draft.relatedModule.trim(),
-			notes: draft.notes.trim(),
-		}
-		setTasks([...tasks, newTask])
-		setIsCreateOpen(false)
-		setDraft(createEmptyTaskDraft())
-		setFormError(null)
 	}
 
 	function openEdit(task: WorkflowTask) {
@@ -1127,85 +1174,101 @@ export default function TaskManagerPage() {
 		setIsEditOpen(true)
 	}
 
-	function handleEdit() {
+	async function handleEdit() {
 		if (!editDraft.title.trim()) {
 			setFormError("Task title is required.")
 			return
 		}
-		setTasks(
-			tasks.map(t =>
-				t.id === editingTaskId
-					? {
-							...t,
-							title: editDraft.title.trim(),
-							category: editDraft.category,
-							assignedTo: editDraft.assignedTo.trim(),
-							assignedBy: editDraft.assignedBy.trim(),
-							priority: editDraft.priority,
-							deadline: editDraft.deadline,
-							startDate: editDraft.startDate,
-							description: editDraft.description.trim(),
-							relatedModule: editDraft.relatedModule.trim(),
-							notes: editDraft.notes.trim(),
-						}
-					: t
-			)
-		)
-		setIsEditOpen(false)
-		setEditingTaskId(null)
-		setFormError(null)
+		if (!editingTaskId) return
+		try {
+			await updateTaskMutation.mutateAsync({
+				id: editingTaskId,
+				title: editDraft.title.trim(),
+				category: editDraft.category,
+				assigneeName: editDraft.assignedTo.trim() || undefined,
+				assignedByName: editDraft.assignedBy.trim() || undefined,
+				priority: editDraft.priority,
+				dueDate: editDraft.deadline || undefined,
+				startDate: editDraft.startDate || undefined,
+				description: editDraft.description.trim() || undefined,
+				sourceModule: editDraft.relatedModule.trim() || undefined,
+				notes: editDraft.notes.trim() || undefined,
+			})
+			setIsEditOpen(false)
+			setEditingTaskId(null)
+			setFormError(null)
+			toast.success("Task updated.")
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Failed to update task.")
+		}
 	}
 
-	function handleDelete(task: WorkflowTask) {
-		setTasks(tasks.filter(t => t.id !== task.id))
+	async function handleDelete(task: WorkflowTask) {
+		try {
+			await archiveTaskMutation.mutateAsync({ id: task.id })
+			toast.success("Task archived.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to archive task.")
+		}
 	}
 
-	function handleAdvanceStatus(task: WorkflowTask) {
+	async function handleAdvanceStatus(task: WorkflowTask) {
 		const next: Record<string, TaskStatus> = {
-			"Pending": "In Progress",
-			"In Progress": "For Review",
-			"For Review": "Completed",
+			"Open": "In Progress",
+			"In Progress": "Done",
+			"Blocked": "In Progress",
 		}
 		const nextStatus = next[task.status]
 		if (!nextStatus) return
-		setTasks(
-			tasks.map(t =>
-				t.id === task.id
-					? {
-							...t,
-							status: nextStatus,
-							completedDate:
-								nextStatus === "Completed" ? format(new Date(), "MM/dd/yyyy") : t.completedDate,
-						}
-					: t
-			)
-		)
+		try {
+			await updateTaskStatusMutation.mutateAsync({ id: task.id, status: nextStatus })
+			toast.success(`Task moved to ${nextStatus}.`)
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to update task status.")
+		}
 	}
 
-	function handleCancelTask(task: WorkflowTask) {
-		setTasks(tasks.map(t => (t.id === task.id ? { ...t, status: "Cancelled" } : t)))
+	async function handleCancelTask(task: WorkflowTask) {
+		try {
+			await updateTaskStatusMutation.mutateAsync({ id: task.id, status: "Cancelled" })
+			toast.success("Task cancelled.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to cancel task.")
+		}
+	}
+
+	async function handleBlockTask(task: WorkflowTask) {
+		try {
+			await updateTaskStatusMutation.mutateAsync({ id: task.id, status: "Blocked" })
+			toast.success("Task marked as blocked.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to block task.")
+		}
 	}
 
 	// ── Template handlers
-	function handleCreateTemplate() {
+	async function handleCreateTemplate() {
 		if (!templateDraft.templateName.trim()) {
 			setTemplateFormError("Template name is required.")
 			return
 		}
-		const newTemplate: WorkflowTemplate = {
-			id: `wtpl-${Date.now()}`,
-			templateCode: templateDraft.templateCode.trim() || createTplCode(templates),
-			templateName: templateDraft.templateName.trim(),
-			category: templateDraft.category,
-			defaultPriority: templateDraft.defaultPriority,
-			estimatedDays: parseInt(templateDraft.estimatedDays) || 1,
-			description: templateDraft.description.trim(),
-			status: templateDraft.status,
+		try {
+			await createTemplateMutation.mutateAsync({
+				templateCode: templateDraft.templateCode.trim() || undefined,
+				templateName: templateDraft.templateName.trim(),
+				category: templateDraft.category,
+				defaultPriority: templateDraft.defaultPriority,
+				estimatedDays: parseInt(templateDraft.estimatedDays) || 1,
+				description: templateDraft.description.trim() || undefined,
+				status: templateDraft.status,
+			})
+			setIsCreateTemplateOpen(false)
+			setTemplateDraft(createEmptyTemplateDraft())
+			setTemplateFormError(null)
+			toast.success("Workflow template created.")
+		} catch (error) {
+			setTemplateFormError(error instanceof Error ? error.message : "Failed to create template.")
 		}
-		setTemplates([...templates, newTemplate])
-		setIsCreateTemplateOpen(false)
-		setTemplateDraft(createEmptyTemplateDraft())
-		setTemplateFormError(null)
 	}
 
 	function openEditTemplate(tpl: WorkflowTemplate) {
@@ -1222,45 +1285,52 @@ export default function TaskManagerPage() {
 		setIsEditTemplateOpen(true)
 	}
 
-	function handleEditTemplate() {
+	async function handleEditTemplate() {
 		if (!editTemplateDraft.templateName.trim()) {
 			setTemplateFormError("Template name is required.")
 			return
 		}
-		setTemplates(
-			templates.map(t =>
-				t.id === editingTemplateId
-					? {
-							...t,
-							templateCode: editTemplateDraft.templateCode.trim() || t.templateCode,
-							templateName: editTemplateDraft.templateName.trim(),
-							category: editTemplateDraft.category,
-							defaultPriority: editTemplateDraft.defaultPriority,
-							estimatedDays: parseInt(editTemplateDraft.estimatedDays) || t.estimatedDays,
-							description: editTemplateDraft.description.trim(),
-							status: editTemplateDraft.status,
-						}
-					: t
-			)
-		)
-		setIsEditTemplateOpen(false)
-		setEditingTemplateId(null)
-		setTemplateFormError(null)
+		if (!editingTemplateId) return
+		try {
+			await updateTemplateMutation.mutateAsync({
+				id: editingTemplateId,
+				templateCode: editTemplateDraft.templateCode.trim() || undefined,
+				templateName: editTemplateDraft.templateName.trim(),
+				category: editTemplateDraft.category,
+				defaultPriority: editTemplateDraft.defaultPriority,
+				estimatedDays: parseInt(editTemplateDraft.estimatedDays) || 1,
+				description: editTemplateDraft.description.trim() || undefined,
+				status: editTemplateDraft.status,
+			})
+			setIsEditTemplateOpen(false)
+			setEditingTemplateId(null)
+			setTemplateFormError(null)
+			toast.success("Workflow template updated.")
+		} catch (error) {
+			setTemplateFormError(error instanceof Error ? error.message : "Failed to update template.")
+		}
 	}
 
-	function handleDeleteTemplate(tpl: WorkflowTemplate) {
-		setTemplates(templates.filter(t => t.id !== tpl.id))
+	async function handleDeleteTemplate(tpl: WorkflowTemplate) {
+		try {
+			await deleteTemplateMutation.mutateAsync({ id: tpl.id })
+			toast.success("Workflow template deactivated.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to deactivate template.")
+		}
 	}
 
 	// ─── Status filter tabs ────────────────────────────────────────────────────
 	const STATUS_FILTERS: TaskStatusFilter[] = [
 		"All",
-		"Pending",
+		"Open",
 		"In Progress",
-		"For Review",
-		"Completed",
+		"Blocked",
+		"Done",
 		"Cancelled",
+		"Archived",
 		"Overdue",
+		"Due Soon",
 	]
 
 	return (
@@ -1278,7 +1348,7 @@ export default function TaskManagerPage() {
 					storyTitle="Task Manager User Stories"
 					story="As a finance manager, I want to create and assign tasks to team members so that financial operations are tracked and completed on schedule."
 					regulatoryBasis="Financial TOR — Task management ensures accountability in financial workflows."
-					schemaReference="gam_page_collections (accounting-task-manager / tasks)"
+					schemaReference="task_manager_tasks, task_manager_templates, task_manager_comments, task_manager_audit_events"
 					schemaColumns={[
 						"id",
 						"taskCode",
@@ -1412,11 +1482,30 @@ export default function TaskManagerPage() {
 																Overdue
 															</span>
 														)}
+														{task.isDueSoon && !overdue && (
+															<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 uppercase">
+																Due Soon
+															</span>
+														)}
 													</div>
 													{task.relatedModule && (
-														<span className="text-muted-foreground text-xs">
-															{task.relatedModule}
-														</span>
+														task.sourceHref ? (
+															<Link
+																href={task.sourceHref}
+																className="text-muted-foreground hover:text-foreground text-xs underline-offset-2 hover:underline"
+															>
+																{task.relatedModule}
+															</Link>
+														) : (
+															<span className="text-muted-foreground text-xs">
+																{task.relatedModule}
+															</span>
+														)
+													)}
+													{task.commentCount > 0 && (
+														<div className="text-muted-foreground text-[11px]">
+															{task.commentCount} comment{task.commentCount === 1 ? "" : "s"}
+														</div>
 													)}
 												</td>
 												<td className="px-4 py-3">
@@ -1457,25 +1546,33 @@ export default function TaskManagerPage() {
 														onEdit={() => openEdit(task)}
 														onDelete={() => handleDelete(task)}
 														customActions={[
-															...(task.status !== "Completed" && task.status !== "Cancelled"
+															...(!["Done", "Cancelled", "Archived"].includes(task.status)
 																? [
 																		{
 																			label: `Move to ${
-																				task.status === "Pending"
+																				task.status === "Open"
 																					? "In Progress"
-																					: task.status === "In Progress"
-																						? "For Review"
-																						: "Completed"
+																					: task.status === "Blocked"
+																						? "In Progress"
+																						: "Done"
 																			}`,
 																			onClick: () => handleAdvanceStatus(task),
 																		},
 																	]
 																: []),
-															...(task.status !== "Completed" && task.status !== "Cancelled"
+															...(!["Done", "Cancelled", "Archived"].includes(task.status)
 																? [
 																		{
 																			label: "Cancel Task",
 																			onClick: () => handleCancelTask(task),
+																		},
+																	]
+																: []),
+															...(task.status === "Open" || task.status === "In Progress"
+																? [
+																		{
+																			label: "Mark Blocked",
+																			onClick: () => handleBlockTask(task),
 																		},
 																	]
 																: []),

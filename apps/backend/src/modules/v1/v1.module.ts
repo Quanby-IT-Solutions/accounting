@@ -34,6 +34,7 @@ import { SecurityEventsModule } from "./security-events/security-events.module"
 import { SuppliersModule } from "./suppliers/suppliers.module"
 import { SystemConfigurabilityModule } from "./system-configurability/system-configurability.module"
 import { TaxManagementModule } from "./tax-management/tax-management.module"
+import { TaskManagerModule } from "./task-manager/task-manager.module"
 import { TreasuryModule } from "./treasury/treasury.module"
 import { TrialBalanceModule } from "./trial-balance/trial-balance.module"
 import { UsersModule } from "./users/users.module"
@@ -85,6 +86,7 @@ import { AccountsPayableApModule } from "./accounts-payable-ap/accounts-payable-
 		TreasuryModule,
 		TrialBalanceModule,
 		FinancialStatementsModule,
+		TaskManagerModule,
 	],
 })
 export class V1Module {}

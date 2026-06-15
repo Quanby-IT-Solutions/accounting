@@ -6,6 +6,7 @@ import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 
 export type BiDashboard = V1Outputs["biDashboard"]["get"]
+export type BiDashboardExportInput = V1Inputs["biDashboard"]["export"]
 export type BiDashboardWidget = V1Outputs["biDashboardWidgets"]["list"][number]
 export type BiKpiSnapshot = V1Outputs["biKpis"]["list"][number]
 export type BiAnnotation = V1Outputs["biAnnotations"]["list"][number]
@@ -36,6 +37,17 @@ export function useBiDashboardQuery(input?: BiDashboardInput, enabled = true) {
 			input: input ?? {},
 			staleTime: 30 * 1000,
 			enabled,
+		})
+	)
+}
+
+export function useExportBiDashboardMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.biDashboard.export.mutationOptions({
+			onSuccess: async () => {
+				await queryClient.invalidateQueries({ queryKey: orpc.biDashboard.key() })
+			},
 		})
 	)
 }

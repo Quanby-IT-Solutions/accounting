@@ -24,13 +24,29 @@ function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
 	)
 }
 
-function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
+function SelectValue({
+	className,
+	placeholder,
+	children,
+	...props
+}: SelectPrimitive.Value.Props & { placeholder?: React.ReactNode }) {
 	return (
 		<SelectPrimitive.Value
 			data-slot="select-value"
 			className={cn("flex flex-1 text-left", className)}
 			{...props}
-		/>
+		>
+			{children ??
+				(placeholder
+					? (value: unknown) =>
+							value === null ||
+							value === undefined ||
+							value === "" ||
+							(Array.isArray(value) && value.length === 0)
+								? placeholder
+								: (value as React.ReactNode)
+					: undefined)}
+		</SelectPrimitive.Value>
 	)
 }
 
