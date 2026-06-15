@@ -1991,6 +1991,206 @@ export const birReportRuns = createTable(
 )
 
 // ============================================================================
+// BUSINESS INTELLIGENCE AND ANALYTICS
+// ============================================================================
+
+export const biDashboardWidgets = createTable(
+	"bi_dashboard_widgets",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		userId: t
+			.text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		widgetType: t.text("widget_type").notNull(),
+		title: t.text("title").notNull(),
+		config: t
+			.jsonb("config")
+			.$type<Record<string, string | number | boolean | null>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+		positionOrder: t.integer("position_order").notNull().default(1),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("bi_dashboard_widgets_user_idx").on(t.userId),
+		index("bi_dashboard_widgets_user_position_idx").on(t.userId, t.positionOrder),
+		index("bi_dashboard_widgets_active_idx").on(t.isActive),
+	]
+)
+
+export const biKpiDefinitions = createTable(
+	"bi_kpi_definitions",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		name: t.text("name").notNull(),
+		metricType: t.text("metric_type").notNull(),
+		targetValue: t.numeric("target_value", { precision: 16, scale: 2 }).notNull().default("0"),
+		unit: t.text("unit"),
+		description: t.text("description"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("bi_kpi_definitions_metric_idx").on(t.metricType),
+		index("bi_kpi_definitions_active_idx").on(t.isActive),
+		uniqueIndex("bi_kpi_definitions_name_metric_idx").on(t.name, t.metricType),
+	]
+)
+
+export const biAnnotations = createTable(
+	"bi_annotations",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		widgetId: t.integer("widget_id").references(() => biDashboardWidgets.id, {
+			onDelete: "set null",
+		}),
+		kpiId: t.integer("kpi_id").references(() => biKpiDefinitions.id, {
+			onDelete: "set null",
+		}),
+		userId: t
+			.text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		comment: t.text("comment").notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("bi_annotations_widget_idx").on(t.widgetId),
+		index("bi_annotations_kpi_idx").on(t.kpiId),
+		index("bi_annotations_user_idx").on(t.userId),
+		index("bi_annotations_updated_idx").on(t.updatedAt),
+	]
+)
+
+// ============================================================================
+// TASK MANAGER
+// ============================================================================
+
+export const taskManagerTemplates = createTable(
+	"task_manager_templates",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		templateCode: t.text("template_code").notNull(),
+		templateName: t.text("template_name").notNull(),
+		category: t.text("category").notNull(),
+		defaultPriority: t.text("default_priority").notNull().default("Medium"),
+		estimatedDays: t.integer("estimated_days").notNull().default(1),
+		description: t.text(),
+		sourceModule: t.text("source_module"),
+		requiresDueDate: t.boolean("requires_due_date").notNull().default(false),
+		requiresChecklist: t.boolean("requires_checklist").notNull().default(false),
+		checklistItems: t
+			.jsonb("checklist_items")
+			.$type<Array<{ id: string; label: string; required?: boolean }>>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
+		status: t.text("status").notNull().default("Active"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("task_manager_templates_code_idx").on(t.templateCode),
+		index("task_manager_templates_status_idx").on(t.status),
+		index("task_manager_templates_category_idx").on(t.category),
+	]
+)
+
+export const taskManagerTasks = createTable(
+	"task_manager_tasks",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		taskCode: t.text("task_code").notNull(),
+		title: t.text("title").notNull(),
+		description: t.text(),
+		category: t.text("category").notNull(),
+		priority: t.text("priority").notNull().default("Medium"),
+		status: t.text("status").notNull().default("Open"),
+		assigneeId: t.text("assignee_id").references(() => users.id, { onDelete: "set null" }),
+		assigneeName: t.text("assignee_name"),
+		assignedById: t.text("assigned_by_id").references(() => users.id, { onDelete: "set null" }),
+		assignedByName: t.text("assigned_by_name"),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		startDate: t.timestamp("start_date", { mode: "date" }),
+		completedAt: t.timestamp("completed_at", { mode: "date" }),
+		completedById: t.text("completed_by_id").references(() => users.id, { onDelete: "set null" }),
+		cancelledAt: t.timestamp("cancelled_at", { mode: "date" }),
+		archivedAt: t.timestamp("archived_at", { mode: "date" }),
+		templateId: t.integer("template_id").references(() => taskManagerTemplates.id, {
+			onDelete: "set null",
+		}),
+		sourceModule: t.text("source_module"),
+		sourceRecordId: t.text("source_record_id"),
+		sourceRecordLabel: t.text("source_record_label"),
+		sourceHref: t.text("source_href"),
+		systemEventType: t.text("system_event_type"),
+		checklistItems: t
+			.jsonb("checklist_items")
+			.$type<Array<{ id: string; label: string; completed: boolean; required?: boolean }>>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
+		notes: t.text(),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("task_manager_tasks_code_idx").on(t.taskCode),
+		index("task_manager_tasks_status_idx").on(t.status),
+		index("task_manager_tasks_due_date_idx").on(t.dueDate),
+		index("task_manager_tasks_assignee_idx").on(t.assigneeId),
+		index("task_manager_tasks_source_idx").on(t.sourceModule, t.sourceRecordId),
+		index("task_manager_tasks_template_idx").on(t.templateId),
+	]
+)
+
+export const taskManagerComments = createTable(
+	"task_manager_comments",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		taskId: t
+			.integer("task_id")
+			.notNull()
+			.references(() => taskManagerTasks.id, { onDelete: "cascade" }),
+		authorId: t.text("author_id").references(() => users.id, { onDelete: "set null" }),
+		authorName: t.text("author_name"),
+		comment: t.text("comment").notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("task_manager_comments_task_idx").on(t.taskId),
+		index("task_manager_comments_author_idx").on(t.authorId),
+	]
+)
+
+export const taskManagerAuditEvents = createTable(
+	"task_manager_audit_events",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		taskId: t.integer("task_id").references(() => taskManagerTasks.id, { onDelete: "cascade" }),
+		templateId: t
+			.integer("template_id")
+			.references(() => taskManagerTemplates.id, { onDelete: "cascade" }),
+		action: t.text("action").notNull(),
+		actorId: t.text("actor_id").references(() => users.id, { onDelete: "set null" }),
+		actorName: t.text("actor_name"),
+		payload: t.jsonb("payload").$type<Record<string, unknown> | null>(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("task_manager_audit_task_idx").on(t.taskId),
+		index("task_manager_audit_template_idx").on(t.templateId),
+		index("task_manager_audit_action_idx").on(t.action),
+	]
+)
+
+// ============================================================================
 // ACCOUNTING ENGINE AND BOOKS
 // ============================================================================
 
@@ -2775,6 +2975,13 @@ export const schema = Object.assign(
 		xReadings,
 		zReadings,
 		birReportRuns,
+		biDashboardWidgets,
+		biKpiDefinitions,
+		biAnnotations,
+		taskManagerTemplates,
+		taskManagerTasks,
+		taskManagerComments,
+		taskManagerAuditEvents,
 		journalEntries,
 		journalEntryLines,
 		generalLedgerPostings,

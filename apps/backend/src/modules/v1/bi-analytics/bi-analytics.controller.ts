@@ -21,6 +21,16 @@ export class BiAnalyticsController {
 		)
 	}
 
+	@Implement(v1.biDashboard.export)
+	async exportDashboard(
+		@Session()
+		session: UserSession
+	) {
+		return implement(v1.biDashboard.export).handler(async ({ input }) =>
+			this.service.exportDashboard(input, session.user.id)
+		)
+	}
+
 	@Implement(v1.biDashboardWidgets.list)
 	async listWidgets(
 		@Session()
@@ -69,19 +79,32 @@ export class BiAnalyticsController {
 	}
 
 	@Implement(v1.biKpis.create)
-	async createKpi() {
-		return implement(v1.biKpis.create).handler(async ({ input }) => this.service.createKpi(input))
+	async createKpi(
+		@Session()
+		session: UserSession
+	) {
+		return implement(v1.biKpis.create).handler(async ({ input }) =>
+			this.service.createKpi(input, session.user.id)
+		)
 	}
 
 	@Implement(v1.biKpis.update)
-	async updateKpi() {
-		return implement(v1.biKpis.update).handler(async ({ input }) => this.service.updateKpi(input))
+	async updateKpi(
+		@Session()
+		session: UserSession
+	) {
+		return implement(v1.biKpis.update).handler(async ({ input }) =>
+			this.service.updateKpi(input, session.user.id)
+		)
 	}
 
 	@Implement(v1.biKpis.delete)
-	async deleteKpi() {
+	async deleteKpi(
+		@Session()
+		session: UserSession
+	) {
 		return implement(v1.biKpis.delete).handler(async ({ input }) =>
-			this.service.deleteKpi(input.id)
+			this.service.deleteKpi(input.id, session.user.id)
 		)
 	}
 

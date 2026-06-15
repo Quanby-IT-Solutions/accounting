@@ -36,7 +36,9 @@
       "Bash(echo \"exit: $?\")",
       "Bash(npx tsc *)",
       "Bash(node -e \"const p=require\\('./packages/contracts/package.json'\\); console.log\\(JSON.stringify\\({main:p.main,types:p.types,exports:p.exports},null,2\\)\\)\")",
-      "Bash(pnpm build *)"
+      "Bash(pnpm build *)",
+      "Bash(cd /c/Users/alrom/OneDrive/Desktop/2026/accounting/packages/contracts && cat package.json | head -40; echo \"---DIST---\"; ls dist 2>/dev/null | head)",
+      "Read(//c/c/Users/alrom/OneDrive/Desktop/2026/accounting/packages/contracts/**)"
     ]
   }
 }

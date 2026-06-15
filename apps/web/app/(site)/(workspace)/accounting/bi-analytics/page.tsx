@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Link from "next/link"
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import { toast } from "sonner"
 
@@ -42,6 +43,7 @@ import {
 	useDeleteBiAnnotationMutation,
 	useDeleteBiDashboardWidgetMutation,
 	useDeleteBiKpiMutation,
+	useExportBiDashboardMutation,
 	useUpdateBiAnnotationMutation,
 	useUpdateBiDashboardWidgetMutation,
 	useUpdateBiKpiMutation,
@@ -58,6 +60,16 @@ import {
 } from "@/features/gam/components/module-primitives"
 
 type BiTab = "dashboard" | "kpis" | "predictive" | "financial-health"
+
+type DashboardFilters = {
+	startDate: string
+	endDate: string
+	branch: string
+	terminal: string
+	customerType: string
+	productCategory: string
+	paymentMethod: string
+}
 
 type WidgetFormState = {
 	title: string
@@ -83,6 +95,16 @@ type AnnotationFormState = {
 }
 
 const NO_LINK_VALUE = "__none"
+const ALL_FILTER_VALUE = "__all"
+const UNAVAILABLE_METRIC_VALUE = "Awaiting source"
+
+const FILTER_OPTIONS = {
+	branches: ["North Cluster", "Main Branch", "South Cluster"],
+	terminals: ["POS-01", "POS-02", "Treasury Desk"],
+	customerTypes: ["Retail", "Wholesale", "Government"],
+	productCategories: ["Inventory", "Services", "Regulatory Fees"],
+	paymentMethods: ["Cash", "Card", "Bank Transfer"],
+} as const
 
 const WIDGET_TYPE_OPTIONS: Array<{ value: BiDashboardWidget["widgetType"]; label: string }> = [
 	{ value: "summary", label: "Summary Card" },
@@ -145,6 +167,18 @@ const fundSourceChartConfig = {
 	utilizedAmount: { label: "Utilized", color: "#f97316" },
 } satisfies ChartConfig
 
+function buildEmptyFilters(): DashboardFilters {
+	return {
+		startDate: "",
+		endDate: "",
+		branch: ALL_FILTER_VALUE,
+		terminal: ALL_FILTER_VALUE,
+		customerType: ALL_FILTER_VALUE,
+		productCategory: ALL_FILTER_VALUE,
+		paymentMethod: ALL_FILTER_VALUE,
+	}
+}
+
 function buildEmptyWidgetForm(nextPosition = 1): WidgetFormState {
 	return {
 		title: "",
@@ -201,7 +235,7 @@ function formatPercent(value: number) {
 }
 
 function formatDateTime(value: string | null | undefined) {
-	if (!value) return "—"
+	if (!value) return "â€”"
 	const parsed = new Date(value)
 	if (Number.isNaN(parsed.getTime())) return value
 	return parsed.toLocaleString("en-PH", {
@@ -214,7 +248,7 @@ function formatDateTime(value: string | null | undefined) {
 }
 
 function formatAnnotationDate(value: string | null | undefined) {
-	if (!value) return "—"
+	if (!value) return "â€”"
 	const parsed = new Date(value)
 	if (Number.isNaN(parsed.getTime())) return value
 	return parsed.toLocaleDateString("en-PH", {
@@ -257,6 +291,88 @@ function getSignalStatusClass(status: BiDashboard["financialHealth"]["signals"][
 function getErrorMessage(error: unknown, fallback: string) {
 	if (error instanceof Error && error.message.trim()) return error.message
 	return fallback
+}
+
+function getFilterValue(value: string) {
+	return value === ALL_FILTER_VALUE ? "" : value
+}
+
+function buildDrillDownHref(
+	path: string,
+	fiscalYear: string,
+	filters: DashboardFilters,
+	extra?: Record<string, string | number | undefined>
+) {
+	const params = new URLSearchParams()
+	params.set("fiscalYear", fiscalYear)
+	if (filters.startDate) params.set("dateFrom", filters.startDate)
+	if (filters.endDate) params.set("dateTo", filters.endDate)
+	if (getFilterValue(filters.branch)) params.set("branch", getFilterValue(filters.branch))
+	if (getFilterValue(filters.terminal)) params.set("terminal", getFilterValue(filters.terminal))
+	if (getFilterValue(filters.customerType)) {
+		params.set("customerType", getFilterValue(filters.customerType))
+	}
+	if (getFilterValue(filters.productCategory)) {
+		params.set("productCategory", getFilterValue(filters.productCategory))
+	}
+	if (getFilterValue(filters.paymentMethod)) {
+		params.set("paymentMethod", getFilterValue(filters.paymentMethod))
+	}
+	for (const [key, value] of Object.entries(extra ?? {})) {
+		if (value !== undefined && value !== null && String(value).trim().length > 0) {
+			params.set(key, String(value))
+		}
+	}
+	return `${path}?${params.toString()}`
+}
+
+function getWidgetDrillDownHref(metricKey: string, fiscalYear: string, filters: DashboardFilters) {
+	switch (metricKey) {
+		case "revenueCollected":
+		case "collectionEfficiencyRate":
+		case "collectedAmount":
+			return buildDrillDownHref("/accounting/billing-collections", fiscalYear, filters)
+		case "billedAmount":
+			return buildDrillDownHref("/accounting/accounts-receivable", fiscalYear, filters)
+		case "totalBankBalance":
+		case "availableBalance":
+		case "cashRunwayMonths":
+			return buildDrillDownHref("/accounting/treasury", fiscalYear, filters)
+		case "bankReconciliationRate":
+			return buildDrillDownHref("/accounting/reconciliation", fiscalYear, filters)
+		case "budgetUtilizationRate":
+		case "releasedFunds":
+		case "utilizedFunds":
+		case "approvedBudget":
+			return buildDrillDownHref("/accounting/finance", fiscalYear, filters)
+		case "healthScore":
+			return buildDrillDownHref("/accounting/audit-trail", fiscalYear, filters)
+		default:
+			return buildDrillDownHref("/accounting/general-ledger", fiscalYear, filters)
+	}
+}
+
+function getSignalDrillDownHref(label: string, fiscalYear: string, filters: DashboardFilters) {
+	const normalized = label.toLowerCase()
+	if (normalized.includes("ar") || normalized.includes("receivable")) {
+		return buildDrillDownHref("/accounting/accounts-receivable", fiscalYear, filters)
+	}
+	if (normalized.includes("reconciliation")) {
+		return buildDrillDownHref("/accounting/reconciliation", fiscalYear, filters)
+	}
+	if (normalized.includes("backup")) {
+		return buildDrillDownHref("/accounting/backup-disaster-recovery", fiscalYear, filters)
+	}
+	if (normalized.includes("setup")) {
+		return buildDrillDownHref("/accounting/company-profile", fiscalYear, filters)
+	}
+	if (normalized.includes("journal")) {
+		return buildDrillDownHref("/accounting/general-journal", fiscalYear, filters)
+	}
+	if (normalized.includes("z reading")) {
+		return buildDrillDownHref("/accounting/z-reading", fiscalYear, filters)
+	}
+	return buildDrillDownHref("/accounting/audit-trail", fiscalYear, filters)
 }
 
 function getWidgetDisplayValue(
@@ -343,7 +459,7 @@ function getWidgetDisplayValue(
 	}
 
 	const defaultDisplay = metricMap.approvedBudget ?? {
-		value: "—",
+		value: "â€”",
 		helper: "Metric unavailable.",
 	}
 	const fallback = metricMap[metricKey] ?? defaultDisplay
@@ -375,6 +491,8 @@ export default function BiAnalyticsPage() {
 
 	const [activeTab, setActiveTab] = useState<BiTab>("dashboard")
 	const [fiscalYear, setFiscalYear] = useState(String(currentYear))
+	const [draftFilters, setDraftFilters] = useState<DashboardFilters>(buildEmptyFilters())
+	const [appliedFilters, setAppliedFilters] = useState<DashboardFilters>(buildEmptyFilters())
 	const [widgetSearch, setWidgetSearch] = useState("")
 	const [kpiSearch, setKpiSearch] = useState("")
 	const [annotationSearch, setAnnotationSearch] = useState("")
@@ -382,7 +500,20 @@ export default function BiAnalyticsPage() {
 	const [editingKpi, setEditingKpi] = useState<BiKpiSnapshot | null>(null)
 	const [editingAnnotation, setEditingAnnotation] = useState<BiAnnotation | null>(null)
 
-	const dashboardQuery = useBiDashboardQuery({ fiscalYear }, isEnabled)
+	const dashboardInput = useMemo(
+		() => ({
+			fiscalYear,
+			dateFrom: appliedFilters.startDate || undefined,
+			dateTo: appliedFilters.endDate || undefined,
+			branch: getFilterValue(appliedFilters.branch) || undefined,
+			terminal: getFilterValue(appliedFilters.terminal) || undefined,
+			customerType: getFilterValue(appliedFilters.customerType) || undefined,
+			productCategory: getFilterValue(appliedFilters.productCategory) || undefined,
+			paymentMethod: getFilterValue(appliedFilters.paymentMethod) || undefined,
+		}),
+		[fiscalYear, appliedFilters]
+	)
+	const dashboardQuery = useBiDashboardQuery(dashboardInput, isEnabled)
 	const widgetsQuery = useBiDashboardWidgetsQuery(undefined, isEnabled)
 	const kpisQuery = useBiKpisQuery({ fiscalYear }, isEnabled)
 	const annotationsQuery = useBiAnnotationsQuery(undefined, isEnabled)
@@ -393,6 +524,7 @@ export default function BiAnalyticsPage() {
 	const createKpiMutation = useCreateBiKpiMutation()
 	const updateKpiMutation = useUpdateBiKpiMutation()
 	const deleteKpiMutation = useDeleteBiKpiMutation()
+	const exportDashboardMutation = useExportBiDashboardMutation()
 	const createAnnotationMutation = useCreateBiAnnotationMutation()
 	const updateAnnotationMutation = useUpdateBiAnnotationMutation()
 	const deleteAnnotationMutation = useDeleteBiAnnotationMutation()
@@ -505,6 +637,116 @@ export default function BiAnalyticsPage() {
 				projectedCollections: Number(point.projectedCollections),
 			})),
 		[dashboard?.forecast.monthlyProjection]
+	)
+
+	const executiveMetrics = useMemo(() => {
+		if (dashboard?.executiveMetrics.length) {
+			return dashboard.executiveMetrics.map(metric => ({
+				label: metric.label,
+				value: metric.unit === "PHP" ? formatCurrency(metric.value) : metric.displayValue,
+				href: metric.drillDown.href,
+				available: metric.status === "live",
+			}))
+		}
+		const receivableExposure = dashboard
+			? Math.max(
+					Number(dashboard.totals.billedAmount) - Number(dashboard.totals.collectedAmount),
+					0
+				)
+			: 0
+		return [
+			{
+				label: "Revenue",
+				value: dashboard ? formatCurrency(dashboard.totals.revenueCollected) : "â‚±0.00",
+				href: buildDrillDownHref("/accounting/billing-collections", fiscalYear, appliedFilters),
+				available: true,
+			},
+			{
+				label: "Transaction Count",
+				value: UNAVAILABLE_METRIC_VALUE,
+				href: buildDrillDownHref(
+					"/accounting/sales-invoice-official-receipt",
+					fiscalYear,
+					appliedFilters
+				),
+				available: false,
+			},
+			{
+				label: "Average Sale",
+				value: UNAVAILABLE_METRIC_VALUE,
+				href: buildDrillDownHref(
+					"/accounting/sales-invoice-official-receipt",
+					fiscalYear,
+					appliedFilters
+				),
+				available: false,
+			},
+			{
+				label: "Tax",
+				value: UNAVAILABLE_METRIC_VALUE,
+				href: buildDrillDownHref("/accounting/tax-management", fiscalYear, appliedFilters),
+				available: false,
+			},
+			{
+				label: "Margin",
+				value: UNAVAILABLE_METRIC_VALUE,
+				href: buildDrillDownHref("/accounting/general-ledger", fiscalYear, appliedFilters),
+				available: false,
+			},
+			{
+				label: "AR Exposure",
+				value: dashboard ? formatCurrency(receivableExposure) : "â‚±0.00",
+				href: buildDrillDownHref("/accounting/accounts-receivable", fiscalYear, appliedFilters),
+				available: true,
+			},
+			{
+				label: "AP Exposure",
+				value: UNAVAILABLE_METRIC_VALUE,
+				href: buildDrillDownHref("/accounting/accounts-payable", fiscalYear, appliedFilters),
+				available: false,
+			},
+			{
+				label: "Cash",
+				value: dashboard ? formatCurrency(dashboard.totals.availableBalance) : "â‚±0.00",
+				href: buildDrillDownHref("/accounting/treasury", fiscalYear, appliedFilters),
+				available: true,
+			},
+			{
+				label: "Refunds",
+				value: UNAVAILABLE_METRIC_VALUE,
+				href: buildDrillDownHref("/accounting/refund-transactions", fiscalYear, appliedFilters),
+				available: false,
+			},
+			{
+				label: "Discounts",
+				value: UNAVAILABLE_METRIC_VALUE,
+				href: buildDrillDownHref("/accounting/discounts", fiscalYear, appliedFilters),
+				available: false,
+			},
+			{
+				label: "Compliance",
+				value: dashboard ? formatPercent(dashboard.indicators.bankReconciliationRate) : "0.00%",
+				href: buildDrillDownHref("/accounting/bir-reports", fiscalYear, appliedFilters),
+				available: true,
+			},
+		]
+	}, [appliedFilters, dashboard, fiscalYear])
+
+	const forecastHasEnoughData =
+		dashboard?.forecast.isAvailable ??
+		((dashboard?.monthlyTrend.length ?? 0) >= 3 && dashboard?.forecast.confidence !== "Low")
+
+	const hasActiveScopedFilters = Object.values(appliedFilters).some(
+		value => value.trim().length > 0 && value !== ALL_FILTER_VALUE
+	)
+
+	const isWorkspaceEmpty = Boolean(
+		dashboard &&
+		activeWidgets.length === 0 &&
+		kpis.length === 0 &&
+		annotations.length === 0 &&
+		dashboard.monthlyTrend.length === 0 &&
+		Object.values(dashboard.totals).every(value => Number(value) === 0)
 	)
 
 	function resetWidgetForm(nextPosition = widgets.length + 1) {
@@ -675,9 +917,30 @@ export default function BiAnalyticsPage() {
 		}
 	}
 
+	function handleApplyFilters() {
+		if (
+			draftFilters.startDate &&
+			draftFilters.endDate &&
+			new Date(draftFilters.startDate) > new Date(draftFilters.endDate)
+		) {
+			toast.error("Date range is invalid. The start date must be on or before the end date.")
+			return
+		}
+
+		setAppliedFilters(draftFilters)
+		toast.success("Dashboard filters applied.")
+	}
+
+	function handleResetFilters() {
+		const emptyFilters = buildEmptyFilters()
+		setDraftFilters(emptyFilters)
+		setAppliedFilters(emptyFilters)
+	}
+
 	async function handleExportPdf() {
 		if (!dashboard) return
 		try {
+			await exportDashboardMutation.mutateAsync({ ...dashboardInput, format: "pdf" })
 			const [{ default: JsPdf }, { default: autoTable }] = await Promise.all([
 				import("jspdf"),
 				import("jspdf-autotable"),
@@ -687,7 +950,7 @@ export default function BiAnalyticsPage() {
 			doc.text("Business Intelligence & Analytics", 14, 14)
 			doc.setFontSize(10)
 			doc.text(
-				`Fiscal Year ${dashboard.fiscalYear} • Generated ${formatDateTime(dashboard.generatedAt)}`,
+				`Fiscal Year ${dashboard.fiscalYear} â€¢ Generated ${formatDateTime(dashboard.generatedAt)}`,
 				14,
 				20
 			)
@@ -743,6 +1006,7 @@ export default function BiAnalyticsPage() {
 	async function handleExportXlsx() {
 		if (!dashboard) return
 		try {
+			await exportDashboardMutation.mutateAsync({ ...dashboardInput, format: "xlsx" })
 			const XLSX = await import("xlsx")
 			const workbook = XLSX.utils.book_new()
 
@@ -861,10 +1125,17 @@ export default function BiAnalyticsPage() {
 							))}
 						</SelectContent>
 					</Select>
-					<Button variant="outline" onClick={() => void handleExportPdf()} disabled={!dashboard}>
+					<Button
+						variant="outline"
+						onClick={() => void handleExportPdf()}
+						disabled={!dashboard || exportDashboardMutation.isPending}
+					>
 						Export PDF
 					</Button>
-					<Button onClick={() => void handleExportXlsx()} disabled={!dashboard}>
+					<Button
+						onClick={() => void handleExportXlsx()}
+						disabled={!dashboard || exportDashboardMutation.isPending}
+					>
 						Export XLSX
 					</Button>
 				</div>
@@ -877,10 +1148,168 @@ export default function BiAnalyticsPage() {
 					</div>
 				) : null}
 
+				<Card className="border-border/70">
+					<CardHeader className="pb-4">
+						<CardTitle className="text-base">Executive Filters</CardTitle>
+						<CardDescription>
+							Apply reporting context for the dashboard, exports, and drill-down links.
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="space-y-4">
+						<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+							<div className="space-y-1.5">
+								<Label>Date From</Label>
+								<Input
+									type="date"
+									value={draftFilters.startDate}
+									onChange={event =>
+										setDraftFilters(prev => ({ ...prev, startDate: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Date To</Label>
+								<Input
+									type="date"
+									value={draftFilters.endDate}
+									onChange={event =>
+										setDraftFilters(prev => ({ ...prev, endDate: event.target.value }))
+									}
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Branch</Label>
+								<Select
+									value={draftFilters.branch}
+									onValueChange={value =>
+										setDraftFilters(prev => ({ ...prev, branch: value ?? ALL_FILTER_VALUE }))
+									}
+								>
+									<SelectTrigger>
+										<SelectValue placeholder="All branches" />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={ALL_FILTER_VALUE}>All branches</SelectItem>
+										{FILTER_OPTIONS.branches.map(option => (
+											<SelectItem key={option} value={option}>
+												{option}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Terminal</Label>
+								<Select
+									value={draftFilters.terminal}
+									onValueChange={value =>
+										setDraftFilters(prev => ({ ...prev, terminal: value ?? ALL_FILTER_VALUE }))
+									}
+								>
+									<SelectTrigger>
+										<SelectValue placeholder="All terminals" />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={ALL_FILTER_VALUE}>All terminals</SelectItem>
+										{FILTER_OPTIONS.terminals.map(option => (
+											<SelectItem key={option} value={option}>
+												{option}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Customer Type</Label>
+								<Select
+									value={draftFilters.customerType}
+									onValueChange={value =>
+										setDraftFilters(prev => ({
+											...prev,
+											customerType: value ?? ALL_FILTER_VALUE,
+										}))
+									}
+								>
+									<SelectTrigger>
+										<SelectValue placeholder="All customer types" />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={ALL_FILTER_VALUE}>All customer types</SelectItem>
+										{FILTER_OPTIONS.customerTypes.map(option => (
+											<SelectItem key={option} value={option}>
+												{option}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Product Category</Label>
+								<Select
+									value={draftFilters.productCategory}
+									onValueChange={value =>
+										setDraftFilters(prev => ({
+											...prev,
+											productCategory: value ?? ALL_FILTER_VALUE,
+										}))
+									}
+								>
+									<SelectTrigger>
+										<SelectValue placeholder="All categories" />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={ALL_FILTER_VALUE}>All categories</SelectItem>
+										{FILTER_OPTIONS.productCategories.map(option => (
+											<SelectItem key={option} value={option}>
+												{option}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Payment Method</Label>
+								<Select
+									value={draftFilters.paymentMethod}
+									onValueChange={value =>
+										setDraftFilters(prev => ({
+											...prev,
+											paymentMethod: value ?? ALL_FILTER_VALUE,
+										}))
+									}
+								>
+									<SelectTrigger>
+										<SelectValue placeholder="All payment methods" />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={ALL_FILTER_VALUE}>All payment methods</SelectItem>
+										{FILTER_OPTIONS.paymentMethods.map(option => (
+											<SelectItem key={option} value={option}>
+												{option}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						</div>
+						<div className="flex flex-wrap items-center gap-2">
+							<Button onClick={handleApplyFilters}>Apply Filters</Button>
+							<Button variant="outline" onClick={handleResetFilters}>
+								Reset
+							</Button>
+							<Badge variant="outline">
+								{hasActiveScopedFilters
+									? "Filter context is attached to drill-down links."
+									: "Viewing all records in the selected fiscal year."}
+							</Badge>
+						</div>
+					</CardContent>
+				</Card>
+
 				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 					<ModuleMetricCard
 						label="Available Balance"
-						value={dashboard ? formatCurrency(dashboard.totals.availableBalance) : "₱0.00"}
+						value={dashboard ? formatCurrency(dashboard.totals.availableBalance) : "â‚±0.00"}
 					/>
 					<ModuleMetricCard
 						label="Budget Utilization"
@@ -895,6 +1324,37 @@ export default function BiAnalyticsPage() {
 						value={`${kpiSummary.onTrack} / ${activeKpis.length}`}
 					/>
 				</div>
+
+				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+					{executiveMetrics.map(metric => (
+						<Card key={metric.label} className="border-border/70">
+							<CardContent className="space-y-3 p-4">
+								<div className="flex items-start justify-between gap-3">
+									<div>
+										<p className="text-muted-foreground text-sm">{metric.label}</p>
+										<p className="mt-2 text-xl font-semibold tracking-tight">{metric.value}</p>
+									</div>
+									<Badge variant="outline">{metric.available ? "Live" : "Pending source"}</Badge>
+								</div>
+								<Button variant="outline" className="w-full" render={<Link href={metric.href} />}>
+									Open Source View
+								</Button>
+							</CardContent>
+						</Card>
+					))}
+				</div>
+
+				{isWorkspaceEmpty ? (
+					<Card className="border-dashed">
+						<CardContent className="space-y-2 p-8 text-center">
+							<p className="text-lg font-semibold">New workspace analytics will appear here.</p>
+							<p className="text-muted-foreground text-sm">
+								Add activity across sales, finance, treasury, reconciliation, and reporting modules
+								to unlock KPI tracking, trend analysis, health signals, and predictive insights.
+							</p>
+						</CardContent>
+					</Card>
+				) : null}
 
 				<Tabs value={activeTab} onValueChange={value => setActiveTab(value as BiTab)}>
 					<TabsList className="border-border/70 bg-muted/30 flex h-auto flex-wrap gap-1 rounded-xl border p-1.5">
@@ -917,7 +1377,12 @@ export default function BiAnalyticsPage() {
 								activeWidgets.map(widget => {
 									const widgetDisplay = dashboard
 										? getWidgetDisplayValue(widget, dashboard, kpis, annotations)
-										: { value: "—", helper: "Waiting for analytics data." }
+										: { value: "â€”", helper: "Waiting for analytics data." }
+									const drillDownHref = getWidgetDrillDownHref(
+										extractMetricKey(widget),
+										fiscalYear,
+										appliedFilters
+									)
 									return (
 										<Card key={widget.id} className="border-border/70">
 											<CardHeader className="space-y-2">
@@ -931,6 +1396,13 @@ export default function BiAnalyticsPage() {
 												<div className="text-2xl font-semibold tracking-tight">
 													{widgetDisplay.value}
 												</div>
+												<Button
+													variant="outline"
+													className="mt-4 w-full"
+													render={<Link href={drillDownHref} />}
+												>
+													Open Source View
+												</Button>
 											</CardContent>
 										</Card>
 									)
@@ -943,7 +1415,9 @@ export default function BiAnalyticsPage() {
 								<CardHeader>
 									<CardTitle>Performance Trend</CardTitle>
 									<CardDescription>
-										Revenue, expenditure, collections, and net cash movement across the fiscal year.
+										Live trend coverage for sales, payments, and cash variance across the fiscal
+										year. VAT, refund, and discount trend lines appear as those source feeds come
+										online.
 									</CardDescription>
 								</CardHeader>
 								<CardContent>
@@ -1405,23 +1879,25 @@ export default function BiAnalyticsPage() {
 						<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 							<ModuleMetricCard
 								label="Projected Revenue"
-								value={dashboard ? formatCurrency(dashboard.forecast.projectedRevenue) : "₱0.00"}
+								value={dashboard ? formatCurrency(dashboard.forecast.projectedRevenue) : "â‚±0.00"}
 							/>
 							<ModuleMetricCard
 								label="Projected Expenditure"
 								value={
-									dashboard ? formatCurrency(dashboard.forecast.projectedExpenditure) : "₱0.00"
+									dashboard ? formatCurrency(dashboard.forecast.projectedExpenditure) : "â‚±0.00"
 								}
 							/>
 							<ModuleMetricCard
 								label="Projected Collections"
 								value={
-									dashboard ? formatCurrency(dashboard.forecast.projectedCollections) : "₱0.00"
+									dashboard ? formatCurrency(dashboard.forecast.projectedCollections) : "â‚±0.00"
 								}
 							/>
 							<ModuleMetricCard
 								label="Projected Ending Cash"
-								value={dashboard ? formatCurrency(dashboard.forecast.projectedEndingCash) : "₱0.00"}
+								value={
+									dashboard ? formatCurrency(dashboard.forecast.projectedEndingCash) : "â‚±0.00"
+								}
 							/>
 						</div>
 
@@ -1441,39 +1917,47 @@ export default function BiAnalyticsPage() {
 									</div>
 								</CardHeader>
 								<CardContent>
-									<ChartContainer config={forecastChartConfig} className="h-72 w-full">
-										<LineChart data={forecastChartData}>
-											<CartesianGrid vertical={false} />
-											<XAxis dataKey="label" tickLine={false} axisLine={false} />
-											<YAxis
-												tickFormatter={value => formatCompactCurrency(Number(value))}
-												tickLine={false}
-												axisLine={false}
-											/>
-											<ChartTooltip content={<ChartTooltipContent />} />
-											<Line
-												dataKey="projectedRevenue"
-												type="monotone"
-												stroke="var(--color-projectedRevenue)"
-												strokeWidth={2}
-												dot={false}
-											/>
-											<Line
-												dataKey="projectedExpenditure"
-												type="monotone"
-												stroke="var(--color-projectedExpenditure)"
-												strokeWidth={2}
-												dot={false}
-											/>
-											<Line
-												dataKey="projectedCollections"
-												type="monotone"
-												stroke="var(--color-projectedCollections)"
-												strokeWidth={2}
-												dot={false}
-											/>
-										</LineChart>
-									</ChartContainer>
+									{forecastHasEnoughData ? (
+										<ChartContainer config={forecastChartConfig} className="h-72 w-full">
+											<LineChart data={forecastChartData}>
+												<CartesianGrid vertical={false} />
+												<XAxis dataKey="label" tickLine={false} axisLine={false} />
+												<YAxis
+													tickFormatter={value => formatCompactCurrency(Number(value))}
+													tickLine={false}
+													axisLine={false}
+												/>
+												<ChartTooltip content={<ChartTooltipContent />} />
+												<Line
+													dataKey="projectedRevenue"
+													type="monotone"
+													stroke="var(--color-projectedRevenue)"
+													strokeWidth={2}
+													dot={false}
+												/>
+												<Line
+													dataKey="projectedExpenditure"
+													type="monotone"
+													stroke="var(--color-projectedExpenditure)"
+													strokeWidth={2}
+													dot={false}
+												/>
+												<Line
+													dataKey="projectedCollections"
+													type="monotone"
+													stroke="var(--color-projectedCollections)"
+													strokeWidth={2}
+													dot={false}
+												/>
+											</LineChart>
+										</ChartContainer>
+									) : (
+										<div className="text-muted-foreground rounded-xl border border-dashed px-4 py-12 text-center text-sm">
+											Forecast display is withheld until enough recent source data is available. Add
+											more monthly activity or wait for a higher-confidence outlook before using
+											predictive guidance.
+										</div>
+									)}
 								</CardContent>
 							</Card>
 
@@ -1612,6 +2096,20 @@ export default function BiAnalyticsPage() {
 														<span className="text-sm font-medium">{signal.value}</span>
 													</div>
 													<p className="mt-2 text-sm">{signal.detail}</p>
+													<Button
+														variant="outline"
+														className="mt-3 w-full"
+														render={
+															<Link
+																href={
+																	signal.drillDown?.href ??
+																	getSignalDrillDownHref(signal.label, fiscalYear, appliedFilters)
+																}
+															/>
+														}
+													>
+														Open Signal Source
+													</Button>
 												</div>
 											))}
 										</div>
@@ -1780,8 +2278,8 @@ export default function BiAnalyticsPage() {
 															<div>
 																<p className="font-semibold">{annotation.authorName}</p>
 																<p className="text-muted-foreground mt-1 text-xs">
-																	{annotation.widgetTitle ?? annotation.kpiName ?? "General note"} •{" "}
-																	{formatAnnotationDate(annotation.updatedAt)}
+																	{annotation.widgetTitle ?? annotation.kpiName ?? "General note"}{" "}
+																	â€¢ {formatAnnotationDate(annotation.updatedAt)}
 																</p>
 															</div>
 															<div className="flex gap-2">

@@ -150,6 +150,50 @@ export const BiAnnotationIdSchema = z.object({
 
 export const GetBiDashboardSchema = z.object({
 	fiscalYear: z.string().optional(),
+	dateFrom: z.string().optional(),
+	dateTo: z.string().optional(),
+	branch: z.string().optional(),
+	branchId: z.number().int().positive().optional(),
+	terminal: z.string().optional(),
+	terminalId: z.number().int().positive().optional(),
+	customerType: z.string().optional(),
+	productCategory: z.string().optional(),
+	paymentMethod: z.string().optional(),
+})
+
+export const ExportBiDashboardSchema = GetBiDashboardSchema.extend({
+	format: z.enum(["pdf", "xlsx"]),
+})
+
+export const BiDashboardFilterEchoSchema = z.object({
+	fiscalYear: z.string(),
+	dateFrom: z.string().nullable(),
+	dateTo: z.string().nullable(),
+	branch: z.string().nullable(),
+	branchId: z.number().int().positive().nullable(),
+	terminal: z.string().nullable(),
+	terminalId: z.number().int().positive().nullable(),
+	customerType: z.string().nullable(),
+	productCategory: z.string().nullable(),
+	paymentMethod: z.string().nullable(),
+})
+
+export const BiDrillDownSchema = z.object({
+	href: z.string(),
+	label: z.string(),
+	sourceModule: z.string(),
+	filters: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+})
+
+export const BiExecutiveMetricSchema = z.object({
+	key: z.string(),
+	label: z.string(),
+	value: MoneyStringSchema,
+	displayValue: z.string(),
+	unit: z.string().nullable(),
+	status: z.enum(["live", "pending-source", "insufficient-data"]),
+	detail: z.string(),
+	drillDown: BiDrillDownSchema,
 })
 
 export const BiDashboardTotalsSchema = z.object({
@@ -161,6 +205,15 @@ export const BiDashboardTotalsSchema = z.object({
 	collectedAmount: MoneyStringSchema,
 	totalBankBalance: MoneyStringSchema,
 	availableBalance: MoneyStringSchema,
+	transactionCount: z.number().int().nonnegative(),
+	averageSale: MoneyStringSchema,
+	taxAmount: MoneyStringSchema,
+	marginAmount: MoneyStringSchema,
+	arExposure: MoneyStringSchema,
+	apExposure: MoneyStringSchema,
+	refundAmount: MoneyStringSchema,
+	discountAmount: MoneyStringSchema,
+	complianceRate: z.number().nonnegative(),
 })
 
 export const BiDashboardIndicatorsSchema = z.object({
@@ -179,6 +232,12 @@ export const BiMonthlyTrendPointSchema = z.object({
 	expenditureAmount: MoneyStringSchema,
 	collectionAmount: MoneyStringSchema,
 	netCashAmount: MoneyStringSchema,
+	salesAmount: MoneyStringSchema,
+	vatAmount: MoneyStringSchema,
+	refundAmount: MoneyStringSchema,
+	discountAmount: MoneyStringSchema,
+	paymentAmount: MoneyStringSchema,
+	cashVarianceAmount: MoneyStringSchema,
 })
 
 export const BiDepartmentPerformanceSchema = z.object({
@@ -201,6 +260,7 @@ export const BiHealthSignalSchema = z.object({
 	value: z.string(),
 	status: BiSignalStatusSchema,
 	detail: z.string(),
+	drillDown: BiDrillDownSchema,
 })
 
 export const BiFinancialHealthSchema = z.object({
@@ -228,6 +288,8 @@ export const BiForecastSchema = z.object({
 	projectedCollections: MoneyStringSchema,
 	projectedEndingCash: MoneyStringSchema,
 	confidence: BiForecastConfidenceSchema,
+	isAvailable: z.boolean(),
+	insufficientReason: z.string().nullable(),
 	assumptions: z.array(z.string()),
 	monthlyProjection: z.array(BiForecastPointSchema),
 })
@@ -235,8 +297,10 @@ export const BiForecastSchema = z.object({
 export const BiDashboardSchema = z.object({
 	generatedAt: DateTimeStringSchema,
 	fiscalYear: z.string(),
+	filters: BiDashboardFilterEchoSchema,
 	totals: BiDashboardTotalsSchema,
 	indicators: BiDashboardIndicatorsSchema,
+	executiveMetrics: z.array(BiExecutiveMetricSchema),
 	monthlyTrend: z.array(BiMonthlyTrendPointSchema),
 	departmentPerformance: z.array(BiDepartmentPerformanceSchema),
 	fundSourceBreakdown: z.array(BiFundSourceBreakdownSchema),
@@ -245,6 +309,16 @@ export const BiDashboardSchema = z.object({
 	widgets: z.array(BiDashboardWidgetSchema),
 	kpiSnapshots: z.array(BiKpiSnapshotSchema),
 	recentAnnotations: z.array(BiAnnotationSchema),
+})
+
+export const BiDashboardExportSchema = z.object({
+	ok: z.boolean(),
+	format: z.enum(["pdf", "xlsx"]),
+	fiscalYear: z.string(),
+	generatedAt: DateTimeStringSchema,
+	rowCount: z.number().int().nonnegative(),
+	filters: BiDashboardFilterEchoSchema,
+	auditEntityId: z.string(),
 })
 
 export const BiDeleteResponseSchema = z.object({

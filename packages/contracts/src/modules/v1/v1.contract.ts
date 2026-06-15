@@ -89,6 +89,12 @@ import {
 } from "./system-configurability/system-configurability.contract.js"
 import { taxManagementContract } from "./tax-management/tax-management.contract.js"
 import {
+	taskManagerAuditEventsContract,
+	taskManagerCommentsContract,
+	taskManagerTasksContract,
+	taskManagerTemplatesContract,
+} from "./task-manager/task-manager.contract.js"
+import {
 	treasuryBankAccountsContract,
 	treasuryBankTransactionsContract,
 	treasuryCashPositionContract,
@@ -157,6 +163,10 @@ export const v1Contract = oc.prefix("/v1").router(
 		trialBalance: trialBalanceContract,
 		financialStatements: financialStatementsContract,
 		taxManagement: taxManagementContract,
+		taskManagerTasks: taskManagerTasksContract,
+		taskManagerTemplates: taskManagerTemplatesContract,
+		taskManagerComments: taskManagerCommentsContract,
+		taskManagerAuditEvents: taskManagerAuditEventsContract,
 		accountingEngine: accountingEngineContract,
 		reconciliationSessions: reconciliationSessionsContract,
 		reconciliationItems: reconciliationItemsContract,
