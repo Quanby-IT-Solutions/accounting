@@ -11,6 +11,7 @@ import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
 	branches,
+	chartOfAccounts,
 	customers,
 	financeChartAccounts,
 	glCurrencies,
@@ -106,27 +107,57 @@ export class GeneralLedgerService {
 	private readonly db = createDBClient()
 
 	async listChartAccounts(input: ChartAccountListInput): Promise<ChartAccountOutput[]> {
+		await this.syncFinanceChartAccountsFromPrimaryChart()
+
 		const conditions = [
 			input.search?.trim()
 				? or(
-						ilike(financeChartAccounts.accountCode, `%${input.search.trim()}%`),
-						ilike(financeChartAccounts.title, `%${input.search.trim()}%`),
-						ilike(financeChartAccounts.classification, `%${input.search.trim()}%`)
+						ilike(chartOfAccounts.accountCode, `%${input.search.trim()}%`),
+						ilike(chartOfAccounts.accountName, `%${input.search.trim()}%`),
+						ilike(chartOfAccounts.accountType, `%${input.search.trim()}%`)
 					)
 				: undefined,
-			input.classification
-				? eq(financeChartAccounts.classification, input.classification)
-				: undefined,
-			input.isActive === undefined ? undefined : eq(financeChartAccounts.isActive, input.isActive),
+			input.isActive === undefined ? undefined : eq(chartOfAccounts.isActive, input.isActive),
+			eq(chartOfAccounts.isPostingAccount, true),
 		].filter(Boolean)
 
-		const query = this.db.select().from(financeChartAccounts)
+		const query = this.db
+			.select({
+				id: financeChartAccounts.id,
+				accountCode: chartOfAccounts.accountCode,
+				accountName: chartOfAccounts.accountName,
+				accountType: chartOfAccounts.accountType,
+				normalBalance: chartOfAccounts.normalBalance,
+				isActive: chartOfAccounts.isActive,
+				createdAt: chartOfAccounts.createdAt,
+				updatedAt: chartOfAccounts.updatedAt,
+				title: financeChartAccounts.title,
+			})
+			.from(chartOfAccounts)
+			.innerJoin(
+				financeChartAccounts,
+				eq(financeChartAccounts.accountCode, chartOfAccounts.accountCode)
+			)
 		const rows =
 			conditions.length > 0
-				? await query.where(and(...conditions)).orderBy(asc(financeChartAccounts.accountCode))
-				: await query.orderBy(asc(financeChartAccounts.accountCode))
+				? await query.where(and(...conditions)).orderBy(asc(chartOfAccounts.accountCode))
+				: await query.orderBy(asc(chartOfAccounts.accountCode))
 
-		return rows.map(row => this.mapChartAccount(row))
+		return rows
+			.map(row => ({
+				id: row.id,
+				accountCode: row.accountCode,
+				accountName: row.accountName,
+				title: row.title,
+				classification: this.mapPrimaryAccountType(row.accountType),
+				normalBalance: row.normalBalance,
+				isActive: row.isActive,
+				createdAt: row.createdAt.toISOString(),
+				updatedAt: row.updatedAt.toISOString(),
+			}))
+			.filter(account =>
+				input.classification ? account.classification === input.classification : true
+			)
 	}
 
 	async createChartAccount(input: ChartAccountCreateInput): Promise<ChartAccountOutput> {
@@ -251,7 +282,11 @@ export class GeneralLedgerService {
 				entry.currencyCode ?? "",
 				entry.currencyName ?? "",
 				entry.status,
-				...entry.lines.flatMap((line: { accountCode: any; accountTitle: any; remarks: any }) => [line.accountCode, line.accountTitle, line.remarks ?? ""]),
+				...entry.lines.flatMap((line: { accountCode: any; accountTitle: any; remarks: any }) => [
+					line.accountCode,
+					line.accountTitle,
+					line.remarks ?? "",
+				]),
 			]
 				.join(" ")
 				.toLowerCase()
@@ -384,7 +419,8 @@ export class GeneralLedgerService {
 					currencyCode: currency.currencyCode,
 					exchangeRate: currency.exchangeRateToPhp,
 					fiscalYear: period.fiscalYear,
-					notes: input.notes === undefined ? existing.notes : this.normalizeNullableText(input.notes),
+					notes:
+						input.notes === undefined ? existing.notes : this.normalizeNullableText(input.notes),
 					sourceModule: input.source?.sourceModule ?? existing.sourceModule,
 					sourceDocumentType: input.source?.sourceDocumentType ?? existing.sourceDocumentType,
 					sourceDocumentId: input.source?.sourceDocumentId ?? existing.sourceDocumentId,
@@ -910,7 +946,8 @@ export class GeneralLedgerService {
 	}
 
 	async getAccountLedger(input: AccountLedgerInput): Promise<AccountLedgerOutput> {
-		const account = await this.getChartAccountRow(input.accountId)
+		const account = await this.getChartAccountRowForLedger(input)
+		const accountId = account.id
 		const normalBalance = this.resolveNormalBalance(account.normalBalance, account.classification)
 		const sign = normalBalance === "debit" ? 1 : -1
 
@@ -937,7 +974,7 @@ export class GeneralLedgerService {
 				.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
 				.where(
 					and(
-						eq(glJournalEntryLines.accountId, input.accountId),
+						eq(glJournalEntryLines.accountId, accountId),
 						eq(glJournalEntries.status, "Posted"),
 						lt(glJournalEntries.entryDate, this.parseDate(input.dateFrom)),
 						...dimensionConditions
@@ -950,7 +987,7 @@ export class GeneralLedgerService {
 		}
 
 		const windowConditions = [
-			eq(glJournalEntryLines.accountId, input.accountId),
+			eq(glJournalEntryLines.accountId, accountId),
 			eq(glJournalEntries.status, "Posted"),
 			input.dateFrom ? gte(glJournalEntries.entryDate, this.parseDate(input.dateFrom)) : undefined,
 			input.dateTo ? lte(glJournalEntries.entryDate, this.parseDate(input.dateTo)) : undefined,
@@ -1038,10 +1075,13 @@ export class GeneralLedgerService {
 	}
 
 	async exportLedger(input: LedgerExportInput): Promise<LedgerExportOutput> {
+		const account =
+			input.accountId || input.accountCode ? await this.getChartAccountRowForLedger(input) : null
+		const accountId = account?.id
 		// Always restrict exports to posted activity for the selected filters.
 		const entries = await this.listJournalEntries({
 			status: "Posted",
-			accountId: input.accountId,
+			accountId,
 			periodId: input.periodId,
 			fiscalYear: input.fiscalYear,
 			dateFrom: input.dateFrom,
@@ -1115,10 +1155,11 @@ export class GeneralLedgerService {
 				action: "export",
 				module: "general-ledger",
 				entityName: "General Ledger Export",
-				entityId: input.accountId ? String(input.accountId) : null,
+				entityId: accountId ? String(accountId) : null,
 				activity: `Exported ${rowCount} ledger line(s).`,
 				newValues: {
-					accountId: input.accountId ?? null,
+					accountId: accountId ?? null,
+					accountCode: input.accountCode ?? account?.accountCode ?? null,
 					periodId: input.periodId ?? null,
 					fiscalYear: input.fiscalYear ?? null,
 					dateFrom: input.dateFrom ?? null,
@@ -1145,12 +1186,76 @@ export class GeneralLedgerService {
 		return {
 			id: row.id,
 			accountCode: row.accountCode,
+			accountName: row.title,
 			title: row.title,
 			classification: row.classification,
 			normalBalance: row.normalBalance ?? null,
 			isActive: row.isActive,
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),
+		}
+	}
+
+	private async syncFinanceChartAccountsFromPrimaryChart() {
+		const primaryRows = await this.db
+			.select({
+				accountCode: chartOfAccounts.accountCode,
+				accountName: chartOfAccounts.accountName,
+				accountType: chartOfAccounts.accountType,
+				normalBalance: chartOfAccounts.normalBalance,
+				isActive: chartOfAccounts.isActive,
+			})
+			.from(chartOfAccounts)
+			.where(and(eq(chartOfAccounts.isActive, true), eq(chartOfAccounts.isPostingAccount, true)))
+			.orderBy(asc(chartOfAccounts.accountCode))
+
+		if (primaryRows.length === 0) return
+		const primaryByCode = new Map(primaryRows.map(row => [row.accountCode, row] as const))
+		const uniquePrimaryRows = Array.from(primaryByCode.values())
+
+		const existingRows = await this.db
+			.select({ accountCode: financeChartAccounts.accountCode })
+			.from(financeChartAccounts)
+			.where(
+				inArray(
+					financeChartAccounts.accountCode,
+					uniquePrimaryRows.map(row => row.accountCode)
+				)
+			)
+		const existingCodes = new Set(existingRows.map(row => row.accountCode))
+		const missingRows = uniquePrimaryRows.filter(row => !existingCodes.has(row.accountCode))
+
+		if (missingRows.length === 0) return
+
+		const now = new Date()
+		await this.db.insert(financeChartAccounts).values(
+			missingRows.map(row => ({
+				accountCode: row.accountCode,
+				title: row.accountName,
+				classification: this.mapPrimaryAccountType(row.accountType),
+				normalBalance: row.normalBalance,
+				isActive: row.isActive,
+				createdAt: now,
+				updatedAt: now,
+			}))
+		)
+	}
+
+	private mapPrimaryAccountType(accountType: string | null) {
+		switch (accountType) {
+			case "asset":
+				return "Asset"
+			case "liability":
+				return "Liability"
+			case "equity":
+				return "Equity"
+			case "income":
+			case "contra_income":
+				return "Revenue"
+			case "expense":
+				return "Expense"
+			default:
+				return accountType
 		}
 	}
 
@@ -1199,6 +1304,25 @@ export class GeneralLedgerService {
 			.limit(1)
 
 		if (!row) throw new NotFoundException(`Chart account #${id} not found.`)
+		return row
+	}
+
+	private async getChartAccountRowForLedger(input: { accountId?: number; accountCode?: string }) {
+		if (input.accountId) return this.getChartAccountRow(input.accountId)
+
+		const accountCode = input.accountCode?.trim()
+		if (!accountCode) {
+			throw new BadRequestException("Account id or account code is required.")
+		}
+
+		await this.syncFinanceChartAccountsFromPrimaryChart()
+		const [row] = await this.db
+			.select()
+			.from(financeChartAccounts)
+			.where(eq(financeChartAccounts.accountCode, accountCode))
+			.limit(1)
+
+		if (!row) throw new NotFoundException(`Chart account ${accountCode} not found.`)
 		return row
 	}
 

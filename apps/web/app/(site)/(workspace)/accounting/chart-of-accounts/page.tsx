@@ -22,7 +22,7 @@ const REQUIRED_ACCOUNT_CODES = [
 
 const SYSTEM_REQUIRED_SET = new Set(REQUIRED_ACCOUNT_CODES)
 
-const records: SetupRecord[] = [
+export const CHART_OF_ACCOUNT_RECORDS: SetupRecord[] = [
 	{
 		id: "coa-1010",
 		referenceNo: "COA-2026-0001",
@@ -250,7 +250,7 @@ export default function ChartOfAccountsPage() {
 			accessCapability="setup.chart_of_accounts"
 			setupStep="accounts"
 			prefix="COA"
-			records={records}
+			records={CHART_OF_ACCOUNT_RECORDS}
 			showOnboardingRecords
 			columns={[
 				{ key: "accountCode", label: "Account", subKey: "accountName" },

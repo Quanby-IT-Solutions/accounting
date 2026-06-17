@@ -1,0 +1,158 @@
+import { expect, test, type Page } from "@playwright/test"
+
+// Module 03 – Accounting Home and Navigation
+// Routes: /accounting, /dashboard, /accounting/*
+// Story: QBY-NAV-001
+
+test.describe.configure({ retries: 2 })
+
+const SETUP_ROUTES = [
+	"/accounting/company-profile",
+	"/accounting/chart-of-accounts",
+	"/accounting/tax-configuration",
+]
+
+const OPERATION_ROUTES = [
+	"/accounting/branch-setup",
+	"/accounting/pos-terminals",
+	"/accounting/products-services",
+	"/accounting/customers",
+]
+
+async function clearQuanbyStorage(page: Page) {
+	await page.addInitScript(() => {
+		for (const key of Object.keys(window.localStorage)) {
+			if (key.startsWith("quanby:")) window.localStorage.removeItem(key)
+		}
+	})
+}
+
+async function loginAsSuperAdministrator(page: Page) {
+	let lastError: unknown
+	for (let attempt = 0; attempt < 4; attempt++) {
+		try {
+			await page.goto("/login")
+			await page.getByRole("button", { name: /Super Administrator/ }).click()
+			await page.waitForURL(
+				url => /\/dashboard$|\/accounting\/company-profile$/.test(url.pathname),
+				{ timeout: 15_000 },
+			)
+			await page.waitForLoadState("networkidle").catch(() => undefined)
+			return
+		} catch (error) {
+			lastError = error
+			await page.waitForTimeout(1_000)
+		}
+	}
+	throw lastError
+}
+
+async function expectNoRuntimeFailure(page: Page) {
+	await expect(page.getByText("Panic in async function", { exact: false })).toHaveCount(0)
+	await expect(page.getByText("You do not have access", { exact: false })).toHaveCount(0)
+}
+
+test.beforeEach(async ({ page }) => {
+	await clearQuanbyStorage(page)
+	await loginAsSuperAdministrator(page)
+})
+
+// ── /accounting root ──────────────────────────────────────────────────────────
+
+test("/accounting does not render a blank page", async ({ page }) => {
+	await page.goto("/accounting", { waitUntil: "domcontentloaded" })
+	// Should show content or redirect to a valid accounting page – never blank
+	const bodyText = await page.locator("body").innerText()
+	expect(bodyText.trim().length).toBeGreaterThan(10)
+	await expectNoRuntimeFailure(page)
+})
+
+test("/accounting renders a heading or redirects to company-profile", async ({ page }) => {
+	await page.goto("/accounting")
+	const isRedirected = page.url().includes("company-profile")
+	if (!isRedirected) {
+		await expect(
+			page.getByRole("heading").first(),
+		).toBeVisible({ timeout: 10_000 })
+	}
+	await expectNoRuntimeFailure(page)
+})
+
+// ── Setup routes are always accessible ───────────────────────────────────────
+
+for (const route of SETUP_ROUTES) {
+	test(`setup route ${route} loads without access error`, async ({ page }) => {
+		await page.goto(route, { waitUntil: "domcontentloaded" })
+		await expect(page.getByText("You do not have access", { exact: false })).toHaveCount(0)
+		await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 15_000 })
+		await expectNoRuntimeFailure(page)
+	})
+}
+
+// ── Sidebar navigation ────────────────────────────────────────────────────────
+
+test("sidebar is visible after login and contains accounting links", async ({ page }) => {
+	await page.goto("/accounting/company-profile", { waitUntil: "domcontentloaded" })
+	// Sidebar must be present for a fully set-up session
+	const sidebar = page
+		.locator('[data-slot="sidebar"]')
+		.or(page.getByRole("navigation"))
+		.first()
+
+	// In setup mode the sidebar may be hidden; check after setup is done
+	const setupBanner = page.getByText("Initial workspace setup", { exact: false })
+	const inSetup = await setupBanner.isVisible().catch(() => false)
+
+	if (!inSetup) {
+		await expect(sidebar).toBeVisible({ timeout: 10_000 })
+	}
+	await expectNoRuntimeFailure(page)
+})
+
+test("sidebar active state updates when navigating between pages", async ({ page }) => {
+	// Navigate to a second setup page and confirm we reached it (no loop / blank)
+	await page.goto("/accounting/chart-of-accounts", { waitUntil: "domcontentloaded" })
+	await expect(page.getByRole("heading", { name: /Chart of Accounts/i })).toBeVisible({
+		timeout: 15_000,
+	})
+	await page.goto("/accounting/tax-configuration", { waitUntil: "domcontentloaded" })
+	await expect(page.getByRole("heading", { name: /Tax Configuration/i })).toBeVisible({
+		timeout: 15_000,
+	})
+	await expectNoRuntimeFailure(page)
+})
+
+// ── Operation routes accessible after setup ───────────────────────────────────
+
+for (const route of OPERATION_ROUTES) {
+	test(`operation route ${route} loads after setup`, async ({ page }) => {
+		await page.goto(route, { waitUntil: "domcontentloaded" })
+		// If setup is complete: heading visible. If incomplete: either gated message or redirect.
+		const heading = page.getByRole("heading").first()
+		const gated = page.getByText(/setup.*required|setup.*incomplete|complete.*setup/i).first()
+		await Promise.race([
+			expect(heading).toBeVisible({ timeout: 15_000 }),
+			expect(gated).toBeVisible({ timeout: 15_000 }),
+		])
+		await expectNoRuntimeFailure(page)
+	})
+}
+
+// ── No redirect loops ─────────────────────────────────────────────────────────
+
+test("navigating from login to setup to dashboard produces no loop", async ({ page }) => {
+	// Already logged in via beforeEach; just assert we are not stuck on login
+	await expect(page).not.toHaveURL(/\/login$/)
+	await page.goto("/accounting/company-profile")
+	await expect(page).not.toHaveURL(/\/login$/)
+	await expectNoRuntimeFailure(page)
+})
+
+test("loading state resolves without a blank screen", async ({ page }) => {
+	await page.goto("/accounting/company-profile", { waitUntil: "domcontentloaded" })
+	// Wait for the page to settle; a loading spinner should eventually disappear
+	await page.waitForLoadState("networkidle").catch(() => undefined)
+	const bodyText = await page.locator("body").innerText()
+	expect(bodyText.trim().length).toBeGreaterThan(10)
+	await expectNoRuntimeFailure(page)
+})

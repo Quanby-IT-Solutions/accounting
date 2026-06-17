@@ -30,6 +30,8 @@ Configure VAT, non-VAT, exempt, and output VAT accounting rules used by products
 
 ## Data, Audit, Seed, And Tests
 
+E2E spec: `apps/web/e2e/07-tax-configuration.spec.ts`
+
 - [ ] Confirm schema supports required tax fields and output VAT account reference.
 - [ ] Seed standard VATable and exempt/non-VAT configurations.
 - [ ] Audit create, edit, activate, deactivate, archive, restore, and effective-date changes.

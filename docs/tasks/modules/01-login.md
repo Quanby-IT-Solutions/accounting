@@ -32,6 +32,8 @@ Authenticate the single Super Administrator role and always route the first oper
 
 ## Tests
 
+E2E spec: `apps/web/e2e/01-login.spec.ts`
+
 - [ ] Valid email/password logs in and redirects to setup.
 - [ ] Quick login logs in and redirects to setup.
 - [ ] Invalid credentials show a safe error.

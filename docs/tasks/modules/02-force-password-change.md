@@ -29,6 +29,8 @@ Force the Super Administrator to change password before setup when account polic
 
 ## Tests
 
+E2E spec: `apps/web/e2e/02-force-password-change.spec.ts`
+
 - [ ] Required field validation works.
 - [ ] Mismatched confirm password blocks submit.
 - [ ] Weak password blocks submit.
