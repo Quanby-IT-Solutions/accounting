@@ -15,6 +15,8 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
+import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -23,12 +25,10 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
-	useExportXReadingMutation,
 	useGenerateXReadingMutation,
-	usePrintXReadingMutation,
-	useReviewXReadingMutation,
 	useXReadingQuery,
 	useXReadingsQuery,
+	type XReading,
 } from "@/features/x-readings/api/use-x-readings"
 
 const moduleSlug = "x-reading"
@@ -44,9 +44,9 @@ type FormState = {
 
 const EMPTY_FORM: FormState = {
 	terminalId: "1",
-	businessDate: "",
+	businessDate: todayInputValue(),
 	declaredCash: "",
-	varianceNotes: "",
+	varianceNotes: "Sample shift reading. Cash counted and ready for supervisor review.",
 }
 
 function parseNumeric(value: string | number | undefined) {
@@ -75,6 +75,148 @@ function getStatusChipClass(status: string) {
 	return "bg-slate-100 text-slate-700"
 }
 
+function todayInputValue() {
+	const now = new Date()
+	const year = now.getFullYear()
+	const month = String(now.getMonth() + 1).padStart(2, "0")
+	const day = String(now.getDate()).padStart(2, "0")
+	return `${year}-${month}-${day}`
+}
+
+function formatDate(value: string | null) {
+	if (!value) return "-"
+	const date = new Date(value)
+	if (date.getTime() <= 0) return "-"
+	return date.toLocaleDateString("en-PH")
+}
+
+function formatPeriod(start: string | null, end: string | null) {
+	if (!start && !end) return "-"
+	return `${formatDateTime(start)} to ${formatDateTime(end)}`
+}
+
+function PrintLine({
+	label,
+	value,
+	emphasis = false,
+}: {
+	label: string
+	value: string | number | null | undefined
+	emphasis?: boolean
+}) {
+	return (
+		<div className="flex items-start justify-between gap-4 border-b border-dashed border-slate-200 py-1.5">
+			<span className="text-muted-foreground">{label}</span>
+			<span className={emphasis ? "font-semibold text-slate-950" : "font-medium text-slate-900"}>
+				{value ?? "-"}
+			</span>
+		</div>
+	)
+}
+
+function XReadingPrintCopy({ reading }: { reading: XReading }) {
+	return (
+		<section className="rounded-lg border bg-slate-50 p-4" data-testid="x-reading-print-copy">
+			<div className="mx-auto max-w-xl rounded-md border bg-white p-5 font-mono text-xs text-slate-900 shadow-sm">
+				<div className="text-center">
+					<div className="text-sm font-bold tracking-wide">QUANBY POS + ACCOUNTING</div>
+					<div>{reading.branchName}</div>
+					<div>Terminal: {reading.terminalCode}</div>
+					<div className="mt-3 text-base font-bold">X-READING</div>
+					<div>Cashier's Accountability / End-of-shift Report</div>
+				</div>
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				<PrintLine label="Report No." value={reading.reportNo} />
+				<PrintLine label="Business Date" value={formatDate(reading.businessDate)} />
+				<PrintLine label="Shift" value={reading.shiftNo} />
+				<PrintLine label="Cashier" value={reading.cashierName ?? "-"} />
+				<PrintLine label="Period" value={formatPeriod(reading.periodStart, reading.periodEnd)} />
+				<PrintLine
+					label="Receipt Range"
+					value={
+						reading.fromReceiptNo
+							? `${reading.fromReceiptNo} to ${reading.toReceiptNo}`
+							: "No receipts"
+					}
+				/>
+				<PrintLine label="Transactions" value={reading.transactionCount} />
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				<PrintLine label="Gross Sales" value={formatCurrency(reading.grossSales)} />
+				<PrintLine label="Less: Discounts" value={formatCurrency(reading.discounts)} />
+				<PrintLine label="Less: Voids" value={formatCurrency(reading.voids)} />
+				<PrintLine label="Less: Refunds" value={formatCurrency(reading.refunds)} />
+				<PrintLine label="Less: Returns" value={formatCurrency(reading.returns)} />
+				<PrintLine label="Net Sales" value={formatCurrency(reading.netSales)} emphasis />
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				<PrintLine label="VATable Sales" value={formatCurrency(reading.vatableSales)} />
+				<PrintLine label="VAT Exempt Sales" value={formatCurrency(reading.vatExemptSales)} />
+				<PrintLine label="Zero-rated Sales" value={formatCurrency(reading.zeroRatedSales)} />
+				<PrintLine label="Output VAT" value={formatCurrency(reading.outputVat)} emphasis />
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				{reading.tenderBreakdown.length > 0 ? (
+					reading.tenderBreakdown.map(tender => (
+						<PrintLine
+							key={tender.method}
+							label={`Tender - ${tender.method}`}
+							value={formatCurrency(tender.amount)}
+						/>
+					))
+				) : (
+					<PrintLine label="Tender" value="No tender recorded" />
+				)}
+				<PrintLine label="Opening Cash" value={formatCurrency(reading.openingCash)} />
+				<PrintLine label="Expected Cash" value={formatCurrency(reading.expectedCash)} />
+				<PrintLine label="Declared Cash" value={formatCurrency(reading.declaredCash)} />
+				<PrintLine label="Cash Variance" value={formatCurrency(reading.cashVariance)} emphasis />
+				<PrintLine
+					label="Cashier Accountability"
+					value={formatCurrency(reading.cashierAccountability)}
+					emphasis
+				/>
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				<PrintLine label="Status" value={reading.status.toUpperCase()} />
+				<PrintLine label="Generated At" value={formatDateTime(reading.generatedAt)} />
+				<PrintLine label="Reviewed At" value={formatDateTime(reading.reviewedAt)} />
+				<div className="mt-4 grid grid-cols-2 gap-8 pt-6 text-center">
+					<div className="border-t border-slate-400 pt-2">Cashier</div>
+					<div className="border-t border-slate-400 pt-2">Supervisor</div>
+				</div>
+			</div>
+		</section>
+	)
+}
+
+async function postReadingAction<T>(path: string, input: Record<string, unknown>): Promise<T> {
+	const response = await fetch(`/api/v1${path}`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(input),
+	})
+
+	if (!response.ok) {
+		let message = "Reading action failed."
+		try {
+			const body = (await response.json()) as { message?: string; error?: { message?: string } }
+			message = body.error?.message ?? body.message ?? message
+		} catch {
+			message = response.statusText || message
+		}
+		throw new Error(message)
+	}
+
+	return response.json() as Promise<T>
+}
+
 export default function XReadingPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
@@ -97,9 +239,6 @@ export default function XReadingPage() {
 	const readingsQuery = useXReadingsQuery(listInput)
 	const detailQuery = useXReadingQuery(selectedId, typeof selectedId === "number")
 	const generateMutation = useGenerateXReadingMutation()
-	const reviewMutation = useReviewXReadingMutation()
-	const printMutation = usePrintXReadingMutation()
-	const exportMutation = useExportXReadingMutation()
 
 	if (!accountingModule) return null
 
@@ -199,6 +338,7 @@ export default function XReadingPage() {
 	const varianceCount = rows.filter(
 		item => Math.abs(parseNumeric(item.cashVariance)) > 0.009
 	).length
+	const lockedCount = rows.filter(item => item.printedAt || item.exportedAt).length
 
 	async function handleGenerate() {
 		setFormError(null)
@@ -226,7 +366,12 @@ export default function XReadingPage() {
 	async function handleReview(id: number) {
 		setActionError(null)
 		try {
-			await reviewMutation.mutateAsync({ id })
+			await postReadingAction<XReading>(`/x-readings/${id}/review`, {
+				id,
+				reviewedById: session?.user?.id,
+			})
+			await readingsQuery.refetch()
+			if (selectedId === id) await detailQuery.refetch()
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to review X reading.")
 		}
@@ -235,7 +380,12 @@ export default function XReadingPage() {
 	async function handlePrint(id: number) {
 		setActionError(null)
 		try {
-			await printMutation.mutateAsync({ id })
+			await postReadingAction<XReading>(`/x-readings/${id}/print`, {
+				id,
+				actorById: session?.user?.id,
+			})
+			await readingsQuery.refetch()
+			if (selectedId === id) await detailQuery.refetch()
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to print X reading.")
 		}
@@ -244,7 +394,12 @@ export default function XReadingPage() {
 	async function handleExport(id: number) {
 		setActionError(null)
 		try {
-			await exportMutation.mutateAsync({ id })
+			await postReadingAction<XReading>(`/x-readings/${id}/export`, {
+				id,
+				actorById: session?.user?.id,
+			})
+			await readingsQuery.refetch()
+			if (selectedId === id) await detailQuery.refetch()
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to export X reading.")
 		}
@@ -282,8 +437,10 @@ export default function XReadingPage() {
 						<div className="mt-1 text-lg font-semibold">{formatCurrency(netSalesTotal)}</div>
 					</div>
 					<div className="rounded-lg border bg-white p-4">
-						<div className="text-muted-foreground text-xs">With Variance</div>
-						<div className="mt-1 text-lg font-semibold">{varianceCount}</div>
+						<div className="text-muted-foreground text-xs">Variance / Printed</div>
+						<div className="mt-1 text-lg font-semibold">
+							{varianceCount} / {lockedCount}
+						</div>
 					</div>
 				</div>
 
@@ -322,9 +479,10 @@ export default function XReadingPage() {
 									<th className="px-3 py-2 font-semibold">Terminal / Branch</th>
 									<th className="px-3 py-2 font-semibold">Shift / Cashier</th>
 									<th className="px-3 py-2 font-semibold">Business Date</th>
+									<th className="px-3 py-2 font-semibold">Period</th>
 									<th className="px-3 py-2 font-semibold">Txns</th>
-									<th className="px-3 py-2 font-semibold">Gross / Net</th>
-									<th className="px-3 py-2 font-semibold">Output VAT</th>
+									<th className="px-3 py-2 font-semibold">Sales / VAT</th>
+									<th className="px-3 py-2 font-semibold">Deductions</th>
 									<th className="px-3 py-2 font-semibold">Expected / Declared</th>
 									<th className="px-3 py-2 font-semibold">Variance</th>
 									<th className="px-3 py-2 font-semibold">Status</th>
@@ -355,14 +513,26 @@ export default function XReadingPage() {
 												</div>
 											</td>
 											<td className="px-3 py-3 align-top">{formatDateTime(item.businessDate)}</td>
+											<td className="px-3 py-3 align-top">
+												<div>{formatDateTime(item.periodStart)}</div>
+												<div className="text-muted-foreground text-xs">
+													{formatDateTime(item.periodEnd)}
+												</div>
+											</td>
 											<td className="px-3 py-3 align-top">{item.transactionCount}</td>
 											<td className="px-3 py-3 align-top">
 												<div>{formatCurrency(item.grossSales)}</div>
 												<div className="text-muted-foreground text-xs">
-													{formatCurrency(item.netSales)}
+													Net {formatCurrency(item.netSales)} · VAT {formatCurrency(item.outputVat)}
 												</div>
 											</td>
-											<td className="px-3 py-3 align-top">{formatCurrency(item.outputVat)}</td>
+											<td className="px-3 py-3 align-top">
+												<div>Disc {formatCurrency(item.discounts)}</div>
+												<div className="text-muted-foreground text-xs">
+													V/R/T {formatCurrency(item.voids)} · {formatCurrency(item.refunds)} ·{" "}
+													{formatCurrency(item.returns)}
+												</div>
+											</td>
 											<td className="px-3 py-3 align-top">
 												<div>{formatCurrency(item.expectedCash)}</div>
 												<div className="text-muted-foreground text-xs">
@@ -410,7 +580,7 @@ export default function XReadingPage() {
 								})}
 								{rows.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={11}>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
 											No X reading records match current filters.
 										</td>
 									</tr>
@@ -429,35 +599,55 @@ export default function XReadingPage() {
 								business day.
 							</DialogDescription>
 						</DialogHeader>
-						<div className="mt-3 grid gap-3 md:grid-cols-2">
-							<Input
-								value={formState.terminalId}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, terminalId: event.target.value }))
-								}
-								placeholder="Terminal ID"
-							/>
-							<Input
-								value={formState.businessDate}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, businessDate: event.target.value }))
-								}
-								placeholder="Business Date (YYYY-MM-DD, optional)"
-							/>
-							<Input
-								value={formState.declaredCash}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
-								}
-								placeholder="Declared Cash (optional)"
-							/>
-							<Input
-								value={formState.varianceNotes}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
-								}
-								placeholder="Variance Notes"
-							/>
+						<div className="mt-3 rounded-lg border bg-amber-50 p-3 text-sm text-amber-900">
+							Sample form is prefilled for Terminal 1. Leave Declared Cash blank to use the
+							system-computed expected cash and avoid a variance.
+						</div>
+						<div className="mt-3 grid gap-4 md:grid-cols-2">
+							<div className="space-y-2">
+								<Label htmlFor="x-terminal-id">Terminal ID</Label>
+								<Input
+									id="x-terminal-id"
+									value={formState.terminalId}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, terminalId: event.target.value }))
+									}
+									placeholder="Terminal ID"
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="x-business-date">Business Date</Label>
+								<Input
+									id="x-business-date"
+									value={formState.businessDate}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, businessDate: event.target.value }))
+									}
+									placeholder="Business Date (YYYY-MM-DD, optional)"
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="x-declared-cash">Declared Cash</Label>
+								<Input
+									id="x-declared-cash"
+									value={formState.declaredCash}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
+									}
+									placeholder="Declared Cash (optional)"
+								/>
+							</div>
+							<div className="space-y-2 md:col-span-2">
+								<Label htmlFor="x-variance-notes">Variance Notes / Shift Notes</Label>
+								<Textarea
+									id="x-variance-notes"
+									value={formState.varianceNotes}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
+									}
+									placeholder="Variance Notes"
+								/>
+							</div>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
 						<DialogFooter className="mt-3">
@@ -569,6 +759,7 @@ export default function XReadingPage() {
 										</div>
 									</div>
 								) : null}
+								<XReadingPrintCopy reading={detail} />
 							</div>
 						) : null}
 						<DialogFooter>

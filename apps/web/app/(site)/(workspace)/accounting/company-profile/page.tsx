@@ -29,63 +29,6 @@ const records: SetupRecord[] = [
 		softwareVersion: "1.0.0",
 		complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
 	},
-	{
-		id: "company-002",
-		referenceNo: "CP-2026-0002",
-		status: "For Review",
-		legalName: "Quanby Demo Retail Corporation - Cebu",
-		tradeName: "Quanby Cebu",
-		tin: "009-761-445-001",
-		branchCode: "00001",
-		rdoCode: "RDO 080 - Cebu City",
-		birCertificateOfRegistrationNo: "BIR-2303-QBY-CEB-2026",
-		ptuAccreditationNo: "PTU-2026-QBY-0002",
-		businessStyle: "Retail branch operations",
-		businessAddress: "Cebu Business Park, Cebu City",
-		registeredEmail: "cebu@quanby.com",
-		registeredPhone: "+63 32 800 0000",
-		softwareName: "Quanby POS + Accounting",
-		softwareVersion: "1.0.0",
-		complianceNotes: "Branch PTU package prepared for review.",
-	},
-	{
-		id: "company-003",
-		referenceNo: "CP-2026-0003",
-		status: "Draft",
-		legalName: "Quanby Demo Retail Corporation - Davao",
-		tradeName: "Quanby Davao",
-		tin: "009-761-445-002",
-		branchCode: "00002",
-		rdoCode: "RDO 113A - Davao City",
-		birCertificateOfRegistrationNo: "Pending",
-		ptuAccreditationNo: "",
-		businessStyle: "Retail branch operations",
-		businessAddress: "JP Laurel Avenue, Davao City",
-		registeredEmail: "davao@quanby.com",
-		registeredPhone: "+63 82 800 0000",
-		softwareName: "Quanby POS + Accounting",
-		softwareVersion: "1.0.0",
-		complianceNotes: "Awaiting final BIR certificate and PTU reference.",
-	},
-	{
-		id: "company-004",
-		referenceNo: "CP-2026-0004",
-		status: "Archived",
-		legalName: "Quanby Training Sandbox",
-		tradeName: "Quanby Training",
-		tin: "009-761-445-999",
-		branchCode: "99999",
-		rdoCode: "RDO 043 - Pasig",
-		birCertificateOfRegistrationNo: "TRAINING-ONLY",
-		ptuAccreditationNo: "PTU-TRAINING-ONLY",
-		businessStyle: "Training environment",
-		businessAddress: "Internal training environment only",
-		registeredEmail: "training@quanby.local",
-		registeredPhone: "+63 2 8000 0999",
-		softwareName: "Quanby POS + Accounting",
-		softwareVersion: "0.9.8",
-		complianceNotes: "Archived after production setup activation.",
-	},
 ]
 
 function hasValue(record: SetupRecord, key: string) {
@@ -139,6 +82,7 @@ export default function CompanyProfilePage() {
 			setupStep="company"
 			prefix="CP"
 			records={records}
+			maxRecords={1}
 			beforeContent={<SetupProgressPanel />}
 			columns={[
 				{ key: "legalName", label: "Registered Name", subKey: "tradeName" },
@@ -178,7 +122,7 @@ export default function CompanyProfilePage() {
 				{
 					label: "Review Items",
 					value: String(rows.filter(row => row.status === "For Review").length),
-					detail: "Profiles waiting for compliance review.",
+					detail: "The single company profile waiting for compliance review.",
 				},
 				{
 					label: "Required Checks",
@@ -211,8 +155,8 @@ export default function CompanyProfilePage() {
 				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
 				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, email, phone, software name, and version are all required.",
 				"Only one company profile can be Active at a time.",
-				"Draft and For Review records do not trigger setup completion.",
-				"Archived records remain visible for audit and historical report context.",
+				"Company Profile is limited to one record. Edit the existing profile for changes.",
+				"Draft and For Review status does not trigger setup completion.",
 			]}
 			auditEvents={[
 				"Create, edit, activate, archive, and restore company profile.",
@@ -221,8 +165,8 @@ export default function CompanyProfilePage() {
 			]}
 			seedNotes={[
 				"Seed includes one active production profile with all required fields including PTU.",
-				"Seed includes For Review and Draft examples for UI status states.",
-				"Archived training sandbox record provides audit and restore context.",
+				"Only one company profile is seeded and allowed in the setup workspace.",
+				"Branch identities are managed separately under Optional > Branch Setup.",
 			]}
 			linkedActions={[
 				{
