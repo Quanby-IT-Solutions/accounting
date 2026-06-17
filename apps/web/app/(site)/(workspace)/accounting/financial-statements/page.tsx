@@ -150,7 +150,11 @@ export default function FinancialStatementsPage() {
 
 	const runs = runsQuery.data ?? []
 	const periods = periodsQuery.data ?? []
-	const detail = runQuery.data
+	const detail = runQuery.data?.id === selectedRunId ? runQuery.data : undefined
+	const runQueryError =
+		runQuery.error instanceof Error
+			? runQuery.error.message
+			: "The selected run could not be loaded."
 
 	const metrics = useMemo(
 		() => [
@@ -184,16 +188,16 @@ export default function FinancialStatementsPage() {
 			toast.error("Select a period before generating a statement.")
 			return
 		}
+		const selectedComparativePeriodId =
+			comparativePeriodId && comparativePeriodId !== periodId ? comparativePeriodId : null
 		if (comparativePeriodId && comparativePeriodId === periodId) {
-			setGenerateFormError("The comparative period must differ from the statement period.")
-			toast.error("The comparative period must differ from the statement period.")
-			return
+			setComparativePeriodId(null)
 		}
 		try {
 			const result = await generateMutation.mutateAsync({
 				statementType,
 				periodId,
-				comparativePeriodId: comparativePeriodId ?? undefined,
+				comparativePeriodId: selectedComparativePeriodId ?? undefined,
 				generatedById: session?.user?.id,
 			})
 			setSelectedRunId(result.id)
@@ -201,7 +205,9 @@ export default function FinancialStatementsPage() {
 			setGenerateFormError(null)
 			toast.success(`Generated ${result.runNo}.`)
 		} catch (error) {
-			setGenerateFormError(error instanceof Error ? error.message : "Failed to generate the statement.")
+			setGenerateFormError(
+				error instanceof Error ? error.message : "Failed to generate the statement."
+			)
 			toast.error(error instanceof Error ? error.message : "Failed to generate the statement.")
 		}
 	}
@@ -374,7 +380,13 @@ export default function FinancialStatementsPage() {
 							<label className="text-muted-foreground mb-1 block text-xs font-medium">Period</label>
 							<Select
 								value={periodId ? String(periodId) : ""}
-								onValueChange={value => setPeriodId(value ? Number(value) : null)}
+								onValueChange={value => {
+									const nextPeriodId = value ? Number(value) : null
+									setPeriodId(nextPeriodId)
+									if (nextPeriodId && comparativePeriodId === nextPeriodId) {
+										setComparativePeriodId(null)
+									}
+								}}
 							>
 								<SelectTrigger>
 									<SelectValue>
@@ -414,7 +426,11 @@ export default function FinancialStatementsPage() {
 								<SelectContent>
 									<SelectItem value="none">No comparison</SelectItem>
 									{periods.map(period => (
-										<SelectItem key={period.id} value={String(period.id)}>
+										<SelectItem
+											key={period.id}
+											value={String(period.id)}
+											disabled={period.id === periodId}
+										>
 											{period.label} ({period.fiscalYear})
 										</SelectItem>
 									))}
@@ -508,9 +524,23 @@ export default function FinancialStatementsPage() {
 								<div className="text-muted-foreground py-16 text-center text-sm">
 									Loading statement…
 								</div>
+							) : runQuery.isError && !detail ? (
+								<div className="py-16 text-center">
+									<div className="text-destructive text-sm">Failed to load the statement.</div>
+									<p className="text-muted-foreground mt-1 text-xs">{runQueryError}</p>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										className="mt-3"
+										onClick={() => void runQuery.refetch()}
+									>
+										Retry
+									</Button>
+								</div>
 							) : !detail ? (
-								<div className="text-destructive py-16 text-center text-sm">
-									Failed to load the statement.
+								<div className="text-muted-foreground py-16 text-center text-sm">
+									No statement details are available for this run yet.
 								</div>
 							) : (
 								<div className="space-y-4">
@@ -686,7 +716,6 @@ export default function FinancialStatementsPage() {
 					</Dialog>
 				</div>
 			</div>
-			
 		</PsmsModulePage>
 	)
 }

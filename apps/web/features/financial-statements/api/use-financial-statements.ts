@@ -1,6 +1,6 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
@@ -22,26 +22,63 @@ export type FinancialStatementExportInput = V1Inputs["financialStatements"]["exp
 
 async function invalidateFinancialStatementQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.financialStatements.key() })
+	await queryClient.invalidateQueries({ queryKey: financialStatementRunDetailKey() })
 }
 
-export function useFinancialStatementRunsQuery(input?: FinancialStatementListInput, enabled = true) {
+const FINANCIAL_STATEMENT_CACHE_TIME = 10 * 60 * 1000
+const financialStatementRunDetailKey = (id?: number | null) =>
+	id ? ["financial-statements", "run-detail", id] : ["financial-statements", "run-detail"]
+
+async function fetchFinancialStatementRunDetail(id: number) {
+	const response = await fetch(`/api/accounting/financial-statements/runs/${id}`, {
+		method: "GET",
+		credentials: "include",
+		headers: { Accept: "application/json" },
+	})
+
+	if (!response.ok) {
+		let message = `Failed to load statement run #${id}.`
+		try {
+			const body = (await response.json()) as { message?: string; error?: string }
+			message = body.message ?? body.error ?? message
+		} catch {
+			// Keep the HTTP fallback message when the response is not JSON.
+		}
+		throw new Error(message)
+	}
+
+	return (await response.json()) as FinancialStatementRunDetail
+}
+
+export function useFinancialStatementRunsQuery(
+	input?: FinancialStatementListInput,
+	enabled = true
+) {
 	return useQuery(
 		orpc.financialStatements.list.queryOptions({
 			input: input ?? {},
-			staleTime: 30 * 1000,
+			staleTime: FINANCIAL_STATEMENT_CACHE_TIME,
+			gcTime: FINANCIAL_STATEMENT_CACHE_TIME,
+			refetchOnWindowFocus: false,
+			refetchOnReconnect: true,
+			retry: 1,
 			enabled,
 		})
 	)
 }
 
 export function useFinancialStatementRunQuery(id: number | null, enabled = true) {
-	return useQuery(
-		orpc.financialStatements.get.queryOptions({
-			input: { id: id ?? 0 },
-			staleTime: 30 * 1000,
-			enabled: enabled && id !== null && id > 0,
-		})
-	)
+	return useQuery({
+		queryKey: financialStatementRunDetailKey(id),
+		queryFn: () => fetchFinancialStatementRunDetail(id ?? 0),
+		staleTime: FINANCIAL_STATEMENT_CACHE_TIME,
+		gcTime: FINANCIAL_STATEMENT_CACHE_TIME,
+		refetchOnWindowFocus: false,
+		refetchOnReconnect: true,
+		placeholderData: keepPreviousData,
+		retry: 1,
+		enabled: enabled && id !== null && id > 0,
+	})
 }
 
 export function useGenerateFinancialStatementMutation() {
