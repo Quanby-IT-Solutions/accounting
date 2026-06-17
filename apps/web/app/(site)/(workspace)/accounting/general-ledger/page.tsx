@@ -33,10 +33,14 @@ import {
 } from "@/core/components/ui/table"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug } from "@/features/accounting-fmis/accounting-modules"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingCategorySlug,
+} from "@/features/accounting-fmis/accounting-modules"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import {
 	useCreateGlJournalEntryMutation,
 	useExportGlLedgerMutation,
@@ -44,12 +48,25 @@ import {
 	useGlChartAccountsQuery,
 	useGlPeriodsQuery,
 	type GlAccountLedgerInput,
+	type GlChartAccount,
 } from "@/features/general-ledger/api/use-general-ledger"
+
+import {
+	DEFAULT_COA_ACCOUNTS,
+	type ChartOfAccount,
+} from "../chart-of-accounts/components/chart-of-accounts-workbench"
 
 const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 
-const SOURCE_MODULES = ["sales", "payments", "discounts", "accounts-payable", "accounts-receivable", "treasury"]
+const SOURCE_MODULES = [
+	"sales",
+	"payments",
+	"discounts",
+	"accounts-payable",
+	"accounts-receivable",
+	"treasury",
+]
 
 function formatCurrency(value: string | number | null | undefined) {
 	const amount = typeof value === "number" ? value : Number(value ?? 0)
@@ -69,11 +86,27 @@ function triggerCsvDownload(fileName: string, content: string, mimeType: string)
 	URL.revokeObjectURL(url)
 }
 
+function mapChartAccountToGlOption(account: ChartOfAccount): GlChartAccount {
+	const normalBalance = account.normalBalance.toLowerCase() as GlChartAccount["normalBalance"]
+
+	return {
+		id: Number(account.accountNumber),
+		accountCode: account.accountNumber,
+		accountName: account.accountName,
+		title: account.accountName,
+		classification: account.accountType,
+		normalBalance,
+		isActive: account.status === "Active",
+		createdAt: new Date(0).toISOString(),
+		updatedAt: new Date(0).toISOString(),
+	}
+}
+
 export default function GeneralLedgerPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 
-	const [accountId, setAccountId] = useState<number | null>(null)
+	const [accountCode, setAccountCode] = useState<string>("")
 	const [periodId, setPeriodId] = useState<number | null>(null)
 	const [dateFrom, setDateFrom] = useState("")
 	const [dateTo, setDateTo] = useState("")
@@ -88,21 +121,46 @@ export default function GeneralLedgerPage() {
 	const [entryNotes, setEntryNotes] = useState("")
 	const [entryFormError, setEntryFormError] = useState<string | null>(null)
 
-	const hasAccess = canAccessAnyCapability(currentRole, accountingModule ? [accountingModule.accessCapability] : [])
+	const hasAccess = canAccessAnyCapability(
+		currentRole,
+		accountingModule ? [accountingModule.accessCapability] : []
+	)
 
 	const accountsQuery = useGlChartAccountsQuery({ isActive: true }, hasAccess)
 	const periodsQuery = useGlPeriodsQuery(undefined, hasAccess)
+	const { value: chartOfAccounts } = useGamCollectionState<ChartOfAccount[]>({
+		moduleKey: "accounting-chart-of-accounts",
+		collectionKey: "accounts",
+		initialValue: DEFAULT_COA_ACCOUNTS,
+	})
+
+	const accounts = useMemo(() => {
+		const glAccounts = accountsQuery.data ?? []
+		if (glAccounts.length > 0) return glAccounts
+
+		return chartOfAccounts
+			.filter(account => account.status === "Active")
+			.map(mapChartAccountToGlOption)
+			.sort((left, right) =>
+				left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
+			)
+	}, [accountsQuery.data, chartOfAccounts])
+	const selectedLedgerAccount = useMemo(
+		() => accountsQuery.data?.find(account => account.accountCode === accountCode) ?? null,
+		[accountCode, accountsQuery.data]
+	)
+	const periods = periodsQuery.data ?? []
 
 	const ledgerInput = useMemo<GlAccountLedgerInput | null>(() => {
-		if (!accountId) return null
+		if (!selectedLedgerAccount) return null
 		return {
-			accountId,
+			accountId: selectedLedgerAccount.id,
 			periodId: periodId ?? undefined,
 			dateFrom: dateFrom || undefined,
 			dateTo: dateTo || undefined,
 			sourceModule: sourceModule === "all" ? undefined : sourceModule,
 		}
-	}, [accountId, periodId, dateFrom, dateTo, sourceModule])
+	}, [dateFrom, dateTo, periodId, selectedLedgerAccount, sourceModule])
 
 	const ledgerQuery = useGlAccountLedgerQuery(ledgerInput, hasAccess)
 	const createEntryMutation = useCreateGlJournalEntryMutation()
@@ -112,22 +170,38 @@ export default function GeneralLedgerPage() {
 
 	const metrics = useMemo(
 		() => [
-			{ label: "Beginning Balance", value: formatCurrency(ledger?.beginningBalance), icon: File01Icon },
-			{ label: "Total Debits", value: formatCurrency(ledger?.totalDebit), icon: TimeQuarterPassIcon },
-			{ label: "Total Credits", value: formatCurrency(ledger?.totalCredit), icon: TimeQuarterPassIcon },
-			{ label: "Ending Balance", value: formatCurrency(ledger?.endingBalance), icon: CheckmarkCircle02Icon },
+			{
+				label: "Beginning Balance",
+				value: formatCurrency(ledger?.beginningBalance),
+				icon: File01Icon,
+			},
+			{
+				label: "Total Debits",
+				value: formatCurrency(ledger?.totalDebit),
+				icon: TimeQuarterPassIcon,
+			},
+			{
+				label: "Total Credits",
+				value: formatCurrency(ledger?.totalCredit),
+				icon: TimeQuarterPassIcon,
+			},
+			{
+				label: "Ending Balance",
+				value: formatCurrency(ledger?.endingBalance),
+				icon: CheckmarkCircle02Icon,
+			},
 		],
 		[ledger]
 	)
 
 	async function handleExport() {
-		if (!accountId) {
+		if (!selectedLedgerAccount) {
 			toast.error("Select an account before exporting.")
 			return
 		}
 		try {
 			const result = await exportMutation.mutateAsync({
-				accountId,
+				accountId: selectedLedgerAccount.id,
 				periodId: periodId ?? undefined,
 				dateFrom: dateFrom || undefined,
 				dateTo: dateTo || undefined,
@@ -202,13 +276,15 @@ export default function GeneralLedgerPage() {
 				source: { sourceModule: "manual" },
 				createdById: session?.user?.id,
 			})
-			setAccountId(debitAccountId)
+			setAccountCode(accounts.find(account => account.id === debitAccountId)?.accountCode ?? "")
 			setPeriodId(entryPeriodId)
 			setIsCreateEntryOpen(false)
 			resetEntryDraft()
 			toast.success(`Created journal entry ${result.referenceNo}.`)
 		} catch (error) {
-			setEntryFormError(error instanceof Error ? error.message : "Failed to create the journal entry.")
+			setEntryFormError(
+				error instanceof Error ? error.message : "Failed to create the journal entry."
+			)
 		}
 	}
 
@@ -228,7 +304,11 @@ export default function GeneralLedgerPage() {
 
 	if (isPending) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -236,16 +316,17 @@ export default function GeneralLedgerPage() {
 
 	if (!hasAccess) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
 		)
 	}
-
-	const accounts = accountsQuery.data ?? []
-	const periods = periodsQuery.data ?? []
 
 	return (
 		<PsmsModulePage
@@ -270,7 +351,7 @@ export default function GeneralLedgerPage() {
 						size="sm"
 						variant="outline"
 						onClick={handleExport}
-						disabled={!accountId || exportMutation.isPending}
+						disabled={!selectedLedgerAccount || exportMutation.isPending}
 					>
 						<HugeiconsIcon icon={Download01Icon} className="mr-1 size-4" />
 						{exportMutation.isPending ? "Exporting…" : "Export CSV"}
@@ -293,25 +374,17 @@ export default function GeneralLedgerPage() {
 				<div className="rounded-lg border bg-white p-4">
 					<div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
 						<div className="lg:col-span-2">
-							<label className="text-muted-foreground mb-1 block text-xs font-medium">Account</label>
-							<Select
-								value={accountId ? String(accountId) : ""}
-								onValueChange={value => setAccountId(value ? Number(value) : null)}
-							>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">
+								Account
+							</label>
+							<Select value={accountCode} onValueChange={value => setAccountCode(value ?? "")}>
 								<SelectTrigger>
-									<SelectValue>
-										{(() => {
-											const account = accounts.find(a => a.id === accountId)
-											return account
-												? `${account.accountCode} — ${account.title}`
-												: "Select an account"
-										})()}
-									</SelectValue>
+									<SelectValue placeholder="Select an account" />
 								</SelectTrigger>
 								<SelectContent>
 									{accounts.map(account => (
-										<SelectItem key={account.id} value={String(account.id)}>
-											{account.accountCode} — {account.title}
+										<SelectItem key={account.accountCode} value={account.accountCode}>
+											{account.accountCode} — {account.accountName}
 										</SelectItem>
 									))}
 								</SelectContent>
@@ -342,7 +415,9 @@ export default function GeneralLedgerPage() {
 							</Select>
 						</div>
 						<div>
-							<label className="text-muted-foreground mb-1 block text-xs font-medium">Source module</label>
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">
+								Source module
+							</label>
 							<Select value={sourceModule} onValueChange={value => setSourceModule(value ?? "")}>
 								<SelectTrigger>
 									<SelectValue>{sourceModule === "all" ? "All sources" : sourceModule}</SelectValue>
@@ -360,11 +435,19 @@ export default function GeneralLedgerPage() {
 						<div className="grid grid-cols-2 gap-2">
 							<div>
 								<label className="text-muted-foreground mb-1 block text-xs font-medium">From</label>
-								<Input type="date" value={dateFrom} onChange={event => setDateFrom(event.target.value)} />
+								<Input
+									type="date"
+									value={dateFrom}
+									onChange={event => setDateFrom(event.target.value)}
+								/>
 							</div>
 							<div>
 								<label className="text-muted-foreground mb-1 block text-xs font-medium">To</label>
-								<Input type="date" value={dateTo} onChange={event => setDateTo(event.target.value)} />
+								<Input
+									type="date"
+									value={dateTo}
+									onChange={event => setDateTo(event.target.value)}
+								/>
 							</div>
 						</div>
 					</div>
@@ -375,16 +458,20 @@ export default function GeneralLedgerPage() {
 						<HugeiconsIcon icon={Alert02Icon} className="size-4" />
 						<AlertTitle>Ledger imbalance warning</AlertTitle>
 						<AlertDescription>
-							Posted activity for {ledger.accountCode} nets against its normal balance
-							({ledger.normalBalance}). Review the source journals for inconsistent data.
+							Posted activity for {ledger.accountCode} nets against its normal balance (
+							{ledger.normalBalance}). Review the source journals for inconsistent data.
 						</AlertDescription>
 					</Alert>
 				) : null}
 
 				<div className="rounded-lg border bg-white p-4">
-					{!accountId ? (
+					{!accountCode ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">
 							Select an account to view its posted ledger activity and running balance.
+						</div>
+					) : !selectedLedgerAccount ? (
+						<div className="text-muted-foreground py-12 text-center text-sm">
+							Loading ledger account mapping...
 						</div>
 					) : ledgerQuery.isLoading ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">Loading ledger…</div>
@@ -424,7 +511,9 @@ export default function GeneralLedgerPage() {
 										return (
 											<TableRow key={line.lineId}>
 												<TableCell className="whitespace-nowrap">{line.entryDate}</TableCell>
-												<TableCell className="whitespace-nowrap font-medium">{line.referenceNo}</TableCell>
+												<TableCell className="font-medium whitespace-nowrap">
+													{line.referenceNo}
+												</TableCell>
 												<TableCell>
 													<div>{line.description}</div>
 													{line.remarks ? (
@@ -483,11 +572,19 @@ export default function GeneralLedgerPage() {
 					<div className="space-y-4">
 						<div className="grid gap-3 md:grid-cols-2">
 							<div>
-								<label className="text-muted-foreground mb-1 block text-xs font-medium">Entry date</label>
-								<Input type="date" value={entryDate} onChange={event => setEntryDate(event.target.value)} />
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">
+									Entry date
+								</label>
+								<Input
+									type="date"
+									value={entryDate}
+									onChange={event => setEntryDate(event.target.value)}
+								/>
 							</div>
 							<div>
-								<label className="text-muted-foreground mb-1 block text-xs font-medium">Period</label>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">
+									Period
+								</label>
 								<Select
 									value={entryPeriodId ? String(entryPeriodId) : ""}
 									onValueChange={value => setEntryPeriodId(value ? Number(value) : null)}
@@ -511,51 +608,50 @@ export default function GeneralLedgerPage() {
 							</div>
 						</div>
 						<div>
-							<label className="text-muted-foreground mb-1 block text-xs font-medium">Description</label>
-							<Input value={entryDescription} onChange={event => setEntryDescription(event.target.value)} />
+							<label className="text-muted-foreground mb-1 block text-xs font-medium">
+								Description
+							</label>
+							<Input
+								value={entryDescription}
+								onChange={event => setEntryDescription(event.target.value)}
+							/>
 						</div>
 						<div className="grid gap-3 md:grid-cols-2">
 							<div>
-								<label className="text-muted-foreground mb-1 block text-xs font-medium">Debit account</label>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">
+									Debit account
+								</label>
 								<Select
 									value={debitAccountId ? String(debitAccountId) : ""}
 									onValueChange={value => setDebitAccountId(value ? Number(value) : null)}
 								>
 									<SelectTrigger>
-										<SelectValue>
-											{(() => {
-												const account = accounts.find(a => a.id === debitAccountId)
-												return account ? `${account.accountCode} - ${account.title}` : "Select debit account"
-											})()}
-										</SelectValue>
+										<SelectValue placeholder="Select debit account" />
 									</SelectTrigger>
 									<SelectContent>
 										{accounts.map(account => (
 											<SelectItem key={account.id} value={String(account.id)}>
-												{account.accountCode} - {account.title}
+												{account.accountCode} - {account.accountName}
 											</SelectItem>
 										))}
 									</SelectContent>
 								</Select>
 							</div>
 							<div>
-								<label className="text-muted-foreground mb-1 block text-xs font-medium">Credit account</label>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">
+									Credit account
+								</label>
 								<Select
 									value={creditAccountId ? String(creditAccountId) : ""}
 									onValueChange={value => setCreditAccountId(value ? Number(value) : null)}
 								>
 									<SelectTrigger>
-										<SelectValue>
-											{(() => {
-												const account = accounts.find(a => a.id === creditAccountId)
-												return account ? `${account.accountCode} - ${account.title}` : "Select credit account"
-											})()}
-										</SelectValue>
+										<SelectValue placeholder="Select credit account" />
 									</SelectTrigger>
 									<SelectContent>
 										{accounts.map(account => (
 											<SelectItem key={account.id} value={String(account.id)}>
-												{account.accountCode} - {account.title}
+												{account.accountCode} - {account.accountName}
 											</SelectItem>
 										))}
 									</SelectContent>
@@ -564,7 +660,9 @@ export default function GeneralLedgerPage() {
 						</div>
 						<div className="grid gap-3 md:grid-cols-2">
 							<div>
-								<label className="text-muted-foreground mb-1 block text-xs font-medium">Amount</label>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">
+									Amount
+								</label>
 								<Input
 									type="number"
 									min="0"
@@ -574,7 +672,9 @@ export default function GeneralLedgerPage() {
 								/>
 							</div>
 							<div>
-								<label className="text-muted-foreground mb-1 block text-xs font-medium">Notes</label>
+								<label className="text-muted-foreground mb-1 block text-xs font-medium">
+									Notes
+								</label>
 								<Input value={entryNotes} onChange={event => setEntryNotes(event.target.value)} />
 							</div>
 						</div>

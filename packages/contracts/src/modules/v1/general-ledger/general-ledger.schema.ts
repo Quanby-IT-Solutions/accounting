@@ -20,6 +20,7 @@ export const GlNormalBalanceSchema = z.enum(["debit", "credit"])
 export const GlChartAccountSchema = z.object({
 	id: z.number(),
 	accountCode: z.string(),
+	accountName: z.string(),
 	title: z.string(),
 	classification: z.string().nullable(),
 	normalBalance: GlNormalBalanceSchema.nullable(),

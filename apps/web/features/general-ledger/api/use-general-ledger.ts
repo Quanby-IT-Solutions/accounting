@@ -35,6 +35,8 @@ export type GlTrendListInput = V1Inputs["glAccountBalances"]["trend"]
 export type GlAccountLedgerInput = V1Inputs["glAccountBalances"]["ledger"]
 export type GlLedgerExportInput = V1Inputs["glLedger"]["export"]
 
+const GL_DROPDOWN_CACHE_TIME = 30 * 60 * 1000
+
 async function invalidateGeneralLedgerQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await Promise.all([
 		queryClient.invalidateQueries({ queryKey: orpc.glChartAccounts.key() }),
@@ -49,7 +51,11 @@ export function useGlChartAccountsQuery(input?: GlChartAccountListInput, enabled
 	return useQuery(
 		orpc.glChartAccounts.list.queryOptions({
 			input: input ?? {},
-			staleTime: 60 * 1000,
+			staleTime: GL_DROPDOWN_CACHE_TIME,
+			gcTime: GL_DROPDOWN_CACHE_TIME,
+			refetchOnMount: "always",
+			refetchOnWindowFocus: false,
+			retry: 1,
 			enabled,
 		})
 	)
