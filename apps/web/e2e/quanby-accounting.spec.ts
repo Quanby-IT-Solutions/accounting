@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page, type Response } from "@playwright/test"
 
 type QuanbyModule = {
 	slug: string
@@ -36,7 +36,11 @@ const modules: readonly QuanbyModule[] = [
 	// generic "Add <module>" static-page smoke shape.
 	{ slug: "general-ledger", title: "General Ledger", shortTitle: "General Ledger" },
 	{ slug: "trial-balance", title: "Trial Balance", shortTitle: "Trial Balance" },
-	{ slug: "financial-statements", title: "Financial Statements", shortTitle: "Financial Statements" },
+	{
+		slug: "financial-statements",
+		title: "Financial Statements",
+		shortTitle: "Financial Statements",
+	},
 	{ slug: "bir-reports", title: "BIR Reports", shortTitle: "BIR Reports" },
 	{ slug: "audit-trail", title: "Audit Trail", shortTitle: "Audit Trail" },
 	{
@@ -68,6 +72,25 @@ async function expectNoRuntimeFailure(page: Page) {
 	await expect(page.getByText("You do not have access", { exact: false })).toHaveCount(0)
 }
 
+async function clickRowAction(page: Page, action: string, row = page.locator("tbody tr").first()) {
+	await row.getByRole("button", { name: "Open menu" }).click()
+	await page.getByRole("menuitem", { name: action }).click()
+}
+
+function waitForReadingAction(page: Page, module: "x-readings" | "z-readings", action: string) {
+	return page.waitForResponse(
+		response =>
+			response.request().method() === "POST" &&
+			response.url().includes(`/api/v1/${module}/`) &&
+			response.url().endsWith(`/${action}`)
+	)
+}
+
+async function expectSuccessfulReadingAction(responsePromise: Promise<Response>) {
+	const response = await responsePromise
+	expect(response.ok()).toBeTruthy()
+}
+
 test.beforeEach(async ({ page }) => {
 	await clearQuanbyStorage(page)
 	await loginAsSuperAdministrator(page)
@@ -93,7 +116,9 @@ for (const module of modules) {
 		await expect(page.getByRole("heading", { name: module.title })).toBeVisible()
 		await expect(page.getByRole("button", { name: `Add ${module.shortTitle}` })).toBeVisible()
 		await expect(page.locator("tbody tr")).not.toHaveCount(0)
-		await expect(page.getByPlaceholder(`Search ${module.shortTitle.toLowerCase()} records`)).toBeVisible()
+		await expect(
+			page.getByPlaceholder(`Search ${module.shortTitle.toLowerCase()} records`)
+		).toBeVisible()
 		await expectNoRuntimeFailure(page)
 	})
 }
@@ -128,7 +153,11 @@ test("Discounts can create, approve, and reverse", async ({ page }) => {
 	await page.getByRole("button", { name: "Add Discounts" }).click()
 
 	await page.getByPlaceholder("Sales Invoice ID").fill("1")
-	await page.getByPlaceholder("Discount Type (senior_citizen, pwd, solo_parent, national_athlete_coach, promo, manual)").fill("manual")
+	await page
+		.getByPlaceholder(
+			"Discount Type (senior_citizen, pwd, solo_parent, national_athlete_coach, promo, manual)"
+		)
+		.fill("manual")
 	await page.getByPlaceholder("Amount").fill("900")
 	await page.getByPlaceholder("Notes").fill("e2e create pending")
 
@@ -149,7 +178,11 @@ test("Payments can create with cash over-tender and reverse", async ({ page }) =
 	await page.getByRole("button", { name: "Add Payments" }).click()
 
 	await page.getByPlaceholder("Sales Invoice ID").fill("1")
-	await page.getByPlaceholder("Tender Type (cash, card, bank_transfer, ewallet, check, mixed_tender, on_account)").fill("cash")
+	await page
+		.getByPlaceholder(
+			"Tender Type (cash, card, bank_transfer, ewallet, check, mixed_tender, on_account)"
+		)
+		.fill("cash")
 	await page.getByPlaceholder("Amount Tendered").fill("1000")
 	await page.getByPlaceholder("Amount Applied (optional)").fill("900")
 	await page.getByPlaceholder("Notes").fill("e2e cash over tender")
@@ -186,7 +219,9 @@ test("Refund transactions validates reason and positive amount", async ({ page }
 	await page.getByRole("button", { name: "Add Refund Transactions" }).click()
 
 	await page.getByPlaceholder("Sales Invoice ID").fill("1")
-	await page.getByPlaceholder("Refund Method (cash, card, ewallet, bank_transfer, check, credit)").fill("cash")
+	await page
+		.getByPlaceholder("Refund Method (cash, card, ewallet, bank_transfer, check, credit)")
+		.fill("cash")
 	await page.getByPlaceholder("Refund Amount").fill("0")
 	await page.getByRole("button", { name: "Create Refund Request" }).click()
 
@@ -205,7 +240,9 @@ test("Refund transactions can request, approve, and post", async ({ page }) => {
 
 	await page.getByPlaceholder("Sales Invoice ID").fill("1")
 	await page.getByPlaceholder("Refund Reason").fill("e2e refund flow")
-	await page.getByPlaceholder("Refund Method (cash, card, ewallet, bank_transfer, check, credit)").fill("cash")
+	await page
+		.getByPlaceholder("Refund Method (cash, card, ewallet, bank_transfer, check, credit)")
+		.fill("cash")
 	await page.getByPlaceholder("Refund Amount").fill("100")
 
 	await page.getByRole("button", { name: "Create Refund Request" }).click()
@@ -298,7 +335,9 @@ test("Sales Return blocks quantity beyond eligible amount", async ({ page }) => 
 
 	await page.getByRole("button", { name: "Create Sales Return" }).click()
 	// Backend rejects the over-quantity return; the form surfaces the error and no record is created.
-	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByText("Internal server error").first()).toBeVisible({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expect(page.locator("tbody tr", { hasText: "e2e over-quantity" })).toHaveCount(0)
 })
 
@@ -307,7 +346,14 @@ test("X Reading loads directly with seeded rows", async ({ page }) => {
 	await expect(page.getByRole("heading", { name: "End-of-Shift / X Reading" })).toBeVisible()
 	await expect(page.getByRole("button", { name: "Add X Reading" })).toBeVisible()
 	await expect(page.getByPlaceholder("Search x reading records")).toBeVisible()
+	await expect(page.getByRole("columnheader", { name: "Period" })).toBeVisible()
+	await expect(page.getByRole("columnheader", { name: "Sales / VAT" })).toBeVisible()
+	await expect(page.getByRole("columnheader", { name: "Deductions" })).toBeVisible()
 	await expect(page.locator("tbody tr")).not.toHaveCount(0)
+	await page.getByRole("button", { name: "Open menu" }).first().click()
+	await page.getByRole("menuitem", { name: "View" }).click()
+	await expect(page.getByTestId("x-reading-print-copy")).toBeVisible()
+	await expect(page.getByText("Cashier's Accountability / End-of-shift Report")).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
 
@@ -315,12 +361,17 @@ test("X Reading can be generated from terminal source transactions", async ({ pa
 	test.setTimeout(60_000)
 	await page.goto("/accounting/x-reading")
 	await page.getByRole("button", { name: "Add X Reading" }).click()
+	await expect(page.getByLabel("Terminal ID")).toHaveValue("1")
+	await expect(page.getByLabel("Business Date")).not.toHaveValue("")
+	await expect(page.getByLabel("Variance Notes / Shift Notes")).not.toHaveValue("")
 
 	await page.getByPlaceholder("Terminal ID").fill("1")
 	await page.getByRole("button", { name: "Generate X Reading" }).click()
 
 	// A successful generate closes the form without closing the day (no Z reading side effects).
-	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expect(page.locator("tbody").getByText("generated").first()).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
@@ -336,7 +387,9 @@ test("X Reading allows multiple readings for the same terminal/day", async ({ pa
 		await page.getByPlaceholder("Terminal ID").fill("1")
 		await page.getByRole("button", { name: "Generate X Reading" }).click()
 		// Each successful generate closes the form; wait for it before the next one.
-		await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+		await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({
+			timeout: MUTATION_TIMEOUT,
+		})
 	}
 
 	await expectNoRuntimeFailure(page)
@@ -349,15 +402,20 @@ test("X Reading requires variance reason beyond threshold", async ({ page }) => 
 
 	await page.getByPlaceholder("Terminal ID").fill("1")
 	await page.getByPlaceholder("Declared Cash (optional)").fill("100")
+	await page.getByLabel("Variance Notes / Shift Notes").fill("")
 	await page.getByRole("button", { name: "Generate X Reading" }).click()
 	// Declared cash differs from expected beyond the threshold with no reason: blocked, form stays open.
-	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByText("Internal server error").first()).toBeVisible({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeVisible()
 
 	await page.getByPlaceholder("Variance Notes").fill("e2e drawer short, recounted")
 	await page.getByRole("button", { name: "Generate X Reading" }).click()
 	// With a reason supplied the generate succeeds and the form closes.
-	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expectNoRuntimeFailure(page)
 })
 
@@ -367,13 +425,39 @@ test("X Reading can be reviewed after generation", async ({ page }) => {
 	await page.getByRole("button", { name: "Add X Reading" }).click()
 	await page.getByPlaceholder("Terminal ID").fill("1")
 	await page.getByRole("button", { name: "Generate X Reading" }).click()
-	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 
-	const reviewButton = page.getByRole("button", { name: "Review" }).first()
-	await expect(reviewButton).toBeVisible({ timeout: MUTATION_TIMEOUT })
-	await reviewButton.click()
+	const responsePromise = waitForReadingAction(page, "x-readings", "review")
+	await clickRowAction(page, "Review")
+	await expectSuccessfulReadingAction(responsePromise)
 
-	await expect(page.locator("tbody").getByText("reviewed").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.locator("tbody").getByText("reviewed").first()).toBeVisible({
+		timeout: MUTATION_TIMEOUT,
+	})
+	await expectNoRuntimeFailure(page)
+})
+
+test("X Reading print and export actions submit the selected record", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/x-reading")
+	await page.getByRole("button", { name: "Add X Reading" }).click()
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByRole("button", { name: "Generate X Reading" }).click()
+	await expect(page.getByRole("button", { name: "Generate X Reading" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
+
+	let responsePromise = waitForReadingAction(page, "x-readings", "print")
+	await clickRowAction(page, "Print")
+	await expectSuccessfulReadingAction(responsePromise)
+
+	responsePromise = waitForReadingAction(page, "x-readings", "export")
+	await clickRowAction(page, "Export")
+	await expectSuccessfulReadingAction(responsePromise)
+
+	await expect(page.getByText("Input validation failed")).toHaveCount(0)
 	await expectNoRuntimeFailure(page)
 })
 
@@ -382,7 +466,14 @@ test("Z Reading loads directly with seeded rows", async ({ page }) => {
 	await expect(page.getByRole("heading", { name: "End-of-Day / Z Reading" })).toBeVisible()
 	await expect(page.getByRole("button", { name: "Add Z Reading" })).toBeVisible()
 	await expect(page.getByPlaceholder("Search z reading records")).toBeVisible()
+	await expect(page.getByRole("columnheader", { name: "Day Window" })).toBeVisible()
+	await expect(page.getByRole("columnheader", { name: "Sales / VAT" })).toBeVisible()
+	await expect(page.getByRole("columnheader", { name: "Cash" })).toBeVisible()
 	await expect(page.locator("tbody tr")).not.toHaveCount(0)
+	await page.getByRole("button", { name: "Open menu" }).first().click()
+	await page.getByRole("menuitem", { name: "View" }).click()
+	await expect(page.getByTestId("z-reading-print-copy")).toBeVisible()
+	await expect(page.getByText("End-of-day Report")).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
 
@@ -390,13 +481,19 @@ test("Z Reading can close the business day for a terminal", async ({ page }) => 
 	test.setTimeout(90_000)
 	await page.goto("/accounting/z-reading")
 	await page.getByRole("button", { name: "Add Z Reading" }).click()
+	await expect(page.getByLabel("Terminal ID")).toHaveValue("1")
+	await expect(page.getByLabel("Business Date")).not.toHaveValue("")
+	await expect(page.getByLabel("Variance Notes")).not.toHaveValue("")
+	await expect(page.getByLabel("Close Notes")).not.toHaveValue("")
 
 	await page.getByPlaceholder("Terminal ID").fill("1")
 	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill(uniqueBusinessDate(0))
 	await page.getByRole("button", { name: "Close Business Day" }).click()
 
 	// A successful close closes the form and yields a "closed" Z reading.
-	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expect(page.locator("tbody").getByText("closed").first()).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
@@ -411,14 +508,18 @@ test("Z Reading prevents duplicate close for the same terminal/date", async ({ p
 	await page.getByPlaceholder("Terminal ID").fill("1")
 	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill(businessDate)
 	await page.getByRole("button", { name: "Close Business Day" }).click()
-	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 
 	// Second close for the same terminal/date is blocked.
 	await page.getByRole("button", { name: "Add Z Reading" }).click()
 	await page.getByPlaceholder("Terminal ID").fill("1")
 	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill(businessDate)
 	await page.getByRole("button", { name: "Close Business Day" }).click()
-	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByText("Internal server error").first()).toBeVisible({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
@@ -431,13 +532,18 @@ test("Z Reading requires variance notes for a cash discrepancy", async ({ page }
 	await page.getByPlaceholder("Terminal ID").fill("1")
 	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill(uniqueBusinessDate(2))
 	await page.getByPlaceholder("Declared Cash (optional)").fill("5000")
+	await page.getByLabel("Variance Notes").fill("")
 	await page.getByRole("button", { name: "Close Business Day" }).click()
 	// Declared cash diverges from expected with no reason -> blocked, form stays open.
-	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByText("Internal server error").first()).toBeVisible({
+		timeout: MUTATION_TIMEOUT,
+	})
 
 	await page.getByPlaceholder("Variance Notes").fill("e2e drawer over, recounted and logged")
 	await page.getByRole("button", { name: "Close Business Day" }).click()
-	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expectNoRuntimeFailure(page)
 })
 
@@ -456,6 +562,34 @@ test("Z Reading locks included transactions on close", async ({ page }) => {
 	await expect(page.locator("tbody tr", { hasText: "OR-HO-2026-000003" })).toContainText("1 / 1", {
 		timeout: MUTATION_TIMEOUT,
 	})
+	await expectNoRuntimeFailure(page)
+})
+
+test("Z Reading review, print, and export actions submit the selected record", async ({ page }) => {
+	test.setTimeout(90_000)
+	await page.goto("/accounting/z-reading")
+	await page.getByRole("button", { name: "Add Z Reading" }).click()
+
+	await page.getByPlaceholder("Terminal ID").fill("1")
+	await page.getByPlaceholder("Business Date (YYYY-MM-DD)").fill(uniqueBusinessDate(3))
+	await page.getByRole("button", { name: "Close Business Day" }).click()
+	await expect(page.getByRole("button", { name: "Close Business Day" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
+
+	let responsePromise = waitForReadingAction(page, "z-readings", "review")
+	await clickRowAction(page, "Review")
+	await expectSuccessfulReadingAction(responsePromise)
+
+	responsePromise = waitForReadingAction(page, "z-readings", "print")
+	await clickRowAction(page, "Print")
+	await expectSuccessfulReadingAction(responsePromise)
+
+	responsePromise = waitForReadingAction(page, "z-readings", "export")
+	await clickRowAction(page, "Export")
+	await expectSuccessfulReadingAction(responsePromise)
+
+	await expect(page.getByText("Input validation failed")).toHaveCount(0)
 	await expectNoRuntimeFailure(page)
 })
 
@@ -487,7 +621,9 @@ test("Accounts Payable can create a purchase order", async ({ page }) => {
 	await page.getByPlaceholder("Tax Amount").fill("300")
 	await page.getByRole("button", { name: "Create Purchase Order" }).click()
 
-	await expect(page.getByRole("button", { name: "Create Purchase Order" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Create Purchase Order" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expect(page.locator("tbody").getByText("draft").first()).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
@@ -507,7 +643,9 @@ test("Accounts Payable can create and post a supplier invoice", async ({ page })
 	await page.getByRole("button", { name: "Create & Post Invoice" }).click()
 
 	// Clean invoice approves + posts to the ledger in one call; the form closes on success.
-	await expect(page.getByRole("button", { name: "Create & Post Invoice" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Create & Post Invoice" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expect(page.locator("tbody").getByText("posted").first()).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
@@ -528,7 +666,9 @@ test("Accounts Payable blocks an invoice that exceeds PO tolerance", async ({ pa
 	await page.getByRole("button", { name: "Create Supplier Invoice" }).click()
 
 	// Matched invoice far exceeds the PO without an override -> blocked, form stays open.
-	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByText("Internal server error").first()).toBeVisible({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expect(page.getByRole("button", { name: "Create Supplier Invoice" })).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })
@@ -548,7 +688,9 @@ test("Accounts Payable blocks a duplicate supplier invoice number", async ({ pag
 	await page.getByPlaceholder("Unit Cost").fill("100")
 	await page.getByPlaceholder("Tax Amount").fill("0")
 	await page.getByRole("button", { name: "Create Supplier Invoice" }).click()
-	await expect(page.getByRole("button", { name: "Create Supplier Invoice" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Create Supplier Invoice" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 
 	// Re-using the same supplier invoice number is blocked.
 	await page.getByRole("button", { name: "Add Supplier Invoice" }).click()
@@ -558,7 +700,9 @@ test("Accounts Payable blocks a duplicate supplier invoice number", async ({ pag
 	await page.getByPlaceholder("Quantity").fill("1")
 	await page.getByPlaceholder("Unit Cost").fill("100")
 	await page.getByRole("button", { name: "Create Supplier Invoice" }).click()
-	await expect(page.getByText("Internal server error").first()).toBeVisible({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByText("Internal server error").first()).toBeVisible({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expectNoRuntimeFailure(page)
 })
 
@@ -574,7 +718,9 @@ test("Accounts Payable can disburse a voucher and post the payment", async ({ pa
 	await page.getByPlaceholder("Payment Reference").fill("e2e-disbursement")
 	await page.getByRole("button", { name: "Create & Pay Voucher" }).click()
 
-	await expect(page.getByRole("button", { name: "Create & Pay Voucher" })).toBeHidden({ timeout: MUTATION_TIMEOUT })
+	await expect(page.getByRole("button", { name: "Create & Pay Voucher" })).toBeHidden({
+		timeout: MUTATION_TIMEOUT,
+	})
 	await expect(page.locator("tbody").getByText("paid").first()).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })

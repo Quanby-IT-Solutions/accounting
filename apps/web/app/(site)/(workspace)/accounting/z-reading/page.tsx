@@ -15,6 +15,8 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
+import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -24,12 +26,9 @@ import {
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useCloseZReadingMutation,
-	useExportZReadingMutation,
-	useFileZReadingMutation,
-	usePrintZReadingMutation,
-	useReviewZReadingMutation,
 	useZReadingQuery,
 	useZReadingsQuery,
+	type ZReading,
 } from "@/features/z-readings/api/use-z-readings"
 
 const moduleSlug = "z-reading"
@@ -46,10 +45,10 @@ type FormState = {
 
 const EMPTY_FORM: FormState = {
 	terminalId: "1",
-	businessDate: "",
+	businessDate: todayInputValue(),
 	declaredCash: "",
-	varianceNotes: "",
-	notes: "",
+	varianceNotes: "Sample end-of-day close. Cash counted and no variance noted.",
+	notes: "Sample Z-Reading for BIR print copy requirement.",
 }
 
 function parseNumeric(value: string | number | undefined) {
@@ -80,6 +79,145 @@ function getStatusChipClass(status: string) {
 	return "bg-slate-100 text-slate-700"
 }
 
+function todayInputValue() {
+	const now = new Date()
+	const year = now.getFullYear()
+	const month = String(now.getMonth() + 1).padStart(2, "0")
+	const day = String(now.getDate()).padStart(2, "0")
+	return `${year}-${month}-${day}`
+}
+
+function formatDateTime(value: string | null) {
+	if (!value) return "-"
+	const date = new Date(value)
+	if (date.getTime() <= 0) return "-"
+	return date.toLocaleString("en-PH")
+}
+
+function formatPeriod(start: string | null, end: string | null) {
+	if (!start && !end) return "-"
+	return `${formatDateTime(start)} to ${formatDateTime(end)}`
+}
+
+function PrintLine({
+	label,
+	value,
+	emphasis = false,
+}: {
+	label: string
+	value: string | number | null | undefined
+	emphasis?: boolean
+}) {
+	return (
+		<div className="flex items-start justify-between gap-4 border-b border-dashed border-slate-200 py-1.5">
+			<span className="text-muted-foreground">{label}</span>
+			<span className={emphasis ? "font-semibold text-slate-950" : "font-medium text-slate-900"}>
+				{value ?? "-"}
+			</span>
+		</div>
+	)
+}
+
+function ZReadingPrintCopy({ reading }: { reading: ZReading }) {
+	return (
+		<section className="rounded-lg border bg-slate-50 p-4" data-testid="z-reading-print-copy">
+			<div className="mx-auto max-w-xl rounded-md border bg-white p-5 font-mono text-xs text-slate-900 shadow-sm">
+				<div className="text-center">
+					<div className="text-sm font-bold tracking-wide">QUANBY POS + ACCOUNTING</div>
+					<div>{reading.branchName}</div>
+					<div>Terminal: {reading.terminalCode}</div>
+					<div className="mt-3 text-base font-bold">Z-READING</div>
+					<div>End-of-day Report</div>
+				</div>
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				<PrintLine label="Z No." value={reading.reportNo} />
+				<PrintLine label="Business Date" value={formatDate(reading.businessDate)} />
+				<PrintLine label="Period" value={formatPeriod(reading.periodStart, reading.periodEnd)} />
+				<PrintLine
+					label="Receipt Range"
+					value={
+						reading.fromReceiptNo
+							? `${reading.fromReceiptNo} to ${reading.toReceiptNo}`
+							: "No receipts"
+					}
+				/>
+				<PrintLine label="Reset Counter" value={reading.resetCounter} />
+				<PrintLine label="Transactions" value={reading.transactionCount} />
+				<PrintLine label="Locked Transactions" value={reading.lockedTransactionCount} />
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				<PrintLine label="Gross Sales" value={formatCurrency(reading.grossSales)} />
+				<PrintLine label="Less: Discounts" value={formatCurrency(reading.discounts)} />
+				<PrintLine label="Less: Voids" value={formatCurrency(reading.voids)} />
+				<PrintLine label="Less: Refunds" value={formatCurrency(reading.refunds)} />
+				<PrintLine label="Less: Returns" value={formatCurrency(reading.returns)} />
+				<PrintLine label="Net Sales" value={formatCurrency(reading.netSales)} emphasis />
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				<PrintLine label="VATable Sales" value={formatCurrency(reading.vatableSales)} />
+				<PrintLine label="VAT Exempt Sales" value={formatCurrency(reading.vatExemptSales)} />
+				<PrintLine label="Zero-rated Sales" value={formatCurrency(reading.zeroRatedSales)} />
+				<PrintLine label="Output VAT" value={formatCurrency(reading.outputVat)} emphasis />
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				{reading.tenderBreakdown.length > 0 ? (
+					reading.tenderBreakdown.map(tender => (
+						<PrintLine
+							key={tender.method}
+							label={`Tender - ${tender.method}`}
+							value={formatCurrency(tender.amount)}
+						/>
+					))
+				) : (
+					<PrintLine label="Tender" value="No tender recorded" />
+				)}
+				<PrintLine label="Opening Cash" value={formatCurrency(reading.openingCash)} />
+				<PrintLine label="Expected Cash" value={formatCurrency(reading.expectedCash)} />
+				<PrintLine label="Declared Cash" value={formatCurrency(reading.declaredCash)} />
+				<PrintLine label="Closing Cash" value={formatCurrency(reading.closingCash)} />
+				<PrintLine label="Cash Variance" value={formatCurrency(reading.cashVariance)} emphasis />
+
+				<div className="my-4 border-t border-dashed border-slate-300" />
+
+				<PrintLine label="Status" value={reading.status.toUpperCase()} />
+				<PrintLine label="Generated At" value={formatDateTime(reading.generatedAt)} />
+				<PrintLine label="Reviewed At" value={formatDateTime(reading.reviewedAt)} />
+				<PrintLine label="Filed At" value={formatDateTime(reading.filedAt)} />
+				<div className="mt-4 grid grid-cols-2 gap-8 pt-6 text-center">
+					<div className="border-t border-slate-400 pt-2">Prepared By</div>
+					<div className="border-t border-slate-400 pt-2">Reviewed By</div>
+				</div>
+			</div>
+		</section>
+	)
+}
+
+async function postReadingAction<T>(path: string, input: Record<string, unknown>): Promise<T> {
+	const response = await fetch(`/api/v1${path}`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(input),
+	})
+
+	if (!response.ok) {
+		let message = "Reading action failed."
+		try {
+			const body = (await response.json()) as { message?: string; error?: { message?: string } }
+			message = body.error?.message ?? body.message ?? message
+		} catch {
+			message = response.statusText || message
+		}
+		throw new Error(message)
+	}
+
+	return response.json() as Promise<T>
+}
+
 export default function ZReadingPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
@@ -102,10 +240,6 @@ export default function ZReadingPage() {
 	const readingsQuery = useZReadingsQuery(listInput)
 	const detailQuery = useZReadingQuery(selectedId, typeof selectedId === "number")
 	const closeMutation = useCloseZReadingMutation()
-	const reviewMutation = useReviewZReadingMutation()
-	const fileMutation = useFileZReadingMutation()
-	const printMutation = usePrintZReadingMutation()
-	const exportMutation = useExportZReadingMutation()
 
 	if (!accountingModule) return null
 
@@ -202,6 +336,7 @@ export default function ZReadingPage() {
 	const reviewedCount = rows.filter(item => item.status === "reviewed").length
 	const filedCount = rows.filter(item => item.status === "filed").length
 	const netSalesTotal = rows.reduce((total, item) => total + parseNumeric(item.netSales), 0)
+	const lockedTotal = rows.reduce((total, item) => total + item.lockedTransactionCount, 0)
 
 	async function handleClose() {
 		setFormError(null)
@@ -230,7 +365,12 @@ export default function ZReadingPage() {
 	async function handleReview(id: number) {
 		setActionError(null)
 		try {
-			await reviewMutation.mutateAsync({ id })
+			await postReadingAction<ZReading>(`/z-readings/${id}/review`, {
+				id,
+				reviewedById: session?.user?.id,
+			})
+			await readingsQuery.refetch()
+			if (selectedId === id) await detailQuery.refetch()
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to review Z reading.")
 		}
@@ -239,7 +379,12 @@ export default function ZReadingPage() {
 	async function handleFile(id: number) {
 		setActionError(null)
 		try {
-			await fileMutation.mutateAsync({ id })
+			await postReadingAction<ZReading>(`/z-readings/${id}/file`, {
+				id,
+				actorById: session?.user?.id,
+			})
+			await readingsQuery.refetch()
+			if (selectedId === id) await detailQuery.refetch()
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to file Z reading.")
 		}
@@ -248,7 +393,12 @@ export default function ZReadingPage() {
 	async function handlePrint(id: number) {
 		setActionError(null)
 		try {
-			await printMutation.mutateAsync({ id })
+			await postReadingAction<ZReading>(`/z-readings/${id}/print`, {
+				id,
+				actorById: session?.user?.id,
+			})
+			await readingsQuery.refetch()
+			if (selectedId === id) await detailQuery.refetch()
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to print Z reading.")
 		}
@@ -257,7 +407,12 @@ export default function ZReadingPage() {
 	async function handleExport(id: number) {
 		setActionError(null)
 		try {
-			await exportMutation.mutateAsync({ id })
+			await postReadingAction<ZReading>(`/z-readings/${id}/export`, {
+				id,
+				actorById: session?.user?.id,
+			})
+			await readingsQuery.refetch()
+			if (selectedId === id) await detailQuery.refetch()
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to export Z reading.")
 		}
@@ -295,8 +450,10 @@ export default function ZReadingPage() {
 						<div className="mt-1 text-lg font-semibold">{filedCount}</div>
 					</div>
 					<div className="rounded-lg border bg-white p-4">
-						<div className="text-muted-foreground text-xs">Net Sales</div>
-						<div className="mt-1 text-lg font-semibold">{formatCurrency(netSalesTotal)}</div>
+						<div className="text-muted-foreground text-xs">Net Sales / Locked</div>
+						<div className="mt-1 text-lg font-semibold">
+							{formatCurrency(netSalesTotal)} · {lockedTotal}
+						</div>
 					</div>
 				</div>
 
@@ -334,10 +491,12 @@ export default function ZReadingPage() {
 									<th className="px-3 py-2 font-semibold">Z No.</th>
 									<th className="px-3 py-2 font-semibold">Terminal / Branch</th>
 									<th className="px-3 py-2 font-semibold">Business Date</th>
+									<th className="px-3 py-2 font-semibold">Day Window</th>
 									<th className="px-3 py-2 font-semibold">Reset</th>
 									<th className="px-3 py-2 font-semibold">Txns / Locked</th>
-									<th className="px-3 py-2 font-semibold">Gross / Net</th>
-									<th className="px-3 py-2 font-semibold">VAT</th>
+									<th className="px-3 py-2 font-semibold">Sales / VAT</th>
+									<th className="px-3 py-2 font-semibold">Deductions</th>
+									<th className="px-3 py-2 font-semibold">Cash</th>
 									<th className="px-3 py-2 font-semibold">Variance</th>
 									<th className="px-3 py-2 font-semibold">Status</th>
 									<th className="px-3 py-2 font-semibold">Actions</th>
@@ -361,6 +520,12 @@ export default function ZReadingPage() {
 												<div className="text-muted-foreground text-xs">{item.branchName}</div>
 											</td>
 											<td className="px-3 py-3 align-top">{formatDate(item.businessDate)}</td>
+											<td className="px-3 py-3 align-top">
+												<div>{formatDateTime(item.periodStart)}</div>
+												<div className="text-muted-foreground text-xs">
+													{formatDateTime(item.periodEnd)}
+												</div>
+											</td>
 											<td className="px-3 py-3 align-top">{item.resetCounter}</td>
 											<td className="px-3 py-3 align-top">
 												{item.transactionCount} / {item.lockedTransactionCount}
@@ -368,10 +533,22 @@ export default function ZReadingPage() {
 											<td className="px-3 py-3 align-top">
 												<div>{formatCurrency(item.grossSales)}</div>
 												<div className="text-muted-foreground text-xs">
-													{formatCurrency(item.netSales)}
+													Net {formatCurrency(item.netSales)} · VAT {formatCurrency(item.outputVat)}
 												</div>
 											</td>
-											<td className="px-3 py-3 align-top">{formatCurrency(item.outputVat)}</td>
+											<td className="px-3 py-3 align-top">
+												<div>Disc {formatCurrency(item.discounts)}</div>
+												<div className="text-muted-foreground text-xs">
+													V/R/T {formatCurrency(item.voids)} · {formatCurrency(item.refunds)} ·{" "}
+													{formatCurrency(item.returns)}
+												</div>
+											</td>
+											<td className="px-3 py-3 align-top">
+												<div>{formatCurrency(item.expectedCash)}</div>
+												<div className="text-muted-foreground text-xs">
+													Declared {formatCurrency(item.declaredCash)}
+												</div>
+											</td>
 											<td className="px-3 py-3 align-top">{formatCurrency(item.cashVariance)}</td>
 											<td className="px-3 py-3 align-top">
 												<span
@@ -421,7 +598,7 @@ export default function ZReadingPage() {
 								})}
 								{rows.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={10}>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
 											No Z reading records match current filters.
 										</td>
 									</tr>
@@ -440,40 +617,65 @@ export default function ZReadingPage() {
 								analytics, and books.
 							</DialogDescription>
 						</DialogHeader>
-						<div className="mt-3 grid gap-3 md:grid-cols-2">
-							<Input
-								value={formState.terminalId}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, terminalId: event.target.value }))
-								}
-								placeholder="Terminal ID"
-							/>
-							<Input
-								value={formState.businessDate}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, businessDate: event.target.value }))
-								}
-								placeholder="Business Date (YYYY-MM-DD)"
-							/>
-							<Input
-								value={formState.declaredCash}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
-								}
-								placeholder="Declared Cash (optional)"
-							/>
-							<Input
-								value={formState.varianceNotes}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
-								}
-								placeholder="Variance Notes"
-							/>
-							<Input
-								value={formState.notes}
-								onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
-								placeholder="Notes"
-							/>
+						<div className="mt-3 rounded-lg border bg-amber-50 p-3 text-sm text-amber-900">
+							Sample form is prefilled for Terminal 1 and today's business date. Z Reading is final:
+							it locks the included transactions and prevents another close for the same
+							terminal/date.
+						</div>
+						<div className="mt-3 grid gap-4 md:grid-cols-2">
+							<div className="space-y-2">
+								<Label htmlFor="z-terminal-id">Terminal ID</Label>
+								<Input
+									id="z-terminal-id"
+									value={formState.terminalId}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, terminalId: event.target.value }))
+									}
+									placeholder="Terminal ID"
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="z-business-date">Business Date</Label>
+								<Input
+									id="z-business-date"
+									value={formState.businessDate}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, businessDate: event.target.value }))
+									}
+									placeholder="Business Date (YYYY-MM-DD)"
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="z-declared-cash">Declared Cash</Label>
+								<Input
+									id="z-declared-cash"
+									value={formState.declaredCash}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
+									}
+									placeholder="Declared Cash (optional)"
+								/>
+							</div>
+							<div className="space-y-2 md:col-span-2">
+								<Label htmlFor="z-variance-notes">Variance Notes</Label>
+								<Textarea
+									id="z-variance-notes"
+									value={formState.varianceNotes}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
+									}
+									placeholder="Variance Notes"
+								/>
+							</div>
+							<div className="space-y-2 md:col-span-2">
+								<Label htmlFor="z-notes">Close Notes</Label>
+								<Textarea
+									id="z-notes"
+									value={formState.notes}
+									onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
+									placeholder="Notes"
+								/>
+							</div>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
 						<DialogFooter className="mt-3">
@@ -587,6 +789,7 @@ export default function ZReadingPage() {
 										</div>
 									</div>
 								) : null}
+								<ZReadingPrintCopy reading={detail} />
 							</div>
 						) : null}
 						<DialogFooter>

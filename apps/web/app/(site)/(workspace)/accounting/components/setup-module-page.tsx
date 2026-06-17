@@ -105,6 +105,7 @@ export type SetupModulePageProps = {
 	showOnboardingRecords?: boolean
 	defaultDraft?: Partial<SetupRecord>
 	onboardingDefaultDraft?: Partial<SetupRecord>
+	maxRecords?: number
 	validateDraft?: (draft: SetupRecord, rows: SetupRecord[]) => string | null
 	canArchive?: (record: SetupRecord, rows: SetupRecord[]) => string | null
 	initialLoad?: () => Promise<SetupRecord[]>
@@ -246,6 +247,7 @@ export function SetupModulePage({
 	showOnboardingRecords = false,
 	defaultDraft,
 	onboardingDefaultDraft,
+	maxRecords,
 	validateDraft,
 	canArchive,
 	initialLoad,
@@ -310,6 +312,11 @@ export function SetupModulePage({
 	const previousStep = activeStepIndex > 0 ? SETUP_FLOW_STEPS[activeStepIndex - 1] : null
 	const nextStep =
 		activeStepIndex < SETUP_FLOW_STEPS.length - 1 ? SETUP_FLOW_STEPS[activeStepIndex + 1] : null
+	const canCreateRecord = maxRecords === undefined || rows.length < maxRecords
+	const maxRecordsMessage =
+		maxRecords === 1
+			? `${shortTitle} is limited to one record. Edit the existing profile instead.`
+			: `${shortTitle} is limited to ${maxRecords} records.`
 
 	useEffect(() => {
 		setHasMounted(true)
@@ -332,6 +339,10 @@ export function SetupModulePage({
 	}
 
 	function openCreate() {
+		if (!canCreateRecord) {
+			setRowActionError(maxRecordsMessage)
+			return
+		}
 		resetDraft()
 		setDialogMode("create")
 	}
@@ -441,6 +452,11 @@ export function SetupModulePage({
 			return false
 		}
 		setFormError(null)
+
+		if (dialogMode !== "edit" && !selectedRecord && !canCreateRecord) {
+			setFormError(maxRecordsMessage)
+			return false
+		}
 
 		if (onSave && !isOnboarding) {
 			setIsSaving(true)
@@ -842,6 +858,7 @@ export function SetupModulePage({
 									<Button
 										type="button"
 										variant="outline"
+										disabled={!canCreateRecord}
 										onClick={() =>
 											saveDraft({
 												closeDialog: false,
@@ -1012,9 +1029,11 @@ export function SetupModulePage({
 										className="pl-9"
 									/>
 								</div>
-								<Button type="button" onClick={openCreate}>
-									Add {shortTitle}
-								</Button>
+								{canCreateRecord ? (
+									<Button type="button" onClick={openCreate}>
+										Add {shortTitle}
+									</Button>
+								) : null}
 							</div>
 						</div>
 
