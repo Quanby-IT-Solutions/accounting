@@ -282,11 +282,20 @@ const LedgerDimensionFiltersSchema = z.object({
 })
 
 export const GetGlAccountLedgerSchema = LedgerDimensionFiltersSchema.extend({
-	accountId: z.number().int().positive(),
+	accountId: z.number().int().positive().optional(),
+	accountCode: z.string().min(1).optional(),
 	periodId: z.number().int().positive().optional(),
 	fiscalYear: z.string().optional(),
 	dateFrom: DateStringSchema.optional(),
 	dateTo: DateStringSchema.optional(),
+}).superRefine((input, context) => {
+	if (!input.accountId && !input.accountCode) {
+		context.addIssue({
+			code: z.ZodIssueCode.custom,
+			message: "Account id or account code is required.",
+			path: ["accountId"],
+		})
+	}
 })
 
 export const GlLedgerLineSchema = z.object({
@@ -322,6 +331,7 @@ export const GlAccountLedgerSchema = z.object({
 
 export const ExportGlLedgerSchema = LedgerDimensionFiltersSchema.extend({
 	accountId: z.number().int().positive().optional(),
+	accountCode: z.string().min(1).optional(),
 	status: GlJournalEntryStatusSchema.optional(),
 	periodId: z.number().int().positive().optional(),
 	fiscalYear: z.string().optional(),

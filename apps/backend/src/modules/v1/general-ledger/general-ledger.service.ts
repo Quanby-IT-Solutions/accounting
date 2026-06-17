@@ -946,7 +946,8 @@ export class GeneralLedgerService {
 	}
 
 	async getAccountLedger(input: AccountLedgerInput): Promise<AccountLedgerOutput> {
-		const account = await this.getChartAccountRow(input.accountId)
+		const account = await this.getChartAccountRowForLedger(input)
+		const accountId = account.id
 		const normalBalance = this.resolveNormalBalance(account.normalBalance, account.classification)
 		const sign = normalBalance === "debit" ? 1 : -1
 
@@ -973,7 +974,7 @@ export class GeneralLedgerService {
 				.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
 				.where(
 					and(
-						eq(glJournalEntryLines.accountId, input.accountId),
+						eq(glJournalEntryLines.accountId, accountId),
 						eq(glJournalEntries.status, "Posted"),
 						lt(glJournalEntries.entryDate, this.parseDate(input.dateFrom)),
 						...dimensionConditions
@@ -986,7 +987,7 @@ export class GeneralLedgerService {
 		}
 
 		const windowConditions = [
-			eq(glJournalEntryLines.accountId, input.accountId),
+			eq(glJournalEntryLines.accountId, accountId),
 			eq(glJournalEntries.status, "Posted"),
 			input.dateFrom ? gte(glJournalEntries.entryDate, this.parseDate(input.dateFrom)) : undefined,
 			input.dateTo ? lte(glJournalEntries.entryDate, this.parseDate(input.dateTo)) : undefined,
@@ -1074,10 +1075,13 @@ export class GeneralLedgerService {
 	}
 
 	async exportLedger(input: LedgerExportInput): Promise<LedgerExportOutput> {
+		const account =
+			input.accountId || input.accountCode ? await this.getChartAccountRowForLedger(input) : null
+		const accountId = account?.id
 		// Always restrict exports to posted activity for the selected filters.
 		const entries = await this.listJournalEntries({
 			status: "Posted",
-			accountId: input.accountId,
+			accountId,
 			periodId: input.periodId,
 			fiscalYear: input.fiscalYear,
 			dateFrom: input.dateFrom,
@@ -1151,10 +1155,11 @@ export class GeneralLedgerService {
 				action: "export",
 				module: "general-ledger",
 				entityName: "General Ledger Export",
-				entityId: input.accountId ? String(input.accountId) : null,
+				entityId: accountId ? String(accountId) : null,
 				activity: `Exported ${rowCount} ledger line(s).`,
 				newValues: {
-					accountId: input.accountId ?? null,
+					accountId: accountId ?? null,
+					accountCode: input.accountCode ?? account?.accountCode ?? null,
 					periodId: input.periodId ?? null,
 					fiscalYear: input.fiscalYear ?? null,
 					dateFrom: input.dateFrom ?? null,
@@ -1299,6 +1304,25 @@ export class GeneralLedgerService {
 			.limit(1)
 
 		if (!row) throw new NotFoundException(`Chart account #${id} not found.`)
+		return row
+	}
+
+	private async getChartAccountRowForLedger(input: { accountId?: number; accountCode?: string }) {
+		if (input.accountId) return this.getChartAccountRow(input.accountId)
+
+		const accountCode = input.accountCode?.trim()
+		if (!accountCode) {
+			throw new BadRequestException("Account id or account code is required.")
+		}
+
+		await this.syncFinanceChartAccountsFromPrimaryChart()
+		const [row] = await this.db
+			.select()
+			.from(financeChartAccounts)
+			.where(eq(financeChartAccounts.accountCode, accountCode))
+			.limit(1)
+
+		if (!row) throw new NotFoundException(`Chart account ${accountCode} not found.`)
 		return row
 	}
 

@@ -55,7 +55,8 @@ export function useGlChartAccountsQuery(input?: GlChartAccountListInput, enabled
 			gcTime: GL_DROPDOWN_CACHE_TIME,
 			refetchOnMount: "always",
 			refetchOnWindowFocus: false,
-			retry: 1,
+			refetchOnReconnect: true,
+			retry: 2,
 			enabled,
 		})
 	)

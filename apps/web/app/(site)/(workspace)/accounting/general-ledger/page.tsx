@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, type FormEvent } from "react"
 import {
 	Alert02Icon,
 	CheckmarkCircle02Icon,
@@ -40,7 +40,6 @@ import {
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
-import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
 import {
 	useCreateGlJournalEntryMutation,
 	useExportGlLedgerMutation,
@@ -48,25 +47,38 @@ import {
 	useGlChartAccountsQuery,
 	useGlPeriodsQuery,
 	type GlAccountLedgerInput,
-	type GlChartAccount,
 } from "@/features/general-ledger/api/use-general-ledger"
 
-import {
-	DEFAULT_COA_ACCOUNTS,
-	type ChartOfAccount,
-} from "../chart-of-accounts/components/chart-of-accounts-workbench"
+import { CHART_OF_ACCOUNT_RECORDS } from "../chart-of-accounts/page"
 
 const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 
 const SOURCE_MODULES = [
+	"accounting-engine",
+	"billing",
+	"collections",
 	"sales",
-	"payments",
-	"discounts",
 	"accounts-payable",
-	"accounts-receivable",
 	"treasury",
+	"refunds",
 ]
+
+type LedgerFilters = {
+	accountId?: number
+	accountCode: string
+	periodId: number | null
+	dateFrom: string
+	dateTo: string
+	sourceModule: string
+}
+
+type ChartAccountOption = {
+	accountCode: string
+	accountName: string
+	accountType: string
+	normalBalance: string
+}
 
 function formatCurrency(value: string | number | null | undefined) {
 	const amount = typeof value === "number" ? value : Number(value ?? 0)
@@ -86,22 +98,6 @@ function triggerCsvDownload(fileName: string, content: string, mimeType: string)
 	URL.revokeObjectURL(url)
 }
 
-function mapChartAccountToGlOption(account: ChartOfAccount): GlChartAccount {
-	const normalBalance = account.normalBalance.toLowerCase() as GlChartAccount["normalBalance"]
-
-	return {
-		id: Number(account.accountNumber),
-		accountCode: account.accountNumber,
-		accountName: account.accountName,
-		title: account.accountName,
-		classification: account.accountType,
-		normalBalance,
-		isActive: account.status === "Active",
-		createdAt: new Date(0).toISOString(),
-		updatedAt: new Date(0).toISOString(),
-	}
-}
-
 export default function GeneralLedgerPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
@@ -111,6 +107,7 @@ export default function GeneralLedgerPage() {
 	const [dateFrom, setDateFrom] = useState("")
 	const [dateTo, setDateTo] = useState("")
 	const [sourceModule, setSourceModule] = useState<string>("all")
+	const [submittedFilters, setSubmittedFilters] = useState<LedgerFilters | null>(null)
 	const [isCreateEntryOpen, setIsCreateEntryOpen] = useState(false)
 	const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10))
 	const [entryPeriodId, setEntryPeriodId] = useState<number | null>(null)
@@ -128,39 +125,54 @@ export default function GeneralLedgerPage() {
 
 	const accountsQuery = useGlChartAccountsQuery({ isActive: true }, hasAccess)
 	const periodsQuery = useGlPeriodsQuery(undefined, hasAccess)
-	const { value: chartOfAccounts } = useGamCollectionState<ChartOfAccount[]>({
-		moduleKey: "accounting-chart-of-accounts",
-		collectionKey: "accounts",
-		initialValue: DEFAULT_COA_ACCOUNTS,
-	})
 
-	const accounts = useMemo(() => {
-		const glAccounts = accountsQuery.data ?? []
-		if (glAccounts.length > 0) return glAccounts
-
-		return chartOfAccounts
-			.filter(account => account.status === "Active")
-			.map(mapChartAccountToGlOption)
+	const ledgerAccounts = useMemo(() => {
+		return [...(accountsQuery.data ?? [])].sort((left, right) =>
+			left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
+		)
+	}, [accountsQuery.data])
+	const accounts = useMemo<ChartAccountOption[]>(() => {
+		return CHART_OF_ACCOUNT_RECORDS.filter(
+			account => account.status === "Active" && account.isPostingAccount === "Yes"
+		)
+			.map(account => ({
+				accountCode: String(account.accountCode ?? ""),
+				accountName: String(account.accountName ?? ""),
+				accountType: String(account.accountType ?? ""),
+				normalBalance: String(account.normalBalance ?? ""),
+			}))
+			.filter(account => account.accountCode && account.accountName)
 			.sort((left, right) =>
 				left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
 			)
-	}, [accountsQuery.data, chartOfAccounts])
+	}, [])
+	const selectedDraftAccount = useMemo(
+		() => accounts.find(account => account.accountCode === accountCode) ?? null,
+		[accountCode, accounts]
+	)
 	const selectedLedgerAccount = useMemo(
-		() => accountsQuery.data?.find(account => account.accountCode === accountCode) ?? null,
-		[accountCode, accountsQuery.data]
+		() =>
+			submittedFilters
+				? (ledgerAccounts.find(account => account.accountCode === submittedFilters.accountCode) ??
+					accounts.find(account => account.accountCode === submittedFilters.accountCode) ??
+					null)
+				: null,
+		[accounts, ledgerAccounts, submittedFilters]
 	)
 	const periods = periodsQuery.data ?? []
 
 	const ledgerInput = useMemo<GlAccountLedgerInput | null>(() => {
-		if (!selectedLedgerAccount) return null
+		if (!submittedFilters) return null
 		return {
-			accountId: selectedLedgerAccount.id,
-			periodId: periodId ?? undefined,
-			dateFrom: dateFrom || undefined,
-			dateTo: dateTo || undefined,
-			sourceModule: sourceModule === "all" ? undefined : sourceModule,
+			accountId: submittedFilters.accountId,
+			accountCode: submittedFilters.accountCode,
+			periodId: submittedFilters.periodId ?? undefined,
+			dateFrom: submittedFilters.dateFrom || undefined,
+			dateTo: submittedFilters.dateTo || undefined,
+			sourceModule:
+				submittedFilters.sourceModule === "all" ? undefined : submittedFilters.sourceModule,
 		}
-	}, [dateFrom, dateTo, periodId, selectedLedgerAccount, sourceModule])
+	}, [submittedFilters])
 
 	const ledgerQuery = useGlAccountLedgerQuery(ledgerInput, hasAccess)
 	const createEntryMutation = useCreateGlJournalEntryMutation()
@@ -195,17 +207,19 @@ export default function GeneralLedgerPage() {
 	)
 
 	async function handleExport() {
-		if (!selectedLedgerAccount) {
-			toast.error("Select an account before exporting.")
+		if (!submittedFilters) {
+			toast.error("Fetch a ledger before exporting.")
 			return
 		}
 		try {
 			const result = await exportMutation.mutateAsync({
-				accountId: selectedLedgerAccount.id,
-				periodId: periodId ?? undefined,
-				dateFrom: dateFrom || undefined,
-				dateTo: dateTo || undefined,
-				sourceModule: sourceModule === "all" ? undefined : sourceModule,
+				accountId: submittedFilters.accountId,
+				accountCode: submittedFilters.accountCode,
+				periodId: submittedFilters.periodId ?? undefined,
+				dateFrom: submittedFilters.dateFrom || undefined,
+				dateTo: submittedFilters.dateTo || undefined,
+				sourceModule:
+					submittedFilters.sourceModule === "all" ? undefined : submittedFilters.sourceModule,
 				exportedById: session?.user?.id,
 			})
 			if (result.rowCount === 0) {
@@ -217,6 +231,43 @@ export default function GeneralLedgerPage() {
 		} catch {
 			toast.error("Failed to export the ledger. Please try again.")
 		}
+	}
+
+	async function handleFetchLedger(event?: FormEvent<HTMLFormElement>) {
+		event?.preventDefault()
+		if (!accountCode) {
+			toast.error("Select an account before fetching the ledger.")
+			return
+		}
+		if (!selectedDraftAccount) {
+			toast.error("Select an account from Chart of Accounts before fetching the ledger.")
+			return
+		}
+		if (!periodId && (!dateFrom || !dateTo)) {
+			toast.error("Select a period or a complete date range before fetching the ledger.")
+			return
+		}
+		if (dateFrom && dateTo && dateFrom > dateTo) {
+			toast.error("The start date must be before the end date.")
+			return
+		}
+		let ledgerAccount =
+			ledgerAccounts.find(account => account.accountCode === accountCode) ??
+			accountsQuery.data?.find(account => account.accountCode === accountCode) ??
+			null
+		if (!ledgerAccount || accountsQuery.isError) {
+			const refreshedAccounts = await accountsQuery.refetch()
+			ledgerAccount =
+				refreshedAccounts.data?.find(account => account.accountCode === accountCode) ?? null
+		}
+		setSubmittedFilters({
+			accountId: ledgerAccount?.id,
+			accountCode,
+			periodId,
+			dateFrom,
+			dateTo,
+			sourceModule,
+		})
 	}
 
 	function resetEntryDraft() {
@@ -276,8 +327,22 @@ export default function GeneralLedgerPage() {
 				source: { sourceModule: "manual" },
 				createdById: session?.user?.id,
 			})
-			setAccountCode(accounts.find(account => account.id === debitAccountId)?.accountCode ?? "")
+			const createdAccountCode =
+				ledgerAccounts.find(account => account.id === debitAccountId)?.accountCode ?? ""
+			setAccountCode(createdAccountCode)
 			setPeriodId(entryPeriodId)
+			setSubmittedFilters(
+				createdAccountCode
+					? {
+							accountId: debitAccountId,
+							accountCode: createdAccountCode,
+							periodId: entryPeriodId,
+							dateFrom: "",
+							dateTo: "",
+							sourceModule: "all",
+						}
+					: null
+			)
 			setIsCreateEntryOpen(false)
 			resetEntryDraft()
 			toast.success(`Created journal entry ${result.referenceNo}.`)
@@ -351,7 +416,7 @@ export default function GeneralLedgerPage() {
 						size="sm"
 						variant="outline"
 						onClick={handleExport}
-						disabled={!selectedLedgerAccount || exportMutation.isPending}
+						disabled={!submittedFilters || exportMutation.isPending}
 					>
 						<HugeiconsIcon icon={Download01Icon} className="mr-1 size-4" />
 						{exportMutation.isPending ? "Exporting…" : "Export CSV"}
@@ -371,24 +436,42 @@ export default function GeneralLedgerPage() {
 					))}
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<form className="rounded-lg border bg-white p-4" onSubmit={handleFetchLedger}>
 					<div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
 						<div className="lg:col-span-2">
 							<label className="text-muted-foreground mb-1 block text-xs font-medium">
 								Account
 							</label>
-							<Select value={accountCode} onValueChange={value => setAccountCode(value ?? "")}>
-								<SelectTrigger>
-									<SelectValue placeholder="Select an account" />
-								</SelectTrigger>
-								<SelectContent>
-									{accounts.map(account => (
-										<SelectItem key={account.accountCode} value={account.accountCode}>
-											{account.accountCode} — {account.accountName}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
+							<select
+								value={accountCode}
+								onChange={event => setAccountCode(event.target.value)}
+								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border px-3 py-2 text-sm outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+							>
+								<option value="">
+									{accounts.length === 0 ? "No chart accounts available" : "Select an account"}
+								</option>
+								{accounts.map(account => (
+									<option key={account.accountCode} value={account.accountCode}>
+										{account.accountCode} — {account.accountName}
+									</option>
+								))}
+							</select>
+							{accountsQuery.isError ? (
+								<div className="mt-2 flex items-center justify-between gap-2">
+									<p className="text-muted-foreground text-xs">
+										GL mapping did not load yet. Chart of Accounts is still available.
+									</p>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() => void accountsQuery.refetch()}
+										disabled={accountsQuery.isRefetching}
+									>
+										{accountsQuery.isRefetching ? "Reloading..." : "Reload GL accounts"}
+									</Button>
+								</div>
+							) : null}
 						</div>
 						<div>
 							<label className="text-muted-foreground mb-1 block text-xs font-medium">Period</label>
@@ -451,7 +534,17 @@ export default function GeneralLedgerPage() {
 							</div>
 						</div>
 					</div>
-				</div>
+					<div className="mt-3 flex justify-end">
+						<Button
+							type="submit"
+							disabled={
+								ledgerQuery.isFetching || accountsQuery.isLoading || accountsQuery.isRefetching
+							}
+						>
+							{ledgerQuery.isFetching ? "Fetching..." : "Fetch Ledger"}
+						</Button>
+					</div>
+				</form>
 
 				{ledger?.hasImbalanceWarning ? (
 					<Alert variant="destructive">
@@ -465,9 +558,9 @@ export default function GeneralLedgerPage() {
 				) : null}
 
 				<div className="rounded-lg border bg-white p-4">
-					{!accountCode ? (
+					{!submittedFilters ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">
-							Select an account to view its posted ledger activity and running balance.
+							Select an account and period or date range, then fetch the ledger.
 						</div>
 					) : !selectedLedgerAccount ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">
@@ -629,7 +722,7 @@ export default function GeneralLedgerPage() {
 										<SelectValue placeholder="Select debit account" />
 									</SelectTrigger>
 									<SelectContent>
-										{accounts.map(account => (
+										{ledgerAccounts.map(account => (
 											<SelectItem key={account.id} value={String(account.id)}>
 												{account.accountCode} - {account.accountName}
 											</SelectItem>
@@ -649,7 +742,7 @@ export default function GeneralLedgerPage() {
 										<SelectValue placeholder="Select credit account" />
 									</SelectTrigger>
 									<SelectContent>
-										{accounts.map(account => (
+										{ledgerAccounts.map(account => (
 											<SelectItem key={account.id} value={String(account.id)}>
 												{account.accountCode} - {account.accountName}
 											</SelectItem>
@@ -703,7 +796,7 @@ export default function GeneralLedgerPage() {
 				onReset={resetEntryDraft}
 				error={entryFormError}
 				isLoading={createEntryMutation.isPending}
-				disabled={accounts.length < 2 || periods.length === 0}
+				disabled={ledgerAccounts.length < 2 || periods.length === 0}
 			/>
 		</PsmsModulePage>
 	)
