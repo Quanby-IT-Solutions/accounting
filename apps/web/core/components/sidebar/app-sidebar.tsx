@@ -58,6 +58,13 @@ const categoryIcons: Record<AccountingModuleCategory, IconSvgElement> = {
 	"Audit and Compliance": Shield01Icon,
 }
 
+const biAnalyticsItem: NavMainItem = {
+	title: "BI Analytics",
+	url: "/accounting/bi-analytics",
+	icon: Award,
+	badge: "BI",
+}
+
 function getQuanbySections(role: AppRole): NavSection[] {
 	const workspaceItems: NavMainItem[] = []
 
@@ -77,6 +84,15 @@ function getQuanbySections(role: AppRole): NavSection[] {
 			.filter((item): item is NavMainItem & { url: string } =>
 				Boolean(item.url && canAccessRouteUrl(role, item.url))
 			)
+
+		if (
+			category === "Audit and Compliance" &&
+			biAnalyticsItem.url &&
+			canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&
+			canAccessRouteUrl(role, biAnalyticsItem.url)
+		) {
+			children.push(biAnalyticsItem)
+		}
 
 		if (children.length > 0) {
 			const categorySlug = getAccountingCategorySlug(category)

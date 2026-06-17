@@ -10,8 +10,7 @@ import {
 	biKpiDefinitions,
 	billingCollections,
 	billingRecords,
-	budgetAllocationRecords,
-	budgetProposalRecords,
+	birReportRuns,
 	branches,
 	customers,
 	expenditureReportLineItems,
@@ -23,7 +22,6 @@ import {
 	productsServices,
 	reconciliationSessions,
 	refundTransactions,
-	revenueCollectionRecords,
 	salesDiscounts,
 	salesInvoiceLines,
 	salesInvoices,
@@ -57,6 +55,7 @@ type BiAnnotationUpdateInput = V1Inputs["biAnnotations"]["update"]
 type BiWidgetRow = typeof biDashboardWidgets.$inferSelect
 type BiKpiRow = typeof biKpiDefinitions.$inferSelect
 type BiAnnotationRow = typeof biAnnotations.$inferSelect
+type FinanceRecordRow = typeof expenditureReportRecords.$inferSelect
 type FundReleaseLineRow = typeof fundReleaseLineItems.$inferSelect
 type ExpenditureLineRow = typeof expenditureReportLineItems.$inferSelect
 type UserRow = typeof users.$inferSelect
@@ -425,7 +424,12 @@ function toWidgetConfigRecord(
 }
 
 function normalizeToken(value: string | null | undefined) {
-	return value?.trim().toLowerCase().replace(/[\s-]+/g, "_") ?? ""
+	return (
+		value
+			?.trim()
+			.toLowerCase()
+			.replace(/[\s-]+/g, "_") ?? ""
+	)
 }
 
 function resolveBranchIds(
@@ -442,7 +446,10 @@ function resolveBranchIds(
 	}
 	for (const row of branchRows) {
 		if (filters.branchId && row.id === filters.branchId) ids.add(row.id)
-		if (branch && [row.name, row.code, row.branchType ?? ""].some(value => normalizeToken(value) === branch)) {
+		if (
+			branch &&
+			[row.name, row.code, row.branchType ?? ""].some(value => normalizeToken(value) === branch)
+		) {
 			ids.add(row.id)
 		}
 	}
@@ -464,7 +471,11 @@ function resolveTerminalIds(
 	}
 	if (terminal) {
 		for (const row of terminalRows) {
-			if ([row.terminalCode, row.machineIdentificationNo, row.serialNo].some(value => normalizeToken(value) === terminal)) {
+			if (
+				[row.terminalCode, row.machineIdentificationNo, row.serialNo].some(
+					value => normalizeToken(value) === terminal
+				)
+			) {
 				ids.add(row.id)
 			}
 		}
@@ -476,9 +487,7 @@ function resolveCustomerIds(filters: AnalyticsFilters, customerRows: CustomerRow
 	const customerType = normalizeToken(filters.customerType)
 	if (!customerType) return new Set<number>()
 	return new Set(
-		customerRows
-			.filter(row => normalizeToken(row.type) === customerType)
-			.map(row => row.id)
+		customerRows.filter(row => normalizeToken(row.type) === customerType).map(row => row.id)
 	)
 }
 
@@ -572,7 +581,12 @@ function buildExecutiveMetrics(input: {
 			unit: "PHP",
 			status: "live",
 			detail: "Recognized revenue collections for the selected reporting context.",
-			drillDown: buildDrillDown("/accounting/billing-collections", "Billing & Collections", "Revenue", filters),
+			drillDown: buildDrillDown(
+				"/accounting/billing-collections",
+				"Billing & Collections",
+				"Revenue",
+				filters
+			),
 		},
 		{
 			key: "transactionCount",
@@ -632,7 +646,12 @@ function buildExecutiveMetrics(input: {
 			unit: "PHP",
 			status: "live",
 			detail: "Billing exposure not yet collected.",
-			drillDown: buildDrillDown("/accounting/accounts-receivable", "Accounts Receivable", "AR", filters),
+			drillDown: buildDrillDown(
+				"/accounting/accounts-receivable",
+				"Accounts Receivable",
+				"AR",
+				filters
+			),
 		},
 		{
 			key: "ap",
@@ -662,7 +681,12 @@ function buildExecutiveMetrics(input: {
 			unit: "PHP",
 			status: "live",
 			detail: "Refunds processed against matching POS sales.",
-			drillDown: buildDrillDown("/accounting/refund-transactions", "Refund Transactions", "Refunds", filters),
+			drillDown: buildDrillDown(
+				"/accounting/refund-transactions",
+				"Refund Transactions",
+				"Refunds",
+				filters
+			),
 		},
 		{
 			key: "discount",
@@ -681,13 +705,16 @@ function buildExecutiveMetrics(input: {
 			displayValue: `${round(totals.complianceRate)}%`,
 			unit: "%",
 			status: "live",
-			detail: "Composite completion rate across setup, posting, reconciliation, backup, BIR, and Z Reading controls.",
+			detail:
+				"Composite completion rate across setup, posting, reconciliation, backup, BIR, and Z Reading controls.",
 			drillDown: buildDrillDown("/accounting/audit-trail", "Audit Trail", "Compliance", filters),
 		},
 	]
 }
 
-function apExposureFromExpenditures(rows: Array<{ status: string; totalAmount: string | number | null }>) {
+function apExposureFromExpenditures(
+	rows: Array<{ status: string; totalAmount: string | number | null }>
+) {
 	return rows
 		.filter(row => !["Audited", "Released"].includes(row.status))
 		.reduce((sum, row) => sum + toNumber(row.totalAmount), 0)
@@ -722,7 +749,9 @@ function buildComplianceRate(input: {
 		input.reconciliationRows.length
 	)
 	const fiscalBackups = input.backupRows.filter(
-		row => getYearFromDate(row.createdAt) === input.fiscalYear && isWithinDateRange(row.createdAt, input.filters)
+		row =>
+			getYearFromDate(row.createdAt) === input.fiscalYear &&
+			isWithinDateRange(row.createdAt, input.filters)
 	)
 	const backupScore = completionScore(
 		fiscalBackups.filter(row => row.status === "completed").length,
@@ -749,7 +778,9 @@ function buildComplianceRate(input: {
 		fiscalBirReports.filter(row => ["generated", "submitted"].includes(row.status)).length,
 		fiscalBirReports.length
 	)
-	return round((setupScore + journalScore + reconciliationScore + backupScore + zReadingScore + birScore) / 6)
+	return round(
+		(setupScore + journalScore + reconciliationScore + backupScore + zReadingScore + birScore) / 6
+	)
 }
 
 @Injectable()
@@ -1194,22 +1225,13 @@ export class BiAnalyticsService {
 			zReadingRows,
 			birReportRows,
 		] = await Promise.all([
-			this.db
-				.select()
-				.from(budgetProposalRecords)
-				.where(eq(budgetProposalRecords.fiscalYear, fiscalYear)),
-			this.db
-				.select()
-				.from(budgetAllocationRecords)
-				.where(eq(budgetAllocationRecords.fiscalYear, fiscalYear)),
+			Promise.resolve([] as FinanceRecordRow[]),
+			Promise.resolve([] as FinanceRecordRow[]),
 			this.db
 				.select()
 				.from(fundReleaseRecords)
 				.where(eq(fundReleaseRecords.fiscalYear, fiscalYear)),
-			this.db
-				.select()
-				.from(revenueCollectionRecords)
-				.where(eq(revenueCollectionRecords.fiscalYear, fiscalYear)),
+			Promise.resolve([] as FinanceRecordRow[]),
 			this.db
 				.select()
 				.from(expenditureReportRecords)
@@ -1268,7 +1290,9 @@ export class BiAnalyticsService {
 				: scopedSalesIds
 		const finalSalesRows = scopedSalesRows.filter(row => paymentScopedSalesIds.has(row.id))
 		const finalSalesIds = new Set(finalSalesRows.map(row => row.id))
-		const finalSalesLineRows = filteredSalesLineRows.filter(row => finalSalesIds.has(row.salesInvoiceId))
+		const finalSalesLineRows = filteredSalesLineRows.filter(row =>
+			finalSalesIds.has(row.salesInvoiceId)
+		)
 		const finalSalesPaymentRows = salesPaymentRows.filter(row => {
 			if (!finalSalesIds.has(row.salesInvoiceId)) return false
 			return !paymentMethod || normalizeToken(row.paymentMethod) === paymentMethod
@@ -1342,7 +1366,10 @@ export class BiAnalyticsService {
 
 		const filteredBillingRows = billingRows.filter(row => {
 			if (row.fiscalYear?.trim()) {
-				return row.fiscalYear.trim() === fiscalYear && isWithinDateRange(row.dueDate ?? row.createdAt, filters)
+				return (
+					row.fiscalYear.trim() === fiscalYear &&
+					isWithinDateRange(row.dueDate ?? row.createdAt, filters)
+				)
 			}
 			if (getYearFromDate(row.dueDate ?? row.createdAt) !== fiscalYear) return false
 			return isWithinDateRange(row.dueDate ?? row.createdAt, filters)
@@ -1397,7 +1424,10 @@ export class BiAnalyticsService {
 		const salesAmount = finalSalesRows.reduce((sum, row) => sum + toNumber(row.netAmount), 0)
 		const taxAmount = finalSalesRows.reduce((sum, row) => sum + toNumber(row.outputVatAmount), 0)
 		const paymentAmount = finalSalesPaymentRows.reduce((sum, row) => sum + toNumber(row.amount), 0)
-		const discountAmount = finalSalesDiscountRows.reduce((sum, row) => sum + toNumber(row.amount), 0)
+		const discountAmount = finalSalesDiscountRows.reduce(
+			(sum, row) => sum + toNumber(row.amount),
+			0
+		)
 		const refundAmount = finalRefundRows.reduce((sum, row) => sum + toNumber(row.refundAmount), 0)
 		const averageSale = transactionCount > 0 ? salesAmount / transactionCount : 0
 		const productCost = finalSalesLineRows.reduce((sum, row) => {
@@ -1430,7 +1460,8 @@ export class BiAnalyticsService {
 			row.period?.includes(fiscalYear)
 		)
 		const scopedBackupRows = backupRows.filter(
-			row => getYearFromDate(row.createdAt) === fiscalYear && isWithinDateRange(row.createdAt, filters)
+			row =>
+				getYearFromDate(row.createdAt) === fiscalYear && isWithinDateRange(row.createdAt, filters)
 		)
 		const scopedJournalRows = glJournalRows.filter(row => row.fiscalYear === fiscalYear)
 		const scopedZReadingRows = zReadingRows.filter(
@@ -1609,11 +1640,14 @@ export class BiAnalyticsService {
 			cashRunwayMonths,
 			availableBalance,
 			arExposure,
-			unresolvedReconciliationCount: scopedReconciliationRows.filter(row => row.status !== "Closed").length,
+			unresolvedReconciliationCount: scopedReconciliationRows.filter(row => row.status !== "Closed")
+				.length,
 			failedBackupCount: scopedBackupRows.filter(row => row.status === "failed").length,
 			missingSetupCount: setupRows.filter(row => row.status !== "complete").length,
 			unpostedJournalCount: scopedJournalRows.filter(row => row.status !== "Posted").length,
-			incompleteZReadingCount: scopedZReadingRows.filter(row => row.status !== "generated" && row.status !== "submitted").length,
+			incompleteZReadingCount: scopedZReadingRows.filter(
+				row => row.status !== "generated" && row.status !== "submitted"
+			).length,
 			filters,
 		})
 		const executiveMetrics = buildExecutiveMetrics({
@@ -1700,7 +1734,12 @@ export class BiAnalyticsService {
 							? "warning"
 							: "critical",
 				detail: "Healthy spending usually stays within the approved budget envelope.",
-				drillDown: buildDrillDown("/accounting/finance", "Finance", "Budget and Expenditure", params.filters),
+				drillDown: buildDrillDown(
+					"/accounting/finance",
+					"Finance",
+					"Budget and Expenditure",
+					params.filters
+				),
 			},
 			{
 				label: "Release Utilization",
@@ -1712,7 +1751,12 @@ export class BiAnalyticsService {
 							? "warning"
 							: "critical",
 				detail: "Shows how much of released funds are already translating into actual utilization.",
-				drillDown: buildDrillDown("/accounting/finance", "Finance", "Fund Releases", params.filters),
+				drillDown: buildDrillDown(
+					"/accounting/finance",
+					"Finance",
+					"Fund Releases",
+					params.filters
+				),
 			},
 			{
 				label: "Collection Efficiency",
@@ -1776,12 +1820,18 @@ export class BiAnalyticsService {
 							? "warning"
 							: "critical",
 				detail: `Available cash buffer stands at ${toMoney(params.availableBalance)} against average monthly expenditure.`,
-				drillDown: buildDrillDown("/accounting/treasury", "Treasury", "Cash Runway", params.filters),
+				drillDown: buildDrillDown(
+					"/accounting/treasury",
+					"Treasury",
+					"Cash Runway",
+					params.filters
+				),
 			},
 			{
 				label: "Overdue AR",
 				value: toMoney(params.arExposure),
-				status: params.arExposure <= 0 ? "good" : params.arExposure < 100000 ? "warning" : "critical",
+				status:
+					params.arExposure <= 0 ? "good" : params.arExposure < 100000 ? "warning" : "critical",
 				detail: "Outstanding receivable exposure that should be followed up by billing teams.",
 				drillDown: buildDrillDown(
 					"/accounting/accounts-receivable",
@@ -1811,7 +1861,11 @@ export class BiAnalyticsService {
 				label: "Failed Backups",
 				value: String(params.failedBackupCount),
 				status:
-					params.failedBackupCount === 0 ? "good" : params.failedBackupCount <= 1 ? "warning" : "critical",
+					params.failedBackupCount === 0
+						? "good"
+						: params.failedBackupCount <= 1
+							? "warning"
+							: "critical",
 				detail: "Backup jobs that did not complete successfully.",
 				drillDown: buildDrillDown(
 					"/accounting/backup-disaster-recovery",
@@ -1824,7 +1878,11 @@ export class BiAnalyticsService {
 				label: "Missing Setup",
 				value: String(params.missingSetupCount),
 				status:
-					params.missingSetupCount === 0 ? "good" : params.missingSetupCount <= 1 ? "warning" : "critical",
+					params.missingSetupCount === 0
+						? "good"
+						: params.missingSetupCount <= 1
+							? "warning"
+							: "critical",
 				detail: "Workspace setup records that are not yet complete.",
 				drillDown: buildDrillDown(
 					"/accounting/company-profile",
@@ -1860,7 +1918,12 @@ export class BiAnalyticsService {
 							? "warning"
 							: "critical",
 				detail: "Z Reading reports that still need review, filing, or correction.",
-				drillDown: buildDrillDown("/accounting/z-reading", "Z Reading", "Incomplete Z Reading", params.filters),
+				drillDown: buildDrillDown(
+					"/accounting/z-reading",
+					"Z Reading",
+					"Incomplete Z Reading",
+					params.filters
+				),
 			},
 		]
 
