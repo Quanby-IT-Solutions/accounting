@@ -6,16 +6,19 @@ import Link from "next/link"
 import {
 	CheckmarkCircle02Icon,
 	File01Icon,
+	Invoice01Icon,
 	Search01Icon,
+	Store01Icon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import { Card, CardContent } from "@/core/components/ui/card"
 import {
 	Dialog,
 	DialogContent,
@@ -25,6 +28,14 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -39,6 +50,31 @@ import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
 type FormState = Record<string, string>
+
+// Field grouping for the professional BIR Reports edit form. Fields not listed
+// here are ignored by the professional layout, so keep this aligned with
+// `birReportFields` in accounting-modules.ts.
+const PROFESSIONAL_FORM_SECTIONS: ReadonlyArray<{
+	title: string
+	icon: IconSvgElement
+	fields: readonly string[]
+}> = [
+	{
+		title: "Report Scope",
+		icon: File01Icon,
+		fields: ["reportType", "periodDate"],
+	},
+	{
+		title: "Source & Coverage",
+		icon: Store01Icon,
+		fields: ["branch", "terminal", "receiptRange"],
+	},
+	{
+		title: "Output",
+		icon: Invoice01Icon,
+		fields: ["totals", "generatedBy", "outputStatus", "notes"],
+	},
+]
 
 function parseNumeric(value: string | undefined) {
 	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
@@ -114,34 +150,31 @@ function renderFieldInput({
 	value: string
 	onChange: (value: string) => void
 }) {
-	const inputClassName =
-		"border-input bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex min-h-10 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-
 	if (field.type === "textarea") {
 		return (
 			<Textarea
 				value={value}
 				onChange={event => onChange(event.target.value)}
 				placeholder={field.placeholder}
-				className="min-h-24"
+				className="min-h-24 border-2"
 			/>
 		)
 	}
 
 	if (field.options?.length) {
 		return (
-			<select
-				value={value}
-				onChange={event => onChange(event.target.value)}
-				className={inputClassName}
-			>
-				<option value="">Select {field.label}</option>
-				{field.options.map(option => (
-					<option key={option} value={option}>
-						{option}
-					</option>
-				))}
-			</select>
+			<Select value={value} onValueChange={value => value !== null && onChange(value)}>
+				<SelectTrigger className="w-full">
+					<SelectValue placeholder={`Select ${field.label}`} />
+				</SelectTrigger>
+				<SelectContent>
+					{field.options.map(option => (
+						<SelectItem key={option} value={option}>
+							{option}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
 		)
 	}
 
@@ -151,11 +184,20 @@ function renderFieldInput({
 			value={value}
 			onChange={event => onChange(event.target.value)}
 			placeholder={field.placeholder}
+			className="border-2"
 		/>
 	)
 }
 
-export function StaticAccountingRecordPage({ module }: { module: AccountingModuleDefinition }) {
+export function StaticAccountingRecordPage({
+	module,
+	hideCreate = false,
+	professionalForm = false,
+}: {
+	module: AccountingModuleDefinition
+	hideCreate?: boolean
+	professionalForm?: boolean
+}) {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [rows, setRows] = useState<AccountingModuleRecord[]>(() =>
@@ -344,175 +386,304 @@ export function StaticAccountingRecordPage({ module }: { module: AccountingModul
 					))}
 				</div>
 
-				<div className="bg-card rounded-lg border p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex flex-wrap gap-2">
-							{["All", ...module.statusTabs.map(tab => tab.value)].map(status => (
-								<Button
-									key={status}
-									type="button"
-									variant={statusFilter === status ? "default" : "outline"}
-									size="sm"
-									onClick={() => setStatusFilter(status)}
-								>
-									{status}
-								</Button>
-							))}
-						</div>
-						<div className="flex flex-col gap-2 md:flex-row md:items-center">
-							<div className="relative w-full md:w-80">
-								<HugeiconsIcon
-									icon={Search01Icon}
-									className="text-muted-foreground absolute top-2.5 left-3 size-4"
-								/>
-								<Input
-									value={search}
-									onChange={event => setSearch(event.target.value)}
-									placeholder={`Search ${module.shortTitle.toLowerCase()} records`}
-									className="pl-9"
-								/>
-							</div>
-							<Button type="button" onClick={openCreate}>
-								Add {module.shortTitle}
-							</Button>
-						</div>
-					</div>
-
-					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-[960px] text-sm">
-							<thead>
-								<tr className="bg-muted/60 border-b text-left">
-									{module.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
-									))}
-									<th className="px-3 py-2 font-semibold">Status</th>
-									<th className="px-3 py-2 text-right font-semibold">Actions</th>
-								</tr>
-							</thead>
-							<tbody>
-								{visibleRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{module.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">
-													{formatCellValue(row[column.key], column.format)}
-												</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">
-														{formatCellValue(row[column.subKey])}
-													</div>
-												) : null}
-											</td>
-										))}
-										<td className="px-3 py-3 align-top">
-											<span
-												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
-											>
-												{row.status}
-											</span>
-										</td>
-										<td className="px-3 py-3 text-right align-top">
-											<DataTableRowActions
-												row={row}
-												onView={setSelectedRecord}
-												onEdit={openEdit}
-												onDelete={setDeleteRecord}
-											/>
-										</td>
-									</tr>
+				<Card>
+					<CardContent>
+						<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+							<div className="flex flex-wrap gap-2">
+								{["All", ...module.statusTabs.map(tab => tab.value)].map(status => (
+									<Button
+										key={status}
+										type="button"
+										variant={statusFilter === status ? "default" : "outline"}
+										size="sm"
+										onClick={() => setStatusFilter(status)}
+									>
+										{status}
+									</Button>
 								))}
-								{visibleRows.length === 0 ? (
-									<tr>
-										<td
-											className="text-muted-foreground px-3 py-8 text-center"
-											colSpan={module.columns.length + 2}
-										>
-											No records match the current filters.
-										</td>
+							</div>
+							<div className="flex flex-col gap-2 md:flex-row md:items-center">
+								<div className="relative w-full md:w-80">
+									<HugeiconsIcon
+										icon={Search01Icon}
+										className="text-muted-foreground absolute top-2.5 left-3 size-4"
+									/>
+									<Input
+										value={search}
+										onChange={event => setSearch(event.target.value)}
+										placeholder={`Search ${module.shortTitle.toLowerCase()} records`}
+										className="pl-9"
+									/>
+								</div>
+								{hideCreate ? null : (
+									<Button type="button" onClick={openCreate}>
+										Add {module.shortTitle}
+									</Button>
+								)}
+							</div>
+						</div>
+						<div className="mt-4">
+							<table className="w-full min-w-[960px] text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										{module.columns.map(column => (
+											<th key={column.key} className="px-3 py-2 font-semibold">
+												{column.label}
+											</th>
+										))}
+										<th className="px-3 py-2 font-semibold">Status</th>
+										<th className="px-3 py-2 text-right font-semibold">Actions</th>
 									</tr>
-								) : null}
-							</tbody>
-						</table>
-					</div>
-				</div>
+								</thead>
+								<tbody>
+									{visibleRows.map(row => (
+										<tr key={row.id} className="border-b last:border-0">
+											{module.columns.map(column => (
+												<td key={column.key} className="px-3 py-3 align-top">
+													<div className="font-medium">
+														{formatCellValue(row[column.key], column.format)}
+													</div>
+													{column.subKey ? (
+														<div className="text-muted-foreground text-xs">
+															{formatCellValue(row[column.subKey])}
+														</div>
+													) : null}
+												</td>
+											))}
+											<td className="px-3 py-3 align-top">
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
+												>
+													{row.status}
+												</span>
+											</td>
+											<td className="px-3 py-3 text-right align-top">
+												<DataTableRowActions
+													row={row}
+													onView={setSelectedRecord}
+													onEdit={openEdit}
+													onDelete={setDeleteRecord}
+												/>
+											</td>
+										</tr>
+									))}
+									{visibleRows.length === 0 ? (
+										<tr>
+											<td
+												className="text-muted-foreground px-3 py-8 text-center"
+												colSpan={module.columns.length + 2}
+											>
+												No records match the current filters.
+											</td>
+										</tr>
+									) : null}
+								</tbody>
+							</table>
+						</div>
+					</CardContent>
+				</Card>
 
 				{module.linkedPages.length > 0 ? (
-					<div className="bg-card rounded-lg border p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{module.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="hover:bg-muted/60 rounded-md border p-3 text-sm transition"
-								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? (
-										<div className="text-muted-foreground mt-1 text-xs">{link.note}</div>
-									) : null}
-								</Link>
-							))}
-						</div>
-					</div>
+					<Card>
+						<CardContent>
+							<h3 className="text-sm font-semibold">Linked Pages</h3>
+							<div className="mt-3 grid gap-2 md:grid-cols-2">
+								{module.linkedPages.map(link => (
+									<Link
+										key={link.href}
+										href={link.href as Route}
+										className="hover:bg-muted/60 rounded-md border p-3 text-sm transition"
+									>
+										<div className="font-medium">{link.label}</div>
+										{link.note ? (
+											<div className="text-muted-foreground mt-1 text-xs">{link.note}</div>
+										) : null}
+									</Link>
+								))}
+							</div>
+						</CardContent>
+					</Card>
 				) : null}
 			</div>
 
 			<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-					<DialogHeader>
-						<DialogTitle>
-							{formMode === "edit" ? "Edit" : "Add"} {module.shortTitle}
-						</DialogTitle>
-						<DialogDescription>
-							{formMode === "edit"
-								? `Update ${editingRecord?.referenceNo ?? module.shortTitle}.`
-								: `Create a new ${module.shortTitle.toLowerCase()} record.`}
-						</DialogDescription>
-					</DialogHeader>
-					<div className="grid gap-4 md:grid-cols-2">
-						{module.formFields.map(field => (
-							<label
-								key={field.key}
-								className={field.type === "textarea" ? "space-y-1 md:col-span-2" : "space-y-1"}
-							>
-								<span className="text-sm font-medium">
-									{field.label}
-									{field.required ? <span className="text-destructive ml-1">*</span> : null}
-								</span>
-								{renderFieldInput({
-									field,
-									value: form[field.key] ?? "",
-									onChange: value => updateFormField(field.key, value),
-								})}
-							</label>
-						))}
-						<label className="space-y-1">
-							<span className="text-sm font-medium">Status</span>
-							<select
-								value={formStatus}
-								onChange={event => setFormStatus(event.target.value)}
-								className="border-input bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex min-h-10 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-							>
-								{module.statusOptions.map(status => (
-									<option key={status} value={status}>
-										{status}
-									</option>
-								))}
-							</select>
-						</label>
-					</div>
-					{formError ? <p className="text-destructive text-sm">{formError}</p> : null}
-					<DialogFooter>
-						<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
-							Cancel
-						</Button>
-						<Button type="button" onClick={saveForm}>
-							Save {module.shortTitle}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
+				{professionalForm ? (
+					<DialogContent className="flex max-h-[92vh] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] grid-rows-none flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+						<DialogHeader className="from-primary/10 via-primary/5 shrink-0 flex-row items-start gap-3 border-b bg-gradient-to-r to-transparent px-6 py-5 pr-14">
+							<div className="bg-primary/10 text-primary flex size-11 shrink-0 items-center justify-center rounded-lg">
+								<HugeiconsIcon icon={File01Icon} className="size-6" />
+							</div>
+							<div className="min-w-0 space-y-1">
+								<DialogTitle className="text-lg font-semibold tracking-tight">
+									{formMode === "edit" ? "Edit BIR Report" : "New BIR Report"}
+								</DialogTitle>
+								<DialogDescription className="text-muted-foreground text-sm break-words">
+									{formMode === "edit"
+										? `Update report ${editingRecord?.referenceNo ?? ""} details, scope, and output status.`
+										: "Capture report scope and output details for BIR compliance."}
+								</DialogDescription>
+								{formMode === "edit" && editingRecord ? (
+									<div className="flex flex-wrap items-center gap-2 pt-1">
+										<Badge variant="outline" className="font-mono text-xs">
+											{editingRecord.referenceNo}
+										</Badge>
+										<span
+											className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${getStatusChipClass(formStatus)}`}
+										>
+											{formStatus}
+										</span>
+									</div>
+								) : null}
+							</div>
+						</DialogHeader>
+
+						<div className="min-h-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto px-6 py-5">
+							{PROFESSIONAL_FORM_SECTIONS.map(group => {
+								const fieldsInGroup = module.formFields.filter(field =>
+									group.fields.includes(field.key)
+								)
+								if (fieldsInGroup.length === 0) return null
+								return (
+									<section key={group.title} className="min-w-0 space-y-3">
+										<div className="flex items-center gap-2">
+											<HugeiconsIcon icon={group.icon} className="text-muted-foreground size-4" />
+											<h3 className="text-foreground shrink-0 text-sm font-semibold">
+												{group.title}
+											</h3>
+											<div className="bg-border h-px min-w-0 flex-1" />
+										</div>
+										<div className="grid min-w-0 gap-4 md:grid-cols-2">
+											{fieldsInGroup.map(field => (
+												<label
+													key={field.key}
+													className={
+														field.type === "textarea"
+															? "min-w-0 space-y-1.5 md:col-span-2"
+															: "min-w-0 space-y-1.5"
+													}
+												>
+													<span className="text-foreground text-sm font-medium">
+														{field.label}
+														{field.required ? (
+															<span className="text-destructive ml-1">*</span>
+														) : null}
+													</span>
+													{renderFieldInput({
+														field,
+														value: form[field.key] ?? "",
+														onChange: value => updateFormField(field.key, value),
+													})}
+												</label>
+											))}
+										</div>
+									</section>
+								)
+							})}
+
+							<section className="min-w-0 space-y-3">
+								<div className="flex items-center gap-2">
+									<HugeiconsIcon
+										icon={CheckmarkCircle02Icon}
+										className="text-muted-foreground size-4"
+									/>
+									<h3 className="text-foreground shrink-0 text-sm font-semibold">Review Status</h3>
+									<div className="bg-border h-px min-w-0 flex-1" />
+								</div>
+								<Label className="flex-col items-start gap-1.5">
+									<span className="text-foreground text-sm font-medium">Status</span>
+									<Select
+										value={formStatus}
+										onValueChange={value => value !== null && setFormStatus(value)}
+									>
+										<SelectTrigger className="w-full">
+											<SelectValue placeholder="Select status" />
+										</SelectTrigger>
+										<SelectContent>
+											{module.statusOptions.map(status => (
+												<SelectItem key={status} value={status}>
+													{status}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</Label>
+							</section>
+
+							{formError ? (
+								<p className="text-destructive bg-destructive/10 rounded-md px-3 py-2 text-sm">
+									{formError}
+								</p>
+							) : null}
+						</div>
+
+						<DialogFooter className="bg-muted/30 mx-0 mb-0 shrink-0 gap-2 rounded-none border-t px-6 py-4">
+							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
+								Cancel
+							</Button>
+							<Button type="button" onClick={saveForm}>
+								{formMode === "edit" ? "Save Changes" : "Create Report"}
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				) : (
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+						<DialogHeader>
+							<DialogTitle>
+								{formMode === "edit" ? "Edit" : "Add"} {module.shortTitle}
+							</DialogTitle>
+							<DialogDescription>
+								{formMode === "edit"
+									? `Update ${editingRecord?.referenceNo ?? module.shortTitle}.`
+									: `Create a new ${module.shortTitle.toLowerCase()} record.`}
+							</DialogDescription>
+						</DialogHeader>
+						<div className="grid gap-4 md:grid-cols-2">
+							{module.formFields.map(field => (
+								<label
+									key={field.key}
+									className={field.type === "textarea" ? "space-y-1 md:col-span-2" : "space-y-1"}
+								>
+									<span className="text-sm font-medium">
+										{field.label}
+										{field.required ? <span className="text-destructive ml-1">*</span> : null}
+									</span>
+									{renderFieldInput({
+										field,
+										value: form[field.key] ?? "",
+										onChange: value => updateFormField(field.key, value),
+									})}
+								</label>
+							))}
+							<Label className="flex-col items-start gap-1.5">
+								<span className="text-sm font-medium">Status</span>
+								<Select
+									value={formStatus}
+									onValueChange={value => value !== null && setFormStatus(value)}
+								>
+									<SelectTrigger className="w-full">
+										<SelectValue placeholder="Select status" />
+									</SelectTrigger>
+									<SelectContent>
+										{module.statusOptions.map(status => (
+											<SelectItem key={status} value={status}>
+												{status}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</Label>
+						</div>
+						{formError ? <p className="text-destructive text-sm">{formError}</p> : null}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
+								Cancel
+							</Button>
+							<Button type="button" onClick={saveForm}>
+								Save {module.shortTitle}
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				)}
 			</Dialog>
 
 			<Dialog

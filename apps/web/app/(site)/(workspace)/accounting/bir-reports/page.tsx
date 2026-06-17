@@ -8,5 +8,5 @@ const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === "bir-
 
 export default function BirReportsPage() {
 	if (!accountingModule) return null
-	return <StaticAccountingRecordPage module={accountingModule} />
+	return <StaticAccountingRecordPage module={accountingModule} hideCreate professionalForm />
 }
