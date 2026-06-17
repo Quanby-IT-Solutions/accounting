@@ -38,6 +38,8 @@ Provide reliable navigation for the single Super Administrator role and prevent 
 
 ## Tests
 
+E2E spec: `apps/web/e2e/03-accounting-navigation.spec.ts`
+
 - [ ] Incomplete setup can open setup pages.
 - [ ] Incomplete setup cannot open sales/finance/books pages.
 - [ ] Complete setup can open every accounting page.

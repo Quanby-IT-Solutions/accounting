@@ -36,6 +36,8 @@ Maintain the posting accounts required by POS, tax, inventory, finance, and book
 
 ## Data, Audit, Seed, And Tests
 
+E2E spec: `apps/web/e2e/06-chart-of-accounts.spec.ts`
+
 - [ ] Confirm schema supports account class, normal balance, active flag, and required account mappings.
 - [ ] Seed a complete chart of accounts for POS + accounting.
 - [ ] Audit create, edit, activate, deactivate, archive, restore, and required mapping changes.
