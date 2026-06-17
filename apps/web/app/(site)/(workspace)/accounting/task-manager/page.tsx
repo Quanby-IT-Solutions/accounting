@@ -1,7 +1,7 @@
 "use client"
 
-import Link from "next/link"
 import { useMemo, useState } from "react"
+import Link from "next/link"
 import {
 	Calendar03Icon,
 	CheckListIcon,
@@ -19,6 +19,7 @@ import type { AppCapability } from "@repo/contracts"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
 import { Calendar } from "@/core/components/ui/calendar"
 import { Input } from "@/core/components/ui/input"
@@ -481,7 +482,13 @@ export const DEFAULT_WORKFLOW_TASKS: Array<Record<string, unknown>> = [
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function isOverdue(task: WorkflowTask): boolean {
-	if (!task.deadline || task.status === "Done" || task.status === "Cancelled" || task.status === "Archived") return false
+	if (
+		!task.deadline ||
+		task.status === "Done" ||
+		task.status === "Cancelled" ||
+		task.status === "Archived"
+	)
+		return false
 	const due = new Date(task.deadline)
 	return due < new Date()
 }
@@ -561,6 +568,12 @@ function formatBackendDate(value: string | null | undefined): string {
 	if (!value) return ""
 	const date = new Date(value)
 	return Number.isNaN(date.getTime()) ? "" : format(date, "MM/dd/yyyy")
+}
+
+function getErrorMessage(error: unknown, fallback: string) {
+	if (error instanceof Error && error.message) return error.message
+	if (typeof error === "string" && error.trim()) return error
+	return fallback
 }
 
 function toWorkflowTask(task: TaskManagerTask): WorkflowTask {
@@ -816,7 +829,7 @@ function TaskPreview({ draft }: { draft: TaskDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
 			<div className="rounded-md border bg-white p-4">
-				<h3 className="mb-3 text-xs font-semibold tracking-widest text-sky-700 uppercase">
+				<h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-sky-700">
 					Task Preview
 				</h3>
 				<dl className="space-y-2">
@@ -873,7 +886,7 @@ function TaskPreview({ draft }: { draft: TaskDraft }) {
 					{draft.notes && (
 						<div className="border-t pt-2">
 							<dt className="text-muted-foreground mb-1">Notes</dt>
-							<dd className="text-muted-foreground leading-snug italic">{draft.notes}</dd>
+							<dd className="text-muted-foreground italic leading-snug">{draft.notes}</dd>
 						</div>
 					)}
 				</dl>
@@ -986,7 +999,7 @@ function TemplatePreview({ draft }: { draft: TemplateDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
 			<div className="rounded-md border bg-white p-4">
-				<h3 className="mb-3 text-xs font-semibold tracking-widest text-violet-700 uppercase">
+				<h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-violet-700">
 					Template Preview
 				</h3>
 				<dl className="space-y-2">
@@ -1054,7 +1067,7 @@ export default function TaskManagerPage() {
 	const { data: session, isPending: isSessionLoading } = authClient.useSession()
 	const role = extractAppRoleOrDefault(session?.user)
 	const isEnabled = !isSessionLoading && Boolean(session?.user)
-	const tasksQuery = useTaskManagerTasksQuery({ includeArchived: true }, isEnabled)
+	const tasksQuery = useTaskManagerTasksQuery(undefined, isEnabled)
 	const templatesQuery = useTaskManagerTemplatesQuery(undefined, isEnabled)
 	const createTaskMutation = useCreateTaskManagerTaskMutation()
 	const updateTaskMutation = useUpdateTaskManagerTaskMutation()
@@ -1095,7 +1108,7 @@ export default function TaskManagerPage() {
 	const PAGE_SIZE = 10
 
 	const isLoading = isSessionLoading || tasksQuery.isLoading || templatesQuery.isLoading
-
+	const pageError = tasksQuery.error ?? templatesQuery.error
 
 	// ── Seed defaults on first load (backend has no data yet)
 	// ── Access check
@@ -1110,6 +1123,33 @@ export default function TaskManagerPage() {
 	}
 
 	if (isLoading) return <ModuleLoadingSkeleton />
+
+	if (pageError) {
+		return (
+			<PsmsModulePage
+				title="Task Manager"
+				description="Workflow and task management for financial operations. Assign tasks, set deadlines, and track completion across all accounting processes."
+			>
+				<Alert variant="destructive">
+					<AlertTitle>Failed to load Task Manager data.</AlertTitle>
+					<AlertDescription>
+						{getErrorMessage(pageError, "Unable to load workflow tasks and templates.")}
+					</AlertDescription>
+				</Alert>
+				<div className="mt-4 flex gap-2">
+					<Button
+						variant="outline"
+						onClick={() => {
+							void tasksQuery.refetch()
+							void templatesQuery.refetch()
+						}}
+					>
+						Retry
+					</Button>
+				</div>
+			</PsmsModulePage>
+		)
+	}
 
 	// ── Metrics
 	const totalTasks = tasks.length
@@ -1442,7 +1482,7 @@ export default function TaskManagerPage() {
 					{/* Tasks table */}
 					<div className="overflow-x-auto rounded-md border">
 						<table className="w-full text-sm">
-							<thead className="bg-muted/50 text-muted-foreground text-xs tracking-wide uppercase">
+							<thead className="bg-muted/50 text-muted-foreground text-xs uppercase tracking-wide">
 								<tr>
 									<th className="px-4 py-2.5 text-left">Task Code</th>
 									<th className="px-4 py-2.5 text-left">Title</th>
@@ -1474,20 +1514,20 @@ export default function TaskManagerPage() {
 												</td>
 												<td className="px-4 py-3">
 													<div className="flex items-start gap-1.5">
-														<span className="leading-snug font-medium">{task.title}</span>
+														<span className="font-medium leading-snug">{task.title}</span>
 														{overdue && (
-															<span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 uppercase">
+															<span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-rose-700">
 																Overdue
 															</span>
 														)}
 														{task.isDueSoon && !overdue && (
-															<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 uppercase">
+															<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700">
 																Due Soon
 															</span>
 														)}
 													</div>
-													{task.relatedModule && (
-														task.sourceHref ? (
+													{task.relatedModule &&
+														(task.sourceHref ? (
 															<Link
 																href={task.sourceHref}
 																className="text-muted-foreground hover:text-foreground text-xs underline-offset-2 hover:underline"
@@ -1498,8 +1538,7 @@ export default function TaskManagerPage() {
 															<span className="text-muted-foreground text-xs">
 																{task.relatedModule}
 															</span>
-														)
-													)}
+														))}
 													{task.commentCount > 0 && (
 														<div className="text-muted-foreground text-[11px]">
 															{task.commentCount} comment{task.commentCount === 1 ? "" : "s"}
@@ -1616,7 +1655,7 @@ export default function TaskManagerPage() {
 
 					<div className="overflow-x-auto rounded-md border">
 						<table className="w-full text-sm">
-							<thead className="bg-muted/50 text-muted-foreground text-xs tracking-wide uppercase">
+							<thead className="bg-muted/50 text-muted-foreground text-xs uppercase tracking-wide">
 								<tr>
 									<th className="px-4 py-2.5 text-left">Code</th>
 									<th className="px-4 py-2.5 text-left">Template Name</th>

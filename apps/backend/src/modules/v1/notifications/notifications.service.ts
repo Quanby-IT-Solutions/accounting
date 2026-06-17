@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common"
-import { and, eq } from "drizzle-orm"
-import { APP_ROLES, isAppRole } from "@repo/contracts"
+import { and, eq, sql } from "drizzle-orm"
 
+import { APP_ROLES, isAppRole } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import { gamPageCollections } from "@repo/db/schema"
 
@@ -38,9 +38,7 @@ function normalizeNotifications(payload: unknown): NotificationOutput[] {
 				? audienceRaw
 				: "all"
 			const readByRoles: NotificationReadRole[] = Array.isArray(row.readByRoles)
-				? row.readByRoles
-						.map(role => String(role))
-						.filter(isNotificationReadRole)
+				? row.readByRoles.map(role => String(role)).filter(isNotificationReadRole)
 				: []
 			return {
 				id: String(row.id ?? ""),
@@ -69,16 +67,45 @@ export class NotificationsService {
 
 	constructor(private readonly realtime: RealtimeService) {}
 
+	private async ensureStorage() {
+		await this.db.execute(sql`
+			CREATE TABLE IF NOT EXISTS gam_page_collections (
+				module_key text NOT NULL,
+				collection_key text NOT NULL,
+				payload jsonb NOT NULL DEFAULT '[]'::jsonb,
+				updated_by text,
+				created_at timestamp NOT NULL DEFAULT now(),
+				updated_at timestamp NOT NULL DEFAULT now(),
+				CONSTRAINT gam_page_collections_pk PRIMARY KEY (module_key, collection_key)
+			)
+		`)
+		await this.db.execute(sql`
+			CREATE INDEX IF NOT EXISTS gam_page_collections_module_idx
+			ON gam_page_collections (module_key)
+		`)
+		await this.db.execute(sql`
+			CREATE INDEX IF NOT EXISTS gam_page_collections_updated_idx
+			ON gam_page_collections (updated_at)
+		`)
+	}
+
 	private async loadCollection() {
+		await this.ensureStorage()
 		const [collection] = await this.db
 			.select({ payload: gamPageCollections.payload })
 			.from(gamPageCollections)
-			.where(and(eq(gamPageCollections.moduleKey, MODULE_KEY), eq(gamPageCollections.collectionKey, COLLECTION_KEY)))
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, MODULE_KEY),
+					eq(gamPageCollections.collectionKey, COLLECTION_KEY)
+				)
+			)
 			.limit(1)
 		return normalizeNotifications(collection?.payload)
 	}
 
 	private async saveCollection(notifications: NotificationOutput[]) {
+		await this.ensureStorage()
 		const now = new Date()
 		await this.db
 			.insert(gamPageCollections)
