@@ -44,6 +44,10 @@ function toTimestamp(value: Date | null | undefined) {
 	return value ? value.toISOString() : new Date(0).toISOString()
 }
 
+function invoiceDocumentNo(invoice: { receiptNo: string; invoiceNo?: string | null }) {
+	return invoice.invoiceNo?.trim() || invoice.receiptNo
+}
+
 function round2(value: number) {
 	return Math.round((value + Number.EPSILON) * 100) / 100
 }
@@ -163,7 +167,7 @@ export class RefundTransactionsService {
 			userId: requestedById,
 			action: "create",
 			entityId: String(created.id),
-			activity: `Requested refund ${refundNo(created.id)} for ${invoice.receiptNo}`,
+			activity: `Requested refund ${refundNo(created.id)} for ${invoiceDocumentNo(invoice)}`,
 			note: input.notes,
 		})
 
@@ -318,7 +322,7 @@ export class RefundTransactionsService {
 			userId: input.postedById?.trim() || null,
 			action: "refund",
 			entityId: String(input.id),
-			activity: `Posted refund ${existing.refundNo} and updated ${invoice.receiptNo}`,
+			activity: `Posted refund ${existing.refundNo} and updated ${invoiceDocumentNo(invoice)}`,
 			note: input.notes,
 		})
 
@@ -343,6 +347,7 @@ export class RefundTransactionsService {
 			.select({
 				id: salesInvoices.id,
 				receiptNo: salesInvoices.receiptNo,
+				invoiceNo: salesInvoices.invoiceNo,
 				transactionNo: salesInvoices.transactionNo,
 				terminalId: salesInvoices.terminalId,
 				branchId: salesInvoices.branchId,
@@ -396,7 +401,7 @@ export class RefundTransactionsService {
 				id: row.id,
 				refundNo: row.refundNo,
 				salesInvoiceId: row.salesInvoiceId,
-				originalReceiptNo: invoice.receiptNo,
+				originalReceiptNo: invoiceDocumentNo(invoice),
 				originalSaleReference: invoice.transactionNo,
 				customerName: invoice.customerId ? customerMap.get(invoice.customerId) ?? null : null,
 				terminalId: invoice.terminalId,
@@ -433,7 +438,7 @@ export class RefundTransactionsService {
 				sourceModule: "refund-transactions",
 				sourceDocumentType: "refund_transaction",
 				sourceDocumentId: String(refundRow.id),
-				description: `Refund reversal for ${invoice.receiptNo}`,
+				description: `Refund reversal for ${invoiceDocumentNo(invoice)}`,
 				status: "posted",
 				postedAt: new Date(),
 				createdAt: new Date(),

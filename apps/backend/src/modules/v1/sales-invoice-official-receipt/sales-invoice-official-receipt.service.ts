@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
 import { randomUUID } from "node:crypto"
-import { and, desc, eq, inArray } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -55,6 +55,7 @@ type ComputedLine = {
 	salesAccountId: number | null
 	inventoryAccountId: number | null
 	cogsAccountId: number | null
+	productType: "product" | "service" | "fee" | null
 }
 
 type ComputedTotals = {
@@ -72,6 +73,17 @@ type AccountAggregate = {
 	accountId: number
 	debit: number
 	credit: number
+}
+
+type ReceiptSequenceRow = {
+	id: number
+	terminalId: number
+	documentType: string
+	prefix: string
+	startNo: number
+	nextNo: number
+	endNo: number
+	isActive: boolean
 }
 
 function toDateInput(value?: string | null) {
@@ -104,6 +116,46 @@ function round2(value: number) {
 	return Math.round((value + Number.EPSILON) * 100) / 100
 }
 
+function allowedProductTypesForScope(scope: string) {
+	if (scope === "goods_only") return ["product"]
+	if (scope === "services_only") return ["service", "fee"]
+	return ["product", "service", "fee"]
+}
+
+function rowsFromExecuteResult<T>(result: unknown): T[] {
+	if (Array.isArray(result)) return result as T[]
+	if (result && typeof result === "object" && "rows" in result) {
+		return ((result as { rows?: T[] }).rows ?? []) as T[]
+	}
+	return []
+}
+
+function primaryDocumentNo(receiptNo: string, invoiceNo: string | null) {
+	return invoiceNo?.trim() || receiptNo
+}
+
+function resolveInvoiceDocumentType(
+	invoiceStrategy: string,
+	lines: Pick<ComputedLine, "productType">[]
+) {
+	if (invoiceStrategy !== "separate_goods_services") return "sales_invoice"
+
+	const productTypes = new Set(lines.map(line => line.productType).filter(Boolean))
+	const hasGoods = productTypes.has("product")
+	const hasServices = productTypes.has("service") || productTypes.has("fee")
+	const hasUnknown = productTypes.size === 0 || lines.some(line => line.productType === null)
+
+	if (hasGoods && !hasServices && !hasUnknown) return "sales_invoice"
+	if (hasServices && !hasGoods && !hasUnknown) return "service_invoice"
+	return "mixed_invoice"
+}
+
+function documentLabelForType(documentType: string) {
+	if (documentType === "service_invoice") return "Service Invoice"
+	if (documentType === "mixed_invoice") return "Mixed Invoice"
+	return "Sales Invoice"
+}
+
 function computeBalanceDue(total: string | number, amountPaid: string | number) {
 	return Math.max(toNumber(total) - toNumber(amountPaid), 0).toFixed(2)
 }
@@ -127,10 +179,10 @@ function normalizeSearch(value?: string) {
 const defaultReceiptTemplate = {
 	brandName: "Quanby",
 	brandSubtitle: "POS + Accounting",
-	documentTitle: "Official Receipt",
+	documentTitle: "Sales Invoice",
 	accentColor: "#1da1f2",
 	footerHtml:
-		"<p>This receipt is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
+		"<p>This invoice is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
 	showVatBreakdown: true,
 	showDraftBadge: true,
 } as const
@@ -205,7 +257,7 @@ export class SalesInvoiceOfficialReceiptService {
 
 	async create(input: SalesInvoiceCreateInput): Promise<SalesInvoiceOutput> {
 		await this.assertCreateUpdatePreconditions(input)
-		const totals = await this.computeTotals(input.lineItems)
+		const totals = await this.computeTotals(input.lineItems, input.companyId)
 		const now = new Date()
 		const draftNo = `DRAFT-${Date.now()}-${Math.floor(Math.random() * 10_000)}`
 
@@ -270,7 +322,7 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 
 		await this.assertCreateUpdatePreconditions(input)
-		const totals = await this.computeTotals(input.lineItems)
+		const totals = await this.computeTotals(input.lineItems, input.companyId)
 		const now = new Date()
 
 		await this.db.transaction(async tx => {
@@ -347,54 +399,48 @@ export class SalesInvoiceOfficialReceiptService {
 				unitPrice: toNumericString(line.unitPrice),
 				discountAmount: toNumericString(line.discountAmount),
 				taxConfigId: line.taxConfigId ?? undefined,
-			}))
+			})),
+			invoice.companyId
 		)
 
+		const company = await this.getCompany(invoice.companyId)
+		const documentType = resolveInvoiceDocumentType(company.invoiceStrategy, totals.lines)
+		const documentLabel = documentLabelForType(documentType)
 		const now = new Date()
 		await this.db.transaction(async tx => {
-			const [orSequence] = await tx
-				.select()
-				.from(receiptSequences)
-				.where(
-					and(
-						eq(receiptSequences.terminalId, invoice.terminalId),
-						eq(receiptSequences.documentType, "official_receipt"),
-						eq(receiptSequences.isActive, true)
-					)
-				)
-				.limit(1)
-			const [siSequence] = await tx
-				.select()
-				.from(receiptSequences)
-				.where(
-					and(
-						eq(receiptSequences.terminalId, invoice.terminalId),
-						eq(receiptSequences.documentType, "sales_invoice"),
-						eq(receiptSequences.isActive, true)
-					)
-				)
-				.limit(1)
+			const [invoiceSequence] = rowsFromExecuteResult<ReceiptSequenceRow>(
+				await tx.execute(sql`
+					SELECT
+						id,
+						terminal_id AS "terminalId",
+						document_type AS "documentType",
+						prefix,
+						start_no AS "startNo",
+						next_no AS "nextNo",
+						end_no AS "endNo",
+						is_active AS "isActive"
+					FROM receipt_sequences
+					WHERE terminal_id = ${invoice.terminalId}
+						AND document_type = ${documentType}
+						AND is_active = true
+					LIMIT 1
+					FOR UPDATE
+				`)
+			)
 
-			if (!orSequence || orSequence.nextNo > orSequence.endNo) {
-				throw new BadRequestException("Official receipt sequence is invalid or exhausted.")
+			if (!invoiceSequence) {
+				throw new BadRequestException(`No active ${documentLabel} series is configured.`)
 			}
-			if (!siSequence || siSequence.nextNo > siSequence.endNo) {
-				throw new BadRequestException("Sales invoice sequence is invalid or exhausted.")
+			if (invoiceSequence.nextNo > invoiceSequence.endNo) {
+				throw new BadRequestException(`${documentLabel} series is exhausted.`)
 			}
-
 			const year = new Date(invoice.transactionDate ?? now).getFullYear()
-			const orNo = `${orSequence.prefix}-${year}-${String(orSequence.nextNo).padStart(6, "0")}`
-			const siNo = `${siSequence.prefix}-${year}-${String(siSequence.nextNo).padStart(6, "0")}`
+			const invoiceNo = `${invoiceSequence.prefix}-${year}-${String(invoiceSequence.nextNo).padStart(6, "0")}`
 
 			await tx
 				.update(receiptSequences)
-				.set({ nextNo: orSequence.nextNo + 1, updatedAt: now })
-				.where(eq(receiptSequences.id, orSequence.id))
-
-			await tx
-				.update(receiptSequences)
-				.set({ nextNo: siSequence.nextNo + 1, updatedAt: now })
-				.where(eq(receiptSequences.id, siSequence.id))
+				.set({ nextNo: invoiceSequence.nextNo + 1, updatedAt: now })
+				.where(eq(receiptSequences.id, invoiceSequence.id))
 
 			const paymentStatus = derivePaymentStatus(invoice.amountPaid, totals.netAmount)
 			const nextStatus: SalesInvoiceStatus = paymentStatus === "paid" ? "paid" : "posted"
@@ -402,8 +448,8 @@ export class SalesInvoiceOfficialReceiptService {
 			await tx
 				.update(salesInvoices)
 				.set({
-					receiptNo: orNo,
-					invoiceNo: siNo,
+					receiptNo: invoiceNo,
+					invoiceNo,
 					grossAmount: totals.grossAmount,
 					discountAmount: totals.discountAmount,
 					vatableAmount: totals.vatableAmount,
@@ -433,9 +479,9 @@ export class SalesInvoiceOfficialReceiptService {
 					entryNo,
 					entryDate: invoice.transactionDate ?? now,
 					sourceModule: "sales-invoice-official-receipt",
-					sourceDocumentType: "sales_invoice",
+					sourceDocumentType: documentType,
 					sourceDocumentId: String(invoice.id),
-					description: `Posted SI/OR ${siNo}`,
+					description: `Posted ${documentLabel} ${invoiceNo}`,
 					status: "posted",
 					postedById: invoice.cashierId,
 					postedAt: now,
@@ -457,7 +503,7 @@ export class SalesInvoiceOfficialReceiptService {
 						accountId: aggregate.accountId,
 						debit: aggregate.debit.toFixed(2),
 						credit: aggregate.credit.toFixed(2),
-						memo: `Posting from SI ${siNo}`,
+						memo: `Posting from ${documentLabel} ${invoiceNo}`,
 						createdAt: now,
 					})
 					.returning({ id: journalEntryLines.id })
@@ -542,22 +588,54 @@ export class SalesInvoiceOfficialReceiptService {
 			0
 		)
 		const changeAmount = Math.max(tenderedAmount - toNumber(invoice.netAmount), 0)
+		const primaryDocumentNoValue = invoice.primaryDocumentNo
+		const activeInvoiceSequences = await this.db
+			.select()
+			.from(receiptSequences)
+			.where(
+				and(
+					eq(receiptSequences.terminalId, invoice.terminalId),
+					eq(receiptSequences.isActive, true),
+					inArray(receiptSequences.documentType, [
+						"sales_invoice",
+						"service_invoice",
+						"mixed_invoice",
+					])
+				)
+			)
+		const selectedSequence =
+			activeInvoiceSequences.find(sequence =>
+				primaryDocumentNoValue.startsWith(`${sequence.prefix}-`)
+			) ?? activeInvoiceSequences[0]
+		const approvedInclusiveSeries = selectedSequence
+			? `${selectedSequence.prefix}-${String(selectedSequence.startNo).padStart(6, "0")} to ${selectedSequence.prefix}-${String(selectedSequence.endNo).padStart(6, "0")}`
+			: "-"
 
 		return {
 			invoiceId: invoice.id,
-			documentLabel: "OFFICIAL RECEIPT",
+			documentLabel: "SALES INVOICE",
 			taxpayerName: company.legalName,
+			tradeName: company.tradeName,
+			tin: company.tin,
+			registeredAddress: company.businessAddress,
+			branchCode: company.branchCode,
+			softwareVersion: company.softwareVersion,
 			branchName: branch.name,
 			branchAddress: branch.address,
 			terminalCode: terminal.terminalCode,
 			min: terminal.machineIdentificationNo,
 			serialNo: terminal.serialNo,
+			atpNo: terminal.accreditationNo,
+			dateIssued: toDateOnly(terminal.createdAt),
+			approvedInclusiveSeries,
 			permitToUseNo: terminal.permitToUseNo,
 			accreditationNo: terminal.accreditationNo,
-			receiptNo: invoice.receiptNo,
+			receiptNo: primaryDocumentNoValue,
 			invoiceNo: invoice.invoiceNo,
 			transactionDate: invoice.transactionDate,
 			customerName: customer?.name ?? null,
+			customerTin: customer?.tin ?? null,
+			customerAddress: customer?.address ?? null,
 			lineItems: invoice.lineItems.map(line => ({
 				description: line.description,
 				quantity: line.quantity,
@@ -584,7 +662,7 @@ export class SalesInvoiceOfficialReceiptService {
 				referenceNo: payment.referenceNo,
 			})),
 			footerNote:
-				"This document is system-generated and recorded in the accounting ledger. Keep this for audit and BIR compliance.",
+				"This invoice is system-generated and recorded in the accounting ledger. Keep this for audit and BIR compliance.",
 		}
 	}
 
@@ -662,6 +740,9 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 		if (!branch.isActive) throw new BadRequestException("Posting blocked: branch is inactive.")
 		if (!terminal.isActive) throw new BadRequestException("Posting blocked: terminal is inactive.")
+		if (terminal.branchId !== invoice.branchId) {
+			throw new BadRequestException("Posting blocked: terminal is not linked to the invoice branch.")
+		}
 		if (!invoice.customerId || !customer) {
 			throw new BadRequestException("Posting blocked: customer is required.")
 		}
@@ -678,11 +759,20 @@ export class SalesInvoiceOfficialReceiptService {
 			unitPrice: string
 			discountAmount?: string
 			taxConfigId?: number
-		}>
+		}>,
+		companyId: string
 	): Promise<ComputedTotals> {
 		if (inputLines.length === 0) {
 			throw new BadRequestException("At least one line item is required.")
 		}
+
+		const [company] = await this.db
+			.select({ issuingScope: companies.issuingScope })
+			.from(companies)
+			.where(eq(companies.id, companyId))
+			.limit(1)
+		if (!company) throw new BadRequestException("Company not found for sales invoice.")
+		const allowedProductTypes = allowedProductTypesForScope(company.issuingScope)
 
 		const productIds = Array.from(
 			new Set(
@@ -699,6 +789,25 @@ export class SalesInvoiceOfficialReceiptService {
 					.where(inArray(productsServices.id, productIds))
 			: []
 		const productById = new Map(products.map(product => [product.id, product]))
+
+		const accountIdsFromProducts = products
+			.flatMap(product => [
+				product.salesAccountId,
+				product.inventoryAccountId,
+				product.cogsAccountId,
+			])
+			.filter((value): value is number => typeof value === "number" && value > 0)
+		const accounts = accountIdsFromProducts.length
+			? await this.db
+					.select()
+					.from(chartOfAccounts)
+					.where(inArray(chartOfAccounts.id, Array.from(new Set(accountIdsFromProducts))))
+			: []
+		const activeAccountById = new Map(
+			accounts
+				.filter(account => account.companyId === companyId && account.isActive && account.isPostingAccount)
+				.map(account => [account.id, account])
+		)
 
 		const taxIdsFromInput = inputLines
 			.map(line => line.taxConfigId)
@@ -733,13 +842,43 @@ export class SalesInvoiceOfficialReceiptService {
 			if (line.productServiceId && !product) {
 				throw new BadRequestException(`Product/service ${line.productServiceId} not found.`)
 			}
-			if (
-				product &&
-				(!product.salesAccountId || !product.inventoryAccountId || !product.cogsAccountId)
-			) {
-				throw new BadRequestException(
-					`Product/service ${product.id} does not have complete tax/account mappings.`
-				)
+			if (product) {
+				if (product.companyId !== companyId) {
+					throw new BadRequestException(`Product/service ${product.id} does not belong to this company.`)
+				}
+				if (product.status !== "active") {
+					throw new BadRequestException(`Product/service ${product.id} is not active.`)
+				}
+				if (!allowedProductTypes.includes(product.type)) {
+					throw new BadRequestException(
+						`Product/service ${product.id} is not allowed by the company issuing scope.`
+					)
+				}
+				if (!product.taxConfigId || !product.salesAccountId) {
+					throw new BadRequestException(
+						`Product/service ${product.id} does not have complete tax/sales mappings.`
+					)
+				}
+				if (!activeAccountById.has(product.salesAccountId)) {
+					throw new BadRequestException(
+						`Product/service ${product.id} sales account is inactive or unavailable.`
+					)
+				}
+				if (product.type === "product") {
+					if (!product.inventoryAccountId || !product.cogsAccountId) {
+						throw new BadRequestException(
+							`Product/service ${product.id} does not have complete inventory/COGS mappings.`
+						)
+					}
+					if (
+						!activeAccountById.has(product.inventoryAccountId) ||
+						!activeAccountById.has(product.cogsAccountId)
+					) {
+						throw new BadRequestException(
+							`Product/service ${product.id} inventory or COGS account is inactive or unavailable.`
+						)
+					}
+				}
 			}
 
 			const gross = round2(quantity * unitPrice)
@@ -752,6 +891,11 @@ export class SalesInvoiceOfficialReceiptService {
 			const tax = taxConfigId ? taxById.get(taxConfigId) : null
 			if (taxConfigId && !tax) {
 				throw new BadRequestException(`Tax configuration ${taxConfigId} not found.`)
+			}
+			if (product && (!tax || tax.companyId !== companyId || !tax.isActive)) {
+				throw new BadRequestException(
+					`Product/service ${product.id} tax configuration is inactive or unavailable.`
+				)
 			}
 
 			const taxRate = tax ? toNumber(tax.rate) : 0
@@ -781,7 +925,7 @@ export class SalesInvoiceOfficialReceiptService {
 			const lineDescription =
 				line.description?.trim() || product?.description || product?.name || `Line ${index + 1}`
 
-			const costPerUnit = product ? toNumber(product.cost) : 0
+			const costPerUnit = product?.type === "product" ? toNumber(product.cost) : 0
 			const cogsAmount = round2(costPerUnit * quantity)
 
 			return {
@@ -802,6 +946,7 @@ export class SalesInvoiceOfficialReceiptService {
 				salesAccountId: product?.salesAccountId ?? null,
 				inventoryAccountId: product?.inventoryAccountId ?? null,
 				cogsAccountId: product?.cogsAccountId ?? null,
+				productType: product?.type ?? null,
 			}
 		})
 
@@ -919,6 +1064,8 @@ export class SalesInvoiceOfficialReceiptService {
 				cashierId: row.cashierId,
 				receiptNo: row.receiptNo,
 				invoiceNo: row.invoiceNo,
+				primaryDocumentNo: primaryDocumentNo(row.receiptNo, row.invoiceNo),
+				documentLabel: "Sales Invoice",
 				transactionNo: row.transactionNo,
 				transactionDate: toDateOnly(row.transactionDate),
 				dueDate: null,

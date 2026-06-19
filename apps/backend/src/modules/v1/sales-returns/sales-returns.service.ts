@@ -49,6 +49,10 @@ function toTimestamp(value: Date | null | undefined) {
 	return value ? value.toISOString() : new Date(0).toISOString()
 }
 
+function invoiceDocumentNo(invoice: { receiptNo: string; invoiceNo?: string | null }) {
+	return invoice.invoiceNo?.trim() || invoice.receiptNo
+}
+
 function round2(value: number) {
 	return Math.round((value + Number.EPSILON) * 100) / 100
 }
@@ -185,7 +189,7 @@ export class SalesReturnsService {
 			userId: requestedById,
 			action: "create",
 			entityId: String(created.id),
-			activity: `Requested sales return ${returnNo(created.id)} for ${invoice.receiptNo}`,
+			activity: `Requested sales return ${returnNo(created.id)} for ${invoiceDocumentNo(invoice)}`,
 			note: input.notes,
 		})
 
@@ -341,7 +345,7 @@ export class SalesReturnsService {
 			userId: input.postedById?.trim() || null,
 			action: "return",
 			entityId: String(input.id),
-			activity: `Posted sales return ${existing.returnNo} for ${invoice.receiptNo}`,
+			activity: `Posted sales return ${existing.returnNo} for ${invoiceDocumentNo(invoice)}`,
 			note: input.notes,
 		})
 
@@ -377,6 +381,7 @@ export class SalesReturnsService {
 			.select({
 				id: salesInvoices.id,
 				receiptNo: salesInvoices.receiptNo,
+				invoiceNo: salesInvoices.invoiceNo,
 				transactionNo: salesInvoices.transactionNo,
 				terminalId: salesInvoices.terminalId,
 				branchId: salesInvoices.branchId,
@@ -455,7 +460,7 @@ export class SalesReturnsService {
 				returnNo: row.returnNo,
 				salesInvoiceId: row.salesInvoiceId,
 				salesInvoiceLineId: row.salesInvoiceLineId,
-				originalReceiptNo: invoice.receiptNo,
+				originalReceiptNo: invoiceDocumentNo(invoice),
 				originalSaleReference: invoice.transactionNo,
 				customerName: invoice.customerId ? customerMap.get(invoice.customerId) ?? null : null,
 				terminalId: invoice.terminalId,
@@ -502,7 +507,7 @@ export class SalesReturnsService {
 				sourceModule: "sales-returns",
 				sourceDocumentType: "sales_return",
 				sourceDocumentId: String(returnRow.id),
-				description: `Sales return reversal for ${invoice.receiptNo}`,
+				description: `Sales return reversal for ${invoiceDocumentNo(invoice)}`,
 				status: "posted",
 				postedAt: new Date(),
 				createdAt: new Date(),

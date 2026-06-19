@@ -25,13 +25,31 @@ import {
 const defaultCompanyId = "quanby-company-demo"
 
 const sampleReceipt: ReceiptPreviewData = {
-	documentNo: "OR-HO-2026-000001",
+	documentNo: "SI-HO-2026-000001",
+	documentLabel: "SALES INVOICE",
 	companyId: "quanby-company-demo",
+	sellerRegisteredName: "Quanby Demo Retail Corporation",
+	sellerTradeName: "Quanby Demo Store",
+	sellerTin: "009-761-445-000",
+	sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	sellerBranchCode: "00000",
+	sellerSoftwareVersion: "Quanby POS + Accounting v1.0.0",
 	branchId: "3",
+	branchName: "Head Office",
+	branchAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 	terminalId: "4",
-	customerName: "Walk-in Customer",
+	terminalCode: "HO-POS-01",
+	min: "MIN-HO-0001",
+	serialNo: "SN-HO-0001",
+	atpNo: "ACC-2026-QBY-0001",
+	ptuNo: "PTU-HO-2026-0001",
+	dateIssued: "2026-01-17",
+	approvedInclusiveSeries: "SI-HO-000001 to SI-HO-999999",
+	customerName: "ABC Trading Corporation",
+	customerTin: "123-456-789-000",
+	customerAddress: "Makati City, Metro Manila",
 	transactionDate: "2026-06-15",
-	salesType: "cash",
+	salesType: "credit",
 	description: "VATable Retail Item",
 	quantity: 1,
 	unitPrice: 1600,
@@ -87,14 +105,14 @@ export default function ReceiptTemplatePage() {
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: "/accounting" },
 		{ label: "Optional", href: "/accounting?category=optional" },
-		{ label: "Receipt Template" },
+		{ label: "Invoice Template" },
 	]
 
 	if (isPending) {
 		return (
 			<PsmsModulePage
-				title="Receipt Template"
-				description="Customize the receipt document used by Sales Invoice / OR previews and exports."
+				title="Invoice Template"
+				description="Customize the sales invoice document used by previews and exports."
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="text-muted-foreground bg-card rounded-lg border p-6 text-sm">
@@ -107,8 +125,8 @@ export default function ReceiptTemplatePage() {
 	if (!canAccessPage) {
 		return (
 			<PsmsModulePage
-				title="Receipt Template"
-				description="Customize the receipt document used by Sales Invoice / OR previews and exports."
+				title="Invoice Template"
+				description="Customize the sales invoice document used by previews and exports."
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="text-muted-foreground bg-card rounded-lg border p-8 text-sm">
@@ -151,8 +169,8 @@ export default function ReceiptTemplatePage() {
 
 	return (
 		<PsmsModulePage
-			title="Receipt Template"
-			description="Customize the receipt document used by Sales Invoice / OR previews and exports."
+			title="Invoice Template"
+			description="Customize the sales invoice document used by previews and exports."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
@@ -283,7 +301,7 @@ export default function ReceiptTemplatePage() {
 						<div>
 							<div className="text-sm font-semibold">Live Preview</div>
 							<div className="text-muted-foreground text-xs">
-								This same document renders in Sales Invoice / OR and downloaded exports.
+								This same invoice renders in sale previews and downloaded exports.
 							</div>
 						</div>
 					</div>

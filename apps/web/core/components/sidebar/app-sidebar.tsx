@@ -58,7 +58,7 @@ const categoryIcons: Record<AccountingModuleCategory, IconSvgElement> = {
 	"Audit and Compliance": Shield01Icon,
 }
 
-const biAnalyticsItem: NavMainItem = {
+const biAnalyticsItem: NavMainItem & { url: string } = {
 	title: "BI Analytics",
 	url: "/accounting/bi-analytics",
 	icon: Award,

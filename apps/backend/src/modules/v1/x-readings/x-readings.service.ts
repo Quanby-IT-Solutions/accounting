@@ -302,7 +302,7 @@ export class XReadingsService {
 					lte(salesInvoices.transactionDate, periodEnd)
 				)
 			)
-			.orderBy(asc(salesInvoices.receiptNo))
+			.orderBy(asc(salesInvoices.invoiceNo), asc(salesInvoices.receiptNo))
 
 		const active = invoices.filter(inv => inv.status !== "voided" && inv.status !== "cancelled")
 		const voided = invoices.filter(inv => inv.status === "voided")
@@ -358,7 +358,7 @@ export class XReadingsService {
 			}, 0)
 		}
 
-		const receiptNos = active.map(inv => inv.receiptNo).filter(Boolean).sort()
+		const receiptNos = active.map(inv => inv.invoiceNo?.trim() || inv.receiptNo).filter(Boolean).sort()
 
 		return {
 			transactionCount: active.length,

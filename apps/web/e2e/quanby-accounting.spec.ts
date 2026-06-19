@@ -20,9 +20,14 @@ const modules: readonly QuanbyModule[] = [
 	{ slug: "customers", title: "Customers", shortTitle: "Customers" },
 	{ slug: "users-roles", title: "Users and Roles", shortTitle: "Users and Roles" },
 	{
+		slug: "sales-invoice",
+		title: "Sales Invoice",
+		shortTitle: "Sales Invoice",
+	},
+	{
 		slug: "sales-invoice-official-receipt",
-		title: "Sales Invoice / Official Receipt",
-		shortTitle: "Sales Invoice / OR",
+		title: "Sales Invoice",
+		shortTitle: "Sales Invoice",
 	},
 	{ slug: "discounts", title: "Discounts", shortTitle: "Discounts" },
 	{ slug: "payments", title: "Payments", shortTitle: "Payments" },
@@ -100,7 +105,7 @@ test("accounting overview exposes all Quanby pages", async ({ page }) => {
 	await page.goto("/accounting")
 	const main = page.getByRole("main")
 	await expect(page.getByRole("heading", { name: "Quanby POS + Accounting" })).toBeVisible()
-	await expect(page.getByText("24 Quanby Pages")).toBeVisible()
+	await expect(page.getByText("25 Quanby Pages")).toBeVisible()
 	await expect(page.getByText("Seed Records")).toBeVisible()
 
 	for (const module of modules) {
@@ -123,19 +128,19 @@ for (const module of modules) {
 	})
 }
 
-test("Sales Invoice / OR can create draft, post, and open preview", async ({ page }) => {
+test("Sales Invoice can create draft, post, and open invoice preview", async ({ page }) => {
 	await page.goto("/accounting/sales-invoice-official-receipt")
-	await page.getByRole("button", { name: "Add Sales Invoice / OR" }).click()
+	await page.getByRole("button", { name: "Add Sales Invoice" }).click()
 
 	await expect(page.getByRole("heading", { name: "Invoice Details" })).toBeVisible()
 	await expect(page.getByRole("heading", { name: "Line Items" })).toBeVisible()
-	await expect(page.getByRole("heading", { name: "Document Preview" })).toBeVisible()
+	await expect(page.getByText("Invoice No.")).toBeVisible()
 
 	await page.getByPlaceholder("Quantity").fill("1")
 	await page.getByPlaceholder("Unit Price").fill("1250")
 	await page.getByPlaceholder("Discount Amount").fill("0")
 
-	await page.getByRole("button", { name: "Create Sales Invoice / OR" }).click()
+	await page.getByRole("button", { name: "Create Sales Invoice" }).click()
 
 	const draftRow = page.locator("tbody tr", { hasText: "DRAFT-OR-" }).first()
 	await expect(draftRow).toBeVisible()
@@ -143,8 +148,13 @@ test("Sales Invoice / OR can create draft, post, and open preview", async ({ pag
 	await expect(draftRow).toContainText(/posted|paid/i)
 
 	await draftRow.getByRole("button", { name: "Preview" }).click()
-	await expect(page.getByRole("heading", { name: "Receipt Preview" })).toBeVisible()
-	await expect(page.getByText("OFFICIAL RECEIPT")).toBeVisible()
+	await expect(page.getByRole("heading", { name: "Invoice Preview" })).toBeVisible()
+	await expect(page.getByText(/SALES INVOICE|Sales Invoice/)).toBeVisible()
+	await expect(page.getByText("Invoice No.")).toBeVisible()
+	await expect(page.getByText("ATP No.")).toBeVisible()
+	await expect(page.getByText("PTU No.")).toBeVisible()
+	await expect(page.getByText("Approved Series")).toBeVisible()
+	await expect(page.getByText("Official Receipt")).toHaveCount(0)
 	await expectNoRuntimeFailure(page)
 })
 

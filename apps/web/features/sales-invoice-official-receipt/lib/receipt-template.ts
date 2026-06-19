@@ -10,10 +10,28 @@ export type ReceiptTemplateSettings = {
 
 export type ReceiptPreviewData = {
 	documentNo: string
+	documentLabel?: string
 	companyId: string
+	sellerRegisteredName?: string
+	sellerTradeName?: string
+	sellerTin?: string
+	sellerAddress?: string
+	sellerBranchCode?: string
+	sellerSoftwareVersion?: string
 	branchId: string
+	branchName?: string
+	branchAddress?: string
 	terminalId: string
+	terminalCode?: string
+	min?: string
+	serialNo?: string
+	atpNo?: string
+	ptuNo?: string
+	dateIssued?: string
+	approvedInclusiveSeries?: string
 	customerName: string
+	customerTin?: string
+	customerAddress?: string
 	transactionDate: string
 	salesType: "cash" | "credit"
 	description: string
@@ -31,10 +49,10 @@ export const RECEIPT_TEMPLATE_STORAGE_KEY = "quanby:v1:receipt-template"
 export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateSettings = {
 	brandName: "Quanby",
 	brandSubtitle: "POS + Accounting",
-	documentTitle: "Official Receipt",
+	documentTitle: "Sales Invoice",
 	accentColor: "#1da1f2",
 	footerHtml:
-		"<p>This receipt is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
+		"<p>This invoice is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
 	showVatBreakdown: true,
 	showDraftBadge: true,
 }
@@ -110,6 +128,8 @@ export function buildReceiptDocumentMarkup(
 ) {
 	const settings = sanitizeReceiptTemplate(template)
 	const isDraft = /^draft/i.test(receipt.documentNo)
+	const documentTitle = receipt.documentLabel || settings.documentTitle
+	const lineNetAmount = Math.max(receipt.netAmount, 0)
 	const vatRows = settings.showVatBreakdown
 		? `
 			<div class="qb-receipt-total-row"><span>VATable Sales</span><span>${formatReceiptCurrency(receipt.vatableSales)}</span></div>
@@ -123,34 +143,53 @@ export function buildReceiptDocumentMarkup(
 				<div>
 					<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
 					<div class="qb-receipt-muted">${escapeReceiptHtml(settings.brandSubtitle)}</div>
-					<div class="qb-receipt-muted">Company ID: ${escapeReceiptHtml(receipt.companyId || "-")}</div>
+					<div class="qb-receipt-strong">${escapeReceiptHtml(receipt.sellerRegisteredName || settings.brandName)}</div>
+					<div class="qb-receipt-muted">Trade Name: ${escapeReceiptHtml(receipt.sellerTradeName || "-")}</div>
+					<div class="qb-receipt-muted">TIN: ${escapeReceiptHtml(receipt.sellerTin || "-")} · Branch Code: ${escapeReceiptHtml(receipt.sellerBranchCode || "-")}</div>
+					<div class="qb-receipt-muted">${escapeReceiptHtml(receipt.sellerAddress || receipt.branchAddress || "-")}</div>
 				</div>
 				<div class="qb-receipt-title-block">
-					<div class="qb-receipt-title">${escapeReceiptHtml(settings.documentTitle)}</div>
-					<div class="qb-receipt-muted">${escapeReceiptHtml(receipt.documentNo)}</div>
+					<div class="qb-receipt-title">${escapeReceiptHtml(documentTitle)}</div>
+					<div class="qb-receipt-muted">Invoice No.</div>
+					<div class="qb-receipt-number">${escapeReceiptHtml(receipt.documentNo)}</div>
 					${settings.showDraftBadge && isDraft ? '<div class="qb-receipt-badge">Draft</div>' : ""}
 				</div>
 			</header>
 
+			<section class="qb-receipt-compliance">
+				<div><span>ATP No.</span><strong>${escapeReceiptHtml(receipt.atpNo || "-")}</strong></div>
+				<div><span>PTU No.</span><strong>${escapeReceiptHtml(receipt.ptuNo || "-")}</strong></div>
+				<div><span>Date Issued</span><strong>${escapeReceiptHtml(receipt.dateIssued || "-")}</strong></div>
+				<div><span>Approved Series</span><strong>${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</strong></div>
+			</section>
+
 			<section class="qb-receipt-meta">
 				<div>
-					<div class="qb-receipt-muted">Received From</div>
+					<div class="qb-receipt-muted">Buyer</div>
 					<div class="qb-receipt-strong">${escapeReceiptHtml(receipt.customerName || "Walk-in Customer")}</div>
+					<div class="qb-receipt-muted">TIN: ${escapeReceiptHtml(receipt.customerTin || "-")}</div>
+					<div class="qb-receipt-muted">${escapeReceiptHtml(receipt.customerAddress || "-")}</div>
 				</div>
 				<div>
-					<div class="qb-receipt-muted">Transaction</div>
+					<div class="qb-receipt-muted">Transaction Date</div>
 					<div class="qb-receipt-strong">${escapeReceiptHtml(receipt.transactionDate || "-")}</div>
-					<div class="qb-receipt-muted">Branch ${escapeReceiptHtml(receipt.branchId || "-")} / Terminal ${escapeReceiptHtml(receipt.terminalId || "-")}</div>
+					<div class="qb-receipt-muted">${receipt.salesType === "credit" ? "Credit Sale" : "Cash Sale"}</div>
+					<div class="qb-receipt-muted">Branch ${escapeReceiptHtml(receipt.branchName || receipt.branchId || "-")} / Terminal ${escapeReceiptHtml(receipt.terminalCode || receipt.terminalId || "-")}</div>
+					<div class="qb-receipt-muted">MIN: ${escapeReceiptHtml(receipt.min || "-")} · Serial No.: ${escapeReceiptHtml(receipt.serialNo || "-")}</div>
+					<div class="qb-receipt-muted">Software Version: ${escapeReceiptHtml(receipt.sellerSoftwareVersion || "-")}</div>
 				</div>
 			</section>
 
 			<table class="qb-receipt-lines">
 				<thead>
 					<tr>
-						<th>Description</th>
+						<th>Description / Nature of Service</th>
 						<th class="qb-receipt-right">Qty</th>
-						<th class="qb-receipt-right">Unit Price</th>
-						<th class="qb-receipt-right">Amount</th>
+						<th class="qb-receipt-right">Unit Price / Cost</th>
+						<th class="qb-receipt-right">Gross</th>
+						<th class="qb-receipt-right">Discount</th>
+						<th class="qb-receipt-right">VAT</th>
+						<th class="qb-receipt-right">Net</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -159,6 +198,9 @@ export function buildReceiptDocumentMarkup(
 						<td class="qb-receipt-right">${receipt.quantity.toLocaleString("en-PH")}</td>
 						<td class="qb-receipt-right">${formatReceiptCurrency(receipt.unitPrice)}</td>
 						<td class="qb-receipt-right">${formatReceiptCurrency(receipt.grossAmount)}</td>
+						<td class="qb-receipt-right">${formatReceiptCurrency(receipt.discountAmount)}</td>
+						<td class="qb-receipt-right">${formatReceiptCurrency(receipt.outputVat)}</td>
+						<td class="qb-receipt-right">${formatReceiptCurrency(lineNetAmount)}</td>
 					</tr>
 				</tbody>
 			</table>
@@ -209,6 +251,11 @@ export const RECEIPT_DOCUMENT_CSS = `
 		letter-spacing: 0;
 		line-height: 1.1;
 	}
+	.qb-receipt-number {
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 1.35;
+	}
 	.qb-receipt-muted {
 		color: var(--muted-foreground, #6b7280);
 		font-size: 12px;
@@ -222,6 +269,28 @@ export const RECEIPT_DOCUMENT_CSS = `
 		font-size: 11px;
 		margin-top: 8px;
 		padding: 3px 9px;
+	}
+	.qb-receipt-compliance {
+		border: 1px solid var(--border, #e5e7eb);
+		display: grid;
+		gap: 10px;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		margin-top: 24px;
+		padding: 12px;
+	}
+	.qb-receipt-compliance span {
+		color: var(--muted-foreground, #6b7280);
+		display: block;
+		font-size: 10px;
+		font-weight: 700;
+		text-transform: uppercase;
+	}
+	.qb-receipt-compliance strong {
+		display: block;
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 1.35;
+		margin-top: 3px;
 	}
 	.qb-receipt-meta {
 		display: grid;
