@@ -190,8 +190,8 @@ export function SetupProgressPanel() {
 							Setup your account
 						</h2>
 						<p className="text-muted-foreground mt-2 max-w-xl text-sm md:text-base">
-							Complete the three required steps to unlock operating modules. Branches, terminals,
-							items, and customers can be configured later.
+							Complete all eight required steps to unlock operating modules and transaction
+							processing.
 						</p>
 					</div>
 					{data.nextHref && (

@@ -28,11 +28,24 @@ const records: SetupRecord[] = [
 		softwareName: "Quanby POS + Accounting",
 		softwareVersion: "1.0.0",
 		complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
+		issuingScope: "goods_and_services",
+		invoiceStrategy: "single_mixed",
+		dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
+		defaultGoodsInvoiceTitle: "Sales Invoice",
+		defaultServicesInvoiceTitle: "Official Receipt",
 	},
 ]
 
 function hasValue(record: SetupRecord, key: string) {
 	return String(record[key] ?? "").trim().length > 0
+}
+
+function goodsTitleRequired(scope: string) {
+	return scope === "goods_only" || scope === "goods_and_services"
+}
+
+function servicesTitleRequired(scope: string) {
+	return scope === "services_only" || scope === "goods_and_services"
 }
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
@@ -45,6 +58,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		"ptuAccreditationNo",
 	]
 	const requiredContactFields = ["businessAddress", "registeredEmail", "registeredPhone"]
+	const scope = String(active?.issuingScope ?? "")
 	return [
 		{
 			label: "One active taxpayer profile",
@@ -66,6 +80,27 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			detail: "Software name and version can appear on login, receipts, and BIR reports.",
 			met: Boolean(
 				active && hasValue(active, "softwareName") && hasValue(active, "softwareVersion")
+			),
+		},
+		{
+			label: "Issuing scope and DTI/PSIC descriptor set",
+			detail:
+				"Goods/services issuing scope, invoice strategy, and DTI/PSIC business descriptor are required for ATP and BIR Form 1906.",
+			met: Boolean(
+				active &&
+					hasValue(active, "issuingScope") &&
+					hasValue(active, "invoiceStrategy") &&
+					hasValue(active, "dtiPsicDescriptor")
+			),
+		},
+		{
+			label: "Invoice titles match issuing scope",
+			detail:
+				"Default goods invoice title required for goods; default services invoice title required for services.",
+			met: Boolean(
+				active &&
+					(!goodsTitleRequired(scope) || hasValue(active, "defaultGoodsInvoiceTitle")) &&
+					(!servicesTitleRequired(scope) || hasValue(active, "defaultServicesInvoiceTitle"))
 			),
 		},
 	]
@@ -111,6 +146,28 @@ export default function CompanyProfilePage() {
 				{ key: "softwareName", label: "Software Name", required: true },
 				{ key: "softwareVersion", label: "Software Version", required: true },
 				{ key: "complianceNotes", label: "Compliance Notes", type: "textarea" },
+				{
+					key: "issuingScope",
+					label: "Issuing Scope",
+					type: "select",
+					required: true,
+					options: ["goods_only", "services_only", "goods_and_services"] as const,
+				},
+				{
+					key: "invoiceStrategy",
+					label: "Invoice Strategy",
+					type: "select",
+					required: true,
+					options: ["single_mixed", "separate_goods_services"] as const,
+				},
+				{
+					key: "dtiPsicDescriptor",
+					label: "DTI/PSIC Business Descriptor",
+					required: true,
+					placeholder: "e.g. Retail Trade — Computer and Related Equipment (PSIC 4741)",
+				},
+				{ key: "defaultGoodsInvoiceTitle", label: "Default Goods Invoice Title", placeholder: "Sales Invoice" },
+				{ key: "defaultServicesInvoiceTitle", label: "Default Services Invoice Title", placeholder: "Official Receipt" },
 			]}
 			metrics={rows => [
 				{ label: "Profiles", value: String(rows.length), detail: "Total company profile records." },
@@ -126,7 +183,7 @@ export default function CompanyProfilePage() {
 				},
 				{
 					label: "Required Checks",
-					value: `${buildRequirements(rows).filter(item => item.met).length}/4`,
+					value: `${buildRequirements(rows).filter(item => item.met).length}/6`,
 					detail: "Company profile setup completion checks.",
 				},
 			]}
@@ -150,10 +207,23 @@ export default function CompanyProfilePage() {
 					title: "Registered Contact",
 					fields: ["businessAddress", "registeredEmail", "registeredPhone", "complianceNotes"],
 				},
+				{
+					title: "Issuing Scope and Invoice Setup",
+					fields: [
+						"issuingScope",
+						"invoiceStrategy",
+						"dtiPsicDescriptor",
+						"defaultGoodsInvoiceTitle",
+						"defaultServicesInvoiceTitle",
+					],
+				},
 			]}
 			validationNotes={[
 				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
 				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, email, phone, software name, and version are all required.",
+				"Issuing scope, invoice strategy, and DTI/PSIC business descriptor are required (BIR RMC 77-2024 / Form 1906).",
+				"Default goods invoice title is required when issuing scope is goods_only or goods_and_services.",
+				"Default services invoice title is required when issuing scope is services_only or goods_and_services.",
 				"Only one company profile can be Active at a time.",
 				"Company Profile is limited to one record. Edit the existing profile for changes.",
 				"Draft and For Review status does not trigger setup completion.",
@@ -165,6 +235,8 @@ export default function CompanyProfilePage() {
 			]}
 			seedNotes={[
 				"Seed includes one active production profile with all required fields including PTU.",
+				"Seed defaults issuing scope to goods_and_services, invoice strategy to single_mixed.",
+				"Seed DTI/PSIC descriptor: Retail Trade — Computer and Related Equipment (PSIC 4741).",
 				"Only one company profile is seeded and allowed in the setup workspace.",
 				"Branch identities are managed separately under Optional > Branch Setup.",
 			]}
@@ -189,6 +261,10 @@ export default function CompanyProfilePage() {
 				status: "Draft",
 				softwareName: "Quanby POS + Accounting",
 				softwareVersion: "1.0.0",
+				issuingScope: "goods_and_services",
+				invoiceStrategy: "single_mixed",
+				defaultGoodsInvoiceTitle: "Sales Invoice",
+				defaultServicesInvoiceTitle: "Official Receipt",
 			}}
 			onboardingDefaultDraft={{
 				status: "Active",
@@ -206,6 +282,11 @@ export default function CompanyProfilePage() {
 				softwareName: "Quanby POS + Accounting",
 				softwareVersion: "1.0.0",
 				complianceNotes: "Initial setup profile for receipts, BIR reports, and accounting records.",
+				issuingScope: "goods_and_services",
+				invoiceStrategy: "single_mixed",
+				dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
+				defaultGoodsInvoiceTitle: "Sales Invoice",
+				defaultServicesInvoiceTitle: "Official Receipt",
 			}}
 			validateDraft={(draft, rows) => {
 				const tin = String(draft.tin ?? "").trim()
@@ -217,6 +298,22 @@ export default function CompanyProfilePage() {
 				if (draft.status === "Active") {
 					const otherActive = rows.some(row => row.status === "Active" && row.id !== draft.id)
 					if (otherActive) return "Only one company profile can be Active."
+				}
+				const scope = String(draft.issuingScope ?? "").trim()
+				const validScopes = ["goods_only", "services_only", "goods_and_services"]
+				if (scope && !validScopes.includes(scope)) {
+					return "Issuing scope must be goods_only, services_only, or goods_and_services."
+				}
+				const strategy = String(draft.invoiceStrategy ?? "").trim()
+				const validStrategies = ["single_mixed", "separate_goods_services"]
+				if (strategy && !validStrategies.includes(strategy)) {
+					return "Invoice strategy must be single_mixed or separate_goods_services."
+				}
+				if (goodsTitleRequired(scope) && !String(draft.defaultGoodsInvoiceTitle ?? "").trim()) {
+					return "Default goods invoice title is required for the selected issuing scope."
+				}
+				if (servicesTitleRequired(scope) && !String(draft.defaultServicesInvoiceTitle ?? "").trim()) {
+					return "Default services invoice title is required for the selected issuing scope."
 				}
 				return null
 			}}

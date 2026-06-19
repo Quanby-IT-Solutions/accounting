@@ -90,6 +90,17 @@ export async function GET(request: NextRequest) {
 			branchId: number
 			branchName: string
 			branchStatus: string
+			// Document series (primary active series from document_series table)
+			seriesId: number | null
+			seriesDocumentTitle: string | null
+			seriesDocumentType: string | null
+			seriesPrefix: string | null
+			seriesStartNo: number | null
+			seriesNextNo: number | null
+			seriesEndNo: number | null
+			seriesAtpNo: string | null
+			seriesPtuNo: string | null
+			seriesStatus: string | null
 		}>(
 			await db.execute(sql`
 				SELECT
@@ -111,35 +122,100 @@ export async function GET(request: NextRequest) {
 					t.notes,
 					b.id                         AS "branchId",
 					b.name                       AS "branchName",
-					b.status::text               AS "branchStatus"
+					b.status::text               AS "branchStatus",
+					ds."seriesId",
+					ds."seriesDocumentTitle",
+					ds."seriesDocumentType",
+					ds."seriesPrefix",
+					ds."seriesStartNo",
+					ds."seriesNextNo",
+					ds."seriesEndNo",
+					ds."seriesAtpNo",
+					ds."seriesPtuNo",
+					ds."seriesStatus"
 				FROM pos_terminals t
 				JOIN branches b ON b.id = t.branch_id
+				LEFT JOIN LATERAL (
+					SELECT
+						d.id                AS "seriesId",
+						d.document_title    AS "seriesDocumentTitle",
+						d.document_type     AS "seriesDocumentType",
+						d.prefix            AS "seriesPrefix",
+						d.start_no          AS "seriesStartNo",
+						d.next_no           AS "seriesNextNo",
+						d.end_no            AS "seriesEndNo",
+						d.atp_no            AS "seriesAtpNo",
+						d.ptu_no            AS "seriesPtuNo",
+						d.status::text      AS "seriesStatus"
+					FROM document_series d
+					WHERE d.terminal_id = t.id
+					  AND d.is_active = true
+					  AND d.is_primary = true
+					ORDER BY d.created_at ASC
+					LIMIT 1
+				) ds ON true
 				WHERE b.company_id = ${companyId}
 				ORDER BY t.created_at ASC
 			`)
 		)
 
-		const records = dbRows.map((row, index) => ({
-			id: String(row.id),
-			referenceNo: `POS-2026-${String(index + 1).padStart(4, "0")}`,
-			status: STATUS_FROM_DB[row.status] ?? "Draft",
-			terminalCode: row.terminalCode,
-			machineIdentificationNo: row.machineIdentificationNo,
-			serialNo: row.serialNo,
-			model: row.model,
-			branch: row.branchName,
-			branchStatus: STATUS_FROM_DB[row.branchStatus] ?? "Draft",
-			permitToUseNo: row.permitToUseNo,
-			accreditationNo: row.accreditationNo,
-			softwareVersion: row.softwareVersion,
-			sequencePrefix: row.sequencePrefix ?? "",
-			sequenceStart: row.sequenceStart != null ? String(row.sequenceStart) : "",
-			sequenceEnd: row.sequenceEnd != null ? String(row.sequenceEnd) : "",
-			sequenceNext: row.sequenceNext != null ? String(row.sequenceNext) : "",
-			onlineStatus: onlineStatusFromDB(row.isOnline, row.status),
-			trainingMode: row.isTrainingModeDisabled ? "Disabled" : "Enabled",
-			notes: row.notes ?? "",
-		}))
+		const pad = (n: number) => String(n).padStart(6, "0")
+
+		const records = dbRows.map((row, index) => {
+			// Prefer document_series as source of truth; fall back to legacy pos_terminals fields.
+			const pfx = row.seriesPrefix ?? row.sequencePrefix
+			const sStart = row.seriesStartNo ?? row.sequenceStart
+			const sEnd = row.seriesEndNo ?? row.sequenceEnd
+			const sNext = row.seriesNextNo ?? row.sequenceNext
+			const exhausted = sNext != null && sEnd != null && sNext > sEnd
+			const nearlyExhausted =
+				!exhausted &&
+				sNext != null &&
+				sEnd != null &&
+				sStart != null &&
+				sEnd - sNext < Math.max(1, Math.round((sEnd - sStart) * 0.1))
+
+			return {
+				id: String(row.id),
+				referenceNo: `POS-2026-${String(index + 1).padStart(4, "0")}`,
+				status: STATUS_FROM_DB[row.status] ?? "Draft",
+				terminalCode: row.terminalCode,
+				machineIdentificationNo: row.machineIdentificationNo,
+				serialNo: row.serialNo,
+				model: row.model,
+				branch: row.branchName,
+				branchStatus: STATUS_FROM_DB[row.branchStatus] ?? "Draft",
+				permitToUseNo: row.permitToUseNo,
+				accreditationNo: row.accreditationNo,
+				softwareVersion: row.softwareVersion,
+				// Legacy fields (kept for backward compatibility with POST body round-trip)
+				sequencePrefix: row.sequencePrefix ?? "",
+				sequenceStart: row.sequenceStart != null ? String(row.sequenceStart) : "",
+				sequenceEnd: row.sequenceEnd != null ? String(row.sequenceEnd) : "",
+				sequenceNext: row.sequenceNext != null ? String(row.sequenceNext) : "",
+				// Invoice series display (precomputed for the table column)
+				invoiceSeries:
+					pfx != null && sStart != null && sEnd != null && sNext != null
+						? `${pfx} ${pad(sStart)}-${pad(sEnd)}, next ${pad(sNext)}`
+						: "-",
+				invoiceSeriesExhausted: exhausted,
+				invoiceSeriesNearlyExhausted: nearlyExhausted,
+				// Document series detail fields
+				seriesId: row.seriesId,
+				seriesDocumentTitle: row.seriesDocumentTitle,
+				seriesDocumentType: row.seriesDocumentType,
+				seriesPrefix: row.seriesPrefix,
+				seriesStartNo: row.seriesStartNo,
+				seriesNextNo: row.seriesNextNo,
+				seriesEndNo: row.seriesEndNo,
+				seriesAtpNo: row.seriesAtpNo,
+				seriesPtuNo: row.seriesPtuNo,
+				seriesStatus: row.seriesStatus,
+				onlineStatus: onlineStatusFromDB(row.isOnline, row.status),
+				trainingMode: row.isTrainingModeDisabled ? "Disabled" : "Enabled",
+				notes: row.notes ?? "",
+			}
+		})
 
 		return NextResponse.json({ records })
 	} catch (error) {
@@ -191,6 +267,8 @@ export async function POST(request: NextRequest) {
 		const seqStart = body.sequenceStart ? Number(body.sequenceStart) : null
 		const seqEnd = body.sequenceEnd ? Number(body.sequenceEnd) : null
 		const seqNext = body.sequenceNext ? Number(body.sequenceNext) : null
+		const seriesAtpNo = body.seriesAtpNo ? String(body.seriesAtpNo) : null
+		const seriesPtuNo = body.seriesPtuNo ? String(body.seriesPtuNo) : null
 
 		if (mode === "edit" && id) {
 			await db.execute(sql`
@@ -247,6 +325,54 @@ export async function POST(request: NextRequest) {
 					${now}
 				)
 			`)
+		}
+
+		// Sync the primary invoice series in document_series when prefix/range is provided.
+		if (seqPrefix && seqStart && seqEnd && seqNext) {
+			// Resolve the terminal id (for insert: last inserted; for edit: id from body).
+			const terminalId =
+				mode === "edit" && id
+					? Number(id)
+					: (
+							rows<{ id: number }>(
+								await db.execute(sql`
+									SELECT id FROM pos_terminals
+									WHERE terminal_code = ${String(body.terminalCode ?? "")}
+									  AND branch_id    = ${branchId}
+									LIMIT 1
+								`)
+							)[0]?.id ?? null
+						)
+
+			if (terminalId) {
+				await db.execute(sql`
+					INSERT INTO document_series (
+						company_id, branch_id, terminal_id,
+						document_type, document_title,
+						prefix, start_no, next_no, end_no,
+						atp_no, ptu_no,
+						is_vat, is_primary, status, is_active,
+						created_at, updated_at
+					)
+					VALUES (
+						${companyId}, ${branchId}, ${terminalId},
+						'sales_invoice', 'Sales Invoice',
+						${seqPrefix}, ${seqStart}, ${seqNext}, ${seqEnd},
+						${seriesAtpNo}, ${seriesPtuNo},
+						true, true, 'active', true,
+						${now}, ${now}
+					)
+					ON CONFLICT (terminal_id, document_type) WHERE is_active = true
+					DO UPDATE SET
+						prefix     = EXCLUDED.prefix,
+						start_no   = EXCLUDED.start_no,
+						next_no    = EXCLUDED.next_no,
+						end_no     = EXCLUDED.end_no,
+						atp_no     = COALESCE(EXCLUDED.atp_no, document_series.atp_no),
+						ptu_no     = COALESCE(EXCLUDED.ptu_no, document_series.ptu_no),
+						updated_at = EXCLUDED.updated_at
+				`)
+			}
 		}
 
 		return NextResponse.json({ ok: true })

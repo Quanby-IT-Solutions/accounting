@@ -54,6 +54,11 @@ const COMPANY_DRAFT_KEYS = [
 	"softwareVersion",
 	"complianceNotes",
 	"status",
+	"issuingScope",
+	"invoiceStrategy",
+	"dtiPsicDescriptor",
+	"defaultGoodsInvoiceTitle",
+	"defaultServicesInvoiceTitle",
 ]
 
 function rowsFromExecuteResult<T extends QueryRow>(result: unknown): T[] {
@@ -84,6 +89,18 @@ function companyStatus(value: unknown) {
 	if (normalized === "active") return "active"
 	if (normalized === "inactive" || normalized === "archived") return "inactive"
 	return "draft"
+}
+
+function issuingScope(value: unknown) {
+	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
+	if (normalized === "goods_only" || normalized === "services_only") return normalized
+	return "goods_and_services"
+}
+
+function invoiceStrategy(value: unknown) {
+	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
+	if (normalized === "separate_goods_services") return normalized
+	return "single_mixed"
 }
 
 function accountType(value: unknown) {
@@ -174,6 +191,11 @@ async function ensureCompanyForUser(
 		softwareVersion: stringValue(draft, "softwareVersion", "1.0.0"),
 		complianceNotes: stringValue(draft, "complianceNotes", ""),
 		status: companyStatus(draft.status),
+		issuingScope: issuingScope(draft.issuingScope),
+		invoiceStrategy: invoiceStrategy(draft.invoiceStrategy),
+		dtiPsicDescriptor: stringValue(draft, "dtiPsicDescriptor", ""),
+		defaultGoodsInvoiceTitle: stringValue(draft, "defaultGoodsInvoiceTitle", ""),
+		defaultServicesInvoiceTitle: stringValue(draft, "defaultServicesInvoiceTitle", ""),
 	}
 
 	if (existingCompanyId) {
@@ -195,6 +217,11 @@ async function ensureCompanyForUser(
 				"software_version" = ${company.softwareVersion},
 				"compliance_notes" = ${company.complianceNotes || null},
 				"status" = ${company.status}::company_status,
+				"issuing_scope" = ${company.issuingScope}::issuing_scope,
+				"invoice_strategy" = ${company.invoiceStrategy}::invoice_strategy,
+				"dti_psic_descriptor" = ${company.dtiPsicDescriptor || null},
+				"default_goods_invoice_title" = ${company.defaultGoodsInvoiceTitle || null},
+				"default_services_invoice_title" = ${company.defaultServicesInvoiceTitle || null},
 				"updated_at" = ${now}
 			WHERE "id" = ${existingCompanyId}
 		`)
@@ -228,6 +255,11 @@ async function ensureCompanyForUser(
 				"software_version" = ${company.softwareVersion},
 				"compliance_notes" = ${company.complianceNotes || null},
 				"status" = ${company.status}::company_status,
+				"issuing_scope" = ${company.issuingScope}::issuing_scope,
+				"invoice_strategy" = ${company.invoiceStrategy}::invoice_strategy,
+				"dti_psic_descriptor" = ${company.dtiPsicDescriptor || null},
+				"default_goods_invoice_title" = ${company.defaultGoodsInvoiceTitle || null},
+				"default_services_invoice_title" = ${company.defaultServicesInvoiceTitle || null},
 				"updated_at" = ${now}
 			WHERE "id" = ${existingByTin.id}
 		`)
@@ -257,6 +289,11 @@ async function ensureCompanyForUser(
 				"software_version",
 				"compliance_notes",
 				"status",
+				"issuing_scope",
+				"invoice_strategy",
+				"dti_psic_descriptor",
+				"default_goods_invoice_title",
+				"default_services_invoice_title",
 				"created_by_id",
 				"created_at",
 				"updated_at"
@@ -277,6 +314,11 @@ async function ensureCompanyForUser(
 				${company.softwareVersion},
 				${company.complianceNotes || null},
 				${company.status}::company_status,
+				${company.issuingScope}::issuing_scope,
+				${company.invoiceStrategy}::invoice_strategy,
+				${company.dtiPsicDescriptor || null},
+				${company.defaultGoodsInvoiceTitle || null},
+				${company.defaultServicesInvoiceTitle || null},
 				${userId},
 				${now},
 				${now}

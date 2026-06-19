@@ -32,6 +32,7 @@ import {
 	customers,
 	disasterRecoveryTests,
 	discountConfigurations,
+	documentSeries,
 	expenditureReportLineItems,
 	expenditureReportRecords,
 	financeChartAccounts,
@@ -176,6 +177,11 @@ async function bootstrap() {
 					registeredPhone: "+63 2 8000 0000",
 					softwareName: "Quanby POS + Accounting",
 					softwareVersion: "1.0.0",
+					issuingScope: "goods_and_services",
+					invoiceStrategy: "single_mixed",
+					dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
+					defaultGoodsInvoiceTitle: "Sales Invoice",
+					defaultServicesInvoiceTitle: "Official Receipt",
 					status: "active",
 					createdById: superAdminId,
 					setupCompletedAt: now,
@@ -382,7 +388,7 @@ async function bootstrap() {
 				updatedAt: now,
 			},
 		])
-		.returning({ id: posTerminals.id, terminalCode: posTerminals.terminalCode })
+		.returning({ id: posTerminals.id, terminalCode: posTerminals.terminalCode, branchId: posTerminals.branchId })
 
 	const terminalId = (code: string) =>
 		requireRow(
@@ -404,12 +410,14 @@ async function bootstrap() {
 					["1210", "Accounts Receivable - Billing", "asset", "debit"],
 					["1300", "Inventory", "asset", "debit"],
 					["1310", "Input VAT", "asset", "debit"],
+					["2000", "Accounts Payable - Trade", "liability", "credit"],
 					["2100", "Output VAT Payable", "liability", "credit"],
 					["2110", "Accounts Payable", "liability", "credit"],
 					["2210", "Output VAT Payable - GL", "liability", "credit"],
 					["2220", "Withholding Tax Payable", "liability", "credit"],
 					["3000", "Owner's Equity", "equity", "credit"],
 					["3010", "Owner's Equity - GL", "equity", "credit"],
+					["3100", "Retained Earnings", "equity", "credit"],
 					["4000", "Sales Revenue", "income", "credit"],
 					["4010", "Service Revenue", "income", "credit"],
 					["4020", "Sales Returns", "contra_income", "debit"],
@@ -806,6 +814,45 @@ async function bootstrap() {
 				startNo: 1,
 				nextNo: 6,
 				endNo: 999999,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+	)
+
+	await db.insert(documentSeries).values(
+		terminalRows.flatMap(terminal => [
+			{
+				companyId: company.id,
+				branchId: terminal.branchId,
+				terminalId: terminal.id,
+				documentType: "sales_invoice" as const,
+				documentTitle: "Sales Invoice",
+				prefix: `SI-${terminal.terminalCode.split("-")[0]}`,
+				startNo: 1,
+				nextNo: 6,
+				endNo: 999999,
+				isVat: true,
+				isPrimary: true,
+				status: "active" as const,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: terminal.branchId,
+				terminalId: terminal.id,
+				documentType: "payment_receipt" as const,
+				documentTitle: "Official Receipt",
+				prefix: `OR-${terminal.terminalCode.split("-")[0]}`,
+				startNo: 1,
+				nextNo: 6,
+				endNo: 999999,
+				isVat: true,
+				isPrimary: false,
+				status: "active" as const,
 				isActive: true,
 				createdAt: now,
 				updatedAt: now,

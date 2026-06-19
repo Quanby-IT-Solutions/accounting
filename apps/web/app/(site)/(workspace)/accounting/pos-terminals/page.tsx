@@ -31,14 +31,39 @@ async function archiveTerminal(record: SetupRecord): Promise<string | null> {
 }
 
 function makeRecord(base: SetupRecord): SetupRecord {
-	return {
-		...base,
-		receiptSequence: sequenceDisplay(
+	// API returns real booleans but SetupRecord types all values as string.
+	// String() coercion handles both "true" (string) and true (runtime boolean).
+	const exhausted =
+		String(base.invoiceSeriesExhausted) === "true" ||
+		(Number(base.sequenceNext) > 0 && Number(base.sequenceNext) > Number(base.sequenceEnd))
+	const nearlyExhausted =
+		String(base.invoiceSeriesNearlyExhausted) === "true" ||
+		(!exhausted &&
+			Number(base.sequenceNext) > 0 &&
+			Number(base.sequenceEnd) > 0 &&
+			Number(base.sequenceNext) >= Number(base.sequenceEnd) * 0.9)
+
+	const rawSeries =
+		(base.invoiceSeries as string | undefined) ??
+		seriesDisplay(
 			base.sequencePrefix ?? "",
 			base.sequenceStart ?? "",
 			base.sequenceEnd ?? "",
 			base.sequenceNext ?? ""
-		),
+		)
+
+	const invoiceSeries = exhausted
+		? `${rawSeries} [EXHAUSTED]`
+		: nearlyExhausted
+			? `${rawSeries} [LOW]`
+			: rawSeries
+
+	return {
+		...base,
+		invoiceSeries,
+		// SetupRecord uses [key: string]: string — booleans must be stringified.
+		invoiceSeriesExhausted: String(exhausted),
+		invoiceSeriesNearlyExhausted: String(nearlyExhausted),
 	}
 }
 
@@ -56,6 +81,8 @@ const records: SetupRecord[] = [
 		permitToUseNo: "PTU-NCR-2026-00124",
 		accreditationNo: "ACC-NCR-2026-00124",
 		softwareVersion: "1.0.0",
+		seriesAtpNo: "ATP-NCR-2026-00124",
+		seriesPtuNo: "PTU-NCR-2026-00124",
 		sequencePrefix: "OR-HO",
 		sequenceStart: "1",
 		sequenceEnd: "999999",
@@ -150,7 +177,7 @@ const records: SetupRecord[] = [
 	}),
 ]
 
-function sequenceDisplay(prefix: string, start: string, end: string, next: string) {
+function seriesDisplay(prefix: string, start: string, end: string, next: string) {
 	if (!prefix || !start || !end || !next) return "-"
 	const pad = (n: string) => String(n).padStart(6, "0")
 	return `${prefix} ${pad(start)}-${pad(end)}, next ${pad(next)}`
@@ -167,13 +194,13 @@ function terminalCompliant(row: SetupRecord) {
 		"accreditationNo",
 		"softwareVersion",
 	].every(key => row[key]?.trim())
-	const hasSequence =
+	const hasInvoiceSeries =
 		Boolean(row.sequencePrefix?.trim()) &&
 		Number(row.sequenceStart) > 0 &&
 		Number(row.sequenceEnd) > 0 &&
 		Number(row.sequenceNext) >= Number(row.sequenceStart) &&
 		Number(row.sequenceNext) <= Number(row.sequenceEnd)
-	return hasIdentity && hasSequence
+	return hasIdentity && hasInvoiceSeries
 }
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
@@ -185,8 +212,8 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			met: active.some(terminalCompliant),
 		},
 		{
-			label: "Valid receipt sequence",
-			detail: "Active terminal has prefix, start, end, and next number within range.",
+			label: "Active invoice series",
+			detail: "Active terminal has a non-exhausted invoice series with prefix, start, end, and next number within range.",
 			met: active.some(
 				row =>
 					Boolean(row.sequencePrefix?.trim()) && Number(row.sequenceNext) <= Number(row.sequenceEnd)
@@ -227,7 +254,7 @@ export default function PosTerminalsPage() {
 		<SetupModulePage
 			title="POS Terminals"
 			shortTitle="Terminal"
-			description="Register terminal identity, serial numbers, accreditation, PTU, receipt sequence, and online state for sales posting."
+			description="Register terminal identity, serial numbers, accreditation, PTU, invoice series, and online state for sales posting."
 			category="Optional"
 			accessCapability="setup.pos_terminals"
 			prefix="POS"
@@ -236,7 +263,7 @@ export default function PosTerminalsPage() {
 				{ key: "terminalCode", label: "Terminal", subKey: "branch" },
 				{ key: "machineIdentificationNo", label: "MIN", subKey: "serialNo" },
 				{ key: "model", label: "Model", subKey: "softwareVersion" },
-				{ key: "receiptSequence", label: "Receipt Sequence" },
+				{ key: "invoiceSeries", label: "Invoice Series" },
 				{ key: "onlineStatus", label: "State", subKey: "trainingMode" },
 			]}
 			fields={[
@@ -264,28 +291,38 @@ export default function PosTerminalsPage() {
 				{ key: "accreditationNo", label: "Accreditation No.", required: true },
 				{ key: "softwareVersion", label: "Software Version", required: true, placeholder: "1.0.0" },
 				{
+					key: "seriesAtpNo",
+					label: "ATP No. (Authority to Print)",
+					placeholder: "e.g. ATP-NCR-2026-00124",
+				},
+				{
+					key: "seriesPtuNo",
+					label: "PTU No. (BIR Form 1906)",
+					placeholder: "e.g. PTU-NCR-2026-00124",
+				},
+				{
 					key: "sequencePrefix",
-					label: "Receipt Sequence Prefix",
+					label: "Invoice Series Prefix",
 					required: true,
-					placeholder: "e.g. OR-HO",
+					placeholder: "e.g. SI-HO",
 				},
 				{
 					key: "sequenceStart",
-					label: "Sequence Start No.",
+					label: "Series Start No.",
 					type: "number",
 					required: true,
 					placeholder: "1",
 				},
 				{
 					key: "sequenceEnd",
-					label: "Sequence End No.",
+					label: "Series End No.",
 					type: "number",
 					required: true,
 					placeholder: "999999",
 				},
 				{
 					key: "sequenceNext",
-					label: "Next Receipt No.",
+					label: "Next Invoice No.",
 					type: "number",
 					required: true,
 					placeholder: "1",
@@ -321,7 +358,7 @@ export default function PosTerminalsPage() {
 					detail: "Active terminals reporting online.",
 				},
 				{
-					label: "Sequences",
+					label: "Series",
 					value: String(
 						rows.filter(
 							row =>
@@ -329,7 +366,7 @@ export default function PosTerminalsPage() {
 								Number(row.sequenceNext) <= Number(row.sequenceEnd)
 						).length
 					),
-					detail: "Terminals with valid active receipt sequence.",
+					detail: "Terminals with valid active invoice series.",
 				},
 			]}
 			requirements={buildRequirements}
@@ -340,27 +377,28 @@ export default function PosTerminalsPage() {
 				},
 				{
 					title: "BIR Compliance",
-					fields: ["permitToUseNo", "accreditationNo", "softwareVersion"],
+					fields: ["permitToUseNo", "accreditationNo", "softwareVersion", "seriesAtpNo", "seriesPtuNo"],
 				},
 				{
-					title: "Receipt Sequence",
+					title: "Invoice Series",
 					fields: ["sequencePrefix", "sequenceStart", "sequenceEnd", "sequenceNext"],
 				},
 				{ title: "State and Notes", fields: ["onlineStatus", "trainingMode", "notes"] },
 			]}
 			validationNotes={[
 				"Terminal code, MIN, and serial number must each be unique.",
-				"Sequence next number must be within the start–end range.",
+				"Invoice series next number must be within the approved start–end range.",
+				"Active terminals must have a valid, non-exhausted invoice series.",
 				"Disabled, archived, or incomplete terminals cannot post sales.",
 				"Terminals must be assigned to an active branch.",
 			]}
 			auditEvents={[
 				"Registration, edit, activate, archive, and restore terminal.",
-				"Receipt sequence range and next-number changes.",
+				"Invoice series range, next-number, and ATP/PTU reference changes.",
 				"Online-state and training-mode updates.",
 			]}
 			seedNotes={[
-				"Seed includes two active Head Office terminals with valid sequences.",
+				"Seed includes two active Head Office terminals with valid invoice series.",
 				"Seed includes Cebu and Davao For Review terminals.",
 				"Seed includes an archived Training terminal for status coverage.",
 			]}
@@ -373,12 +411,12 @@ export default function PosTerminalsPage() {
 				{
 					label: "Sales Invoice / OR",
 					href: "/accounting/sales-invoice-official-receipt",
-					note: "Sales consume terminal receipt sequences.",
+					note: "Sales consume terminal invoice series.",
 				},
 				{
 					label: "Z Reading",
 					href: "/accounting/z-reading",
-					note: "Terminal sequences close on the business date.",
+					note: "Terminal invoice series close on the business date.",
 				},
 			]}
 			initialLoad={loadTerminals}
@@ -410,14 +448,25 @@ export default function PosTerminalsPage() {
 				const next = Number(draft.sequenceNext)
 				if (draft.sequenceStart && draft.sequenceEnd && draft.sequenceNext) {
 					if (start <= 0 || end <= 0 || next <= 0)
-						return "Sequence numbers must be positive integers."
-					if (end <= start) return "Sequence end must be greater than start."
-					if (next < start || next > end)
-						return "Next receipt number must be within the start–end range."
+						return "Invoice series numbers must be positive integers."
+					if (end <= start) return "Series end must be greater than start."
+					if (next < start) return "Next invoice number must be within the start–end range."
+					if (next > end)
+						return draft.status === "Active"
+							? "Invoice series is exhausted. Update the end number or create a new series before activating."
+							: "Next invoice number must be within the start–end range."
 				}
 
-				if (draft.status === "Active" && draft.onlineStatus === "Disabled")
-					return "An active terminal cannot have a Disabled online status."
+				if (draft.status === "Active") {
+					if (!draft.sequencePrefix?.trim())
+						return "An active terminal must have an invoice series prefix."
+					if (!draft.sequenceStart || !draft.sequenceEnd || !draft.sequenceNext)
+						return "An active terminal must have a complete invoice series range."
+					if (draft.invoiceSeriesExhausted === "true")
+						return "Invoice series is exhausted. Update the end number or create a new series before activating."
+					if (draft.onlineStatus === "Disabled")
+						return "An active terminal cannot have a Disabled online status."
+				}
 
 				return null
 			}}

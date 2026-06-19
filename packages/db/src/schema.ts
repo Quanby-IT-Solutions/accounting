@@ -156,6 +156,28 @@ export const auditActionEnum = pgEnum("audit_action", [
 	"restore_test",
 	"export",
 ])
+export const issuingScopeEnum = pgEnum("issuing_scope", [
+	"goods_only",
+	"services_only",
+	"goods_and_services",
+])
+export const invoiceStrategyEnum = pgEnum("invoice_strategy", [
+	"single_mixed",
+	"separate_goods_services",
+])
+export const seriesDocTypeEnum = pgEnum("series_doc_type", [
+	"invoice",
+	"sales_invoice",
+	"service_invoice",
+	"billing_invoice",
+	"payment_receipt",
+])
+export const documentSeriesStatusEnum = pgEnum("document_series_status", [
+	"active",
+	"inactive",
+	"archived",
+	"exhausted",
+])
 
 // ============================================================================
 // AUTH, USERS, AND SECURITY
@@ -374,6 +396,11 @@ export const companies = createTable("companies", t => ({
 	softwareName: t.text("software_name").notNull().default("Quanby"),
 	softwareVersion: t.text("software_version").notNull().default("1.0.0"),
 	complianceNotes: t.text("compliance_notes"),
+	issuingScope: issuingScopeEnum("issuing_scope").notNull().default("goods_and_services"),
+	invoiceStrategy: invoiceStrategyEnum("invoice_strategy").notNull().default("single_mixed"),
+	dtiPsicDescriptor: t.text("dti_psic_descriptor"),
+	defaultGoodsInvoiceTitle: t.text("default_goods_invoice_title"),
+	defaultServicesInvoiceTitle: t.text("default_services_invoice_title"),
 	status: companyStatusEnum("status").notNull().default("draft"),
 	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
 	setupCompletedAt: t.timestamp("setup_completed_at", { mode: "date" }),
@@ -634,6 +661,48 @@ export const receiptSequences = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [uniqueIndex("receipt_seq_terminal_type_idx").on(t.terminalId, t.documentType)]
+)
+
+// Document series: BIR-compliant ATP/PTU invoice number range management.
+// Supersedes receipt_sequences as the source of truth for serial number ranges.
+// Each active series controls one document type for a given terminal.
+export const documentSeries = createTable(
+	"document_series",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
+		terminalId: t
+			.integer("terminal_id")
+			.references(() => posTerminals.id, { onDelete: "set null" }),
+		documentType: seriesDocTypeEnum("document_type").notNull(),
+		documentTitle: t.text("document_title"),
+		prefix: t.text("prefix").notNull(),
+		startNo: t.integer("start_no").notNull().default(1),
+		nextNo: t.integer("next_no").notNull().default(1),
+		endNo: t.integer("end_no").notNull(),
+		atpNo: t.text("atp_no"),
+		ptuNo: t.text("ptu_no"),
+		dateIssued: t.date("date_issued"),
+		isVat: t.boolean("is_vat").notNull().default(true),
+		isPrimary: t.boolean("is_primary").notNull().default(true),
+		status: documentSeriesStatusEnum("status").notNull().default("active"),
+		isActive: t.boolean("is_active").notNull().default(true),
+		notes: t.text("notes"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("doc_series_terminal_type_active_uidx")
+			.on(t.terminalId, t.documentType)
+			.where(sql`is_active = true`),
+		index("doc_series_company_idx").on(t.companyId),
+		index("doc_series_terminal_idx").on(t.terminalId),
+		index("doc_series_status_idx").on(t.status),
+	]
 )
 
 export const receiptTemplates = createTable(

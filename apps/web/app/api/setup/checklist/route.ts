@@ -44,6 +44,9 @@ async function queryAllSteps(userId: string) {
 				AND NULLIF(trim(c.registered_phone), '')                   IS NOT NULL
 				AND NULLIF(trim(c.software_name), '')                      IS NOT NULL
 				AND NULLIF(trim(c.software_version), '')                   IS NOT NULL
+				AND c.issuing_scope IS NOT NULL
+				AND c.invoice_strategy IS NOT NULL
+				AND NULLIF(trim(c.dti_psic_descriptor), '')                IS NOT NULL
 			) AS company_profile,
 			-- 2. Chart of Accounts: all 11 required posting accounts present
 			EXISTS (
@@ -82,12 +85,24 @@ async function queryAllSteps(userId: string) {
 				  AND b.is_head_office = true
 				  AND b.is_active = true
 			) AS branch_setup,
-			-- 5. POS Terminals: one active terminal under any branch of this company
-			EXISTS (
-				SELECT 1 FROM pos_terminals pt
-				JOIN branches bpt ON pt.branch_id = bpt.id
-				WHERE bpt.company_id = t.company_id
-				  AND pt.is_active = true
+			-- 5. POS Terminals: one active terminal with a non-exhausted primary invoice series
+			(
+				EXISTS (
+					SELECT 1 FROM pos_terminals pt
+					JOIN branches bpt ON pt.branch_id = bpt.id
+					WHERE bpt.company_id = t.company_id
+					  AND pt.is_active = true
+				)
+				AND EXISTS (
+					SELECT 1 FROM document_series ds
+					JOIN pos_terminals pt2 ON ds.terminal_id = pt2.id
+					JOIN branches b2 ON pt2.branch_id = b2.id
+					WHERE b2.company_id = t.company_id
+					  AND ds.is_active = true
+					  AND ds.status = 'active'
+					  AND ds.is_primary = true
+					  AND ds.next_no <= ds.end_no
+				)
 			) AS pos_terminals,
 			-- 6. Products & Services: one active sellable item
 			EXISTS (
@@ -168,35 +183,35 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 		label: "Branch Setup",
 		description: "One active head office branch with permit-to-use compliance data.",
 		href: "/accounting/branch-setup",
-		isRequired: false,
+		isRequired: true,
 	},
 	{
 		id: "pos-terminals",
 		label: "POS Terminals",
-		description: "One active terminal with machine ID, serial number, and PTU sequence.",
+		description: "One active terminal with a non-exhausted primary invoice series.",
 		href: "/accounting/pos-terminals",
-		isRequired: false,
+		isRequired: true,
 	},
 	{
 		id: "products-services",
 		label: "Products & Services",
 		description: "One active sellable item with account and tax configuration mappings.",
 		href: "/accounting/products-services",
-		isRequired: false,
+		isRequired: true,
 	},
 	{
 		id: "customers",
 		label: "Customers",
 		description: "At least one active customer (walk-in customer counts).",
 		href: "/accounting/customers",
-		isRequired: false,
+		isRequired: true,
 	},
 	{
 		id: "users-roles",
 		label: "Users & Roles",
 		description: "One active, non-suspended Super Administrator linked to this company.",
 		href: "/accounting/users-roles",
-		isRequired: false,
+		isRequired: true,
 	},
 ]
 
