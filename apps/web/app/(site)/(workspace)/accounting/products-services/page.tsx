@@ -12,6 +12,21 @@ type ItemsResponse = {
 	records?: SetupRecord[]
 	taxCodes?: string[]
 	accounts?: string[]
+	issuingScope?: IssuingScope
+	allowedItemTypes?: ItemTypeLabel[]
+}
+
+type IssuingScope = "goods_only" | "services_only" | "goods_and_services"
+type ItemTypeLabel = "Product" | "Service" | "Fee"
+
+const ALL_ITEM_TYPES: ItemTypeLabel[] = ["Product", "Service", "Fee"]
+
+function isItemType(value: string): value is ItemTypeLabel {
+	return ALL_ITEM_TYPES.includes(value as ItemTypeLabel)
+}
+
+function defaultTypeForScope(scope: IssuingScope): ItemTypeLabel {
+	return scope === "services_only" ? "Service" : "Product"
 }
 
 async function saveItem(draft: SetupRecord, mode: "create" | "edit"): Promise<string | null> {
@@ -82,15 +97,15 @@ const records: SetupRecord[] = [
 		cost: "0.00",
 		taxCode: "ZERO - Zero Rated",
 		salesAccount: "4010 - Service Revenue",
-		inventoryAccount: "1300 - Inventory",
-		cogsAccount: "5000 - Cost of Sales",
+		inventoryAccount: "",
+		cogsAccount: "",
 		discountable: "No",
 		notes: "Service example for zero-rated sales.",
 	},
 	{
 		id: "service-setup",
 		referenceNo: "PS-2026-0004",
-		status: "For Review",
+		status: "Active",
 		sku: "SVC-SETUP",
 		barcode: "SVC-SETUP",
 		name: "Implementation Setup Fee",
@@ -101,14 +116,33 @@ const records: SetupRecord[] = [
 		cost: "0.00",
 		taxCode: "VAT12 - VAT 12%",
 		salesAccount: "4010 - Service Revenue",
-		inventoryAccount: "1300 - Inventory",
-		cogsAccount: "5000 - Cost of Sales",
+		inventoryAccount: "",
+		cogsAccount: "",
 		discountable: "No",
 		notes: "Review service-account mapping before production use.",
 	},
 	{
-		id: "product-training",
+		id: "fee-late",
 		referenceNo: "PS-2026-0005",
+		status: "For Review",
+		sku: "FEE-LATE",
+		barcode: "FEE-LATE",
+		name: "Late Payment Fee",
+		description: "Administrative fee sample",
+		type: "Fee",
+		unit: "charge",
+		unitPrice: "250.00",
+		cost: "0.00",
+		taxCode: "NONVAT - Non-VAT",
+		salesAccount: "4010 - Service Revenue",
+		inventoryAccount: "",
+		cogsAccount: "",
+		discountable: "No",
+		notes: "Fee example for scope validation.",
+	},
+	{
+		id: "product-training",
+		referenceNo: "PS-2026-0006",
 		status: "Archived",
 		sku: "SKU-TRAIN",
 		barcode: "480000000003",
@@ -128,28 +162,39 @@ const records: SetupRecord[] = [
 ]
 
 function hasMappings(row: SetupRecord) {
-	return [
-		"barcode",
-		"description",
-		"taxCode",
-		"salesAccount",
-		"inventoryAccount",
-		"cogsAccount",
-	].every(key => row[key]?.trim())
+	const baseMapped = ["barcode", "description", "taxCode", "salesAccount"].every(key =>
+		row[key]?.trim()
+	)
+	if (row.type !== "Product") return baseMapped
+	return baseMapped && ["inventoryAccount", "cogsAccount"].every(key => row[key]?.trim())
 }
 
-function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
+function isCompatibleType(row: SetupRecord, allowedItemTypes: ItemTypeLabel[]) {
+	const type = row.type
+	if (!type) return false
+	return isItemType(type) && allowedItemTypes.includes(type)
+}
+
+function buildRequirements(
+	rows: SetupRecord[],
+	allowedItemTypes: ItemTypeLabel[]
+): SetupRequirement[] {
 	const active = rows.filter(row => row.status === "Active")
 	return [
 		{
 			label: "Active sellable item",
-			detail: "At least one active product/service can be used on sales invoice lines.",
-			met: active.length > 0,
+			detail: "At least one active item matches the company issuing scope.",
+			met: active.some(row => isCompatibleType(row, allowedItemTypes)),
 		},
 		{
 			label: "Tax and account mappings",
-			detail: "Active sellable items include tax, sales, inventory, and COGS mappings.",
+			detail: "Active items include tax and sales mappings; Products also include inventory and COGS.",
 			met: active.every(hasMappings),
+		},
+		{
+			label: "Issuing scope compatible",
+			detail: "Active item types are allowed by the company issuing scope.",
+			met: active.every(row => isCompatibleType(row, allowedItemTypes)),
 		},
 		{
 			label: "Price and cost valid",
@@ -169,6 +214,8 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 export default function ProductsServicesPage() {
 	const [taxCodeOptions, setTaxCodeOptions] = useState<string[]>([])
 	const [accountOptions, setAccountOptions] = useState<string[]>([])
+	const [issuingScope, setIssuingScope] = useState<IssuingScope>("goods_and_services")
+	const [allowedItemTypes, setAllowedItemTypes] = useState<ItemTypeLabel[]>(ALL_ITEM_TYPES)
 
 	const loadItems = useCallback(async (): Promise<SetupRecord[]> => {
 		const res = await fetch("/api/v1/products-services")
@@ -176,6 +223,8 @@ export default function ProductsServicesPage() {
 		const data = (await res.json()) as ItemsResponse
 		setTaxCodeOptions(data.taxCodes ?? [])
 		setAccountOptions(data.accounts ?? [])
+		setIssuingScope(data.issuingScope ?? "goods_and_services")
+		setAllowedItemTypes(data.allowedItemTypes?.filter(isItemType) ?? ALL_ITEM_TYPES)
 		return data.records ?? []
 	}, [])
 
@@ -183,7 +232,7 @@ export default function ProductsServicesPage() {
 		<SetupModulePage
 			title="Products and Services"
 			shortTitle="Item"
-			description="Maintain sellable products and services with required tax, sales, inventory, and COGS mappings."
+			description="Maintain sellable products and services with issuing-scope rules, tax setup, and required posting mappings."
 			category="Optional"
 			accessCapability="setup.products_services"
 			prefix="PS"
@@ -204,7 +253,7 @@ export default function ProductsServicesPage() {
 					key: "type",
 					label: "Type",
 					type: "select",
-					options: ["Product", "Service", "Fee"],
+					options: allowedItemTypes,
 					required: true,
 				},
 				{ key: "unit", label: "Unit", required: true },
@@ -214,11 +263,10 @@ export default function ProductsServicesPage() {
 					key: "taxCode",
 					label: "Tax Code",
 					type: "select",
-					required: true,
 				},
-				{ key: "salesAccount", label: "Sales Account", type: "select", required: true },
-				{ key: "inventoryAccount", label: "Inventory Account", type: "select", required: true },
-				{ key: "cogsAccount", label: "COGS Account", type: "select", required: true },
+				{ key: "salesAccount", label: "Sales Account", type: "select" },
+				{ key: "inventoryAccount", label: "Inventory Account", type: "select" },
+				{ key: "cogsAccount", label: "COGS Account", type: "select" },
 				{
 					key: "discountable",
 					label: "Discountable",
@@ -242,7 +290,7 @@ export default function ProductsServicesPage() {
 				{
 					label: "Mapped",
 					value: String(rows.filter(row => hasMappings(row)).length),
-					detail: "Items with tax and accounting mappings.",
+					detail: "Items with required tax and account mappings for their type.",
 				},
 				{
 					label: "Review Items",
@@ -250,7 +298,7 @@ export default function ProductsServicesPage() {
 					detail: "Items waiting for setup/accounting review.",
 				},
 			]}
-			requirements={buildRequirements}
+			requirements={rows => buildRequirements(rows, allowedItemTypes)}
 			previewSections={[
 				{
 					title: "Item Identity",
@@ -263,7 +311,8 @@ export default function ProductsServicesPage() {
 				},
 			]}
 			validationNotes={[
-				"SKU, barcode, description, tax code, and account mappings are required.",
+				"Active items must match the company issuing scope.",
+				"Active items require tax code and sales account; Products also require inventory and COGS.",
 				"Price and cost cannot be negative.",
 				"SKU and barcode must be unique.",
 			]}
@@ -274,7 +323,7 @@ export default function ProductsServicesPage() {
 			]}
 			seedNotes={[
 				"Seed includes VATable, exempt, zero-rated, service, and archived training records.",
-				"Seed items satisfy barcode, description, tax, sales, inventory, and COGS requirements.",
+				"Seed Products include inventory and COGS; seeded Services rely on sales and tax mappings only.",
 				"Seed items are mapped to the seeded Chart of Accounts.",
 			]}
 			linkedActions={[
@@ -305,7 +354,7 @@ export default function ProductsServicesPage() {
 			}}
 			defaultDraft={{
 				status: "Draft",
-				type: "Product",
+				type: defaultTypeForScope(issuingScope),
 				unit: "each",
 				unitPrice: "0.00",
 				cost: "0.00",
@@ -318,6 +367,23 @@ export default function ProductsServicesPage() {
 				if (duplicate) return "SKU and barcode must be unique."
 				if (Number(draft.unitPrice) < 0 || Number(draft.cost) < 0) {
 					return "Price and cost cannot be negative."
+				}
+				if (draft.status === "Active") {
+					if (!isCompatibleType(draft, allowedItemTypes)) {
+						return `${draft.type || "This item type"} cannot be active for the company issuing scope.`
+					}
+					if (!draft.taxCode?.trim()) return "Tax code is required before an item can be active."
+					if (!draft.salesAccount?.trim()) {
+						return "Sales account is required before an item can be active."
+					}
+					if (draft.type === "Product") {
+						if (!draft.inventoryAccount?.trim()) {
+							return "Inventory account is required before a Product can be active."
+						}
+						if (!draft.cogsAccount?.trim()) {
+							return "COGS account is required before a Product can be active."
+						}
+					}
 				}
 				return null
 			}}

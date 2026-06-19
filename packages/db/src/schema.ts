@@ -373,6 +373,8 @@ export const companies = createTable("companies", t => ({
 	registeredPhone: t.text("registered_phone").notNull(),
 	softwareName: t.text("software_name").notNull().default("Quanby"),
 	softwareVersion: t.text("software_version").notNull().default("1.0.0"),
+	issuingScope: t.text("issuing_scope").notNull().default("goods_and_services"),
+	invoiceStrategy: t.text("invoice_strategy").notNull().default("single_mixed"),
 	complianceNotes: t.text("compliance_notes"),
 	status: companyStatusEnum("status").notNull().default("draft"),
 	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
@@ -562,22 +564,10 @@ export const productsServices = createTable(
 		unit: t.text("unit").notNull().default("each"),
 		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
 		cost: t.numeric("cost", { precision: 16, scale: 2 }).notNull().default("0"),
-		taxConfigId: t
-			.integer("tax_config_id")
-			.notNull()
-			.references(() => taxConfigurations.id),
-		salesAccountId: t
-			.integer("sales_account_id")
-			.notNull()
-			.references(() => chartOfAccounts.id),
-		inventoryAccountId: t
-			.integer("inventory_account_id")
-			.notNull()
-			.references(() => chartOfAccounts.id),
-		cogsAccountId: t
-			.integer("cogs_account_id")
-			.notNull()
-			.references(() => chartOfAccounts.id),
+		taxConfigId: t.integer("tax_config_id").references(() => taxConfigurations.id),
+		salesAccountId: t.integer("sales_account_id").references(() => chartOfAccounts.id),
+		inventoryAccountId: t.integer("inventory_account_id").references(() => chartOfAccounts.id),
+		cogsAccountId: t.integer("cogs_account_id").references(() => chartOfAccounts.id),
 		discountable: t.boolean("discountable").notNull().default(true),
 		notes: t.text("notes"),
 		status: productStatusEnum("status").notNull().default("active"),
@@ -646,13 +636,13 @@ export const receiptTemplates = createTable(
 			.references(() => companies.id, { onDelete: "cascade" }),
 		brandName: t.text("brand_name").notNull().default("Quanby"),
 		brandSubtitle: t.text("brand_subtitle").notNull().default("POS + Accounting"),
-		documentTitle: t.text("document_title").notNull().default("Official Receipt"),
+		documentTitle: t.text("document_title").notNull().default("Sales Invoice"),
 		accentColor: t.text("accent_color").notNull().default("#1da1f2"),
 		footerHtml: t
 			.text("footer_html")
 			.notNull()
 			.default(
-				"<p>This receipt is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>"
+				"<p>This invoice is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>"
 			),
 		showVatBreakdown: t.boolean("show_vat_breakdown").notNull().default(true),
 		showDraftBadge: t.boolean("show_draft_badge").notNull().default(true),

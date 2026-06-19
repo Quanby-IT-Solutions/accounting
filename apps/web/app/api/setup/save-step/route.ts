@@ -52,6 +52,7 @@ const COMPANY_DRAFT_KEYS = [
 	"registeredPhone",
 	"softwareName",
 	"softwareVersion",
+	"issuingScope",
 	"complianceNotes",
 	"status",
 ]
@@ -84,6 +85,14 @@ function companyStatus(value: unknown) {
 	if (normalized === "active") return "active"
 	if (normalized === "inactive" || normalized === "archived") return "inactive"
 	return "draft"
+}
+
+function issuingScope(value: unknown) {
+	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
+	const key = normalized.replace(/\s+/g, "_").replace(/-/g, "_")
+	if (key === "goods_only") return "goods_only"
+	if (key === "services_only") return "services_only"
+	return "goods_and_services"
 }
 
 function accountType(value: unknown) {
@@ -172,6 +181,7 @@ async function ensureCompanyForUser(
 		registeredPhone: stringValue(draft, "registeredPhone", "+63 2 8000 0000"),
 		softwareName: stringValue(draft, "softwareName", "Quanby POS + Accounting"),
 		softwareVersion: stringValue(draft, "softwareVersion", "1.0.0"),
+		issuingScope: issuingScope(draft.issuingScope),
 		complianceNotes: stringValue(draft, "complianceNotes", ""),
 		status: companyStatus(draft.status),
 	}
@@ -193,6 +203,7 @@ async function ensureCompanyForUser(
 				"registered_phone" = ${company.registeredPhone},
 				"software_name" = ${company.softwareName},
 				"software_version" = ${company.softwareVersion},
+				"issuing_scope" = ${company.issuingScope},
 				"compliance_notes" = ${company.complianceNotes || null},
 				"status" = ${company.status}::company_status,
 				"updated_at" = ${now}
@@ -226,6 +237,7 @@ async function ensureCompanyForUser(
 				"registered_phone" = ${company.registeredPhone},
 				"software_name" = ${company.softwareName},
 				"software_version" = ${company.softwareVersion},
+				"issuing_scope" = ${company.issuingScope},
 				"compliance_notes" = ${company.complianceNotes || null},
 				"status" = ${company.status}::company_status,
 				"updated_at" = ${now}
@@ -255,6 +267,7 @@ async function ensureCompanyForUser(
 				"registered_phone",
 				"software_name",
 				"software_version",
+				"issuing_scope",
 				"compliance_notes",
 				"status",
 				"created_by_id",
@@ -275,6 +288,7 @@ async function ensureCompanyForUser(
 				${company.registeredPhone},
 				${company.softwareName},
 				${company.softwareVersion},
+				${company.issuingScope},
 				${company.complianceNotes || null},
 				${company.status}::company_status,
 				${userId},

@@ -29,6 +29,7 @@ import {
 	useReceiptTemplateQuery,
 	useSalesInvoicePreviewQuery,
 	useSalesInvoicesQuery,
+	type SalesInvoice,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
 import {
@@ -104,6 +105,24 @@ type CustomerOption = {
 	type: string
 	arStatus: string
 	status: string
+}
+
+type InvoicePreviewFields = {
+	tradeName?: string
+	tin?: string
+	registeredAddress?: string
+	branchCode?: string
+	softwareVersion?: string
+	atpNo?: string
+	dateIssued?: string | null
+	approvedInclusiveSeries?: string
+	customerTin?: string | null
+	customerAddress?: string | null
+}
+
+type SalesInvoiceWithDocumentFields = SalesInvoice & {
+	primaryDocumentNo?: string
+	documentLabel?: string
 }
 
 const FALLBACK_CUSTOMERS: CustomerOption[] = [
@@ -198,7 +217,7 @@ async function createManualCustomer(name: string) {
 			creditLimit: "0.00",
 			arStatus: "Cash Only",
 			isProtected: "No",
-			notes: "Created from Sales Invoice / OR manual customer entry.",
+			notes: "Created from Sales Invoice manual customer entry.",
 		}),
 	})
 
@@ -347,7 +366,8 @@ export default function SalesInvoiceOfficialReceiptPage() {
 		const vatableSales = taxExempt ? 0 : netAmount - outputVat
 
 		return {
-			documentNo: "DRAFT-OR-SI",
+			documentNo: "DRAFT-SI",
+			documentLabel: "SALES INVOICE",
 			companyId: formState.companyId,
 			branchId: formState.branchId,
 			terminalId: formState.terminalId,
@@ -364,23 +384,44 @@ export default function SalesInvoiceOfficialReceiptPage() {
 			netAmount,
 		} satisfies ReceiptPreviewData
 	})()
-	const selectedPreviewReceipt = previewQuery.data
+	const previewData = previewQuery.data as
+		| (typeof previewQuery.data & InvoicePreviewFields)
+		| undefined
+	const selectedPreviewReceipt = previewData
 		? ({
-				documentNo: previewQuery.data.receiptNo || previewQuery.data.invoiceNo || "Receipt",
-				companyId: previewQuery.data.taxpayerName,
-				branchId: previewQuery.data.branchName,
-				terminalId: previewQuery.data.terminalCode,
-				customerName: previewQuery.data.customerName || "Walk-in Customer",
-				transactionDate: previewQuery.data.transactionDate ?? "",
-				salesType: Number(previewQuery.data.summary.balanceDue) > 0 ? "credit" : "cash",
-				description: previewQuery.data.lineItems[0]?.description || "Product / Service",
-				quantity: parseMoney(previewQuery.data.lineItems[0]?.quantity ?? "1"),
-				unitPrice: parseMoney(previewQuery.data.lineItems[0]?.unitPrice ?? "0"),
-				grossAmount: parseMoney(previewQuery.data.summary.subtotal),
-				discountAmount: parseMoney(previewQuery.data.summary.discountTotal),
-				vatableSales: parseMoney(previewQuery.data.summary.vatableSales),
-				outputVat: parseMoney(previewQuery.data.summary.outputVat),
-				netAmount: parseMoney(previewQuery.data.summary.grandTotal),
+				documentNo: previewData.receiptNo || previewData.invoiceNo || "Invoice",
+				documentLabel: previewData.documentLabel,
+				companyId: previewData.taxpayerName,
+				sellerRegisteredName: previewData.taxpayerName,
+				sellerTradeName: previewData.tradeName,
+				sellerTin: previewData.tin,
+				sellerAddress: previewData.registeredAddress,
+				sellerBranchCode: previewData.branchCode,
+				sellerSoftwareVersion: previewData.softwareVersion,
+				branchId: previewData.branchName,
+				branchName: previewData.branchName,
+				branchAddress: previewData.branchAddress,
+				terminalId: previewData.terminalCode,
+				terminalCode: previewData.terminalCode,
+				min: previewData.min,
+				serialNo: previewData.serialNo,
+				atpNo: previewData.atpNo,
+				ptuNo: previewData.permitToUseNo,
+				dateIssued: previewData.dateIssued ?? "",
+				approvedInclusiveSeries: previewData.approvedInclusiveSeries,
+				customerName: previewData.customerName || "Walk-in Customer",
+				customerTin: previewData.customerTin ?? "",
+				customerAddress: previewData.customerAddress ?? "",
+				transactionDate: previewData.transactionDate ?? "",
+				salesType: Number(previewData.summary.balanceDue) > 0 ? "credit" : "cash",
+				description: previewData.lineItems[0]?.description || "Product / Service",
+				quantity: parseMoney(previewData.lineItems[0]?.quantity ?? "1"),
+				unitPrice: parseMoney(previewData.lineItems[0]?.unitPrice ?? "0"),
+				grossAmount: parseMoney(previewData.summary.subtotal),
+				discountAmount: parseMoney(previewData.summary.discountTotal),
+				vatableSales: parseMoney(previewData.summary.vatableSales),
+				outputVat: parseMoney(previewData.summary.outputVat),
+				netAmount: parseMoney(previewData.summary.grandTotal),
 			} satisfies ReceiptPreviewData)
 		: null
 	const selectedInvoice = previewId ? invoices.find(invoice => invoice.id === previewId) : null
@@ -396,8 +437,14 @@ export default function SalesInvoiceOfficialReceiptPage() {
 		const firstLine = invoice.lineItems[0]
 		const quantity = parseMoney(firstLine?.quantity ?? "1")
 		const unitPrice = parseMoney(firstLine?.unitPrice ?? invoice.netAmount)
+		const invoiceWithPrimary = invoice as SalesInvoiceWithDocumentFields
 		return {
-			documentNo: invoice.receiptNo || invoice.invoiceNo || invoice.transactionNo,
+			documentNo:
+				invoiceWithPrimary.primaryDocumentNo ||
+				invoice.invoiceNo ||
+				invoice.receiptNo ||
+				invoice.transactionNo,
+			documentLabel: invoiceWithPrimary.documentLabel ?? "SALES INVOICE",
 			companyId: invoice.companyId,
 			branchId: String(invoice.branchId),
 			terminalId: String(invoice.terminalId),
@@ -495,7 +542,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 	function handlePrintReceipt() {
 		const printWindow = window.open("", "_blank", "width=900,height=1100")
 		if (!printWindow) {
-			setFormError("Allow pop-ups to export the receipt.")
+			setFormError("Allow pop-ups to export the invoice.")
 			return
 		}
 		printWindow.document.open()
@@ -534,7 +581,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 		if (mode === "pdf") {
 			const printWindow = window.open("", "_blank", "width=900,height=1100")
 			if (!printWindow) {
-				setFormError("Allow pop-ups to export the receipt.")
+				setFormError("Allow pop-ups to export the invoice.")
 				return
 			}
 			printWindow.document.open()
@@ -612,7 +659,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 								placeholder="Search sales invoice / or records"
 							/>
 							<Button type="button" onClick={openCreateDialog}>
-								Add Sales Invoice / OR
+								Add Sales Invoice
 							</Button>
 						</div>
 					</div>
@@ -622,7 +669,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Transaction</th>
-									<th className="px-3 py-2 font-semibold">OR / SI</th>
+									<th className="px-3 py-2 font-semibold">Invoice No.</th>
 									<th className="px-3 py-2 font-semibold">Date</th>
 									<th className="px-3 py-2 font-semibold">Customer</th>
 									<th className="px-3 py-2 font-semibold">Net</th>
@@ -636,9 +683,14 @@ export default function SalesInvoiceOfficialReceiptPage() {
 									<tr key={invoice.id} className="border-b last:border-0">
 										<td className="px-3 py-3 align-top">{invoice.transactionNo}</td>
 										<td className="px-3 py-3 align-top">
-											<div>{invoice.receiptNo}</div>
+											<div>
+												{(invoice as SalesInvoiceRow & { primaryDocumentNo?: string })
+													.primaryDocumentNo ||
+													invoice.invoiceNo ||
+													invoice.receiptNo}
+											</div>
 											<div className="text-muted-foreground text-xs">
-												{invoice.invoiceNo ?? "-"}
+												{invoice.status === "draft" ? "Pending assignment" : invoice.transactionNo}
 											</div>
 										</td>
 										<td className="px-3 py-3 align-top">{formatDate(invoice.transactionDate)}</td>
@@ -697,7 +749,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
 						<DialogHeader>
-							<DialogTitle>Add Sales Invoice / OR</DialogTitle>
+							<DialogTitle>Add Sales Invoice</DialogTitle>
 							<DialogDescription>
 								Create a draft invoice. Choose an existing customer or type a new customer name.
 							</DialogDescription>
@@ -861,8 +913,8 @@ export default function SalesInvoiceOfficialReceiptPage() {
 								</div>
 
 								<div className="bg-muted text-muted-foreground rounded-lg border p-3 text-sm">
-									The posted invoice will generate compliant OR/SI numbers from terminal receipt
-									sequences.
+									The posted invoice will generate one compliant primary invoice number from the
+									terminal invoice series.
 								</div>
 
 								{formError ? <div className="text-destructive text-sm">{formError}</div> : null}
@@ -872,7 +924,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 								<div className="bg-card overflow-hidden rounded-lg border shadow-sm">
 									<div className="bg-muted flex items-center justify-between gap-3 border-b px-4 py-3">
 										<div>
-											<div className="text-sm font-semibold">Receipt</div>
+											<div className="text-sm font-semibold">Invoice</div>
 											<div className="text-muted-foreground text-xs">
 												{receiptPreview.documentNo}
 											</div>
@@ -912,7 +964,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 								Cancel
 							</Button>
 							<Button type="button" onClick={handleCreateDraft} disabled={createMutation.isPending}>
-								Create Sales Invoice / OR
+								Create Sales Invoice
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -921,9 +973,9 @@ export default function SalesInvoiceOfficialReceiptPage() {
 				<Dialog open={previewId !== null} onOpenChange={open => !open && setPreviewId(null)}>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
 						<DialogHeader>
-							<DialogTitle>Receipt Preview</DialogTitle>
+							<DialogTitle>Invoice Preview</DialogTitle>
 							<DialogDescription>
-								View the same official receipt document used for downloads and PDF export.
+								View the sales invoice document used for downloads and PDF export.
 							</DialogDescription>
 						</DialogHeader>
 
@@ -934,7 +986,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 						) : null}
 						{previewQuery.isError && !modalPreviewReceipt ? (
 							<div className="text-destructive bg-card rounded-lg border p-6 text-sm">
-								Unable to load receipt preview.
+								Unable to load invoice preview.
 							</div>
 						) : null}
 						{modalPreviewReceipt ? (

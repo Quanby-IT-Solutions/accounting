@@ -22,7 +22,7 @@ export function ReceiptTemplateEditor({ value, onChange }: ReceiptTemplateEditor
 				horizontalRule: false,
 			}),
 			Placeholder.configure({
-				placeholder: "Receipt footer, BIR note, audit reminder...",
+				placeholder: "Invoice footer, BIR note, audit reminder...",
 			}),
 		],
 		content: value,

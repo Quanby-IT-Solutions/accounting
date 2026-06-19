@@ -90,6 +90,7 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 					AND NULLIF(trim(tc.ptu_accreditation_no), '') IS NOT NULL
 					AND NULLIF(trim(tc.software_name), '') IS NOT NULL
 					AND NULLIF(trim(tc.software_version), '') IS NOT NULL
+					AND tc.issuing_scope IN ('goods_only', 'services_only', 'goods_and_services')
 				) AS "companyProfile",
 				EXISTS (
 					SELECT 1

@@ -405,7 +405,7 @@ export class ZReadingsService {
 					lte(salesInvoices.transactionDate, periodEnd)
 				)
 			)
-			.orderBy(asc(salesInvoices.receiptNo))
+			.orderBy(asc(salesInvoices.invoiceNo), asc(salesInvoices.receiptNo))
 		const invoiceIds = invoices.map(inv => inv.id)
 
 		const payments = invoiceIds.length
@@ -455,7 +455,7 @@ export class ZReadingsService {
 		const refunds = period.refundRows.reduce((sum, r) => (inWindow(r.refundedAt) ? sum + toNumber(r.amount) : sum), 0)
 		const returns = period.returnRows.reduce((sum, r) => (inWindow(r.returnedAt) ? sum + toNumber(r.amount) : sum), 0)
 
-		const receiptNos = active.map(inv => inv.receiptNo).filter(Boolean).sort()
+		const receiptNos = active.map(inv => inv.invoiceNo?.trim() || inv.receiptNo).filter(Boolean).sort()
 
 		return {
 			transactionCount: active.length,
@@ -481,7 +481,7 @@ export class ZReadingsService {
 			const expectedNet = round2(toNumber(inv.grossAmount) - toNumber(inv.discountAmount))
 			if (Math.abs(expectedNet - toNumber(inv.netAmount)) > 0.02) {
 				throw new BadRequestException(
-					`Transaction ${inv.receiptNo} is unbalanced (gross - discount != net) and blocks the day close.`
+					`Transaction ${inv.invoiceNo?.trim() || inv.receiptNo} is unbalanced (gross - discount != net) and blocks the day close.`
 				)
 			}
 		}

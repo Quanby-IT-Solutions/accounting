@@ -45,6 +45,10 @@ function voidNo(id: number) {
 	return `VOID-${new Date().getFullYear()}-${String(id).padStart(6, "0")}`
 }
 
+function invoiceDocumentNo(invoice: { receiptNo: string; invoiceNo?: string | null }) {
+	return invoice.invoiceNo?.trim() || invoice.receiptNo
+}
+
 function isRejectedReason(reason: string) {
 	return reason.trim().toUpperCase().startsWith(REJECTED_PREFIX)
 }
@@ -129,7 +133,7 @@ export class VoidTransactionsService {
 			userId: input.requestedById?.trim() || null,
 			action: "create",
 			entityId: String(created.id),
-			activity: `Requested void ${voidNo(created.id)} for ${invoice.receiptNo}`,
+			activity: `Requested void ${voidNo(created.id)} for ${invoiceDocumentNo(invoice)}`,
 			note: input.notes,
 		})
 
@@ -250,7 +254,7 @@ export class VoidTransactionsService {
 			userId: input.postedById?.trim() || null,
 			action: "void",
 			entityId: String(input.id),
-			activity: `Posted void ${existing.voidNo} and marked ${invoice.receiptNo} as voided`,
+			activity: `Posted void ${existing.voidNo} and marked ${invoiceDocumentNo(invoice)} as voided`,
 			note: input.notes,
 		})
 
@@ -275,6 +279,7 @@ export class VoidTransactionsService {
 			.select({
 				id: salesInvoices.id,
 				receiptNo: salesInvoices.receiptNo,
+				invoiceNo: salesInvoices.invoiceNo,
 				transactionNo: salesInvoices.transactionNo,
 				terminalId: salesInvoices.terminalId,
 				branchId: salesInvoices.branchId,
@@ -309,7 +314,7 @@ export class VoidTransactionsService {
 				id: row.id,
 				voidNo: row.voidNo,
 				salesInvoiceId: row.salesInvoiceId,
-				originalReceiptNo: invoice.receiptNo,
+				originalReceiptNo: invoiceDocumentNo(invoice),
 				originalSaleReference: invoice.transactionNo,
 				terminalId: invoice.terminalId,
 				branchId: invoice.branchId,
@@ -338,7 +343,7 @@ export class VoidTransactionsService {
 				sourceModule: "void-transactions",
 				sourceDocumentType: "void_transaction",
 				sourceDocumentId: String(voidRow.id),
-				description: `Void reversal for ${invoice.receiptNo}`,
+				description: `Void reversal for ${invoiceDocumentNo(invoice)}`,
 				status: "posted",
 				postedAt: new Date(),
 				createdAt: new Date(),

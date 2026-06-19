@@ -27,6 +27,7 @@ const records: SetupRecord[] = [
 		registeredPhone: "+63 2 8000 0000",
 		softwareName: "Quanby POS + Accounting",
 		softwareVersion: "1.0.0",
+		issuingScope: "Goods and Services",
 		complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
 	},
 ]
@@ -68,6 +69,11 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 				active && hasValue(active, "softwareName") && hasValue(active, "softwareVersion")
 			),
 		},
+		{
+			label: "Issuing scope selected",
+			detail: "Company product/service catalog rules are tied to the configured issuing scope.",
+			met: Boolean(active && hasValue(active, "issuingScope")),
+		},
 	]
 }
 
@@ -88,6 +94,7 @@ export default function CompanyProfilePage() {
 				{ key: "legalName", label: "Registered Name", subKey: "tradeName" },
 				{ key: "tin", label: "TIN", subKey: "rdoCode" },
 				{ key: "birCertificateOfRegistrationNo", label: "BIR COR", subKey: "ptuAccreditationNo" },
+				{ key: "issuingScope", label: "Issuing Scope", subKey: "businessStyle" },
 				{ key: "softwareVersion", label: "Software Version", subKey: "softwareName" },
 				{ key: "registeredEmail", label: "Contact", subKey: "registeredPhone" },
 			]}
@@ -105,6 +112,13 @@ export default function CompanyProfilePage() {
 					placeholder: "PTU-2026-XXX-0001",
 				},
 				{ key: "businessStyle", label: "Business Style" },
+				{
+					key: "issuingScope",
+					label: "Issuing Scope",
+					type: "select",
+					options: ["Goods Only", "Services Only", "Goods and Services"],
+					required: true,
+				},
 				{ key: "businessAddress", label: "Registered Address", type: "textarea", required: true },
 				{ key: "registeredEmail", label: "Registered Email", required: true },
 				{ key: "registeredPhone", label: "Registered Phone", required: true },
@@ -126,7 +140,7 @@ export default function CompanyProfilePage() {
 				},
 				{
 					label: "Required Checks",
-					value: `${buildRequirements(rows).filter(item => item.met).length}/4`,
+					value: `${buildRequirements(rows).filter(item => item.met).length}/5`,
 					detail: "Company profile setup completion checks.",
 				},
 			]}
@@ -142,6 +156,7 @@ export default function CompanyProfilePage() {
 						"birCertificateOfRegistrationNo",
 						"ptuAccreditationNo",
 						"businessStyle",
+						"issuingScope",
 						"softwareName",
 						"softwareVersion",
 					],
@@ -154,6 +169,7 @@ export default function CompanyProfilePage() {
 			validationNotes={[
 				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
 				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, email, phone, software name, and version are all required.",
+				"Issuing scope controls which product/service types can be activated.",
 				"Only one company profile can be Active at a time.",
 				"Company Profile is limited to one record. Edit the existing profile for changes.",
 				"Draft and For Review status does not trigger setup completion.",
@@ -189,6 +205,7 @@ export default function CompanyProfilePage() {
 				status: "Draft",
 				softwareName: "Quanby POS + Accounting",
 				softwareVersion: "1.0.0",
+				issuingScope: "Goods and Services",
 			}}
 			onboardingDefaultDraft={{
 				status: "Active",
@@ -205,6 +222,7 @@ export default function CompanyProfilePage() {
 				registeredPhone: "+63 2 8000 0000",
 				softwareName: "Quanby POS + Accounting",
 				softwareVersion: "1.0.0",
+				issuingScope: "Goods and Services",
 				complianceNotes: "Initial setup profile for receipts, BIR reports, and accounting records.",
 			}}
 			validateDraft={(draft, rows) => {
