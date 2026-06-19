@@ -1,6 +1,12 @@
 import { z } from "zod"
 
 const DateTimeStringSchema = z.string()
+const QueryBooleanSchema = z.preprocess(value => {
+	if (value === "true") return true
+	if (value === "false") return false
+	return value
+}, z.boolean())
+const QueryPositiveIntSchema = z.coerce.number().int().positive()
 
 export const taskPriorities = ["Low", "Medium", "High", "Critical"] as const
 export const TaskPrioritySchema = z.enum(taskPriorities)
@@ -130,7 +136,7 @@ export const ListTaskManagerTasksSchema = z.object({
 	assigneeName: z.string().optional(),
 	sourceModule: z.string().optional(),
 	due: z.enum(["overdue", "due-soon"]).optional(),
-	includeArchived: z.boolean().optional(),
+	includeArchived: QueryBooleanSchema.optional(),
 })
 
 export const CreateTaskManagerTaskSchema = z.object({
@@ -155,16 +161,16 @@ export const CreateTaskManagerTaskSchema = z.object({
 })
 
 export const UpdateTaskManagerTaskSchema = CreateTaskManagerTaskSchema.partial().extend({
-	id: z.number().int().positive(),
+	id: QueryPositiveIntSchema,
 	status: TaskStatusSchema.optional(),
 })
 
 export const TaskManagerTaskIdSchema = z.object({
-	id: z.number().int().positive(),
+	id: QueryPositiveIntSchema,
 })
 
 export const UpdateTaskStatusSchema = z.object({
-	id: z.number().int().positive(),
+	id: QueryPositiveIntSchema,
 	status: TaskStatusSchema,
 	completedById: z.string().optional(),
 	comment: z.string().optional(),
@@ -206,15 +212,15 @@ export const CreateTaskManagerTemplateSchema = z.object({
 })
 
 export const UpdateTaskManagerTemplateSchema = CreateTaskManagerTemplateSchema.partial().extend({
-	id: z.number().int().positive(),
+	id: QueryPositiveIntSchema,
 })
 
 export const TaskManagerTemplateIdSchema = z.object({
-	id: z.number().int().positive(),
+	id: QueryPositiveIntSchema,
 })
 
 export const ListTaskManagerCommentsSchema = z.object({
-	taskId: z.number().int().positive(),
+	taskId: QueryPositiveIntSchema,
 })
 
 export const CreateTaskManagerCommentSchema = z.object({
@@ -223,8 +229,8 @@ export const CreateTaskManagerCommentSchema = z.object({
 })
 
 export const ListTaskManagerAuditEventsSchema = z.object({
-	taskId: z.number().int().positive().optional(),
-	templateId: z.number().int().positive().optional(),
+	taskId: QueryPositiveIntSchema.optional(),
+	templateId: QueryPositiveIntSchema.optional(),
 })
 
 export const TaskManagerDeleteResponseSchema = z.object({

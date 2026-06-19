@@ -197,6 +197,49 @@ export const users = createTable("users", t => ({
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
 
+export const gamPageCollections = createTable(
+	"gam_page_collections",
+	t => ({
+		moduleKey: t.text("module_key").notNull(),
+		collectionKey: t.text("collection_key").notNull(),
+		payload: t
+			.jsonb("payload")
+			.$type<unknown>()
+			.default(sql`'[]'::jsonb`)
+			.notNull(),
+		updatedBy: t.text("updated_by").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		primaryKey({ columns: [t.moduleKey, t.collectionKey], name: "gam_page_collections_pk" }),
+		index("gam_page_collections_module_idx").on(t.moduleKey),
+		index("gam_page_collections_updated_idx").on(t.updatedAt),
+	]
+)
+
+export const gamActivityLogs = createTable(
+	"gam_activity_logs",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		moduleKey: t.text("module_key").notNull(),
+		collectionKey: t.text("collection_key").notNull(),
+		action: t.text("action").notNull(),
+		description: t.text("description"),
+		actorId: t.text("actor_id").references(() => users.id, { onDelete: "set null" }),
+		metadata: t
+			.jsonb("metadata")
+			.$type<Record<string, unknown>>()
+			.default(sql`'{}'::jsonb`)
+			.notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("gam_activity_logs_module_idx").on(t.moduleKey, t.collectionKey),
+		index("gam_activity_logs_created_idx").on(t.createdAt),
+	]
+)
+
 export const twoFactors = createTable("two_factors", t => ({
 	id: t.serial("id").primaryKey(),
 	secret: t.text("secret").notNull(),

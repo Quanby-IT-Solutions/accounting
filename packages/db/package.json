@@ -39,7 +39,9 @@
 		"studio": "pnpm build && drizzle-kit studio",
 		"generate": "pnpm build && drizzle-kit generate",
 		"migrate": "pnpm build && drizzle-kit migrate",
-		"seed": "tsx src/seed.ts"
+		"seed": "tsx src/seed.ts",
+		"drop": "tsx src/drop.ts",
+		"fresh": "pnpm drop && pnpm push && pnpm seed"
 	},
 	"dependencies": {
 		"drizzle-orm": "catalog:",

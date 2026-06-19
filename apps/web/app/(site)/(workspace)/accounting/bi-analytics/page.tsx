@@ -6,6 +6,16 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "rec
 import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/core/components/ui/alert-dialog"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
@@ -93,6 +103,11 @@ type AnnotationFormState = {
 	kpiId: string
 	comment: string
 }
+
+type DeleteTarget =
+	| { kind: "widget"; id: number; name: string }
+	| { kind: "kpi"; id: number; name: string }
+	| { kind: "annotation"; id: number; name: string }
 
 const NO_LINK_VALUE = "__none"
 const ALL_FILTER_VALUE = "__all"
@@ -499,6 +514,7 @@ export default function BiAnalyticsPage() {
 	const [editingWidget, setEditingWidget] = useState<BiDashboardWidget | null>(null)
 	const [editingKpi, setEditingKpi] = useState<BiKpiSnapshot | null>(null)
 	const [editingAnnotation, setEditingAnnotation] = useState<BiAnnotation | null>(null)
+	const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
 
 	const dashboardInput = useMemo(
 		() => ({
@@ -528,6 +544,10 @@ export default function BiAnalyticsPage() {
 	const createAnnotationMutation = useCreateBiAnnotationMutation()
 	const updateAnnotationMutation = useUpdateBiAnnotationMutation()
 	const deleteAnnotationMutation = useDeleteBiAnnotationMutation()
+	const isDeletePending =
+		deleteWidgetMutation.isPending ||
+		deleteKpiMutation.isPending ||
+		deleteAnnotationMutation.isPending
 
 	const widgets = widgetsQuery.data ?? []
 	const kpis = kpisQuery.data ?? []
@@ -802,11 +822,18 @@ export default function BiAnalyticsPage() {
 			return
 		}
 
+		const positionOrderText = widgetForm.positionOrder.trim()
+		const positionOrder = positionOrderText ? Number(positionOrderText) : undefined
+		if (positionOrder !== undefined && (!Number.isInteger(positionOrder) || positionOrder < 1)) {
+			toast.error("Position order must be a whole number greater than zero.")
+			return
+		}
+
 		const payload = {
 			title: widgetForm.title.trim(),
 			widgetType: widgetForm.widgetType,
-			config: { metricKey: widgetForm.metricKey || "approvedBudget" },
-			positionOrder: Number(widgetForm.positionOrder || 0) || undefined,
+			config: { metricKey: widgetForm.metricKey.trim() || "approvedBudget" },
+			positionOrder,
 			isActive: widgetForm.isActive,
 		}
 
@@ -824,15 +851,8 @@ export default function BiAnalyticsPage() {
 		}
 	}
 
-	async function handleDeleteWidget(widget: BiDashboardWidget) {
-		if (!window.confirm(`Delete ${widget.title}?`)) return
-		try {
-			await deleteWidgetMutation.mutateAsync({ id: widget.id })
-			toast.success(`${widget.title} deleted.`)
-			if (editingWidget?.id === widget.id) resetWidgetForm(widgets.length + 1)
-		} catch (error) {
-			toast.error(getErrorMessage(error, "Failed to delete dashboard widget."))
-		}
+	function handleDeleteWidget(widget: BiDashboardWidget) {
+		setDeleteTarget({ kind: "widget", id: widget.id, name: widget.title })
 	}
 
 	async function handleSaveKpi() {
@@ -868,15 +888,8 @@ export default function BiAnalyticsPage() {
 		}
 	}
 
-	async function handleDeleteKpi(kpi: BiKpiSnapshot) {
-		if (!window.confirm(`Delete ${kpi.name}?`)) return
-		try {
-			await deleteKpiMutation.mutateAsync({ id: kpi.id })
-			toast.success(`${kpi.name} deleted.`)
-			if (editingKpi?.id === kpi.id) resetKpiForm()
-		} catch (error) {
-			toast.error(getErrorMessage(error, "Failed to delete KPI definition."))
-		}
+	function handleDeleteKpi(kpi: BiKpiSnapshot) {
+		setDeleteTarget({ kind: "kpi", id: kpi.id, name: kpi.name })
 	}
 
 	async function handleSaveAnnotation() {
@@ -906,14 +919,40 @@ export default function BiAnalyticsPage() {
 		}
 	}
 
-	async function handleDeleteAnnotation(annotation: BiAnnotation) {
-		if (!window.confirm("Delete this annotation?")) return
+	function handleDeleteAnnotation(annotation: BiAnnotation) {
+		setDeleteTarget({
+			kind: "annotation",
+			id: annotation.id,
+			name: annotation.widgetTitle ?? annotation.kpiName ?? "this annotation",
+		})
+	}
+
+	async function handleConfirmDelete() {
+		if (!deleteTarget) return
+
 		try {
-			await deleteAnnotationMutation.mutateAsync({ id: annotation.id })
-			toast.success("Annotation deleted.")
-			if (editingAnnotation?.id === annotation.id) resetAnnotationForm()
+			if (deleteTarget.kind === "widget") {
+				await deleteWidgetMutation.mutateAsync({ id: deleteTarget.id })
+				toast.success(`${deleteTarget.name} deleted.`)
+				if (editingWidget?.id === deleteTarget.id) resetWidgetForm(widgets.length + 1)
+			} else if (deleteTarget.kind === "kpi") {
+				await deleteKpiMutation.mutateAsync({ id: deleteTarget.id })
+				toast.success(`${deleteTarget.name} deleted.`)
+				if (editingKpi?.id === deleteTarget.id) resetKpiForm()
+			} else {
+				await deleteAnnotationMutation.mutateAsync({ id: deleteTarget.id })
+				toast.success("Annotation deleted.")
+				if (editingAnnotation?.id === deleteTarget.id) resetAnnotationForm()
+			}
+			setDeleteTarget(null)
 		} catch (error) {
-			toast.error(getErrorMessage(error, "Failed to delete annotation."))
+			const fallback =
+				deleteTarget.kind === "widget"
+					? "Failed to delete dashboard widget."
+					: deleteTarget.kind === "kpi"
+						? "Failed to delete KPI definition."
+						: "Failed to delete annotation."
+			toast.error(getErrorMessage(error, fallback))
 		}
 	}
 
@@ -1079,6 +1118,19 @@ export default function BiAnalyticsPage() {
 			toast.error(getErrorMessage(error, "Failed to export BI dashboard XLSX."))
 		}
 	}
+
+	const deleteDialogTitle =
+		deleteTarget?.kind === "widget"
+			? "Delete dashboard widget"
+			: deleteTarget?.kind === "kpi"
+				? "Delete KPI definition"
+				: "Delete annotation"
+	const deleteDialogDescription =
+		deleteTarget?.kind === "widget"
+			? `This will permanently remove the "${deleteTarget.name}" dashboard widget from BI Analytics.`
+			: deleteTarget?.kind === "kpi"
+				? `This will permanently remove the "${deleteTarget.name}" KPI definition from monitoring.`
+				: `This will permanently remove ${deleteTarget?.name ?? "this annotation"} from the annotation feed.`
 
 	if (isSessionLoading || isInitialLoading) {
 		return (
@@ -1336,7 +1388,12 @@ export default function BiAnalyticsPage() {
 									</div>
 									<Badge variant="outline">{metric.available ? "Live" : "Pending source"}</Badge>
 								</div>
-								<Button variant="outline" className="w-full" render={<Link href={metric.href} />}>
+								<Button
+									variant="outline"
+									className="w-full"
+									nativeButton={false}
+									render={<Link href={metric.href} />}
+								>
 									Open Source View
 								</Button>
 							</CardContent>
@@ -1399,6 +1456,7 @@ export default function BiAnalyticsPage() {
 												<Button
 													variant="outline"
 													className="mt-4 w-full"
+													nativeButton={false}
 													render={<Link href={drillDownHref} />}
 												>
 													Open Source View
@@ -1558,7 +1616,7 @@ export default function BiAnalyticsPage() {
 																	</Button>
 																	<Button
 																		className="h-8 bg-rose-600 text-white hover:bg-rose-700"
-																		onClick={() => void handleDeleteWidget(widget)}
+																		onClick={() => handleDeleteWidget(widget)}
 																	>
 																		Delete
 																	</Button>
@@ -1648,6 +1706,9 @@ export default function BiAnalyticsPage() {
 											<Label>Position Order</Label>
 											<Input
 												type="number"
+												inputMode="numeric"
+												min={1}
+												step={1}
 												value={widgetForm.positionOrder}
 												onChange={event =>
 													setWidgetForm(prev => ({ ...prev, positionOrder: event.target.value }))
@@ -1754,7 +1815,7 @@ export default function BiAnalyticsPage() {
 																	</Button>
 																	<Button
 																		className="h-8 bg-rose-600 text-white hover:bg-rose-700"
-																		onClick={() => void handleDeleteKpi(kpi)}
+																		onClick={() => handleDeleteKpi(kpi)}
 																	>
 																		Delete
 																	</Button>
@@ -2099,6 +2160,7 @@ export default function BiAnalyticsPage() {
 													<Button
 														variant="outline"
 														className="mt-3 w-full"
+														nativeButton={false}
 														render={
 															<Link
 																href={
@@ -2292,7 +2354,7 @@ export default function BiAnalyticsPage() {
 																</Button>
 																<Button
 																	className="h-8 bg-rose-600 text-white hover:bg-rose-700"
-																	onClick={() => void handleDeleteAnnotation(annotation)}
+																	onClick={() => handleDeleteAnnotation(annotation)}
 																>
 																	Delete
 																</Button>
@@ -2310,6 +2372,31 @@ export default function BiAnalyticsPage() {
 					</TabsContent>
 				</Tabs>
 			</div>
+			<AlertDialog
+				open={Boolean(deleteTarget)}
+				onOpenChange={open => {
+					if (!open && !isDeletePending) setDeleteTarget(null)
+				}}
+			>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>{deleteDialogTitle}</AlertDialogTitle>
+						<AlertDialogDescription>
+							{deleteDialogDescription} This action cannot be undone.
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel disabled={isDeletePending}>Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+							disabled={isDeletePending}
+							onClick={() => void handleConfirmDelete()}
+						>
+							{isDeletePending ? "Deleting..." : "Delete"}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 		</PsmsModulePage>
 	)
 }

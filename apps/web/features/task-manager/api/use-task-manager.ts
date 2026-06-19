@@ -1,6 +1,6 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
@@ -18,6 +18,72 @@ export type TaskManagerTemplateListInput = V1Inputs["taskManagerTemplates"]["lis
 export type CreateTaskManagerTemplateInput = V1Inputs["taskManagerTemplates"]["create"]
 export type UpdateTaskManagerTemplateInput = V1Inputs["taskManagerTemplates"]["update"]
 
+const TASK_MANAGER_CACHE_TIME = 30 * 60 * 1000
+
+async function parseApiResponse<T>(response: Response, fallback: string): Promise<T> {
+	const body = (await response.json().catch(() => null)) as unknown
+	if (!response.ok) {
+		const errorBody = body && typeof body === "object" ? body : null
+		const message =
+			errorBody && "message" in errorBody && typeof errorBody.message === "string"
+				? errorBody.message
+				: errorBody && "error" in errorBody && typeof errorBody.error === "string"
+					? errorBody.error
+					: fallback
+		throw new Error(message)
+	}
+	if (body && typeof body === "object" && "data" in body && body.data !== undefined) {
+		return body.data as T
+	}
+	return body as T
+}
+
+async function patchTaskManagerTask(input: UpdateTaskManagerTaskInput): Promise<TaskManagerTask> {
+	const { id, ...body } = input
+	const response = await fetch(`/api/v1/task-manager/tasks/${id}`, {
+		method: "PATCH",
+		credentials: "include",
+		headers: {
+			"Content-Type": "application/json",
+			"Accept": "application/json",
+		},
+		body: JSON.stringify(body),
+	})
+	return parseApiResponse<TaskManagerTask>(response, "Failed to update task.")
+}
+
+async function patchTaskManagerTaskStatus(
+	input: UpdateTaskManagerTaskStatusInput
+): Promise<TaskManagerTask> {
+	const { id, ...body } = input
+	const response = await fetch(`/api/v1/task-manager/tasks/${id}/status`, {
+		method: "PATCH",
+		credentials: "include",
+		headers: {
+			"Content-Type": "application/json",
+			"Accept": "application/json",
+		},
+		body: JSON.stringify(body),
+	})
+	return parseApiResponse<TaskManagerTask>(response, "Failed to update task status.")
+}
+
+async function patchTaskManagerTemplate(
+	input: UpdateTaskManagerTemplateInput
+): Promise<TaskManagerTemplate> {
+	const { id, ...body } = input
+	const response = await fetch(`/api/v1/task-manager/templates/${id}`, {
+		method: "PATCH",
+		credentials: "include",
+		headers: {
+			"Content-Type": "application/json",
+			"Accept": "application/json",
+		},
+		body: JSON.stringify(body),
+	})
+	return parseApiResponse<TaskManagerTemplate>(response, "Failed to update workflow template.")
+}
+
 async function invalidateTaskManagerQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await Promise.all([
 		queryClient.invalidateQueries({ queryKey: orpc.taskManagerTasks.key() }),
@@ -31,7 +97,13 @@ export function useTaskManagerTasksQuery(input?: TaskManagerTaskListInput, enabl
 	return useQuery(
 		orpc.taskManagerTasks.list.queryOptions({
 			input: input ?? {},
-			staleTime: 30 * 1000,
+			staleTime: TASK_MANAGER_CACHE_TIME,
+			gcTime: TASK_MANAGER_CACHE_TIME,
+			refetchOnMount: false,
+			refetchOnWindowFocus: false,
+			refetchOnReconnect: true,
+			placeholderData: keepPreviousData,
+			retry: 1,
 			enabled,
 		})
 	)
@@ -41,7 +113,13 @@ export function useTaskManagerTemplatesQuery(input?: TaskManagerTemplateListInpu
 	return useQuery(
 		orpc.taskManagerTemplates.list.queryOptions({
 			input: input ?? {},
-			staleTime: 30 * 1000,
+			staleTime: TASK_MANAGER_CACHE_TIME,
+			gcTime: TASK_MANAGER_CACHE_TIME,
+			refetchOnMount: false,
+			refetchOnWindowFocus: false,
+			refetchOnReconnect: true,
+			placeholderData: keepPreviousData,
+			retry: 1,
 			enabled,
 		})
 	)
@@ -58,20 +136,18 @@ export function useCreateTaskManagerTaskMutation() {
 
 export function useUpdateTaskManagerTaskMutation() {
 	const queryClient = useQueryClient()
-	return useMutation(
-		orpc.taskManagerTasks.update.mutationOptions({
-			onSuccess: async () => invalidateTaskManagerQueries(queryClient),
-		})
-	)
+	return useMutation({
+		mutationFn: patchTaskManagerTask,
+		onSuccess: async () => invalidateTaskManagerQueries(queryClient),
+	})
 }
 
 export function useUpdateTaskManagerTaskStatusMutation() {
 	const queryClient = useQueryClient()
-	return useMutation(
-		orpc.taskManagerTasks.updateStatus.mutationOptions({
-			onSuccess: async () => invalidateTaskManagerQueries(queryClient),
-		})
-	)
+	return useMutation({
+		mutationFn: patchTaskManagerTaskStatus,
+		onSuccess: async () => invalidateTaskManagerQueries(queryClient),
+	})
 }
 
 export function useArchiveTaskManagerTaskMutation() {
@@ -94,11 +170,10 @@ export function useCreateTaskManagerTemplateMutation() {
 
 export function useUpdateTaskManagerTemplateMutation() {
 	const queryClient = useQueryClient()
-	return useMutation(
-		orpc.taskManagerTemplates.update.mutationOptions({
-			onSuccess: async () => invalidateTaskManagerQueries(queryClient),
-		})
-	)
+	return useMutation({
+		mutationFn: patchTaskManagerTemplate,
+		onSuccess: async () => invalidateTaskManagerQueries(queryClient),
+	})
 }
 
 export function useDeleteTaskManagerTemplateMutation() {
