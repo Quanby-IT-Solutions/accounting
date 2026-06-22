@@ -720,12 +720,16 @@ async function bootstrap() {
 
 	await db.insert(receiptTemplates).values({
 		companyId: company.id,
-		brandName: "Quanby",
-		brandSubtitle: "POS + Accounting",
+		brandName: "Quanby Demo Store",
+		brandSubtitle: "Quanby Demo Retail Corporation",
+		logoUrl: "/quanby.png",
+		logoAlt: "Quanby Demo Store logo",
+		sellerRegisteredName: "Quanby Demo Retail Corporation",
+		sellerTin: "009-761-445-000",
+		sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 		documentTitle: "Invoice",
-		accentColor: "#1da1f2",
-		footerHtml:
-			"<p><strong>Thank you for choosing Quanby.</strong></p><p>This invoice is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
+		accentColor: "#0b5fff",
+		footerHtml: "",
 		showVatBreakdown: true,
 		showDraftBadge: true,
 		createdAt: now,

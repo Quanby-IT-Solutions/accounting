@@ -36,6 +36,7 @@ type SalesInvoiceRow = typeof salesInvoices.$inferSelect
 type SalesInvoiceLineRow = typeof salesInvoiceLines.$inferSelect
 type SalesPaymentRow = typeof salesPayments.$inferSelect
 type ReceiptTemplateRow = typeof receiptTemplates.$inferSelect
+type CompanyRow = typeof companies.$inferSelect
 
 type ComputedLine = {
 	lineNo: number
@@ -166,12 +167,17 @@ function normalizeSearch(value?: string) {
 }
 
 const defaultReceiptTemplate = {
-	brandName: "Quanby",
-	brandSubtitle: "POS + Accounting",
+	brandName: "SANDBOX",
+	brandSubtitle: "ANNYEONG SEYOH & CO",
+	logoUrl: "",
+	logoAlt: "Receipt logo",
+	sellerRegisteredName: "ANNYEONG SEYOH & CO",
+	sellerTin: "123-456-789-00000",
+	sellerAddress:
+		"4th Floor, Big Bldg. Sen. Miriam P. Defensor-Santiago Ave., Pinyahan, Quezon City 1000",
 	documentTitle: "Invoice",
-	accentColor: "#1da1f2",
-	footerHtml:
-		"<p>This invoice is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
+	accentColor: "#05215a",
+	footerHtml: "",
 	showVatBreakdown: true,
 	showDraftBadge: true,
 } as const
@@ -188,6 +194,11 @@ function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 	return {
 		brandName: input.brandName.trim().slice(0, 80) || defaultReceiptTemplate.brandName,
 		brandSubtitle: input.brandSubtitle.trim().slice(0, 120),
+		logoUrl: input.logoUrl.trim().slice(0, 1000),
+		logoAlt: input.logoAlt.trim().slice(0, 120),
+		sellerRegisteredName: input.sellerRegisteredName.trim().slice(0, 120),
+		sellerTin: input.sellerTin.trim().slice(0, 60),
+		sellerAddress: input.sellerAddress.trim().slice(0, 300),
 		documentTitle: input.documentTitle.trim().slice(0, 60) || defaultReceiptTemplate.documentTitle,
 		accentColor: /^#[0-9a-f]{6}$/i.test(input.accentColor)
 			? input.accentColor
@@ -660,18 +671,18 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	async getTemplate(companyId: string) {
-		await this.getCompany(companyId)
+		const company = await this.getCompany(companyId)
 		const [template] = await this.db
 			.select()
 			.from(receiptTemplates)
 			.where(eq(receiptTemplates.companyId, companyId))
 			.limit(1)
 
-		return this.mapReceiptTemplate(template ?? null, companyId)
+		return this.mapReceiptTemplate(template ?? null, company)
 	}
 
 	async updateTemplate(input: ReceiptTemplateInput) {
-		await this.getCompany(input.companyId)
+		const company = await this.getCompany(input.companyId)
 		const now = new Date()
 		const values = normalizeReceiptTemplateInput(input)
 		const [existing] = await this.db
@@ -686,7 +697,7 @@ export class SalesInvoiceOfficialReceiptService {
 				.set({ ...values, updatedAt: now })
 				.where(eq(receiptTemplates.id, existing.id))
 				.returning()
-			return this.mapReceiptTemplate(updated ?? null, input.companyId)
+			return this.mapReceiptTemplate(updated ?? null, company)
 		}
 
 		const [created] = await this.db
@@ -699,7 +710,7 @@ export class SalesInvoiceOfficialReceiptService {
 			})
 			.returning()
 
-		return this.mapReceiptTemplate(created ?? null, input.companyId)
+		return this.mapReceiptTemplate(created ?? null, company)
 	}
 
 	private async assertCreateUpdatePreconditions(
@@ -1159,11 +1170,21 @@ export class SalesInvoiceOfficialReceiptService {
 		return company
 	}
 
-	private mapReceiptTemplate(row: ReceiptTemplateRow | null, companyId: string) {
+	private mapReceiptTemplate(row: ReceiptTemplateRow | null, company: CompanyRow) {
+		const companyDefaults = {
+			brandName: company.tradeName || defaultReceiptTemplate.brandName,
+			brandSubtitle: company.legalName || defaultReceiptTemplate.brandSubtitle,
+			logoUrl: company.logoUrl || defaultReceiptTemplate.logoUrl,
+			logoAlt: company.logoAlt || `${company.tradeName || company.legalName} logo`,
+			sellerRegisteredName: company.legalName || defaultReceiptTemplate.sellerRegisteredName,
+			sellerTin: company.tin || defaultReceiptTemplate.sellerTin,
+			sellerAddress: company.businessAddress || defaultReceiptTemplate.sellerAddress,
+		}
 		const template = row ?? {
 			id: null,
-			companyId,
+			companyId: company.id,
 			...defaultReceiptTemplate,
+			...companyDefaults,
 			createdAt: null,
 			updatedAt: null,
 		}
@@ -1173,6 +1194,11 @@ export class SalesInvoiceOfficialReceiptService {
 			companyId: template.companyId,
 			brandName: template.brandName,
 			brandSubtitle: template.brandSubtitle,
+			logoUrl: template.logoUrl ?? companyDefaults.logoUrl,
+			logoAlt: template.logoAlt ?? companyDefaults.logoAlt,
+			sellerRegisteredName: template.sellerRegisteredName ?? companyDefaults.sellerRegisteredName,
+			sellerTin: template.sellerTin ?? companyDefaults.sellerTin,
+			sellerAddress: template.sellerAddress ?? companyDefaults.sellerAddress,
 			documentTitle: template.documentTitle,
 			accentColor: template.accentColor,
 			footerHtml: template.footerHtml,

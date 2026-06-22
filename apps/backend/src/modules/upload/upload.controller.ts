@@ -14,7 +14,8 @@ import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express"
 
 import { S3Service } from "../s3/s3.service"
 
-const allowedFolders = new Set(["profile", "signatures"])
+const allowedFolders = new Set(["profile", "signatures", "receipt-template-logos"])
+const allowedFolderLabel = Array.from(allowedFolders).join(", ")
 
 @Controller("upload")
 export class UploadController {
@@ -23,7 +24,7 @@ export class UploadController {
 	private resolveFolder(folder?: string): string {
 		if (!folder) return "profile"
 		if (!allowedFolders.has(folder)) {
-			throw new BadRequestException("Invalid folder. Allowed values: profile, signatures")
+			throw new BadRequestException(`Invalid folder. Allowed values: ${allowedFolderLabel}`)
 		}
 		return folder
 	}

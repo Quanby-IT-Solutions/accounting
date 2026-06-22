@@ -280,6 +280,11 @@ export default function SalesInvoiceOfficialReceiptPage() {
 		setReceiptTemplate({
 			brandName: templateQuery.data.brandName,
 			brandSubtitle: templateQuery.data.brandSubtitle,
+			logoUrl: templateQuery.data.logoUrl,
+			logoAlt: templateQuery.data.logoAlt,
+			sellerRegisteredName: templateQuery.data.sellerRegisteredName,
+			sellerTin: templateQuery.data.sellerTin,
+			sellerAddress: templateQuery.data.sellerAddress,
 			documentTitle: templateQuery.data.documentTitle,
 			accentColor: templateQuery.data.accentColor,
 			footerHtml: templateQuery.data.footerHtml,

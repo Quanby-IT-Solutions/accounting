@@ -707,6 +707,11 @@ export const receiptTemplates = createTable(
 			.references(() => companies.id, { onDelete: "cascade" }),
 		brandName: t.text("brand_name").notNull().default("Quanby"),
 		brandSubtitle: t.text("brand_subtitle").notNull().default("POS + Accounting"),
+		logoUrl: t.text("logo_url"),
+		logoAlt: t.text("logo_alt"),
+		sellerRegisteredName: t.text("seller_registered_name"),
+		sellerTin: t.text("seller_tin"),
+		sellerAddress: t.text("seller_address"),
 		documentTitle: t.text("document_title").notNull().default("Invoice"),
 		accentColor: t.text("accent_color").notNull().default("#1da1f2"),
 		footerHtml: t

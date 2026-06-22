@@ -1,6 +1,11 @@
 export type ReceiptTemplateSettings = {
 	brandName: string
 	brandSubtitle: string
+	logoUrl: string
+	logoAlt: string
+	sellerRegisteredName: string
+	sellerTin: string
+	sellerAddress: string
 	documentTitle: string
 	accentColor: string
 	footerHtml: string
@@ -49,6 +54,12 @@ export const RECEIPT_TEMPLATE_STORAGE_KEY = "quanby:v1:receipt-template"
 export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateSettings = {
 	brandName: "SANDBOX",
 	brandSubtitle: "ANNYEONG SEYOH & CO",
+	logoUrl: "",
+	logoAlt: "Receipt logo",
+	sellerRegisteredName: "ANNYEONG SEYOH & CO",
+	sellerTin: "123-456-789-00000",
+	sellerAddress:
+		"4th Floor, Big Bldg. Sen. Miriam P. Defensor-Santiago Ave., Pinyahan, Quezon City 1000",
 	documentTitle: "Invoice",
 	accentColor: "#05215a",
 	footerHtml: "",
@@ -88,6 +99,16 @@ export function sanitizeReceiptTemplate(input: Partial<ReceiptTemplateSettings>)
 		brandSubtitle: String(input.brandSubtitle || DEFAULT_RECEIPT_TEMPLATE.brandSubtitle).slice(
 			0,
 			120
+		),
+		logoUrl: String(input.logoUrl || DEFAULT_RECEIPT_TEMPLATE.logoUrl).slice(0, 1000),
+		logoAlt: String(input.logoAlt || DEFAULT_RECEIPT_TEMPLATE.logoAlt).slice(0, 120),
+		sellerRegisteredName: String(
+			input.sellerRegisteredName || DEFAULT_RECEIPT_TEMPLATE.sellerRegisteredName
+		).slice(0, 120),
+		sellerTin: String(input.sellerTin || DEFAULT_RECEIPT_TEMPLATE.sellerTin).slice(0, 60),
+		sellerAddress: String(input.sellerAddress || DEFAULT_RECEIPT_TEMPLATE.sellerAddress).slice(
+			0,
+			300
 		),
 		documentTitle: String(input.documentTitle || DEFAULT_RECEIPT_TEMPLATE.documentTitle).slice(
 			0,
@@ -151,6 +172,19 @@ export function buildReceiptDocumentMarkup(
 	const footerHtml = settings.footerHtml
 		? `<div class="qb-receipt-footer-note">${settings.footerHtml}</div>`
 		: ""
+	const logoMarkup = settings.logoUrl
+		? `<img class="qb-receipt-logo-image" src="${escapeReceiptHtml(settings.logoUrl)}" alt="${escapeReceiptHtml(settings.logoAlt || "Receipt logo")}" />`
+		: `<div class="qb-receipt-logo" aria-hidden="true">
+							<span></span><span></span><span></span>
+						</div>`
+	const sellerRegisteredName =
+		settings.sellerRegisteredName ||
+		receipt.sellerRegisteredName ||
+		settings.brandSubtitle ||
+		settings.brandName
+	const sellerTin = settings.sellerTin || receipt.sellerTin || "-"
+	const sellerAddress =
+		settings.sellerAddress || receipt.sellerAddress || receipt.branchAddress || "-"
 
 	return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
@@ -161,14 +195,12 @@ export function buildReceiptDocumentMarkup(
 				<div class="qb-receipt-blue-rule"></div>
 				<header class="qb-receipt-header">
 					<div class="qb-receipt-seller">
-						<div class="qb-receipt-logo" aria-hidden="true">
-							<span></span><span></span><span></span>
-						</div>
+						${logoMarkup}
 						<div>
 							<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
-							<div class="qb-receipt-strong">${escapeReceiptHtml(receipt.sellerRegisteredName || settings.brandSubtitle || settings.brandName)}</div>
-							<div class="qb-receipt-muted">VAT REG TIN ${escapeReceiptHtml(receipt.sellerTin || "-")}</div>
-							<div class="qb-receipt-muted">${escapeReceiptHtml(receipt.sellerAddress || receipt.branchAddress || "-")}</div>
+							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
+							<div class="qb-receipt-muted">VAT REG TIN ${escapeReceiptHtml(sellerTin)}</div>
+							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
 						</div>
 					</div>
 					<div class="qb-receipt-title-block">
@@ -332,7 +364,15 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-logo {
 		height: 42px;
+		flex: 0 0 auto;
 		position: relative;
+		width: 42px;
+	}
+	.qb-receipt-logo-image {
+		display: block;
+		flex: 0 0 auto;
+		height: 42px;
+		object-fit: contain;
 		width: 42px;
 	}
 	.qb-receipt-logo::before {

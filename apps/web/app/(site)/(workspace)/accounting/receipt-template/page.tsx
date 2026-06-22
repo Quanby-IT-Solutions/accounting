@@ -8,6 +8,7 @@ import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { Switch } from "@/core/components/ui/switch"
+import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import {
 	birDocumentTitleForScope,
@@ -26,6 +27,7 @@ import {
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
+import { env } from "@/env"
 
 const defaultCompanyId = "quanby-company-demo"
 
@@ -82,6 +84,11 @@ function templateSnapshot(template: ReceiptTemplateSettings) {
 	return JSON.stringify({
 		brandName: template.brandName,
 		brandSubtitle: template.brandSubtitle,
+		logoUrl: template.logoUrl,
+		logoAlt: template.logoAlt,
+		sellerRegisteredName: template.sellerRegisteredName,
+		sellerTin: template.sellerTin,
+		sellerAddress: template.sellerAddress,
 		documentTitle: template.documentTitle,
 		accentColor: template.accentColor,
 		footerHtml: template.footerHtml,
@@ -99,6 +106,8 @@ export default function ReceiptTemplatePage() {
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
 	)
 	const [savedSnapshot, setSavedSnapshot] = useState(templateSnapshot(DEFAULT_RECEIPT_TEMPLATE))
+	const [logoUploadError, setLogoUploadError] = useState<string | null>(null)
+	const [isUploadingLogo, setIsUploadingLogo] = useState(false)
 	const canAccessPage = canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])
 	const templateQuery = useReceiptTemplateQuery(companyId, !isPending && canAccessPage)
 	const updateTemplateMutation = useUpdateReceiptTemplateMutation()
@@ -112,6 +121,11 @@ export default function ReceiptTemplatePage() {
 		const loadedTemplate = {
 			brandName: templateQuery.data.brandName,
 			brandSubtitle: templateQuery.data.brandSubtitle,
+			logoUrl: templateQuery.data.logoUrl,
+			logoAlt: templateQuery.data.logoAlt,
+			sellerRegisteredName: templateQuery.data.sellerRegisteredName,
+			sellerTin: templateQuery.data.sellerTin,
+			sellerAddress: templateQuery.data.sellerAddress,
 			documentTitle,
 			accentColor: templateQuery.data.accentColor,
 			footerHtml: templateQuery.data.footerHtml,
@@ -194,6 +208,11 @@ export default function ReceiptTemplatePage() {
 		const nextTemplate = {
 			brandName: savedTemplate.brandName,
 			brandSubtitle: savedTemplate.brandSubtitle,
+			logoUrl: savedTemplate.logoUrl,
+			logoAlt: savedTemplate.logoAlt,
+			sellerRegisteredName: savedTemplate.sellerRegisteredName,
+			sellerTin: savedTemplate.sellerTin,
+			sellerAddress: savedTemplate.sellerAddress,
 			documentTitle,
 			accentColor: savedTemplate.accentColor,
 			footerHtml: savedTemplate.footerHtml,
@@ -202,6 +221,39 @@ export default function ReceiptTemplatePage() {
 		}
 		setTemplate(nextTemplate)
 		setSavedSnapshot(templateSnapshot(nextTemplate))
+	}
+
+	async function handleLogoUpload(file: File | undefined) {
+		if (!file) return
+		if (!file.type.startsWith("image/")) {
+			setLogoUploadError("Upload an image file for the receipt logo.")
+			return
+		}
+
+		setIsUploadingLogo(true)
+		setLogoUploadError(null)
+		try {
+			const formData = new FormData()
+			formData.append("file", file)
+			const response = await fetch(
+				`${env.NEXT_PUBLIC_API_BASE_URL}/upload/single?folder=receipt-template-logos`,
+				{
+					method: "POST",
+					body: formData,
+				}
+			)
+			if (!response.ok) throw new Error("Failed to upload receipt logo.")
+			const result = (await response.json()) as { url?: string }
+			if (!result.url) throw new Error("The upload response did not include a logo URL.")
+			updateTemplate({
+				logoUrl: result.url,
+				logoAlt: template.logoAlt || file.name.replace(/\.[^.]+$/, ""),
+			})
+		} catch (error) {
+			setLogoUploadError(error instanceof Error ? error.message : "Failed to upload receipt logo.")
+		} finally {
+			setIsUploadingLogo(false)
+		}
 	}
 
 	async function handleReset() {
@@ -257,6 +309,81 @@ export default function ReceiptTemplatePage() {
 								id="receipt-subtitle"
 								value={template.brandSubtitle}
 								onChange={event => updateTemplate({ brandSubtitle: event.target.value })}
+							/>
+						</div>
+						<div className="space-y-3 rounded-lg border p-3">
+							<div className="flex items-start gap-3">
+								<div className="bg-background flex h-14 w-14 shrink-0 items-center justify-center rounded-md border p-2">
+									{template.logoUrl ? (
+										<img
+											src={template.logoUrl}
+											alt={template.logoAlt || "Receipt logo"}
+											className="max-h-full max-w-full object-contain"
+										/>
+									) : (
+										<span className="text-muted-foreground text-xs">Logo</span>
+									)}
+								</div>
+								<div className="min-w-0 flex-1 space-y-2">
+									<Label htmlFor="receipt-logo-file">Logo</Label>
+									<Input
+										id="receipt-logo-file"
+										type="file"
+										accept="image/*"
+										onChange={event => {
+											void handleLogoUpload(event.target.files?.[0])
+											event.target.value = ""
+										}}
+										disabled={isUploadingLogo}
+									/>
+									{isUploadingLogo ? (
+										<Badge variant="outline">Uploading...</Badge>
+									) : logoUploadError ? (
+										<Badge variant="destructive">{logoUploadError}</Badge>
+									) : null}
+								</div>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="receipt-logo-url">Logo URL</Label>
+								<Input
+									id="receipt-logo-url"
+									value={template.logoUrl}
+									onChange={event => updateTemplate({ logoUrl: event.target.value })}
+									placeholder="Uploaded S3 URL"
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="receipt-logo-alt">Logo Alt Text</Label>
+								<Input
+									id="receipt-logo-alt"
+									value={template.logoAlt}
+									onChange={event => updateTemplate({ logoAlt: event.target.value })}
+								/>
+							</div>
+						</div>
+						<div className="space-y-2">
+							<Label htmlFor="receipt-registered-name">Registered Name</Label>
+							<Input
+								id="receipt-registered-name"
+								value={template.sellerRegisteredName}
+								onChange={event => updateTemplate({ sellerRegisteredName: event.target.value })}
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label htmlFor="receipt-seller-tin">VAT REG TIN</Label>
+							<Input
+								id="receipt-seller-tin"
+								value={template.sellerTin}
+								onChange={event => updateTemplate({ sellerTin: event.target.value })}
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label htmlFor="receipt-seller-address">Registered Address</Label>
+							<Textarea
+								id="receipt-seller-address"
+								value={template.sellerAddress}
+								onChange={event => updateTemplate({ sellerAddress: event.target.value })}
+								rows={3}
 							/>
 						</div>
 						<div className="space-y-2">
