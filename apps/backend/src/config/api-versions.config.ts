@@ -1,5 +1,7 @@
 import { v1Contract } from "@repo/contracts"
 
+type VersionRegistry = Record<string, { contract: unknown }>
+
 // ── Versioned Contracts ──────────────────────────────────────────────
 // Imported by controllers: @Implement(v1.todo.list)
 
@@ -11,10 +13,10 @@ export { v1Contract as v1 }
 // ── Version Registry ─────────────────────────────────────────────────
 // Used by swagger and auth config
 
-export const API_VERSIONS = {
+export const API_VERSIONS: VersionRegistry = {
 	v1: { contract: v1Contract },
 	// v2: { contract: v2Contract },
-} as const
+}
 
 export type VersionKey = keyof typeof API_VERSIONS
 

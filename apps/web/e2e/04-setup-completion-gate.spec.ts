@@ -22,8 +22,7 @@ const EXPECTED_STEP_IDS = [
 	"company-profile",
 	"chart-of-accounts",
 	"tax-configuration",
-	"branch-setup",
-	"pos-terminals",
+	"document-series",
 	"products-services",
 	"customers",
 	"users-roles",
@@ -207,13 +206,13 @@ test.describe("setup completion gate – checklist API", () => {
 		expect(Array.isArray(body.steps)).toBe(true)
 	})
 
-	test("checklist returns exactly 8 steps", async ({ page }) => {
+	test("checklist returns exactly 7 steps", async ({ page }) => {
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
-		expect(body.steps).toHaveLength(8)
+		expect(body.steps).toHaveLength(7)
 	})
 
-	test("all 8 expected step IDs are present", async ({ page }) => {
+	test("all 7 expected step IDs are present", async ({ page }) => {
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
 		const ids = body.steps.map(s => s.id)
@@ -222,7 +221,7 @@ test.describe("setup completion gate – checklist API", () => {
 		}
 	})
 
-	test("all 8 steps have isRequired: true", async ({ page }) => {
+	test("all 7 steps have isRequired: true", async ({ page }) => {
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
 		for (const step of body.steps) {
@@ -242,7 +241,7 @@ test.describe("setup completion gate – checklist API", () => {
 		}
 	})
 
-	test("seeded environment satisfies all 8 checklist steps", async ({ page }) => {
+	test("seeded environment satisfies all 7 checklist steps", async ({ page }) => {
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
 		for (const step of body.steps) {
@@ -250,13 +249,13 @@ test.describe("setup completion gate – checklist API", () => {
 		}
 	})
 
-	test("requiredComplete is true when all 8 steps pass", async ({ page }) => {
+	test("requiredComplete is true when all 7 steps pass", async ({ page }) => {
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
 		expect(body.requiredComplete).toBe(true)
 	})
 
-	test("isAllComplete is true when all 8 steps pass", async ({ page }) => {
+	test("isAllComplete is true when all 7 steps pass", async ({ page }) => {
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
 		expect(body.isAllComplete).toBe(true)
@@ -268,12 +267,12 @@ test.describe("setup completion gate – checklist API", () => {
 		expect(body.nextHref).toBeNull()
 	})
 
-	test("pos-terminals step description mentions invoice series", async ({ page }) => {
+	test("document-series step description mentions company invoice series", async ({ page }) => {
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
-		const posStep = body.steps.find(s => s.id === "pos-terminals")
-		expect(posStep).toBeDefined()
-		expect(posStep!.description.toLowerCase()).toMatch(/invoice series|series/)
+		const step = body.steps.find(s => s.id === "document-series")
+		expect(step).toBeDefined()
+		expect(step!.description.toLowerCase()).toMatch(/company-level primary invoice series/)
 	})
 })
 
@@ -343,8 +342,6 @@ test.describe.serial("setup completion gate – route gate", () => {
 			"/accounting/company-profile",
 			"/accounting/chart-of-accounts",
 			"/accounting/tax-configuration",
-			"/accounting/branch-setup",
-			"/accounting/pos-terminals",
 		]) {
 			await page.goto(route, { waitUntil: "domcontentloaded" })
 			await expect(page).toHaveURL(new RegExp(route.replace("/", "\\/")), {
@@ -390,7 +387,7 @@ test.describe.serial("setup completion gate – route gate", () => {
 
 // ── Missing requirement checks via complete API ───────────────────────────────
 
-test.describe.serial("setup completion gate – missing branch blocks complete", () => {
+test.describe.serial("setup completion gate – missing document series blocks complete", () => {
 	let snapshot: SetupSnapshot | null = null
 	let companyId: string | null = null
 
@@ -398,107 +395,55 @@ test.describe.serial("setup completion gate – missing branch blocks complete",
 		snapshot = await snapshotSetup()
 		companyId = snapshot.company.id
 		await forceSetupIncomplete(snapshot)
-		// Deactivate all branches to force branchSetup requirement to fail
 		const db = createDBClient()
 		await db.execute(sql`
-			UPDATE "branches"
-			SET "is_active" = false, "updated_at" = now()
+			UPDATE "document_series"
+			SET "is_active" = false, "status" = 'inactive', "updated_at" = now()
 			WHERE "company_id" = ${companyId}
+				AND "is_primary" = true
 		`)
 	})
 
 	test.afterAll(async () => {
-		// Restore branches
 		const db = createDBClient()
 		await db.execute(sql`
-			UPDATE "branches"
-			SET "is_active" = true, "updated_at" = now()
+			UPDATE "document_series"
+			SET "is_active" = true, "status" = 'active', "updated_at" = now()
 			WHERE "company_id" = ${companyId}
+				AND "is_primary" = true
 		`)
 		if (snapshot) await restoreSetup(snapshot)
 	})
 
-	test("GET /api/setup/checklist shows branch-setup step as incomplete", async ({ page }) => {
+	test("GET /api/setup/checklist shows document-series step as incomplete", async ({ page }) => {
 		await loginAsSuperAdministrator(page)
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
-		const branchStep = body.steps.find(s => s.id === "branch-setup")
-		expect(branchStep).toBeDefined()
-		expect(branchStep!.complete).toBe(false)
+		const step = body.steps.find(s => s.id === "document-series")
+		expect(step).toBeDefined()
+		expect(step!.complete).toBe(false)
 	})
 
-	test("requiredComplete is false when branch setup is missing", async ({ page }) => {
+	test("requiredComplete is false when document series is missing", async ({ page }) => {
 		await loginAsSuperAdministrator(page)
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
 		expect(body.requiredComplete).toBe(false)
 	})
 
-	test("POST /api/setup/complete returns 409 with Branch Setup in missing", async ({ page }) => {
+	test("POST /api/setup/complete returns 409 with Document Series in missing", async ({ page }) => {
 		await loginAsSuperAdministrator(page)
 		const res = await page.request.post(COMPLETE_API)
 		expect(res.status()).toBe(409)
 		const body = (await res.json()) as { message: string; missing: string[] }
-		expect(body.missing).toContain("Branch Setup")
+		expect(body.missing).toContain("Document Series")
 	})
 
-	test("nextHref points to branch-setup when it is the first missing step", async ({ page }) => {
+	test("nextHref points to receipt-template when document series is missing", async ({ page }) => {
 		await loginAsSuperAdministrator(page)
 		const res = await page.request.get(CHECKLIST_API)
 		const body = (await res.json()) as ChecklistResponse
-		// branch-setup is step 4; steps 1–3 (company, coa, tax) are already seeded complete
-		expect(body.nextHref).toBe("/accounting/branch-setup")
-	})
-})
-
-// ── Missing terminal/series blocks complete ───────────────────────────────────
-
-test.describe.serial("setup completion gate – missing terminal blocks complete", () => {
-	let snapshot: SetupSnapshot | null = null
-	let companyId: string | null = null
-
-	test.beforeAll(async () => {
-		snapshot = await snapshotSetup()
-		companyId = snapshot.company.id
-		await forceSetupIncomplete(snapshot)
-		// Deactivate all terminals under this company's branches
-		const db = createDBClient()
-		await db.execute(sql`
-			UPDATE "pos_terminals"
-			SET "is_active" = false, "updated_at" = now()
-			WHERE "branch_id" IN (
-				SELECT "id" FROM "branches" WHERE "company_id" = ${companyId}
-			)
-		`)
-	})
-
-	test.afterAll(async () => {
-		const db = createDBClient()
-		await db.execute(sql`
-			UPDATE "pos_terminals"
-			SET "is_active" = true, "updated_at" = now()
-			WHERE "branch_id" IN (
-				SELECT "id" FROM "branches" WHERE "company_id" = ${companyId}
-			)
-		`)
-		if (snapshot) await restoreSetup(snapshot)
-	})
-
-	test("GET /api/setup/checklist shows pos-terminals step as incomplete", async ({ page }) => {
-		await loginAsSuperAdministrator(page)
-		const res = await page.request.get(CHECKLIST_API)
-		const body = (await res.json()) as ChecklistResponse
-		const step = body.steps.find(s => s.id === "pos-terminals")
-		expect(step).toBeDefined()
-		expect(step!.complete).toBe(false)
-	})
-
-	test("POST /api/setup/complete returns 409 with POS Terminals in missing", async ({ page }) => {
-		await loginAsSuperAdministrator(page)
-		const res = await page.request.post(COMPLETE_API)
-		expect(res.status()).toBe(409)
-		const body = (await res.json()) as { message: string; missing: string[] }
-		expect(body.missing).toContain("POS Terminals")
+		expect(body.nextHref).toBe("/accounting/receipt-template")
 	})
 })
 
@@ -559,11 +504,9 @@ test.describe.serial("setup completion gate – complete state allows dashboard"
 		await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15_000 })
 	})
 
-	test("company-profile page shows All Complete card when all 8 steps pass", async ({ page }) => {
+	test("company-profile page keeps removed setup-completion card hidden", async ({ page }) => {
 		await loginAsSuperAdministrator(page)
 		await page.goto("/accounting/company-profile")
-		await expect(page.getByText(/workspace is fully configured/i)).toBeVisible({
-			timeout: 15_000,
-		})
+		await expect(page.getByText(/workspace is fully configured/i)).toHaveCount(0)
 	})
 })

@@ -384,6 +384,9 @@ export const companies = createTable("companies", t => ({
 		.default(sql`gen_random_uuid()::text`),
 	legalName: t.text("legal_name").notNull(),
 	tradeName: t.text("trade_name").notNull(),
+	logoUrl: t.text("logo_url"),
+	logoAlt: t.text("logo_alt"),
+	profileAccentColor: t.text("profile_accent_color").notNull().default("#0b5fff"),
 	tin: t.text("tin").notNull().unique(),
 	branchCode: t.text("branch_code").notNull().default("00000"),
 	rdoCode: t.text("rdo_code").notNull(),
@@ -395,8 +398,6 @@ export const companies = createTable("companies", t => ({
 	registeredPhone: t.text("registered_phone").notNull(),
 	softwareName: t.text("software_name").notNull().default("Quanby"),
 	softwareVersion: t.text("software_version").notNull().default("1.0.0"),
-	issuingScope: t.text("issuing_scope").notNull().default("goods_and_services"),
-	invoiceStrategy: t.text("invoice_strategy").notNull().default("single_mixed"),
 	complianceNotes: t.text("compliance_notes"),
 	issuingScope: issuingScopeEnum("issuing_scope").notNull().default("goods_and_services"),
 	invoiceStrategy: invoiceStrategyEnum("invoice_strategy").notNull().default("single_mixed"),
@@ -655,7 +656,7 @@ export const receiptSequences = createTable(
 
 // Document series: BIR-compliant ATP/PTU invoice number range management.
 // Supersedes receipt_sequences as the source of truth for serial number ranges.
-// Each active series controls one document type for a given terminal.
+// Each active primary series controls one document type for the company.
 export const documentSeries = createTable(
 	"document_series",
 	t => ({
@@ -686,9 +687,9 @@ export const documentSeries = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
-		uniqueIndex("doc_series_terminal_type_active_uidx")
-			.on(t.terminalId, t.documentType)
-			.where(sql`is_active = true`),
+		uniqueIndex("doc_series_company_type_primary_active_uidx")
+			.on(t.companyId, t.documentType)
+			.where(sql`is_active = true AND is_primary = true`),
 		index("doc_series_company_idx").on(t.companyId),
 		index("doc_series_terminal_idx").on(t.terminalId),
 		index("doc_series_status_idx").on(t.status),
@@ -705,7 +706,7 @@ export const receiptTemplates = createTable(
 			.references(() => companies.id, { onDelete: "cascade" }),
 		brandName: t.text("brand_name").notNull().default("Quanby"),
 		brandSubtitle: t.text("brand_subtitle").notNull().default("POS + Accounting"),
-		documentTitle: t.text("document_title").notNull().default("Sales Invoice"),
+		documentTitle: t.text("document_title").notNull().default("Invoice"),
 		accentColor: t.text("accent_color").notNull().default("#1da1f2"),
 		footerHtml: t
 			.text("footer_html")

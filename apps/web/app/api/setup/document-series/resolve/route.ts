@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 import { and, desc, eq, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -23,7 +23,23 @@ const VALID_DOC_TYPES: SeriesDocType[] = [
 	"payment_receipt",
 ]
 
-// Resolve the primary active invoice series for a terminal and document type.
+type RawRow = Record<string, unknown>
+
+async function resolveCompanyId(userId: string): Promise<string | null> {
+	const db = createDBClient()
+	const result = await db.execute(sql`
+		SELECT COALESCE(
+			(SELECT company_id FROM users WHERE id = ${userId} LIMIT 1),
+			(SELECT id FROM companies ORDER BY created_at ASC LIMIT 1)
+		) AS company_id
+	`)
+	const rows = Array.isArray(result)
+		? (result as RawRow[])
+		: ((result as { rows?: RawRow[] }).rows ?? [])
+	return (rows[0]?.company_id as string | null) ?? null
+}
+
+// Resolve the primary active invoice series for the company and document type.
 // Used by sales posting to find the current series before issuing a number.
 export async function GET(request: NextRequest) {
 	const session = await getSession()
@@ -32,12 +48,8 @@ export async function GET(request: NextRequest) {
 	}
 
 	const { searchParams } = new URL(request.url)
-	const rawTerminalId = searchParams.get("terminalId")
 	const documentType = searchParams.get("documentType")
 
-	if (!rawTerminalId || isNaN(Number(rawTerminalId))) {
-		return NextResponse.json({ message: "terminalId is required." }, { status: 400 })
-	}
 	if (!documentType) {
 		return NextResponse.json({ message: "documentType is required." }, { status: 400 })
 	}
@@ -50,7 +62,11 @@ export async function GET(request: NextRequest) {
 
 	try {
 		const db = createDBClient()
-		const terminalId = Number(rawTerminalId)
+		const companyId = await resolveCompanyId(session.user.id)
+
+		if (!companyId) {
+			return NextResponse.json({ message: "Company not found." }, { status: 404 })
+		}
 
 		// Include exhausted series so we can return a clear 409 rather than a misleading 404.
 		// Active series take priority; exhausted series are the fallback when nothing active exists.
@@ -59,7 +75,7 @@ export async function GET(request: NextRequest) {
 			.from(documentSeries)
 			.where(
 				and(
-					eq(documentSeries.terminalId, terminalId),
+					eq(documentSeries.companyId, companyId),
 					eq(documentSeries.documentType, documentType as SeriesDocType),
 					eq(documentSeries.isPrimary, true),
 					sql`${documentSeries.status} IN ('active', 'exhausted')`
@@ -70,7 +86,7 @@ export async function GET(request: NextRequest) {
 
 		if (!series) {
 			return NextResponse.json(
-				{ message: "No active primary series found for this terminal and document type." },
+				{ message: "No active primary series found for this company and document type." },
 				{ status: 404 }
 			)
 		}

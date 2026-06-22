@@ -33,7 +33,15 @@ type DiscountStatus = DiscountOutput["status"]
 
 const APPROVAL_AMOUNT_THRESHOLD = 1000
 const APPROVAL_RATE_THRESHOLD = 0.2
-const STATUTORY_TYPES = new Set(["senior_citizen", "pwd"])
+const ALLOWED_DISCOUNT_TYPES = new Set([
+	"senior_citizen",
+	"pwd",
+	"national_athlete_coach",
+	"promo",
+	"manual",
+])
+const QUALIFIED_DISCOUNT_TYPES = new Set(["senior_citizen", "pwd", "national_athlete_coach"])
+const VAT_EXEMPT_DISCOUNT_TYPES = new Set(["senior_citizen", "pwd"])
 
 function toNumber(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
@@ -107,6 +115,7 @@ export class DiscountsService {
 
 	async create(input: CreateDiscountInput): Promise<DiscountOutput> {
 		const invoice = await this.getInvoice(input.salesInvoiceId)
+		this.validateDiscountType(input.discountType)
 		const config = await this.getDiscountConfig(invoice.companyId, input.discountType, input.discountConfigId)
 		this.validateStatutory(input.discountType, input.beneficiaryIdNo)
 
@@ -386,7 +395,7 @@ export class DiscountsService {
 				customerName: invoice.customerId ? customerMap.get(invoice.customerId)?.name ?? null : null,
 				discountConfigId: row.discountConfigId,
 				discountType: row.discountType,
-				statutoryCategory: STATUTORY_TYPES.has(row.discountType) ? row.discountType : null,
+				statutoryCategory: QUALIFIED_DISCOUNT_TYPES.has(row.discountType) ? row.discountType : null,
 				beneficiaryName: row.beneficiaryName,
 				beneficiaryIdNo: row.beneficiaryIdNo,
 				referenceNo: row.beneficiaryIdNo,
@@ -411,8 +420,14 @@ export class DiscountsService {
 	}
 
 	private validateStatutory(discountType: string, beneficiaryIdNo?: string) {
-		if (STATUTORY_TYPES.has(discountType) && !beneficiaryIdNo?.trim()) {
-			throw new BadRequestException("Statutory discounts require beneficiary ID/reference number.")
+		if (QUALIFIED_DISCOUNT_TYPES.has(discountType) && !beneficiaryIdNo?.trim()) {
+			throw new BadRequestException("Qualified discounts require beneficiary ID/reference number.")
+		}
+	}
+
+	private validateDiscountType(discountType: string) {
+		if (!ALLOWED_DISCOUNT_TYPES.has(discountType)) {
+			throw new BadRequestException("Solo Parent discount is not available in this discount module.")
 		}
 	}
 
@@ -458,7 +473,10 @@ export class DiscountsService {
 	}
 
 	private computeVatImpact(amount: number, discountType: string, isVatExempt?: boolean) {
-		if (isVatExempt || STATUTORY_TYPES.has(discountType)) {
+		if (VAT_EXEMPT_DISCOUNT_TYPES.has(discountType)) {
+			return round2(amount * 0.12)
+		}
+		if (isVatExempt && discountType !== "national_athlete_coach") {
 			return round2(amount * 0.12)
 		}
 		return 0
@@ -484,10 +502,11 @@ export class DiscountsService {
 			throw new BadRequestException("Invoice must have at least one line to apply discounts.")
 		}
 
-		const approvedDiscountRows = await tx
-			.select({ amount: salesDiscounts.amount, vatImpactAmount: salesDiscounts.vatImpactAmount })
-			.from(salesDiscounts)
-			.where(and(eq(salesDiscounts.salesInvoiceId, invoiceId), eq(salesDiscounts.approvedById, salesDiscounts.approvedById)))
+			const approvedDiscountRows: { amount: string | number | null; vatImpactAmount: string | number | null }[] =
+				await tx
+				.select({ amount: salesDiscounts.amount, vatImpactAmount: salesDiscounts.vatImpactAmount })
+				.from(salesDiscounts)
+				.where(and(eq(salesDiscounts.salesInvoiceId, invoiceId), eq(salesDiscounts.approvedById, salesDiscounts.approvedById)))
 
 		const approvedRows = approvedDiscountRows.filter(row => row.amount !== null)
 		const moduleDiscountTotal = approvedRows.reduce((sum, row) => sum + toNumber(row.amount), 0)

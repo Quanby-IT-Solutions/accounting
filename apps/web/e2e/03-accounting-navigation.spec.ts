@@ -13,8 +13,6 @@ const SETUP_ROUTES = [
 ]
 
 const OPERATION_ROUTES = [
-	"/accounting/branch-setup",
-	"/accounting/pos-terminals",
 	"/accounting/products-services",
 	"/accounting/customers",
 ]

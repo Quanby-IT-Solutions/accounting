@@ -5,9 +5,19 @@ import {
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
-import { SetupProgressPanel } from "./components/setup-progress-panel"
 
 const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/
+const ISSUING_SCOPE_OPTIONS = ["Goods", "Service", "Goods and Services"] as const
+const INVOICE_TITLE_BY_SCOPE: Record<string, string> = {
+	goods_only: "Sales Invoice",
+	services_only: "Service Invoice",
+	goods_and_services: "Invoice",
+}
+const SCOPE_LABEL_BY_VALUE: Record<string, string> = {
+	goods_only: "Goods",
+	services_only: "Service",
+	goods_and_services: "Goods and Services",
+}
 
 const records: SetupRecord[] = [
 	{
@@ -16,6 +26,9 @@ const records: SetupRecord[] = [
 		status: "Active",
 		legalName: "Quanby Demo Retail Corporation",
 		tradeName: "Quanby Demo Store",
+		logoUrl: "/quanby.png",
+		logoAlt: "Quanby Demo Store logo",
+		profileAccentColor: "#0b5fff",
 		tin: "009-761-445-000",
 		branchCode: "00000",
 		rdoCode: "RDO 043 - Pasig",
@@ -27,13 +40,12 @@ const records: SetupRecord[] = [
 		registeredPhone: "+63 2 8000 0000",
 		softwareName: "Quanby POS + Accounting",
 		softwareVersion: "1.0.0",
-		issuingScope: "Goods and Services",
 		complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
-		issuingScope: "goods_and_services",
+		issuingScope: "Goods and Services",
 		invoiceStrategy: "single_mixed",
 		dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
-		defaultGoodsInvoiceTitle: "Sales Invoice",
-		defaultServicesInvoiceTitle: "Official Receipt",
+		defaultGoodsInvoiceTitle: "Invoice",
+		defaultServicesInvoiceTitle: "Invoice",
 	},
 ]
 
@@ -49,6 +61,35 @@ function servicesTitleRequired(scope: string) {
 	return scope === "services_only" || scope === "goods_and_services"
 }
 
+function normalizeIssuingScope(scope: string) {
+	const normalized = scope.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ")
+	if (normalized === "goods" || normalized === "goods only") return "goods_only"
+	if (normalized === "service" || normalized === "services" || normalized === "services only") {
+		return "services_only"
+	}
+	return "goods_and_services"
+}
+
+function issuingScopeLabel(scope: string) {
+	return SCOPE_LABEL_BY_VALUE[normalizeIssuingScope(scope)] ?? "Goods and Services"
+}
+
+function expectedInvoiceTitle(scope: string) {
+	return INVOICE_TITLE_BY_SCOPE[normalizeIssuingScope(scope)] ?? "Invoice"
+}
+
+function deriveBirDraft(draft: SetupRecord): SetupRecord {
+	const scope = normalizeIssuingScope(String(draft.issuingScope ?? "Goods and Services"))
+	const title = expectedInvoiceTitle(scope)
+	return {
+		...draft,
+		issuingScope: issuingScopeLabel(scope),
+		invoiceStrategy: "single_mixed",
+		defaultGoodsInvoiceTitle: title,
+		defaultServicesInvoiceTitle: title,
+	}
+}
+
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	const active = rows.find(row => row.status === "Active")
 	const requiredBirFields = [
@@ -59,7 +100,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		"ptuAccreditationNo",
 	]
 	const requiredContactFields = ["businessAddress", "registeredEmail", "registeredPhone"]
-	const scope = String(active?.issuingScope ?? "")
+	const scope = normalizeIssuingScope(String(active?.issuingScope ?? ""))
 	return [
 		{
 			label: "One active taxpayer profile",
@@ -86,22 +127,21 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		{
 			label: "Issuing scope and DTI/PSIC descriptor set",
 			detail:
-				"Goods/services issuing scope, invoice strategy, and DTI/PSIC business descriptor are required for ATP and BIR Form 1906.",
+				"Goods/services issuing scope and DTI/PSIC business descriptor are required for ATP and BIR Form 1906.",
 			met: Boolean(
-				active &&
-					hasValue(active, "issuingScope") &&
-					hasValue(active, "invoiceStrategy") &&
-					hasValue(active, "dtiPsicDescriptor")
+				active && hasValue(active, "issuingScope") && hasValue(active, "dtiPsicDescriptor")
 			),
 		},
 		{
-			label: "Invoice titles match issuing scope",
+			label: "BIR invoice title matches issuing scope",
 			detail:
-				"Default goods invoice title required for goods; default services invoice title required for services.",
+				"Goods use Sales Invoice, services use Service Invoice, and combined goods/services use Invoice.",
 			met: Boolean(
 				active &&
-					(!goodsTitleRequired(scope) || hasValue(active, "defaultGoodsInvoiceTitle")) &&
-					(!servicesTitleRequired(scope) || hasValue(active, "defaultServicesInvoiceTitle"))
+				(!goodsTitleRequired(scope) ||
+					active.defaultGoodsInvoiceTitle === expectedInvoiceTitle(scope)) &&
+				(!servicesTitleRequired(scope) ||
+					active.defaultServicesInvoiceTitle === expectedInvoiceTitle(scope))
 			),
 		},
 	]
@@ -119,18 +159,27 @@ export default function CompanyProfilePage() {
 			prefix="CP"
 			records={records}
 			maxRecords={1}
-			beforeContent={<SetupProgressPanel />}
+			profileLayout
 			columns={[
 				{ key: "legalName", label: "Registered Name", subKey: "tradeName" },
+				{ key: "logoUrl", label: "Logo", subKey: "logoAlt" },
 				{ key: "tin", label: "TIN", subKey: "rdoCode" },
 				{ key: "birCertificateOfRegistrationNo", label: "BIR COR", subKey: "ptuAccreditationNo" },
 				{ key: "issuingScope", label: "Issuing Scope", subKey: "businessStyle" },
+				{ key: "defaultGoodsInvoiceTitle", label: "BIR Document", subKey: "dtiPsicDescriptor" },
 				{ key: "softwareVersion", label: "Software Version", subKey: "softwareName" },
 				{ key: "registeredEmail", label: "Contact", subKey: "registeredPhone" },
 			]}
 			fields={[
 				{ key: "legalName", label: "Registered Name", required: true },
 				{ key: "tradeName", label: "Trade Name", required: true },
+				{ key: "logoUrl", label: "Company Logo URL", placeholder: "/quanby.png" },
+				{ key: "logoAlt", label: "Logo Alt Text", placeholder: "Company logo" },
+				{
+					key: "profileAccentColor",
+					label: "Profile Accent Color",
+					placeholder: "#0b5fff",
+				},
 				{ key: "tin", label: "TIN", required: true, placeholder: "000-000-000-000" },
 				{ key: "branchCode", label: "Branch Code", required: true, placeholder: "00000" },
 				{ key: "rdoCode", label: "RDO Code", required: true },
@@ -146,28 +195,8 @@ export default function CompanyProfilePage() {
 					key: "issuingScope",
 					label: "Issuing Scope",
 					type: "select",
-					options: ["Goods Only", "Services Only", "Goods and Services"],
 					required: true,
-				},
-				{ key: "businessAddress", label: "Registered Address", type: "textarea", required: true },
-				{ key: "registeredEmail", label: "Registered Email", required: true },
-				{ key: "registeredPhone", label: "Registered Phone", required: true },
-				{ key: "softwareName", label: "Software Name", required: true },
-				{ key: "softwareVersion", label: "Software Version", required: true },
-				{ key: "complianceNotes", label: "Compliance Notes", type: "textarea" },
-				{
-					key: "issuingScope",
-					label: "Issuing Scope",
-					type: "select",
-					required: true,
-					options: ["goods_only", "services_only", "goods_and_services"] as const,
-				},
-				{
-					key: "invoiceStrategy",
-					label: "Invoice Strategy",
-					type: "select",
-					required: true,
-					options: ["single_mixed", "separate_goods_services"] as const,
+					options: ISSUING_SCOPE_OPTIONS,
 				},
 				{
 					key: "dtiPsicDescriptor",
@@ -175,8 +204,22 @@ export default function CompanyProfilePage() {
 					required: true,
 					placeholder: "e.g. Retail Trade — Computer and Related Equipment (PSIC 4741)",
 				},
-				{ key: "defaultGoodsInvoiceTitle", label: "Default Goods Invoice Title", placeholder: "Sales Invoice" },
-				{ key: "defaultServicesInvoiceTitle", label: "Default Services Invoice Title", placeholder: "Official Receipt" },
+				{
+					key: "defaultGoodsInvoiceTitle",
+					label: "Default Goods Invoice Title",
+					placeholder: "Sales Invoice or Invoice",
+				},
+				{
+					key: "defaultServicesInvoiceTitle",
+					label: "Default Services Invoice Title",
+					placeholder: "Service Invoice or Invoice",
+				},
+				{ key: "businessAddress", label: "Registered Address", type: "textarea", required: true },
+				{ key: "registeredEmail", label: "Registered Email", required: true },
+				{ key: "registeredPhone", label: "Registered Phone", required: true },
+				{ key: "softwareName", label: "Software Name", required: true },
+				{ key: "softwareVersion", label: "Software Version", required: true },
+				{ key: "complianceNotes", label: "Compliance Notes", type: "textarea" },
 			]}
 			metrics={rows => [
 				{ label: "Profiles", value: String(rows.length), detail: "Total company profile records." },
@@ -200,7 +243,16 @@ export default function CompanyProfilePage() {
 			previewSections={[
 				{
 					title: "Taxpayer Identity",
-					fields: ["legalName", "tradeName", "tin", "branchCode", "rdoCode"],
+					fields: [
+						"legalName",
+						"tradeName",
+						"logoUrl",
+						"logoAlt",
+						"profileAccentColor",
+						"tin",
+						"branchCode",
+						"rdoCode",
+					],
 				},
 				{
 					title: "BIR Registration and PTU",
@@ -218,10 +270,9 @@ export default function CompanyProfilePage() {
 					fields: ["businessAddress", "registeredEmail", "registeredPhone", "complianceNotes"],
 				},
 				{
-					title: "Issuing Scope and Invoice Setup",
+					title: "BIR Configuration",
 					fields: [
 						"issuingScope",
-						"invoiceStrategy",
 						"dtiPsicDescriptor",
 						"defaultGoodsInvoiceTitle",
 						"defaultServicesInvoiceTitle",
@@ -231,9 +282,8 @@ export default function CompanyProfilePage() {
 			validationNotes={[
 				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
 				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, email, phone, software name, and version are all required.",
-				"Issuing scope, invoice strategy, and DTI/PSIC business descriptor are required (BIR RMC 77-2024 / Form 1906).",
-				"Default goods invoice title is required when issuing scope is goods_only or goods_and_services.",
-				"Default services invoice title is required when issuing scope is services_only or goods_and_services.",
+				"BIR issuing scope and DTI/PSIC business descriptor are required.",
+				"Goods only must issue Sales Invoice; services only must issue Service Invoice; goods and services must issue Invoice.",
 				"Only one company profile can be Active at a time.",
 				"Company Profile is limited to one record. Edit the existing profile for changes.",
 				"Draft and For Review status does not trigger setup completion.",
@@ -245,10 +295,10 @@ export default function CompanyProfilePage() {
 			]}
 			seedNotes={[
 				"Seed includes one active production profile with all required fields including PTU.",
-				"Seed defaults issuing scope to goods_and_services, invoice strategy to single_mixed.",
+				"Seed defaults issuing scope to Goods and Services and automatically uses Invoice.",
 				"Seed DTI/PSIC descriptor: Retail Trade — Computer and Related Equipment (PSIC 4741).",
 				"Only one company profile is seeded and allowed in the setup workspace.",
-				"Branch identities are managed separately under Optional > Branch Setup.",
+				"Document numbering is managed separately through company-level invoice series.",
 			]}
 			linkedActions={[
 				{
@@ -262,24 +312,30 @@ export default function CompanyProfilePage() {
 					note: "VAT and non-VAT rules used by products and sales.",
 				},
 				{
-					label: "Branch Setup",
-					href: "/accounting/branch-setup",
-					note: "Branch compliance records for receipt identity.",
+					label: "Invoice Template",
+					href: "/accounting/receipt-template",
+					note: "Company-level invoice wording and preview.",
 				},
 			]}
 			defaultDraft={{
 				status: "Draft",
 				softwareName: "Quanby POS + Accounting",
 				softwareVersion: "1.0.0",
-				issuingScope: "goods_and_services",
+				logoUrl: "/quanby.png",
+				logoAlt: "Quanby Demo Store logo",
+				profileAccentColor: "#0b5fff",
+				issuingScope: "Goods and Services",
 				invoiceStrategy: "single_mixed",
-				defaultGoodsInvoiceTitle: "Sales Invoice",
-				defaultServicesInvoiceTitle: "Official Receipt",
+				defaultGoodsInvoiceTitle: "Invoice",
+				defaultServicesInvoiceTitle: "Invoice",
 			}}
 			onboardingDefaultDraft={{
 				status: "Active",
 				legalName: "Quanby Demo Retail Corporation",
 				tradeName: "Quanby Demo Store",
+				logoUrl: "/quanby.png",
+				logoAlt: "Quanby Demo Store logo",
+				profileAccentColor: "#0b5fff",
 				tin: "009-761-445-000",
 				branchCode: "00000",
 				rdoCode: "RDO 043 - Pasig",
@@ -291,13 +347,12 @@ export default function CompanyProfilePage() {
 				registeredPhone: "+63 2 8000 0000",
 				softwareName: "Quanby POS + Accounting",
 				softwareVersion: "1.0.0",
-				issuingScope: "Goods and Services",
 				complianceNotes: "Initial setup profile for receipts, BIR reports, and accounting records.",
-				issuingScope: "goods_and_services",
+				issuingScope: "Goods and Services",
 				invoiceStrategy: "single_mixed",
 				dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
-				defaultGoodsInvoiceTitle: "Sales Invoice",
-				defaultServicesInvoiceTitle: "Official Receipt",
+				defaultGoodsInvoiceTitle: "Invoice",
+				defaultServicesInvoiceTitle: "Invoice",
 			}}
 			validateDraft={(draft, rows) => {
 				const tin = String(draft.tin ?? "").trim()
@@ -310,24 +365,23 @@ export default function CompanyProfilePage() {
 					const otherActive = rows.some(row => row.status === "Active" && row.id !== draft.id)
 					if (otherActive) return "Only one company profile can be Active."
 				}
-				const scope = String(draft.issuingScope ?? "").trim()
-				const validScopes = ["goods_only", "services_only", "goods_and_services"]
-				if (scope && !validScopes.includes(scope)) {
-					return "Issuing scope must be goods_only, services_only, or goods_and_services."
+				const scope = normalizeIssuingScope(String(draft.issuingScope ?? ""))
+				const expectedTitle = expectedInvoiceTitle(scope)
+				if (
+					goodsTitleRequired(scope) &&
+					String(draft.defaultGoodsInvoiceTitle ?? "").trim() !== expectedTitle
+				) {
+					return `${expectedTitle} is required for the selected BIR issuing scope.`
 				}
-				const strategy = String(draft.invoiceStrategy ?? "").trim()
-				const validStrategies = ["single_mixed", "separate_goods_services"]
-				if (strategy && !validStrategies.includes(strategy)) {
-					return "Invoice strategy must be single_mixed or separate_goods_services."
-				}
-				if (goodsTitleRequired(scope) && !String(draft.defaultGoodsInvoiceTitle ?? "").trim()) {
-					return "Default goods invoice title is required for the selected issuing scope."
-				}
-				if (servicesTitleRequired(scope) && !String(draft.defaultServicesInvoiceTitle ?? "").trim()) {
-					return "Default services invoice title is required for the selected issuing scope."
+				if (
+					servicesTitleRequired(scope) &&
+					String(draft.defaultServicesInvoiceTitle ?? "").trim() !== expectedTitle
+				) {
+					return `${expectedTitle} is required for the selected BIR issuing scope.`
 				}
 				return null
 			}}
+			deriveDraft={deriveBirDraft}
 		/>
 	)
 }

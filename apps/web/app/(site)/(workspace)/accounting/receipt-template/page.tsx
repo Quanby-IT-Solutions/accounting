@@ -9,6 +9,11 @@ import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { Switch } from "@/core/components/ui/switch"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import {
+	birDocumentTitleForScope,
+	birTemplateTitleForScope,
+	DEFAULT_ISSUING_SCOPE,
+} from "@/core/lib/bir-document-labels"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	useReceiptTemplateQuery,
@@ -25,8 +30,8 @@ import {
 const defaultCompanyId = "quanby-company-demo"
 
 const sampleReceipt: ReceiptPreviewData = {
-	documentNo: "SI-HO-2026-000001",
-	documentLabel: "SALES INVOICE",
+	documentNo: "INV-HO-2026-000001",
+	documentLabel: "INVOICE",
 	companyId: "quanby-company-demo",
 	sellerRegisteredName: "Quanby Demo Retail Corporation",
 	sellerTradeName: "Quanby Demo Store",
@@ -44,7 +49,7 @@ const sampleReceipt: ReceiptPreviewData = {
 	atpNo: "ACC-2026-QBY-0001",
 	ptuNo: "PTU-HO-2026-0001",
 	dateIssued: "2026-01-17",
-	approvedInclusiveSeries: "SI-HO-000001 to SI-HO-999999",
+	approvedInclusiveSeries: "INV-HO-000001 to INV-HO-999999",
 	customerName: "ABC Trading Corporation",
 	customerTin: "123-456-789-000",
 	customerAddress: "Makati City, Metro Manila",
@@ -58,6 +63,23 @@ const sampleReceipt: ReceiptPreviewData = {
 	vatableSales: 1428.57,
 	outputVat: 171.43,
 	netAmount: 1600,
+}
+
+function sampleReceiptForTitle(documentTitle: string, companyId: string): ReceiptPreviewData {
+	const prefix =
+		documentTitle === "Sales Invoice" ? "SI" : documentTitle === "Service Invoice" ? "SVI" : "INV"
+
+	return {
+		...sampleReceipt,
+		documentNo: `${prefix}-2026-000001`,
+		documentLabel: documentTitle.toUpperCase(),
+		companyId,
+		approvedInclusiveSeries: `${prefix}-000001 to ${prefix}-999999`,
+		customerName: "QLegal",
+		customerTin: "000-000-000-000",
+		customerAddress: "Metro Manila, Philippines",
+		description: documentTitle === "Service Invoice" ? "QLegal Platform Fee" : "Product / Service Line",
+	}
 }
 
 function templateSnapshot(template: ReceiptTemplateSettings) {
@@ -77,6 +99,7 @@ export default function ReceiptTemplatePage() {
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [companyId, setCompanyId] = useState(defaultCompanyId)
 	const [template, setTemplate] = useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
+	const [documentTitle, setDocumentTitle] = useState(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
 	const [savedSnapshot, setSavedSnapshot] = useState(templateSnapshot(DEFAULT_RECEIPT_TEMPLATE))
 	const canAccessPage = canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])
 	const templateQuery = useReceiptTemplateQuery(companyId, !isPending && canAccessPage)
@@ -91,7 +114,7 @@ export default function ReceiptTemplatePage() {
 		const loadedTemplate = {
 			brandName: templateQuery.data.brandName,
 			brandSubtitle: templateQuery.data.brandSubtitle,
-			documentTitle: templateQuery.data.documentTitle,
+			documentTitle,
 			accentColor: templateQuery.data.accentColor,
 			footerHtml: templateQuery.data.footerHtml,
 			showVatBreakdown: templateQuery.data.showVatBreakdown,
@@ -99,20 +122,40 @@ export default function ReceiptTemplatePage() {
 		}
 		setTemplate(loadedTemplate)
 		setSavedSnapshot(templateSnapshot(loadedTemplate))
-	}, [templateQuery.data])
+	}, [documentTitle, templateQuery.data])
 
+	useEffect(() => {
+		let cancelled = false
+		fetch("/api/setup/issuing-scope", { cache: "no-store" })
+			.then(response => (response.ok ? response.json() : null))
+			.then((data: { issuingScope?: string; documentTitle?: string; companyId?: string | null } | null) => {
+				if (cancelled) return
+				const nextTitle = data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope)
+				setDocumentTitle(nextTitle)
+				setTemplate(prev => ({ ...prev, documentTitle: nextTitle }))
+				if (data?.companyId) setCompanyId(data.companyId)
+			})
+			.catch(() => {
+				if (!cancelled) setDocumentTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [])
+
+	const pageTitle = birTemplateTitleForScope(documentTitle)
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: "/accounting" },
 		{ label: "Optional", href: "/accounting?category=optional" },
-		{ label: "Invoice Template" },
+		{ label: pageTitle },
 	]
 
 	if (isPending) {
 		return (
 			<PsmsModulePage
-				title="Invoice Template"
-				description="Customize the sales invoice document used by previews and exports."
+				title={pageTitle}
+				description={`Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`}
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="text-muted-foreground bg-card rounded-lg border p-6 text-sm">
@@ -125,8 +168,8 @@ export default function ReceiptTemplatePage() {
 	if (!canAccessPage) {
 		return (
 			<PsmsModulePage
-				title="Invoice Template"
-				description="Customize the sales invoice document used by previews and exports."
+				title={pageTitle}
+				description={`Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`}
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="text-muted-foreground bg-card rounded-lg border p-8 text-sm">
@@ -144,11 +187,12 @@ export default function ReceiptTemplatePage() {
 		const savedTemplate = await updateTemplateMutation.mutateAsync({
 			companyId,
 			...template,
+			documentTitle,
 		})
 		const nextTemplate = {
 			brandName: savedTemplate.brandName,
 			brandSubtitle: savedTemplate.brandSubtitle,
-			documentTitle: savedTemplate.documentTitle,
+			documentTitle,
 			accentColor: savedTemplate.accentColor,
 			footerHtml: savedTemplate.footerHtml,
 			showVatBreakdown: savedTemplate.showVatBreakdown,
@@ -159,18 +203,19 @@ export default function ReceiptTemplatePage() {
 	}
 
 	async function handleReset() {
+		const nextTemplate = { ...DEFAULT_RECEIPT_TEMPLATE, documentTitle }
 		await updateTemplateMutation.mutateAsync({
 			companyId,
-			...DEFAULT_RECEIPT_TEMPLATE,
+			...nextTemplate,
 		})
-		setTemplate(DEFAULT_RECEIPT_TEMPLATE)
-		setSavedSnapshot(templateSnapshot(DEFAULT_RECEIPT_TEMPLATE))
+		setTemplate(nextTemplate)
+		setSavedSnapshot(templateSnapshot(nextTemplate))
 	}
 
 	return (
 		<PsmsModulePage
-			title="Invoice Template"
-			description="Customize the sales invoice document used by previews and exports."
+			title={pageTitle}
+			description={`Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
@@ -216,8 +261,9 @@ export default function ReceiptTemplatePage() {
 							<Label htmlFor="receipt-title">Document Title</Label>
 							<Input
 								id="receipt-title"
-								value={template.documentTitle}
-								onChange={event => updateTemplate({ documentTitle: event.target.value })}
+								value={documentTitle}
+								disabled
+								readOnly
 							/>
 						</div>
 						<div className="space-y-2">
@@ -301,11 +347,14 @@ export default function ReceiptTemplatePage() {
 						<div>
 							<div className="text-sm font-semibold">Live Preview</div>
 							<div className="text-muted-foreground text-xs">
-								This same invoice renders in sale previews and downloaded exports.
+								This same {documentTitle.toLowerCase()} renders in sale previews and downloaded exports.
 							</div>
 						</div>
 					</div>
-					<ReceiptDocument receipt={{ ...sampleReceipt, companyId }} template={template} />
+					<ReceiptDocument
+						receipt={sampleReceiptForTitle(documentTitle, companyId)}
+						template={{ ...template, documentTitle }}
+					/>
 				</section>
 			</div>
 		</PsmsModulePage>

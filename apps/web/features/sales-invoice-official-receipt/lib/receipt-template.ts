@@ -49,7 +49,7 @@ export const RECEIPT_TEMPLATE_STORAGE_KEY = "quanby:v1:receipt-template"
 export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateSettings = {
 	brandName: "Quanby",
 	brandSubtitle: "POS + Accounting",
-	documentTitle: "Sales Invoice",
+	documentTitle: "Invoice",
 	accentColor: "#1da1f2",
 	footerHtml:
 		"<p>This invoice is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",

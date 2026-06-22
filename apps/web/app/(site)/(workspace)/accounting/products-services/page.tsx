@@ -46,72 +46,15 @@ async function archiveItem(record: SetupRecord): Promise<string | null> {
 
 const records: SetupRecord[] = [
 	{
-		id: "product-demo",
+		id: "qlegal-platform-fee",
 		referenceNo: "PS-2026-0001",
 		status: "Active",
-		sku: "SKU-DEMO",
-		barcode: "480000000001",
-		name: "VATable Retail Item",
-		description: "Sample VATable product or service",
-		type: "Product",
-		unit: "each",
-		unitPrice: "1250.00",
-		cost: "650.00",
-		taxCode: "VAT12 - VAT 12%",
-		salesAccount: "4000 - Sales Revenue",
-		inventoryAccount: "1300 - Inventory",
-		cogsAccount: "5000 - Cost of Sales",
-		discountable: "Yes",
-		notes: "Default VATable item used by seeded sales.",
-	},
-	{
-		id: "product-exempt",
-		referenceNo: "PS-2026-0002",
-		status: "Active",
-		sku: "SKU-EXEMPT",
-		barcode: "480000000002",
-		name: "VAT-exempt Medicine",
-		description: "VAT-exempt demonstration item",
-		type: "Product",
-		unit: "box",
-		unitPrice: "850.00",
-		cost: "420.00",
-		taxCode: "VATEX - VAT Exempt",
-		salesAccount: "4000 - Sales Revenue",
-		inventoryAccount: "1300 - Inventory",
-		cogsAccount: "5000 - Cost of Sales",
-		discountable: "Yes",
-		notes: "Feeds exempt sales reporting.",
-	},
-	{
-		id: "service-zero",
-		referenceNo: "PS-2026-0003",
-		status: "Active",
-		sku: "SVC-ZERO",
-		barcode: "SVC-ZERO",
-		name: "Zero-rated Export Service",
-		description: "Zero-rated service revenue sample",
+		sku: "QLEGAL-PLATFORM-FEE",
+		barcode: "QLEGAL-PLATFORM-FEE",
+		name: "QLegal Platform Fee",
+		description: "Platform access and service fee for the QLegal platform.",
 		type: "Service",
-		unit: "package",
-		unitPrice: "5000.00",
-		cost: "0.00",
-		taxCode: "ZERO - Zero Rated",
-		salesAccount: "4010 - Service Revenue",
-		inventoryAccount: "",
-		cogsAccount: "",
-		discountable: "No",
-		notes: "Service example for zero-rated sales.",
-	},
-	{
-		id: "service-setup",
-		referenceNo: "PS-2026-0004",
-		status: "Active",
-		sku: "SVC-SETUP",
-		barcode: "SVC-SETUP",
-		name: "Implementation Setup Fee",
-		description: "Professional setup and onboarding service",
-		type: "Service",
-		unit: "engagement",
+		unit: "month",
 		unitPrice: "25000.00",
 		cost: "0.00",
 		taxCode: "VAT12 - VAT 12%",
@@ -119,45 +62,7 @@ const records: SetupRecord[] = [
 		inventoryAccount: "",
 		cogsAccount: "",
 		discountable: "No",
-		notes: "Review service-account mapping before production use.",
-	},
-	{
-		id: "fee-late",
-		referenceNo: "PS-2026-0005",
-		status: "For Review",
-		sku: "FEE-LATE",
-		barcode: "FEE-LATE",
-		name: "Late Payment Fee",
-		description: "Administrative fee sample",
-		type: "Fee",
-		unit: "charge",
-		unitPrice: "250.00",
-		cost: "0.00",
-		taxCode: "NONVAT - Non-VAT",
-		salesAccount: "4010 - Service Revenue",
-		inventoryAccount: "",
-		cogsAccount: "",
-		discountable: "No",
-		notes: "Fee example for scope validation.",
-	},
-	{
-		id: "product-training",
-		referenceNo: "PS-2026-0006",
-		status: "Archived",
-		sku: "SKU-TRAIN",
-		barcode: "480000000003",
-		name: "Training Item",
-		description: "Inactive sample item for form/status testing",
-		type: "Product",
-		unit: "each",
-		unitPrice: "100.00",
-		cost: "20.00",
-		taxCode: "NONVAT - Non-VAT",
-		salesAccount: "4000 - Sales Revenue",
-		inventoryAccount: "1300 - Inventory",
-		cogsAccount: "5000 - Cost of Sales",
-		discountable: "Yes",
-		notes: "Archived training product.",
+		notes: "Service invoice line for QLegal platform billing.",
 	},
 ]
 
@@ -225,7 +130,23 @@ export default function ProductsServicesPage() {
 		setAccountOptions(data.accounts ?? [])
 		setIssuingScope(data.issuingScope ?? "goods_and_services")
 		setAllowedItemTypes(data.allowedItemTypes?.filter(isItemType) ?? ALL_ITEM_TYPES)
-		return data.records ?? []
+		const loaded = data.records ?? []
+		const qlegalItems = loaded.filter(record => record.sku === "QLEGAL-PLATFORM-FEE")
+		if (qlegalItems.length > 0) return qlegalItems
+
+		const qlegalRecord = records[0]
+		if (qlegalRecord) {
+			await saveItem(qlegalRecord, "create")
+			const res2 = await fetch("/api/v1/products-services")
+			if (res2.ok) {
+				const data2 = (await res2.json()) as ItemsResponse
+				const reloaded = (data2.records ?? []).filter(
+					record => record.sku === "QLEGAL-PLATFORM-FEE"
+				)
+				if (reloaded.length > 0) return reloaded
+			}
+		}
+		return records
 	}, [])
 
 	return (
@@ -322,9 +243,9 @@ export default function ProductsServicesPage() {
 				"Blocked archive attempts for items referenced by open transactions.",
 			]}
 			seedNotes={[
-				"Seed includes VATable, exempt, zero-rated, service, and archived training records.",
-				"Seed Products include inventory and COGS; seeded Services rely on sales and tax mappings only.",
-				"Seed items are mapped to the seeded Chart of Accounts.",
+				"Seed includes the QLegal Platform Fee as the active service invoice item.",
+				"QLegal service billing uses sales and tax mappings only; inventory and COGS are not required.",
+				"Seed item is mapped to Service Revenue and VAT 12%.",
 			]}
 			linkedActions={[
 				{
@@ -355,10 +276,10 @@ export default function ProductsServicesPage() {
 			defaultDraft={{
 				status: "Draft",
 				type: defaultTypeForScope(issuingScope),
-				unit: "each",
+				unit: "month",
 				unitPrice: "0.00",
 				cost: "0.00",
-				discountable: "Yes",
+				discountable: "No",
 			}}
 			validateDraft={(draft, rows) => {
 				const duplicate = rows.some(

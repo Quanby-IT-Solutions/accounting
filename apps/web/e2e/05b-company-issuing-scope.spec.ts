@@ -46,8 +46,16 @@ async function waitForPageReady(page: Page) {
 	await expect(page.getByRole("heading", { name: /Company Profile/i })).toBeVisible({
 		timeout: 20_000,
 	})
-	// "Registered Name" is always the first field in the form (both onboarding and workspace modes)
+	// "Registered Name" appears in the profile layout and edit form.
 	await expect(page.getByText("Registered Name").first()).toBeVisible({ timeout: 15_000 })
+}
+
+async function openCompanyProfileForm(page: Page) {
+	const editProfile = page.getByRole("button", { name: "Edit Profile" })
+	if ((await editProfile.count()) > 0) {
+		await editProfile.click()
+		await expect(page.getByRole("dialog")).toBeVisible({ timeout: 10_000 })
+	}
 }
 
 async function expectNoRuntimeFailure(page: Page) {
@@ -73,19 +81,17 @@ test.describe("company profile page — onboarding mode", () => {
 		await waitForPageReady(page)
 	})
 
-	// ── Requirements panel ────────────────────────────────────────────────────
+	// ── BIR configuration panel ───────────────────────────────────────────────
 
-	test("requirements panel shows Issuing Scope and DTI/PSIC check", async ({ page }) => {
-		await expect(
-			page.getByText(/Issuing scope and DTI\/PSIC descriptor set/i).first(),
-		).toBeVisible({ timeout: 15_000 })
+	test("page shows BIR configuration section", async ({ page }) => {
+		await expect(page.getByText("BIR Configuration").first()).toBeVisible({
+			timeout: 15_000,
+		})
 		await expectNoRuntimeFailure(page)
 	})
 
-	test("requirements panel shows invoice titles match issuing scope check", async ({ page }) => {
-		await expect(
-			page.getByText(/Invoice titles match issuing scope/i).first(),
-		).toBeVisible({ timeout: 15_000 })
+	test("page does not show removed setup completion container", async ({ page }) => {
+		await expect(page.getByText("Setup Completion")).toHaveCount(0)
 		await expectNoRuntimeFailure(page)
 	})
 
@@ -96,8 +102,8 @@ test.describe("company profile page — onboarding mode", () => {
 		await expectNoRuntimeFailure(page)
 	})
 
-	test("page shows Invoice Strategy field label", async ({ page }) => {
-		await expect(page.getByText("Invoice Strategy").first()).toBeVisible({ timeout: 10_000 })
+	test("page does not show manual Invoice Strategy field", async ({ page }) => {
+		await expect(page.getByText("Invoice Strategy")).toHaveCount(0)
 		await expectNoRuntimeFailure(page)
 	})
 
@@ -122,33 +128,78 @@ test.describe("company profile page — onboarding mode", () => {
 
 	// ── Form field pre-filled values ──────────────────────────────────────────
 
-	test("Issuing Scope select pre-filled with goods_and_services", async ({ page }) => {
+	test("Issuing Scope select pre-filled with Goods and Services", async ({ page }) => {
+		await openCompanyProfileForm(page)
 		const select = page.getByLabel(/^Issuing Scope/i).first()
-		await expect(select).toHaveValue("goods_and_services", { timeout: 10_000 })
+		await expect(select).toHaveValue("Goods and Services", { timeout: 10_000 })
 		await expectNoRuntimeFailure(page)
 	})
 
-	test("Invoice Strategy select pre-filled with single_mixed", async ({ page }) => {
-		const select = page.getByLabel(/^Invoice Strategy/i).first()
-		await expect(select).toHaveValue("single_mixed", { timeout: 10_000 })
+	test("Issuing Scope dropdown shows readable BIR options", async ({ page }) => {
+		await openCompanyProfileForm(page)
+		const select = page.getByLabel(/^Issuing Scope/i).first()
+		const options = await select.evaluate((element: HTMLSelectElement) =>
+			Array.from(element.options).map(option => option.textContent?.trim())
+		)
+		expect(options).toEqual(expect.arrayContaining(["Goods", "Service", "Goods and Services"]))
+		expect(options).not.toContain("goods_only")
+		expect(options).not.toContain("services_only")
+		expect(options).not.toContain("goods_and_services")
 		await expectNoRuntimeFailure(page)
 	})
 
 	test("DTI/PSIC descriptor input pre-filled with PSIC 4741 text", async ({ page }) => {
+		await openCompanyProfileForm(page)
 		const input = page.getByLabel(/DTI\/PSIC/i).first()
 		await expect(input).toHaveValue(/PSIC 4741/, { timeout: 10_000 })
 		await expectNoRuntimeFailure(page)
 	})
 
-	test("Default Goods Invoice Title input pre-filled with Sales Invoice", async ({ page }) => {
+	test("Default Goods Invoice Title input pre-filled with Invoice", async ({ page }) => {
+		await openCompanyProfileForm(page)
 		const input = page.getByLabel(/Default Goods Invoice Title/i).first()
-		await expect(input).toHaveValue("Sales Invoice", { timeout: 10_000 })
+		await expect(input).toHaveValue("Invoice", { timeout: 10_000 })
 		await expectNoRuntimeFailure(page)
 	})
 
-	test("Default Services Invoice Title input pre-filled with Official Receipt", async ({ page }) => {
+	test("Default Services Invoice Title input pre-filled with Invoice", async ({ page }) => {
+		await openCompanyProfileForm(page)
 		const input = page.getByLabel(/Default Services Invoice Title/i).first()
-		await expect(input).toHaveValue("Official Receipt", { timeout: 10_000 })
+		await expect(input).toHaveValue("Invoice", { timeout: 10_000 })
+		await expectNoRuntimeFailure(page)
+	})
+
+	test("Goods issuing scope automatically uses Sales Invoice", async ({ page }) => {
+		await openCompanyProfileForm(page)
+		await page
+			.getByLabel(/^Issuing Scope/i)
+			.first()
+			.selectOption("Goods")
+		await expect(page.getByLabel(/Default Goods Invoice Title/i).first()).toHaveValue(
+			"Sales Invoice",
+			{ timeout: 10_000 }
+		)
+		await expect(page.getByLabel(/Default Services Invoice Title/i).first()).toHaveValue(
+			"Sales Invoice",
+			{ timeout: 10_000 }
+		)
+		await expectNoRuntimeFailure(page)
+	})
+
+	test("Service issuing scope automatically uses Service Invoice", async ({ page }) => {
+		await openCompanyProfileForm(page)
+		await page
+			.getByLabel(/^Issuing Scope/i)
+			.first()
+			.selectOption("Service")
+		await expect(page.getByLabel(/Default Goods Invoice Title/i).first()).toHaveValue(
+			"Service Invoice",
+			{ timeout: 10_000 }
+		)
+		await expect(page.getByLabel(/Default Services Invoice Title/i).first()).toHaveValue(
+			"Service Invoice",
+			{ timeout: 10_000 }
+		)
 		await expectNoRuntimeFailure(page)
 	})
 

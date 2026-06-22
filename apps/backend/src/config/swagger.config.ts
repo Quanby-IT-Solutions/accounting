@@ -20,7 +20,11 @@ async function generateOpenAPIDocument(version: VersionKey) {
 		schemaConverters: [new ZodToJsonSchemaConverter()],
 	})
 
-	const versionContract = API_VERSIONS[version].contract
+	const versionConfig = API_VERSIONS[version]
+	if (!versionConfig) {
+		throw new Error(`API version ${version} is not registered.`)
+	}
+	const versionContract = versionConfig.contract as Parameters<typeof generator.generate>[0]
 
 	return generator.generate(versionContract, {
 		info: {

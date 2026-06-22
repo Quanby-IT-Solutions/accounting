@@ -590,7 +590,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 				accountName: "Sales Discounts",
 				accountClass: "Expense",
 				normalBalance: "Debit",
-				postingUse: "SC, PWD, Solo Parent, promo discounts",
+				postingUse: "SC, PWD, National Athlete/Coach, promo discounts",
 				taxMapping: "Discount VAT impact",
 				activeFlag: "Yes",
 				notes: "Requires final accountant review for statutory discounts.",
@@ -1095,7 +1095,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 			row("RT-2026-0001", "Active", {
 				brandName: "Quanby",
 				brandSubtitle: "POS + Accounting",
-				documentTitle: "Sales Invoice",
+				documentTitle: "Invoice",
 				accentColor: "#1da1f2",
 				showVatBreakdown: "Yes",
 				showDraftBadge: "Yes",
@@ -1185,7 +1185,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		prefix: "DISC",
 		category: "Sales",
 		description:
-			"Apply Senior Citizen, PWD, Solo Parent, National Athletes and Coaches, promo, and manual discounts with ID capture.",
+			"Apply Senior Citizen, PWD, National Athletes and Coaches, promo, and manual discounts with ID capture.",
 		coverage: "new",
 		accessCapability: "sales.discounts",
 		capabilities: ["Discount ID capture", "VAT impact", "Discount reports"],
@@ -1236,15 +1236,15 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 				notes: "PWD booklet number captured.",
 			}),
 			row("DISC-2026-0003", "Posted", {
-				discountType: "Solo Parent",
+				discountType: "National Athlete / Coach",
 				beneficiary: "Ana Lim",
-				idNo: "SP-QC-88021",
+				idNo: "PNSTM-2026-88021",
 				orSiNo: "SI-CEB-2026-000004",
 				gross: "640.00",
 				vatAdjustment: "0.00",
-				discountAmount: "64.00",
+				discountAmount: "128.00",
 				approval: "Cashier validation",
-				notes: "Solo Parent discount report ready.",
+				notes: "National Athlete/Coach discount report ready.",
 			}),
 			row("DISC-2026-0004", "Draft", {
 				discountType: "National Athlete / Coach",
@@ -2189,7 +2189,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 				receiptRange: "Discounted receipts",
 				totals: "579.79",
 				generatedBy: "Erika Accountant",
-				outputStatus: "SC/PWD/Solo Parent/NA split",
+				outputStatus: "SC/PWD/NA split",
 				notes: "Statutory and promo discounts separated.",
 			}),
 			row("BIR-2026-0006", "Generated", {
@@ -2508,6 +2508,7 @@ export function getAccountingCategoryBySlug(slug: string | null | undefined) {
 }
 
 export function getAccountingModulesByCategory() {
+	const hiddenModuleSlugs = new Set(["branch-setup", "pos-terminals"])
 	const categories: Record<AccountingModuleCategory, AccountingModuleDefinition[]> = {
 		"Setup": [],
 		"Optional": [],
@@ -2518,6 +2519,7 @@ export function getAccountingModulesByCategory() {
 	}
 
 	for (const module of ACCOUNTING_MODULES) {
+		if (hiddenModuleSlugs.has(module.slug)) continue
 		categories[module.category].push(module)
 	}
 

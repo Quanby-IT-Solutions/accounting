@@ -20,17 +20,17 @@ test.beforeEach(async ({ page }) => {
 test("direct route load shows customer records and key UI elements", async ({ page }) => {
 	await expect(page.getByRole("button", { name: "Add Customer" })).toBeVisible()
 	await expect(page.locator("tbody tr")).not.toHaveCount(0)
-	await expect(page.locator("tbody").getByText("Walk-in Customer")).toBeVisible()
-	await expect(page.locator("tbody").getByText("Juan dela Cruz")).toBeVisible()
-	await expect(page.locator("tbody").getByText("ABC Trading Corporation")).toBeVisible()
+	await expect(page.locator("tbody").getByText("QLegal", { exact: true })).toBeVisible()
+	await expect(page.locator("tbody").getByText("QLEGAL", { exact: true })).toBeVisible()
+	await expect(page.locator("tbody").getByText("Good Standing")).toBeVisible()
 })
 
-test("setup completeness checks are displayed", async ({ page }) => {
-	await expect(page.getByText("Setup Completion")).toBeVisible()
-	await expect(page.getByText("Protected walk-in customer", { exact: true })).toBeVisible()
-	await expect(page.getByText("Active sellable customers")).toBeVisible()
-	await expect(page.getByText("Required customer details")).toBeVisible()
-	await expect(page.getByText("Credit control assigned")).toBeVisible()
+test("removed setup completion container is not displayed", async ({ page }) => {
+	await expect(page.getByText("Setup Completion")).toHaveCount(0)
+	await expect(page.getByText("Protected walk-in customer", { exact: true })).toHaveCount(0)
+	await expect(page.getByText("Active sellable customers")).toHaveCount(0)
+	await expect(page.getByText("Required customer details")).toHaveCount(0)
+	await expect(page.getByText("Credit control assigned")).toHaveCount(0)
 })
 
 test("required fields validation blocks save without customer number", async ({ page }) => {
@@ -90,25 +90,16 @@ test("negative credit limit validation blocks save", async ({ page }) => {
 	await expect(page.getByText("Credit limit cannot be negative.")).toBeVisible()
 })
 
-test("protected walk-in customer cannot be archived", async ({ page }) => {
-	const row = page.locator("tbody tr").filter({ hasText: "Walk-in Customer" })
-	await row.getByRole("button").click()
-	await page.getByRole("menuitem", { name: "Archive" }).click()
-	await expect(page.getByText("Protected walk-in customer cannot be archived.").first()).toBeVisible()
-})
-
 test("status filter tabs show correct subsets", async ({ page }) => {
 	await page.getByRole("button", { name: "Active", exact: true }).click()
-	await expect(page.locator("tbody").getByText("Walk-in Customer")).toBeVisible()
-	await expect(page.getByText("Closed Company Ltd.")).toHaveCount(0)
+	await expect(page.locator("tbody").getByText("QLegal", { exact: true })).toBeVisible()
 
 	await page.getByRole("button", { name: "Archived", exact: true }).click()
-	await expect(page.getByText("Closed Company Ltd.")).toBeVisible()
-	await expect(page.locator("tbody").getByText("Walk-in Customer")).toHaveCount(0)
+	await expect(page.locator("tbody").getByText("QLegal", { exact: true })).toHaveCount(0)
 })
 
 test("view dialog shows all sections and customer details", async ({ page }) => {
-	const row = page.locator("tbody tr").filter({ hasText: "ABC Trading Corporation" })
+	const row = page.locator("tbody tr").filter({ hasText: "QLegal" })
 	await row.getByRole("button").click()
 	await page.getByRole("menuitem", { name: "View" }).click()
 
@@ -116,28 +107,21 @@ test("view dialog shows all sections and customer details", async ({ page }) => 
 	await expect(page.getByText("Customer Identity")).toBeVisible()
 	await expect(page.getByText("Contact")).toBeVisible()
 	await expect(page.getByText("Receivable Controls")).toBeVisible()
-	await expect(page.getByRole("dialog").getByText("CUST-CORP-001")).toBeVisible()
+	await expect(page.getByRole("dialog").getByText("QLEGAL", { exact: true })).toBeVisible()
 	await expect(page.getByRole("dialog").getByText("Good Standing")).toBeVisible()
 })
 
 test("search filters customers by name and customer number", async ({ page }) => {
-	await page.getByPlaceholder(/search/i).fill("Juan")
-	await expect(page.getByText("Juan dela Cruz")).toBeVisible()
-	await expect(page.getByText("ABC Trading Corporation")).toHaveCount(0)
+	await page.getByPlaceholder(/search/i).fill("QLegal")
+	await expect(page.getByText("QLegal", { exact: true })).toBeVisible()
 
-	await page.getByPlaceholder(/search/i).fill("CUST-GOVT-001")
-	await expect(page.getByText("Department of Finance")).toBeVisible()
-	await expect(page.getByText("Juan dela Cruz")).toHaveCount(0)
+	await page.getByPlaceholder(/search/i).fill("Missing customer")
+	await expect(page.getByText("QLegal", { exact: true })).toHaveCount(0)
 })
 
-test("blocked customer is visible in the customer list", async ({ page }) => {
-	await expect(page.getByText("XYZ Enterprises Inc.")).toBeVisible()
-	await expect(page.locator("tbody").getByText("Blocked")).toBeVisible()
-})
-
-test("watchlist customer is visible in the customer list", async ({ page }) => {
-	await expect(page.getByText("Maria Santos")).toBeVisible()
-	await expect(page.locator("tbody").getByText("Watchlist")).toBeVisible()
+test("QLegal customer is visible in the customer list", async ({ page }) => {
+	await expect(page.getByText("QLegal", { exact: true })).toBeVisible()
+	await expect(page.locator("tbody").getByText("Good Standing")).toBeVisible()
 })
 
 test("linked action navigates to Sales Invoice", async ({ page }) => {
@@ -146,6 +130,6 @@ test("linked action navigates to Sales Invoice", async ({ page }) => {
 })
 
 test("credit limit column displays currency format", async ({ page }) => {
-	const row = page.locator("tbody tr").filter({ hasText: "ABC Trading Corporation" })
+	const row = page.locator("tbody tr").filter({ hasText: "QLegal" })
 	await expect(row.getByText(/150,000/)).toBeVisible()
 })

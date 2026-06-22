@@ -102,11 +102,13 @@ export type SetupModulePageProps = {
 	seedNotes: readonly string[]
 	linkedActions?: readonly { label: string; href: string; note: string }[]
 	beforeContent?: ReactNode
+	profileLayout?: boolean
 	showOnboardingRecords?: boolean
 	defaultDraft?: Partial<SetupRecord>
 	onboardingDefaultDraft?: Partial<SetupRecord>
 	maxRecords?: number
 	validateDraft?: (draft: SetupRecord, rows: SetupRecord[]) => string | null
+	deriveDraft?: (draft: SetupRecord, changedKey?: string) => SetupRecord
 	canArchive?: (record: SetupRecord, rows: SetupRecord[]) => string | null
 	initialLoad?: () => Promise<SetupRecord[]>
 	onSave?: (draft: SetupRecord, mode: "create" | "edit") => Promise<string | null>
@@ -207,24 +209,6 @@ function MetricIcon({ index }: { index: number }) {
 	return <HugeiconsIcon icon={icon} className="size-5" />
 }
 
-function MiniChecklist({ title, items }: { title: string; items: readonly string[] }) {
-	return (
-		<div className="rounded-lg border bg-white p-4">
-			<h3 className="text-sm font-semibold">{title}</h3>
-			<div className="mt-3 space-y-2">
-				{items.map(item => (
-					<div key={item} className="flex items-start gap-2 text-sm">
-						<span className="bg-primary/10 text-primary mt-0.5 flex size-5 items-center justify-center rounded-full">
-							<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-3.5" />
-						</span>
-						<span className="text-muted-foreground">{item}</span>
-					</div>
-				))}
-			</div>
-		</div>
-	)
-}
-
 export function SetupModulePage({
 	title,
 	shortTitle,
@@ -239,16 +223,15 @@ export function SetupModulePage({
 	metrics,
 	requirements,
 	previewSections,
-	validationNotes,
-	auditEvents,
-	seedNotes,
 	linkedActions = [],
 	beforeContent,
+	profileLayout = false,
 	showOnboardingRecords = false,
 	defaultDraft,
 	onboardingDefaultDraft,
 	maxRecords,
 	validateDraft,
+	deriveDraft,
 	canArchive,
 	initialLoad,
 	onSave,
@@ -272,7 +255,9 @@ export function SetupModulePage({
 		type: "archive" | "restore"
 		record: SetupRecord
 	} | null>(null)
-	const [draft, setDraft] = useState<SetupRecord>(() => makeDraft(fields, draftDefaults))
+	const [draft, setDraft] = useState<SetupRecord>(() =>
+		deriveDraft ? deriveDraft(makeDraft(fields, draftDefaults)) : makeDraft(fields, draftDefaults)
+	)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [rowActionError, setRowActionError] = useState<string | null>(null)
 	const [isCompletingSetup, setIsCompletingSetup] = useState(false)
@@ -313,6 +298,11 @@ export function SetupModulePage({
 	const nextStep =
 		activeStepIndex < SETUP_FLOW_STEPS.length - 1 ? SETUP_FLOW_STEPS[activeStepIndex + 1] : null
 	const canCreateRecord = maxRecords === undefined || rows.length < maxRecords
+	const profileRecord = rows.find(row => row.status === "Active") ?? rows[0]
+	const fieldByKey = useMemo(
+		() => new Map(fields.map(field => [field.key, field] as const)),
+		[fields]
+	)
 	const maxRecordsMessage =
 		maxRecords === 1
 			? `${shortTitle} is limited to one record. Edit the existing profile instead.`
@@ -333,9 +323,22 @@ export function SetupModulePage({
 	}, [])
 
 	function resetDraft() {
-		setDraft(makeDraft(fields, draftDefaults))
+		setDraft(
+			deriveDraft ? deriveDraft(makeDraft(fields, draftDefaults)) : makeDraft(fields, draftDefaults)
+		)
 		setSelectedRecord(null)
 		setFormError(null)
+	}
+
+	function updateDraftValue(key: string, value: string) {
+		setDraft(current => {
+			const next = { ...current, [key]: value }
+			return deriveDraft ? deriveDraft(next, key) : next
+		})
+	}
+
+	function fieldLabel(key: string) {
+		return fieldByKey.get(key)?.label ?? key
 	}
 
 	function openCreate() {
@@ -349,14 +352,14 @@ export function SetupModulePage({
 
 	function openEdit(record: SetupRecord) {
 		setSelectedRecord(record)
-		setDraft({ ...record })
+		setDraft(deriveDraft ? deriveDraft({ ...record }) : { ...record })
 		setFormError(null)
 		setDialogMode("edit")
 	}
 
 	function openView(record: SetupRecord) {
 		setSelectedRecord(record)
-		setDraft({ ...record })
+		setDraft(deriveDraft ? deriveDraft({ ...record }) : { ...record })
 		setFormError(null)
 		setDialogMode("view")
 	}
@@ -446,7 +449,12 @@ export function SetupModulePage({
 			return true
 		}
 
-		const validationError = validateRequiredFields(draft)
+		const nextDraft = deriveDraft ? deriveDraft(draft) : draft
+		if (nextDraft !== draft) {
+			setDraft(nextDraft)
+		}
+
+		const validationError = validateRequiredFields(nextDraft)
 		if (validationError) {
 			setFormError(validationError)
 			return false
@@ -461,7 +469,7 @@ export function SetupModulePage({
 		if (onSave && !isOnboarding) {
 			setIsSaving(true)
 			try {
-				const error = await onSave(draft, dialogMode === "edit" ? "edit" : "create")
+				const error = await onSave(nextDraft, dialogMode === "edit" ? "edit" : "create")
 				if (error) {
 					setFormError(error)
 					return false
@@ -483,7 +491,7 @@ export function SetupModulePage({
 							row.id === selectedRecord.id
 								? {
 										...row,
-										...draft,
+										...nextDraft,
 										id: selectedRecord.id,
 										referenceNo: selectedRecord.referenceNo,
 									}
@@ -493,7 +501,12 @@ export function SetupModulePage({
 				} else {
 					const referenceNo = nextReference(prefix, rows)
 					setRows(current => [
-						{ ...draft, id: crypto.randomUUID(), referenceNo, status: draft.status || "Draft" },
+						{
+							...nextDraft,
+							id: crypto.randomUUID(),
+							referenceNo,
+							status: nextDraft.status || "Draft",
+						},
 						...current,
 					])
 				}
@@ -503,7 +516,12 @@ export function SetupModulePage({
 				setRows(current =>
 					current.map(row =>
 						row.id === selectedRecord.id
-							? { ...row, ...draft, id: selectedRecord.id, referenceNo: selectedRecord.referenceNo }
+							? {
+									...row,
+									...nextDraft,
+									id: selectedRecord.id,
+									referenceNo: selectedRecord.referenceNo,
+								}
 							: row
 					)
 				)
@@ -512,9 +530,10 @@ export function SetupModulePage({
 				setRows(current => [
 					{
 						...draft,
+						...nextDraft,
 						id: crypto.randomUUID(),
 						referenceNo,
-						status: draft.status || "Draft",
+						status: nextDraft.status || "Draft",
 					},
 					...current,
 				])
@@ -711,16 +730,10 @@ export function SetupModulePage({
 										{description}
 									</p>
 								</div>
-								<div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-950">
-									<div className="text-slate-500">Completion checks</div>
-									<div className="mt-1 text-xl font-semibold">
-										{completedRequirements}/{requirementItems.length}
-									</div>
-								</div>
 							</div>
 						</div>
 
-						<div className="grid gap-6 p-5 md:p-7 lg:grid-cols-[minmax(0,1fr)_18rem]">
+						<div className="p-5 md:p-7">
 							<div className="grid gap-4 sm:grid-cols-2">
 								{fields.map(field => (
 									<div
@@ -739,12 +752,7 @@ export function SetupModulePage({
 												id={`onboarding-${shortTitle}-${field.key}`}
 												value={draft[field.key] ?? ""}
 												placeholder={field.placeholder}
-												onChange={event =>
-													setDraft(current => ({
-														...current,
-														[field.key]: event.target.value,
-													}))
-												}
+												onChange={event => updateDraftValue(field.key, event.target.value)}
 												className="mt-1 min-h-20 rounded-2xl border-slate-200 bg-white! text-slate-950! placeholder:text-slate-400"
 											/>
 										) : field.type === "select" ? (
@@ -796,9 +804,7 @@ export function SetupModulePage({
 									<select
 										id={`onboarding-${shortTitle}-status`}
 										value={draft.status}
-										onChange={event =>
-											setDraft(current => ({ ...current, status: event.target.value }))
-										}
+										onChange={event => updateDraftValue("status", event.target.value)}
 										className="mt-1 h-10 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm text-slate-950"
 									>
 										{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (
@@ -809,39 +815,6 @@ export function SetupModulePage({
 									</select>
 								</div>
 							</div>
-
-							<aside className="space-y-3">
-								<div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-slate-950">
-									<h2 className="text-sm font-semibold">This step is complete when</h2>
-									<div className="mt-3 space-y-3">
-										{requirementItems.map(requirement => (
-											<div key={requirement.label} className="flex gap-2">
-												<span
-													className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full ${
-														requirement.met
-															? "bg-emerald-100 text-emerald-700"
-															: "bg-amber-100 text-amber-800"
-													}`}
-												>
-													<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-3.5" />
-												</span>
-												<div>
-													<div className="text-sm font-medium">{requirement.label}</div>
-													<div className="text-xs text-slate-600">{requirement.detail}</div>
-												</div>
-											</div>
-										))}
-									</div>
-								</div>
-								<div className="rounded-2xl border border-slate-200 bg-white p-4 text-slate-950">
-									<h2 className="text-sm font-semibold">Validation</h2>
-									<ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-600">
-										{validationNotes.slice(0, 3).map(note => (
-											<li key={note}>{note}</li>
-										))}
-									</ul>
-								</div>
-							</aside>
 						</div>
 
 						{showOnboardingRecords ? (
@@ -971,196 +944,285 @@ export function SetupModulePage({
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">{category}</Badge>
 					<Badge variant="outline">{rows.length} records</Badge>
-					<Badge variant="outline">
-						{completedRequirements}/{requirementItems.length} required checks
-					</Badge>
 				</div>
 			}
 		>
 			<div className="space-y-4">
 				{beforeContent}
 
-				<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-					{metricCards.map((metric, index) => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={metric.value}
-							tooltipText={metric.detail}
-							icon={metric.icon ?? <MetricIcon index={index} />}
-						/>
-					))}
-				</div>
-
-				<div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-					<div className="rounded-lg border bg-white p-4">
-						<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-							<div className="overflow-x-auto">
-								<div className="flex min-w-max gap-2 sm:min-w-0 sm:flex-wrap">
-									{DEFAULT_STATUSES.map(status => (
-										<Button
-											key={status}
-											type="button"
-											variant={statusFilter === status ? "default" : "outline"}
-											size="sm"
-											onClick={() => {
-												setStatusFilter(status)
-												setPage(1)
-											}}
-										>
-											{status}
-										</Button>
-									))}
-								</div>
-							</div>
-							<div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
-								<div className="relative w-full lg:w-80">
-									<HugeiconsIcon
-										icon={Search01Icon}
-										className="text-muted-foreground absolute top-2.5 left-3 size-4"
-									/>
-									<Input
-										value={search}
-										onChange={event => {
-											setSearch(event.target.value)
-											setPage(1)
+				{profileLayout && profileRecord ? (
+					<section className="overflow-hidden rounded-lg border bg-white">
+						<div className="border-b bg-slate-50 px-5 py-5">
+							<div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+								<div className="flex min-w-0 items-start gap-4">
+									<div
+										className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white text-2xl font-bold text-slate-950 shadow-sm"
+										style={{
+											borderColor: profileRecord.profileAccentColor || undefined,
 										}}
-										placeholder={`Search ${shortTitle.toLowerCase()}`}
-										className="pl-9"
-									/>
-								</div>
-								{canCreateRecord ? (
-									<Button type="button" onClick={openCreate}>
-										Add {shortTitle}
-									</Button>
-								) : null}
-							</div>
-						</div>
-
-						{rowActionError ? (
-							<div className="border-destructive/40 bg-destructive/5 text-destructive mt-3 rounded-lg border p-3 text-sm">
-								{rowActionError}
-							</div>
-						) : null}
-
-						<ModuleTableShell>
-							<table className="w-full min-w-245 text-sm">
-								<thead>
-									<tr className="bg-muted/60 border-b text-left">
-										<th className="px-3 py-2 font-semibold">Reference</th>
-										{columns.map(column => (
-											<th key={column.key} className="px-3 py-2 font-semibold">
-												{column.label}
-											</th>
-										))}
-										<th className="px-3 py-2 font-semibold">Status</th>
-										<th className="px-3 py-2 text-right font-semibold">Actions</th>
-									</tr>
-								</thead>
-								<tbody>
-									{pageRows.map(row => (
-										<tr key={row.id} className="border-b last:border-0">
-											<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
-											{columns.map(column => (
-												<td key={column.key} className="px-3 py-3 align-top">
-													<div className="font-medium">
-														{formatValue(row[column.key], column.format)}
-													</div>
-													{column.subKey ? (
-														<div className="text-muted-foreground text-xs">
-															{formatValue(row[column.subKey])}
-														</div>
-													) : null}
-												</td>
-											))}
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
-												>
-													{row.status}
-												</span>
-											</td>
-											<td className="px-3 py-3 text-right align-top">
-												<DataTableRowActions
-													row={row}
-													onView={openView}
-													onEdit={openEdit}
-													customActions={
-														row.status === "Archived"
-															? [
-																	{
-																		label: "Restore",
-																		onClick: record =>
-																			setPendingRowAction({ type: "restore", record }),
-																	},
-																]
-															: [
-																	{
-																		label: "Archive",
-																		onClick: record =>
-																			setPendingRowAction({ type: "archive", record }),
-																	},
-																]
-													}
-												/>
-											</td>
-										</tr>
-									))}
-									{pageRows.length === 0 ? (
-										<tr>
-											<td
-												colSpan={columns.length + 3}
-												className="text-muted-foreground px-3 py-8 text-center"
+									>
+										{profileRecord.logoUrl ? (
+											<Image
+												src={profileRecord.logoUrl}
+												alt={
+													profileRecord.logoAlt ||
+													`${profileRecord.tradeName || profileRecord.legalName} logo`
+												}
+												width={80}
+												height={80}
+												className="size-full object-contain p-2"
+												unoptimized
+											/>
+										) : (
+											String(profileRecord.tradeName || profileRecord.legalName || shortTitle)
+												.split(/\s+/)
+												.filter(Boolean)
+												.slice(0, 2)
+												.map(word => word[0]?.toUpperCase())
+												.join("") || "CP"
+										)}
+									</div>
+									<div className="min-w-0">
+										<div className="flex flex-wrap items-center gap-2">
+											<h2 className="text-2xl font-semibold tracking-normal text-slate-950">
+												{profileRecord.legalName}
+											</h2>
+											<span
+												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(profileRecord.status)}`}
 											>
-												No records match the current filters.
-											</td>
-										</tr>
-									) : null}
-								</tbody>
-							</table>
-						</ModuleTableShell>
-
-						<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
-					</div>
-
-					<div className="space-y-4">
-						<div className="rounded-lg border bg-white p-4">
-							<div className="flex items-center justify-between gap-3">
-								<h3 className="text-sm font-semibold">Setup Completion</h3>
-								<Badge
-									variant={
-										completedRequirements === requirementItems.length ? "default" : "outline"
-									}
-								>
-									{completedRequirements}/{requirementItems.length}
-								</Badge>
-							</div>
-							<div className="mt-3 space-y-3">
-								{requirementItems.map(requirement => (
-									<div key={requirement.label} className="flex gap-3">
-										<span
-											className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ${
-												requirement.met
-													? "bg-emerald-100 text-emerald-700"
-													: "bg-amber-100 text-amber-800"
-											}`}
-										>
-											<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
-										</span>
-										<div className="min-w-0">
-											<div className="text-sm font-medium">{requirement.label}</div>
-											<div className="text-muted-foreground text-xs">{requirement.detail}</div>
+												{profileRecord.status}
+											</span>
+										</div>
+										<div className="text-muted-foreground mt-1 text-sm">
+											{profileRecord.tradeName} · {profileRecord.businessStyle}
+										</div>
+										<div className="mt-3 flex flex-wrap gap-2 text-xs">
+											<Badge variant="outline">TIN {profileRecord.tin}</Badge>
+											<Badge variant="outline">{profileRecord.rdoCode}</Badge>
+											<Badge variant="outline">{profileRecord.issuingScope}</Badge>
 										</div>
 									</div>
-								))}
+								</div>
+								<div className="flex flex-wrap gap-2">
+									<Button type="button" variant="outline" onClick={() => openView(profileRecord)}>
+										View Record
+									</Button>
+									<Button type="button" onClick={() => openEdit(profileRecord)}>
+										Edit Profile
+									</Button>
+								</div>
 							</div>
 						</div>
 
-						<MiniChecklist title="Validation" items={validationNotes} />
-						<MiniChecklist title="Audit Events" items={auditEvents} />
-						<MiniChecklist title="Seed Coverage" items={seedNotes} />
-					</div>
-				</div>
+						<div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_22rem]">
+							<div className="divide-y">
+								{previewSections.map(section => (
+									<section key={section.title} className="px-5 py-5">
+										<h3 className="text-sm font-semibold text-slate-950">{section.title}</h3>
+										<div className="mt-4 grid gap-4 sm:grid-cols-2">
+											{section.fields.map(fieldKey => (
+												<div key={fieldKey} className="min-w-0">
+													<div className="text-muted-foreground text-xs font-medium">
+														{fieldLabel(fieldKey)}
+													</div>
+													<div className="mt-1 text-sm font-medium break-words text-slate-950">
+														{profileRecord[fieldKey] || "-"}
+													</div>
+												</div>
+											))}
+										</div>
+									</section>
+								))}
+							</div>
+
+							<aside className="border-t bg-slate-50 p-5 lg:border-t-0 lg:border-l">
+								<div className="space-y-5">
+									<div>
+										<h3 className="text-sm font-semibold text-slate-950">BIR Document</h3>
+										<div className="mt-3 rounded-lg border bg-white p-4">
+											<div className="text-muted-foreground text-xs font-medium">Primary Label</div>
+											<div className="mt-1 text-xl font-semibold">
+												{profileRecord.defaultGoodsInvoiceTitle || "Invoice"}
+											</div>
+											<div className="text-muted-foreground mt-2 text-xs">
+												Automatically derived from issuing scope.
+											</div>
+										</div>
+									</div>
+									<div>
+										<h3 className="text-sm font-semibold text-slate-950">Profile Summary</h3>
+										<div className="mt-3 rounded-lg border bg-white p-4">
+											<div className="space-y-3 text-sm">
+												<div>
+													<div className="text-muted-foreground text-xs font-medium">Reference</div>
+													<div className="mt-1 font-medium">{profileRecord.referenceNo}</div>
+												</div>
+												<div>
+													<div className="text-muted-foreground text-xs font-medium">Contact</div>
+													<div className="mt-1 font-medium">{profileRecord.registeredEmail}</div>
+													<div className="text-muted-foreground text-xs">
+														{profileRecord.registeredPhone}
+													</div>
+												</div>
+												<div>
+													<div className="text-muted-foreground text-xs font-medium">Software</div>
+													<div className="mt-1 font-medium">{profileRecord.softwareName}</div>
+													<div className="text-muted-foreground text-xs">
+														Version {profileRecord.softwareVersion}
+													</div>
+												</div>
+											</div>
+										</div>
+									</div>
+								</div>
+							</aside>
+						</div>
+					</section>
+				) : (
+					<>
+						<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+							{metricCards.map((metric, index) => (
+								<ModuleMetricCard
+									key={metric.label}
+									label={metric.label}
+									value={metric.value}
+									tooltipText={metric.detail}
+									icon={metric.icon ?? <MetricIcon index={index} />}
+								/>
+							))}
+						</div>
+
+						<div className="rounded-lg border bg-white p-4">
+							<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+								<div className="overflow-x-auto">
+									<div className="flex min-w-max gap-2 sm:min-w-0 sm:flex-wrap">
+										{DEFAULT_STATUSES.map(status => (
+											<Button
+												key={status}
+												type="button"
+												variant={statusFilter === status ? "default" : "outline"}
+												size="sm"
+												onClick={() => {
+													setStatusFilter(status)
+													setPage(1)
+												}}
+											>
+												{status}
+											</Button>
+										))}
+									</div>
+								</div>
+								<div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
+									<div className="relative w-full lg:w-80">
+										<HugeiconsIcon
+											icon={Search01Icon}
+											className="text-muted-foreground absolute top-2.5 left-3 size-4"
+										/>
+										<Input
+											value={search}
+											onChange={event => {
+												setSearch(event.target.value)
+												setPage(1)
+											}}
+											placeholder={`Search ${shortTitle.toLowerCase()}`}
+											className="pl-9"
+										/>
+									</div>
+									{canCreateRecord ? (
+										<Button type="button" onClick={openCreate}>
+											Add {shortTitle}
+										</Button>
+									) : null}
+								</div>
+							</div>
+
+							{rowActionError ? (
+								<div className="border-destructive/40 bg-destructive/5 text-destructive mt-3 rounded-lg border p-3 text-sm">
+									{rowActionError}
+								</div>
+							) : null}
+
+							<ModuleTableShell>
+								<table className="w-full min-w-245 text-sm">
+									<thead>
+										<tr className="bg-muted/60 border-b text-left">
+											<th className="px-3 py-2 font-semibold">Reference</th>
+											{columns.map(column => (
+												<th key={column.key} className="px-3 py-2 font-semibold">
+													{column.label}
+												</th>
+											))}
+											<th className="px-3 py-2 font-semibold">Status</th>
+											<th className="px-3 py-2 text-right font-semibold">Actions</th>
+										</tr>
+									</thead>
+									<tbody>
+										{pageRows.map(row => (
+											<tr key={row.id} className="border-b last:border-0">
+												<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
+												{columns.map(column => (
+													<td key={column.key} className="px-3 py-3 align-top">
+														<div className="font-medium">
+															{formatValue(row[column.key], column.format)}
+														</div>
+														{column.subKey ? (
+															<div className="text-muted-foreground text-xs">
+																{formatValue(row[column.subKey])}
+															</div>
+														) : null}
+													</td>
+												))}
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
+													>
+														{row.status}
+													</span>
+												</td>
+												<td className="px-3 py-3 text-right align-top">
+													<DataTableRowActions
+														row={row}
+														onView={openView}
+														onEdit={openEdit}
+														customActions={
+															row.status === "Archived"
+																? [
+																		{
+																			label: "Restore",
+																			onClick: record =>
+																				setPendingRowAction({ type: "restore", record }),
+																		},
+																	]
+																: [
+																		{
+																			label: "Archive",
+																			onClick: record =>
+																				setPendingRowAction({ type: "archive", record }),
+																		},
+																	]
+														}
+													/>
+												</td>
+											</tr>
+										))}
+										{pageRows.length === 0 ? (
+											<tr>
+												<td
+													colSpan={columns.length + 3}
+													className="text-muted-foreground px-3 py-8 text-center"
+												>
+													No records match the current filters.
+												</td>
+											</tr>
+										) : null}
+									</tbody>
+								</table>
+							</ModuleTableShell>
+
+							<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
+						</div>
+					</>
+				)}
 
 				{linkedActions.length > 0 ? (
 					<div className="grid gap-3 md:grid-cols-3">
@@ -1234,18 +1296,14 @@ export function SetupModulePage({
 											id={`${shortTitle}-${field.key}`}
 											value={draft[field.key] ?? ""}
 											placeholder={field.placeholder}
-											onChange={event =>
-												setDraft(current => ({ ...current, [field.key]: event.target.value }))
-											}
+											onChange={event => updateDraftValue(field.key, event.target.value)}
 											className="mt-1"
 										/>
 									) : field.type === "select" ? (
 										<select
 											id={`${shortTitle}-${field.key}`}
 											value={draft[field.key] ?? ""}
-											onChange={event =>
-												setDraft(current => ({ ...current, [field.key]: event.target.value }))
-											}
+											onChange={event => updateDraftValue(field.key, event.target.value)}
 											className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
 										>
 											<option value="">Select {field.label}</option>
@@ -1263,9 +1321,7 @@ export function SetupModulePage({
 											}
 											value={draft[field.key] ?? ""}
 											placeholder={field.placeholder}
-											onChange={event =>
-												setDraft(current => ({ ...current, [field.key]: event.target.value }))
-											}
+											onChange={event => updateDraftValue(field.key, event.target.value)}
 											className="mt-1"
 										/>
 									)}
@@ -1276,9 +1332,7 @@ export function SetupModulePage({
 								<select
 									id={`${shortTitle}-status`}
 									value={draft.status}
-									onChange={event =>
-										setDraft(current => ({ ...current, status: event.target.value }))
-									}
+									onChange={event => updateDraftValue("status", event.target.value)}
 									className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
 								>
 									{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (

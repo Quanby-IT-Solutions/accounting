@@ -47,6 +47,18 @@ async function queryAllSteps(userId: string) {
 				AND c.issuing_scope IS NOT NULL
 				AND c.invoice_strategy IS NOT NULL
 				AND NULLIF(trim(c.dti_psic_descriptor), '')                IS NOT NULL
+				AND (
+					(c.issuing_scope = 'goods_only' AND c.default_goods_invoice_title = 'Sales Invoice')
+					OR (
+						c.issuing_scope = 'services_only'
+						AND c.default_services_invoice_title = 'Service Invoice'
+					)
+					OR (
+						c.issuing_scope = 'goods_and_services'
+						AND c.default_goods_invoice_title = 'Invoice'
+						AND c.default_services_invoice_title = 'Invoice'
+					)
+				)
 			) AS company_profile,
 			-- 2. Chart of Accounts: all 11 required posting accounts present
 			EXISTS (
@@ -78,32 +90,15 @@ async function queryAllSteps(userId: string) {
 					  AND tc_other.tax_type IN ('vat_exempt', 'zero_rated', 'non_vat', 'out_of_scope')
 				)
 			) AS tax_configuration,
-			-- 4. Branch Setup: one active head office branch
+			-- 4. Document Series: company-level primary invoice series
 			EXISTS (
-				SELECT 1 FROM branches b
-				WHERE b.company_id = t.company_id
-				  AND b.is_head_office = true
-				  AND b.is_active = true
-			) AS branch_setup,
-			-- 5. POS Terminals: one active terminal with a non-exhausted primary invoice series
-			(
-				EXISTS (
-					SELECT 1 FROM pos_terminals pt
-					JOIN branches bpt ON pt.branch_id = bpt.id
-					WHERE bpt.company_id = t.company_id
-					  AND pt.is_active = true
-				)
-				AND EXISTS (
-					SELECT 1 FROM document_series ds
-					JOIN pos_terminals pt2 ON ds.terminal_id = pt2.id
-					JOIN branches b2 ON pt2.branch_id = b2.id
-					WHERE b2.company_id = t.company_id
-					  AND ds.is_active = true
-					  AND ds.status = 'active'
-					  AND ds.is_primary = true
-					  AND ds.next_no <= ds.end_no
-				)
-			) AS pos_terminals,
+				SELECT 1 FROM document_series ds
+				WHERE ds.company_id = t.company_id
+				  AND ds.is_active = true
+				  AND ds.status = 'active'
+				  AND ds.is_primary = true
+				  AND ds.next_no <= ds.end_no
+			) AS document_series,
 			-- 6. Products & Services: one active sellable item
 			EXISTS (
 				SELECT 1 FROM products_services ps
@@ -134,8 +129,7 @@ export type ChecklistStepId =
 	| "company-profile"
 	| "chart-of-accounts"
 	| "tax-configuration"
-	| "branch-setup"
-	| "pos-terminals"
+	| "document-series"
 	| "products-services"
 	| "customers"
 	| "users-roles"
@@ -179,17 +173,10 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 		isRequired: true,
 	},
 	{
-		id: "branch-setup",
-		label: "Branch Setup",
-		description: "One active head office branch with permit-to-use compliance data.",
-		href: "/accounting/branch-setup",
-		isRequired: true,
-	},
-	{
-		id: "pos-terminals",
-		label: "POS Terminals",
-		description: "One active terminal with a non-exhausted primary invoice series.",
-		href: "/accounting/pos-terminals",
+		id: "document-series",
+		label: "Document Series",
+		description: "One active company-level primary invoice series.",
+		href: "/accounting/receipt-template",
 		isRequired: true,
 	},
 	{
@@ -219,8 +206,7 @@ const STEP_DB_KEYS: Record<ChecklistStepId, string> = {
 	"company-profile": "company_profile",
 	"chart-of-accounts": "chart_of_accounts",
 	"tax-configuration": "tax_configuration",
-	"branch-setup": "branch_setup",
-	"pos-terminals": "pos_terminals",
+	"document-series": "document_series",
 	"products-services": "products_services",
 	customers: "customers",
 	"users-roles": "users_roles",

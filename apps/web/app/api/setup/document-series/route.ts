@@ -1,9 +1,8 @@
-import { NextRequest, NextResponse } from "next/server"
-import { eq } from "drizzle-orm"
-import { sql } from "drizzle-orm"
+import { NextResponse, type NextRequest } from "next/server"
+import { eq, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
-import { companies, documentSeries, users } from "@repo/db/schema"
+import { documentSeries } from "@repo/db/schema"
 
 import { getSession } from "@/services/better-auth/auth-server"
 
@@ -101,7 +100,7 @@ export async function POST(request: NextRequest) {
 		if (!body.prefix?.trim()) {
 			return NextResponse.json({ message: "prefix is required." }, { status: 400 })
 		}
-		if (body.endNo == null) {
+		if (body.endNo === undefined || body.endNo === null) {
 			return NextResponse.json({ message: "end_no is required." }, { status: 400 })
 		}
 		if (!body.documentType) {
@@ -125,11 +124,10 @@ export async function POST(request: NextRequest) {
 			)
 		}
 
-		// Primary terminal-bound production series require ATP and PTU references.
 		const isPrimary = body.isPrimary !== false
-		if (isPrimary && body.terminalId && (!body.atpNo?.trim() || !body.ptuNo?.trim())) {
+		if (isPrimary && (!body.atpNo?.trim() || !body.ptuNo?.trim())) {
 			return NextResponse.json(
-				{ message: "Primary terminal invoice series require atp_no and ptu_no." },
+				{ message: "Primary BIR invoice series require atp_no and ptu_no." },
 				{ status: 400 }
 			)
 		}
@@ -138,8 +136,8 @@ export async function POST(request: NextRequest) {
 			.insert(documentSeries)
 			.values({
 				companyId,
-				branchId: body.branchId,
-				terminalId: body.terminalId,
+				branchId: null,
+				terminalId: null,
 				documentType: body.documentType as SeriesDocType,
 				documentTitle: body.documentTitle,
 				prefix: body.prefix.trim(),
@@ -171,7 +169,7 @@ export async function POST(request: NextRequest) {
 			return NextResponse.json(
 				{
 					message:
-						"An active series already exists for this terminal and document type.",
+						"An active primary series already exists for this company and document type.",
 				},
 				{ status: 409 }
 			)

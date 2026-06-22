@@ -15,6 +15,13 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -38,11 +45,22 @@ const statusTabs = ["all", "pending_approval", "applied", "reversed"] as const
 const discountTypeOptions = [
 	"senior_citizen",
 	"pwd",
-	"solo_parent",
 	"national_athlete_coach",
 	"promo",
 	"manual",
 ] as const
+const qualifiedIdRequiredDiscountTypes = [
+	"senior_citizen",
+	"pwd",
+	"national_athlete_coach",
+] as const
+const discountTypeLabels: Record<(typeof discountTypeOptions)[number], string> = {
+	senior_citizen: "Senior Citizen - 20% VAT-exempt",
+	pwd: "PWD - 20% VAT-exempt",
+	national_athlete_coach: "National Athlete/Coach - 20%",
+	promo: "Approved Promo",
+	manual: "Manual Discount",
+}
 
 type FormState = {
 	salesInvoiceId: string
@@ -100,6 +118,16 @@ function getStatusChipClass(status: string) {
 	return "bg-slate-100 text-slate-700"
 }
 
+function normalizeDiscountType(value: string | null | undefined): FormState["discountType"] {
+	return discountTypeOptions.includes(value as FormState["discountType"])
+		? (value as FormState["discountType"])
+		: "promo"
+}
+
+function discountTypeLabel(value: string) {
+	return discountTypeLabels[normalizeDiscountType(value)]
+}
+
 export default function DiscountsPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
@@ -139,7 +167,7 @@ export default function DiscountsPage() {
 		setFormState(prev => ({
 			...prev,
 			salesInvoiceId: String(first.salesInvoiceId),
-			discountType: first.discountType,
+			discountType: normalizeDiscountType(first.discountType),
 			rate: first.rate,
 			amount: first.amount,
 			beneficiaryName: first.beneficiaryName ?? "",
@@ -207,7 +235,7 @@ export default function DiscountsPage() {
 		setEditingId(id)
 		setFormState({
 			salesInvoiceId: String(discount.salesInvoiceId),
-			discountType: discount.discountType,
+			discountType: normalizeDiscountType(discount.discountType),
 			rate: discount.rate,
 			amount: discount.amount,
 			beneficiaryName: discount.beneficiaryName ?? "",
@@ -233,11 +261,13 @@ export default function DiscountsPage() {
 			return
 		}
 		if (
-			["senior_citizen", "pwd"].includes(formState.discountType) &&
+			qualifiedIdRequiredDiscountTypes.includes(
+				formState.discountType as (typeof qualifiedIdRequiredDiscountTypes)[number]
+			) &&
 			!formState.beneficiaryIdNo.trim() &&
 			!formState.referenceNo.trim()
 		) {
-			setFormError("Statutory discounts require an ID/reference number.")
+			setFormError("Qualified discounts require an ID/reference number.")
 			return
 		}
 
@@ -374,9 +404,9 @@ export default function DiscountsPage() {
 											</div>
 										</td>
 										<td className="px-3 py-3 align-top">
-											<div>{discount.discountType}</div>
+											<div>{discountTypeLabel(discount.discountType)}</div>
 											<div className="text-muted-foreground text-xs">
-												{discount.statutoryCategory ?? "non-statutory"}
+												{discount.statutoryCategory ?? "Operational"}
 											</div>
 										</td>
 										<td className="px-3 py-3 align-top">
@@ -465,17 +495,27 @@ export default function DiscountsPage() {
 								placeholder="Sales Invoice ID"
 								disabled={Boolean(editingId)}
 							/>
-							<Input
+							<Select
 								value={formState.discountType}
-								onChange={event =>
+								onValueChange={value =>
 									setFormState(prev => ({
 										...prev,
-										discountType: event.target.value as FormState["discountType"],
+										discountType: normalizeDiscountType(value),
 									}))
 								}
-								placeholder={`Discount Type (${discountTypeOptions.join(", ")})`}
 								disabled={Boolean(editingId)}
-							/>
+							>
+								<SelectTrigger aria-label="Discount Type" className="h-9 w-full">
+									<SelectValue placeholder="Discount Type" />
+								</SelectTrigger>
+								<SelectContent>
+									{discountTypeOptions.map(type => (
+										<SelectItem key={type} value={type}>
+											{discountTypeLabels[type]}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 							<Input
 								value={formState.rate}
 								onChange={event => setFormState(prev => ({ ...prev, rate: event.target.value }))}
@@ -546,8 +586,8 @@ export default function DiscountsPage() {
 								<div>Status: {detail.status}</div>
 								<div>Sale Reference: {detail.saleReference}</div>
 								<div>Receipt No: {detail.receiptNo}</div>
-								<div>Discount Type: {detail.discountType}</div>
-								<div>Statutory Category: {detail.statutoryCategory ?? "-"}</div>
+								<div>Discount Type: {discountTypeLabel(detail.discountType)}</div>
+								<div>Qualified Category: {detail.statutoryCategory ?? "Operational"}</div>
 								<div>Rate: {detail.rate}</div>
 								<div>Amount: {formatCurrency(detail.amount)}</div>
 								<div>VAT Impact: {formatCurrency(detail.vatImpactAmount)}</div>

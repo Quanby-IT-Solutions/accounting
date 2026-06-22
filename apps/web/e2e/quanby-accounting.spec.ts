@@ -10,8 +10,6 @@ const modules: readonly QuanbyModule[] = [
 	{ slug: "company-profile", title: "Company Profile", shortTitle: "Company Profile" },
 	{ slug: "chart-of-accounts", title: "Chart of Accounts", shortTitle: "Chart of Accounts" },
 	{ slug: "tax-configuration", title: "Tax Configuration", shortTitle: "Tax Configuration" },
-	{ slug: "branch-setup", title: "Branch Setup", shortTitle: "Branch Setup" },
-	{ slug: "pos-terminals", title: "POS Terminals", shortTitle: "POS Terminals" },
 	{
 		slug: "products-services",
 		title: "Products and Services",
@@ -21,8 +19,8 @@ const modules: readonly QuanbyModule[] = [
 	{ slug: "users-roles", title: "Users and Roles", shortTitle: "Users and Roles" },
 	{
 		slug: "sales-invoice",
-		title: "Sales Invoice",
-		shortTitle: "Sales Invoice",
+		title: "Invoice",
+		shortTitle: "Invoice",
 	},
 	{
 		slug: "sales-invoice-official-receipt",
@@ -116,7 +114,7 @@ test("accounting overview exposes all Quanby pages", async ({ page }) => {
 })
 
 for (const module of modules) {
-	test(`${module.title} opens with detailed seeded rows`, async ({ page }) => {
+	test(`${module.title} (${module.slug}) opens with detailed seeded rows`, async ({ page }) => {
 		await page.goto(`/accounting/${module.slug}`)
 		await expect(page.getByRole("heading", { name: module.title })).toBeVisible()
 		await expect(page.getByRole("button", { name: `Add ${module.shortTitle}` })).toBeVisible()
@@ -163,11 +161,8 @@ test("Discounts can create, approve, and reverse", async ({ page }) => {
 	await page.getByRole("button", { name: "Add Discounts" }).click()
 
 	await page.getByPlaceholder("Sales Invoice ID").fill("1")
-	await page
-		.getByPlaceholder(
-			"Discount Type (senior_citizen, pwd, solo_parent, national_athlete_coach, promo, manual)"
-		)
-		.fill("manual")
+	await page.getByRole("combobox", { name: "Discount Type" }).click()
+	await page.getByRole("option", { name: "Manual Discount" }).click()
 	await page.getByPlaceholder("Amount").fill("900")
 	await page.getByPlaceholder("Notes").fill("e2e create pending")
 
@@ -175,10 +170,12 @@ test("Discounts can create, approve, and reverse", async ({ page }) => {
 
 	const pendingRow = page.locator("tbody tr", { hasText: "pending_approval" }).first()
 	await expect(pendingRow).toBeVisible()
-	await pendingRow.getByRole("button", { name: "Approve" }).click()
+	await pendingRow.getByRole("button", { name: "Open menu" }).click()
+	await page.getByRole("menuitem", { name: "Approve" }).click()
 	await expect(pendingRow).toContainText("applied")
 
-	await pendingRow.getByRole("button", { name: "Reverse" }).click()
+	await pendingRow.getByRole("button", { name: "Open menu" }).click()
+	await page.getByRole("menuitem", { name: "Reverse" }).click()
 	await expect(page.locator("tbody tr", { hasText: "reversed" }).first()).toBeVisible()
 	await expectNoRuntimeFailure(page)
 })

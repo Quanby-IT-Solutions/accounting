@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="980" viewBox="0 0 1440 980" role="img" aria-labelledby="title desc">
+  <title id="title">BIR Company-Level Module Flow</title>
+  <desc id="desc">Module flow without Branch Setup and POS Terminal. Company Profile controls issuing scope and the company document series controls invoice numbering.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1f2937"/>
+    </marker>
+    <style>
+      .bg { fill: #f8fafc; }
+      .title { font: 700 34px Inter, Arial, sans-serif; fill: #0f172a; }
+      .sub { font: 500 16px Inter, Arial, sans-serif; fill: #475569; }
+      .group { fill: #ffffff; stroke: #cbd5e1; stroke-width: 2; rx: 18; }
+      .group-title { font: 700 18px Inter, Arial, sans-serif; fill: #0f172a; }
+      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 2; rx: 12; }
+      .setup { fill: #e0f2fe; stroke: #0284c7; }
+      .bir { fill: #dcfce7; stroke: #16a34a; }
+      .sales { fill: #fef3c7; stroke: #d97706; }
+      .post { fill: #ede9fe; stroke: #7c3aed; }
+      .audit { fill: #fee2e2; stroke: #dc2626; }
+      .label { font: 700 16px Inter, Arial, sans-serif; fill: #111827; }
+      .small { font: 500 13px Inter, Arial, sans-serif; fill: #334155; }
+      .line { stroke: #1f2937; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
+      .note { font: 700 14px Inter, Arial, sans-serif; fill: #065f46; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1440" height="980"/>
+  <text class="title" x="70" y="62">BIR Company-Level Setup and Sales Posting Flow</text>
+  <text class="sub" x="70" y="92">Removed from flow: Branch Setup and POS Terminal. Invoice numbering is now company-level.</text>
+
+  <rect class="group" x="55" y="130" width="1330" height="250"/>
+  <text class="group-title" x="85" y="165">Required Setup Modules</text>
+
+  <rect class="box setup" x="85" y="195" width="170" height="82"/>
+  <text class="label" x="110" y="226">Company Profile</text>
+  <text class="small" x="110" y="250">1 company per account</text>
+
+  <rect class="box bir" x="295" y="195" width="205" height="82"/>
+  <text class="label" x="325" y="226">BIR Configuration</text>
+  <text class="small" x="325" y="250">Goods / Service / Both</text>
+
+  <rect class="box setup" x="540" y="195" width="170" height="82"/>
+  <text class="label" x="570" y="226">Chart of Accounts</text>
+  <text class="small" x="570" y="250">Posting accounts</text>
+
+  <rect class="box setup" x="750" y="195" width="170" height="82"/>
+  <text class="label" x="785" y="226">Tax Config</text>
+  <text class="small" x="785" y="250">VAT / non-VAT</text>
+
+  <rect class="box bir" x="960" y="195" width="185" height="82"/>
+  <text class="label" x="990" y="226">Document Series</text>
+  <text class="small" x="990" y="250">Company invoice range</text>
+
+  <rect class="box setup" x="1185" y="195" width="170" height="82"/>
+  <text class="label" x="1212" y="226">Products/Services</text>
+  <text class="small" x="1212" y="250">Scope rules</text>
+
+  <path class="line" d="M255 236 H295"/>
+  <path class="line" d="M500 236 H540"/>
+  <path class="line" d="M710 236 H750"/>
+  <path class="line" d="M920 236 H960"/>
+  <path class="line" d="M1145 236 H1185"/>
+
+  <rect class="box setup" x="455" y="305" width="170" height="55"/>
+  <text class="label" x="492" y="338">Customers</text>
+  <rect class="box setup" x="675" y="305" width="170" height="55"/>
+  <text class="label" x="710" y="338">Users/Roles</text>
+  <rect class="box bir" x="895" y="305" width="210" height="55"/>
+  <text class="label" x="930" y="338">Setup Complete</text>
+  <path class="line" d="M1270 277 V332 H625"/>
+  <path class="line" d="M625 332 H675"/>
+  <path class="line" d="M845 332 H895"/>
+
+  <rect class="group" x="55" y="420" width="1330" height="255"/>
+  <text class="group-title" x="85" y="455">Automatic BIR Document Selection</text>
+
+  <rect class="box sales" x="105" y="495" width="250" height="92"/>
+  <text class="label" x="135" y="527">Goods</text>
+  <text class="small" x="135" y="552">Issue: Sales Invoice</text>
+
+  <rect class="box sales" x="415" y="495" width="250" height="92"/>
+  <text class="label" x="445" y="527">Service</text>
+  <text class="small" x="445" y="552">Issue: Service Invoice</text>
+
+  <rect class="box sales" x="725" y="495" width="250" height="92"/>
+  <text class="label" x="755" y="527">Goods and Services</text>
+  <text class="small" x="755" y="552">Issue: Invoice</text>
+
+  <rect class="box bir" x="1035" y="495" width="270" height="92"/>
+  <text class="label" x="1065" y="527">Company Document Series</text>
+  <text class="small" x="1065" y="552">start no. / next no. / end no.</text>
+
+  <path class="line" d="M1000 360 V435 H230 V495"/>
+  <path class="line" d="M1000 435 H540 V495"/>
+  <path class="line" d="M1000 435 H850 V495"/>
+  <path class="line" d="M355 541 H415"/>
+  <path class="line" d="M665 541 H725"/>
+  <path class="line" d="M975 541 H1035"/>
+
+  <rect class="group" x="55" y="715" width="1330" height="205"/>
+  <text class="group-title" x="85" y="750">Sales Posting Flow</text>
+
+  <rect class="box post" x="95" y="790" width="160" height="70"/>
+  <text class="label" x="128" y="817">Draft Sale</text>
+  <text class="small" x="128" y="840">Line items</text>
+
+  <rect class="box post" x="305" y="790" width="175" height="70"/>
+  <text class="label" x="330" y="817">Validate Setup</text>
+  <text class="small" x="330" y="840">Scope, tax, accounts</text>
+
+  <rect class="box bir" x="530" y="790" width="185" height="70"/>
+  <text class="label" x="558" y="817">Lock Series</text>
+  <text class="small" x="558" y="840">No number reuse</text>
+
+  <rect class="box sales" x="765" y="790" width="185" height="70"/>
+  <text class="label" x="795" y="817">Assign Invoice No.</text>
+  <text class="small" x="795" y="840">Advance next no.</text>
+
+  <rect class="box post" x="1000" y="790" width="165" height="70"/>
+  <text class="label" x="1035" y="817">Post Sale</text>
+  <text class="small" x="1035" y="840">GL, tax, inventory</text>
+
+  <rect class="box audit" x="1215" y="790" width="135" height="70"/>
+  <text class="label" x="1248" y="817">Audit</text>
+  <text class="small" x="1248" y="840">Logs/reports</text>
+
+  <path class="line" d="M255 825 H305"/>
+  <path class="line" d="M480 825 H530"/>
+  <path class="line" d="M715 825 H765"/>
+  <path class="line" d="M950 825 H1000"/>
+  <path class="line" d="M1165 825 H1215"/>
+
+  <text class="note" x="85" y="900">No Branch Setup module. No POS Terminal module. Sales posting uses the company profile and company document series.</text>
+</svg>

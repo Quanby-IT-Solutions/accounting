@@ -136,7 +136,6 @@ test.describe("today compliance coverage: tickets 05 through 08", () => {
 			await mockProductsServices(page, scenario.scope, scenario.allowed)
 			await page.goto("/accounting/products-services")
 			await expect(page.getByRole("heading", { name: "Products and Services" })).toBeVisible()
-			await expect(page.getByText("Issuing scope compatible")).toBeVisible()
 
 			await openAddItemDialog(page)
 			const typeLabels = await page.getByLabel("Type").evaluate((element: HTMLSelectElement) =>
@@ -189,22 +188,22 @@ test.describe("today compliance coverage: tickets 05 through 08", () => {
 		})
 	})
 
-	test("Sales sidebar exposes standalone Sales Invoice and removes legacy SI/OR entry", async ({
+	test("Sales sidebar exposes standalone Invoice and removes legacy SI/OR entry", async ({
 		page,
 	}) => {
 		await page.goto("/accounting/sales-invoice")
-		await expect(page.getByRole("heading", { name: "Sales Invoice" })).toBeVisible()
+		await expect(page.getByRole("heading", { name: "Invoice" })).toBeVisible()
 
 		const sidebar = page.locator('[data-slot="sidebar"]').first()
-		await expect(sidebar.getByText("Sales Invoice", { exact: true }).first()).toBeVisible()
+		await expect(sidebar.getByText("Invoice", { exact: true }).first()).toBeVisible()
 		await expect(sidebar.getByText("Legacy SI/OR")).toHaveCount(0)
 		await expect(sidebar.getByText("Sales Invoice / OR")).toHaveCount(0)
 
-		const salesInvoiceLink = sidebar.getByRole("link", { name: /Sales Invoice/ }).first()
+		const salesInvoiceLink = sidebar.getByRole("link", { name: /^Invoice$/ }).first()
 		await expect(salesInvoiceLink).toHaveAttribute("href", "/accounting/sales-invoice")
 	})
 
-	test("Sales Invoice draft workspace uses invoice-first posting-numbering wording", async ({
+	test("Invoice draft workspace uses invoice-first posting-numbering wording", async ({
 		page,
 	}) => {
 		await page.goto("/accounting/sales-invoice")
@@ -214,8 +213,8 @@ test.describe("today compliance coverage: tickets 05 through 08", () => {
 		await expect(page.getByText("Official Receipt")).toHaveCount(0)
 		await expect(page.getByText("OR / SI")).toHaveCount(0)
 
-		await page.getByRole("button", { name: "Add Sales Invoice" }).click()
-		const dialog = page.getByRole("dialog", { name: "Create Sales Invoice Draft" })
+		await page.getByRole("button", { name: "Add Invoice" }).click()
+		const dialog = page.getByRole("dialog", { name: "Create Invoice Draft" })
 		await expect(dialog).toBeVisible()
 		await expect(
 			dialog.getByText("Invoice number assignment happens only when the draft is posted.")
@@ -231,9 +230,9 @@ test.describe("today compliance coverage: tickets 05 through 08", () => {
 
 		await expect(page.getByRole("heading", { name: "Invoice Template" })).toBeVisible()
 		const preview = page.locator(".qb-receipt-document").first()
-		await expect(preview.locator(".qb-receipt-title")).toHaveText("SALES INVOICE")
+		await expect(preview.locator(".qb-receipt-title")).toHaveText("INVOICE")
 		await expect(preview.getByText("Invoice No.")).toBeVisible()
-		await expect(preview.getByText("SI-HO-2026-000001")).toBeVisible()
+		await expect(preview.getByText("INV-2026-000001")).toBeVisible()
 		await expect(preview.getByText("ATP No.")).toBeVisible()
 		await expect(preview.getByText("PTU No.")).toBeVisible()
 		await expect(preview.getByText("Approved Series")).toBeVisible()
@@ -243,31 +242,23 @@ test.describe("today compliance coverage: tickets 05 through 08", () => {
 		await expect(preview.getByText("Received From")).toHaveCount(0)
 	})
 
-	test("POS terminal setup still blocks invalid sequence ranges", async ({ page }) => {
-		await page.goto("/accounting/pos-terminals")
-		await expect(page.getByRole("heading", { name: "POS Terminals" })).toBeVisible()
-		await page.getByRole("button", { name: "Add Terminal" }).click()
+	test("company document series blocks invalid sequence ranges", async ({ page }) => {
+		const res = await page.request.post("/api/setup/document-series", {
+			data: {
+				documentType: "invoice",
+				documentTitle: "Invoice",
+				prefix: `INV-TST-${Date.now().toString().slice(-4)}`,
+				startNo: 1,
+				nextNo: 999,
+				endNo: 100,
+				atpNo: "ATP-TEST-001",
+				ptuNo: "PTU-TEST-001",
+				isPrimary: false,
+			},
+		})
 
-		await page.getByLabel("Terminal Code").fill(`TST-POS-${Date.now().toString().slice(-4)}`)
-		await page.getByLabel("Machine Identification No. (MIN)").fill(`MIN-${Date.now()}`)
-		await page.getByLabel("Serial No.").fill(`SN-${Date.now()}`)
-		await page.getByLabel("Model").fill("Quanby Cloud POS")
-		await page.getByLabel("Permit To Use No.").fill("PTU-TEST-001")
-		await page.getByLabel("Accreditation No.").fill("ACC-TEST-001")
-		await page.getByLabel("Software Version").fill("1.0.0")
-		await page
-			.locator("select")
-			.filter({ has: page.locator("option", { hasText: "Head Office" }) })
-			.first()
-			.selectOption("Head Office")
-		await page.getByLabel("Receipt Sequence Prefix").fill("SI-TST")
-		await page.getByLabel("Sequence Start No.").fill("1")
-		await page.getByLabel("Sequence End No.").fill("100")
-		await page.getByLabel("Next Receipt No.").fill("999")
-		await page.getByRole("button", { name: "Save Terminal" }).click()
-
-		await expect(
-			page.getByRole("dialog").getByText("Next receipt number must be within the start–end range.")
-		).toBeVisible()
+		expect(res.status()).toBe(400)
+		const body = (await res.json()) as { message: string }
+		expect(body.message).toContain("start_no <= next_no <= end_no")
 	})
 })

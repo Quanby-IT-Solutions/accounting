@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -41,6 +41,9 @@ const DEFAULT_TAX_CODES = [
 const COMPANY_DRAFT_KEYS = [
 	"legalName",
 	"tradeName",
+	"logoUrl",
+	"logoAlt",
+	"profileAccentColor",
 	"tin",
 	"branchCode",
 	"rdoCode",
@@ -52,7 +55,6 @@ const COMPANY_DRAFT_KEYS = [
 	"registeredPhone",
 	"softwareName",
 	"softwareVersion",
-	"issuingScope",
 	"complianceNotes",
 	"status",
 	"issuingScope",
@@ -93,15 +95,25 @@ function companyStatus(value: unknown) {
 }
 
 function issuingScope(value: unknown) {
-	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
-	if (normalized === "goods_only" || normalized === "services_only") return normalized
+	const normalized =
+		typeof value === "string"
+			? value.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ")
+			: ""
+	if (normalized === "goods" || normalized === "goods only") return "goods_only"
+	if (normalized === "service" || normalized === "services" || normalized === "services only") {
+		return "services_only"
+	}
 	return "goods_and_services"
 }
 
-function invoiceStrategy(value: unknown) {
-	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
-	if (normalized === "separate_goods_services") return normalized
+function invoiceStrategyForScope() {
 	return "single_mixed"
+}
+
+function invoiceTitleForScope(scope: string) {
+	if (scope === "goods_only") return "Sales Invoice"
+	if (scope === "services_only") return "Service Invoice"
+	return "Invoice"
 }
 
 function accountType(value: unknown) {
@@ -168,9 +180,14 @@ async function ensureCompanyForUser(
 		return existingCompanyId
 	}
 
+	const normalizedScope = issuingScope(draft.issuingScope)
+	const defaultInvoiceTitle = invoiceTitleForScope(normalizedScope)
 	const company = {
 		legalName: stringValue(draft, "legalName", "Quanby Demo Retail Corporation"),
 		tradeName: stringValue(draft, "tradeName", "Quanby Demo Store"),
+		logoUrl: stringValue(draft, "logoUrl", "/quanby.png"),
+		logoAlt: stringValue(draft, "logoAlt", "Quanby Demo Store logo"),
+		profileAccentColor: stringValue(draft, "profileAccentColor", "#0b5fff"),
 		tin: stringValue(draft, "tin", "009-761-445-000"),
 		branchCode: stringValue(draft, "branchCode", "00000"),
 		rdoCode: stringValue(draft, "rdoCode", "043"),
@@ -190,14 +207,13 @@ async function ensureCompanyForUser(
 		registeredPhone: stringValue(draft, "registeredPhone", "+63 2 8000 0000"),
 		softwareName: stringValue(draft, "softwareName", "Quanby POS + Accounting"),
 		softwareVersion: stringValue(draft, "softwareVersion", "1.0.0"),
-		issuingScope: issuingScope(draft.issuingScope),
 		complianceNotes: stringValue(draft, "complianceNotes", ""),
 		status: companyStatus(draft.status),
-		issuingScope: issuingScope(draft.issuingScope),
-		invoiceStrategy: invoiceStrategy(draft.invoiceStrategy),
+		issuingScope: normalizedScope,
+		invoiceStrategy: invoiceStrategyForScope(),
 		dtiPsicDescriptor: stringValue(draft, "dtiPsicDescriptor", ""),
-		defaultGoodsInvoiceTitle: stringValue(draft, "defaultGoodsInvoiceTitle", ""),
-		defaultServicesInvoiceTitle: stringValue(draft, "defaultServicesInvoiceTitle", ""),
+		defaultGoodsInvoiceTitle: defaultInvoiceTitle,
+		defaultServicesInvoiceTitle: defaultInvoiceTitle,
 	}
 
 	if (existingCompanyId) {
@@ -206,6 +222,9 @@ async function ensureCompanyForUser(
 			SET
 				"legal_name" = ${company.legalName},
 				"trade_name" = ${company.tradeName},
+				"logo_url" = ${company.logoUrl || null},
+				"logo_alt" = ${company.logoAlt || null},
+				"profile_accent_color" = ${company.profileAccentColor},
 				"tin" = ${company.tin},
 				"branch_code" = ${company.branchCode},
 				"rdo_code" = ${company.rdoCode},
@@ -217,7 +236,6 @@ async function ensureCompanyForUser(
 				"registered_phone" = ${company.registeredPhone},
 				"software_name" = ${company.softwareName},
 				"software_version" = ${company.softwareVersion},
-				"issuing_scope" = ${company.issuingScope},
 				"compliance_notes" = ${company.complianceNotes || null},
 				"status" = ${company.status}::company_status,
 				"issuing_scope" = ${company.issuingScope}::issuing_scope,
@@ -246,6 +264,9 @@ async function ensureCompanyForUser(
 			SET
 				"legal_name" = ${company.legalName},
 				"trade_name" = ${company.tradeName},
+				"logo_url" = ${company.logoUrl || null},
+				"logo_alt" = ${company.logoAlt || null},
+				"profile_accent_color" = ${company.profileAccentColor},
 				"branch_code" = ${company.branchCode},
 				"rdo_code" = ${company.rdoCode},
 				"bir_certificate_of_registration_no" = ${company.birCertificateOfRegistrationNo},
@@ -256,7 +277,6 @@ async function ensureCompanyForUser(
 				"registered_phone" = ${company.registeredPhone},
 				"software_name" = ${company.softwareName},
 				"software_version" = ${company.softwareVersion},
-				"issuing_scope" = ${company.issuingScope},
 				"compliance_notes" = ${company.complianceNotes || null},
 				"status" = ${company.status}::company_status,
 				"issuing_scope" = ${company.issuingScope}::issuing_scope,
@@ -280,6 +300,9 @@ async function ensureCompanyForUser(
 			INSERT INTO "companies" (
 				"legal_name",
 				"trade_name",
+				"logo_url",
+				"logo_alt",
+				"profile_accent_color",
 				"tin",
 				"branch_code",
 				"rdo_code",
@@ -291,7 +314,6 @@ async function ensureCompanyForUser(
 				"registered_phone",
 				"software_name",
 				"software_version",
-				"issuing_scope",
 				"compliance_notes",
 				"status",
 				"issuing_scope",
@@ -306,6 +328,9 @@ async function ensureCompanyForUser(
 			VALUES (
 				${company.legalName},
 				${company.tradeName},
+				${company.logoUrl || null},
+				${company.logoAlt || null},
+				${company.profileAccentColor},
 				${company.tin},
 				${company.branchCode},
 				${company.rdoCode},
@@ -317,7 +342,6 @@ async function ensureCompanyForUser(
 				${company.registeredPhone},
 				${company.softwareName},
 				${company.softwareVersion},
-				${company.issuingScope},
 				${company.complianceNotes || null},
 				${company.status}::company_status,
 				${company.issuingScope}::issuing_scope,
@@ -541,7 +565,11 @@ export async function POST(request: NextRequest) {
 
 	try {
 		const db = createDBClient()
-		const companyId = await ensureCompanyForUser(db, session.user.id, step === "company" ? draft : {})
+		const companyId = await ensureCompanyForUser(
+			db,
+			session.user.id,
+			step === "company" ? draft : {}
+		)
 
 		if (step === "accounts") {
 			await ensureRequiredAccounts(db, companyId, draft)
@@ -557,9 +585,7 @@ export async function POST(request: NextRequest) {
 		return NextResponse.json(
 			{
 				message:
-					error instanceof Error
-						? error.message
-						: "Unable to save setup step. Please try again.",
+					error instanceof Error ? error.message : "Unable to save setup step. Please try again.",
 			},
 			{ status: 500 }
 		)

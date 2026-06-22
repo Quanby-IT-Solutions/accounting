@@ -32,6 +32,10 @@ import {
 } from "@/core/components/ui/table"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import {
+	birDocumentTitleForScope,
+	DEFAULT_ISSUING_SCOPE,
+} from "@/core/lib/bir-document-labels"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	ACCOUNTING_MODULES,
@@ -196,6 +200,7 @@ export default function SalesInvoicePage() {
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [receiptTemplate, setReceiptTemplate] =
 		useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
+	const [documentTitle, setDocumentTitle] = useState(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
 
 	const listInput = useMemo<InvoiceListInput>(
 		() => ({
@@ -223,13 +228,28 @@ export default function SalesInvoicePage() {
 		setReceiptTemplate({
 			brandName: templateQuery.data.brandName,
 			brandSubtitle: templateQuery.data.brandSubtitle,
-			documentTitle: templateQuery.data.documentTitle,
+			documentTitle,
 			accentColor: templateQuery.data.accentColor,
 			footerHtml: templateQuery.data.footerHtml,
 			showVatBreakdown: templateQuery.data.showVatBreakdown,
 			showDraftBadge: templateQuery.data.showDraftBadge,
 		})
-	}, [templateQuery.data])
+	}, [documentTitle, templateQuery.data])
+
+	useEffect(() => {
+		let cancelled = false
+		fetch("/api/setup/issuing-scope", { cache: "no-store" })
+			.then(response => (response.ok ? response.json() : null))
+			.then((data: { documentTitle?: string; issuingScope?: string } | null) => {
+				if (!cancelled) setDocumentTitle(data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope))
+			})
+			.catch(() => {
+				if (!cancelled) setDocumentTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [])
 
 	useEffect(() => {
 		const first = invoicesQuery.data?.[0]
@@ -256,14 +276,14 @@ export default function SalesInvoicePage() {
 			label: accountingModule.category,
 			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
 		},
-		{ label: accountingModule.shortTitle },
+		{ label: documentTitle },
 	]
 
 	if (isPending) {
 		return (
 			<PsmsModulePage
-				title={accountingModule.title}
-				description={accountingModule.description}
+				title={documentTitle}
+				description={accountingModule.description.replaceAll("invoice", documentTitle.toLowerCase())}
 				breadcrumbs={breadcrumbs}
 			>
 				<ModuleLoadingSkeleton />
@@ -274,8 +294,8 @@ export default function SalesInvoicePage() {
 	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
 		return (
 			<PsmsModulePage
-				title={accountingModule.title}
-				description={accountingModule.description}
+				title={documentTitle}
+				description={accountingModule.description.replaceAll("invoice", documentTitle.toLowerCase())}
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="bg-card text-muted-foreground rounded-lg border p-8 text-sm">
@@ -297,7 +317,7 @@ export default function SalesInvoicePage() {
 		previewData && detailId
 			? ({
 					documentNo: previewData.receiptNo || previewData.invoiceNo || "Pending assignment",
-					documentLabel: previewData.documentLabel,
+					documentLabel: previewData.documentLabel || documentTitle.toUpperCase(),
 					companyId: previewData.taxpayerName,
 					sellerRegisteredName: previewData.taxpayerName,
 					sellerTradeName: previewData.tradeName,
@@ -434,7 +454,7 @@ export default function SalesInvoicePage() {
 				invoice.receiptNo ||
 				invoice.transactionNo ||
 				"Pending assignment",
-			documentLabel: invoice.documentLabel ?? "SALES INVOICE",
+			documentLabel: invoice.documentLabel ?? documentTitle.toUpperCase(),
 			companyId: invoice.companyId,
 			branchId: String(invoice.branchId),
 			terminalId: String(invoice.terminalId),
@@ -484,12 +504,12 @@ export default function SalesInvoicePage() {
 
 	return (
 		<PsmsModulePage
-			title={accountingModule.title}
-			description={accountingModule.description}
+			title={documentTitle}
+			description={accountingModule.description.replaceAll("invoice", documentTitle.toLowerCase())}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">Primary Invoice</Badge>
+					<Badge variant="default">Primary {documentTitle}</Badge>
 					<Badge variant="outline">{invoices.length} records</Badge>
 				</div>
 			}
@@ -548,7 +568,7 @@ export default function SalesInvoicePage() {
 							</div>
 						</div>
 						<Button type="button" onClick={openCreateDialog}>
-							Add Sales Invoice
+							Add {documentTitle}
 						</Button>
 					</div>
 
@@ -559,8 +579,8 @@ export default function SalesInvoicePage() {
 					<Table>
 						<TableHeader>
 							<TableRow>
-								<TableHead>Invoice No.</TableHead>
-								<TableHead>Invoice Date</TableHead>
+								<TableHead>{documentTitle} No.</TableHead>
+								<TableHead>{documentTitle} Date</TableHead>
 								<TableHead>Customer</TableHead>
 								<TableHead className="text-right">Net</TableHead>
 								<TableHead className="text-right">Balance</TableHead>
@@ -612,7 +632,7 @@ export default function SalesInvoicePage() {
 														disabled={postMutation.isPending}
 														onClick={() => postInvoice(invoice)}
 													>
-														Post Invoice
+														Post {documentTitle}
 													</Button>
 												</>
 											) : null}
@@ -624,8 +644,8 @@ export default function SalesInvoicePage() {
 								<TableRow>
 									<TableCell colSpan={7} className="text-muted-foreground h-24 text-center">
 										{invoicesQuery.isLoading
-											? "Loading sales invoices..."
-											: "No sales invoices found."}
+											? `Loading ${documentTitle.toLowerCase()} records...`
+											: `No ${documentTitle.toLowerCase()} records found.`}
 									</TableCell>
 								</TableRow>
 							) : null}
@@ -637,10 +657,12 @@ export default function SalesInvoicePage() {
 					<DialogContent className="max-h-[90vh] overflow-hidden p-0 sm:max-w-4xl">
 						<DialogHeader className="border-b px-6 py-4">
 							<DialogTitle>
-								{formMode === "edit" ? "Edit Sales Invoice Draft" : "Create Sales Invoice Draft"}
+								{formMode === "edit"
+									? `Edit ${documentTitle} Draft`
+									: `Create ${documentTitle} Draft`}
 							</DialogTitle>
 							<DialogDescription>
-								Invoice number assignment happens only when the draft is posted.
+								{documentTitle} number assignment happens only when the draft is posted.
 							</DialogDescription>
 						</DialogHeader>
 
@@ -681,7 +703,7 @@ export default function SalesInvoicePage() {
 											/>
 										</div>
 										<div className="space-y-2">
-											<Label htmlFor="invoice-date">Invoice Date</Label>
+											<Label htmlFor="invoice-date">{documentTitle} Date</Label>
 											<Input
 												id="invoice-date"
 												type="date"
@@ -772,9 +794,9 @@ export default function SalesInvoicePage() {
 								</div>
 
 								<div className="bg-muted/40 rounded-lg border p-4">
-									<div className="text-sm font-semibold">Primary Invoice</div>
+									<div className="text-sm font-semibold">Primary {documentTitle}</div>
 									<div className="text-muted-foreground mt-1 text-xs">
-										Invoice No. is pending until posting.
+										{documentTitle} No. is pending until posting.
 									</div>
 									<div className="mt-4 space-y-3 text-sm">
 										<div className="flex justify-between gap-3">
@@ -827,16 +849,16 @@ export default function SalesInvoicePage() {
 				<Dialog open={detailId !== null} onOpenChange={open => !open && setDetailId(null)}>
 					<DialogContent className="max-h-[90vh] overflow-hidden p-0 sm:max-w-4xl">
 						<DialogHeader className="border-b px-6 py-4">
-							<DialogTitle>Invoice Preview</DialogTitle>
+							<DialogTitle>{documentTitle} Preview</DialogTitle>
 							<DialogDescription>
-								Primary invoice number, BIR details, and line item totals.
+								Primary {documentTitle.toLowerCase()} number, BIR details, and line item totals.
 							</DialogDescription>
 						</DialogHeader>
 
 						<div className="max-h-[calc(90vh-9rem)] overflow-y-auto px-6 py-4">
 							{(detailQuery.isLoading || previewQuery.isLoading) && !modalInvoicePreview ? (
 								<div className="text-muted-foreground rounded-lg border p-6 text-sm">
-									Loading invoice preview...
+									Loading {documentTitle.toLowerCase()} preview...
 								</div>
 							) : null}
 							{(detailQuery.isError || previewQuery.isError) && !modalInvoicePreview ? (

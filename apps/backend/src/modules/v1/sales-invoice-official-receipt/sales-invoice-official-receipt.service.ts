@@ -4,16 +4,14 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
-	branches,
 	chartOfAccounts,
 	companies,
 	customers,
+	documentSeries,
 	generalLedgerPostings,
 	journalEntries,
 	journalEntryLines,
-	posTerminals,
 	productsServices,
-	receiptSequences,
 	receiptTemplates,
 	salesInvoiceLines,
 	salesInvoices,
@@ -75,9 +73,8 @@ type AccountAggregate = {
 	credit: number
 }
 
-type ReceiptSequenceRow = {
+type DocumentSeriesRow = {
 	id: number
-	terminalId: number
 	documentType: string
 	prefix: string
 	startNo: number
@@ -134,25 +131,15 @@ function primaryDocumentNo(receiptNo: string, invoiceNo: string | null) {
 	return invoiceNo?.trim() || receiptNo
 }
 
-function resolveInvoiceDocumentType(
-	invoiceStrategy: string,
-	lines: Pick<ComputedLine, "productType">[]
-) {
-	if (invoiceStrategy !== "separate_goods_services") return "sales_invoice"
-
-	const productTypes = new Set(lines.map(line => line.productType).filter(Boolean))
-	const hasGoods = productTypes.has("product")
-	const hasServices = productTypes.has("service") || productTypes.has("fee")
-	const hasUnknown = productTypes.size === 0 || lines.some(line => line.productType === null)
-
-	if (hasGoods && !hasServices && !hasUnknown) return "sales_invoice"
-	if (hasServices && !hasGoods && !hasUnknown) return "service_invoice"
-	return "mixed_invoice"
+function resolveInvoiceDocumentType(issuingScope: string | null | undefined) {
+	if (issuingScope === "goods_only") return "sales_invoice"
+	if (issuingScope === "services_only") return "service_invoice"
+	return "invoice"
 }
 
 function documentLabelForType(documentType: string) {
+	if (documentType === "invoice") return "Invoice"
 	if (documentType === "service_invoice") return "Service Invoice"
-	if (documentType === "mixed_invoice") return "Mixed Invoice"
 	return "Sales Invoice"
 }
 
@@ -179,7 +166,7 @@ function normalizeSearch(value?: string) {
 const defaultReceiptTemplate = {
 	brandName: "Quanby",
 	brandSubtitle: "POS + Accounting",
-	documentTitle: "Sales Invoice",
+	documentTitle: "Invoice",
 	accentColor: "#1da1f2",
 	footerHtml:
 		"<p>This invoice is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
@@ -334,7 +321,7 @@ export class SalesInvoiceOfficialReceiptService {
 					terminalId: input.terminalId,
 					customerId: input.customerId,
 					cashierId: input.cashierId?.trim() || null,
-					transactionDate: toDateInput(input.transactionDate),
+						transactionDate: toDateInput(input.transactionDate) ?? undefined,
 					grossAmount: totals.grossAmount,
 					discountAmount: totals.discountAmount,
 					vatableAmount: totals.vatableAmount,
@@ -404,25 +391,27 @@ export class SalesInvoiceOfficialReceiptService {
 		)
 
 		const company = await this.getCompany(invoice.companyId)
-		const documentType = resolveInvoiceDocumentType(company.invoiceStrategy, totals.lines)
+		const documentType = resolveInvoiceDocumentType(company.issuingScope)
 		const documentLabel = documentLabelForType(documentType)
 		const now = new Date()
 		await this.db.transaction(async tx => {
-			const [invoiceSequence] = rowsFromExecuteResult<ReceiptSequenceRow>(
+			const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
 				await tx.execute(sql`
 					SELECT
 						id,
-						terminal_id AS "terminalId",
 						document_type AS "documentType",
 						prefix,
 						start_no AS "startNo",
 						next_no AS "nextNo",
 						end_no AS "endNo",
 						is_active AS "isActive"
-					FROM receipt_sequences
-					WHERE terminal_id = ${invoice.terminalId}
-						AND document_type = ${documentType}
+					FROM document_series
+					WHERE company_id = ${invoice.companyId}
+						AND document_type IN (${documentType}, 'invoice')
+						AND is_primary = true
 						AND is_active = true
+						AND status = 'active'
+					ORDER BY CASE WHEN document_type = ${documentType} THEN 0 ELSE 1 END, created_at ASC
 					LIMIT 1
 					FOR UPDATE
 				`)
@@ -438,9 +427,9 @@ export class SalesInvoiceOfficialReceiptService {
 			const invoiceNo = `${invoiceSequence.prefix}-${year}-${String(invoiceSequence.nextNo).padStart(6, "0")}`
 
 			await tx
-				.update(receiptSequences)
+				.update(documentSeries)
 				.set({ nextNo: invoiceSequence.nextNo + 1, updatedAt: now })
-				.where(eq(receiptSequences.id, invoiceSequence.id))
+				.where(eq(documentSeries.id, invoiceSequence.id))
 
 			const paymentStatus = derivePaymentStatus(invoice.amountPaid, totals.netAmount)
 			const nextStatus: SalesInvoiceStatus = paymentStatus === "paid" ? "paid" : "posted"
@@ -576,10 +565,8 @@ export class SalesInvoiceOfficialReceiptService {
 
 	async preview(id: number) {
 		const invoice = await this.get(id)
-		const [company, branch, terminal, customer] = await Promise.all([
+		const [company, customer] = await Promise.all([
 			this.getCompany(invoice.companyId),
-			this.getBranch(invoice.branchId),
-			this.getTerminal(invoice.terminalId),
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
 		])
 
@@ -591,15 +578,16 @@ export class SalesInvoiceOfficialReceiptService {
 		const primaryDocumentNoValue = invoice.primaryDocumentNo
 		const activeInvoiceSequences = await this.db
 			.select()
-			.from(receiptSequences)
+			.from(documentSeries)
 			.where(
 				and(
-					eq(receiptSequences.terminalId, invoice.terminalId),
-					eq(receiptSequences.isActive, true),
-					inArray(receiptSequences.documentType, [
+					eq(documentSeries.companyId, invoice.companyId),
+					eq(documentSeries.isActive, true),
+					eq(documentSeries.isPrimary, true),
+					inArray(documentSeries.documentType, [
+						"invoice",
 						"sales_invoice",
 						"service_invoice",
-						"mixed_invoice",
 					])
 				)
 			)
@@ -610,26 +598,27 @@ export class SalesInvoiceOfficialReceiptService {
 		const approvedInclusiveSeries = selectedSequence
 			? `${selectedSequence.prefix}-${String(selectedSequence.startNo).padStart(6, "0")} to ${selectedSequence.prefix}-${String(selectedSequence.endNo).padStart(6, "0")}`
 			: "-"
+		const documentLabel = documentLabelForType(resolveInvoiceDocumentType(company.issuingScope))
 
 		return {
 			invoiceId: invoice.id,
-			documentLabel: "SALES INVOICE",
+			documentLabel: documentLabel.toUpperCase(),
 			taxpayerName: company.legalName,
 			tradeName: company.tradeName,
 			tin: company.tin,
 			registeredAddress: company.businessAddress,
 			branchCode: company.branchCode,
 			softwareVersion: company.softwareVersion,
-			branchName: branch.name,
-			branchAddress: branch.address,
-			terminalCode: terminal.terminalCode,
-			min: terminal.machineIdentificationNo,
-			serialNo: terminal.serialNo,
-			atpNo: terminal.accreditationNo,
-			dateIssued: toDateOnly(terminal.createdAt),
+			branchName: company.tradeName,
+			branchAddress: company.businessAddress,
+			terminalCode: "",
+			min: "",
+			serialNo: "",
+			atpNo: selectedSequence?.atpNo ?? company.ptuAccreditationNo,
+			dateIssued: toDateOnly(selectedSequence?.createdAt ?? company.createdAt),
 			approvedInclusiveSeries,
-			permitToUseNo: terminal.permitToUseNo,
-			accreditationNo: terminal.accreditationNo,
+			permitToUseNo: selectedSequence?.ptuNo ?? company.ptuAccreditationNo,
+			accreditationNo: selectedSequence?.atpNo ?? company.ptuAccreditationNo,
 			receiptNo: primaryDocumentNoValue,
 			invoiceNo: invoice.invoiceNo,
 			transactionDate: invoice.transactionDate,
@@ -713,35 +702,21 @@ export class SalesInvoiceOfficialReceiptService {
 		input: SalesInvoiceCreateInput | SalesInvoiceUpdateInput
 	) {
 		await this.getCompany(input.companyId)
-		const branch = await this.getBranch(input.branchId)
-		const terminal = await this.getTerminal(input.terminalId)
 		const customer = await this.getCustomer(input.customerId)
 
-		if (!branch.isActive) throw new BadRequestException("Active branch is required.")
-		if (!terminal.isActive) throw new BadRequestException("Active terminal is required.")
-		if (terminal.branchId !== input.branchId) {
-			throw new BadRequestException("Selected terminal does not belong to the selected branch.")
-		}
 		if (customer.arStatus === "blocked") {
 			throw new BadRequestException("Cannot create invoice for blocked customer.")
 		}
 	}
 
 	private async assertPostingPreconditions(invoice: SalesInvoiceRow) {
-		const [branch, terminal, customer, checklist] = await Promise.all([
-			this.getBranch(invoice.branchId),
-			this.getTerminal(invoice.terminalId),
+		const [customer, checklist] = await Promise.all([
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
 			this.getSetupChecklist(invoice.companyId),
 		])
 
 		if (!checklist || checklist.status !== "complete") {
 			throw new BadRequestException("Posting blocked: setup is incomplete.")
-		}
-		if (!branch.isActive) throw new BadRequestException("Posting blocked: branch is inactive.")
-		if (!terminal.isActive) throw new BadRequestException("Posting blocked: terminal is inactive.")
-		if (terminal.branchId !== invoice.branchId) {
-			throw new BadRequestException("Posting blocked: terminal is not linked to the invoice branch.")
 		}
 		if (!invoice.customerId || !customer) {
 			throw new BadRequestException("Posting blocked: customer is required.")
@@ -1026,7 +1001,8 @@ export class SalesInvoiceOfficialReceiptService {
 		if (rows.length === 0) return []
 
 		const invoiceIds = rows.map(row => row.id)
-		const [lineRows, paymentRows] = await Promise.all([
+		const companyIds = Array.from(new Set(rows.map(row => row.companyId)))
+		const [lineRows, paymentRows, companyRows] = await Promise.all([
 			this.db
 				.select()
 				.from(salesInvoiceLines)
@@ -1037,6 +1013,7 @@ export class SalesInvoiceOfficialReceiptService {
 				.from(salesPayments)
 				.where(inArray(salesPayments.salesInvoiceId, invoiceIds))
 				.orderBy(desc(salesPayments.receivedAt), desc(salesPayments.id)),
+			this.db.select().from(companies).where(inArray(companies.id, companyIds)),
 		])
 
 		const lineMap = new Map<number, SalesInvoiceLineRow[]>()
@@ -1052,9 +1029,14 @@ export class SalesInvoiceOfficialReceiptService {
 			payments.push(payment)
 			paymentMap.set(payment.salesInvoiceId, payments)
 		}
+		const companyMap = new Map(companyRows.map(company => [company.id, company]))
 
 		return rows.map(row => {
 			const payments = paymentMap.get(row.id) ?? []
+			const company = companyMap.get(row.companyId)
+			const documentLabel = documentLabelForType(
+				resolveInvoiceDocumentType(company?.issuingScope)
+			)
 			return {
 				id: row.id,
 				companyId: row.companyId,
@@ -1065,7 +1047,7 @@ export class SalesInvoiceOfficialReceiptService {
 				receiptNo: row.receiptNo,
 				invoiceNo: row.invoiceNo,
 				primaryDocumentNo: primaryDocumentNo(row.receiptNo, row.invoiceNo),
-				documentLabel: "Sales Invoice",
+				documentLabel,
 				transactionNo: row.transactionNo,
 				transactionDate: toDateOnly(row.transactionDate),
 				dueDate: null,
@@ -1163,22 +1145,6 @@ export class SalesInvoiceOfficialReceiptService {
 			createdAt: template.createdAt ? toTimestamp(template.createdAt) : null,
 			updatedAt: template.updatedAt ? toTimestamp(template.updatedAt) : null,
 		}
-	}
-
-	private async getBranch(branchId: number) {
-		const [branch] = await this.db.select().from(branches).where(eq(branches.id, branchId)).limit(1)
-		if (!branch) throw new NotFoundException(`Branch ${branchId} not found.`)
-		return branch
-	}
-
-	private async getTerminal(terminalId: number) {
-		const [terminal] = await this.db
-			.select()
-			.from(posTerminals)
-			.where(eq(posTerminals.id, terminalId))
-			.limit(1)
-		if (!terminal) throw new NotFoundException(`Terminal ${terminalId} not found.`)
-		return terminal
 	}
 
 	private async getCustomer(customerId: number) {

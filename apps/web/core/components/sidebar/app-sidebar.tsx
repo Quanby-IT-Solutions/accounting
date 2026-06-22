@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import {
@@ -28,6 +29,7 @@ import {
 	SidebarRail,
 } from "@/core/components/ui/sidebar"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
 import { canAccessRouteUrl } from "@/core/lib/route-access"
 import {
 	getAccountingCategorySlug,
@@ -65,7 +67,7 @@ const biAnalyticsItem: NavMainItem & { url: string } = {
 	badge: "BI",
 }
 
-function getQuanbySections(role: AppRole): NavSection[] {
+function getQuanbySections(role: AppRole, primaryInvoiceTitle: string): NavSection[] {
 	const workspaceItems: NavMainItem[] = []
 
 	if (dashboardItem.url && canAccessRouteUrl(role, dashboardItem.url)) {
@@ -76,7 +78,12 @@ function getQuanbySections(role: AppRole): NavSection[] {
 		const children = modules
 			.filter(module => canAccessAnyCapability(role, [module.accessCapability]))
 			.map<NavMainItem>(module => ({
-				title: module.shortTitle,
+				title:
+					module.slug === "sales-invoice"
+						? primaryInvoiceTitle
+						: module.slug === "receipt-template"
+							? `${primaryInvoiceTitle} Template`
+							: module.shortTitle,
 				url: `/accounting/${module.slug}`,
 				icon: Award,
 				badge: module.prefix,
@@ -111,7 +118,25 @@ function getQuanbySections(role: AppRole): NavSection[] {
 
 export function AppSidebar({ session }: { session: AuthSession }) {
 	const userRole = extractAppRoleOrDefault(session?.user)
-	const sections = getQuanbySections(userRole)
+	const [primaryInvoiceTitle, setPrimaryInvoiceTitle] = useState(
+		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
+	)
+	const sections = getQuanbySections(userRole, primaryInvoiceTitle)
+
+	useEffect(() => {
+		let cancelled = false
+		fetch("/api/setup/issuing-scope", { cache: "no-store" })
+			.then(response => (response.ok ? response.json() : null))
+			.then((data: { documentTitle?: string } | null) => {
+				if (!cancelled && data?.documentTitle) setPrimaryInvoiceTitle(data.documentTitle)
+			})
+			.catch(() => {
+				if (!cancelled) setPrimaryInvoiceTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [])
 
 	return (
 		<Sidebar collapsible="icon" variant="inset" className="border-sidebar-border/70 border-r">
