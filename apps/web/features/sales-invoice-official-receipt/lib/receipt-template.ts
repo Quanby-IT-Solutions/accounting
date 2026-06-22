@@ -47,19 +47,20 @@ export type ReceiptPreviewData = {
 export const RECEIPT_TEMPLATE_STORAGE_KEY = "quanby:v1:receipt-template"
 
 export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateSettings = {
-	brandName: "Quanby",
-	brandSubtitle: "POS + Accounting",
+	brandName: "SANDBOX",
+	brandSubtitle: "ANNYEONG SEYOH & CO",
 	documentTitle: "Invoice",
-	accentColor: "#1da1f2",
-	footerHtml:
-		"<p>This invoice is system-generated and recorded in the accounting ledger. Keep this copy for audit and BIR compliance.</p>",
+	accentColor: "#05215a",
+	footerHtml: "",
 	showVatBreakdown: true,
 	showDraftBadge: true,
 }
 
 export function formatReceiptCurrency(value: string | number) {
 	const amount = Number(value)
-	return `PHP ${Number.isFinite(amount) ? amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00"}`
+	return Number.isFinite(amount)
+		? amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+		: "0.00"
 }
 
 export function escapeReceiptHtml(value: string) {
@@ -129,244 +130,512 @@ export function buildReceiptDocumentMarkup(
 	const settings = sanitizeReceiptTemplate(template)
 	const isDraft = /^draft/i.test(receipt.documentNo)
 	const documentTitle = receipt.documentLabel || settings.documentTitle
+	const safeDocumentTitle = escapeReceiptHtml(documentTitle)
 	const lineNetAmount = Math.max(receipt.netAmount, 0)
-	const vatRows = settings.showVatBreakdown
-		? `
-			<div class="qb-receipt-total-row"><span>VATable Sales</span><span>${formatReceiptCurrency(receipt.vatableSales)}</span></div>
-			<div class="qb-receipt-total-row"><span>Output VAT</span><span>${formatReceiptCurrency(receipt.outputVat)}</span></div>
+	const amountNetOfVat = Math.max(receipt.netAmount - receipt.outputVat, 0)
+	const withholdingTax = 0
+	const totalAmountDue = Math.max(receipt.netAmount - withholdingTax, 0)
+	const transactionDate = escapeReceiptHtml(formatReceiptDate(receipt.transactionDate))
+	const dateIssued = escapeReceiptHtml(formatReceiptDate(receipt.dateIssued || ""))
+	const blankRows = Array.from(
+		{ length: 4 },
+		() => `
+			<tr aria-hidden="true">
+				<td>&nbsp;</td>
+				<td>&nbsp;</td>
+				<td>&nbsp;</td>
+				<td>&nbsp;</td>
+			</tr>
 		`
+	).join("")
+	const footerHtml = settings.footerHtml
+		? `<div class="qb-receipt-footer-note">${settings.footerHtml}</div>`
 		: ""
 
 	return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
-			<header class="qb-receipt-header">
-				<div>
-					<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
-					<div class="qb-receipt-muted">${escapeReceiptHtml(settings.brandSubtitle)}</div>
-					<div class="qb-receipt-strong">${escapeReceiptHtml(receipt.sellerRegisteredName || settings.brandName)}</div>
-					<div class="qb-receipt-muted">Trade Name: ${escapeReceiptHtml(receipt.sellerTradeName || "-")}</div>
-					<div class="qb-receipt-muted">TIN: ${escapeReceiptHtml(receipt.sellerTin || "-")} · Branch Code: ${escapeReceiptHtml(receipt.sellerBranchCode || "-")}</div>
-					<div class="qb-receipt-muted">${escapeReceiptHtml(receipt.sellerAddress || receipt.branchAddress || "-")}</div>
-				</div>
-				<div class="qb-receipt-title-block">
-					<div class="qb-receipt-title">${escapeReceiptHtml(documentTitle)}</div>
-					<div class="qb-receipt-muted">Invoice No.</div>
-					<div class="qb-receipt-number">${escapeReceiptHtml(receipt.documentNo)}</div>
-					${settings.showDraftBadge && isDraft ? '<div class="qb-receipt-badge">Draft</div>' : ""}
-				</div>
-			</header>
+			<div class="qb-receipt-page-code">B1</div>
+			<div class="qb-receipt-vat-title">VAT INVOICE</div>
 
-			<section class="qb-receipt-compliance">
-				<div><span>ATP No.</span><strong>${escapeReceiptHtml(receipt.atpNo || "-")}</strong></div>
-				<div><span>PTU No.</span><strong>${escapeReceiptHtml(receipt.ptuNo || "-")}</strong></div>
-				<div><span>Date Issued</span><strong>${escapeReceiptHtml(receipt.dateIssued || "-")}</strong></div>
-				<div><span>Approved Series</span><strong>${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</strong></div>
+			<section class="qb-receipt-form">
+				<div class="qb-receipt-blue-rule"></div>
+				<header class="qb-receipt-header">
+					<div class="qb-receipt-seller">
+						<div class="qb-receipt-logo" aria-hidden="true">
+							<span></span><span></span><span></span>
+						</div>
+						<div>
+							<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
+							<div class="qb-receipt-strong">${escapeReceiptHtml(receipt.sellerRegisteredName || settings.brandSubtitle || settings.brandName)}</div>
+							<div class="qb-receipt-muted">VAT REG TIN ${escapeReceiptHtml(receipt.sellerTin || "-")}</div>
+							<div class="qb-receipt-muted">${escapeReceiptHtml(receipt.sellerAddress || receipt.branchAddress || "-")}</div>
+						</div>
+					</div>
+					<div class="qb-receipt-title-block">
+						<div class="qb-receipt-title">${safeDocumentTitle}</div>
+						<div class="qb-receipt-number"><span>Invoice No.</span> ${escapeReceiptHtml(receipt.documentNo)}</div>
+						${settings.showDraftBadge && isDraft ? '<div class="qb-receipt-badge">Draft</div>' : ""}
+					</div>
+				</header>
+
+				<section class="qb-receipt-sale-row">
+					<div class="qb-receipt-sale-checks">
+						<label><span class="qb-receipt-checkbox ${receipt.salesType === "cash" ? "is-checked" : ""}"></span> CASH SALES</label>
+						<label><span class="qb-receipt-checkbox ${receipt.salesType === "credit" ? "is-checked" : ""}"></span> CHARGE SALES</label>
+					</div>
+					<div class="qb-receipt-date-box">
+						<span>Date:</span>
+						<strong>${transactionDate}</strong>
+					</div>
+				</section>
+
+				<section class="qb-receipt-sold-to">
+					<div class="qb-receipt-section-label">SOLD TO:</div>
+					<div class="qb-receipt-buyer-row"><span>Registered Name</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerName || "Walk-in Customer")}</em></div>
+					<div class="qb-receipt-buyer-row"><span>TIN</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerTin || "-")}</em></div>
+					<div class="qb-receipt-buyer-row"><span>Business Address</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAddress || "-")}</em></div>
+				</section>
+
+				<table class="qb-receipt-lines">
+					<thead>
+						<tr>
+							<th>Item Description/<br />Nature of Service</th>
+							<th>Quantity</th>
+							<th>Unit Cost/<br />Price</th>
+							<th>Amount</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td>${escapeReceiptHtml(receipt.description || "Product / Service")}</td>
+							<td class="qb-receipt-center">${receipt.quantity.toLocaleString("en-PH")}</td>
+							<td class="qb-receipt-right">${formatReceiptCurrency(receipt.unitPrice)}</td>
+							<td class="qb-receipt-right">${formatReceiptCurrency(lineNetAmount)}</td>
+						</tr>
+						${blankRows}
+					</tbody>
+				</table>
+
+				<section class="qb-receipt-lower-grid">
+					<div class="qb-receipt-left-summary">
+						<table class="qb-receipt-small-table">
+							<tbody>
+								<tr><th>VATable Sales</th><td>${settings.showVatBreakdown ? formatReceiptCurrency(receipt.vatableSales) : ""}</td></tr>
+								<tr><th>VAT</th><td>${settings.showVatBreakdown ? formatReceiptCurrency(receipt.outputVat) : ""}</td></tr>
+								<tr><th>Zero-Rated Sales</th><td>${formatReceiptCurrency(0)}</td></tr>
+								<tr><th>VAT-Exempt Sales</th><td>${formatReceiptCurrency(0)}</td></tr>
+							</tbody>
+						</table>
+						<div class="qb-receipt-received">
+							<label><span class="qb-receipt-checkbox"></span> Received the amount of</label>
+							<div class="qb-receipt-sign-line"></div>
+						</div>
+					</div>
+
+					<div class="qb-receipt-right-summary">
+						<table class="qb-receipt-small-table qb-receipt-totals">
+							<tbody>
+								<tr><th>Total Sales<br /><small>(VAT Inclusive)</small></th><td>${formatReceiptCurrency(receipt.grossAmount)}</td></tr>
+								<tr><th>Less: VAT</th><td>${formatReceiptCurrency(receipt.outputVat)}</td></tr>
+								<tr><th>Amount : Net of VAT</th><td>${formatReceiptCurrency(amountNetOfVat)}</td></tr>
+								<tr><th>Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>${formatReceiptCurrency(receipt.discountAmount)}</td></tr>
+								<tr><th>Add: VAT</th><td>${formatReceiptCurrency(receipt.outputVat)}</td></tr>
+								<tr><th>Less: Withholding Tax</th><td>${formatReceiptCurrency(withholdingTax)}</td></tr>
+								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${formatReceiptCurrency(totalAmountDue)}</td></tr>
+							</tbody>
+						</table>
+						<div class="qb-receipt-signature-grid">
+							<div>SC/PWD/NAAC/MOV/<br />Solo Parent ID No.:<br />SC/PWD/NAAC/MOV/<br />Signature:</div>
+							<div class="qb-receipt-signature-boxes"><span></span><span></span></div>
+						</div>
+					</div>
+				</section>
+
+				<section class="qb-receipt-compliance">
+					<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.ptuNo || "-")}<br />DATE ISSUED: ${dateIssued}</div>
+					<div>BIR AUTHORITY TO PRINT NO.: ${escapeReceiptHtml(receipt.atpNo || "-")}<br />DATE ISSUED: ${dateIssued}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</div>
+					<div>MIN: ${escapeReceiptHtml(receipt.min || "-")}<br />Serial No.: ${escapeReceiptHtml(receipt.serialNo || "-")}</div>
+				</section>
 			</section>
 
-			<section class="qb-receipt-meta">
-				<div>
-					<div class="qb-receipt-muted">Buyer</div>
-					<div class="qb-receipt-strong">${escapeReceiptHtml(receipt.customerName || "Walk-in Customer")}</div>
-					<div class="qb-receipt-muted">TIN: ${escapeReceiptHtml(receipt.customerTin || "-")}</div>
-					<div class="qb-receipt-muted">${escapeReceiptHtml(receipt.customerAddress || "-")}</div>
-				</div>
-				<div>
-					<div class="qb-receipt-muted">Transaction Date</div>
-					<div class="qb-receipt-strong">${escapeReceiptHtml(receipt.transactionDate || "-")}</div>
-					<div class="qb-receipt-muted">${receipt.salesType === "credit" ? "Credit Sale" : "Cash Sale"}</div>
-					<div class="qb-receipt-muted">Branch ${escapeReceiptHtml(receipt.branchName || receipt.branchId || "-")} / Terminal ${escapeReceiptHtml(receipt.terminalCode || receipt.terminalId || "-")}</div>
-					<div class="qb-receipt-muted">MIN: ${escapeReceiptHtml(receipt.min || "-")} · Serial No.: ${escapeReceiptHtml(receipt.serialNo || "-")}</div>
-					<div class="qb-receipt-muted">Software Version: ${escapeReceiptHtml(receipt.sellerSoftwareVersion || "-")}</div>
-				</div>
+			<section class="qb-receipt-sample-box">
+				<div>Sample Format:</div>
+				<div>${safeDocumentTitle}</div>
+				<div>Who will use:</div>
+				<div>Either or both seller of goods, properties or services rendered, leasing of properties</div>
 			</section>
 
-			<table class="qb-receipt-lines">
-				<thead>
-					<tr>
-						<th>Description / Nature of Service</th>
-						<th class="qb-receipt-right">Qty</th>
-						<th class="qb-receipt-right">Unit Price / Cost</th>
-						<th class="qb-receipt-right">Gross</th>
-						<th class="qb-receipt-right">Discount</th>
-						<th class="qb-receipt-right">VAT</th>
-						<th class="qb-receipt-right">Net</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr>
-						<td>${escapeReceiptHtml(receipt.description || "Product / Service")}</td>
-						<td class="qb-receipt-right">${receipt.quantity.toLocaleString("en-PH")}</td>
-						<td class="qb-receipt-right">${formatReceiptCurrency(receipt.unitPrice)}</td>
-						<td class="qb-receipt-right">${formatReceiptCurrency(receipt.grossAmount)}</td>
-						<td class="qb-receipt-right">${formatReceiptCurrency(receipt.discountAmount)}</td>
-						<td class="qb-receipt-right">${formatReceiptCurrency(receipt.outputVat)}</td>
-						<td class="qb-receipt-right">${formatReceiptCurrency(lineNetAmount)}</td>
-					</tr>
-				</tbody>
-			</table>
-
-			<section class="qb-receipt-totals">
-				<div class="qb-receipt-total-row"><span>Subtotal</span><span>${formatReceiptCurrency(receipt.grossAmount)}</span></div>
-				<div class="qb-receipt-total-row"><span>Discount</span><span>${formatReceiptCurrency(receipt.discountAmount)}</span></div>
-				${vatRows}
-				<div class="qb-receipt-total-row qb-receipt-grand"><span>Total</span><span>${formatReceiptCurrency(receipt.netAmount)}</span></div>
+			<section class="qb-receipt-reminder">
+				Reminder: Pursuant to Revenue Regulations No. 12-2013, Accredited Printers are prohibited to require minimum number of booklets for printing of principal and supplementary documents. Violation of this provision may result in the revocation of their accreditation. Should you experience or encounter any instances of non-compliance, you may report to the Revenue District Office for investigation or send an email to contact_us@bir.gov.ph, including the details and proof of claim.
 			</section>
 
-			<footer class="qb-receipt-footer">${settings.footerHtml}</footer>
+			${footerHtml}
 		</article>
 	`
 }
 
+function formatReceiptDate(value: string) {
+	if (!value) return ""
+	const date = new Date(value)
+	if (Number.isNaN(date.getTime())) return value
+	return date.toLocaleDateString("en-PH", {
+		month: "2-digit",
+		day: "2-digit",
+		year: "numeric",
+	})
+}
+
 export const RECEIPT_DOCUMENT_CSS = `
 	.qb-receipt-document {
-		background: var(--card, #ffffff);
-		border: 1px solid var(--border, #d1d5db);
-		color: var(--foreground, #111827);
+		background: #ffffff;
+		color: #000000;
 		font-family: Arial, sans-serif;
+		font-size: 10px;
+		line-height: 1.1;
 		margin: 0 auto;
-		max-width: 760px;
-		min-height: 560px;
-		padding: 32px;
+		max-width: 620px;
+		min-height: 880px;
+		padding: 24px 42px;
+		width: 100%;
+	}
+	.qb-receipt-page-code {
+		font-size: 14px;
+		font-weight: 700;
+		margin-bottom: 42px;
+		text-align: right;
+	}
+	.qb-receipt-vat-title {
+		font-size: 14px;
+		margin-bottom: 12px;
+		text-align: center;
+	}
+	.qb-receipt-form {
+		border: 1px solid #000000;
+		margin: 0 auto;
+		width: 460px;
+	}
+	.qb-receipt-blue-rule {
+		background: #05215a;
+		height: 12px;
 		width: 100%;
 	}
 	.qb-receipt-header {
+		display: grid;
+		gap: 14px;
+		grid-template-columns: minmax(0, 1fr) 155px;
+		padding: 20px 20px 8px;
+	}
+	.qb-receipt-seller {
 		display: flex;
-		gap: 24px;
-		justify-content: space-between;
+		gap: 10px;
+		min-width: 0;
+	}
+	.qb-receipt-logo {
+		height: 42px;
+		position: relative;
+		width: 42px;
+	}
+	.qb-receipt-logo::before {
+		border: 4px solid #d90000;
+		border-radius: 999px;
+		content: "";
+		height: 24px;
+		left: 7px;
+		position: absolute;
+		top: 8px;
+		width: 24px;
+	}
+	.qb-receipt-logo span {
+		background: #d90000;
+		border: 2px solid #ffffff;
+		border-radius: 999px;
+		height: 14px;
+		position: absolute;
+		width: 14px;
+	}
+	.qb-receipt-logo span:nth-child(1) {
+		left: 14px;
+		top: 0;
+	}
+	.qb-receipt-logo span:nth-child(2) {
+		left: 0;
+		top: 25px;
+	}
+	.qb-receipt-logo span:nth-child(3) {
+		right: 0;
+		top: 25px;
 	}
 	.qb-receipt-brand {
-		color: var(--qb-receipt-accent);
-		font-size: 22px;
-		font-weight: 700;
-		letter-spacing: 0;
-		line-height: 1.1;
+		font-size: 16px;
+		line-height: 1;
 	}
 	.qb-receipt-title-block {
+		padding-top: 18px;
 		text-align: right;
 	}
 	.qb-receipt-title {
-		color: var(--qb-receipt-accent);
-		font-size: 30px;
+		color: #05215a;
+		font-size: 22px;
 		font-weight: 700;
-		letter-spacing: 0;
-		line-height: 1.1;
+		line-height: 1;
 	}
 	.qb-receipt-number {
-		font-size: 18px;
-		font-weight: 700;
-		line-height: 1.35;
+		color: #ff0000;
+		font-family: "Times New Roman", serif;
+		font-size: 15px;
+		line-height: 1.1;
+		margin-top: 48px;
 	}
 	.qb-receipt-muted {
-		color: var(--muted-foreground, #6b7280);
-		font-size: 12px;
-		line-height: 1.35;
-	}
-	.qb-receipt-badge {
-		border: 1px solid var(--border, #d1d5db);
-		border-radius: 999px;
-		color: var(--foreground, #374151);
-		display: inline-block;
-		font-size: 11px;
-		margin-top: 8px;
-		padding: 3px 9px;
-	}
-	.qb-receipt-compliance {
-		border: 1px solid var(--border, #e5e7eb);
-		display: grid;
-		gap: 10px;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		margin-top: 24px;
-		padding: 12px;
-	}
-	.qb-receipt-compliance span {
-		color: var(--muted-foreground, #6b7280);
-		display: block;
-		font-size: 10px;
-		font-weight: 700;
+		font-size: 7px;
+		line-height: 1.1;
 		text-transform: uppercase;
 	}
-	.qb-receipt-compliance strong {
-		display: block;
-		font-size: 12px;
-		font-weight: 700;
-		line-height: 1.35;
-		margin-top: 3px;
-	}
-	.qb-receipt-meta {
-		display: grid;
-		gap: 16px;
-		grid-template-columns: 1fr 1fr;
-		margin-top: 28px;
-	}
 	.qb-receipt-strong {
-		font-size: 16px;
+		font-size: 9px;
 		font-weight: 700;
-		line-height: 1.35;
+		line-height: 1.1;
+		text-transform: uppercase;
+	}
+	.qb-receipt-badge {
+		border: 1px solid #000000;
+		color: #000000;
+		display: inline-block;
+		font-size: 9px;
+		margin-top: 5px;
+		padding: 2px 6px;
+	}
+	.qb-receipt-sale-row {
+		align-items: end;
+		display: grid;
+		grid-template-columns: 1fr 190px;
+		margin: 0 20px;
+	}
+	.qb-receipt-sale-checks {
+		padding-left: 20px;
+	}
+	.qb-receipt-sale-checks label,
+	.qb-receipt-received label {
+		align-items: center;
+		display: flex;
+		font-size: 9px;
+		gap: 4px;
+		line-height: 1.05;
+	}
+	.qb-receipt-checkbox {
+		border: 1px solid #6b7280;
+		display: inline-block;
+		height: 9px;
+		position: relative;
+		width: 9px;
+	}
+	.qb-receipt-checkbox.is-checked::after {
+		content: "x";
+		font-size: 9px;
+		left: 1px;
+		line-height: 1;
+		position: absolute;
+		top: -2px;
+	}
+	.qb-receipt-date-box {
+		border: 1px solid #000000;
+		display: grid;
+		grid-template-columns: 55px 1fr;
+		min-height: 29px;
+	}
+	.qb-receipt-date-box span,
+	.qb-receipt-date-box strong {
+		align-items: center;
+		display: flex;
+		font-size: 10px;
+		font-weight: 400;
+		padding: 0 7px;
+	}
+	.qb-receipt-date-box strong {
+		border-left: 1px solid #000000;
+	}
+	.qb-receipt-sold-to {
+		border: 1px solid #000000;
+		margin: 0 20px 8px;
+		min-height: 91px;
+	}
+	.qb-receipt-section-label {
+		border-bottom: 1px solid #000000;
+		font-size: 11px;
+		font-weight: 700;
+		padding: 2px 6px;
+	}
+	.qb-receipt-buyer-row {
+		display: grid;
+		font-size: 10px;
+		grid-template-columns: 110px 12px 1fr;
+		padding: 8px 18px 0;
+	}
+	.qb-receipt-buyer-row em {
+		font-style: normal;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.qb-receipt-lines {
 		border-collapse: collapse;
-		margin-top: 34px;
-		width: 100%;
+		margin: 0 auto;
+		width: 420px;
+	}
+	.qb-receipt-lines th,
+	.qb-receipt-lines td {
+		border: 1px solid #000000;
+		color: #000000;
+		font-size: 10px;
+		font-weight: 400;
+		height: 28px;
+		padding: 2px 5px;
+		vertical-align: middle;
 	}
 	.qb-receipt-lines th {
-		border-bottom: 1px solid var(--border, #d1d5db);
-		color: var(--muted-foreground, #6b7280);
-		font-size: 11px;
-		font-weight: 700;
-		padding: 10px 0;
-		text-align: left;
-		text-transform: uppercase;
+		background: #e5e5e5;
+		text-align: center;
 	}
-	.qb-receipt-lines td {
-		border-bottom: 1px solid var(--border, #e5e7eb);
-		font-size: 16px;
-		padding: 14px 0;
-		vertical-align: top;
+	.qb-receipt-lines th:nth-child(1),
+	.qb-receipt-lines td:nth-child(1) {
+		width: 195px;
+	}
+	.qb-receipt-lines th:nth-child(2),
+	.qb-receipt-lines td:nth-child(2) {
+		width: 60px;
+	}
+	.qb-receipt-lines th:nth-child(3),
+	.qb-receipt-lines td:nth-child(3) {
+		width: 75px;
+	}
+	.qb-receipt-lines th:nth-child(4),
+	.qb-receipt-lines td:nth-child(4) {
+		width: 90px;
+	}
+	.qb-receipt-center {
+		text-align: center !important;
 	}
 	.qb-receipt-right {
 		text-align: right !important;
 	}
-	.qb-receipt-totals {
-		margin-left: auto;
-		margin-top: 28px;
-		width: min(320px, 100%);
+	.qb-receipt-lower-grid {
+		display: grid;
+		gap: 16px;
+		grid-template-columns: 180px 225px;
+		margin: 14px auto 12px;
+		width: 420px;
 	}
-	.qb-receipt-total-row {
-		display: flex;
-		font-size: 16px;
-		gap: 18px;
-		justify-content: space-between;
-		padding: 8px 0;
+	.qb-receipt-small-table {
+		border-collapse: collapse;
+		width: 100%;
 	}
-	.qb-receipt-grand {
-		border-top: 2px solid var(--qb-receipt-accent);
-		color: var(--qb-receipt-accent);
-		font-size: 18px;
+	.qb-receipt-small-table th,
+	.qb-receipt-small-table td {
+		border: 1px solid #000000;
+		font-size: 9px;
+		font-weight: 400;
+		height: 21px;
+		padding: 2px 6px;
+	}
+	.qb-receipt-small-table th {
+		text-align: right;
+		width: 58%;
+	}
+	.qb-receipt-small-table td {
+		text-align: right;
+	}
+	.qb-receipt-small-table small {
+		font-size: 7px;
 		font-weight: 700;
-		margin-top: 8px;
-		padding-top: 12px;
 	}
-	.qb-receipt-footer {
-		border-top: 1px solid var(--border, #e5e7eb);
-		color: var(--muted-foreground, #6b7280);
+	.qb-receipt-totals {
+		margin: 0;
+		width: 100%;
+	}
+	.qb-receipt-totals th {
+		font-weight: 700;
+	}
+	.qb-receipt-grand th {
+		font-size: 10px;
+		font-weight: 700;
+	}
+	.qb-receipt-received {
+		margin-top: 34px;
+		padding-left: 18px;
+	}
+	.qb-receipt-sign-line {
+		border-top: 1px solid #7a7a7a;
+		margin: 24px 0 0 18px;
+		width: 115px;
+	}
+	.qb-receipt-signature-grid {
+		align-items: start;
+		display: grid;
+		font-size: 10px;
+		grid-template-columns: 1fr 92px;
+		margin-top: 12px;
+		text-align: right;
+	}
+	.qb-receipt-signature-boxes span {
+		border: 1px solid #000000;
+		display: block;
+		height: 27px;
+	}
+	.qb-receipt-signature-boxes span + span {
+		border-top: 0;
+	}
+	.qb-receipt-compliance {
+		border-top: 1px solid #000000;
+		display: grid;
+		font-size: 6px;
+		grid-template-columns: 1fr 1.05fr 1fr;
+		line-height: 1.1;
+		padding: 5px 7px 4px;
+	}
+	.qb-receipt-sample-box {
+		border: 1px solid #000000;
+		display: grid;
+		font-size: 14px;
+		grid-template-columns: 130px 1fr;
+		margin: 18px auto 0;
+		width: 460px;
+	}
+	.qb-receipt-sample-box div {
+		border-bottom: 1px solid #000000;
+		border-right: 1px solid #000000;
+		min-height: 20px;
+		padding: 2px 7px;
+	}
+	.qb-receipt-sample-box div:nth-child(2n) {
+		border-right: 0;
+	}
+	.qb-receipt-sample-box div:nth-last-child(-n + 2) {
+		border-bottom: 0;
+	}
+	.qb-receipt-reminder {
+		border: 1px solid #000000;
 		font-size: 12px;
-		line-height: 1.4;
-		margin-top: 42px;
-		padding-top: 16px;
+		line-height: 1.05;
+		margin: 14px auto 0;
+		padding: 7px 9px;
+		text-align: center;
+		width: 460px;
 	}
-	.qb-receipt-footer p {
-		margin: 0 0 8px;
+	.qb-receipt-footer-note {
+		color: #111827;
+		font-size: 10px;
+		line-height: 1.25;
+		margin: 12px auto 0;
+		width: 460px;
 	}
-	.qb-receipt-footer p:last-child {
-		margin-bottom: 0;
+	.qb-receipt-footer-note p {
+		margin: 0 0 6px;
 	}
-	.qb-receipt-footer ul,
-	.qb-receipt-footer ol {
-		margin: 8px 0 0 18px;
-		padding: 0;
-	}
-	.qb-receipt-footer strong {
-		color: var(--foreground, #111827);
+	@media (max-width: 720px) {
+		.qb-receipt-document {
+			overflow-x: auto;
+			padding: 18px 12px;
+		}
 	}
 `
 

@@ -66,6 +66,7 @@ export const transactionStatusEnum = pgEnum("transaction_status", [
 	"refunded",
 	"cancelled",
 ])
+export const salesTypeEnum = pgEnum("sales_type", ["cash", "credit"])
 export const paymentMethodEnum = pgEnum("payment_method", [
 	"cash",
 	"card",
@@ -748,7 +749,10 @@ export const salesInvoices = createTable(
 		invoiceNo: t.text("invoice_no"),
 		transactionNo: t.text("transaction_no").notNull().unique(),
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).defaultNow().notNull(),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
+		salesType: salesTypeEnum("sales_type").notNull().default("cash"),
 		status: transactionStatusEnum("status").notNull().default("draft"),
+		notes: t.text("notes"),
 		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		discountAmount: t
 			.numeric("discount_amount", { precision: 16, scale: 2 })
@@ -2996,6 +3000,7 @@ export const schema = Object.assign(
 		customerTypeEnum,
 		discountTypeEnum,
 		transactionStatusEnum,
+		salesTypeEnum,
 		paymentMethodEnum,
 		journalStatusEnum,
 		salesReturnConditionEnum,

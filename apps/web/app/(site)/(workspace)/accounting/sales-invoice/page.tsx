@@ -32,10 +32,7 @@ import {
 } from "@/core/components/ui/table"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import {
-	birDocumentTitleForScope,
-	DEFAULT_ISSUING_SCOPE,
-} from "@/core/lib/bir-document-labels"
+import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	ACCOUNTING_MODULES,
@@ -73,6 +70,15 @@ const statusFilters = [
 	"refunded",
 ] as const
 
+function lookupById<T extends { id: string }>(
+	records: T[],
+	id: string | number | null | undefined
+) {
+	if (id == null) return null
+	const normalizedId = String(id)
+	return records.find(record => record.id === normalizedId) ?? null
+}
+
 type FormMode = "create" | "edit"
 type SalesInvoiceRow = SalesInvoice & {
 	primaryDocumentNo?: string
@@ -109,6 +115,62 @@ type InvoiceFormState = {
 	notes: string
 }
 
+type CustomerOption = {
+	id: string
+	customerNo: string
+	name: string
+	tin: string
+	address: string
+	status: string
+}
+
+type BranchOption = {
+	id: string
+	code: string
+	name: string
+	address: string
+	status: string
+	permitToUseNo: string
+}
+
+type TerminalOption = {
+	id: string
+	terminalCode: string
+	branchId: string
+	branch: string
+	serialNo: string
+	machineIdentificationNo: string
+	permitToUseNo: string
+	accreditationNo: string
+	softwareVersion: string
+	seriesPrefix: string | null
+	seriesNextNo: number | null
+	seriesStartNo: number | null
+	seriesEndNo: number | null
+	seriesAtpNo: string | null
+	seriesPtuNo: string | null
+	seriesDocumentTitle: string | null
+	status: string
+}
+
+type ProductServiceOption = {
+	id: string
+	sku: string
+	name: string
+	description: string
+	type: string
+	unitPrice: string
+	status: string
+	taxCode: string
+}
+
+type InvoiceSetupOptions = {
+	customers: CustomerOption[]
+	branches: BranchOption[]
+	terminals: TerminalOption[]
+	items: ProductServiceOption[]
+}
+
 const EMPTY_FORM: InvoiceFormState = {
 	companyId: "quanby-company-demo",
 	branchId: "1",
@@ -123,6 +185,93 @@ const EMPTY_FORM: InvoiceFormState = {
 	unitPrice: "0.00",
 	discountAmount: "0.00",
 	notes: "",
+}
+
+let setupOptionsCache: InvoiceSetupOptions | null = null
+let setupOptionsPromise: Promise<InvoiceSetupOptions> | null = null
+
+async function fetchRecords<T>(url: string): Promise<T[]> {
+	const response = await fetch(url, { cache: "force-cache" })
+	if (!response.ok) return []
+	const data = (await response.json()) as { records?: T[] }
+	return data.records ?? []
+}
+
+async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
+	if (setupOptionsCache) return setupOptionsCache
+	if (setupOptionsPromise) return setupOptionsPromise
+
+	setupOptionsPromise = Promise.all([
+		fetchRecords<Record<string, unknown>>("/api/v1/customers"),
+		fetchRecords<Record<string, unknown>>("/api/v1/branches"),
+		fetchRecords<Record<string, unknown>>("/api/v1/pos-terminals"),
+		fetchRecords<Record<string, unknown>>("/api/v1/products-services"),
+	]).then(([customerRows, branchRows, terminalRows, itemRows]) => {
+		const options: InvoiceSetupOptions = {
+			customers: customerRows
+				.filter(row => String(row.status ?? "") !== "Archived")
+				.map(row => ({
+					id: String(row.id ?? ""),
+					customerNo: String(row.customerNo ?? ""),
+					name: String(row.name ?? ""),
+					tin: String(row.tin ?? ""),
+					address: String(row.address ?? ""),
+					status: String(row.status ?? ""),
+				}))
+				.filter(customer => customer.id && customer.name),
+			branches: branchRows
+				.filter(row => String(row.status ?? "") === "Active")
+				.map(row => ({
+					id: String(row.id ?? ""),
+					code: String(row.code ?? ""),
+					name: String(row.name ?? ""),
+					address: String(row.address ?? ""),
+					status: String(row.status ?? ""),
+					permitToUseNo: String(row.permitToUseNo ?? ""),
+				}))
+				.filter(branch => branch.id && branch.name),
+			terminals: terminalRows
+				.filter(row => String(row.status ?? "") === "Active")
+				.map(row => ({
+					id: String(row.id ?? ""),
+					terminalCode: String(row.terminalCode ?? ""),
+					branchId: String(row.branchId ?? ""),
+					branch: String(row.branch ?? ""),
+					serialNo: String(row.serialNo ?? ""),
+					machineIdentificationNo: String(row.machineIdentificationNo ?? ""),
+					permitToUseNo: String(row.permitToUseNo ?? ""),
+					accreditationNo: String(row.accreditationNo ?? ""),
+					softwareVersion: String(row.softwareVersion ?? ""),
+					seriesPrefix: row.seriesPrefix == null ? null : String(row.seriesPrefix),
+					seriesNextNo: row.seriesNextNo == null ? null : Number(row.seriesNextNo),
+					seriesStartNo: row.seriesStartNo == null ? null : Number(row.seriesStartNo),
+					seriesEndNo: row.seriesEndNo == null ? null : Number(row.seriesEndNo),
+					seriesAtpNo: row.seriesAtpNo == null ? null : String(row.seriesAtpNo),
+					seriesPtuNo: row.seriesPtuNo == null ? null : String(row.seriesPtuNo),
+					seriesDocumentTitle:
+						row.seriesDocumentTitle == null ? null : String(row.seriesDocumentTitle),
+					status: String(row.status ?? ""),
+				}))
+				.filter(terminal => terminal.id && terminal.terminalCode),
+			items: itemRows
+				.filter(row => String(row.status ?? "") === "Active")
+				.map(row => ({
+					id: String(row.id ?? ""),
+					sku: String(row.sku ?? ""),
+					name: String(row.name ?? ""),
+					description: String(row.description ?? ""),
+					type: String(row.type ?? ""),
+					unitPrice: String(row.unitPrice ?? "0.00"),
+					status: String(row.status ?? ""),
+					taxCode: String(row.taxCode ?? ""),
+				}))
+				.filter(item => item.id && item.name),
+		}
+		setupOptionsCache = options
+		return options
+	})
+
+	return setupOptionsPromise
 }
 
 function formatCurrency(value: string | number) {
@@ -198,9 +347,18 @@ export default function SalesInvoicePage() {
 	const [formState, setFormState] = useState<InvoiceFormState>(EMPTY_FORM)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
+	const [setupOptions, setSetupOptions] = useState<InvoiceSetupOptions>({
+		customers: [],
+		branches: [],
+		terminals: [],
+		items: [],
+	})
+	const [setupOptionsError, setSetupOptionsError] = useState<string | null>(null)
 	const [receiptTemplate, setReceiptTemplate] =
 		useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
-	const [documentTitle, setDocumentTitle] = useState(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
+	const [documentTitle, setDocumentTitle] = useState(
+		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
+	)
 
 	const listInput = useMemo<InvoiceListInput>(
 		() => ({
@@ -224,6 +382,50 @@ export default function SalesInvoicePage() {
 	const postMutation = usePostSalesInvoiceMutation()
 
 	useEffect(() => {
+		if (isPending) return
+		let cancelled = false
+		loadInvoiceSetupOptions()
+			.then(options => {
+				if (cancelled) return
+				setSetupOptions(options)
+				setSetupOptionsError(null)
+				setFormState(prev => {
+					const firstBranch = options.branches[0]
+					const firstTerminal =
+						options.terminals.find(terminal => terminal.id === prev.terminalId) ??
+						options.terminals.find(terminal => terminal.branchId === prev.branchId) ??
+						options.terminals[0]
+					const firstCustomer =
+						options.customers.find(customer => customer.id === prev.customerId) ??
+						options.customers[0]
+					const firstItem =
+						options.items.find(item => item.id === prev.productServiceId) ?? options.items[0]
+
+					return {
+						...prev,
+						branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
+						terminalId: firstTerminal?.id || prev.terminalId,
+						customerId: firstCustomer?.id || prev.customerId,
+						productServiceId: firstItem?.id || prev.productServiceId,
+						description: prev.description || firstItem?.description || firstItem?.name || "",
+						unitPrice:
+							Number(prev.unitPrice) > 0 ? prev.unitPrice : firstItem?.unitPrice || prev.unitPrice,
+					}
+				})
+			})
+			.catch(error => {
+				if (!cancelled)
+					setSetupOptionsError(
+						error instanceof Error ? error.message : "Failed to load invoice setup options."
+					)
+			})
+
+		return () => {
+			cancelled = true
+		}
+	}, [isPending])
+
+	useEffect(() => {
 		if (!templateQuery.data) return
 		setReceiptTemplate({
 			brandName: templateQuery.data.brandName,
@@ -241,7 +443,8 @@ export default function SalesInvoicePage() {
 		fetch("/api/setup/issuing-scope", { cache: "no-store" })
 			.then(response => (response.ok ? response.json() : null))
 			.then((data: { documentTitle?: string; issuingScope?: string } | null) => {
-				if (!cancelled) setDocumentTitle(data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope))
+				if (!cancelled)
+					setDocumentTitle(data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope))
 			})
 			.catch(() => {
 				if (!cancelled) setDocumentTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
@@ -283,7 +486,10 @@ export default function SalesInvoicePage() {
 		return (
 			<PsmsModulePage
 				title={documentTitle}
-				description={accountingModule.description.replaceAll("invoice", documentTitle.toLowerCase())}
+				description={accountingModule.description.replaceAll(
+					"invoice",
+					documentTitle.toLowerCase()
+				)}
 				breadcrumbs={breadcrumbs}
 			>
 				<ModuleLoadingSkeleton />
@@ -295,7 +501,10 @@ export default function SalesInvoicePage() {
 		return (
 			<PsmsModulePage
 				title={documentTitle}
-				description={accountingModule.description.replaceAll("invoice", documentTitle.toLowerCase())}
+				description={accountingModule.description.replaceAll(
+					"invoice",
+					documentTitle.toLowerCase()
+				)}
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="bg-card text-muted-foreground rounded-lg border p-8 text-sm">
@@ -359,17 +568,63 @@ export default function SalesInvoicePage() {
 	const postedCount = invoices.filter(invoice =>
 		["posted", "paid", "partially_paid"].includes(invoice.status)
 	).length
+	const selectedCustomer = lookupById(setupOptions.customers, formState.customerId)
+	const selectedBranch = lookupById(setupOptions.branches, formState.branchId)
+	const selectedTerminal = lookupById(setupOptions.terminals, formState.terminalId)
+	const selectedItem = lookupById(setupOptions.items, formState.productServiceId)
+	const branchTerminals = setupOptions.terminals.filter(
+		terminal => !formState.branchId || terminal.branchId === formState.branchId
+	)
+	const quantityValue = Math.max(parseMoney(formState.quantity), 0)
+	const unitPriceValue = Math.max(parseMoney(formState.unitPrice), 0)
+	const grossPreviewAmount = quantityValue * unitPriceValue
+	const discountPreviewAmount = Math.min(
+		Math.max(parseMoney(formState.discountAmount), 0),
+		grossPreviewAmount
+	)
+	const netPreviewAmount = Math.max(grossPreviewAmount - discountPreviewAmount, 0)
+	const outputVatPreviewAmount =
+		netPreviewAmount > 0 ? netPreviewAmount - netPreviewAmount / 1.12 : 0
+	const vatablePreviewAmount = Math.max(netPreviewAmount - outputVatPreviewAmount, 0)
+	const invoiceSeriesPreview =
+		selectedTerminal?.seriesPrefix && selectedTerminal.seriesNextNo
+			? `${selectedTerminal.seriesPrefix}-${new Date().getFullYear()}-${String(
+					selectedTerminal.seriesNextNo
+				).padStart(6, "0")}`
+			: "Pending assignment"
+	const approvedSeriesPreview =
+		selectedTerminal?.seriesPrefix && selectedTerminal.seriesStartNo && selectedTerminal.seriesEndNo
+			? `${selectedTerminal.seriesPrefix}-${String(selectedTerminal.seriesStartNo).padStart(
+					6,
+					"0"
+				)} to ${selectedTerminal.seriesPrefix}-${String(selectedTerminal.seriesEndNo).padStart(
+					6,
+					"0"
+				)}`
+			: "-"
 
 	function openCreateDialog() {
 		setFormMode("create")
 		setEditingId(null)
 		setFormError(null)
+		const firstBranch = setupOptions.branches[0]
+		const firstTerminal =
+			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ??
+			setupOptions.terminals[0]
+		const firstCustomer = setupOptions.customers[0]
+		const firstItem = setupOptions.items[0]
 		setFormState(prev => ({
 			...prev,
+			branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
+			terminalId: firstTerminal?.id || prev.terminalId,
+			customerId: firstCustomer?.id || prev.customerId,
+			productServiceId: firstItem?.id || prev.productServiceId,
 			transactionDate: new Date().toISOString().slice(0, 10),
 			dueDate: "",
 			quantity: "1",
+			unitPrice: firstItem?.unitPrice || prev.unitPrice,
 			discountAmount: "0.00",
+			description: firstItem?.description || firstItem?.name || prev.description,
 			notes: "",
 		}))
 		setIsFormOpen(true)
@@ -384,7 +639,35 @@ export default function SalesInvoicePage() {
 	}
 
 	function updateForm(key: keyof InvoiceFormState, value: string) {
-		setFormState(prev => ({ ...prev, [key]: value }))
+		setFormState(prev => {
+			if (key === "branchId") {
+				const nextTerminal =
+					setupOptions.terminals.find(terminal => terminal.branchId === value) ?? null
+				return {
+					...prev,
+					branchId: value,
+					terminalId: nextTerminal?.id ?? prev.terminalId,
+				}
+			}
+			if (key === "terminalId") {
+				const terminal = setupOptions.terminals.find(option => option.id === value)
+				return {
+					...prev,
+					terminalId: value,
+					branchId: terminal?.branchId ?? prev.branchId,
+				}
+			}
+			if (key === "productServiceId") {
+				const item = setupOptions.items.find(option => option.id === value)
+				return {
+					...prev,
+					productServiceId: value,
+					description: item?.description || item?.name || prev.description,
+					unitPrice: item?.unitPrice || prev.unitPrice,
+				}
+			}
+			return { ...prev, [key]: value }
+		})
 	}
 
 	function buildPayload() {
@@ -458,7 +741,11 @@ export default function SalesInvoicePage() {
 			companyId: invoice.companyId,
 			branchId: String(invoice.branchId),
 			terminalId: String(invoice.terminalId),
-			customerName: `Customer #${invoice.customerId ?? "-"}`,
+			customerName:
+				lookupById(setupOptions.customers, invoice.customerId)?.name ??
+				`Customer #${invoice.customerId ?? "-"}`,
+			customerTin: lookupById(setupOptions.customers, invoice.customerId)?.tin ?? "",
+			customerAddress: lookupById(setupOptions.customers, invoice.customerId)?.address ?? "",
 			transactionDate: invoice.transactionDate ?? "",
 			salesType: invoice.salesType,
 			description: firstLine?.description || "Product / Service",
@@ -596,7 +883,10 @@ export default function SalesInvoicePage() {
 										<div className="text-muted-foreground text-xs">{invoice.transactionNo}</div>
 									</TableCell>
 									<TableCell>{formatDate(invoice.transactionDate)}</TableCell>
-									<TableCell>Customer #{invoice.customerId ?? "-"}</TableCell>
+									<TableCell>
+										{lookupById(setupOptions.customers, invoice.customerId)?.name ??
+											`Customer #${invoice.customerId ?? "-"}`}
+									</TableCell>
 									<TableCell className="text-right">{formatCurrency(invoice.netAmount)}</TableCell>
 									<TableCell className="text-right">{formatCurrency(invoice.balanceDue)}</TableCell>
 									<TableCell>
@@ -667,166 +957,308 @@ export default function SalesInvoicePage() {
 						</DialogHeader>
 
 						<div className="max-h-[calc(90vh-10rem)] overflow-y-auto px-6 py-4">
-							<div className="grid gap-6 lg:grid-cols-[1fr_280px]">
+							<div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
 								<div className="space-y-5">
-									<div className="grid gap-3 md:grid-cols-3">
-										<div className="space-y-2">
-											<Label htmlFor="invoice-company">Company ID</Label>
-											<Input
-												id="invoice-company"
-												value={formState.companyId}
-												onChange={event => updateForm("companyId", event.target.value)}
-											/>
+									<section className="space-y-3">
+										<div className="flex items-center justify-between gap-3">
+											<div className="text-sm font-semibold">Primary Invoice</div>
+											<Badge variant="outline">Invoice No. pending</Badge>
 										</div>
-										<div className="space-y-2">
-											<Label htmlFor="invoice-branch">Branch ID</Label>
-											<Input
-												id="invoice-branch"
-												value={formState.branchId}
-												onChange={event => updateForm("branchId", event.target.value)}
-											/>
+										<div className="grid gap-3 md:grid-cols-4">
+											<div className="space-y-2">
+												<Label htmlFor="invoice-company">Company</Label>
+												<Input
+													id="invoice-company"
+													value={formState.companyId}
+													onChange={event => updateForm("companyId", event.target.value)}
+												/>
+											</div>
+											<div className="space-y-2">
+												<Label htmlFor="invoice-date">Date</Label>
+												<Input
+													id="invoice-date"
+													type="date"
+													value={formState.transactionDate}
+													onChange={event => updateForm("transactionDate", event.target.value)}
+												/>
+											</div>
+											<div className="space-y-2">
+												<Label htmlFor="invoice-due-date">Due Date</Label>
+												<Input
+													id="invoice-due-date"
+													type="date"
+													value={formState.dueDate}
+													onChange={event => updateForm("dueDate", event.target.value)}
+												/>
+											</div>
+											<div className="space-y-2">
+												<Label htmlFor="invoice-sales-type">Sales Type</Label>
+												<Select
+													value={formState.salesType}
+													onValueChange={value =>
+														updateForm("salesType", value === "credit" ? "credit" : "cash")
+													}
+												>
+													<SelectTrigger id="invoice-sales-type" className="h-9 w-full">
+														<SelectValue />
+													</SelectTrigger>
+													<SelectContent>
+														<SelectItem value="cash">Cash Sales</SelectItem>
+														<SelectItem value="credit">Charge Sales</SelectItem>
+													</SelectContent>
+												</Select>
+											</div>
 										</div>
-										<div className="space-y-2">
-											<Label htmlFor="invoice-terminal">Terminal ID</Label>
-											<Input
-												id="invoice-terminal"
-												value={formState.terminalId}
-												onChange={event => updateForm("terminalId", event.target.value)}
-											/>
+									</section>
+
+									<section className="space-y-3 rounded-md border p-4">
+										<div className="text-sm font-semibold">Seller And BIR Series Source</div>
+										<div className="grid gap-3 md:grid-cols-2">
+											<div className="space-y-2">
+												<Label htmlFor="invoice-branch">Branch</Label>
+												<Select
+													value={formState.branchId}
+													onValueChange={value => updateForm("branchId", value ?? "")}
+												>
+													<SelectTrigger id="invoice-branch" className="h-9 w-full">
+														<SelectValue placeholder="Select branch" />
+													</SelectTrigger>
+													<SelectContent>
+														{setupOptions.branches.map(branch => (
+															<SelectItem key={branch.id} value={branch.id}>
+																{branch.code ? `${branch.code} - ` : ""}
+																{branch.name}
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+											</div>
+											<div className="space-y-2">
+												<Label htmlFor="invoice-terminal">Terminal / POS Machine</Label>
+												<Select
+													value={formState.terminalId}
+													onValueChange={value => updateForm("terminalId", value ?? "")}
+												>
+													<SelectTrigger id="invoice-terminal" className="h-9 w-full">
+														<SelectValue placeholder="Select terminal" />
+													</SelectTrigger>
+													<SelectContent>
+														{(branchTerminals.length > 0
+															? branchTerminals
+															: setupOptions.terminals
+														).map(terminal => (
+															<SelectItem key={terminal.id} value={terminal.id}>
+																{terminal.terminalCode} - {terminal.branch}
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+											</div>
 										</div>
-										<div className="space-y-2">
-											<Label htmlFor="invoice-customer">Customer ID</Label>
-											<Input
-												id="invoice-customer"
-												value={formState.customerId}
-												onChange={event => updateForm("customerId", event.target.value)}
-											/>
+										<div className="grid gap-3 text-sm md:grid-cols-3">
+											<div>
+												<div className="text-muted-foreground text-xs">Branch Address</div>
+												<div>{selectedBranch?.address || "-"}</div>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">Serial No.</div>
+												<div>{selectedTerminal?.serialNo || "-"}</div>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">MIN</div>
+												<div>{selectedTerminal?.machineIdentificationNo || "-"}</div>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">ATP No.</div>
+												<div>{selectedTerminal?.seriesAtpNo || "-"}</div>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">PTU / Permit No.</div>
+												<div>
+													{selectedTerminal?.seriesPtuNo || selectedTerminal?.permitToUseNo || "-"}
+												</div>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">Approved Series</div>
+												<div>{approvedSeriesPreview}</div>
+											</div>
 										</div>
+									</section>
+
+									<section className="space-y-3 rounded-md border p-4">
+										<div className="text-sm font-semibold">Sold To</div>
 										<div className="space-y-2">
-											<Label htmlFor="invoice-date">{documentTitle} Date</Label>
-											<Input
-												id="invoice-date"
-												type="date"
-												value={formState.transactionDate}
-												onChange={event => updateForm("transactionDate", event.target.value)}
-											/>
-										</div>
-										<div className="space-y-2">
-											<Label htmlFor="invoice-due-date">Due Date</Label>
-											<Input
-												id="invoice-due-date"
-												type="date"
-												value={formState.dueDate}
-												onChange={event => updateForm("dueDate", event.target.value)}
-											/>
-										</div>
-										<div className="space-y-2">
-											<Label htmlFor="invoice-sales-type">Sale Type</Label>
+											<Label htmlFor="invoice-customer">Registered Name</Label>
 											<Select
-												value={formState.salesType}
-												onValueChange={value =>
-													updateForm("salesType", value === "credit" ? "credit" : "cash")
-												}
+												value={formState.customerId}
+												onValueChange={value => updateForm("customerId", value ?? "")}
 											>
-												<SelectTrigger id="invoice-sales-type" className="h-9 w-full">
-													<SelectValue />
+												<SelectTrigger id="invoice-customer" className="h-9 w-full">
+													<SelectValue placeholder="Select customer" />
 												</SelectTrigger>
 												<SelectContent>
-													<SelectItem value="cash">Cash</SelectItem>
-													<SelectItem value="credit">Credit</SelectItem>
+													{setupOptions.customers.map(customer => (
+														<SelectItem key={customer.id} value={customer.id}>
+															{customer.customerNo ? `${customer.customerNo} - ` : ""}
+															{customer.name}
+														</SelectItem>
+													))}
 												</SelectContent>
 											</Select>
 										</div>
-									</div>
-
-									<div className="grid gap-3 md:grid-cols-4">
-										<div className="space-y-2">
-											<Label htmlFor="invoice-product">Product/Service ID</Label>
-											<Input
-												id="invoice-product"
-												value={formState.productServiceId}
-												onChange={event => updateForm("productServiceId", event.target.value)}
-											/>
-										</div>
-										<div className="space-y-2">
-											<Label htmlFor="invoice-quantity">Quantity</Label>
-											<Input
-												id="invoice-quantity"
-												value={formState.quantity}
-												onChange={event => updateForm("quantity", event.target.value)}
-											/>
-										</div>
-										<div className="space-y-2">
-											<Label htmlFor="invoice-unit-price">Unit Price</Label>
-											<Input
-												id="invoice-unit-price"
-												value={formState.unitPrice}
-												onChange={event => updateForm("unitPrice", event.target.value)}
-											/>
-										</div>
-										<div className="space-y-2">
-											<Label htmlFor="invoice-discount">Discount</Label>
-											<Input
-												id="invoice-discount"
-												value={formState.discountAmount}
-												onChange={event => updateForm("discountAmount", event.target.value)}
-											/>
-										</div>
-										<div className="space-y-2 md:col-span-4">
-											<Label htmlFor="invoice-description">Line Description</Label>
-											<Input
-												id="invoice-description"
-												value={formState.description}
-												onChange={event => updateForm("description", event.target.value)}
-												placeholder="Item description"
-											/>
-										</div>
-										<div className="space-y-2 md:col-span-4">
-											<Label htmlFor="invoice-notes">Notes</Label>
-											<Textarea
-												id="invoice-notes"
-												value={formState.notes}
-												onChange={event => updateForm("notes", event.target.value)}
-												placeholder="Internal notes"
-											/>
-										</div>
-									</div>
-								</div>
-
-								<div className="bg-muted/40 rounded-lg border p-4">
-									<div className="text-sm font-semibold">Primary {documentTitle}</div>
-									<div className="text-muted-foreground mt-1 text-xs">
-										{documentTitle} No. is pending until posting.
-									</div>
-									<div className="mt-4 space-y-3 text-sm">
-										<div className="flex justify-between gap-3">
-											<span className="text-muted-foreground">Quantity</span>
-											<span>{formState.quantity || "0"}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span className="text-muted-foreground">Unit Price</span>
-											<span>{formatCurrency(formState.unitPrice)}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span className="text-muted-foreground">Discount</span>
-											<span>{formatCurrency(formState.discountAmount)}</span>
-										</div>
-										<div className="border-t pt-3">
-											<div className="flex justify-between gap-3 font-semibold">
-												<span>Estimated Net</span>
-												<span>
-													{formatCurrency(
-														Math.max(
-															Number(formState.quantity || 0) * Number(formState.unitPrice || 0) -
-																Number(formState.discountAmount || 0),
-															0
-														)
-													)}
-												</span>
+										<div className="grid gap-3 text-sm md:grid-cols-2">
+											<div>
+												<div className="text-muted-foreground text-xs">TIN</div>
+												<div>{selectedCustomer?.tin || "-"}</div>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">Business Address</div>
+												<div>{selectedCustomer?.address || "-"}</div>
 											</div>
 										</div>
-									</div>
+									</section>
+
+									<section className="space-y-3">
+										<div className="text-sm font-semibold">
+											Item Description / Nature Of Service
+										</div>
+										<div className="grid gap-3 md:grid-cols-4">
+											<div className="space-y-2 md:col-span-2">
+												<Label htmlFor="invoice-product">Product / Service</Label>
+												<Select
+													value={formState.productServiceId}
+													onValueChange={value => updateForm("productServiceId", value ?? "")}
+												>
+													<SelectTrigger id="invoice-product" className="h-9 w-full">
+														<SelectValue placeholder="Select product or service" />
+													</SelectTrigger>
+													<SelectContent>
+														{setupOptions.items.map(item => (
+															<SelectItem key={item.id} value={item.id}>
+																{item.sku ? `${item.sku} - ` : ""}
+																{item.name}
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+											</div>
+											<div className="space-y-2">
+												<Label htmlFor="invoice-quantity">Quantity</Label>
+												<Input
+													id="invoice-quantity"
+													value={formState.quantity}
+													onChange={event => updateForm("quantity", event.target.value)}
+												/>
+											</div>
+											<div className="space-y-2">
+												<Label htmlFor="invoice-unit-price">Unit Price</Label>
+												<Input
+													id="invoice-unit-price"
+													value={formState.unitPrice}
+													onChange={event => updateForm("unitPrice", event.target.value)}
+												/>
+											</div>
+											<div className="space-y-2 md:col-span-3">
+												<Label htmlFor="invoice-description">Line Description</Label>
+												<Input
+													id="invoice-description"
+													value={formState.description}
+													onChange={event => updateForm("description", event.target.value)}
+													placeholder="Item description or nature of service"
+												/>
+											</div>
+											<div className="space-y-2">
+												<Label htmlFor="invoice-discount">Discount</Label>
+												<Input
+													id="invoice-discount"
+													value={formState.discountAmount}
+													onChange={event => updateForm("discountAmount", event.target.value)}
+												/>
+											</div>
+											<div className="space-y-2 md:col-span-4">
+												<Label htmlFor="invoice-notes">Notes</Label>
+												<Textarea
+													id="invoice-notes"
+													value={formState.notes}
+													onChange={event => updateForm("notes", event.target.value)}
+													placeholder="Internal notes"
+												/>
+											</div>
+										</div>
+									</section>
 								</div>
+
+								<aside className="bg-muted/30 space-y-4 rounded-md border p-4">
+									<div>
+										<div className="text-sm font-semibold">Live Invoice Values</div>
+										<div className="text-muted-foreground mt-1 text-xs">
+											Invoice No. is pending until posting.
+										</div>
+									</div>
+									<div className="space-y-2 text-sm">
+										<div className="flex justify-between gap-3">
+											<span className="text-muted-foreground">Invoice No.</span>
+											<span className="text-right">{invoiceSeriesPreview}</span>
+										</div>
+										<div className="flex justify-between gap-3">
+											<span className="text-muted-foreground">Sales Type</span>
+											<span>
+												{formState.salesType === "credit" ? "Charge Sales" : "Cash Sales"}
+											</span>
+										</div>
+										<div className="flex justify-between gap-3">
+											<span className="text-muted-foreground">Item Type</span>
+											<span>{selectedItem?.type || "-"}</span>
+										</div>
+									</div>
+									<div className="space-y-2 border-t pt-3 text-sm">
+										<div className="flex justify-between gap-3">
+											<span>VATable Sales</span>
+											<span>{formatCurrency(vatablePreviewAmount)}</span>
+										</div>
+										<div className="flex justify-between gap-3">
+											<span>VAT</span>
+											<span>{formatCurrency(outputVatPreviewAmount)}</span>
+										</div>
+										<div className="flex justify-between gap-3">
+											<span>Zero-Rated Sales</span>
+											<span>{formatCurrency(0)}</span>
+										</div>
+										<div className="flex justify-between gap-3">
+											<span>VAT-Exempt Sales</span>
+											<span>{formatCurrency(0)}</span>
+										</div>
+									</div>
+									<div className="space-y-2 border-t pt-3 text-sm">
+										<div className="flex justify-between gap-3">
+											<span>Total Sales</span>
+											<span>{formatCurrency(grossPreviewAmount)}</span>
+										</div>
+										<div className="flex justify-between gap-3">
+											<span>Less: VAT</span>
+											<span>{formatCurrency(outputVatPreviewAmount)}</span>
+										</div>
+										<div className="flex justify-between gap-3">
+											<span>Amount: Net of VAT</span>
+											<span>{formatCurrency(vatablePreviewAmount)}</span>
+										</div>
+										<div className="flex justify-between gap-3">
+											<span>Less: Discount</span>
+											<span>{formatCurrency(discountPreviewAmount)}</span>
+										</div>
+										<div className="flex justify-between gap-3">
+											<span>Add: VAT</span>
+											<span>{formatCurrency(outputVatPreviewAmount)}</span>
+										</div>
+										<div className="flex justify-between gap-3 border-t pt-2 font-semibold">
+											<span>Total Amount Due</span>
+											<span>{formatCurrency(netPreviewAmount)}</span>
+										</div>
+									</div>
+									{setupOptionsError ? (
+										<div className="text-destructive text-xs">{setupOptionsError}</div>
+									) : null}
+								</aside>
 							</div>
 							{formError ? <div className="text-destructive mt-4 text-sm">{formError}</div> : null}
 						</div>

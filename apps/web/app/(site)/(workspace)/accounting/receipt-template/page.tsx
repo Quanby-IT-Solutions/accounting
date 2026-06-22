@@ -30,26 +30,28 @@ import {
 const defaultCompanyId = "quanby-company-demo"
 
 const sampleReceipt: ReceiptPreviewData = {
-	documentNo: "INV-HO-2026-000001",
+	documentNo: "5000001",
 	documentLabel: "INVOICE",
 	companyId: "quanby-company-demo",
-	sellerRegisteredName: "Quanby Demo Retail Corporation",
-	sellerTradeName: "Quanby Demo Store",
-	sellerTin: "009-761-445-000",
-	sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	sellerRegisteredName: "ANNYEONG SEYOH & CO",
+	sellerTradeName: "SANDBOX",
+	sellerTin: "123-456-789-00000",
+	sellerAddress:
+		"4th Floor, Big Bldg. Sen. Miriam P. Defensor-Santiago Ave., Pinyahan, Quezon City 1000",
 	sellerBranchCode: "00000",
 	sellerSoftwareVersion: "Quanby POS + Accounting v1.0.0",
 	branchId: "3",
 	branchName: "Head Office",
-	branchAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	branchAddress:
+		"4th Floor, Big Bldg. Sen. Miriam P. Defensor-Santiago Ave., Pinyahan, Quezon City 1000",
 	terminalId: "4",
 	terminalCode: "HO-POS-01",
 	min: "MIN-HO-0001",
 	serialNo: "SN-HO-0001",
-	atpNo: "ACC-2026-QBY-0001",
-	ptuNo: "PTU-HO-2026-0001",
-	dateIssued: "2026-01-17",
-	approvedInclusiveSeries: "INV-HO-000001 to INV-HO-999999",
+	atpNo: "3AJU00000085822",
+	ptuNo: "LLS10440224-00067",
+	dateIssued: "2024-02-23",
+	approvedInclusiveSeries: "5000001 - 5000500 100X1LTS (3X)",
 	customerName: "ABC Trading Corporation",
 	customerTin: "123-456-789-000",
 	customerAddress: "Makati City, Metro Manila",
@@ -66,19 +68,13 @@ const sampleReceipt: ReceiptPreviewData = {
 }
 
 function sampleReceiptForTitle(documentTitle: string, companyId: string): ReceiptPreviewData {
-	const prefix =
-		documentTitle === "Sales Invoice" ? "SI" : documentTitle === "Service Invoice" ? "SVI" : "INV"
-
 	return {
 		...sampleReceipt,
-		documentNo: `${prefix}-2026-000001`,
+		documentNo: "5000001",
 		documentLabel: documentTitle.toUpperCase(),
 		companyId,
-		approvedInclusiveSeries: `${prefix}-000001 to ${prefix}-999999`,
-		customerName: "QLegal",
-		customerTin: "000-000-000-000",
-		customerAddress: "Metro Manila, Philippines",
-		description: documentTitle === "Service Invoice" ? "QLegal Platform Fee" : "Product / Service Line",
+		description:
+			documentTitle === "Service Invoice" ? "Professional Service Fee" : "Product / Service Line",
 	}
 }
 
@@ -99,7 +95,9 @@ export default function ReceiptTemplatePage() {
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [companyId, setCompanyId] = useState(defaultCompanyId)
 	const [template, setTemplate] = useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
-	const [documentTitle, setDocumentTitle] = useState(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
+	const [documentTitle, setDocumentTitle] = useState(
+		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
+	)
 	const [savedSnapshot, setSavedSnapshot] = useState(templateSnapshot(DEFAULT_RECEIPT_TEMPLATE))
 	const canAccessPage = canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])
 	const templateQuery = useReceiptTemplateQuery(companyId, !isPending && canAccessPage)
@@ -128,13 +126,17 @@ export default function ReceiptTemplatePage() {
 		let cancelled = false
 		fetch("/api/setup/issuing-scope", { cache: "no-store" })
 			.then(response => (response.ok ? response.json() : null))
-			.then((data: { issuingScope?: string; documentTitle?: string; companyId?: string | null } | null) => {
-				if (cancelled) return
-				const nextTitle = data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope)
-				setDocumentTitle(nextTitle)
-				setTemplate(prev => ({ ...prev, documentTitle: nextTitle }))
-				if (data?.companyId) setCompanyId(data.companyId)
-			})
+			.then(
+				(
+					data: { issuingScope?: string; documentTitle?: string; companyId?: string | null } | null
+				) => {
+					if (cancelled) return
+					const nextTitle = data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope)
+					setDocumentTitle(nextTitle)
+					setTemplate(prev => ({ ...prev, documentTitle: nextTitle }))
+					if (data?.companyId) setCompanyId(data.companyId)
+				}
+			)
 			.catch(() => {
 				if (!cancelled) setDocumentTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
 			})
@@ -259,12 +261,7 @@ export default function ReceiptTemplatePage() {
 						</div>
 						<div className="space-y-2">
 							<Label htmlFor="receipt-title">Document Title</Label>
-							<Input
-								id="receipt-title"
-								value={documentTitle}
-								disabled
-								readOnly
-							/>
+							<Input id="receipt-title" value={documentTitle} disabled readOnly />
 						</div>
 						<div className="space-y-2">
 							<Label htmlFor="receipt-accent">Accent Color</Label>
@@ -347,7 +344,8 @@ export default function ReceiptTemplatePage() {
 						<div>
 							<div className="text-sm font-semibold">Live Preview</div>
 							<div className="text-muted-foreground text-xs">
-								This same {documentTitle.toLowerCase()} renders in sale previews and downloaded exports.
+								This same {documentTitle.toLowerCase()} renders in sale previews and downloaded
+								exports.
 							</div>
 						</div>
 					</div>
