@@ -1,6 +1,6 @@
 import { Test, type TestingModule } from "@nestjs/testing"
-import { config as loadEnv } from "dotenv"
 import path from "node:path"
+import { config as loadEnv } from "dotenv"
 
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 
@@ -54,5 +54,41 @@ describe("Sales Invoice / OR Service (e2e)", () => {
 		const posted = await service.post(created.id)
 		expect(["posted", "paid"]).toContain(posted.status)
 		expect(posted.receiptNo).not.toContain("DRAFT")
+	})
+
+	it("records only the QLegal convenience fee as a paid sales invoice", async () => {
+		const [seedInvoice] = await service.list({})
+		expect(seedInvoice).toBeDefined()
+
+		const payload = {
+			companyId: seedInvoice.companyId,
+			appointmentId: `e2e-qlegal-platform-fee-${Date.now()}`,
+			appointmentTitle: "test 4",
+			generatedAt: "2026-06-22T00:56:42.562Z",
+			paymentMethod: "ewallet",
+			paymentReferenceNo: "QLEGAL-PAY-E2E",
+			feeBreakdown: {
+				notarialFeePhp: 200,
+				convenienceFeePhp: 10,
+				processingFeePhp: 20,
+				vatPhp: 28,
+				totalPhp: 258,
+			},
+		} as const
+
+		const recorded = await service.recordQlegalPlatformFee(payload)
+
+		expect(recorded.transactionNo).toBe(`QLEGAL-${payload.appointmentId}`)
+		expect(recorded.status).toBe("paid")
+		expect(recorded.netAmount).toBe("10.00")
+		expect(recorded.amountPaid).toBe("10.00")
+		expect(recorded.balanceDue).toBe("0.00")
+		expect(recorded.lineItems).toHaveLength(1)
+		expect(recorded.lineItems[0]?.description).toContain("QLegal Platform Fee")
+		expect(recorded.lineItems[0]?.unitPrice).toBe("10.00")
+
+		const repeated = await service.recordQlegalPlatformFee(payload)
+		expect(repeated.id).toBe(recorded.id)
+		expect(repeated.netAmount).toBe("10.00")
 	})
 })

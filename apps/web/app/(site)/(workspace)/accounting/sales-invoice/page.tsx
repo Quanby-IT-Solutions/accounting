@@ -74,7 +74,7 @@ function lookupById<T extends { id: string }>(
 	records: T[],
 	id: string | number | null | undefined
 ) {
-	if (id == null) return null
+	if (id === null || id === undefined) return null
 	const normalizedId = String(id)
 	return records.find(record => record.id === normalizedId) ?? null
 }
@@ -242,14 +242,34 @@ async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
 					permitToUseNo: String(row.permitToUseNo ?? ""),
 					accreditationNo: String(row.accreditationNo ?? ""),
 					softwareVersion: String(row.softwareVersion ?? ""),
-					seriesPrefix: row.seriesPrefix == null ? null : String(row.seriesPrefix),
-					seriesNextNo: row.seriesNextNo == null ? null : Number(row.seriesNextNo),
-					seriesStartNo: row.seriesStartNo == null ? null : Number(row.seriesStartNo),
-					seriesEndNo: row.seriesEndNo == null ? null : Number(row.seriesEndNo),
-					seriesAtpNo: row.seriesAtpNo == null ? null : String(row.seriesAtpNo),
-					seriesPtuNo: row.seriesPtuNo == null ? null : String(row.seriesPtuNo),
+					seriesPrefix:
+						row.seriesPrefix === null || row.seriesPrefix === undefined
+							? null
+							: String(row.seriesPrefix),
+					seriesNextNo:
+						row.seriesNextNo === null || row.seriesNextNo === undefined
+							? null
+							: Number(row.seriesNextNo),
+					seriesStartNo:
+						row.seriesStartNo === null || row.seriesStartNo === undefined
+							? null
+							: Number(row.seriesStartNo),
+					seriesEndNo:
+						row.seriesEndNo === null || row.seriesEndNo === undefined
+							? null
+							: Number(row.seriesEndNo),
+					seriesAtpNo:
+						row.seriesAtpNo === null || row.seriesAtpNo === undefined
+							? null
+							: String(row.seriesAtpNo),
+					seriesPtuNo:
+						row.seriesPtuNo === null || row.seriesPtuNo === undefined
+							? null
+							: String(row.seriesPtuNo),
 					seriesDocumentTitle:
-						row.seriesDocumentTitle == null ? null : String(row.seriesDocumentTitle),
+						row.seriesDocumentTitle === null || row.seriesDocumentTitle === undefined
+							? null
+							: String(row.seriesDocumentTitle),
 					status: String(row.status ?? ""),
 				}))
 				.filter(terminal => terminal.id && terminal.terminalCode),
@@ -296,6 +316,13 @@ function formatDate(value: string | null) {
 function invoiceNumber(invoice: SalesInvoiceRow) {
 	if (invoice.status === "draft") return "Pending assignment"
 	return invoice.primaryDocumentNo || invoice.invoiceNo || "Pending assignment"
+}
+
+function isQlegalPlatformFeeInvoice(invoice: SalesInvoiceRow) {
+	return (
+		invoice.transactionNo.startsWith("QLEGAL-") ||
+		invoice.lineItems.some(line => line.description.toLowerCase().includes("qlegal platform fee"))
+	)
 }
 
 function statusClass(status: string) {
@@ -885,7 +912,14 @@ export default function SalesInvoicePage() {
 								<TableRow key={invoice.id}>
 									<TableCell>
 										<div className="font-medium">{invoiceNumber(invoice)}</div>
-										<div className="text-muted-foreground text-xs">{invoice.transactionNo}</div>
+										<div className="mt-1 flex flex-wrap items-center gap-2">
+											<span className="text-muted-foreground text-xs">{invoice.transactionNo}</span>
+											{isQlegalPlatformFeeInvoice(invoice) ? (
+												<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+													QLegal platform fee
+												</Badge>
+											) : null}
+										</div>
 									</TableCell>
 									<TableCell>{formatDate(invoice.transactionDate)}</TableCell>
 									<TableCell>

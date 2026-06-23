@@ -50,6 +50,13 @@ export class SalesInvoiceOfficialReceiptController {
 		)
 	}
 
+	@Implement(v1.salesInvoices.recordQlegalPlatformFee)
+	async recordQlegalPlatformFee() {
+		return implement(v1.salesInvoices.recordQlegalPlatformFee).handler(async ({ input }) =>
+			this.service.recordQlegalPlatformFee(input)
+		)
+	}
+
 	@Implement(v1.salesInvoices.preview)
 	async preview() {
 		return implement(v1.salesInvoices.preview).handler(async ({ input }) =>

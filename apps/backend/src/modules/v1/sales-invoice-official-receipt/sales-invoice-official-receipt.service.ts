@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
+import {
+	BadRequestException,
+	ConflictException,
+	Injectable,
+	NotFoundException,
+} from "@nestjs/common"
 import { randomUUID } from "node:crypto"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
@@ -29,6 +34,7 @@ type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
 type SalesInvoiceCreateInput = V1Inputs["salesInvoices"]["create"]
 type SalesInvoiceUpdateInput = V1Inputs["salesInvoices"]["update"]
 type SalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
+type QlegalPlatformFeeInput = V1Inputs["salesInvoices"]["recordQlegalPlatformFee"]
 type ReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTemplate"]
 type SalesInvoiceStatus = SalesInvoiceOutput["status"]
 
@@ -86,9 +92,19 @@ type DocumentSeriesRow = {
 	isActive: boolean
 }
 
+type CreateInvoiceOptions = {
+	transactionNo?: string
+}
+
+const DEFAULT_QLEGAL_COMPANY_ID = "quanby-company-demo"
+const QLEGAL_CUSTOMER_NO = "QLEGAL"
+const QLEGAL_PLATFORM_FEE_SKU = "QLEGAL-PLATFORM-FEE"
+const QLEGAL_TRANSACTION_PREFIX = "QLEGAL"
+
 function toDateInput(value?: string | null) {
 	if (!value || value.trim().length === 0) return null
-	return new Date(value)
+	const date = new Date(value)
+	return Number.isNaN(date.getTime()) ? null : date
 }
 
 function toDateOnly(value: Date | null | undefined) {
@@ -102,10 +118,6 @@ function toTimestamp(value: Date | null | undefined) {
 function toNumber(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
 	return Number.isFinite(parsed) ? parsed : 0
-}
-
-function toMoneyString(value: string | number | null | undefined) {
-	return toNumber(value).toFixed(2)
 }
 
 function toNumericString(value: string | number | null | undefined) {
@@ -164,6 +176,23 @@ function derivePostingStatus(status: SalesInvoiceStatus) {
 
 function normalizeSearch(value?: string) {
 	return value?.trim().toLowerCase() ?? ""
+}
+
+function normalizeExternalReference(value: string) {
+	return value
+		.trim()
+		.replace(/[^a-zA-Z0-9._-]+/g, "-")
+		.replace(/-+/g, "-")
+		.replace(/^-|-$/g, "")
+		.slice(0, 160)
+}
+
+function buildQlegalTransactionNo(appointmentId: string) {
+	const normalized = normalizeExternalReference(appointmentId)
+	if (!normalized) {
+		throw new BadRequestException("QLegal appointmentId must include letters or numbers.")
+	}
+	return `${QLEGAL_TRANSACTION_PREFIX}-${normalized}`
 }
 
 const defaultReceiptTemplate = {
@@ -255,7 +284,10 @@ export class SalesInvoiceOfficialReceiptService {
 		return invoice
 	}
 
-	async create(input: SalesInvoiceCreateInput): Promise<SalesInvoiceOutput> {
+	async create(
+		input: SalesInvoiceCreateInput,
+		options: CreateInvoiceOptions = {}
+	): Promise<SalesInvoiceOutput> {
 		await this.assertCreateUpdatePreconditions(input)
 		const totals = await this.computeTotals(input.lineItems, input.companyId)
 		const now = new Date()
@@ -272,7 +304,7 @@ export class SalesInvoiceOfficialReceiptService {
 					cashierId: input.cashierId?.trim() || null,
 					receiptNo: draftNo,
 					invoiceNo: null,
-					transactionNo: `TXN-${randomUUID()}`,
+					transactionNo: options.transactionNo ?? `TXN-${randomUUID()}`,
 					transactionDate: toDateInput(input.transactionDate) ?? now,
 					dueDate: toDateInput(input.dueDate) ?? null,
 					salesType: input.salesType,
@@ -582,6 +614,66 @@ export class SalesInvoiceOfficialReceiptService {
 		return this.get(invoice.id)
 	}
 
+	async recordQlegalPlatformFee(input: QlegalPlatformFeeInput): Promise<SalesInvoiceOutput> {
+		const companyId = input.companyId?.trim() || DEFAULT_QLEGAL_COMPANY_ID
+		const appointmentId = input.appointmentId.trim()
+		const platformFee = input.feeBreakdown.convenienceFeePhp
+		if (platformFee <= 0) {
+			throw new BadRequestException("QLegal convenienceFeePhp must be greater than zero.")
+		}
+
+		const transactionNo = buildQlegalTransactionNo(appointmentId)
+		const existing = await this.findInvoiceByTransactionNo(transactionNo)
+		if (existing) {
+			return this.completeQlegalPlatformFeeInvoice(existing, input, platformFee)
+		}
+
+		const setup = await this.resolveQlegalSalesSetup(input, companyId)
+		const transactionDate =
+			toDateOnly(toDateInput(input.generatedAt) ?? new Date()) ??
+			new Date().toISOString().slice(0, 10)
+		const title = input.appointmentTitle?.trim()
+		const lineDescription = title
+			? `QLegal Platform Fee - ${title.slice(0, 180)}`
+			: "QLegal Platform Fee"
+		const paymentReference = input.paymentReferenceNo?.trim() || appointmentId
+
+		let created: SalesInvoiceOutput
+		try {
+			created = await this.create(
+				{
+					companyId,
+					branchId: setup.branchId,
+					terminalId: setup.terminalId,
+					customerId: setup.customerId,
+					transactionDate,
+					salesType: "cash",
+					notes: this.buildQlegalNotes(input, platformFee),
+					lineItems: [
+						{
+							productServiceId: setup.productServiceId,
+							description: lineDescription,
+							quantity: "1",
+							unitPrice: platformFee.toFixed(2),
+							discountAmount: "0.00",
+						},
+					],
+				},
+				{ transactionNo }
+			)
+		} catch (error) {
+			const duplicate = await this.findInvoiceByTransactionNo(transactionNo)
+			if (duplicate) return this.completeQlegalPlatformFeeInvoice(duplicate, input, platformFee)
+			throw error
+		}
+
+		return this.completeQlegalPlatformFeeInvoice(
+			await this.getInvoiceRow(created.id),
+			{ ...input, paymentReferenceNo: paymentReference },
+			platformFee
+		)
+	}
+
 	async preview(id: number) {
 		const invoice = await this.get(id)
 		const [company, customer] = await Promise.all([
@@ -711,6 +803,127 @@ export class SalesInvoiceOfficialReceiptService {
 			.returning()
 
 		return this.mapReceiptTemplate(created ?? null, company)
+	}
+
+	private async resolveQlegalSalesSetup(input: QlegalPlatformFeeInput, companyId: string) {
+		await this.getCompany(companyId)
+
+		const [customer] = await this.db
+			.select()
+			.from(customers)
+			.where(and(eq(customers.companyId, companyId), eq(customers.customerNo, QLEGAL_CUSTOMER_NO)))
+			.limit(1)
+		if (!customer) {
+			throw new BadRequestException(`Customer ${QLEGAL_CUSTOMER_NO} is required for QLegal sales.`)
+		}
+		if (!customer.isActive || customer.arStatus === "blocked") {
+			throw new BadRequestException(`Customer ${QLEGAL_CUSTOMER_NO} is inactive or blocked.`)
+		}
+
+		const [product] = await this.db
+			.select()
+			.from(productsServices)
+			.where(
+				and(
+					eq(productsServices.companyId, companyId),
+					eq(productsServices.sku, QLEGAL_PLATFORM_FEE_SKU)
+				)
+			)
+			.limit(1)
+		if (!product) {
+			throw new BadRequestException(
+				`Product/service ${QLEGAL_PLATFORM_FEE_SKU} is required for QLegal sales.`
+			)
+		}
+		if (product.status !== "active") {
+			throw new BadRequestException(`Product/service ${QLEGAL_PLATFORM_FEE_SKU} is inactive.`)
+		}
+
+		const requestedTerminal = input.terminalId ? await this.getTerminal(input.terminalId) : null
+		const branch = input.branchId
+			? await this.getBranch(input.branchId)
+			: requestedTerminal
+				? await this.getBranch(requestedTerminal.branchId)
+				: await this.getDefaultQlegalBranch(companyId)
+		if (branch.companyId !== companyId) {
+			throw new BadRequestException("QLegal branch does not belong to this company.")
+		}
+		if (!branch.isActive || branch.status !== "active") {
+			throw new BadRequestException("QLegal branch is inactive.")
+		}
+
+		const terminal = requestedTerminal ?? (await this.getDefaultQlegalTerminal(branch.id))
+		if (terminal.branchId !== branch.id) {
+			throw new BadRequestException("QLegal terminal does not belong to the selected branch.")
+		}
+		if (!terminal.isActive || terminal.status !== "active") {
+			throw new BadRequestException("QLegal terminal is inactive.")
+		}
+
+		return {
+			branchId: branch.id,
+			terminalId: terminal.id,
+			customerId: customer.id,
+			productServiceId: product.id,
+		}
+	}
+
+	private async completeQlegalPlatformFeeInvoice(
+		invoice: SalesInvoiceRow,
+		input: QlegalPlatformFeeInput,
+		platformFee: number
+	): Promise<SalesInvoiceOutput> {
+		this.assertQlegalAmountMatches(invoice, platformFee)
+		if (["voided", "refunded", "cancelled"].includes(invoice.status)) {
+			throw new ConflictException(
+				`QLegal transaction ${invoice.transactionNo} already exists but is ${invoice.status}.`
+			)
+		}
+
+		let current = invoice
+		if (current.status === "draft") {
+			await this.post(current.id)
+			current = await this.getInvoiceRow(current.id)
+		}
+
+		const balanceDue = toNumber(current.balanceDue)
+		if (balanceDue > 0.009) {
+			if (!["posted", "partially_paid"].includes(current.status)) {
+				throw new ConflictException(
+					`QLegal transaction ${current.transactionNo} cannot receive payment from status ${current.status}.`
+				)
+			}
+			await this.recordPayment({
+				id: current.id,
+				paymentMethod: input.paymentMethod ?? "ewallet",
+				amount: balanceDue.toFixed(2),
+				referenceNo: input.paymentReferenceNo?.trim() || input.appointmentId.trim(),
+			})
+		}
+
+		return this.get(current.id)
+	}
+
+	private assertQlegalAmountMatches(invoice: SalesInvoiceRow, platformFee: number) {
+		const existingAmount = toNumber(invoice.netAmount)
+		if (Math.abs(existingAmount - platformFee) > 0.009) {
+			throw new ConflictException(
+				`QLegal transaction ${invoice.transactionNo} already exists for ${existingAmount.toFixed(2)}, not ${platformFee.toFixed(2)}.`
+			)
+		}
+	}
+
+	private buildQlegalNotes(input: QlegalPlatformFeeInput, platformFee: number) {
+		const lines = [
+			"Imported from QLegal platform fee transaction.",
+			`Appointment ID: ${input.appointmentId.trim()}`,
+			`Recorded sales amount: convenienceFeePhp ${platformFee.toFixed(2)}.`,
+			"Only convenienceFeePhp was recorded; notarialFeePhp, processingFeePhp, vatPhp, and totalPhp were ignored for sales.",
+		]
+		const title = input.appointmentTitle?.trim()
+		if (title) lines.splice(2, 0, `Appointment title: ${title.slice(0, 180)}`)
+		if (input.generatedAt) lines.push(`Generated at: ${input.generatedAt}`)
+		return lines.join("\n")
 	}
 
 	private async assertCreateUpdatePreconditions(
@@ -1135,6 +1348,15 @@ export class SalesInvoiceOfficialReceiptService {
 		return invoice
 	}
 
+	private async findInvoiceByTransactionNo(transactionNo: string) {
+		const [invoice] = await this.db
+			.select()
+			.from(salesInvoices)
+			.where(eq(salesInvoices.transactionNo, transactionNo))
+			.limit(1)
+		return invoice ?? null
+	}
+
 	private async getSetupChecklist(companyId: string) {
 		const [record] = await this.db
 			.select()
@@ -1150,6 +1372,23 @@ export class SalesInvoiceOfficialReceiptService {
 		return branch
 	}
 
+	private async getDefaultQlegalBranch(companyId: string) {
+		const [branch] = await this.db
+			.select()
+			.from(branches)
+			.where(
+				and(
+					eq(branches.companyId, companyId),
+					eq(branches.isActive, true),
+					eq(branches.status, "active")
+				)
+			)
+			.orderBy(desc(branches.isHeadOffice), branches.id)
+			.limit(1)
+		if (!branch) throw new BadRequestException("No active branch is configured for QLegal sales.")
+		return branch
+	}
+
 	private async getTerminal(id: number) {
 		const [terminal] = await this.db
 			.select()
@@ -1157,6 +1396,25 @@ export class SalesInvoiceOfficialReceiptService {
 			.where(eq(posTerminals.id, id))
 			.limit(1)
 		if (!terminal) throw new NotFoundException(`Terminal #${id} not found.`)
+		return terminal
+	}
+
+	private async getDefaultQlegalTerminal(branchId: number) {
+		const [terminal] = await this.db
+			.select()
+			.from(posTerminals)
+			.where(
+				and(
+					eq(posTerminals.branchId, branchId),
+					eq(posTerminals.isActive, true),
+					eq(posTerminals.status, "active")
+				)
+			)
+			.orderBy(posTerminals.id)
+			.limit(1)
+		if (!terminal) {
+			throw new BadRequestException("No active POS terminal is configured for QLegal sales.")
+		}
 		return terminal
 	}
 

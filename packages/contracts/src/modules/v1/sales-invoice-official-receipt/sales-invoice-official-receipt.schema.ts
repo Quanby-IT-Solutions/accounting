@@ -153,6 +153,26 @@ export const RecordSalesPaymentSchema = z.object({
 	receivedById: z.string().optional(),
 })
 
+export const MeetingFeeBreakdownSchema = z.object({
+	notarialFeePhp: z.number().int().nonnegative(),
+	convenienceFeePhp: z.number().int().nonnegative(),
+	processingFeePhp: z.number().int().nonnegative(),
+	vatPhp: z.number().int().nonnegative(),
+	totalPhp: z.number().int().nonnegative(),
+})
+
+export const RecordQlegalPlatformFeeSchema = z.object({
+	companyId: z.string().min(1).default("quanby-company-demo"),
+	appointmentId: z.string().min(1).max(160),
+	appointmentTitle: z.string().max(240).optional(),
+	generatedAt: DateTimeStringSchema.optional(),
+	paymentReferenceNo: z.string().max(160).optional(),
+	paymentMethod: SalesPaymentMethodSchema.default("ewallet"),
+	branchId: z.number().int().positive().optional(),
+	terminalId: z.number().int().positive().optional(),
+	feeBreakdown: MeetingFeeBreakdownSchema,
+})
+
 export const ReceiptTemplateSchema = z.object({
 	id: z.number().int().positive().nullable(),
 	companyId: z.string().min(1),
@@ -253,4 +273,5 @@ export type SalesInvoice = z.infer<typeof SalesInvoiceSchema>
 export type SalesInvoiceStatus = z.infer<typeof SalesInvoiceStatusSchema>
 export type CreateSalesInvoiceInput = z.infer<typeof CreateSalesInvoiceSchema>
 export type UpdateSalesInvoiceInput = z.infer<typeof UpdateSalesInvoiceSchema>
+export type RecordQlegalPlatformFeeInput = z.infer<typeof RecordQlegalPlatformFeeSchema>
 export type ReceiptTemplate = z.infer<typeof ReceiptTemplateSchema>
