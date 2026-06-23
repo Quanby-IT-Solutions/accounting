@@ -240,9 +240,23 @@ export default function ReceiptTemplatePage() {
 				{
 					method: "POST",
 					body: formData,
+					credentials: "include",
 				}
 			)
-			if (!response.ok) throw new Error("Failed to upload receipt logo.")
+			if (!response.ok) {
+				let message = "Failed to upload receipt logo."
+				try {
+					const payload = (await response.json()) as {
+						error?: { message?: string }
+						message?: string
+					}
+					message = payload.error?.message || payload.message || message
+				} catch {
+					const text = await response.text().catch(() => "")
+					message = text || message
+				}
+				throw new Error(message)
+			}
 			const result = (await response.json()) as { url?: string }
 			if (!result.url) throw new Error("The upload response did not include a logo URL.")
 			updateTemplate({
