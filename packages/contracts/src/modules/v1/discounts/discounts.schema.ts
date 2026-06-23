@@ -49,12 +49,12 @@ export const ListDiscountsSchema = z.object({
 	search: z.string().optional(),
 	status: DiscountStatusSchema.optional(),
 	discountType: DiscountTypeSchema.optional(),
-	salesInvoiceId: z.number().int().positive().optional(),
-	customerId: z.number().int().positive().optional(),
+	salesInvoiceId: z.coerce.number().int().positive().optional(),
+	customerId: z.coerce.number().int().positive().optional(),
 })
 
 export const DiscountIdSchema = z.object({
-	id: z.number().int().positive(),
+	id: z.coerce.number().int().positive(),
 })
 
 export const CreateDiscountSchema = z.object({
@@ -71,7 +71,7 @@ export const CreateDiscountSchema = z.object({
 })
 
 export const UpdateDiscountSchema = z.object({
-	id: z.number().int().positive(),
+	id: z.coerce.number().int().positive(),
 	rate: MoneyStringSchema.optional(),
 	amount: MoneyStringSchema.optional(),
 	beneficiaryName: z.string().optional(),
@@ -81,20 +81,20 @@ export const UpdateDiscountSchema = z.object({
 })
 
 export const ApproveDiscountSchema = z.object({
-	id: z.number().int().positive(),
+	id: z.coerce.number().int().positive(),
 	approvedById: z.string().optional(),
 	approvalReference: z.string().optional(),
 	notes: z.string().optional(),
 })
 
 export const RejectDiscountSchema = z.object({
-	id: z.number().int().positive(),
+	id: z.coerce.number().int().positive(),
 	rejectedById: z.string().optional(),
 	reason: z.string().optional(),
 })
 
 export const ReverseDiscountSchema = z.object({
-	id: z.number().int().positive(),
+	id: z.coerce.number().int().positive(),
 	reversedById: z.string().optional(),
 	reason: z.string().optional(),
 })
