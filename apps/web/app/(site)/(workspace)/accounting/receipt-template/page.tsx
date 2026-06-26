@@ -1,12 +1,28 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "@/core/components/ui/card"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
+import { Separator } from "@/core/components/ui/separator"
 import { Switch } from "@/core/components/ui/switch"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
@@ -15,10 +31,12 @@ import {
 	birTemplateTitleForScope,
 	DEFAULT_ISSUING_SCOPE,
 } from "@/core/lib/bir-document-labels"
+import { cn } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	useReceiptTemplateQuery,
 	useUpdateReceiptTemplateMutation,
+	type ReceiptTemplateType,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
 import { ReceiptTemplateEditor } from "@/features/sales-invoice-official-receipt/components/receipt-template-editor"
@@ -30,6 +48,14 @@ import {
 import { env } from "@/env"
 
 const defaultCompanyId = "quanby-company-demo"
+const templateTypeOptions: { label: string; value: ReceiptTemplateType }[] = [
+	{ label: "VAT Invoice", value: "vat_invoice" },
+	{ label: "Non-VAT Invoice", value: "non_vat_invoice" },
+	{ label: "VAT Invoice - VAT Exempt Sale", value: "vat_exempt_invoice" },
+	{ label: "VAT Invoice - Zero-Rated Sale", value: "vat_zero_rated_invoice" },
+	{ label: "Non-VAT Invoice - Mixed Sales Transaction", value: "non_vat_mixed_invoice" },
+	{ label: "Payment Receipt", value: "payment_receipt" },
+]
 
 const sampleReceipt: ReceiptPreviewData = {
 	documentNo: "5000001",
@@ -69,20 +95,39 @@ const sampleReceipt: ReceiptPreviewData = {
 	netAmount: 1600,
 }
 
-function sampleReceiptForTitle(documentTitle: string, companyId: string): ReceiptPreviewData {
+function sampleReceiptForTitle(
+	documentTitle: string,
+	companyId: string,
+	templateType: ReceiptTemplateType
+): ReceiptPreviewData {
+	const suppressVat = templateType !== "vat_invoice"
 	return {
 		...sampleReceipt,
-		documentNo: "5000001",
+		documentNo: templateType === "payment_receipt" ? "6000001" : "5000001",
 		documentLabel: documentTitle.toUpperCase(),
 		companyId,
+		salesType: templateType === "payment_receipt" ? "cash" : sampleReceipt.salesType,
 		description:
-			documentTitle === "Service Invoice" ? "Professional Service Fee" : "Product / Service Line",
+			templateType === "vat_exempt_invoice"
+				? "VAT-Exempt Retail Item"
+				: templateType === "vat_zero_rated_invoice"
+					? "Zero-Rated Retail Item"
+					: templateType === "non_vat_mixed_invoice"
+						? "Mixed Sales Transaction"
+						: templateType === "payment_receipt"
+							? "Payment for Invoice No. 5000001"
+							: documentTitle === "Service Invoice"
+								? "Professional Service Fee"
+								: "Product / Service Line",
+		vatableSales: suppressVat ? 0 : sampleReceipt.vatableSales,
+		outputVat: suppressVat ? 0 : sampleReceipt.outputVat,
 	}
 }
 
 function templateSnapshot(template: ReceiptTemplateSettings) {
 	return JSON.stringify({
 		brandName: template.brandName,
+		templateType: template.templateType,
 		brandSubtitle: template.brandSubtitle,
 		logoUrl: template.logoUrl,
 		logoAlt: template.logoAlt,
@@ -97,11 +142,40 @@ function templateSnapshot(template: ReceiptTemplateSettings) {
 	})
 }
 
+const fieldControlClass =
+	"border-slate-300 bg-white shadow-sm transition-colors placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-slate-500 focus-visible:ring-slate-500/20 dark:border-slate-700 dark:bg-background"
+
+const fieldLabelClass =
+	"text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300"
+
+function SettingsSection({
+	title,
+	description,
+	children,
+}: {
+	title: string
+	description?: string
+	children: ReactNode
+}) {
+	return (
+		<div className="space-y-4">
+			<div className="space-y-1">
+				<div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</div>
+				{description ? (
+					<div className="text-muted-foreground text-xs leading-relaxed">{description}</div>
+				) : null}
+			</div>
+			<div className="grid gap-4">{children}</div>
+		</div>
+	)
+}
+
 export default function ReceiptTemplatePage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [companyId, setCompanyId] = useState(defaultCompanyId)
 	const [template, setTemplate] = useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
+	const [templateType, setTemplateType] = useState<ReceiptTemplateType>("vat_invoice")
 	const [documentTitle, setDocumentTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
 	)
@@ -109,7 +183,12 @@ export default function ReceiptTemplatePage() {
 	const [logoUploadError, setLogoUploadError] = useState<string | null>(null)
 	const [isUploadingLogo, setIsUploadingLogo] = useState(false)
 	const canAccessPage = canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])
-	const templateQuery = useReceiptTemplateQuery(companyId, !isPending && canAccessPage)
+	const activeDocumentTitle = templateType === "payment_receipt" ? "Payment Receipt" : documentTitle
+	const templateQuery = useReceiptTemplateQuery(
+		companyId,
+		!isPending && canAccessPage,
+		templateType
+	)
 	const updateTemplateMutation = useUpdateReceiptTemplateMutation()
 	const hasUnsavedChanges = useMemo(
 		() => templateSnapshot(template) !== savedSnapshot,
@@ -119,6 +198,7 @@ export default function ReceiptTemplatePage() {
 	useEffect(() => {
 		if (!templateQuery.data) return
 		const loadedTemplate = {
+			templateType: templateQuery.data.templateType,
 			brandName: templateQuery.data.brandName,
 			brandSubtitle: templateQuery.data.brandSubtitle,
 			logoUrl: templateQuery.data.logoUrl,
@@ -134,6 +214,7 @@ export default function ReceiptTemplatePage() {
 		}
 		setTemplate(loadedTemplate)
 		setSavedSnapshot(templateSnapshot(loadedTemplate))
+		setTemplateType(templateQuery.data.templateType)
 	}, [documentTitle, templateQuery.data])
 
 	useEffect(() => {
@@ -199,13 +280,25 @@ export default function ReceiptTemplatePage() {
 		setTemplate(prev => ({ ...prev, ...patch }))
 	}
 
+	function handleTemplateTypeChange(value: ReceiptTemplateType | null) {
+		if (!value) return
+		setTemplateType(value)
+		setTemplate(prev => ({
+			...prev,
+			templateType: value,
+			showVatBreakdown: value === "vat_invoice" ? prev.showVatBreakdown : false,
+		}))
+	}
+
 	async function handleSave() {
 		const savedTemplate = await updateTemplateMutation.mutateAsync({
 			companyId,
 			...template,
-			documentTitle,
+			templateType,
+			documentTitle: activeDocumentTitle,
 		})
 		const nextTemplate = {
+			templateType: savedTemplate.templateType,
 			brandName: savedTemplate.brandName,
 			brandSubtitle: savedTemplate.brandSubtitle,
 			logoUrl: savedTemplate.logoUrl,
@@ -213,7 +306,7 @@ export default function ReceiptTemplatePage() {
 			sellerRegisteredName: savedTemplate.sellerRegisteredName,
 			sellerTin: savedTemplate.sellerTin,
 			sellerAddress: savedTemplate.sellerAddress,
-			documentTitle,
+			documentTitle: activeDocumentTitle,
 			accentColor: savedTemplate.accentColor,
 			footerHtml: savedTemplate.footerHtml,
 			showVatBreakdown: savedTemplate.showVatBreakdown,
@@ -221,6 +314,7 @@ export default function ReceiptTemplatePage() {
 		}
 		setTemplate(nextTemplate)
 		setSavedSnapshot(templateSnapshot(nextTemplate))
+		setTemplateType(savedTemplate.templateType)
 	}
 
 	async function handleLogoUpload(file: File | undefined) {
@@ -271,7 +365,12 @@ export default function ReceiptTemplatePage() {
 	}
 
 	async function handleReset() {
-		const nextTemplate = { ...DEFAULT_RECEIPT_TEMPLATE, documentTitle }
+		const nextTemplate = {
+			...DEFAULT_RECEIPT_TEMPLATE,
+			templateType,
+			documentTitle: activeDocumentTitle,
+			showVatBreakdown: templateType === "vat_invoice",
+		}
 		await updateTemplateMutation.mutateAsync({
 			companyId,
 			...nextTemplate,
@@ -296,203 +395,314 @@ export default function ReceiptTemplatePage() {
 			}
 		>
 			<div className="grid gap-5 xl:grid-cols-[420px_minmax(0,1fr)]">
-				<section className="bg-card rounded-lg border p-4">
-					<div className="text-sm font-semibold">Template Settings</div>
-					<div className="mt-4 grid gap-4">
-						<div className="space-y-2">
-							<Label htmlFor="receipt-company">Company ID</Label>
-							<Input
-								id="receipt-company"
-								value={companyId}
-								onChange={event => {
-									setCompanyId(event.target.value)
-								}}
-							/>
+				<Card className="dark:bg-card border-slate-200 bg-white shadow-sm dark:border-slate-800">
+					<CardHeader className="border-b border-slate-200 bg-slate-50/70 pb-4 dark:border-slate-800 dark:bg-slate-900/30">
+						<div className="flex items-start justify-between gap-3">
+							<div className="space-y-1">
+								<CardTitle className="text-base">Template Settings</CardTitle>
+								<CardDescription>Configure the saved layout used by this template.</CardDescription>
+							</div>
+							{hasUnsavedChanges ? (
+								<Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700">
+									Unsaved
+								</Badge>
+							) : (
+								<Badge variant="default">Saved</Badge>
+							)}
 						</div>
-						<div className="space-y-2">
-							<Label htmlFor="receipt-brand">Brand Name</Label>
-							<Input
-								id="receipt-brand"
-								value={template.brandName}
-								onChange={event => updateTemplate({ brandName: event.target.value })}
-							/>
-						</div>
-						<div className="space-y-2">
-							<Label htmlFor="receipt-subtitle">Brand Subtitle</Label>
-							<Input
-								id="receipt-subtitle"
-								value={template.brandSubtitle}
-								onChange={event => updateTemplate({ brandSubtitle: event.target.value })}
-							/>
-						</div>
-						<div className="space-y-3 rounded-lg border p-3">
-							<div className="flex items-start gap-3">
-								<div className="bg-background flex h-14 w-14 shrink-0 items-center justify-center rounded-md border p-2">
-									{template.logoUrl ? (
-										<img
-											src={template.logoUrl}
-											alt={template.logoAlt || "Receipt logo"}
-											className="max-h-full max-w-full object-contain"
-										/>
-									) : (
-										<span className="text-muted-foreground text-xs">Logo</span>
-									)}
-								</div>
-								<div className="min-w-0 flex-1 space-y-2">
-									<Label htmlFor="receipt-logo-file">Logo</Label>
+					</CardHeader>
+					<CardContent className="space-y-6 p-4">
+						<SettingsSection title="Document">
+							<div className="grid gap-4 sm:grid-cols-2">
+								<div className="space-y-2">
+									<Label className={fieldLabelClass} htmlFor="receipt-company">
+										Company ID
+									</Label>
 									<Input
-										id="receipt-logo-file"
-										type="file"
-										accept="image/*"
+										id="receipt-company"
+										className={fieldControlClass}
+										value={companyId}
 										onChange={event => {
-											void handleLogoUpload(event.target.files?.[0])
-											event.target.value = ""
+											setCompanyId(event.target.value)
 										}}
-										disabled={isUploadingLogo}
 									/>
-									{isUploadingLogo ? (
-										<Badge variant="outline">Uploading...</Badge>
-									) : logoUploadError ? (
-										<Badge variant="destructive">{logoUploadError}</Badge>
-									) : null}
+								</div>
+								<div className="space-y-2">
+									<Label className={fieldLabelClass} htmlFor="receipt-title">
+										Document Title
+									</Label>
+									<Input
+										id="receipt-title"
+										className={cn(fieldControlClass, "bg-slate-50 text-slate-700")}
+										value={activeDocumentTitle}
+										disabled
+										readOnly
+									/>
 								</div>
 							</div>
 							<div className="space-y-2">
-								<Label htmlFor="receipt-logo-url">Logo URL</Label>
+								<Label className={fieldLabelClass} htmlFor="receipt-template-type">
+									Template
+								</Label>
+								<Select value={templateType} onValueChange={handleTemplateTypeChange}>
+									<SelectTrigger
+										id="receipt-template-type"
+										className={cn(fieldControlClass, "h-10 w-full")}
+									>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{templateTypeOptions.map(option => (
+											<SelectItem key={option.value} value={option.value}>
+												{option.label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						</SettingsSection>
+
+						<Separator className="bg-slate-200 dark:bg-slate-800" />
+
+						<SettingsSection title="Brand Assets">
+							<div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/30">
+								<div className="flex items-start gap-3">
+									<div className="dark:bg-background flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white p-2 shadow-sm dark:border-slate-700">
+										{template.logoUrl ? (
+											<img
+												src={template.logoUrl}
+												alt={template.logoAlt || "Receipt logo"}
+												className="max-h-full max-w-full object-contain"
+											/>
+										) : (
+											<span className="text-muted-foreground text-xs">Logo</span>
+										)}
+									</div>
+									<div className="min-w-0 flex-1 space-y-2">
+										<Label className={fieldLabelClass} htmlFor="receipt-logo-file">
+											Logo Upload
+										</Label>
+										<Input
+											id="receipt-logo-file"
+											type="file"
+											accept="image/*"
+											className={cn(fieldControlClass, "file:text-slate-700")}
+											onChange={event => {
+												void handleLogoUpload(event.target.files?.[0])
+												event.target.value = ""
+											}}
+											disabled={isUploadingLogo}
+										/>
+										{isUploadingLogo ? (
+											<Badge variant="outline">Uploading...</Badge>
+										) : logoUploadError ? (
+											<Badge variant="destructive">{logoUploadError}</Badge>
+										) : null}
+									</div>
+								</div>
+							</div>
+							<div className="grid gap-4 sm:grid-cols-2">
+								<div className="space-y-2 sm:col-span-2">
+									<Label className={fieldLabelClass} htmlFor="receipt-logo-url">
+										Logo URL
+									</Label>
+									<Input
+										id="receipt-logo-url"
+										className={fieldControlClass}
+										value={template.logoUrl}
+										onChange={event => updateTemplate({ logoUrl: event.target.value })}
+										placeholder="Uploaded S3 URL"
+									/>
+								</div>
+								<div className="space-y-2">
+									<Label className={fieldLabelClass} htmlFor="receipt-logo-alt">
+										Logo Alt Text
+									</Label>
+									<Input
+										id="receipt-logo-alt"
+										className={fieldControlClass}
+										value={template.logoAlt}
+										onChange={event => updateTemplate({ logoAlt: event.target.value })}
+									/>
+								</div>
+								<div className="space-y-2">
+									<Label className={fieldLabelClass} htmlFor="receipt-brand">
+										Brand Name
+									</Label>
+									<Input
+										id="receipt-brand"
+										className={fieldControlClass}
+										value={template.brandName}
+										onChange={event => updateTemplate({ brandName: event.target.value })}
+									/>
+								</div>
+								<div className="space-y-2 sm:col-span-2">
+									<Label className={fieldLabelClass} htmlFor="receipt-subtitle">
+										Brand Subtitle
+									</Label>
+									<Input
+										id="receipt-subtitle"
+										className={fieldControlClass}
+										value={template.brandSubtitle}
+										onChange={event => updateTemplate({ brandSubtitle: event.target.value })}
+									/>
+								</div>
+							</div>
+						</SettingsSection>
+
+						<Separator className="bg-slate-200 dark:bg-slate-800" />
+
+						<SettingsSection title="Seller Identity">
+							<div className="space-y-2">
+								<Label className={fieldLabelClass} htmlFor="receipt-registered-name">
+									Registered Name
+								</Label>
 								<Input
-									id="receipt-logo-url"
-									value={template.logoUrl}
-									onChange={event => updateTemplate({ logoUrl: event.target.value })}
-									placeholder="Uploaded S3 URL"
+									id="receipt-registered-name"
+									className={fieldControlClass}
+									value={template.sellerRegisteredName}
+									onChange={event => updateTemplate({ sellerRegisteredName: event.target.value })}
 								/>
 							</div>
 							<div className="space-y-2">
-								<Label htmlFor="receipt-logo-alt">Logo Alt Text</Label>
+								<Label className={fieldLabelClass} htmlFor="receipt-seller-tin">
+									{templateType === "non_vat_invoice" || templateType === "non_vat_mixed_invoice"
+										? "NON-VAT REG TIN"
+										: templateType === "payment_receipt"
+											? "REG TIN"
+											: "VAT REG TIN"}
+								</Label>
 								<Input
-									id="receipt-logo-alt"
-									value={template.logoAlt}
-									onChange={event => updateTemplate({ logoAlt: event.target.value })}
+									id="receipt-seller-tin"
+									className={fieldControlClass}
+									value={template.sellerTin}
+									onChange={event => updateTemplate({ sellerTin: event.target.value })}
 								/>
 							</div>
-						</div>
-						<div className="space-y-2">
-							<Label htmlFor="receipt-registered-name">Registered Name</Label>
-							<Input
-								id="receipt-registered-name"
-								value={template.sellerRegisteredName}
-								onChange={event => updateTemplate({ sellerRegisteredName: event.target.value })}
-							/>
-						</div>
-						<div className="space-y-2">
-							<Label htmlFor="receipt-seller-tin">VAT REG TIN</Label>
-							<Input
-								id="receipt-seller-tin"
-								value={template.sellerTin}
-								onChange={event => updateTemplate({ sellerTin: event.target.value })}
-							/>
-						</div>
-						<div className="space-y-2">
-							<Label htmlFor="receipt-seller-address">Registered Address</Label>
-							<Textarea
-								id="receipt-seller-address"
-								value={template.sellerAddress}
-								onChange={event => updateTemplate({ sellerAddress: event.target.value })}
-								rows={3}
-							/>
-						</div>
-						<div className="space-y-2">
-							<Label htmlFor="receipt-title">Document Title</Label>
-							<Input id="receipt-title" value={documentTitle} disabled readOnly />
-						</div>
-						<div className="space-y-2">
-							<Label htmlFor="receipt-accent">Accent Color</Label>
-							<div className="flex gap-2">
-								<Input
-									id="receipt-accent"
-									type="color"
-									value={template.accentColor}
-									onChange={event => updateTemplate({ accentColor: event.target.value })}
-									className="h-9 w-14 p-1"
-								/>
-								<Input
-									value={template.accentColor}
-									onChange={event => updateTemplate({ accentColor: event.target.value })}
+							<div className="space-y-2">
+								<Label className={fieldLabelClass} htmlFor="receipt-seller-address">
+									Registered Address
+								</Label>
+								<Textarea
+									id="receipt-seller-address"
+									className={cn(fieldControlClass, "min-h-24 resize-y")}
+									value={template.sellerAddress}
+									onChange={event => updateTemplate({ sellerAddress: event.target.value })}
+									rows={4}
 								/>
 							</div>
-						</div>
-						<div className="space-y-2">
-							<Label htmlFor="receipt-footer">Footer Note</Label>
-							<ReceiptTemplateEditor
-								value={template.footerHtml}
-								onChange={footerHtml => updateTemplate({ footerHtml })}
-							/>
-						</div>
-						<div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-							<div>
-								<div className="text-sm font-medium">Show VAT Breakdown</div>
-								<div className="text-muted-foreground text-xs">
-									Display VATable sales and output VAT.
+						</SettingsSection>
+
+						<Separator className="bg-slate-200 dark:bg-slate-800" />
+
+						<SettingsSection title="Appearance">
+							<div className="space-y-2">
+								<Label className={fieldLabelClass} htmlFor="receipt-accent">
+									Accent Color
+								</Label>
+								<div className="grid grid-cols-[64px_1fr] gap-2">
+									<Input
+										id="receipt-accent"
+										type="color"
+										value={template.accentColor}
+										onChange={event => updateTemplate({ accentColor: event.target.value })}
+										className={cn(fieldControlClass, "h-10 w-16 cursor-pointer p-1")}
+									/>
+									<Input
+										className={fieldControlClass}
+										value={template.accentColor}
+										onChange={event => updateTemplate({ accentColor: event.target.value })}
+									/>
 								</div>
 							</div>
-							<Switch
-								checked={template.showVatBreakdown}
-								onCheckedChange={checked => updateTemplate({ showVatBreakdown: checked })}
-							/>
-						</div>
-						<div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-							<div>
-								<div className="text-sm font-medium">Show Draft Badge</div>
-								<div className="text-muted-foreground text-xs">
-									Only appears on draft document numbers.
+							<div className="space-y-2">
+								<Label className={fieldLabelClass} htmlFor="receipt-footer">
+									Footer Note
+								</Label>
+								<div className="dark:[&_[contenteditable]]:bg-background [&_.ProseMirror]:min-h-28 [&_[contenteditable]]:rounded-md [&_[contenteditable]]:border [&_[contenteditable]]:border-slate-300 [&_[contenteditable]]:bg-white [&_[contenteditable]]:shadow-sm dark:[&_[contenteditable]]:border-slate-700">
+									<ReceiptTemplateEditor
+										value={template.footerHtml}
+										onChange={footerHtml => updateTemplate({ footerHtml })}
+									/>
 								</div>
 							</div>
-							<Switch
-								checked={template.showDraftBadge}
-								onCheckedChange={checked => updateTemplate({ showDraftBadge: checked })}
-							/>
+						</SettingsSection>
+
+						<Separator className="bg-slate-200 dark:bg-slate-800" />
+
+						<SettingsSection title="Display Options">
+							<div className="grid gap-3">
+								<div className="dark:bg-background flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800">
+									<div>
+										<div className="text-sm font-medium">Show VAT Breakdown</div>
+										<div className="text-muted-foreground text-xs">
+											VATable sales and output VAT
+										</div>
+									</div>
+									<Switch
+										checked={template.showVatBreakdown}
+										disabled={templateType !== "vat_invoice"}
+										onCheckedChange={checked => updateTemplate({ showVatBreakdown: checked })}
+									/>
+								</div>
+								<div className="dark:bg-background flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800">
+									<div>
+										<div className="text-sm font-medium">Show Draft Badge</div>
+										<div className="text-muted-foreground text-xs">Draft document indicator</div>
+									</div>
+									<Switch
+										checked={template.showDraftBadge}
+										onCheckedChange={checked => updateTemplate({ showDraftBadge: checked })}
+									/>
+								</div>
+							</div>
+						</SettingsSection>
+					</CardContent>
+					<CardFooter className="dark:bg-card/95 sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white/95 p-4 backdrop-blur dark:border-slate-800">
+						<div className="text-muted-foreground text-xs">
+							{templateQuery.isFetching
+								? "Loading template..."
+								: hasUnsavedChanges
+									? "Unsaved changes"
+									: "All changes saved"}
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								onClick={handleReset}
+								disabled={updateTemplateMutation.isPending || !companyId.trim()}
+								className="dark:bg-background border-slate-300 bg-white shadow-sm hover:bg-slate-50 dark:border-slate-700"
+							>
+								Reset
+							</Button>
 							<Button
 								type="button"
 								onClick={handleSave}
 								disabled={
 									updateTemplateMutation.isPending || !companyId.trim() || !hasUnsavedChanges
 								}
+								className="shadow-sm"
 							>
-								Save Template
+								{updateTemplateMutation.isPending ? "Saving..." : "Save Template"}
 							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								onClick={handleReset}
-								disabled={updateTemplateMutation.isPending || !companyId.trim()}
-							>
-								Reset
-							</Button>
-							{updateTemplateMutation.isPending ? (
-								<Badge variant="outline">Saving...</Badge>
-							) : hasUnsavedChanges ? (
-								<Badge variant="outline">Unsaved changes</Badge>
-							) : (
-								<Badge variant="default">Saved</Badge>
-							)}
 						</div>
-					</div>
-				</section>
+					</CardFooter>
+				</Card>
 
 				<section className="bg-accent rounded-lg border p-4">
 					<div className="mb-3 flex items-center justify-between gap-3">
 						<div>
 							<div className="text-sm font-semibold">Live Preview</div>
 							<div className="text-muted-foreground text-xs">
-								This same {documentTitle.toLowerCase()} renders in sale previews and downloaded
-								exports.
+								This same {activeDocumentTitle.toLowerCase()} renders in sale previews and
+								downloaded exports.
 							</div>
 						</div>
 					</div>
 					<ReceiptDocument
-						receipt={sampleReceiptForTitle(documentTitle, companyId)}
-						template={{ ...template, documentTitle }}
+						receipt={sampleReceiptForTitle(activeDocumentTitle, companyId, templateType)}
+						template={{ ...template, templateType, documentTitle: activeDocumentTitle }}
 					/>
 				</section>
 			</div>

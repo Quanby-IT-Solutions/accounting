@@ -13,6 +13,7 @@ export type RecordSalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
 export type RecordQlegalPlatformFeeInput = V1Inputs["salesInvoices"]["recordQlegalPlatformFee"]
 export type ReceiptTemplate = V1Outputs["salesInvoices"]["getTemplate"]
 export type UpdateReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTemplate"]
+export type ReceiptTemplateType = ReceiptTemplate["templateType"]
 
 async function invalidateSalesInvoiceQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
@@ -44,9 +45,13 @@ export function useSalesInvoicePreviewQuery(id: number | null, enabled = true) {
 	})
 }
 
-export function useReceiptTemplateQuery(companyId: string, enabled = true) {
+export function useReceiptTemplateQuery(
+	companyId: string,
+	enabled = true,
+	templateType: ReceiptTemplateType = "vat_invoice"
+) {
 	return useQuery({
-		...orpc.salesInvoices.getTemplate.queryOptions({ input: { companyId } }),
+		...orpc.salesInvoices.getTemplate.queryOptions({ input: { companyId, templateType } }),
 		enabled: enabled && companyId.trim().length > 0,
 		staleTime: 30 * 1000,
 	})

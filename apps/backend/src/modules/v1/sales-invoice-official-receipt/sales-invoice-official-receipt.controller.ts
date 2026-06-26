@@ -67,7 +67,7 @@ export class SalesInvoiceOfficialReceiptController {
 	@Implement(v1.salesInvoices.getTemplate)
 	async getTemplate() {
 		return implement(v1.salesInvoices.getTemplate).handler(async ({ input }) =>
-			this.service.getTemplate(input.companyId)
+			this.service.getTemplate(input.companyId, input.templateType)
 		)
 	}
 

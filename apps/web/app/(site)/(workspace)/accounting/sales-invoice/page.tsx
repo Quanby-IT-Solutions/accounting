@@ -455,6 +455,7 @@ export default function SalesInvoicePage() {
 	useEffect(() => {
 		if (!templateQuery.data) return
 		setReceiptTemplate({
+			templateType: templateQuery.data.templateType,
 			brandName: templateQuery.data.brandName,
 			brandSubtitle: templateQuery.data.brandSubtitle,
 			logoUrl: templateQuery.data.logoUrl,
