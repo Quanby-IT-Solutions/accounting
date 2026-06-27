@@ -166,6 +166,14 @@ export const invoiceStrategyEnum = pgEnum("invoice_strategy", [
 	"single_mixed",
 	"separate_goods_services",
 ])
+export const receiptTemplateTypeEnum = pgEnum("receipt_template_type", [
+	"vat_invoice",
+	"non_vat_invoice",
+	"vat_exempt_invoice",
+	"vat_zero_rated_invoice",
+	"non_vat_mixed_invoice",
+	"payment_receipt",
+])
 export const seriesDocTypeEnum = pgEnum("series_doc_type", [
 	"invoice",
 	"sales_invoice",
@@ -705,6 +713,7 @@ export const receiptTemplates = createTable(
 			.text("company_id")
 			.notNull()
 			.references(() => companies.id, { onDelete: "cascade" }),
+		templateType: receiptTemplateTypeEnum("template_type").notNull().default("vat_invoice"),
 		brandName: t.text("brand_name").notNull().default("Quanby"),
 		brandSubtitle: t.text("brand_subtitle").notNull().default("POS + Accounting"),
 		logoUrl: t.text("logo_url"),
@@ -725,7 +734,7 @@ export const receiptTemplates = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [uniqueIndex("receipt_templates_company_idx").on(t.companyId)]
+	t => [uniqueIndex("receipt_templates_company_type_idx").on(t.companyId, t.templateType)]
 )
 
 // ============================================================================
@@ -2886,10 +2895,7 @@ export const relations = defineRelations(
 			accounts: r.many.chartOfAccounts(),
 			products: r.many.productsServices(),
 			customers: r.many.customers(),
-			receiptTemplate: r.one.receiptTemplates({
-				from: r.companies.id,
-				to: r.receiptTemplates.companyId,
-			}),
+			receiptTemplates: r.many.receiptTemplates(),
 		},
 		setupChecklist: {
 			company: r.one.companies({

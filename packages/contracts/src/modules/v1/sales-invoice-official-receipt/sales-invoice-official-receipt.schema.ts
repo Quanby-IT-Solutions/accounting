@@ -34,6 +34,16 @@ export const salesPaymentMethods = [
 ] as const
 export const SalesPaymentMethodSchema = z.enum(salesPaymentMethods)
 
+export const receiptTemplateTypes = [
+	"vat_invoice",
+	"non_vat_invoice",
+	"vat_exempt_invoice",
+	"vat_zero_rated_invoice",
+	"non_vat_mixed_invoice",
+	"payment_receipt",
+] as const
+export const ReceiptTemplateTypeSchema = z.enum(receiptTemplateTypes)
+
 export const SalesInvoiceLineSchema = z.object({
 	id: z.number().int().positive(),
 	lineNo: z.number().int().positive(),
@@ -176,6 +186,7 @@ export const RecordQlegalPlatformFeeSchema = z.object({
 export const ReceiptTemplateSchema = z.object({
 	id: z.number().int().positive().nullable(),
 	companyId: z.string().min(1),
+	templateType: ReceiptTemplateTypeSchema,
 	brandName: z.string(),
 	brandSubtitle: z.string(),
 	logoUrl: z.string(),
@@ -194,10 +205,12 @@ export const ReceiptTemplateSchema = z.object({
 
 export const GetReceiptTemplateSchema = z.object({
 	companyId: z.string().min(1),
+	templateType: ReceiptTemplateTypeSchema.default("vat_invoice"),
 })
 
 export const UpdateReceiptTemplateSchema = z.object({
 	companyId: z.string().min(1),
+	templateType: ReceiptTemplateTypeSchema.default("vat_invoice"),
 	brandName: z.string().min(1).max(80),
 	brandSubtitle: z.string().max(120),
 	logoUrl: z.string().max(1000),

@@ -36,6 +36,7 @@ type SalesInvoiceUpdateInput = V1Inputs["salesInvoices"]["update"]
 type SalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
 type QlegalPlatformFeeInput = V1Inputs["salesInvoices"]["recordQlegalPlatformFee"]
 type ReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTemplate"]
+type ReceiptTemplateType = NonNullable<ReceiptTemplateInput["templateType"]>
 type SalesInvoiceStatus = SalesInvoiceOutput["status"]
 
 type SalesInvoiceRow = typeof salesInvoices.$inferSelect
@@ -196,6 +197,7 @@ function buildQlegalTransactionNo(appointmentId: string) {
 }
 
 const defaultReceiptTemplate = {
+	templateType: "vat_invoice",
 	brandName: "SANDBOX",
 	brandSubtitle: "ANNYEONG SEYOH & CO",
 	logoUrl: "",
@@ -211,6 +213,36 @@ const defaultReceiptTemplate = {
 	showDraftBadge: true,
 } as const
 
+const receiptTemplateDefaultsByType = {
+	vat_invoice: {
+		templateType: "vat_invoice",
+		showVatBreakdown: true,
+	},
+	non_vat_invoice: {
+		templateType: "non_vat_invoice",
+		showVatBreakdown: false,
+	},
+	vat_exempt_invoice: {
+		templateType: "vat_exempt_invoice",
+		showVatBreakdown: false,
+	},
+	vat_zero_rated_invoice: {
+		templateType: "vat_zero_rated_invoice",
+		showVatBreakdown: false,
+	},
+	non_vat_mixed_invoice: {
+		templateType: "non_vat_mixed_invoice",
+		showVatBreakdown: false,
+	},
+	payment_receipt: {
+		templateType: "payment_receipt",
+		showVatBreakdown: false,
+	},
+} as const satisfies Record<
+	ReceiptTemplateType,
+	Pick<ReceiptTemplateInput, "templateType" | "showVatBreakdown">
+>
+
 function cleanReceiptHtml(value: string) {
 	return value
 		.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
@@ -220,7 +252,9 @@ function cleanReceiptHtml(value: string) {
 }
 
 function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
+	const templateType = input.templateType ?? "vat_invoice"
 	return {
+		templateType,
 		brandName: input.brandName.trim().slice(0, 80) || defaultReceiptTemplate.brandName,
 		brandSubtitle: input.brandSubtitle.trim().slice(0, 120),
 		logoUrl: input.logoUrl.trim().slice(0, 1000),
@@ -234,7 +268,7 @@ function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 			: defaultReceiptTemplate.accentColor,
 		footerHtml:
 			cleanReceiptHtml(input.footerHtml).slice(0, 4000) || defaultReceiptTemplate.footerHtml,
-		showVatBreakdown: input.showVatBreakdown,
+		showVatBreakdown: templateType === "vat_invoice" ? input.showVatBreakdown : false,
 		showDraftBadge: input.showDraftBadge,
 	}
 }
@@ -762,25 +796,36 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
-	async getTemplate(companyId: string) {
+	async getTemplate(companyId: string, templateType: ReceiptTemplateType = "vat_invoice") {
 		const company = await this.getCompany(companyId)
 		const [template] = await this.db
 			.select()
 			.from(receiptTemplates)
-			.where(eq(receiptTemplates.companyId, companyId))
+			.where(
+				and(
+					eq(receiptTemplates.companyId, companyId),
+					eq(receiptTemplates.templateType, templateType)
+				)
+			)
 			.limit(1)
 
-		return this.mapReceiptTemplate(template ?? null, company)
+		return this.mapReceiptTemplate(template ?? null, company, templateType)
 	}
 
 	async updateTemplate(input: ReceiptTemplateInput) {
 		const company = await this.getCompany(input.companyId)
+		const templateType = input.templateType ?? "vat_invoice"
 		const now = new Date()
 		const values = normalizeReceiptTemplateInput(input)
 		const [existing] = await this.db
 			.select({ id: receiptTemplates.id })
 			.from(receiptTemplates)
-			.where(eq(receiptTemplates.companyId, input.companyId))
+			.where(
+				and(
+					eq(receiptTemplates.companyId, input.companyId),
+					eq(receiptTemplates.templateType, templateType)
+				)
+			)
 			.limit(1)
 
 		if (existing) {
@@ -789,7 +834,7 @@ export class SalesInvoiceOfficialReceiptService {
 				.set({ ...values, updatedAt: now })
 				.where(eq(receiptTemplates.id, existing.id))
 				.returning()
-			return this.mapReceiptTemplate(updated ?? null, company)
+			return this.mapReceiptTemplate(updated ?? null, company, templateType)
 		}
 
 		const [created] = await this.db
@@ -802,7 +847,7 @@ export class SalesInvoiceOfficialReceiptService {
 			})
 			.returning()
 
-		return this.mapReceiptTemplate(created ?? null, company)
+		return this.mapReceiptTemplate(created ?? null, company, templateType)
 	}
 
 	private async resolveQlegalSalesSetup(input: QlegalPlatformFeeInput, companyId: string) {
@@ -1428,8 +1473,14 @@ export class SalesInvoiceOfficialReceiptService {
 		return company
 	}
 
-	private mapReceiptTemplate(row: ReceiptTemplateRow | null, company: CompanyRow) {
+	private mapReceiptTemplate(
+		row: ReceiptTemplateRow | null,
+		company: CompanyRow,
+		templateType: ReceiptTemplateType
+	) {
+		const typeDefaults = receiptTemplateDefaultsByType[templateType]
 		const companyDefaults = {
+			templateType,
 			brandName: company.tradeName || defaultReceiptTemplate.brandName,
 			brandSubtitle: company.legalName || defaultReceiptTemplate.brandSubtitle,
 			logoUrl: company.logoUrl || defaultReceiptTemplate.logoUrl,
@@ -1437,12 +1488,17 @@ export class SalesInvoiceOfficialReceiptService {
 			sellerRegisteredName: company.legalName || defaultReceiptTemplate.sellerRegisteredName,
 			sellerTin: company.tin || defaultReceiptTemplate.sellerTin,
 			sellerAddress: company.businessAddress || defaultReceiptTemplate.sellerAddress,
+			documentTitle:
+				templateType === "payment_receipt"
+					? "Payment Receipt"
+					: defaultReceiptTemplate.documentTitle,
 		}
 		const template = row ?? {
 			id: null,
 			companyId: company.id,
 			...defaultReceiptTemplate,
 			...companyDefaults,
+			...typeDefaults,
 			createdAt: null,
 			updatedAt: null,
 		}
@@ -1450,6 +1506,7 @@ export class SalesInvoiceOfficialReceiptService {
 		return {
 			id: template.id,
 			companyId: template.companyId,
+			templateType: template.templateType,
 			brandName: template.brandName,
 			brandSubtitle: template.brandSubtitle,
 			logoUrl: template.logoUrl ?? companyDefaults.logoUrl,
@@ -1460,7 +1517,7 @@ export class SalesInvoiceOfficialReceiptService {
 			documentTitle: template.documentTitle,
 			accentColor: template.accentColor,
 			footerHtml: template.footerHtml,
-			showVatBreakdown: template.showVatBreakdown,
+			showVatBreakdown: template.templateType === "vat_invoice" ? template.showVatBreakdown : false,
 			showDraftBadge: template.showDraftBadge,
 			createdAt: template.createdAt ? toTimestamp(template.createdAt) : null,
 			updatedAt: template.updatedAt ? toTimestamp(template.updatedAt) : null,
