@@ -776,11 +776,12 @@ export default function SalesInvoicePage() {
 				if (!editingId) throw new Error("Select an invoice to edit.")
 				await updateMutation.mutateAsync({ id: editingId, ...payload })
 			} else {
-				await createMutation.mutateAsync(payload)
+				const invoice = await createMutation.mutateAsync(payload)
+				await postMutation.mutateAsync({ id: invoice.id })
 			}
 			setIsFormOpen(false)
 		} catch (error) {
-			setFormError(error instanceof Error ? error.message : "Failed to save the invoice draft.")
+			setFormError(error instanceof Error ? error.message : "Failed to save the invoice.")
 		}
 	}
 
@@ -923,7 +924,7 @@ export default function SalesInvoicePage() {
 							</div>
 						</div>
 						<Button type="button" onClick={openCreateDialog}>
-							Create {documentTitle} Draft
+							Create {documentTitle}
 						</Button>
 					</div>
 
@@ -1022,25 +1023,25 @@ export default function SalesInvoicePage() {
 					<DialogContent className="max-h-[92vh] overflow-hidden p-0 sm:max-w-7xl">
 						<DialogHeader className="border-b px-6 py-4">
 							<DialogTitle>
-								{formMode === "edit"
-									? `Edit ${documentTitle} Draft`
-									: `Create ${documentTitle} Draft`}
+								{formMode === "edit" ? `Edit ${documentTitle} Draft` : `Create ${documentTitle}`}
 							</DialogTitle>
 							<DialogDescription>
-								{documentTitle} number assignment happens only when the draft is posted.
+								{formMode === "edit"
+									? `${documentTitle} number assignment happens only when the draft is posted.`
+									: `${documentTitle} will be posted immediately and assigned an official number.`}
 							</DialogDescription>
 						</DialogHeader>
 
 						<div className="max-h-[calc(92vh-10rem)] overflow-y-auto px-6 py-4">
 							<div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_560px]">
 								<div className="space-y-5">
-									<section className="space-y-3">
+									<section className="space-y-4 rounded-md border p-4">
 										<div className="flex items-center justify-between gap-3">
 											<div className="text-sm font-semibold">Primary Invoice</div>
 											<Badge variant="outline">Invoice No. pending</Badge>
 										</div>
-										<div className="grid gap-3 md:grid-cols-4">
-											<div className="space-y-2">
+										<div className="grid gap-4 md:grid-cols-2">
+											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-company">Company</Label>
 												<Input
 													id="invoice-company"
@@ -1048,7 +1049,7 @@ export default function SalesInvoicePage() {
 													onChange={event => updateForm("companyId", event.target.value)}
 												/>
 											</div>
-											<div className="space-y-2">
+											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-date">Date</Label>
 												<Input
 													id="invoice-date"
@@ -1057,7 +1058,7 @@ export default function SalesInvoicePage() {
 													onChange={event => updateForm("transactionDate", event.target.value)}
 												/>
 											</div>
-											<div className="space-y-2">
+											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-due-date">Due Date</Label>
 												<Input
 													id="invoice-due-date"
@@ -1066,7 +1067,7 @@ export default function SalesInvoicePage() {
 													onChange={event => updateForm("dueDate", event.target.value)}
 												/>
 											</div>
-											<div className="space-y-2">
+											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-sales-type">Sales Type</Label>
 												<Select
 													value={formState.salesType}
@@ -1088,8 +1089,8 @@ export default function SalesInvoicePage() {
 
 									<section className="space-y-3 rounded-md border p-4">
 										<div className="text-sm font-semibold">Seller And BIR Series Source</div>
-										<div className="grid gap-3 md:grid-cols-2">
-											<div className="space-y-2">
+										<div className="grid gap-4 md:grid-cols-2">
+											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-branch">Branch</Label>
 												<Select
 													value={formState.branchId}
@@ -1108,7 +1109,7 @@ export default function SalesInvoicePage() {
 													</SelectContent>
 												</Select>
 											</div>
-											<div className="space-y-2">
+											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-terminal">Terminal / POS Machine</Label>
 												<Select
 													value={formState.terminalId}
@@ -1130,7 +1131,7 @@ export default function SalesInvoicePage() {
 												</Select>
 											</div>
 										</div>
-										<div className="grid gap-3 text-sm md:grid-cols-3">
+										<div className="grid gap-4 text-sm md:grid-cols-2">
 											<div>
 												<div className="text-muted-foreground text-xs">Branch Address</div>
 												<div>{selectedBranch?.address || "-"}</div>
@@ -1162,26 +1163,26 @@ export default function SalesInvoicePage() {
 
 									<section className="space-y-3 rounded-md border p-4">
 										<div className="text-sm font-semibold">Sold To</div>
-										<div className="space-y-2">
-											<Label htmlFor="invoice-customer">Registered Name</Label>
-											<Select
-												value={formState.customerId}
-												onValueChange={value => updateForm("customerId", value ?? "")}
-											>
-												<SelectTrigger id="invoice-customer" className="h-9 w-full">
-													<SelectValue placeholder="Select customer" />
-												</SelectTrigger>
-												<SelectContent>
-													{setupOptions.customers.map(customer => (
-														<SelectItem key={customer.id} value={customer.id}>
-															{customer.customerNo ? `${customer.customerNo} - ` : ""}
-															{customer.name}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
-										</div>
-										<div className="grid gap-3 text-sm md:grid-cols-2">
+										<div className="grid gap-4 md:grid-cols-2">
+											<div className="min-w-0 space-y-2 md:col-span-2">
+												<Label htmlFor="invoice-customer">Registered Name</Label>
+												<Select
+													value={formState.customerId}
+													onValueChange={value => updateForm("customerId", value ?? "")}
+												>
+													<SelectTrigger id="invoice-customer" className="h-9 w-full">
+														<SelectValue placeholder="Select customer" />
+													</SelectTrigger>
+													<SelectContent>
+														{setupOptions.customers.map(customer => (
+															<SelectItem key={customer.id} value={customer.id}>
+																{customer.customerNo ? `${customer.customerNo} - ` : ""}
+																{customer.name}
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+											</div>
 											<div>
 												<div className="text-muted-foreground text-xs">TIN</div>
 												<div>{selectedCustomer?.tin || "-"}</div>
@@ -1193,12 +1194,12 @@ export default function SalesInvoicePage() {
 										</div>
 									</section>
 
-									<section className="space-y-3">
+									<section className="space-y-4 rounded-md border p-4">
 										<div className="text-sm font-semibold">
 											Item Description / Nature Of Service
 										</div>
-										<div className="grid gap-3 md:grid-cols-4">
-											<div className="space-y-2 md:col-span-2">
+										<div className="grid gap-4 md:grid-cols-2">
+											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-product">Product / Service</Label>
 												<Select
 													value={formState.productServiceId}
@@ -1217,7 +1218,7 @@ export default function SalesInvoicePage() {
 													</SelectContent>
 												</Select>
 											</div>
-											<div className="space-y-2">
+											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-quantity">Quantity</Label>
 												<Input
 													id="invoice-quantity"
@@ -1225,7 +1226,7 @@ export default function SalesInvoicePage() {
 													onChange={event => updateForm("quantity", event.target.value)}
 												/>
 											</div>
-											<div className="space-y-2">
+											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-unit-price">Unit Price</Label>
 												<Input
 													id="invoice-unit-price"
@@ -1233,7 +1234,15 @@ export default function SalesInvoicePage() {
 													onChange={event => updateForm("unitPrice", event.target.value)}
 												/>
 											</div>
-											<div className="space-y-2 md:col-span-3">
+											<div className="min-w-0 space-y-2">
+												<Label htmlFor="invoice-discount">Discount</Label>
+												<Input
+													id="invoice-discount"
+													value={formState.discountAmount}
+													onChange={event => updateForm("discountAmount", event.target.value)}
+												/>
+											</div>
+											<div className="min-w-0 space-y-2 md:col-span-2">
 												<Label htmlFor="invoice-description">Line Description</Label>
 												<Input
 													id="invoice-description"
@@ -1242,15 +1251,7 @@ export default function SalesInvoicePage() {
 													placeholder="Item description or nature of service"
 												/>
 											</div>
-											<div className="space-y-2">
-												<Label htmlFor="invoice-discount">Discount</Label>
-												<Input
-													id="invoice-discount"
-													value={formState.discountAmount}
-													onChange={event => updateForm("discountAmount", event.target.value)}
-												/>
-											</div>
-											<div className="space-y-2 md:col-span-4">
+											<div className="min-w-0 space-y-2 md:col-span-2">
 												<Label htmlFor="invoice-notes">Notes</Label>
 												<Textarea
 													id="invoice-notes"
@@ -1290,16 +1291,18 @@ export default function SalesInvoicePage() {
 							{formError ? <div className="text-destructive mt-4 text-sm">{formError}</div> : null}
 						</div>
 
-						<DialogFooter className="border-t px-6 py-4">
+						<DialogFooter className="border-t px-6 pt-4 pb-7">
 							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
 								Cancel
 							</Button>
 							<Button
 								type="button"
 								onClick={submitForm}
-								disabled={createMutation.isPending || updateMutation.isPending}
+								disabled={
+									createMutation.isPending || updateMutation.isPending || postMutation.isPending
+								}
 							>
-								{formMode === "edit" ? "Save Draft" : "Create Draft"}
+								{formMode === "edit" ? "Save Draft" : "Create Invoice"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>
