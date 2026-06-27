@@ -635,6 +635,41 @@ export default function SalesInvoicePage() {
 					"0"
 				)}`
 			: "-"
+	const draftReceiptPreview: ReceiptPreviewData = {
+		documentNo: formMode === "edit" ? invoiceSeriesPreview : "Draft - Pending",
+		documentLabel: documentTitle.toUpperCase(),
+		companyId: formState.companyId,
+		sellerRegisteredName: receiptTemplate.sellerRegisteredName,
+		sellerTradeName: receiptTemplate.brandName,
+		sellerTin: receiptTemplate.sellerTin,
+		sellerAddress: receiptTemplate.sellerAddress || selectedBranch?.address || "",
+		sellerBranchCode: selectedBranch?.code || "",
+		sellerSoftwareVersion: selectedTerminal?.softwareVersion || "",
+		branchId: formState.branchId,
+		branchName: selectedBranch?.name || "",
+		branchAddress: selectedBranch?.address || "",
+		terminalId: formState.terminalId,
+		terminalCode: selectedTerminal?.terminalCode || "",
+		min: selectedTerminal?.machineIdentificationNo || "",
+		serialNo: selectedTerminal?.serialNo || "",
+		atpNo: selectedTerminal?.seriesAtpNo || "",
+		ptuNo: selectedTerminal?.seriesPtuNo || selectedTerminal?.permitToUseNo || "",
+		dateIssued: "",
+		approvedInclusiveSeries: approvedSeriesPreview,
+		customerName: selectedCustomer?.name || "Walk-in Customer",
+		customerTin: selectedCustomer?.tin || "",
+		customerAddress: selectedCustomer?.address || "",
+		transactionDate: formState.transactionDate,
+		salesType: formState.salesType,
+		description: formState.description || selectedItem?.description || selectedItem?.name || "",
+		quantity: quantityValue || 1,
+		unitPrice: unitPriceValue,
+		grossAmount: grossPreviewAmount,
+		discountAmount: discountPreviewAmount,
+		vatableSales: vatablePreviewAmount,
+		outputVat: outputVatPreviewAmount,
+		netAmount: netPreviewAmount,
+	}
 
 	function openCreateDialog() {
 		setFormMode("create")
@@ -888,7 +923,7 @@ export default function SalesInvoicePage() {
 							</div>
 						</div>
 						<Button type="button" onClick={openCreateDialog}>
-							Add {documentTitle}
+							Create {documentTitle} Draft
 						</Button>
 					</div>
 
@@ -984,7 +1019,7 @@ export default function SalesInvoicePage() {
 				</div>
 
 				<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-					<DialogContent className="max-h-[90vh] overflow-hidden p-0 sm:max-w-4xl">
+					<DialogContent className="max-h-[92vh] overflow-hidden p-0 sm:max-w-7xl">
 						<DialogHeader className="border-b px-6 py-4">
 							<DialogTitle>
 								{formMode === "edit"
@@ -996,8 +1031,8 @@ export default function SalesInvoicePage() {
 							</DialogDescription>
 						</DialogHeader>
 
-						<div className="max-h-[calc(90vh-10rem)] overflow-y-auto px-6 py-4">
-							<div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+						<div className="max-h-[calc(92vh-10rem)] overflow-y-auto px-6 py-4">
+							<div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_560px]">
 								<div className="space-y-5">
 									<section className="space-y-3">
 										<div className="flex items-center justify-between gap-3">
@@ -1228,72 +1263,24 @@ export default function SalesInvoicePage() {
 									</section>
 								</div>
 
-								<aside className="bg-muted/30 space-y-4 rounded-md border p-4">
-									<div>
-										<div className="text-sm font-semibold">Live Invoice Values</div>
-										<div className="text-muted-foreground mt-1 text-xs">
-											Invoice No. is pending until posting.
+								<aside className="space-y-3">
+									<div className="flex items-start justify-between gap-3">
+										<div>
+											<div className="text-sm font-semibold">Receipt Template Preview</div>
+											<div className="text-muted-foreground mt-1 text-xs">
+												Uses the saved template from /accounting/receipt-template.
+											</div>
 										</div>
+										<Badge variant="outline">
+											{templateQuery.isFetching ? "Loading template" : receiptTemplate.templateType}
+										</Badge>
 									</div>
-									<div className="space-y-2 text-sm">
-										<div className="flex justify-between gap-3">
-											<span className="text-muted-foreground">Invoice No.</span>
-											<span className="text-right">{invoiceSeriesPreview}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span className="text-muted-foreground">Sales Type</span>
-											<span>
-												{formState.salesType === "credit" ? "Charge Sales" : "Cash Sales"}
-											</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span className="text-muted-foreground">Item Type</span>
-											<span>{selectedItem?.type || "-"}</span>
-										</div>
-									</div>
-									<div className="space-y-2 border-t pt-3 text-sm">
-										<div className="flex justify-between gap-3">
-											<span>VATable Sales</span>
-											<span>{formatCurrency(vatablePreviewAmount)}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span>VAT</span>
-											<span>{formatCurrency(outputVatPreviewAmount)}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span>Zero-Rated Sales</span>
-											<span>{formatCurrency(0)}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span>VAT-Exempt Sales</span>
-											<span>{formatCurrency(0)}</span>
-										</div>
-									</div>
-									<div className="space-y-2 border-t pt-3 text-sm">
-										<div className="flex justify-between gap-3">
-											<span>Total Sales</span>
-											<span>{formatCurrency(grossPreviewAmount)}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span>Less: VAT</span>
-											<span>{formatCurrency(outputVatPreviewAmount)}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span>Amount: Net of VAT</span>
-											<span>{formatCurrency(vatablePreviewAmount)}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span>Less: Discount</span>
-											<span>{formatCurrency(discountPreviewAmount)}</span>
-										</div>
-										<div className="flex justify-between gap-3">
-											<span>Add: VAT</span>
-											<span>{formatCurrency(outputVatPreviewAmount)}</span>
-										</div>
-										<div className="flex justify-between gap-3 border-t pt-2 font-semibold">
-											<span>Total Amount Due</span>
-											<span>{formatCurrency(netPreviewAmount)}</span>
-										</div>
+									<div className="bg-muted/30 overflow-x-auto rounded-md border p-3">
+										<ReceiptDocument
+											receipt={draftReceiptPreview}
+											template={{ ...receiptTemplate, documentTitle }}
+											className="min-w-[520px]"
+										/>
 									</div>
 									{setupOptionsError ? (
 										<div className="text-destructive text-xs">{setupOptionsError}</div>
