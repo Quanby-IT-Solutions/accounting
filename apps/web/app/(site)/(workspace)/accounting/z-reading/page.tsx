@@ -47,8 +47,8 @@ const EMPTY_FORM: FormState = {
 	terminalId: "1",
 	businessDate: todayInputValue(),
 	declaredCash: "",
-	varianceNotes: "Sample end-of-day close. Cash counted and no variance noted.",
-	notes: "Sample Z-Reading for BIR print copy requirement.",
+	varianceNotes: "Sales period closed with no variance noted.",
+	notes: "Z Reading generated from sales invoices and related sales movements.",
 }
 
 function parseNumeric(value: string | number | undefined) {
@@ -124,10 +124,9 @@ function ZReadingPrintCopy({ reading }: { reading: ZReading }) {
 			<div className="mx-auto max-w-xl rounded-md border bg-white p-5 font-mono text-xs text-slate-900 shadow-sm">
 				<div className="text-center">
 					<div className="text-sm font-bold tracking-wide">QUANBY POS + ACCOUNTING</div>
-					<div>{reading.branchName}</div>
-					<div>Terminal: {reading.terminalCode}</div>
+					<div>Sales Period Close</div>
 					<div className="mt-3 text-base font-bold">Z-READING</div>
-					<div>End-of-day Report</div>
+					<div>Closed Sales Summary</div>
 				</div>
 
 				<div className="my-4 border-t border-dashed border-slate-300" />
@@ -340,14 +339,11 @@ export default function ZReadingPage() {
 
 	async function handleClose() {
 		setFormError(null)
-		if (!formState.terminalId.trim()) {
-			setFormError("Terminal ID is required.")
-			return
-		}
+		const terminalId = Number(formState.terminalId || "1")
 
 		try {
 			await closeMutation.mutateAsync({
-				terminalId: Number(formState.terminalId),
+				terminalId,
 				businessDate: formState.businessDate.trim() || undefined,
 				declaredCash: formState.declaredCash.trim()
 					? parseNumeric(formState.declaredCash)
@@ -421,7 +417,7 @@ export default function ZReadingPage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description={accountingModule.description}
+			description="Close the sales period once, lock included sales, and feed reports, analytics, and books."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
@@ -489,9 +485,9 @@ export default function ZReadingPage() {
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Z No.</th>
-									<th className="px-3 py-2 font-semibold">Terminal / Branch</th>
 									<th className="px-3 py-2 font-semibold">Business Date</th>
 									<th className="px-3 py-2 font-semibold">Day Window</th>
+									<th className="px-3 py-2 font-semibold">Receipt Range</th>
 									<th className="px-3 py-2 font-semibold">Reset</th>
 									<th className="px-3 py-2 font-semibold">Txns / Locked</th>
 									<th className="px-3 py-2 font-semibold">Sales / VAT</th>
@@ -510,14 +506,8 @@ export default function ZReadingPage() {
 											<td className="px-3 py-3 align-top">
 												<div className="font-medium">{item.reportNo}</div>
 												<div className="text-muted-foreground text-xs">
-													{item.fromReceiptNo
-														? `${item.fromReceiptNo} → ${item.toReceiptNo}`
-														: "No receipts"}
+													Generated {formatDateTime(item.generatedAt)}
 												</div>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div>{item.terminalCode}</div>
-												<div className="text-muted-foreground text-xs">{item.branchName}</div>
 											</td>
 											<td className="px-3 py-3 align-top">{formatDate(item.businessDate)}</td>
 											<td className="px-3 py-3 align-top">
@@ -525,6 +515,11 @@ export default function ZReadingPage() {
 												<div className="text-muted-foreground text-xs">
 													{formatDateTime(item.periodEnd)}
 												</div>
+											</td>
+											<td className="px-3 py-3 align-top">
+												{item.fromReceiptNo
+													? `${item.fromReceiptNo} → ${item.toReceiptNo}`
+													: "No receipts"}
 											</td>
 											<td className="px-3 py-3 align-top">{item.resetCounter}</td>
 											<td className="px-3 py-3 align-top">
@@ -611,29 +606,17 @@ export default function ZReadingPage() {
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
 						<DialogHeader>
-							<DialogTitle>Close Business Day</DialogTitle>
+							<DialogTitle>Close Sales Period</DialogTitle>
 							<DialogDescription>
-								Close the terminal day once, lock included transactions, and feed BIR reports,
-								analytics, and books.
+								Close the sales period once, lock included sales, and feed reports, analytics, and
+								books.
 							</DialogDescription>
 						</DialogHeader>
-						<div className="mt-3 rounded-lg border bg-amber-50 p-3 text-sm text-amber-900">
-							Sample form is prefilled for Terminal 1 and today&apos;s business date. Z Reading is
-							final: it locks the included transactions and prevents another close for the same
-							terminal/date.
+						<div className="mt-3 rounded-lg border bg-sky-50 p-3 text-sm text-sky-900">
+							Z Reading is final: it locks the included sales activity and prevents another close
+							for the same business date.
 						</div>
 						<div className="mt-3 grid gap-4 md:grid-cols-2">
-							<div className="space-y-2">
-								<Label htmlFor="z-terminal-id">Terminal ID</Label>
-								<Input
-									id="z-terminal-id"
-									value={formState.terminalId}
-									onChange={event =>
-										setFormState(prev => ({ ...prev, terminalId: event.target.value }))
-									}
-									placeholder="Terminal ID"
-								/>
-							</div>
 							<div className="space-y-2">
 								<Label htmlFor="z-business-date">Business Date</Label>
 								<Input
@@ -683,7 +666,7 @@ export default function ZReadingPage() {
 								Cancel
 							</Button>
 							<Button type="button" onClick={handleClose} disabled={closeMutation.isPending}>
-								Close Business Day
+								Close Sales Period
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -706,10 +689,8 @@ export default function ZReadingPage() {
 										<div className="font-medium">{detail.reportNo}</div>
 									</div>
 									<div>
-										<div className="text-muted-foreground text-xs">Terminal / Branch</div>
-										<div className="font-medium">
-											{detail.terminalCode} · {detail.branchName}
-										</div>
+										<div className="text-muted-foreground text-xs">Source</div>
+										<div className="font-medium">Sales invoices and related sales movements</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Business Date / Reset</div>

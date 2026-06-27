@@ -26,6 +26,8 @@ export const PaymentSchema = z.object({
 	salesInvoiceId: z.number().int().positive(),
 	saleReference: z.string(),
 	receiptNo: z.string(),
+	invoiceNo: z.string().nullable(),
+	primaryDocumentNo: z.string(),
 	customerId: z.number().int().positive().nullable(),
 	customerName: z.string().nullable(),
 	tenderType: PaymentTenderTypeSchema,

@@ -52,7 +52,7 @@ export default function AccountingPage() {
 	const pageTitle = selectedCategory ? `${selectedCategory} Workspace` : "Quanby POS + Accounting"
 	const pageDescription = selectedCategory
 		? `Browse the ${selectedCategory.toLowerCase()} pages, sample records, and direct module links for Quanby.`
-		: "BIR-compliant POS, accounting engine, books of accounts, financial reports, BIR reporting, and compliance controls."
+		: "BIR-compliant POS, books of accounts, financial reports, BIR reporting, and compliance controls."
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: selectedCategory ? "/accounting" : undefined },

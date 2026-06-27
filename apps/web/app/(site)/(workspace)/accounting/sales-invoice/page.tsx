@@ -1,6 +1,15 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import {
+	Cancel01Icon,
+	Edit,
+	Eye,
+	MoreHorizontal,
+	TaskDone01Icon,
+	Undo02Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
@@ -13,6 +22,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/core/components/ui/dropdown-menu"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import {
@@ -22,6 +38,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/core/components/ui/select"
+import { Skeleton } from "@/core/components/ui/skeleton"
 import {
 	Table,
 	TableBody,
@@ -39,6 +56,7 @@ import {
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { useRequestRefundTransactionMutation } from "@/features/refund-transactions/api/use-refund-transactions"
 import {
 	useCreateSalesInvoiceMutation,
 	usePostSalesInvoiceMutation,
@@ -57,13 +75,14 @@ import {
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
+import { useRequestVoidTransactionMutation } from "@/features/void-transactions/api/use-void-transactions"
 
 const moduleSlug = "sales-invoice"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 const statusFilters = [
 	"all",
+	"submitted",
 	"draft",
-	"posted",
 	"paid",
 	"partially_paid",
 	"voided",
@@ -86,6 +105,9 @@ type SalesInvoiceRow = SalesInvoice & {
 	receiptNo?: string | null
 }
 type InvoiceListInput = NonNullable<SalesInvoiceListInput>
+type BackendInvoiceStatus = Exclude<InvoiceListInput["status"], undefined>
+type StatusFilter = (typeof statusFilters)[number]
+type DisplayInvoiceStatus = BackendInvoiceStatus | "submitted"
 type InvoicePreviewFields = {
 	tradeName?: string
 	tin?: string
@@ -104,10 +126,14 @@ type InvoiceFormState = {
 	branchId: string
 	terminalId: string
 	customerId: string
+	customerName: string
+	customerTin: string
+	customerAddress: string
 	transactionDate: string
 	dueDate: string
 	salesType: "cash" | "credit"
 	productServiceId: string
+	productServiceName: string
 	description: string
 	quantity: string
 	unitPrice: string
@@ -176,13 +202,17 @@ const EMPTY_FORM: InvoiceFormState = {
 	branchId: "1",
 	terminalId: "1",
 	customerId: "1",
+	customerName: "QLegal",
+	customerTin: "000-000-000-000",
+	customerAddress: "Metro Manila, Philippines",
 	transactionDate: new Date().toISOString().slice(0, 10),
 	dueDate: "",
 	salesType: "cash",
 	productServiceId: "1",
-	description: "",
+	productServiceName: "QLegal Platform Fee",
+	description: "Platform access and service fee for the QLegal platform.",
 	quantity: "1",
-	unitPrice: "0.00",
+	unitPrice: "100.00",
 	discountAmount: "0.00",
 	notes: "",
 }
@@ -190,11 +220,59 @@ const EMPTY_FORM: InvoiceFormState = {
 let setupOptionsCache: InvoiceSetupOptions | null = null
 let setupOptionsPromise: Promise<InvoiceSetupOptions> | null = null
 
-async function fetchRecords<T>(url: string): Promise<T[]> {
-	const response = await fetch(url, { cache: "force-cache" })
+async function fetchRecords<T>(url: string, cache: RequestCache = "force-cache"): Promise<T[]> {
+	const response = await fetch(url, { cache })
 	if (!response.ok) return []
 	const data = (await response.json()) as { records?: T[] }
 	return data.records ?? []
+}
+
+function normalizeLookup(value: string | null | undefined) {
+	return value?.trim().toLowerCase() ?? ""
+}
+
+async function createManualCustomerRecord(formState: InvoiceFormState) {
+	const customerNo = `MAN-${Date.now()}`
+	const response = await fetch("/api/v1/customers", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({
+			mode: "create",
+			status: "Active",
+			customerNo,
+			type: "Company",
+			name: formState.customerName.trim(),
+			tin: formState.customerTin.trim(),
+			email: "",
+			phone: "",
+			address: formState.customerAddress.trim(),
+			creditLimit: "0.00",
+			arStatus: "Cash Only",
+			isProtected: "No",
+			notes: "Created from Sales Invoice manual customer entry.",
+		}),
+	})
+
+	if (!response.ok) {
+		const data = (await response.json().catch(() => null)) as { message?: string } | null
+		throw new Error(data?.message ?? "Failed to create manual customer.")
+	}
+
+	const customerRows = await fetchRecords<Record<string, unknown>>("/api/v1/customers", "no-store")
+	const customers = customerRows
+		.filter(row => String(row.status ?? "") !== "Archived")
+		.map(row => ({
+			id: String(row.id ?? ""),
+			customerNo: String(row.customerNo ?? ""),
+			name: String(row.name ?? ""),
+			tin: String(row.tin ?? ""),
+			address: String(row.address ?? ""),
+			status: String(row.status ?? ""),
+		}))
+		.filter(customer => customer.id && customer.name)
+	const created = customers.find(customer => customer.customerNo === customerNo)
+	if (!created) throw new Error("Manual customer was saved but could not be reloaded.")
+	return { created, customers }
 }
 
 async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
@@ -325,7 +403,31 @@ function isQlegalPlatformFeeInvoice(invoice: SalesInvoiceRow) {
 	)
 }
 
-function statusClass(status: string) {
+function backendStatusFilter(status: StatusFilter): BackendInvoiceStatus | undefined {
+	if (status === "all" || status === "submitted") return undefined
+	return status
+}
+
+function displayInvoiceStatus(invoice: SalesInvoiceRow): DisplayInvoiceStatus {
+	if (invoice.status === "posted" && invoice.paymentStatus === "unpaid") return "submitted"
+	return invoice.status
+}
+
+function displayStatusLabel(status: DisplayInvoiceStatus) {
+	return status.replaceAll("_", " ")
+}
+
+function isQlegalItem(item: ProductServiceOption | null | undefined) {
+	return item?.sku === "QLEGAL-PLATFORM-FEE" || item?.name.toLowerCase().includes("qlegal")
+}
+
+function itemUnitPrice(item: ProductServiceOption | null | undefined, fallback: string) {
+	if (isQlegalItem(item)) return "100.00"
+	return item?.unitPrice || fallback
+}
+
+function statusClass(status: DisplayInvoiceStatus) {
+	if (status === "submitted") return "bg-indigo-100 text-indigo-800"
 	if (status === "paid") return "bg-emerald-100 text-emerald-800"
 	if (status === "posted" || status === "partially_paid") return "bg-sky-100 text-sky-800"
 	if (status === "draft") return "bg-amber-100 text-amber-800"
@@ -342,10 +444,14 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		branchId: String(invoice.branchId),
 		terminalId: String(invoice.terminalId),
 		customerId: String(invoice.customerId ?? ""),
+		customerName: "",
+		customerTin: "",
+		customerAddress: "",
 		transactionDate: invoice.transactionDate ?? new Date().toISOString().slice(0, 10),
 		dueDate: invoice.dueDate ?? "",
 		salesType: invoice.salesType,
 		productServiceId: String(firstLine?.productServiceId ?? ""),
+		productServiceName: "",
 		description: firstLine?.description ?? "",
 		quantity: firstLine?.quantity ?? "1",
 		unitPrice: firstLine?.unitPrice ?? "0.00",
@@ -366,7 +472,9 @@ export default function SalesInvoicePage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState<(typeof statusFilters)[number]>("all")
+	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+	const [dateFrom, setDateFrom] = useState("")
+	const [dateTo, setDateTo] = useState("")
 	const [formMode, setFormMode] = useState<FormMode>("create")
 	const [editingId, setEditingId] = useState<number | null>(null)
 	const [detailId, setDetailId] = useState<number | null>(null)
@@ -390,10 +498,7 @@ export default function SalesInvoicePage() {
 	const listInput = useMemo<InvoiceListInput>(
 		() => ({
 			search: search.trim() || undefined,
-			status:
-				statusFilter === "all"
-					? undefined
-					: (statusFilter as Exclude<InvoiceListInput["status"], undefined>),
+			status: backendStatusFilter(statusFilter),
 		}),
 		[search, statusFilter]
 	)
@@ -407,6 +512,8 @@ export default function SalesInvoicePage() {
 	const createMutation = useCreateSalesInvoiceMutation()
 	const updateMutation = useUpdateSalesInvoiceMutation()
 	const postMutation = usePostSalesInvoiceMutation()
+	const requestVoidMutation = useRequestVoidTransactionMutation()
+	const requestRefundMutation = useRequestRefundTransactionMutation()
 
 	useEffect(() => {
 		if (isPending) return
@@ -424,19 +531,26 @@ export default function SalesInvoicePage() {
 						options.terminals[0]
 					const firstCustomer =
 						options.customers.find(customer => customer.id === prev.customerId) ??
+						options.customers.find(customer => customer.customerNo === "QLEGAL") ??
 						options.customers[0]
 					const firstItem =
-						options.items.find(item => item.id === prev.productServiceId) ?? options.items[0]
+						options.items.find(item => item.id === prev.productServiceId) ??
+						options.items.find(item => isQlegalItem(item)) ??
+						options.items[0]
 
 					return {
 						...prev,
 						branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
 						terminalId: firstTerminal?.id || prev.terminalId,
 						customerId: firstCustomer?.id || prev.customerId,
+						customerName: prev.customerName || firstCustomer?.name || "",
+						customerTin: prev.customerTin || firstCustomer?.tin || "",
+						customerAddress: prev.customerAddress || firstCustomer?.address || "",
 						productServiceId: firstItem?.id || prev.productServiceId,
+						productServiceName: prev.productServiceName || firstItem?.name || "",
 						description: prev.description || firstItem?.description || firstItem?.name || "",
 						unitPrice:
-							Number(prev.unitPrice) > 0 ? prev.unitPrice : firstItem?.unitPrice || prev.unitPrice,
+							Number(prev.unitPrice) > 0 ? prev.unitPrice : itemUnitPrice(firstItem, "100.00"),
 					}
 				})
 			})
@@ -497,7 +611,11 @@ export default function SalesInvoicePage() {
 			branchId: next.branchId || prev.branchId,
 			terminalId: next.terminalId || prev.terminalId,
 			customerId: next.customerId || prev.customerId,
+			customerName: prev.customerName || next.customerName,
+			customerTin: prev.customerTin || next.customerTin,
+			customerAddress: prev.customerAddress || next.customerAddress,
 			productServiceId: next.productServiceId || prev.productServiceId,
+			productServiceName: prev.productServiceName || next.productServiceName,
 			description: next.description || prev.description,
 			unitPrice: next.unitPrice || prev.unitPrice,
 		}))
@@ -547,10 +665,23 @@ export default function SalesInvoicePage() {
 		)
 	}
 
-	const invoices = (invoicesQuery.data ?? []) as SalesInvoiceRow[]
+	const rawInvoices = (invoicesQuery.data ?? []) as SalesInvoiceRow[]
+	const invoices = rawInvoices.filter(invoice => {
+		const invoiceDate = invoice.transactionDate ?? ""
+		const matchesDateFrom = dateFrom ? invoiceDate >= dateFrom : true
+		const matchesDateTo = dateTo ? invoiceDate <= dateTo : true
+		const matchesStatus =
+			statusFilter === "all"
+				? true
+				: statusFilter === "submitted"
+					? displayInvoiceStatus(invoice) === "submitted"
+					: invoice.status === statusFilter
+
+		return matchesDateFrom && matchesDateTo && matchesStatus
+	})
 	const detailInvoice =
 		(detailQuery.data as SalesInvoiceRow | undefined) ??
-		invoices.find(invoice => invoice.id === detailId) ??
+		rawInvoices.find(invoice => invoice.id === detailId) ??
 		null
 	const previewData = previewQuery.data as
 		| (typeof previewQuery.data & InvoicePreviewFields)
@@ -595,16 +726,28 @@ export default function SalesInvoicePage() {
 			: null
 	const modalInvoicePreview =
 		selectedPreview ?? (detailInvoice ? buildInvoicePreviewFromInvoice(detailInvoice) : null)
-	const totalSales = invoices.reduce((sum, invoice) => sum + Number(invoice.netAmount), 0)
-	const totalBalance = invoices.reduce((sum, invoice) => sum + Number(invoice.balanceDue), 0)
-	const draftCount = invoices.filter(invoice => invoice.status === "draft").length
-	const postedCount = invoices.filter(invoice =>
-		["posted", "paid", "partially_paid"].includes(invoice.status)
+	const isInvoiceDataLoading = invoicesQuery.isLoading
+	const totalSales = rawInvoices.reduce((sum, invoice) => sum + Number(invoice.netAmount), 0)
+	const totalBalance = rawInvoices.reduce((sum, invoice) => sum + Number(invoice.balanceDue), 0)
+	const draftCount = rawInvoices.filter(invoice => invoice.status === "draft").length
+	const submittedCount = rawInvoices.filter(
+		invoice => displayInvoiceStatus(invoice) === "submitted"
 	).length
 	const selectedCustomer = lookupById(setupOptions.customers, formState.customerId)
 	const selectedBranch = lookupById(setupOptions.branches, formState.branchId)
 	const selectedTerminal = lookupById(setupOptions.terminals, formState.terminalId)
 	const selectedItem = lookupById(setupOptions.items, formState.productServiceId)
+	const effectiveCustomerName =
+		formState.customerName.trim() || selectedCustomer?.name || "Walk-in Customer"
+	const effectiveCustomerTin = formState.customerTin.trim() || selectedCustomer?.tin || ""
+	const effectiveCustomerAddress =
+		formState.customerAddress.trim() || selectedCustomer?.address || ""
+	const effectiveItemName = formState.productServiceName.trim() || selectedItem?.name || ""
+	const effectiveItemDescription =
+		formState.description.trim() ||
+		selectedItem?.description ||
+		effectiveItemName ||
+		"Product / Service"
 	const branchTerminals = setupOptions.terminals.filter(
 		terminal => !formState.branchId || terminal.branchId === formState.branchId
 	)
@@ -656,12 +799,12 @@ export default function SalesInvoicePage() {
 		ptuNo: selectedTerminal?.seriesPtuNo || selectedTerminal?.permitToUseNo || "",
 		dateIssued: "",
 		approvedInclusiveSeries: approvedSeriesPreview,
-		customerName: selectedCustomer?.name || "Walk-in Customer",
-		customerTin: selectedCustomer?.tin || "",
-		customerAddress: selectedCustomer?.address || "",
+		customerName: effectiveCustomerName,
+		customerTin: effectiveCustomerTin,
+		customerAddress: effectiveCustomerAddress,
 		transactionDate: formState.transactionDate,
 		salesType: formState.salesType,
-		description: formState.description || selectedItem?.description || selectedItem?.name || "",
+		description: effectiveItemDescription,
 		quantity: quantityValue || 1,
 		unitPrice: unitPriceValue,
 		grossAmount: grossPreviewAmount,
@@ -679,30 +822,46 @@ export default function SalesInvoicePage() {
 		const firstTerminal =
 			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ??
 			setupOptions.terminals[0]
-		const firstCustomer = setupOptions.customers[0]
-		const firstItem = setupOptions.items[0]
+		const firstCustomer =
+			setupOptions.customers.find(customer => customer.customerNo === "QLEGAL") ??
+			setupOptions.customers[0]
+		const firstItem = setupOptions.items.find(item => isQlegalItem(item)) ?? setupOptions.items[0]
 		setFormState(prev => ({
 			...prev,
 			branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
 			terminalId: firstTerminal?.id || prev.terminalId,
 			customerId: firstCustomer?.id || prev.customerId,
+			customerName: firstCustomer?.name || "QLegal",
+			customerTin: firstCustomer?.tin || "000-000-000-000",
+			customerAddress: firstCustomer?.address || "Metro Manila, Philippines",
 			productServiceId: firstItem?.id || prev.productServiceId,
+			productServiceName: firstItem?.name || "QLegal Platform Fee",
 			transactionDate: new Date().toISOString().slice(0, 10),
 			dueDate: "",
 			quantity: "1",
-			unitPrice: firstItem?.unitPrice || prev.unitPrice,
+			unitPrice: itemUnitPrice(firstItem, "100.00"),
 			discountAmount: "0.00",
-			description: firstItem?.description || firstItem?.name || prev.description,
+			description:
+				firstItem?.description || "Platform access and service fee for the QLegal platform.",
 			notes: "",
 		}))
 		setIsFormOpen(true)
 	}
 
 	function openEditDialog(invoice: SalesInvoiceRow) {
+		const customer = lookupById(setupOptions.customers, invoice.customerId)
+		const firstLine = invoice.lineItems[0]
+		const item = lookupById(setupOptions.items, firstLine?.productServiceId)
 		setFormMode("edit")
 		setEditingId(invoice.id)
 		setFormError(null)
-		setFormState(buildFormFromInvoice(invoice))
+		setFormState({
+			...buildFormFromInvoice(invoice),
+			customerName: customer?.name || "",
+			customerTin: customer?.tin || "",
+			customerAddress: customer?.address || "",
+			productServiceName: item?.name || "",
+		})
 		setIsFormOpen(true)
 	}
 
@@ -730,22 +889,83 @@ export default function SalesInvoicePage() {
 				return {
 					...prev,
 					productServiceId: value,
+					productServiceName: item?.name || prev.productServiceName,
 					description: item?.description || item?.name || prev.description,
-					unitPrice: item?.unitPrice || prev.unitPrice,
+					unitPrice: itemUnitPrice(item, prev.unitPrice),
+				}
+			}
+			if (key === "customerId") {
+				const customer = setupOptions.customers.find(option => option.id === value)
+				return {
+					...prev,
+					customerId: value,
+					customerName: customer?.name || prev.customerName,
+					customerTin: customer?.tin || prev.customerTin,
+					customerAddress: customer?.address || prev.customerAddress,
 				}
 			}
 			return { ...prev, [key]: value }
 		})
 	}
 
-	function buildPayload() {
+	async function resolveCustomerForSubmit() {
+		const typedName = formState.customerName.trim()
+		const typedTin = formState.customerTin.trim()
+		const typedAddress = formState.customerAddress.trim()
+		const selected = setupOptions.customers.find(customer => {
+			const normalizedTyped = normalizeLookup(typedName)
+			const matchesSelectedRecord =
+				customer.id === formState.customerId &&
+				(!typedName || normalizeLookup(customer.name) === normalizedTyped)
+			return (
+				matchesSelectedRecord ||
+				normalizeLookup(customer.name) === normalizedTyped ||
+				normalizeLookup(customer.customerNo) === normalizedTyped
+			)
+		})
+
+		if (
+			selected &&
+			(!typedTin || normalizeLookup(selected.tin) === normalizeLookup(typedTin)) &&
+			(!typedAddress || normalizeLookup(selected.address) === normalizeLookup(typedAddress))
+		) {
+			return Number(selected.id)
+		}
+
+		if (!typedName) throw new Error("Registered name is required.")
+
+		const { created, customers } = await createManualCustomerRecord(formState)
+		setSetupOptions(prev => ({ ...prev, customers }))
+		setFormState(prev => ({
+			...prev,
+			customerId: created.id,
+			customerName: created.name,
+			customerTin: created.tin,
+			customerAddress: created.address,
+		}))
+		return Number(created.id)
+	}
+
+	function buildPayload(customerIdOverride?: number) {
 		const companyId = formState.companyId.trim()
 		if (!companyId) throw new Error("Company ID is required.")
 		const branchId = toPositiveNumber(formState.branchId, "Branch ID")
 		const terminalId = toPositiveNumber(formState.terminalId, "Terminal ID")
-		const customerId = toPositiveNumber(formState.customerId, "Customer ID")
+		const customerId = customerIdOverride ?? toPositiveNumber(formState.customerId, "Customer ID")
 		const productServiceId = toPositiveNumber(formState.productServiceId, "Product/Service ID")
 		if (!formState.transactionDate) throw new Error("Invoice date is required.")
+		if (!formState.customerName.trim()) throw new Error("Registered name is required.")
+		if (!formState.productServiceName.trim()) throw new Error("Product/service name is required.")
+		const manualNotes = [
+			formState.notes.trim(),
+			`Sold to: ${formState.customerName.trim()}`,
+			formState.customerTin.trim() ? `TIN: ${formState.customerTin.trim()}` : "",
+			formState.customerAddress.trim()
+				? `Business address: ${formState.customerAddress.trim()}`
+				: "",
+		]
+			.filter(Boolean)
+			.join("\n")
 
 		return {
 			companyId,
@@ -755,11 +975,12 @@ export default function SalesInvoicePage() {
 			transactionDate: formState.transactionDate,
 			dueDate: formState.dueDate || undefined,
 			salesType: formState.salesType,
-			notes: formState.notes.trim() || undefined,
+			notes: manualNotes || undefined,
 			lineItems: [
 				{
 					productServiceId,
-					description: formState.description.trim() || undefined,
+					description:
+						formState.description.trim() || formState.productServiceName.trim() || undefined,
 					quantity: formState.quantity,
 					unitPrice: formState.unitPrice,
 					discountAmount: formState.discountAmount || "0.00",
@@ -771,7 +992,8 @@ export default function SalesInvoicePage() {
 	async function submitForm() {
 		setFormError(null)
 		try {
-			const payload = buildPayload()
+			const customerId = await resolveCustomerForSubmit()
+			const payload = buildPayload(customerId)
 			if (formMode === "edit") {
 				if (!editingId) throw new Error("Select an invoice to edit.")
 				await updateMutation.mutateAsync({ id: editingId, ...payload })
@@ -791,6 +1013,41 @@ export default function SalesInvoicePage() {
 			await postMutation.mutateAsync({ id: invoice.id })
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to post the invoice.")
+		}
+	}
+
+	async function requestVoid(invoice: SalesInvoiceRow) {
+		setActionError(null)
+		try {
+			await requestVoidMutation.mutateAsync({
+				salesInvoiceId: invoice.id,
+				voidReason: "Requested from sales invoice action menu.",
+				notes: `Void requested for ${invoiceNumber(invoice)}.`,
+			})
+			setActionError(`Void request created for ${invoiceNumber(invoice)}.`)
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to request void.")
+		}
+	}
+
+	async function requestRefund(invoice: SalesInvoiceRow) {
+		setActionError(null)
+		try {
+			const refundAmount =
+				Number(invoice.balanceDue) > 0 ? Number(invoice.balanceDue) : Number(invoice.netAmount)
+			if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
+				throw new Error("No refundable amount is available for this invoice.")
+			}
+			await requestRefundMutation.mutateAsync({
+				salesInvoiceId: invoice.id,
+				refundReason: "Requested from sales invoice action menu.",
+				refundMethod: "cash",
+				refundAmount,
+				notes: `Refund requested for ${invoiceNumber(invoice)}.`,
+			})
+			setActionError(`Refund request created for ${invoiceNumber(invoice)}.`)
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to request refund.")
 		}
 	}
 
@@ -864,9 +1121,12 @@ export default function SalesInvoicePage() {
 			description={accountingModule.description.replaceAll("invoice", documentTitle.toLowerCase())}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge variant="default">Primary {documentTitle}</Badge>
 					<Badge variant="outline">{invoices.length} records</Badge>
+					<Button type="button" onClick={openCreateDialog}>
+						Create {documentTitle}
+					</Button>
 				</div>
 			}
 		>
@@ -874,32 +1134,71 @@ export default function SalesInvoicePage() {
 				<div className="grid gap-3 md:grid-cols-4">
 					<div className="bg-card rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs font-medium">Total Invoiced</div>
-						<div className="mt-1 text-xl font-semibold">{formatCurrency(totalSales)}</div>
+						{isInvoiceDataLoading ? (
+							<Skeleton className="mt-2 h-7 w-32" />
+						) : (
+							<div className="mt-1 text-xl font-semibold">{formatCurrency(totalSales)}</div>
+						)}
 					</div>
 					<div className="bg-card rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs font-medium">Outstanding</div>
-						<div className="mt-1 text-xl font-semibold">{formatCurrency(totalBalance)}</div>
+						{isInvoiceDataLoading ? (
+							<Skeleton className="mt-2 h-7 w-32" />
+						) : (
+							<div className="mt-1 text-xl font-semibold">{formatCurrency(totalBalance)}</div>
+						)}
 					</div>
 					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs font-medium">Posted Invoices</div>
-						<div className="mt-1 text-xl font-semibold">{postedCount}</div>
+						<div className="text-muted-foreground text-xs font-medium">Submitted</div>
+						{isInvoiceDataLoading ? (
+							<Skeleton className="mt-2 h-7 w-16" />
+						) : (
+							<div className="mt-1 text-xl font-semibold">{submittedCount}</div>
+						)}
 					</div>
 					<div className="bg-card rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs font-medium">Drafts</div>
-						<div className="mt-1 text-xl font-semibold">{draftCount}</div>
+						{isInvoiceDataLoading ? (
+							<Skeleton className="mt-2 h-7 w-16" />
+						) : (
+							<div className="mt-1 text-xl font-semibold">{draftCount}</div>
+						)}
 					</div>
 				</div>
 
 				<div className="bg-card rounded-lg border">
-					<div className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-end lg:justify-between">
-						<div className="grid gap-3 sm:grid-cols-[minmax(220px,360px)_180px]">
+					<div className="border-b p-4">
+						<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+							<div>
+								<div className="text-sm font-semibold">{documentTitle} Records</div>
+								<div className="text-muted-foreground text-xs">
+									Search by invoice, transaction, customer, status, or date range.
+								</div>
+							</div>
+							{search || statusFilter !== "all" || dateFrom || dateTo ? (
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									onClick={() => {
+										setSearch("")
+										setStatusFilter("all")
+										setDateFrom("")
+										setDateTo("")
+									}}
+								>
+									Reset filters
+								</Button>
+							) : null}
+						</div>
+						<div className="grid gap-3 md:grid-cols-[minmax(240px,1fr)_180px_170px_170px]">
 							<div className="space-y-2">
 								<Label htmlFor="sales-invoice-search">Search</Label>
 								<Input
 									id="sales-invoice-search"
 									value={search}
 									onChange={event => setSearch(event.target.value)}
-									placeholder="Search invoice records"
+									placeholder="Search invoice no., transaction no., customer"
 								/>
 							</div>
 							<div className="space-y-2">
@@ -922,10 +1221,25 @@ export default function SalesInvoicePage() {
 									</SelectContent>
 								</Select>
 							</div>
+							<div className="space-y-2">
+								<Label htmlFor="sales-invoice-date-from">Date From</Label>
+								<Input
+									id="sales-invoice-date-from"
+									type="date"
+									value={dateFrom}
+									onChange={event => setDateFrom(event.target.value)}
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="sales-invoice-date-to">Date To</Label>
+								<Input
+									id="sales-invoice-date-to"
+									type="date"
+									value={dateTo}
+									onChange={event => setDateTo(event.target.value)}
+								/>
+							</div>
 						</div>
-						<Button type="button" onClick={openCreateDialog}>
-							Create {documentTitle}
-						</Button>
 					</div>
 
 					{actionError ? (
@@ -945,73 +1259,134 @@ export default function SalesInvoicePage() {
 							</TableRow>
 						</TableHeader>
 						<TableBody>
-							{invoices.map(invoice => (
-								<TableRow key={invoice.id}>
-									<TableCell>
-										<div className="font-medium">{invoiceNumber(invoice)}</div>
-										<div className="mt-1 flex flex-wrap items-center gap-2">
-											<span className="text-muted-foreground text-xs">{invoice.transactionNo}</span>
-											{isQlegalPlatformFeeInvoice(invoice) ? (
-												<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-													QLegal platform fee
-												</Badge>
-											) : null}
-										</div>
-									</TableCell>
-									<TableCell>{formatDate(invoice.transactionDate)}</TableCell>
-									<TableCell>
-										{lookupById(setupOptions.customers, invoice.customerId)?.name ??
-											`Customer #${invoice.customerId ?? "-"}`}
-									</TableCell>
-									<TableCell className="text-right">{formatCurrency(invoice.netAmount)}</TableCell>
-									<TableCell className="text-right">{formatCurrency(invoice.balanceDue)}</TableCell>
-									<TableCell>
-										<span
-											className={`inline-flex rounded-full px-2 py-1 text-xs font-medium capitalize ${statusClass(invoice.status)}`}
-										>
-											{invoice.status.replaceAll("_", " ")}
-										</span>
-									</TableCell>
-									<TableCell>
-										<div className="flex justify-end gap-2">
-											<Button
-												type="button"
-												variant="outline"
-												size="sm"
-												onClick={() => setDetailId(invoice.id)}
-											>
-												Preview
-											</Button>
-											{invoice.status === "draft" ? (
-												<>
-													<Button
-														type="button"
-														variant="outline"
-														size="sm"
-														onClick={() => openEditDialog(invoice)}
+							{isInvoiceDataLoading
+								? Array.from({ length: 6 }).map((_, index) => (
+										<TableRow key={`invoice-skeleton-${index}`}>
+											<TableCell>
+												<Skeleton className="h-4 w-36" />
+												<Skeleton className="mt-2 h-3 w-44" />
+											</TableCell>
+											<TableCell>
+												<Skeleton className="h-4 w-24" />
+											</TableCell>
+											<TableCell>
+												<Skeleton className="h-4 w-28" />
+											</TableCell>
+											<TableCell className="text-right">
+												<Skeleton className="ml-auto h-4 w-24" />
+											</TableCell>
+											<TableCell className="text-right">
+												<Skeleton className="ml-auto h-4 w-24" />
+											</TableCell>
+											<TableCell>
+												<Skeleton className="h-6 w-20 rounded-full" />
+											</TableCell>
+											<TableCell className="text-right">
+												<Skeleton className="ml-auto h-8 w-8 rounded-full" />
+											</TableCell>
+										</TableRow>
+									))
+								: invoices.map(invoice => {
+										const visibleStatus = displayInvoiceStatus(invoice)
+										const isFinalStatus = ["voided", "refunded", "cancelled"].includes(
+											invoice.status
+										)
+										const canPost = invoice.status === "draft"
+										const canVoidOrRefund = invoice.status !== "draft" && !isFinalStatus
+
+										return (
+											<TableRow key={invoice.id}>
+												<TableCell>
+													<div className="font-medium">{invoiceNumber(invoice)}</div>
+													<div className="mt-1 flex flex-wrap items-center gap-2">
+														<span className="text-muted-foreground text-xs">
+															{invoice.transactionNo}
+														</span>
+														{isQlegalPlatformFeeInvoice(invoice) ? (
+															<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+																QLegal platform fee
+															</Badge>
+														) : null}
+													</div>
+												</TableCell>
+												<TableCell>{formatDate(invoice.transactionDate)}</TableCell>
+												<TableCell>
+													{lookupById(setupOptions.customers, invoice.customerId)?.name ??
+														`Customer #${invoice.customerId ?? "-"}`}
+												</TableCell>
+												<TableCell className="text-right">
+													{formatCurrency(invoice.netAmount)}
+												</TableCell>
+												<TableCell className="text-right">
+													{formatCurrency(invoice.balanceDue)}
+												</TableCell>
+												<TableCell>
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium capitalize ${statusClass(visibleStatus)}`}
 													>
-														Edit
-													</Button>
-													<Button
-														type="button"
-														size="sm"
-														disabled={postMutation.isPending}
-														onClick={() => postInvoice(invoice)}
-													>
-														Post {documentTitle}
-													</Button>
-												</>
-											) : null}
-										</div>
-									</TableCell>
-								</TableRow>
-							))}
-							{invoices.length === 0 ? (
+														{displayStatusLabel(visibleStatus)}
+													</span>
+												</TableCell>
+												<TableCell className="text-right">
+													<DropdownMenu>
+														<DropdownMenuTrigger
+															render={
+																<Button
+																	type="button"
+																	variant="outline"
+																	size="icon"
+																	className="size-8"
+																/>
+															}
+														>
+															<HugeiconsIcon icon={MoreHorizontal} className="h-4 w-4" />
+															<span className="sr-only">Open invoice actions</span>
+														</DropdownMenuTrigger>
+														<DropdownMenuContent align="end" className="w-40">
+															<DropdownMenuItem onClick={() => setDetailId(invoice.id)}>
+																<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" />
+																View
+															</DropdownMenuItem>
+															<DropdownMenuItem
+																disabled={!canPost}
+																onClick={() => openEditDialog(invoice)}
+															>
+																<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
+																Edit
+															</DropdownMenuItem>
+															<DropdownMenuItem
+																disabled={!canPost || postMutation.isPending}
+																onClick={() => void postInvoice(invoice)}
+															>
+																<HugeiconsIcon icon={TaskDone01Icon} className="mr-2 h-4 w-4" />
+																Post
+															</DropdownMenuItem>
+															<DropdownMenuSeparator />
+															<DropdownMenuItem
+																disabled={!canVoidOrRefund || requestVoidMutation.isPending}
+																variant="destructive"
+																onClick={() => void requestVoid(invoice)}
+															>
+																<HugeiconsIcon icon={Cancel01Icon} className="mr-2 h-4 w-4" />
+																Void
+															</DropdownMenuItem>
+															<DropdownMenuItem
+																disabled={!canVoidOrRefund || requestRefundMutation.isPending}
+																onClick={() => void requestRefund(invoice)}
+															>
+																<HugeiconsIcon icon={Undo02Icon} className="mr-2 h-4 w-4" />
+																Refund
+															</DropdownMenuItem>
+														</DropdownMenuContent>
+													</DropdownMenu>
+												</TableCell>
+											</TableRow>
+										)
+									})}
+							{!isInvoiceDataLoading && invoices.length === 0 ? (
 								<TableRow>
 									<TableCell colSpan={7} className="text-muted-foreground h-24 text-center">
-										{invoicesQuery.isLoading
-											? `Loading ${documentTitle.toLowerCase()} records...`
-											: `No ${documentTitle.toLowerCase()} records found.`}
+										No {documentTitle.toLowerCase()} records found.
 									</TableCell>
 								</TableRow>
 							) : null}
@@ -1088,90 +1463,22 @@ export default function SalesInvoicePage() {
 									</section>
 
 									<section className="space-y-3 rounded-md border p-4">
-										<div className="text-sm font-semibold">Seller And BIR Series Source</div>
-										<div className="grid gap-4 md:grid-cols-2">
-											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-branch">Branch</Label>
-												<Select
-													value={formState.branchId}
-													onValueChange={value => updateForm("branchId", value ?? "")}
-												>
-													<SelectTrigger id="invoice-branch" className="h-9 w-full">
-														<SelectValue placeholder="Select branch" />
-													</SelectTrigger>
-													<SelectContent>
-														{setupOptions.branches.map(branch => (
-															<SelectItem key={branch.id} value={branch.id}>
-																{branch.code ? `${branch.code} - ` : ""}
-																{branch.name}
-															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
-											</div>
-											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-terminal">Terminal / POS Machine</Label>
-												<Select
-													value={formState.terminalId}
-													onValueChange={value => updateForm("terminalId", value ?? "")}
-												>
-													<SelectTrigger id="invoice-terminal" className="h-9 w-full">
-														<SelectValue placeholder="Select terminal" />
-													</SelectTrigger>
-													<SelectContent>
-														{(branchTerminals.length > 0
-															? branchTerminals
-															: setupOptions.terminals
-														).map(terminal => (
-															<SelectItem key={terminal.id} value={terminal.id}>
-																{terminal.terminalCode} - {terminal.branch}
-															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
-											</div>
-										</div>
-										<div className="grid gap-4 text-sm md:grid-cols-2">
-											<div>
-												<div className="text-muted-foreground text-xs">Branch Address</div>
-												<div>{selectedBranch?.address || "-"}</div>
-											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">Serial No.</div>
-												<div>{selectedTerminal?.serialNo || "-"}</div>
-											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">MIN</div>
-												<div>{selectedTerminal?.machineIdentificationNo || "-"}</div>
-											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">ATP No.</div>
-												<div>{selectedTerminal?.seriesAtpNo || "-"}</div>
-											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">PTU / Permit No.</div>
-												<div>
-													{selectedTerminal?.seriesPtuNo || selectedTerminal?.permitToUseNo || "-"}
-												</div>
-											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">Approved Series</div>
-												<div>{approvedSeriesPreview}</div>
-											</div>
-										</div>
-									</section>
-
-									<section className="space-y-3 rounded-md border p-4">
 										<div className="text-sm font-semibold">Sold To</div>
 										<div className="grid gap-4 md:grid-cols-2">
-											<div className="min-w-0 space-y-2 md:col-span-2">
-												<Label htmlFor="invoice-customer">Registered Name</Label>
+											<div className="min-w-0 space-y-2">
+												<Label htmlFor="invoice-customer-record">Customer Record</Label>
 												<Select
 													value={formState.customerId}
 													onValueChange={value => updateForm("customerId", value ?? "")}
 												>
-													<SelectTrigger id="invoice-customer" className="h-9 w-full">
-														<SelectValue placeholder="Select customer" />
+													<SelectTrigger id="invoice-customer-record" className="h-9 w-full">
+														<SelectValue placeholder="Select customer">
+															{() =>
+																selectedCustomer?.name ||
+																formState.customerName ||
+																"Select customer"
+															}
+														</SelectValue>
 													</SelectTrigger>
 													<SelectContent>
 														{setupOptions.customers.map(customer => (
@@ -1183,13 +1490,32 @@ export default function SalesInvoicePage() {
 													</SelectContent>
 												</Select>
 											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">TIN</div>
-												<div>{selectedCustomer?.tin || "-"}</div>
+											<div className="min-w-0 space-y-2">
+												<Label htmlFor="invoice-customer-name">Registered Name</Label>
+												<Input
+													id="invoice-customer-name"
+													value={formState.customerName}
+													onChange={event => updateForm("customerName", event.target.value)}
+													placeholder="Customer registered name"
+												/>
 											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">Business Address</div>
-												<div>{selectedCustomer?.address || "-"}</div>
+											<div className="min-w-0 space-y-2">
+												<Label htmlFor="invoice-customer-tin">TIN</Label>
+												<Input
+													id="invoice-customer-tin"
+													value={formState.customerTin}
+													onChange={event => updateForm("customerTin", event.target.value)}
+													placeholder="000-000-000-000"
+												/>
+											</div>
+											<div className="min-w-0 space-y-2">
+												<Label htmlFor="invoice-customer-address">Business Address</Label>
+												<Input
+													id="invoice-customer-address"
+													value={formState.customerAddress}
+													onChange={event => updateForm("customerAddress", event.target.value)}
+													placeholder="Customer business address"
+												/>
 											</div>
 										</div>
 									</section>
@@ -1200,13 +1526,19 @@ export default function SalesInvoicePage() {
 										</div>
 										<div className="grid gap-4 md:grid-cols-2">
 											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-product">Product / Service</Label>
+												<Label htmlFor="invoice-product-record">Product / Service Record</Label>
 												<Select
 													value={formState.productServiceId}
 													onValueChange={value => updateForm("productServiceId", value ?? "")}
 												>
-													<SelectTrigger id="invoice-product" className="h-9 w-full">
-														<SelectValue placeholder="Select product or service" />
+													<SelectTrigger id="invoice-product-record" className="h-9 w-full">
+														<SelectValue placeholder="Select product or service">
+															{() =>
+																selectedItem?.name ||
+																formState.productServiceName ||
+																"Select product or service"
+															}
+														</SelectValue>
 													</SelectTrigger>
 													<SelectContent>
 														{setupOptions.items.map(item => (
@@ -1217,6 +1549,15 @@ export default function SalesInvoicePage() {
 														))}
 													</SelectContent>
 												</Select>
+											</div>
+											<div className="min-w-0 space-y-2">
+												<Label htmlFor="invoice-product-name">Product / Service</Label>
+												<Input
+													id="invoice-product-name"
+													value={formState.productServiceName}
+													onChange={event => updateForm("productServiceName", event.target.value)}
+													placeholder="Product or service name"
+												/>
 											</div>
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-quantity">Quantity</Label>

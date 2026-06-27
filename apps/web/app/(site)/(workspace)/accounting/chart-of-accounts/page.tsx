@@ -187,9 +187,9 @@ export default function ChartOfAccountsPage() {
 					note: "Assign sales, inventory, and COGS accounts.",
 				},
 				{
-					label: "Accounting Engine",
-					href: "/accounting/accounting-engine",
-					note: "Generate journal batches from mapped accounts.",
+					label: "General Journal",
+					href: "/accounting/general-journal",
+					note: "Use mapped accounts in balanced journal entries.",
 				},
 			]}
 			defaultDraft={{

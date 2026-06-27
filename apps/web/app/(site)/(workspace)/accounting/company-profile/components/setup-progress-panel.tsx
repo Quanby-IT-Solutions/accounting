@@ -131,7 +131,7 @@ function LoadingSkeleton() {
 				<Skeleton className="mt-3 h-7 w-56" />
 				<Skeleton className="mt-2 h-4 w-80 max-w-full" />
 				<div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-					{Array.from({ length: 8 }).map((_, i) => (
+					{Array.from({ length: 9 }).map((_, i) => (
 						<Skeleton key={i} className="h-20 rounded-lg" />
 					))}
 				</div>
@@ -140,7 +140,7 @@ function LoadingSkeleton() {
 	)
 }
 
-function AllCompleteCard() {
+function AllCompleteCard({ totalCount }: { totalCount: number }) {
 	return (
 		<section className="overflow-hidden rounded-lg border border-emerald-200 bg-emerald-50 shadow-sm">
 			<div className="flex items-start gap-4 p-5 md:p-6">
@@ -155,7 +155,8 @@ function AllCompleteCard() {
 						Your workspace is fully configured
 					</h2>
 					<p className="mt-1 text-sm text-emerald-700">
-						All 8 setup steps are complete. Transaction and operating modules are fully unlocked.
+						All {totalCount} setup steps are complete. Transaction and operating modules are fully
+						unlocked.
 					</p>
 				</div>
 			</div>
@@ -169,11 +170,11 @@ export function SetupProgressPanel() {
 	if (loading) return <LoadingSkeleton />
 	if (!data) return null
 
-	if (data.isAllComplete) return <AllCompleteCard />
-
 	const completedCount = data.steps.filter(s => s.complete).length
 	const totalCount = data.steps.length
 	const nextStep = data.steps.find(s => !s.complete)
+
+	if (data.isAllComplete) return <AllCompleteCard totalCount={totalCount} />
 
 	return (
 		<section className="overflow-hidden rounded-lg border bg-white shadow-sm">
@@ -190,7 +191,7 @@ export function SetupProgressPanel() {
 							Setup your account
 						</h2>
 						<p className="text-muted-foreground mt-2 max-w-xl text-sm md:text-base">
-							Complete all eight required steps to unlock operating modules and transaction
+							Complete all {totalCount} required steps to unlock operating modules and transaction
 							processing.
 						</p>
 					</div>

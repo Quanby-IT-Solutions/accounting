@@ -134,6 +134,16 @@ const SETUP_FLOW_STEPS = [
 		title: "Tax Configuration",
 		href: "/accounting/tax-configuration",
 	},
+	{
+		label: "Template",
+		title: "Invoice Template",
+		href: "/accounting/receipt-template",
+	},
+	{
+		label: "Opening",
+		title: "Opening Trial Balance",
+		href: "/accounting/opening-trial-balance",
+	},
 ] as const
 
 function parseNumeric(value: string | undefined) {
@@ -671,7 +681,7 @@ export function SetupModulePage({
 					</header>
 
 					<nav className="overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur">
-						<div className="grid min-w-130 grid-cols-3 gap-2">
+						<div className="grid min-w-220 grid-cols-5 gap-2">
 							{SETUP_FLOW_STEPS.map((step, index) => {
 								const isActive = index === activeStepIndex
 								const isDone = index < activeStepIndex

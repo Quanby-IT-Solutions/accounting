@@ -61,6 +61,12 @@ function formatDate(value: string | null | undefined) {
 	return parsed.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "2-digit" })
 }
 
+function formatSourceModule(value: string | null | undefined) {
+	if (!value) return "—"
+	if (value === "accounting-engine") return "System Posting"
+	return value
+}
+
 function getStatusBadgeClass(status: string) {
 	switch (status) {
 		case "Posted":
@@ -394,7 +400,7 @@ export default function GeneralJournalPage() {
 											<td className="px-3 py-2 text-slate-600">{formatDate(entry.entryDate)}</td>
 											<td className="px-3 py-2">{entry.period}</td>
 											<td className="px-3 py-2 text-slate-600">
-												{entry.source.sourceModule ?? "—"}
+												{formatSourceModule(entry.source.sourceModule)}
 											</td>
 											<td className="px-3 py-2 text-right font-mono">
 												{formatCurrency(entry.totalDebit)}
@@ -464,18 +470,10 @@ export default function GeneralJournalPage() {
 							<div className="rounded-md border bg-slate-50 p-3 text-xs">
 								<p className="mb-1 font-semibold text-slate-600">Source & Ledger Trace</p>
 								<p className="text-slate-600">
-									Source: {detail.source.sourceModule ?? "—"}
+									Source: {formatSourceModule(detail.source.sourceModule)}
 									{detail.source.sourceDocumentId ? ` · ${detail.source.sourceDocumentId}` : ""}
 								</p>
 								<div className="mt-2 flex flex-wrap gap-2">
-									{detail.source.sourceModule === "accounting-engine" ? (
-										<Link
-											href={"/accounting/accounting-engine" as Route}
-											className="text-primary underline"
-										>
-											Open source batch
-										</Link>
-									) : null}
 									<Link
 										href={"/accounting/general-ledger" as Route}
 										className="text-primary underline"

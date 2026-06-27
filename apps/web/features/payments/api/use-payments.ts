@@ -12,6 +12,7 @@ export type ReversePaymentInput = V1Inputs["payments"]["reverse"]
 
 async function invalidatePaymentQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.payments.key() })
+	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
 }
 
 export function usePaymentsQuery(input?: PaymentListInput, enabled = true) {

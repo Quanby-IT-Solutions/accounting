@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
@@ -46,6 +47,8 @@ import {
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
 import { env } from "@/env"
+
+import { useSetupOnboardingMode } from "../components/setup-onboarding-context"
 
 const defaultCompanyId = "quanby-company-demo"
 const templateTypeOptions: { label: string; value: ReceiptTemplateType }[] = [
@@ -172,6 +175,8 @@ function SettingsSection({
 
 export default function ReceiptTemplatePage() {
 	const { data: session, isPending } = authClient.useSession()
+	const router = useRouter()
+	const isOnboarding = useSetupOnboardingMode()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [companyId, setCompanyId] = useState(defaultCompanyId)
 	const [template, setTemplate] = useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
@@ -244,7 +249,7 @@ export default function ReceiptTemplatePage() {
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: "/accounting" },
-		{ label: "Optional", href: "/accounting?category=optional" },
+		{ label: "Setup", href: "/accounting?category=setup" },
 		{ label: pageTitle },
 	]
 
@@ -315,6 +320,13 @@ export default function ReceiptTemplatePage() {
 		setTemplate(nextTemplate)
 		setSavedSnapshot(templateSnapshot(nextTemplate))
 		setTemplateType(savedTemplate.templateType)
+	}
+
+	async function handleOnboardingContinue() {
+		if (hasUnsavedChanges) {
+			await handleSave()
+		}
+		router.push("/accounting/opening-trial-balance")
 	}
 
 	async function handleLogoUpload(file: File | undefined) {
@@ -391,6 +403,7 @@ export default function ReceiptTemplatePage() {
 					{!hasUnsavedChanges && !templateQuery.isFetching ? (
 						<Badge variant="default">Saved</Badge>
 					) : null}
+					{isOnboarding ? <Badge variant="outline">First login setup</Badge> : null}
 				</div>
 			}
 		>
@@ -706,6 +719,25 @@ export default function ReceiptTemplatePage() {
 					/>
 				</section>
 			</div>
+			{isOnboarding ? (
+				<footer className="mt-5 flex flex-col-reverse gap-3 rounded-lg border bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => router.push("/accounting/tax-configuration")}
+						disabled={updateTemplateMutation.isPending}
+					>
+						Previous
+					</Button>
+					<Button
+						type="button"
+						onClick={handleOnboardingContinue}
+						disabled={updateTemplateMutation.isPending || !companyId.trim()}
+					>
+						{updateTemplateMutation.isPending ? "Saving..." : "Save and Continue"}
+					</Button>
+				</footer>
+			) : null}
 		</PsmsModulePage>
 	)
 }

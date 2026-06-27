@@ -15,6 +15,14 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -22,6 +30,10 @@ import {
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import {
+	useSalesInvoicesQuery,
+	type SalesInvoice,
+} from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import {
 	useApproveSalesReturnMutation,
 	usePostSalesReturnMutation,
@@ -38,6 +50,7 @@ const conditionOptions = ["good", "damaged", "defective", "expired"] as const
 
 type FormState = {
 	salesInvoiceId: string
+	salesInvoiceLineId: string
 	returnReason: string
 	itemCondition: string
 	quantityReturned: string
@@ -47,11 +60,12 @@ type FormState = {
 }
 
 const EMPTY_FORM: FormState = {
-	salesInvoiceId: "1",
+	salesInvoiceId: "",
+	salesInvoiceLineId: "",
 	returnReason: "",
 	itemCondition: "good",
 	quantityReturned: "1",
-	returnAmount: "100",
+	returnAmount: "",
 	creditMemoRef: "",
 	notes: "",
 }
@@ -74,6 +88,12 @@ function formatDateTime(value: string | null) {
 	const date = new Date(value)
 	if (date.getTime() <= 0) return "-"
 	return date.toLocaleString("en-PH")
+}
+
+function invoiceDisplayNo(invoice: SalesInvoice) {
+	return (
+		invoice.primaryDocumentNo || invoice.invoiceNo || invoice.receiptNo || invoice.transactionNo
+	)
 }
 
 function getStatusChipClass(status: string) {
@@ -104,6 +124,7 @@ export default function SalesReturnPage() {
 	)
 
 	const returnsQuery = useSalesReturnsQuery(listInput)
+	const salesInvoicesQuery = useSalesInvoicesQuery(undefined, !isPending)
 	const detailQuery = useSalesReturnQuery(selectedId, typeof selectedId === "number")
 	const requestMutation = useRequestSalesReturnMutation()
 	const approveMutation = useApproveSalesReturnMutation()
@@ -197,11 +218,67 @@ export default function SalesReturnPage() {
 	const approvedCount = rows.filter(item => item.approvalStatus === "approved").length
 	const rejectedCount = rows.filter(item => item.approvalStatus === "rejected").length
 	const postedCount = rows.filter(item => item.approvalStatus === "posted").length
+	const paidInvoiceOptions = (salesInvoicesQuery.data ?? []).filter(
+		invoice =>
+			invoice.status === "paid" &&
+			parseNumeric(invoice.netAmount) > 0 &&
+			parseNumeric(returnableAmountForInvoice(invoice)) > 0
+	)
+	const selectedInvoice =
+		paidInvoiceOptions.find(invoice => String(invoice.id) === formState.salesInvoiceId) ?? null
+	const selectedLine =
+		selectedInvoice?.lineItems.find(line => String(line.id) === formState.salesInvoiceLineId) ??
+		selectedInvoice?.lineItems[0] ??
+		null
+
+	function returnableAmountForInvoice(invoice: SalesInvoice) {
+		const existingReturns = liveReturns
+			.filter(item => item.salesInvoiceId === invoice.id && item.approvalStatus !== "rejected")
+			.reduce((sum, item) => sum + parseNumeric(item.returnAmount), 0)
+		return Math.max(parseNumeric(invoice.netAmount) - existingReturns, 0).toFixed(2)
+	}
+
+	function openCreateDialog() {
+		const firstInvoice = paidInvoiceOptions[0]
+		const firstLine = firstInvoice?.lineItems[0]
+		setFormError(null)
+		setFormState({
+			...EMPTY_FORM,
+			salesInvoiceId: firstInvoice ? String(firstInvoice.id) : "",
+			salesInvoiceLineId: firstLine ? String(firstLine.id) : "",
+			returnAmount: firstInvoice ? returnableAmountForInvoice(firstInvoice) : "",
+			quantityReturned: firstLine?.quantity ?? "1",
+		})
+		setIsCreateOpen(true)
+	}
+
+	function selectInvoice(invoiceId: string | null) {
+		if (!invoiceId) return
+		const invoice = paidInvoiceOptions.find(row => String(row.id) === invoiceId)
+		const line = invoice?.lineItems[0]
+		setFormState(prev => ({
+			...prev,
+			salesInvoiceId: invoiceId,
+			salesInvoiceLineId: line ? String(line.id) : "",
+			returnAmount: invoice ? returnableAmountForInvoice(invoice) : prev.returnAmount,
+			quantityReturned: line?.quantity ?? prev.quantityReturned,
+		}))
+	}
+
+	function selectInvoiceLine(lineId: string | null) {
+		if (!lineId) return
+		const line = selectedInvoice?.lineItems.find(item => String(item.id) === lineId)
+		setFormState(prev => ({
+			...prev,
+			salesInvoiceLineId: lineId,
+			quantityReturned: line?.quantity ?? prev.quantityReturned,
+		}))
+	}
 
 	async function handleRequest() {
 		setFormError(null)
 		if (!formState.salesInvoiceId.trim()) {
-			setFormError("Original Sales Invoice ID is required.")
+			setFormError("Select a paid sales invoice reference.")
 			return
 		}
 		if (!formState.returnReason.trim()) {
@@ -220,6 +297,9 @@ export default function SalesReturnPage() {
 		try {
 			await requestMutation.mutateAsync({
 				salesInvoiceId: Number(formState.salesInvoiceId),
+				salesInvoiceLineId: formState.salesInvoiceLineId
+					? Number(formState.salesInvoiceLineId)
+					: undefined,
 				returnReason: formState.returnReason.trim(),
 				itemCondition: formState.itemCondition as (typeof conditionOptions)[number],
 				quantityReturned: parseNumeric(formState.quantityReturned),
@@ -319,7 +399,7 @@ export default function SalesReturnPage() {
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
 							/>
-							<Button type="button" onClick={() => setIsCreateOpen(true)}>
+							<Button type="button" onClick={openCreateDialog}>
 								Add {accountingModule.shortTitle}
 							</Button>
 						</div>
@@ -431,54 +511,149 @@ export default function SalesReturnPage() {
 								Create a sales return request for approval, refund, credit, and restocking.
 							</DialogDescription>
 						</DialogHeader>
-						<div className="mt-3 grid gap-3 md:grid-cols-3">
-							<Input
-								value={formState.salesInvoiceId}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
-								}
-								placeholder="Sales Invoice ID"
-							/>
-							<Input
-								value={formState.returnReason}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, returnReason: event.target.value }))
-								}
-								placeholder="Return Reason"
-							/>
-							<Input
-								value={formState.itemCondition}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, itemCondition: event.target.value }))
-								}
-								placeholder="Item Condition (good, damaged, defective, expired)"
-							/>
-							<Input
-								value={formState.quantityReturned}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, quantityReturned: event.target.value }))
-								}
-								placeholder="Quantity Returned"
-							/>
-							<Input
-								value={formState.returnAmount}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, returnAmount: event.target.value }))
-								}
-								placeholder="Return Amount"
-							/>
-							<Input
-								value={formState.creditMemoRef}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, creditMemoRef: event.target.value }))
-								}
-								placeholder="Credit Memo Reference (optional)"
-							/>
-							<Input
-								value={formState.notes}
-								onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
-								placeholder="Notes"
-							/>
+						<div className="mt-3 grid gap-3 md:grid-cols-2">
+							<div className="space-y-2 md:col-span-2">
+								<Label htmlFor="return-sales-invoice">Paid Sales Invoice Reference</Label>
+								<Select value={formState.salesInvoiceId} onValueChange={selectInvoice}>
+									<SelectTrigger id="return-sales-invoice" className="h-9 w-full">
+										<SelectValue placeholder="Select paid sales invoice">
+											{() =>
+												selectedInvoice
+													? `${invoiceDisplayNo(selectedInvoice)} - ${formatCurrency(
+															returnableAmountForInvoice(selectedInvoice)
+														)} returnable`
+													: "Select paid sales invoice"
+											}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{paidInvoiceOptions.map(invoice => (
+											<SelectItem key={invoice.id} value={String(invoice.id)}>
+												{invoiceDisplayNo(invoice)} -{" "}
+												{formatCurrency(returnableAmountForInvoice(invoice))} returnable
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+								{salesInvoicesQuery.isLoading ? (
+									<div className="text-muted-foreground text-xs">Loading paid invoices...</div>
+								) : null}
+								{!salesInvoicesQuery.isLoading && paidInvoiceOptions.length === 0 ? (
+									<div className="text-muted-foreground text-xs">
+										No paid sales invoices available for return.
+									</div>
+								) : null}
+							</div>
+							{selectedInvoice ? (
+								<div className="bg-muted/40 rounded-md border p-3 text-sm md:col-span-2">
+									<div className="grid gap-2 md:grid-cols-3">
+										<div>
+											<div className="text-muted-foreground text-xs">Invoice</div>
+											<div className="font-medium">{invoiceDisplayNo(selectedInvoice)}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Original Net</div>
+											<div>{formatCurrency(selectedInvoice.netAmount)}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Returnable</div>
+											<div className="font-medium">
+												{formatCurrency(returnableAmountForInvoice(selectedInvoice))}
+											</div>
+										</div>
+									</div>
+								</div>
+							) : null}
+							<div className="space-y-2">
+								<Label htmlFor="return-line">Invoice Line</Label>
+								<Select value={formState.salesInvoiceLineId} onValueChange={selectInvoiceLine}>
+									<SelectTrigger id="return-line" className="h-9 w-full">
+										<SelectValue placeholder="Select invoice line">
+											{() => selectedLine?.description || "Select invoice line"}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{selectedInvoice?.lineItems.map(line => (
+											<SelectItem key={line.id} value={String(line.id)}>
+												{line.description} - {formatCurrency(line.netAmount)}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="return-condition">Item Condition</Label>
+								<Select
+									value={formState.itemCondition}
+									onValueChange={value =>
+										setFormState(prev => ({ ...prev, itemCondition: value ?? "good" }))
+									}
+								>
+									<SelectTrigger id="return-condition" className="h-9 w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{conditionOptions.map(condition => (
+											<SelectItem key={condition} value={condition}>
+												{condition}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-2 md:col-span-2">
+								<Label htmlFor="return-reason">Return Reason</Label>
+								<Input
+									id="return-reason"
+									value={formState.returnReason}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, returnReason: event.target.value }))
+									}
+									placeholder="Return reason"
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="return-quantity">Quantity Returned</Label>
+								<Input
+									id="return-quantity"
+									value={formState.quantityReturned}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, quantityReturned: event.target.value }))
+									}
+									placeholder="Quantity returned"
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="return-amount">Return Amount</Label>
+								<Input
+									id="return-amount"
+									value={formState.returnAmount}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, returnAmount: event.target.value }))
+									}
+									placeholder="Return amount"
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="return-credit-memo">Credit Memo Reference</Label>
+								<Input
+									id="return-credit-memo"
+									value={formState.creditMemoRef}
+									onChange={event =>
+										setFormState(prev => ({ ...prev, creditMemoRef: event.target.value }))
+									}
+									placeholder="Optional"
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="return-notes">Notes</Label>
+								<Input
+									id="return-notes"
+									value={formState.notes}
+									onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
+									placeholder="Notes"
+								/>
+							</div>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
 						<DialogFooter className="mt-3">

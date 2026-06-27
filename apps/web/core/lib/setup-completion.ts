@@ -9,6 +9,8 @@ const SETUP_ROUTE_PREFIXES = [
 	SETUP_START_PATH,
 	"/accounting/chart-of-accounts",
 	"/accounting/tax-configuration",
+	"/accounting/receipt-template",
+	"/accounting/opening-trial-balance",
 	"/accounting/products-services",
 	"/accounting/customers",
 	"/accounting/users-roles",
@@ -19,6 +21,7 @@ type SetupRequirementKey =
 	| "chartOfAccounts"
 	| "taxConfiguration"
 	| "documentSeries"
+	| "openingTrialBalance"
 	| "productsServices"
 	| "customers"
 	| "usersRoles"
@@ -65,6 +68,7 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 			chartOfAccounts: false,
 			taxConfiguration: false,
 			documentSeries: false,
+			openingTrialBalance: false,
 			productsServices: false,
 			customers: false,
 			usersRoles: false,
@@ -146,8 +150,22 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 						AND ds.status = 'active'
 						AND ds.is_primary = true
 						AND ds.next_no <= ds.end_no
-				) AS "documentSeries",
-				EXISTS (
+					) AS "documentSeries",
+					EXISTS (
+						SELECT 1
+						FROM gl_journal_entries je
+						JOIN gl_journal_entry_lines line ON line.entry_id = je.id
+						WHERE je.reference_no = 'JE-2026-0000'
+							AND je.status = 'Posted'
+						GROUP BY je.id
+						HAVING
+							ABS(
+								COALESCE(SUM(line.debit_amount::numeric), 0)
+								- COALESCE(SUM(line.credit_amount::numeric), 0)
+							) < 0.01
+							AND COALESCE(SUM(line.debit_amount::numeric), 0) > 0
+					) AS "openingTrialBalance",
+					EXISTS (
 					SELECT 1 FROM products_services ps
 					WHERE ps.company_id = tc.id
 						AND LOWER(ps.status::text) = 'active'
@@ -169,10 +187,10 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 					FROM setup_checklist checklist
 					WHERE checklist.company_id = tc.id
 						AND checklist.status = 'complete'
-						AND checklist.company_profile_completed = true
-						AND checklist.chart_of_accounts_completed = true
-						AND checklist.tax_configuration_completed = true
-						AND checklist.products_services_completed = true
+							AND checklist.company_profile_completed = true
+							AND checklist.chart_of_accounts_completed = true
+							AND checklist.tax_configuration_completed = true
+							AND checklist.products_services_completed = true
 						AND checklist.customers_completed = true
 						AND checklist.users_roles_completed = true
 				) AS "checklistComplete"
@@ -187,6 +205,7 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 			chartOfAccounts: Boolean(row.chartOfAccounts),
 			taxConfiguration: Boolean(row.taxConfiguration),
 			documentSeries: Boolean(row.documentSeries),
+			openingTrialBalance: Boolean(row.openingTrialBalance),
 			productsServices: Boolean(row.productsServices),
 			customers: Boolean(row.customers),
 			usersRoles: Boolean(row.usersRoles),

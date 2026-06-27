@@ -3,14 +3,7 @@ import { z } from "zod"
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)
 
-export const discountTypes = [
-	"senior_citizen",
-	"pwd",
-	"solo_parent",
-	"national_athlete_coach",
-	"promo",
-	"manual",
-] as const
+export const discountTypes = ["senior_citizen", "pwd"] as const
 export const DiscountTypeSchema = z.enum(discountTypes)
 
 export const discountStatuses = ["pending_approval", "applied", "reversed"] as const

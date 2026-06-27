@@ -15,6 +15,7 @@ export type PostVoidInput = V1Inputs["voidTransactions"]["post"]
 
 async function invalidateVoidQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.voidTransactions.key() })
+	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
 }
 
 export function useVoidTransactionsQuery(input?: VoidTransactionListInput, enabled = true) {

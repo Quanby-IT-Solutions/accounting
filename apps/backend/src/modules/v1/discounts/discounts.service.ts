@@ -37,14 +37,8 @@ type DiscountStatus = DiscountOutput["status"]
 
 const APPROVAL_AMOUNT_THRESHOLD = 1000
 const APPROVAL_RATE_THRESHOLD = 0.2
-const ALLOWED_DISCOUNT_TYPES = new Set([
-	"senior_citizen",
-	"pwd",
-	"national_athlete_coach",
-	"promo",
-	"manual",
-])
-const QUALIFIED_DISCOUNT_TYPES = new Set(["senior_citizen", "pwd", "national_athlete_coach"])
+const ALLOWED_DISCOUNT_TYPES = new Set(["senior_citizen", "pwd"])
+const QUALIFIED_DISCOUNT_TYPES = new Set(["senior_citizen", "pwd"])
 const VAT_EXEMPT_DISCOUNT_TYPES = new Set(["senior_citizen", "pwd"])
 
 function toNumber(value: string | number | null | undefined) {
@@ -88,7 +82,8 @@ export class DiscountsService {
 				? await query.where(and(...filters)).orderBy(desc(salesDiscounts.id))
 				: await query.orderBy(desc(salesDiscounts.id))
 
-		const hydrated = await this.hydrate(rows)
+		const activeRows = rows.filter(row => ALLOWED_DISCOUNT_TYPES.has(row.discountType))
+		const hydrated = await this.hydrate(activeRows)
 		const search = input.search?.trim().toLowerCase()
 		return hydrated.filter(discount => {
 			const statusMatches = input.status ? discount.status === input.status : true
@@ -407,6 +402,7 @@ export class DiscountsService {
 				)
 			}
 			const status = this.computeStatus(row)
+			const discountType = row.discountType as DiscountOutput["discountType"]
 			return {
 				id: row.id,
 				discountCode: discountCode(row.id),
@@ -418,8 +414,8 @@ export class DiscountsService {
 					? (customerMap.get(invoice.customerId)?.name ?? null)
 					: null,
 				discountConfigId: row.discountConfigId,
-				discountType: row.discountType,
-				statutoryCategory: QUALIFIED_DISCOUNT_TYPES.has(row.discountType) ? row.discountType : null,
+				discountType,
+				statutoryCategory: QUALIFIED_DISCOUNT_TYPES.has(row.discountType) ? discountType : null,
 				beneficiaryName: row.beneficiaryName,
 				beneficiaryIdNo: row.beneficiaryIdNo,
 				referenceNo: row.beneficiaryIdNo,
@@ -452,7 +448,7 @@ export class DiscountsService {
 	private validateDiscountType(discountType: string) {
 		if (!ALLOWED_DISCOUNT_TYPES.has(discountType)) {
 			throw new BadRequestException(
-				"Solo Parent discount is not available in this discount module."
+				"Only Senior Citizen and PWD discounts are available in this discount module."
 			)
 		}
 	}
@@ -502,7 +498,7 @@ export class DiscountsService {
 		if (VAT_EXEMPT_DISCOUNT_TYPES.has(discountType)) {
 			return round2(amount * 0.12)
 		}
-		if (isVatExempt && discountType !== "national_athlete_coach") {
+		if (isVatExempt) {
 			return round2(amount * 0.12)
 		}
 		return 0

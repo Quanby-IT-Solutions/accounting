@@ -55,7 +55,7 @@ const records: SetupRecord[] = [
 		description: "Platform access and service fee for the QLegal platform.",
 		type: "Service",
 		unit: "month",
-		unitPrice: "25000.00",
+		unitPrice: "100.00",
 		cost: "0.00",
 		taxCode: "VAT12 - VAT 12%",
 		salesAccount: "4010 - Service Revenue",
@@ -93,7 +93,8 @@ function buildRequirements(
 		},
 		{
 			label: "Tax and account mappings",
-			detail: "Active items include tax and sales mappings; Products also include inventory and COGS.",
+			detail:
+				"Active items include tax and sales mappings; Products also include inventory and COGS.",
 			met: active.every(hasMappings),
 		},
 		{

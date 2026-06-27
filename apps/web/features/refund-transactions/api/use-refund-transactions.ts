@@ -15,6 +15,7 @@ export type PostRefundInput = V1Inputs["refundTransactions"]["post"]
 
 async function invalidateRefundQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.refundTransactions.key() })
+	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
 }
 
 export function useRefundTransactionsQuery(input?: RefundTransactionListInput, enabled = true) {

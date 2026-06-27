@@ -99,6 +99,21 @@ async function queryAllSteps(userId: string) {
 				  AND ds.is_primary = true
 				  AND ds.next_no <= ds.end_no
 			) AS document_series,
+			-- 5. Opening Trial Balance: posted, balanced opening entry
+			EXISTS (
+				SELECT 1
+				FROM gl_journal_entries je
+				JOIN gl_journal_entry_lines line ON line.entry_id = je.id
+				WHERE je.reference_no = 'JE-2026-0000'
+				  AND je.status = 'Posted'
+				GROUP BY je.id
+				HAVING
+					ABS(
+						COALESCE(SUM(line.debit_amount::numeric), 0)
+						- COALESCE(SUM(line.credit_amount::numeric), 0)
+					) < 0.01
+					AND COALESCE(SUM(line.debit_amount::numeric), 0) > 0
+			) AS opening_trial_balance,
 			-- 6. Products & Services: one active sellable item
 			EXISTS (
 				SELECT 1 FROM products_services ps
@@ -130,6 +145,7 @@ export type ChecklistStepId =
 	| "chart-of-accounts"
 	| "tax-configuration"
 	| "document-series"
+	| "opening-trial-balance"
 	| "products-services"
 	| "customers"
 	| "users-roles"
@@ -174,9 +190,16 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 	},
 	{
 		id: "document-series",
-		label: "Document Series",
-		description: "One active company-level primary invoice series.",
+		label: "Invoice Template",
+		description: "Saved invoice template and one active company-level primary invoice series.",
 		href: "/accounting/receipt-template",
+		isRequired: true,
+	},
+	{
+		id: "opening-trial-balance",
+		label: "Opening Trial Balance",
+		description: "Beginning debit and credit balances are entered and balanced.",
+		href: "/accounting/opening-trial-balance",
 		isRequired: true,
 	},
 	{
@@ -207,8 +230,9 @@ const STEP_DB_KEYS: Record<ChecklistStepId, string> = {
 	"chart-of-accounts": "chart_of_accounts",
 	"tax-configuration": "tax_configuration",
 	"document-series": "document_series",
+	"opening-trial-balance": "opening_trial_balance",
 	"products-services": "products_services",
-	customers: "customers",
+	"customers": "customers",
 	"users-roles": "users_roles",
 }
 

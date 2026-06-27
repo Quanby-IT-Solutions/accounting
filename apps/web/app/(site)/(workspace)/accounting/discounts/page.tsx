@@ -42,24 +42,13 @@ import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-
 const moduleSlug = "discounts"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 const statusTabs = ["all", "pending_approval", "applied", "reversed"] as const
-const discountTypeOptions = [
-	"senior_citizen",
-	"pwd",
-	"national_athlete_coach",
-	"promo",
-	"manual",
-] as const
-const qualifiedIdRequiredDiscountTypes = [
-	"senior_citizen",
-	"pwd",
-	"national_athlete_coach",
-] as const
+const discountPolicyDescription =
+	"Manage only statutory Senior Citizen and PWD discounts: 20% discount plus 12% VAT exemption for covered personal-use purchases."
+const discountTypeOptions = ["senior_citizen", "pwd"] as const
+const qualifiedIdRequiredDiscountTypes = ["senior_citizen", "pwd"] as const
 const discountTypeLabels: Record<(typeof discountTypeOptions)[number], string> = {
-	senior_citizen: "Senior Citizen - 20% VAT-exempt",
-	pwd: "PWD - 20% VAT-exempt",
-	national_athlete_coach: "National Athlete/Coach - 20%",
-	promo: "Approved Promo",
-	manual: "Manual Discount",
+	senior_citizen: "Senior Citizen - 20% Discount + VAT Exemption",
+	pwd: "PWD - 20% Discount + VAT Exemption",
 }
 
 type FormState = {
@@ -75,8 +64,8 @@ type FormState = {
 
 const EMPTY_FORM: FormState = {
 	salesInvoiceId: "",
-	discountType: "promo",
-	rate: "",
+	discountType: "senior_citizen",
+	rate: "0.2000",
 	amount: "",
 	beneficiaryName: "",
 	beneficiaryIdNo: "",
@@ -121,7 +110,7 @@ function getStatusChipClass(status: string) {
 function normalizeDiscountType(value: string | null | undefined): FormState["discountType"] {
 	return discountTypeOptions.includes(value as FormState["discountType"])
 		? (value as FormState["discountType"])
-		: "promo"
+		: "senior_citizen"
 }
 
 function discountTypeLabel(value: string) {
@@ -194,7 +183,7 @@ export default function DiscountsPage() {
 		return (
 			<PsmsModulePage
 				title={accountingModule.title}
-				description={accountingModule.description}
+				description={discountPolicyDescription}
 				breadcrumbs={breadcrumbs}
 			>
 				<ModuleLoadingSkeleton />
@@ -206,7 +195,7 @@ export default function DiscountsPage() {
 		return (
 			<PsmsModulePage
 				title={accountingModule.title}
-				description={accountingModule.description}
+				description={discountPolicyDescription}
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
@@ -224,7 +213,7 @@ export default function DiscountsPage() {
 	function openCreateModal() {
 		setFormError(null)
 		setEditingId(null)
-		setFormState(EMPTY_FORM)
+		setFormState({ ...EMPTY_FORM })
 		setIsModalOpen(true)
 	}
 
@@ -323,7 +312,7 @@ export default function DiscountsPage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description={accountingModule.description}
+			description={discountPolicyDescription}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
@@ -406,7 +395,7 @@ export default function DiscountsPage() {
 										<td className="px-3 py-3 align-top">
 											<div>{discountTypeLabel(discount.discountType)}</div>
 											<div className="text-muted-foreground text-xs">
-												{discount.statutoryCategory ?? "Operational"}
+												20% discount + VAT exemption
 											</div>
 										</td>
 										<td className="px-3 py-3 align-top">
@@ -415,9 +404,6 @@ export default function DiscountsPage() {
 										</td>
 										<td className="px-3 py-3 align-top">
 											<div>{discount.customerName ?? "-"}</div>
-											<div className="text-muted-foreground text-xs">
-												ID {discount.customerId ?? "-"}
-											</div>
 										</td>
 										<td className="px-3 py-3 align-top">{discount.rate}</td>
 										<td className="px-3 py-3 align-top">{formatCurrency(discount.amount)}</td>
@@ -519,7 +505,7 @@ export default function DiscountsPage() {
 							<Input
 								value={formState.rate}
 								onChange={event => setFormState(prev => ({ ...prev, rate: event.target.value }))}
-								placeholder="Rate (e.g. 0.20)"
+								placeholder="Rate (0.2000)"
 							/>
 							<Input
 								value={formState.amount}
@@ -587,7 +573,7 @@ export default function DiscountsPage() {
 								<div>Sale Reference: {detail.saleReference}</div>
 								<div>Receipt No: {detail.receiptNo}</div>
 								<div>Discount Type: {discountTypeLabel(detail.discountType)}</div>
-								<div>Qualified Category: {detail.statutoryCategory ?? "Operational"}</div>
+								<div>Benefit: 20% discount + VAT exemption</div>
 								<div>Rate: {detail.rate}</div>
 								<div>Amount: {formatCurrency(detail.amount)}</div>
 								<div>VAT Impact: {formatCurrency(detail.vatImpactAmount)}</div>

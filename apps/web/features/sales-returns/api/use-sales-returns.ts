@@ -15,6 +15,7 @@ export type PostSalesReturnInput = V1Inputs["salesReturns"]["post"]
 
 async function invalidateSalesReturnQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.salesReturns.key() })
+	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
 }
 
 export function useSalesReturnsQuery(input?: SalesReturnListInput, enabled = true) {

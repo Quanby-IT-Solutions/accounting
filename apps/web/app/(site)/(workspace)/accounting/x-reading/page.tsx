@@ -46,7 +46,7 @@ const EMPTY_FORM: FormState = {
 	terminalId: "1",
 	businessDate: todayInputValue(),
 	declaredCash: "",
-	varianceNotes: "Sample shift reading. Cash counted and ready for supervisor review.",
+	varianceNotes: "Sales activity reviewed for the current accounting period.",
 }
 
 function parseNumeric(value: string | number | undefined) {
@@ -120,10 +120,9 @@ function XReadingPrintCopy({ reading }: { reading: XReading }) {
 			<div className="mx-auto max-w-xl rounded-md border bg-white p-5 font-mono text-xs text-slate-900 shadow-sm">
 				<div className="text-center">
 					<div className="text-sm font-bold tracking-wide">QUANBY POS + ACCOUNTING</div>
-					<div>{reading.branchName}</div>
-					<div>Terminal: {reading.terminalCode}</div>
+					<div>Sales Activity Summary</div>
 					<div className="mt-3 text-base font-bold">X-READING</div>
-					<div>Cashier&apos;s Accountability / End-of-shift Report</div>
+					<div>Interim Sales Reading</div>
 				</div>
 
 				<div className="my-4 border-t border-dashed border-slate-300" />
@@ -342,14 +341,11 @@ export default function XReadingPage() {
 
 	async function handleGenerate() {
 		setFormError(null)
-		if (!formState.terminalId.trim()) {
-			setFormError("Terminal ID is required.")
-			return
-		}
+		const terminalId = Number(formState.terminalId || "1")
 
 		try {
 			await generateMutation.mutateAsync({
-				terminalId: Number(formState.terminalId),
+				terminalId,
 				businessDate: formState.businessDate.trim() || undefined,
 				declaredCash: formState.declaredCash.trim()
 					? parseNumeric(formState.declaredCash)
@@ -408,7 +404,7 @@ export default function XReadingPage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description={accountingModule.description}
+			description="Review sales invoice activity for the current period without closing the sales day."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
@@ -476,14 +472,13 @@ export default function XReadingPage() {
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Report</th>
-									<th className="px-3 py-2 font-semibold">Terminal / Branch</th>
-									<th className="px-3 py-2 font-semibold">Shift / Cashier</th>
+									<th className="px-3 py-2 font-semibold">Sales Period</th>
 									<th className="px-3 py-2 font-semibold">Business Date</th>
-									<th className="px-3 py-2 font-semibold">Period</th>
+									<th className="px-3 py-2 font-semibold">Receipt Range</th>
 									<th className="px-3 py-2 font-semibold">Txns</th>
 									<th className="px-3 py-2 font-semibold">Sales / VAT</th>
 									<th className="px-3 py-2 font-semibold">Deductions</th>
-									<th className="px-3 py-2 font-semibold">Expected / Declared</th>
+									<th className="px-3 py-2 font-semibold">Cash Summary</th>
 									<th className="px-3 py-2 font-semibold">Variance</th>
 									<th className="px-3 py-2 font-semibold">Status</th>
 									<th className="px-3 py-2 font-semibold">Actions</th>
@@ -497,27 +492,20 @@ export default function XReadingPage() {
 											<td className="px-3 py-3 align-top">
 												<div className="font-medium">{item.reportNo}</div>
 												<div className="text-muted-foreground text-xs">
-													{item.fromReceiptNo
-														? `${item.fromReceiptNo} → ${item.toReceiptNo}`
-														: "No receipts"}
+													Generated {formatDateTime(item.generatedAt)}
 												</div>
 											</td>
 											<td className="px-3 py-3 align-top">
-												<div>{item.terminalCode}</div>
-												<div className="text-muted-foreground text-xs">{item.branchName}</div>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div>{item.shiftNo}</div>
+												<div>{formatDateTime(item.periodStart)}</div>
 												<div className="text-muted-foreground text-xs">
-													{item.cashierName ?? "-"}
+													to {formatDateTime(item.periodEnd)}
 												</div>
 											</td>
 											<td className="px-3 py-3 align-top">{formatDateTime(item.businessDate)}</td>
 											<td className="px-3 py-3 align-top">
-												<div>{formatDateTime(item.periodStart)}</div>
-												<div className="text-muted-foreground text-xs">
-													{formatDateTime(item.periodEnd)}
-												</div>
+												{item.fromReceiptNo
+													? `${item.fromReceiptNo} → ${item.toReceiptNo}`
+													: "No receipts"}
 											</td>
 											<td className="px-3 py-3 align-top">{item.transactionCount}</td>
 											<td className="px-3 py-3 align-top">
@@ -580,7 +568,7 @@ export default function XReadingPage() {
 								})}
 								{rows.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={11}>
 											No X reading records match current filters.
 										</td>
 									</tr>
@@ -595,26 +583,15 @@ export default function XReadingPage() {
 						<DialogHeader>
 							<DialogTitle>Generate X Reading</DialogTitle>
 							<DialogDescription>
-								Generate a shift reading from source transactions without closing or resetting the
-								business day.
+								Generate a sales activity reading from invoices and related sales movements without
+								closing the sales period.
 							</DialogDescription>
 						</DialogHeader>
-						<div className="mt-3 rounded-lg border bg-amber-50 p-3 text-sm text-amber-900">
-							Sample form is prefilled for Terminal 1. Leave Declared Cash blank to use the
-							system-computed expected cash and avoid a variance.
+						<div className="mt-3 rounded-lg border bg-sky-50 p-3 text-sm text-sky-900">
+							Leave Declared Cash blank to use the system-computed expected cash and avoid a
+							variance.
 						</div>
 						<div className="mt-3 grid gap-4 md:grid-cols-2">
-							<div className="space-y-2">
-								<Label htmlFor="x-terminal-id">Terminal ID</Label>
-								<Input
-									id="x-terminal-id"
-									value={formState.terminalId}
-									onChange={event =>
-										setFormState(prev => ({ ...prev, terminalId: event.target.value }))
-									}
-									placeholder="Terminal ID"
-								/>
-							</div>
 							<div className="space-y-2">
 								<Label htmlFor="x-business-date">Business Date</Label>
 								<Input
@@ -678,10 +655,8 @@ export default function XReadingPage() {
 										<div className="font-medium">{detail.reportNo}</div>
 									</div>
 									<div>
-										<div className="text-muted-foreground text-xs">Terminal / Branch</div>
-										<div className="font-medium">
-											{detail.terminalCode} · {detail.branchName}
-										</div>
+										<div className="text-muted-foreground text-xs">Source</div>
+										<div className="font-medium">Sales invoices and related sales movements</div>
 									</div>
 									<div>
 										<div className="text-muted-foreground text-xs">Receipt Range</div>

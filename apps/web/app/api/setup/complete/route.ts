@@ -13,6 +13,7 @@ const REQUIREMENT_LABELS: Record<RequirementKey, string> = {
 	chartOfAccounts: "Chart of Accounts",
 	taxConfiguration: "Tax Configuration",
 	documentSeries: "Document Series",
+	openingTrialBalance: "Opening Trial Balance",
 	productsServices: "Products & Services",
 	customers: "Customers",
 	usersRoles: "Users & Roles",

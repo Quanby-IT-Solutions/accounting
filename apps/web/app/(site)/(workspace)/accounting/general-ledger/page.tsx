@@ -56,7 +56,6 @@ const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 
 const SOURCE_MODULES = [
-	"accounting-engine",
 	"billing",
 	"collections",
 	"sales",

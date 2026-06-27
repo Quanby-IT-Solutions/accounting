@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto"
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
 import { and, desc, eq, inArray } from "drizzle-orm"
 
@@ -12,7 +11,6 @@ import {
 	journalEntryLines,
 	salesInvoices,
 	salesPayments,
-	users,
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -74,7 +72,11 @@ function encodeMeta(input: { tenderType: TenderType; amountTendered: string; not
 	return JSON.stringify(input)
 }
 
-function decodeMeta(value: string | null): { tenderType?: TenderType; amountTendered?: string; notes?: string } {
+function decodeMeta(value: string | null): {
+	tenderType?: TenderType
+	amountTendered?: string
+	notes?: string
+} {
 	if (!value) return {}
 	try {
 		const parsed = JSON.parse(value)
@@ -90,7 +92,9 @@ export class PaymentsService {
 	private readonly db = createDBClient()
 
 	async list(input: ListPaymentsInput): Promise<PaymentOutput[]> {
-		const filters = [input.salesInvoiceId ? eq(salesPayments.salesInvoiceId, input.salesInvoiceId) : undefined].filter(Boolean)
+		const filters = [
+			input.salesInvoiceId ? eq(salesPayments.salesInvoiceId, input.salesInvoiceId) : undefined,
+		].filter(Boolean)
 		const rows =
 			filters.length > 0
 				? await this.db
@@ -110,7 +114,8 @@ export class PaymentsService {
 			const reconciliationMatches = input.reconciliationStatus
 				? payment.reconciliationStatus === input.reconciliationStatus
 				: true
-			if (!statusMatches || !customerMatches || !tenderMatches || !reconciliationMatches) return false
+			if (!statusMatches || !customerMatches || !tenderMatches || !reconciliationMatches)
+				return false
 			if (!search) return true
 
 			return [
@@ -137,7 +142,9 @@ export class PaymentsService {
 	async create(input: CreatePaymentInput): Promise<PaymentOutput> {
 		const invoice = await this.getInvoice(input.salesInvoiceId)
 		if (["voided", "refunded", "cancelled", "draft"].includes(invoice.status)) {
-			throw new BadRequestException("Payment is blocked for voided, refunded, or locked source documents.")
+			throw new BadRequestException(
+				"Payment is blocked for voided, refunded, or locked source documents."
+			)
 		}
 
 		const tenderType = input.tenderType
@@ -153,7 +160,9 @@ export class PaymentsService {
 		}
 
 		const amountApplied =
-			input.amountApplied !== undefined ? toNumber(input.amountApplied) : Math.min(amountTendered, payableBalance)
+			input.amountApplied !== undefined
+				? toNumber(input.amountApplied)
+				: Math.min(amountTendered, payableBalance)
 		if (amountApplied <= 0.009) {
 			throw new BadRequestException("Applied amount must be greater than zero.")
 		}
@@ -235,8 +244,14 @@ export class PaymentsService {
 		}
 
 		const invoice = await this.getInvoice(original.salesInvoiceId)
-		if (invoice.status === "voided" || invoice.status === "refunded" || invoice.status === "cancelled") {
-			throw new BadRequestException("Cannot reverse a payment for a voided/refunded/cancelled document.")
+		if (
+			invoice.status === "voided" ||
+			invoice.status === "refunded" ||
+			invoice.status === "cancelled"
+		) {
+			throw new BadRequestException(
+				"Cannot reverse a payment for a voided/refunded/cancelled document."
+			)
 		}
 
 		const amount = Math.abs(toNumber(original.amount))
@@ -298,6 +313,7 @@ export class PaymentsService {
 				id: salesInvoices.id,
 				transactionNo: salesInvoices.transactionNo,
 				receiptNo: salesInvoices.receiptNo,
+				invoiceNo: salesInvoices.invoiceNo,
 				customerId: salesInvoices.customerId,
 				balanceDue: salesInvoices.balanceDue,
 				status: salesInvoices.status,
@@ -309,7 +325,11 @@ export class PaymentsService {
 		const invoiceMap = new Map(invoices.map(invoice => [invoice.id, invoice]))
 
 		const customerIds = Array.from(
-			new Set(invoices.map(invoice => invoice.customerId).filter((id): id is number => typeof id === "number"))
+			new Set(
+				invoices
+					.map(invoice => invoice.customerId)
+					.filter((id): id is number => typeof id === "number")
+			)
 		)
 		const customerRows = customerIds.length
 			? await this.db
@@ -321,7 +341,10 @@ export class PaymentsService {
 
 		return rows.map(row => {
 			const invoice = invoiceMap.get(row.salesInvoiceId)
-			if (!invoice) throw new NotFoundException(`Sales invoice #${row.salesInvoiceId} not found for payment ${row.id}.`)
+			if (!invoice)
+				throw new NotFoundException(
+					`Sales invoice #${row.salesInvoiceId} not found for payment ${row.id}.`
+				)
 			const meta = decodeMeta(row.ewalletProvider)
 			const status: PaymentStatus = toNumber(row.amount) < 0 ? "reversed" : "posted"
 			const tenderType =
@@ -329,7 +352,9 @@ export class PaymentsService {
 				(paymentMethodToTenderType(row.paymentMethod as string) satisfies TenderType)
 			const amountApplied = toNumber(row.amount)
 			const amountTendered =
-				meta.amountTendered !== undefined ? toNumber(meta.amountTendered) : Math.max(amountApplied, 0)
+				meta.amountTendered !== undefined
+					? toNumber(meta.amountTendered)
+					: Math.max(amountApplied, 0)
 			const changeAmount = Math.max(round2(amountTendered - Math.max(amountApplied, 0)), 0)
 			const reconciliationStatus = invoice.status === "paid" ? "reconciled" : "pending"
 
@@ -339,8 +364,12 @@ export class PaymentsService {
 				salesInvoiceId: row.salesInvoiceId,
 				saleReference: invoice.transactionNo,
 				receiptNo: invoice.receiptNo,
+				invoiceNo: invoice.invoiceNo,
+				primaryDocumentNo: invoice.invoiceNo ?? invoice.receiptNo,
 				customerId: invoice.customerId,
-				customerName: invoice.customerId ? customerMap.get(invoice.customerId)?.name ?? null : null,
+				customerName: invoice.customerId
+					? (customerMap.get(invoice.customerId)?.name ?? null)
+					: null,
 				tenderType,
 				amountTendered: toMoney(amountTendered),
 				amountApplied: toMoney(amountApplied),
@@ -353,13 +382,17 @@ export class PaymentsService {
 				reconciliationStatus,
 				status,
 				notes: meta.notes ?? null,
-				createdAt: toTimestamp(row.createdAt),
+				createdAt: toTimestamp(row.receivedAt ?? row.createdAt),
 			}
 		})
 	}
 
 	private async applyPaymentToInvoice(tx: any, input: { invoiceId: number; amountDelta: number }) {
-		const [invoice] = await tx.select().from(salesInvoices).where(eq(salesInvoices.id, input.invoiceId)).limit(1)
+		const [invoice] = await tx
+			.select()
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, input.invoiceId))
+			.limit(1)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${input.invoiceId} not found.`)
 
 		const amountPaid = Math.max(round2(toNumber(invoice.amountPaid) + input.amountDelta), 0)
@@ -512,13 +545,21 @@ export class PaymentsService {
 	}
 
 	private async getInvoice(id: number) {
-		const [invoice] = await this.db.select().from(salesInvoices).where(eq(salesInvoices.id, id)).limit(1)
+		const [invoice] = await this.db
+			.select()
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, id))
+			.limit(1)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
 		return invoice
 	}
 
 	private async getPaymentRow(id: number) {
-		const [payment] = await this.db.select().from(salesPayments).where(eq(salesPayments.id, id)).limit(1)
+		const [payment] = await this.db
+			.select()
+			.from(salesPayments)
+			.where(eq(salesPayments.id, id))
+			.limit(1)
 		if (!payment) throw new NotFoundException(`Payment #${id} not found.`)
 		return payment
 	}
