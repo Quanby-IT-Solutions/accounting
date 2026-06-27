@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-properties */
 import { existsSync } from "node:fs"
 import { defineConfig, devices } from "@playwright/test"
 

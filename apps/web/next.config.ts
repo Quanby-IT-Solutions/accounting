@@ -1,9 +1,11 @@
+/* eslint-disable no-restricted-properties */
+import type { NextConfig } from "next"
 import { existsSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { config as loadEnv } from "dotenv"
 
-import type { NextConfig } from "next"
+import { env } from "./env"
 
 loadEnv()
 
@@ -12,8 +14,6 @@ const sharedDbEnvPath = resolve(webAppDir, "../../packages/db/.env")
 if (!process.env.DATABASE_URL && existsSync(sharedDbEnvPath)) {
 	loadEnv({ path: sharedDbEnvPath })
 }
-
-import { env } from "./env"
 
 function resolveBackendApiV1Base() {
 	const rawBase =

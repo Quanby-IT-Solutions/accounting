@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import type { Route } from "next"
 import Link from "next/link"
 import {
 	Calendar03Icon,
@@ -151,7 +152,7 @@ const TASK_PRIORITIES: TaskPriority[] = ["Low", "Medium", "High", "Critical"]
 
 // ─── Default Data ─────────────────────────────────────────────────────────────
 
-export const DEFAULT_WORKFLOW_TEMPLATES: Array<Record<string, unknown>> = [
+const DEFAULT_WORKFLOW_TEMPLATES: Array<Record<string, unknown>> = [
 	{
 		id: "wtpl-001",
 		templateCode: "WTPL-BUDGET-01",
@@ -208,7 +209,7 @@ export const DEFAULT_WORKFLOW_TEMPLATES: Array<Record<string, unknown>> = [
 	},
 ]
 
-export const DEFAULT_WORKFLOW_TASKS: Array<Record<string, unknown>> = [
+const DEFAULT_WORKFLOW_TASKS: Array<Record<string, unknown>> = [
 	{
 		id: "task-001",
 		taskCode: "TASK-2026-0001",
@@ -829,7 +830,7 @@ function TaskPreview({ draft }: { draft: TaskDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
 			<div className="rounded-md border bg-white p-4">
-				<h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-sky-700">
+				<h3 className="mb-3 text-xs font-semibold tracking-widest text-sky-700 uppercase">
 					Task Preview
 				</h3>
 				<dl className="space-y-2">
@@ -886,7 +887,7 @@ function TaskPreview({ draft }: { draft: TaskDraft }) {
 					{draft.notes && (
 						<div className="border-t pt-2">
 							<dt className="text-muted-foreground mb-1">Notes</dt>
-							<dd className="text-muted-foreground italic leading-snug">{draft.notes}</dd>
+							<dd className="text-muted-foreground leading-snug italic">{draft.notes}</dd>
 						</div>
 					)}
 				</dl>
@@ -999,7 +1000,7 @@ function TemplatePreview({ draft }: { draft: TemplateDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
 			<div className="rounded-md border bg-white p-4">
-				<h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-violet-700">
+				<h3 className="mb-3 text-xs font-semibold tracking-widest text-violet-700 uppercase">
 					Template Preview
 				</h3>
 				<dl className="space-y-2">
@@ -1482,7 +1483,7 @@ export default function TaskManagerPage() {
 					{/* Tasks table */}
 					<div className="overflow-x-auto rounded-md border">
 						<table className="w-full text-sm">
-							<thead className="bg-muted/50 text-muted-foreground text-xs uppercase tracking-wide">
+							<thead className="bg-muted/50 text-muted-foreground text-xs tracking-wide uppercase">
 								<tr>
 									<th className="px-4 py-2.5 text-left">Task Code</th>
 									<th className="px-4 py-2.5 text-left">Title</th>
@@ -1514,14 +1515,14 @@ export default function TaskManagerPage() {
 												</td>
 												<td className="px-4 py-3">
 													<div className="flex items-start gap-1.5">
-														<span className="font-medium leading-snug">{task.title}</span>
+														<span className="leading-snug font-medium">{task.title}</span>
 														{overdue && (
-															<span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-rose-700">
+															<span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 uppercase">
 																Overdue
 															</span>
 														)}
 														{task.isDueSoon && !overdue && (
-															<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700">
+															<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 uppercase">
 																Due Soon
 															</span>
 														)}
@@ -1529,7 +1530,7 @@ export default function TaskManagerPage() {
 													{task.relatedModule &&
 														(task.sourceHref ? (
 															<Link
-																href={task.sourceHref}
+																href={task.sourceHref as Route}
 																className="text-muted-foreground hover:text-foreground text-xs underline-offset-2 hover:underline"
 															>
 																{task.relatedModule}
@@ -1655,7 +1656,7 @@ export default function TaskManagerPage() {
 
 					<div className="overflow-x-auto rounded-md border">
 						<table className="w-full text-sm">
-							<thead className="bg-muted/50 text-muted-foreground text-xs uppercase tracking-wide">
+							<thead className="bg-muted/50 text-muted-foreground text-xs tracking-wide uppercase">
 								<tr>
 									<th className="px-4 py-2.5 text-left">Code</th>
 									<th className="px-4 py-2.5 text-left">Template Name</th>

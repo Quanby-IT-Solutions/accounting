@@ -123,7 +123,7 @@ function XReadingPrintCopy({ reading }: { reading: XReading }) {
 					<div>{reading.branchName}</div>
 					<div>Terminal: {reading.terminalCode}</div>
 					<div className="mt-3 text-base font-bold">X-READING</div>
-					<div>Cashier's Accountability / End-of-shift Report</div>
+					<div>Cashier&apos;s Accountability / End-of-shift Report</div>
 				</div>
 
 				<div className="my-4 border-t border-dashed border-slate-300" />

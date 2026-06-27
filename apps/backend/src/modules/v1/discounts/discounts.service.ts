@@ -1,6 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
 import { and, desc, eq, inArray } from "drizzle-orm"
 
+import {
+	type ApproveDiscountInput,
+	type CreateDiscountInput,
+	type ListDiscountsInput,
+	type RejectDiscountInput,
+	type ReverseDiscountInput,
+	type UpdateDiscountInput,
+} from "@repo/contracts/src/modules/v1/discounts/discounts.schema"
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
@@ -17,15 +25,11 @@ import {
 	users,
 } from "@repo/db/schema"
 
-import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import type { V1Outputs } from "@/config/contract-types"
 
 type DiscountOutput = V1Outputs["discounts"]["list"][number]
-type ListDiscountInput = NonNullable<V1Inputs["discounts"]["list"]>
-type CreateDiscountInput = V1Inputs["discounts"]["create"]
-type UpdateDiscountInput = V1Inputs["discounts"]["update"]
-type ApproveDiscountInput = V1Inputs["discounts"]["approve"]
-type RejectDiscountInput = V1Inputs["discounts"]["reject"]
-type ReverseDiscountInput = V1Inputs["discounts"]["reverse"]
+type ListDiscountInput = NonNullable<ListDiscountsInput>
+type RejectDiscountOutput = V1Outputs["discounts"]["reject"]
 
 type DiscountRow = typeof salesDiscounts.$inferSelect
 
@@ -116,7 +120,11 @@ export class DiscountsService {
 	async create(input: CreateDiscountInput): Promise<DiscountOutput> {
 		const invoice = await this.getInvoice(input.salesInvoiceId)
 		this.validateDiscountType(input.discountType)
-		const config = await this.getDiscountConfig(invoice.companyId, input.discountType, input.discountConfigId)
+		const config = await this.getDiscountConfig(
+			invoice.companyId,
+			input.discountType,
+			input.discountConfigId
+		)
 		this.validateStatutory(input.discountType, input.beneficiaryIdNo)
 
 		const computed = this.computeRateAndAmount({
@@ -129,8 +137,15 @@ export class DiscountsService {
 		const requiresApproval = this.requiresApproval(computed.amount, computed.rate, config?.rate)
 		const approvedById = requiresApproval
 			? null
-			: await this.resolveApproverId(input.requestedById ?? invoice.cashierId ?? undefined, invoice.companyId)
-		const vatImpactAmount = this.computeVatImpact(computed.amount, input.discountType, config?.isVatExempt)
+			: await this.resolveApproverId(
+					input.requestedById ?? invoice.cashierId ?? undefined,
+					invoice.companyId
+				)
+		const vatImpactAmount = this.computeVatImpact(
+			computed.amount,
+			input.discountType,
+			config?.isVatExempt
+		)
 
 		const [created] = await this.db
 			.insert(salesDiscounts)
@@ -192,7 +207,10 @@ export class DiscountsService {
 			throw new BadRequestException("Posted discounts are locked from direct edit.")
 		}
 
-		this.validateStatutory(discount.discountType, input.beneficiaryIdNo ?? discount.beneficiaryIdNo ?? undefined)
+		this.validateStatutory(
+			discount.discountType,
+			input.beneficiaryIdNo ?? discount.beneficiaryIdNo ?? undefined
+		)
 
 		const computed = this.computeRateAndAmount({
 			rate: input.rate ?? String(discount.rate),
@@ -273,7 +291,7 @@ export class DiscountsService {
 		return this.get(input.id)
 	}
 
-	async reject(input: RejectDiscountInput) {
+	async reject(input: RejectDiscountInput): Promise<RejectDiscountOutput> {
 		const discount = await this.getDiscountRow(input.id)
 		if (discount.approvedById) {
 			throw new BadRequestException("Only pending discounts can be rejected.")
@@ -369,7 +387,9 @@ export class DiscountsService {
 		const invoiceMap = new Map(invoices.map(invoice => [invoice.id, invoice]))
 
 		const customerIds = Array.from(
-			new Set(invoices.map(row => row.customerId).filter((id): id is number => typeof id === "number"))
+			new Set(
+				invoices.map(row => row.customerId).filter((id): id is number => typeof id === "number")
+			)
 		)
 		const customerRows = customerIds.length
 			? await this.db
@@ -382,7 +402,9 @@ export class DiscountsService {
 		return rows.map(row => {
 			const invoice = invoiceMap.get(row.salesInvoiceId)
 			if (!invoice) {
-				throw new NotFoundException(`Sales invoice #${row.salesInvoiceId} not found for discount ${row.id}.`)
+				throw new NotFoundException(
+					`Sales invoice #${row.salesInvoiceId} not found for discount ${row.id}.`
+				)
 			}
 			const status = this.computeStatus(row)
 			return {
@@ -392,7 +414,9 @@ export class DiscountsService {
 				saleReference: invoice.transactionNo,
 				receiptNo: invoice.receiptNo,
 				customerId: invoice.customerId,
-				customerName: invoice.customerId ? customerMap.get(invoice.customerId)?.name ?? null : null,
+				customerName: invoice.customerId
+					? (customerMap.get(invoice.customerId)?.name ?? null)
+					: null,
 				discountConfigId: row.discountConfigId,
 				discountType: row.discountType,
 				statutoryCategory: QUALIFIED_DISCOUNT_TYPES.has(row.discountType) ? row.discountType : null,
@@ -427,7 +451,9 @@ export class DiscountsService {
 
 	private validateDiscountType(discountType: string) {
 		if (!ALLOWED_DISCOUNT_TYPES.has(discountType)) {
-			throw new BadRequestException("Solo Parent discount is not available in this discount module.")
+			throw new BadRequestException(
+				"Solo Parent discount is not available in this discount module."
+			)
 		}
 	}
 
@@ -483,7 +509,11 @@ export class DiscountsService {
 	}
 
 	private async recalculateInvoiceTotals(tx: any, invoiceId: number) {
-		const [invoice] = await tx.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).limit(1)
+		const [invoice] = await tx
+			.select()
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, invoiceId))
+			.limit(1)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${invoiceId} not found.`)
 
 		const lines = await tx
@@ -502,15 +532,25 @@ export class DiscountsService {
 			throw new BadRequestException("Invoice must have at least one line to apply discounts.")
 		}
 
-			const approvedDiscountRows: { amount: string | number | null; vatImpactAmount: string | number | null }[] =
-				await tx
-				.select({ amount: salesDiscounts.amount, vatImpactAmount: salesDiscounts.vatImpactAmount })
-				.from(salesDiscounts)
-				.where(and(eq(salesDiscounts.salesInvoiceId, invoiceId), eq(salesDiscounts.approvedById, salesDiscounts.approvedById)))
+		const approvedDiscountRows: {
+			amount: string | number | null
+			vatImpactAmount: string | number | null
+		}[] = await tx
+			.select({ amount: salesDiscounts.amount, vatImpactAmount: salesDiscounts.vatImpactAmount })
+			.from(salesDiscounts)
+			.where(
+				and(
+					eq(salesDiscounts.salesInvoiceId, invoiceId),
+					eq(salesDiscounts.approvedById, salesDiscounts.approvedById)
+				)
+			)
 
 		const approvedRows = approvedDiscountRows.filter(row => row.amount !== null)
 		const moduleDiscountTotal = approvedRows.reduce((sum, row) => sum + toNumber(row.amount), 0)
-		const moduleVatImpactTotal = approvedRows.reduce((sum, row) => sum + toNumber(row.vatImpactAmount), 0)
+		const moduleVatImpactTotal = approvedRows.reduce(
+			(sum, row) => sum + toNumber(row.vatImpactAmount),
+			0
+		)
 
 		let gross = 0
 		let lineDiscount = 0
@@ -629,7 +669,12 @@ export class DiscountsService {
 		const [vatAccount] = await tx
 			.select({ id: taxConfigurations.outputVatAccountId })
 			.from(taxConfigurations)
-			.where(and(eq(taxConfigurations.companyId, input.companyId), eq(taxConfigurations.taxType, "vatable")))
+			.where(
+				and(
+					eq(taxConfigurations.companyId, input.companyId),
+					eq(taxConfigurations.taxType, "vatable")
+				)
+			)
 			.limit(1)
 
 		const entryNo = await this.generateJournalEntryNo(tx, input.companyId)
@@ -654,17 +699,47 @@ export class DiscountsService {
 		const lines: Array<{ accountId: number; debit: number; credit: number; memo: string }> = []
 		const settlementAmount = Math.abs(input.discountAmount) + Math.abs(input.vatImpactAmount)
 		if (input.discountAmount >= 0) {
-			lines.push({ accountId: discountAccountId, debit: Math.abs(input.discountAmount), credit: 0, memo: "Discount" })
+			lines.push({
+				accountId: discountAccountId,
+				debit: Math.abs(input.discountAmount),
+				credit: 0,
+				memo: "Discount",
+			})
 			if (vatAccount?.id && Math.abs(input.vatImpactAmount) > 0.009) {
-				lines.push({ accountId: vatAccount.id, debit: Math.abs(input.vatImpactAmount), credit: 0, memo: "VAT impact" })
+				lines.push({
+					accountId: vatAccount.id,
+					debit: Math.abs(input.vatImpactAmount),
+					credit: 0,
+					memo: "VAT impact",
+				})
 			}
-			lines.push({ accountId: settlementAccount.id, debit: 0, credit: settlementAmount, memo: "Sales settlement" })
+			lines.push({
+				accountId: settlementAccount.id,
+				debit: 0,
+				credit: settlementAmount,
+				memo: "Sales settlement",
+			})
 		} else {
-			lines.push({ accountId: settlementAccount.id, debit: settlementAmount, credit: 0, memo: "Sales settlement" })
+			lines.push({
+				accountId: settlementAccount.id,
+				debit: settlementAmount,
+				credit: 0,
+				memo: "Sales settlement",
+			})
 			if (vatAccount?.id && Math.abs(input.vatImpactAmount) > 0.009) {
-				lines.push({ accountId: vatAccount.id, debit: 0, credit: Math.abs(input.vatImpactAmount), memo: "VAT impact reversal" })
+				lines.push({
+					accountId: vatAccount.id,
+					debit: 0,
+					credit: Math.abs(input.vatImpactAmount),
+					memo: "VAT impact reversal",
+				})
 			}
-			lines.push({ accountId: discountAccountId, debit: 0, credit: Math.abs(input.discountAmount), memo: "Discount reversal" })
+			lines.push({
+				accountId: discountAccountId,
+				debit: 0,
+				credit: Math.abs(input.discountAmount),
+				memo: "Discount reversal",
+			})
 		}
 
 		let lineNo = 1
@@ -725,7 +800,11 @@ export class DiscountsService {
 
 	private async resolveApproverId(preferredId: string | undefined, companyId: string) {
 		if (preferredId?.trim()) {
-			const [existing] = await this.db.select({ id: users.id }).from(users).where(eq(users.id, preferredId)).limit(1)
+			const [existing] = await this.db
+				.select({ id: users.id })
+				.from(users)
+				.where(eq(users.id, preferredId))
+				.limit(1)
 			if (existing) return existing.id
 		}
 
@@ -758,7 +837,10 @@ export class DiscountsService {
 			.where(
 				and(
 					eq(discountConfigurations.companyId, companyId),
-					eq(discountConfigurations.discountType, type as typeof discountConfigurations.discountType._.data),
+					eq(
+						discountConfigurations.discountType,
+						type as typeof discountConfigurations.discountType._.data
+					),
 					eq(discountConfigurations.isActive, true)
 				)
 			)
@@ -784,13 +866,21 @@ export class DiscountsService {
 	}
 
 	private async getInvoice(id: number) {
-		const [invoice] = await this.db.select().from(salesInvoices).where(eq(salesInvoices.id, id)).limit(1)
+		const [invoice] = await this.db
+			.select()
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, id))
+			.limit(1)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
 		return invoice
 	}
 
 	private async getDiscountRow(id: number) {
-		const [discount] = await this.db.select().from(salesDiscounts).where(eq(salesDiscounts.id, id)).limit(1)
+		const [discount] = await this.db
+			.select()
+			.from(salesDiscounts)
+			.where(eq(salesDiscounts.id, id))
+			.limit(1)
 		if (!discount) throw new NotFoundException(`Discount #${id} not found.`)
 		return discount
 	}

@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import type { Route } from "next"
 import Link from "next/link"
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import { toast } from "sonner"
@@ -1392,7 +1393,7 @@ export default function BiAnalyticsPage() {
 									variant="outline"
 									className="w-full"
 									nativeButton={false}
-									render={<Link href={metric.href} />}
+									render={<Link href={metric.href as Route} />}
 								>
 									Open Source View
 								</Button>
@@ -1457,7 +1458,7 @@ export default function BiAnalyticsPage() {
 													variant="outline"
 													className="mt-4 w-full"
 													nativeButton={false}
-													render={<Link href={drillDownHref} />}
+													render={<Link href={drillDownHref as Route} />}
 												>
 													Open Source View
 												</Button>
@@ -2164,8 +2165,12 @@ export default function BiAnalyticsPage() {
 														render={
 															<Link
 																href={
-																	signal.drillDown?.href ??
-																	getSignalDrillDownHref(signal.label, fiscalYear, appliedFilters)
+																	(signal.drillDown?.href ??
+																		getSignalDrillDownHref(
+																			signal.label,
+																			fiscalYear,
+																			appliedFilters
+																		)) as Route
 																}
 															/>
 														}

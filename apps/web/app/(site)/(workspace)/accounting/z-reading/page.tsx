@@ -618,8 +618,8 @@ export default function ZReadingPage() {
 							</DialogDescription>
 						</DialogHeader>
 						<div className="mt-3 rounded-lg border bg-amber-50 p-3 text-sm text-amber-900">
-							Sample form is prefilled for Terminal 1 and today's business date. Z Reading is final:
-							it locks the included transactions and prevents another close for the same
+							Sample form is prefilled for Terminal 1 and today&apos;s business date. Z Reading is
+							final: it locks the included transactions and prevents another close for the same
 							terminal/date.
 						</div>
 						<div className="mt-3 grid gap-4 md:grid-cols-2">

@@ -55,16 +55,16 @@ export default function BudgetAllocationsPage() {
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("All")
 
-	if (!financeModule) return null
-
-	const canOpenModule = canAccessAnyCapability(currentRole, [
-		`module.finance_core.${financeModule.slug}`,
-		"workspace.finance_core",
-	])
+	const canOpenModule = financeModule
+		? canAccessAnyCapability(currentRole, [
+				`module.finance_core.${financeModule.slug}`,
+				"workspace.finance_core",
+			])
+		: false
 	const recordsQuery = useFinanceModuleRecordsQuery(
-		financeModule.contractKey,
+		financeModule?.contractKey ?? "budgetProposals",
 		statusFilter === "All" ? {} : { status: statusFilter },
-		canOpenModule && !isSessionLoading
+		Boolean(financeModule) && canOpenModule && !isSessionLoading
 	)
 	const records = recordsQuery.data ?? []
 
@@ -92,17 +92,27 @@ export default function BudgetAllocationsPage() {
 		[records]
 	)
 	const reviewCount = records.filter(record => record.status === "For Review").length
-	const approvedCount = records.filter(record => ["Approved", "Released", "Audited"].includes(record.status)).length
+	const approvedCount = records.filter(record =>
+		["Approved", "Released", "Audited"].includes(record.status)
+	).length
 
-	const breadcrumbs = [
-		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Financial Management", href: "/finance" },
-		{ label: financeModule.title },
-	]
+	const breadcrumbs = financeModule
+		? [
+				{ label: "Dashboard", href: "/dashboard" },
+				{ label: "Financial Management", href: "/finance" },
+				{ label: financeModule.title },
+			]
+		: []
+
+	if (!financeModule) return null
 
 	if (isSessionLoading) {
 		return (
-			<PsmsModulePage title={financeModule.title} description={financeModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={financeModule.title}
+				description={financeModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -110,7 +120,11 @@ export default function BudgetAllocationsPage() {
 
 	if (!canOpenModule) {
 		return (
-			<PsmsModulePage title={financeModule.title} description={financeModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={financeModule.title}
+				description={financeModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to this finance page.
 				</div>
@@ -132,31 +146,61 @@ export default function BudgetAllocationsPage() {
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					<ModuleMetricCard label="Records" value={records.length} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} />
-					<ModuleMetricCard label="For Review" value={reviewCount} icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />} />
-					<ModuleMetricCard label="Approved+" value={approvedCount} icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />} />
-					<ModuleMetricCard label="Total Amount" value={formatCurrency(totalAmount)} icon={<HugeiconsIcon icon={File01Icon} className="size-5" />} />
+					<ModuleMetricCard
+						label="Records"
+						value={records.length}
+						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
+					/>
+					<ModuleMetricCard
+						label="For Review"
+						value={reviewCount}
+						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
+					/>
+					<ModuleMetricCard
+						label="Approved+"
+						value={approvedCount}
+						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
+					/>
+					<ModuleMetricCard
+						label="Total Amount"
+						value={formatCurrency(totalAmount)}
+						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
+					/>
 				</div>
 
 				<div className="rounded-lg border bg-white p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex flex-wrap gap-2">
 							{FINANCE_STATUSES.map(status => (
-								<Button key={status} type="button" variant={statusFilter === status ? "default" : "outline"} size="sm" onClick={() => setStatusFilter(status)}>
+								<Button
+									key={status}
+									type="button"
+									variant={statusFilter === status ? "default" : "outline"}
+									size="sm"
+									onClick={() => setStatusFilter(status)}
+								>
 									{status}
 								</Button>
 							))}
 						</div>
 						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
-							<Input value={search} onChange={event => setSearch(event.target.value)} placeholder={`Search ${financeModule.title.toLowerCase()}`} className="pl-9" />
+							<HugeiconsIcon
+								icon={Search01Icon}
+								className="text-muted-foreground absolute top-2.5 left-3 size-4"
+							/>
+							<Input
+								value={search}
+								onChange={event => setSearch(event.target.value)}
+								placeholder={`Search ${financeModule.title.toLowerCase()}`}
+								className="pl-9"
+							/>
 						</div>
 					</div>
 
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-[980px] text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Reference</th>
 									<th className="px-3 py-2 font-semibold">Title</th>
 									<th className="px-3 py-2 font-semibold">Department</th>
@@ -168,20 +212,41 @@ export default function BudgetAllocationsPage() {
 							</thead>
 							<tbody>
 								{recordsQuery.isLoading ? (
-									<tr><td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>Loading records...</td></tr>
-								) : filteredRecords.length === 0 ? (
-									<tr><td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>No records match the current filters.</td></tr>
-								) : filteredRecords.map(record => (
-									<tr key={record.id} className="border-b last:border-0">
-										<td className="px-3 py-3 align-top font-medium">{record.referenceNo}</td>
-										<td className="px-3 py-3 align-top">{record.title}</td>
-										<td className="px-3 py-3 align-top">{record.department}</td>
-										<td className="px-3 py-3 align-top"><div>{record.sourceDocumentType ?? "-"}</div><div className="text-muted-foreground text-xs">{record.sourceDocumentNo ?? "No source reference"}</div></td>
-										<td className="px-3 py-3 align-top">{formatCurrency(record.totalAmount)}</td>
-										<td className="px-3 py-3 align-top"><span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(record.status)}`}>{record.status}</span></td>
-										<td className="px-3 py-3 align-top">{formatDateTime(record.updatedAt)}</td>
+									<tr>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>
+											Loading records...
+										</td>
 									</tr>
-								))}
+								) : filteredRecords.length === 0 ? (
+									<tr>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>
+											No records match the current filters.
+										</td>
+									</tr>
+								) : (
+									filteredRecords.map(record => (
+										<tr key={record.id} className="border-b last:border-0">
+											<td className="px-3 py-3 align-top font-medium">{record.referenceNo}</td>
+											<td className="px-3 py-3 align-top">{record.title}</td>
+											<td className="px-3 py-3 align-top">{record.department}</td>
+											<td className="px-3 py-3 align-top">
+												<div>{record.sourceDocumentType ?? "-"}</div>
+												<div className="text-muted-foreground text-xs">
+													{record.sourceDocumentNo ?? "No source reference"}
+												</div>
+											</td>
+											<td className="px-3 py-3 align-top">{formatCurrency(record.totalAmount)}</td>
+											<td className="px-3 py-3 align-top">
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(record.status)}`}
+												>
+													{record.status}
+												</span>
+											</td>
+											<td className="px-3 py-3 align-top">{formatDateTime(record.updatedAt)}</td>
+										</tr>
+									))
+								)}
 							</tbody>
 						</table>
 					</div>

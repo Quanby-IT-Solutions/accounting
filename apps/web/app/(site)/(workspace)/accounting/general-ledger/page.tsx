@@ -50,7 +50,7 @@ import {
 	type GlAccountLedgerInput,
 } from "@/features/general-ledger/api/use-general-ledger"
 
-import { CHART_OF_ACCOUNT_RECORDS } from "../chart-of-accounts/page"
+import { CHART_OF_ACCOUNT_RECORDS } from "../chart-of-accounts/chart-of-account-records"
 
 const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)

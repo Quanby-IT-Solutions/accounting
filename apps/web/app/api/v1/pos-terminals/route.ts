@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -14,7 +14,9 @@ function rows<T extends QueryRow>(result: unknown): T[] {
 	return []
 }
 
-async function getSessionFromRequest(request: NextRequest): Promise<{ user: { id: string } } | null> {
+async function getSessionFromRequest(
+	request: NextRequest
+): Promise<{ user: { id: string } } | null> {
 	try {
 		const cookie = request.headers.get("cookie") ?? ""
 		const res = await fetch(`${getAuthUrl()}/get-session`, {
@@ -33,9 +35,7 @@ async function getSessionFromRequest(request: NextRequest): Promise<{ user: { id
 async function getCompanyId(db: ReturnType<typeof createDBClient>, userId: string) {
 	return (
 		rows<{ id: string }>(
-			await db.execute(
-				sql`SELECT company_id AS id FROM users WHERE id = ${userId} LIMIT 1`
-			)
+			await db.execute(sql`SELECT company_id AS id FROM users WHERE id = ${userId} LIMIT 1`)
 		)[0]?.id ?? null
 	)
 }
@@ -48,10 +48,10 @@ const STATUS_FROM_DB: Record<string, string> = {
 }
 
 const STATUS_TO_DB: Record<string, string> = {
-	Active: "active",
-	Draft: "draft",
+	"Active": "active",
+	"Draft": "draft",
 	"For Review": "for_review",
-	Archived: "archived",
+	"Archived": "archived",
 }
 
 function onlineStatusFromDB(isOnline: boolean, status: string): string {
@@ -62,8 +62,7 @@ function onlineStatusFromDB(isOnline: boolean, status: string): string {
 
 export async function GET(request: NextRequest) {
 	const session = await getSessionFromRequest(request)
-	if (!session)
-		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
+	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
 		const db = createDBClient()
@@ -160,6 +159,8 @@ export async function GET(request: NextRequest) {
 		)
 
 		const pad = (n: number) => String(n).padStart(6, "0")
+		const isDefined = <T>(value: T | null | undefined): value is T =>
+			value !== null && value !== undefined
 
 		const records = dbRows.map((row, index) => {
 			// Prefer document_series as source of truth; fall back to legacy pos_terminals fields.
@@ -167,12 +168,12 @@ export async function GET(request: NextRequest) {
 			const sStart = row.seriesStartNo ?? row.sequenceStart
 			const sEnd = row.seriesEndNo ?? row.sequenceEnd
 			const sNext = row.seriesNextNo ?? row.sequenceNext
-			const exhausted = sNext != null && sEnd != null && sNext > sEnd
+			const exhausted = isDefined(sNext) && isDefined(sEnd) && sNext > sEnd
 			const nearlyExhausted =
 				!exhausted &&
-				sNext != null &&
-				sEnd != null &&
-				sStart != null &&
+				isDefined(sNext) &&
+				isDefined(sEnd) &&
+				isDefined(sStart) &&
 				sEnd - sNext < Math.max(1, Math.round((sEnd - sStart) * 0.1))
 
 			return {
@@ -190,12 +191,12 @@ export async function GET(request: NextRequest) {
 				softwareVersion: row.softwareVersion,
 				// Legacy fields (kept for backward compatibility with POST body round-trip)
 				sequencePrefix: row.sequencePrefix ?? "",
-				sequenceStart: row.sequenceStart != null ? String(row.sequenceStart) : "",
-				sequenceEnd: row.sequenceEnd != null ? String(row.sequenceEnd) : "",
-				sequenceNext: row.sequenceNext != null ? String(row.sequenceNext) : "",
+				sequenceStart: isDefined(row.sequenceStart) ? String(row.sequenceStart) : "",
+				sequenceEnd: isDefined(row.sequenceEnd) ? String(row.sequenceEnd) : "",
+				sequenceNext: isDefined(row.sequenceNext) ? String(row.sequenceNext) : "",
 				// Invoice series display (precomputed for the table column)
 				invoiceSeries:
-					pfx != null && sStart != null && sEnd != null && sNext != null
+					isDefined(pfx) && isDefined(sStart) && isDefined(sEnd) && isDefined(sNext)
 						? `${pfx} ${pad(sStart)}-${pad(sEnd)}, next ${pad(sNext)}`
 						: "-",
 				invoiceSeriesExhausted: exhausted,
@@ -228,8 +229,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
 	const session = await getSessionFromRequest(request)
-	if (!session)
-		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
+	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
 		const db = createDBClient()
@@ -333,16 +333,14 @@ export async function POST(request: NextRequest) {
 			const terminalId =
 				mode === "edit" && id
 					? Number(id)
-					: (
-							rows<{ id: number }>(
-								await db.execute(sql`
+					: (rows<{ id: number }>(
+							await db.execute(sql`
 									SELECT id FROM pos_terminals
 									WHERE terminal_code = ${String(body.terminalCode ?? "")}
 									  AND branch_id    = ${branchId}
 									LIMIT 1
 								`)
-							)[0]?.id ?? null
-						)
+						)[0]?.id ?? null)
 
 			if (terminalId) {
 				await db.execute(sql`
@@ -384,9 +382,6 @@ export async function POST(request: NextRequest) {
 				{ status: 409 }
 			)
 		}
-		return NextResponse.json(
-			{ message: msg || "Unable to save terminal." },
-			{ status: 500 }
-		)
+		return NextResponse.json({ message: msg || "Unable to save terminal." }, { status: 500 })
 	}
 }

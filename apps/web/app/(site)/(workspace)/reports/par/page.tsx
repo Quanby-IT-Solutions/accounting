@@ -73,7 +73,7 @@ export default function ParReportPage() {
 	const rows = useMemo(
 		() =>
 			(reportConfig.initialRows ?? []).map((row, index) => ({
-				id: "PAR-2026-" + String(index + 1).padStart(4, "0"),
+				id: `PAR-2026-${  String(index + 1).padStart(4, "0")}`,
 				values: row.values,
 				status: row.status ?? "Draft",
 				note: row.note ?? "",
@@ -102,7 +102,7 @@ export default function ParReportPage() {
 		)
 	}
 
-	if (!canAccessRouteUrl(role, "/reports/" + reportCode)) {
+	if (!canAccessRouteUrl(role, `/reports/${  reportCode}`)) {
 		return (
 			<PsmsModulePage title={reportConfig.title} description={reportConfig.description}>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
@@ -143,7 +143,7 @@ export default function ParReportPage() {
 						</div>
 						<div className="relative w-full md:max-w-sm">
 							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
-							<Input value={search} onChange={event => setSearch(event.target.value)} placeholder={"Search " + reportConfig.reportCode + " records"} className="pl-9" />
+							<Input value={search} onChange={event => setSearch(event.target.value)} placeholder={`Search ${  reportConfig.reportCode  } records`} className="pl-9" />
 						</div>
 					</div>
 
@@ -168,7 +168,7 @@ export default function ParReportPage() {
 										{reportConfig.fields.slice(0, 4).map(field => (
 											<td key={field.id} className="px-3 py-3 align-top">{row.values[field.id] || "-"}</td>
 										))}
-										<td className="px-3 py-3 align-top"><span className={"inline-flex rounded-full px-2 py-1 text-xs font-medium " + getStatusChipClass(row.status)}>{row.status}</span></td>
+										<td className="px-3 py-3 align-top"><span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${  getStatusChipClass(row.status)}`}>{row.status}</span></td>
 										<td className="px-3 py-3 align-top">{row.updatedAt}</td>
 									</tr>
 								))}

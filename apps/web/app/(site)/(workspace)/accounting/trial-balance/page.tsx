@@ -17,7 +17,11 @@ import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import { ACCOUNTING_MODULES, getAccountingCategorySlug, type AccountingColumnFormat } from "@/features/accounting-fmis/accounting-modules"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingCategorySlug,
+	type AccountingColumnFormat,
+} from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
@@ -79,52 +83,64 @@ export default function TrialBalancePage() {
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState("All")
 
-	if (!accountingModule) {
-		return null
-	}
-
-	const breadcrumbs = [
-		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby POS + Accounting", href: "/accounting" },
-		{
-			label: accountingModule.category,
-			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
-		},
-		{ label: accountingModule.shortTitle },
-	]
-
 	const visibleRows = useMemo(() => {
+		if (!accountingModule) return []
 		const query = search.trim().toLowerCase()
 		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch = query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
+			const matchesSearch =
+				query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
 			const matchesStatus = statusFilter === "All" || row.status === statusFilter
 			return matchesSearch && matchesStatus
 		})
 	}, [search, statusFilter])
 
-	const metricValues = useMemo(
-		() =>
-			accountingModule.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = accountingModule.defaultRows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
+	const metricValues = useMemo(() => {
+		if (!accountingModule) return []
+		return accountingModule.metrics.slice(0, 4).map(metric => {
+			if (metric.kind === "sum" && metric.field) {
+				const field = metric.field
+				const value = accountingModule.defaultRows.reduce(
+					(total, row) => total + parseNumeric(row[field]),
+					0
+				)
+				return { ...metric, value }
+			}
 
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = accountingModule.defaultRows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
+			if (metric.kind === "status" && metric.statuses) {
+				const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
+				const value = accountingModule.defaultRows.filter(row =>
+					allowed.has(row.status.toLowerCase())
+				).length
+				return { ...metric, value }
+			}
 
-				return { ...metric, value: accountingModule.defaultRows.length }
-			}),
-		[]
-	)
+			return { ...metric, value: accountingModule.defaultRows.length }
+		})
+	}, [])
+
+	const breadcrumbs = accountingModule
+		? [
+				{ label: "Dashboard", href: "/dashboard" },
+				{ label: "Quanby POS + Accounting", href: "/accounting" },
+				{
+					label: accountingModule.category,
+					href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
+				},
+				{ label: accountingModule.shortTitle },
+			]
+		: []
+
+	if (!accountingModule) {
+		return null
+	}
 
 	if (isPending) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
@@ -132,7 +148,11 @@ export default function TrialBalancePage() {
 
 	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
 		return (
-			<PsmsModulePage title={accountingModule.title} description={accountingModule.description} breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
 				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
@@ -161,7 +181,13 @@ export default function TrialBalancePage() {
 							value={formatMetricValue(metric.value, metric.format)}
 							icon={
 								<HugeiconsIcon
-									icon={index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon}
+									icon={
+										index === 0
+											? File01Icon
+											: index === 1
+												? CheckmarkCircle02Icon
+												: TimeQuarterPassIcon
+									}
 									className="size-5"
 								/>
 							}
@@ -185,7 +211,10 @@ export default function TrialBalancePage() {
 							))}
 						</div>
 						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon icon={Search01Icon} className="text-muted-foreground absolute top-2.5 left-3 size-4" />
+							<HugeiconsIcon
+								icon={Search01Icon}
+								className="text-muted-foreground absolute top-2.5 left-3 size-4"
+							/>
 							<Input
 								value={search}
 								onChange={event => setSearch(event.target.value)}
@@ -198,7 +227,7 @@ export default function TrialBalancePage() {
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-[880px] text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									{accountingModule.columns.map(column => (
 										<th key={column.key} className="px-3 py-2 font-semibold">
 											{column.label}
@@ -212,14 +241,20 @@ export default function TrialBalancePage() {
 									<tr key={row.id} className="border-b last:border-0">
 										{accountingModule.columns.map(column => (
 											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">{formatCellValue(row[column.key], column.format)}</div>
+												<div className="font-medium">
+													{formatCellValue(row[column.key], column.format)}
+												</div>
 												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">{formatCellValue(row[column.subKey])}</div>
+													<div className="text-muted-foreground text-xs">
+														{formatCellValue(row[column.subKey])}
+													</div>
 												) : null}
 											</td>
 										))}
 										<td className="px-3 py-3 align-top">
-											<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}>
+											<span
+												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
+											>
 												{row.status}
 											</span>
 										</td>
@@ -227,7 +262,10 @@ export default function TrialBalancePage() {
 								))}
 								{visibleRows.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={accountingModule.columns.length + 1}>
+										<td
+											className="text-muted-foreground px-3 py-8 text-center"
+											colSpan={accountingModule.columns.length + 1}
+										>
 											No records match the current filters.
 										</td>
 									</tr>
@@ -245,10 +283,12 @@ export default function TrialBalancePage() {
 								<Link
 									key={link.href}
 									href={link.href as Route}
-									className="rounded-md border p-3 text-sm transition hover:bg-muted/60"
+									className="hover:bg-muted/60 rounded-md border p-3 text-sm transition"
 								>
 									<div className="font-medium">{link.label}</div>
-									{link.note ? <div className="text-muted-foreground mt-1 text-xs">{link.note}</div> : null}
+									{link.note ? (
+										<div className="text-muted-foreground mt-1 text-xs">{link.note}</div>
+									) : null}
 								</Link>
 							))}
 						</div>

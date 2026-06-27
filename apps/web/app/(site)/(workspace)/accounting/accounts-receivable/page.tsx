@@ -6,7 +6,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { authClient } from "@/services/better-auth/auth-client"
 import {
 	useArAgingSummaryQuery,
 	useArCreditMemosQuery,
@@ -19,7 +19,7 @@ import {
 	type ArInvoice,
 	type ArInvoiceStatus,
 } from "@/features/accounts-receivable/api/use-accounts-receivable"
-import { authClient } from "@/services/better-auth/auth-client"
+import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
 const STATUSES: Array<"All" | ArInvoiceStatus> = [
 	"All",
@@ -149,7 +149,10 @@ export default function AccountsReceivablePage() {
 			totalInvoices: invoices.length,
 			totalReceivable: invoices.reduce((sum, invoice) => sum + parseMoney(invoice.balance), 0),
 			totalCollected: invoices.reduce((sum, invoice) => sum + parseMoney(invoice.amountPaid), 0),
-			totalCredited: invoices.reduce((sum, invoice) => sum + parseMoney(invoice.creditMemoAmount), 0),
+			totalCredited: invoices.reduce(
+				(sum, invoice) => sum + parseMoney(invoice.creditMemoAmount),
+				0
+			),
 			overdueCount: invoices.filter(invoice => invoice.status === "Overdue").length,
 		}
 	}, [invoices])
@@ -213,7 +216,7 @@ export default function AccountsReceivablePage() {
 		}
 
 		try {
-			if (invoiceForm.id != null) {
+			if (invoiceForm.id !== null) {
 				await updateInvoice.mutateAsync({ id: invoiceForm.id, ...payload })
 			} else {
 				await createInvoice.mutateAsync(payload)
@@ -304,77 +307,230 @@ export default function AccountsReceivablePage() {
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-5">
-					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">AR Invoices</div><div className="mt-1 text-lg font-semibold">{metrics.totalInvoices}</div></div>
-					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">Open Balance</div><div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalReceivable)}</div></div>
-					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">Collected</div><div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalCollected)}</div></div>
-					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">Credit Memos</div><div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalCredited)}</div></div>
-					<div className="rounded-lg border bg-white p-4"><div className="text-xs text-muted-foreground">Overdue Accounts</div><div className="mt-1 text-lg font-semibold">{metrics.overdueCount}</div></div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">AR Invoices</div>
+						<div className="mt-1 text-lg font-semibold">{metrics.totalInvoices}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Open Balance</div>
+						<div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalReceivable)}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Collected</div>
+						<div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalCollected)}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Credit Memos</div>
+						<div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalCredited)}</div>
+					</div>
+					<div className="rounded-lg border bg-white p-4">
+						<div className="text-muted-foreground text-xs">Overdue Accounts</div>
+						<div className="mt-1 text-lg font-semibold">{metrics.overdueCount}</div>
+					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4 space-y-3">
+				<div className="space-y-3 rounded-lg border bg-white p-4">
 					<div className="flex flex-wrap gap-2">
 						{STATUSES.map(status => (
-							<Button key={status} size="sm" variant={activeStatus === status ? "default" : "outline"} onClick={() => setActiveStatus(status)}>
+							<Button
+								key={status}
+								size="sm"
+								variant={activeStatus === status ? "default" : "outline"}
+								onClick={() => setActiveStatus(status)}
+							>
 								{status}
 							</Button>
 						))}
 					</div>
-					<Input placeholder="Search invoice no, customer, terms, or status" value={search} onChange={event => setSearch(event.target.value)} />
+					<Input
+						placeholder="Search invoice no, customer, terms, or status"
+						value={search}
+						onChange={event => setSearch(event.target.value)}
+					/>
 				</div>
 
 				<div className="grid gap-4 lg:grid-cols-3">
-					<div className="rounded-lg border bg-white p-4 space-y-2">
+					<div className="space-y-2 rounded-lg border bg-white p-4">
 						<div className="font-semibold">Create / Edit AR Invoice</div>
-						<Input placeholder="Customer ID" value={invoiceForm.customerId} onChange={event => setInvoiceForm(prev => ({ ...prev, customerId: event.target.value }))} />
-						<Input placeholder="Customer name" value={invoiceForm.customerName} onChange={event => setInvoiceForm(prev => ({ ...prev, customerName: event.target.value }))} />
+						<Input
+							placeholder="Customer ID"
+							value={invoiceForm.customerId}
+							onChange={event =>
+								setInvoiceForm(prev => ({ ...prev, customerId: event.target.value }))
+							}
+						/>
+						<Input
+							placeholder="Customer name"
+							value={invoiceForm.customerName}
+							onChange={event =>
+								setInvoiceForm(prev => ({ ...prev, customerName: event.target.value }))
+							}
+						/>
 						<div className="grid gap-2 md:grid-cols-2">
-							<Input type="date" value={invoiceForm.invoiceDate} onChange={event => setInvoiceForm(prev => ({ ...prev, invoiceDate: event.target.value }))} />
-							<Input type="date" value={invoiceForm.dueDate} onChange={event => setInvoiceForm(prev => ({ ...prev, dueDate: event.target.value }))} />
+							<Input
+								type="date"
+								value={invoiceForm.invoiceDate}
+								onChange={event =>
+									setInvoiceForm(prev => ({ ...prev, invoiceDate: event.target.value }))
+								}
+							/>
+							<Input
+								type="date"
+								value={invoiceForm.dueDate}
+								onChange={event =>
+									setInvoiceForm(prev => ({ ...prev, dueDate: event.target.value }))
+								}
+							/>
 						</div>
-						<Input placeholder="Payment terms" value={invoiceForm.paymentTerms} onChange={event => setInvoiceForm(prev => ({ ...prev, paymentTerms: event.target.value }))} />
-						<Input placeholder="Line description" value={invoiceForm.description} onChange={event => setInvoiceForm(prev => ({ ...prev, description: event.target.value }))} />
+						<Input
+							placeholder="Payment terms"
+							value={invoiceForm.paymentTerms}
+							onChange={event =>
+								setInvoiceForm(prev => ({ ...prev, paymentTerms: event.target.value }))
+							}
+						/>
+						<Input
+							placeholder="Line description"
+							value={invoiceForm.description}
+							onChange={event =>
+								setInvoiceForm(prev => ({ ...prev, description: event.target.value }))
+							}
+						/>
 						<div className="grid gap-2 md:grid-cols-2">
-							<Input placeholder="Quantity" value={invoiceForm.quantity} onChange={event => setInvoiceForm(prev => ({ ...prev, quantity: event.target.value }))} />
-							<Input placeholder="Unit price" value={invoiceForm.unitPrice} onChange={event => setInvoiceForm(prev => ({ ...prev, unitPrice: event.target.value }))} />
+							<Input
+								placeholder="Quantity"
+								value={invoiceForm.quantity}
+								onChange={event =>
+									setInvoiceForm(prev => ({ ...prev, quantity: event.target.value }))
+								}
+							/>
+							<Input
+								placeholder="Unit price"
+								value={invoiceForm.unitPrice}
+								onChange={event =>
+									setInvoiceForm(prev => ({ ...prev, unitPrice: event.target.value }))
+								}
+							/>
 						</div>
-						<Input placeholder="Notes" value={invoiceForm.notes} onChange={event => setInvoiceForm(prev => ({ ...prev, notes: event.target.value }))} />
+						<Input
+							placeholder="Notes"
+							value={invoiceForm.notes}
+							onChange={event => setInvoiceForm(prev => ({ ...prev, notes: event.target.value }))}
+						/>
 						{invoiceError ? <p className="text-sm text-rose-600">{invoiceError}</p> : null}
 						<div className="flex gap-2">
-							<Button type="button" onClick={saveInvoice} disabled={createInvoice.isPending || updateInvoice.isPending}>
-								{invoiceForm.id != null ? "Update Invoice" : "Create Invoice"}
+							<Button
+								type="button"
+								onClick={saveInvoice}
+								disabled={createInvoice.isPending || updateInvoice.isPending}
+							>
+								{invoiceForm.id !== null ? "Update Invoice" : "Create Invoice"}
 							</Button>
-							<Button type="button" variant="outline" onClick={() => setInvoiceForm(EMPTY_INVOICE_FORM)}>Reset</Button>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => setInvoiceForm(EMPTY_INVOICE_FORM)}
+							>
+								Reset
+							</Button>
 						</div>
 					</div>
 
-					<div className="rounded-lg border bg-white p-4 space-y-2">
+					<div className="space-y-2 rounded-lg border bg-white p-4">
 						<div className="font-semibold">Record Collection</div>
-						<Input placeholder="Invoice ID" value={paymentForm.invoiceId} onChange={event => setPaymentForm(prev => ({ ...prev, invoiceId: event.target.value }))} />
-						<Input type="date" value={paymentForm.paymentDate} onChange={event => setPaymentForm(prev => ({ ...prev, paymentDate: event.target.value }))} />
-						<Input placeholder="Amount" value={paymentForm.amountPaid} onChange={event => setPaymentForm(prev => ({ ...prev, amountPaid: event.target.value }))} />
-						<Input placeholder="Payment method (Cash, Check, Bank Transfer, ADA, Electronic)" value={paymentForm.paymentMethod} onChange={event => setPaymentForm(prev => ({ ...prev, paymentMethod: event.target.value as PaymentFormState["paymentMethod"] }))} />
-						<Input placeholder="Receipt no (optional)" value={paymentForm.receiptNo} onChange={event => setPaymentForm(prev => ({ ...prev, receiptNo: event.target.value }))} />
+						<Input
+							placeholder="Invoice ID"
+							value={paymentForm.invoiceId}
+							onChange={event =>
+								setPaymentForm(prev => ({ ...prev, invoiceId: event.target.value }))
+							}
+						/>
+						<Input
+							type="date"
+							value={paymentForm.paymentDate}
+							onChange={event =>
+								setPaymentForm(prev => ({ ...prev, paymentDate: event.target.value }))
+							}
+						/>
+						<Input
+							placeholder="Amount"
+							value={paymentForm.amountPaid}
+							onChange={event =>
+								setPaymentForm(prev => ({ ...prev, amountPaid: event.target.value }))
+							}
+						/>
+						<Input
+							placeholder="Payment method (Cash, Check, Bank Transfer, ADA, Electronic)"
+							value={paymentForm.paymentMethod}
+							onChange={event =>
+								setPaymentForm(prev => ({
+									...prev,
+									paymentMethod: event.target.value as PaymentFormState["paymentMethod"],
+								}))
+							}
+						/>
+						<Input
+							placeholder="Receipt no (optional)"
+							value={paymentForm.receiptNo}
+							onChange={event =>
+								setPaymentForm(prev => ({ ...prev, receiptNo: event.target.value }))
+							}
+						/>
 						{paymentError ? <p className="text-sm text-rose-600">{paymentError}</p> : null}
-						<Button type="button" onClick={submitPayment} disabled={recordPayment.isPending}>Record Collection</Button>
+						<Button type="button" onClick={submitPayment} disabled={recordPayment.isPending}>
+							Record Collection
+						</Button>
 					</div>
 
-					<div className="rounded-lg border bg-white p-4 space-y-2">
+					<div className="space-y-2 rounded-lg border bg-white p-4">
 						<div className="font-semibold">Create Credit Memo</div>
-						<Input placeholder="Invoice ID" value={creditMemoForm.invoiceId} onChange={event => setCreditMemoForm(prev => ({ ...prev, invoiceId: event.target.value }))} />
-						<Input type="date" value={creditMemoForm.memoDate} onChange={event => setCreditMemoForm(prev => ({ ...prev, memoDate: event.target.value }))} />
-						<Input placeholder="Amount" value={creditMemoForm.amount} onChange={event => setCreditMemoForm(prev => ({ ...prev, amount: event.target.value }))} />
-						<Input placeholder="Reason" value={creditMemoForm.reason} onChange={event => setCreditMemoForm(prev => ({ ...prev, reason: event.target.value }))} />
-						<Input placeholder="Notes" value={creditMemoForm.notes} onChange={event => setCreditMemoForm(prev => ({ ...prev, notes: event.target.value }))} />
+						<Input
+							placeholder="Invoice ID"
+							value={creditMemoForm.invoiceId}
+							onChange={event =>
+								setCreditMemoForm(prev => ({ ...prev, invoiceId: event.target.value }))
+							}
+						/>
+						<Input
+							type="date"
+							value={creditMemoForm.memoDate}
+							onChange={event =>
+								setCreditMemoForm(prev => ({ ...prev, memoDate: event.target.value }))
+							}
+						/>
+						<Input
+							placeholder="Amount"
+							value={creditMemoForm.amount}
+							onChange={event =>
+								setCreditMemoForm(prev => ({ ...prev, amount: event.target.value }))
+							}
+						/>
+						<Input
+							placeholder="Reason"
+							value={creditMemoForm.reason}
+							onChange={event =>
+								setCreditMemoForm(prev => ({ ...prev, reason: event.target.value }))
+							}
+						/>
+						<Input
+							placeholder="Notes"
+							value={creditMemoForm.notes}
+							onChange={event =>
+								setCreditMemoForm(prev => ({ ...prev, notes: event.target.value }))
+							}
+						/>
 						{creditMemoError ? <p className="text-sm text-rose-600">{creditMemoError}</p> : null}
-						<Button type="button" onClick={submitCreditMemo} disabled={createCreditMemo.isPending}>Apply Credit Memo</Button>
+						<Button type="button" onClick={submitCreditMemo} disabled={createCreditMemo.isPending}>
+							Apply Credit Memo
+						</Button>
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4 overflow-x-auto">
+				<div className="overflow-x-auto rounded-lg border bg-white p-4">
 					<div className="mb-2 font-semibold">AR Invoices</div>
 					<table className="w-full min-w-7xl text-sm">
 						<thead>
-							<tr className="border-b bg-muted/60 text-left">
+							<tr className="bg-muted/60 border-b text-left">
 								<th className="px-3 py-2 font-semibold">Invoice</th>
 								<th className="px-3 py-2 font-semibold">Customer</th>
 								<th className="px-3 py-2 font-semibold">Invoice / Due</th>
@@ -391,37 +547,69 @@ export default function AccountsReceivablePage() {
 						<tbody>
 							{invoices.map(invoice => (
 								<tr key={invoice.id} className="border-b last:border-0">
-									<td className="px-3 py-3 align-top"><div className="font-medium">{invoice.invoiceNo}</div><div className="text-xs text-muted-foreground">ID #{invoice.id}</div></td>
-									<td className="px-3 py-3 align-top"><div>{invoice.memberCustomerName}</div><div className="text-xs text-muted-foreground">Customer #{invoice.customerId ?? "-"}</div></td>
-									<td className="px-3 py-3 align-top">{toDateOnly(invoice.invoiceDate ?? "")} / {toDateOnly(invoice.dueDate ?? "")}</td>
+									<td className="px-3 py-3 align-top">
+										<div className="font-medium">{invoice.invoiceNo}</div>
+										<div className="text-muted-foreground text-xs">ID #{invoice.id}</div>
+									</td>
+									<td className="px-3 py-3 align-top">
+										<div>{invoice.memberCustomerName}</div>
+										<div className="text-muted-foreground text-xs">
+											Customer #{invoice.customerId ?? "-"}
+										</div>
+									</td>
+									<td className="px-3 py-3 align-top">
+										{toDateOnly(invoice.invoiceDate ?? "")} / {toDateOnly(invoice.dueDate ?? "")}
+									</td>
 									<td className="px-3 py-3 align-top">{invoice.paymentTerms ?? "-"}</td>
 									<td className="px-3 py-3 align-top">{formatPhp(invoice.totalAmount)}</td>
 									<td className="px-3 py-3 align-top">{formatPhp(invoice.amountPaid)}</td>
 									<td className="px-3 py-3 align-top">{formatPhp(invoice.creditMemoAmount)}</td>
 									<td className="px-3 py-3 align-top">{formatPhp(invoice.balance)}</td>
 									<td className="px-3 py-3 align-top">{invoice.agingBucket}</td>
-									<td className="px-3 py-3 align-top"><Badge variant="outline">{invoice.status}</Badge></td>
+									<td className="px-3 py-3 align-top">
+										<Badge variant="outline">{invoice.status}</Badge>
+									</td>
 									<td className="px-3 py-3 align-top">
 										<div className="flex flex-wrap gap-1">
-											<Button size="sm" variant="outline" onClick={() => prepareEditInvoice(invoice)}>Edit</Button>
+											<Button
+												size="sm"
+												variant="outline"
+												onClick={() => prepareEditInvoice(invoice)}
+											>
+												Edit
+											</Button>
 											{invoice.status === "Draft" ? (
-												<Button size="sm" variant="outline" onClick={() => setInvoiceStatus.mutate({ id: invoice.id, status: "Sent" })}>Send</Button>
+												<Button
+													size="sm"
+													variant="outline"
+													onClick={() =>
+														setInvoiceStatus.mutate({ id: invoice.id, status: "Sent" })
+													}
+												>
+													Send
+												</Button>
 											) : null}
 										</div>
 									</td>
 								</tr>
 							))}
-							{invoices.length === 0 ? <tr><td className="px-3 py-8 text-center text-muted-foreground" colSpan={11}>No AR invoices found.</td></tr> : null}
+							{invoices.length === 0 ? (
+								<tr>
+									<td className="text-muted-foreground px-3 py-8 text-center" colSpan={11}>
+										No AR invoices found.
+									</td>
+								</tr>
+							) : null}
 						</tbody>
 					</table>
 				</div>
 
 				<div className="grid gap-4 lg:grid-cols-2">
-					<div className="rounded-lg border bg-white p-4 overflow-x-auto">
+					<div className="overflow-x-auto rounded-lg border bg-white p-4">
 						<div className="mb-2 font-semibold">Collections</div>
 						<table className="w-full min-w-3xl text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Receipt</th>
 									<th className="px-3 py-2 font-semibold">Invoice</th>
 									<th className="px-3 py-2 font-semibold">Customer</th>
@@ -441,16 +629,22 @@ export default function AccountsReceivablePage() {
 										<td className="px-3 py-3">{formatPhp(row.payment.amountPaid)}</td>
 									</tr>
 								))}
-								{paymentRows.length === 0 ? <tr><td className="px-3 py-8 text-center text-muted-foreground" colSpan={6}>No collections recorded yet.</td></tr> : null}
+								{paymentRows.length === 0 ? (
+									<tr>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+											No collections recorded yet.
+										</td>
+									</tr>
+								) : null}
 							</tbody>
 						</table>
 					</div>
 
-					<div className="rounded-lg border bg-white p-4 overflow-x-auto">
+					<div className="overflow-x-auto rounded-lg border bg-white p-4">
 						<div className="mb-2 font-semibold">Credit Memos</div>
 						<table className="w-full min-w-3xl text-sm">
 							<thead>
-								<tr className="border-b bg-muted/60 text-left">
+								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Memo No.</th>
 									<th className="px-3 py-2 font-semibold">Invoice ID</th>
 									<th className="px-3 py-2 font-semibold">Date</th>
@@ -466,21 +660,29 @@ export default function AccountsReceivablePage() {
 										<td className="px-3 py-3">{memo.invoiceId}</td>
 										<td className="px-3 py-3">{toDateOnly(memo.memoDate ?? "")}</td>
 										<td className="px-3 py-3">{formatPhp(memo.amount)}</td>
-										<td className="px-3 py-3"><Badge variant="outline">{memo.status}</Badge></td>
+										<td className="px-3 py-3">
+											<Badge variant="outline">{memo.status}</Badge>
+										</td>
 										<td className="px-3 py-3">{memo.reason}</td>
 									</tr>
 								))}
-								{creditMemos.length === 0 ? <tr><td className="px-3 py-8 text-center text-muted-foreground" colSpan={6}>No credit memos yet.</td></tr> : null}
+								{creditMemos.length === 0 ? (
+									<tr>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+											No credit memos yet.
+										</td>
+									</tr>
+								) : null}
 							</tbody>
 						</table>
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4 overflow-x-auto">
+				<div className="overflow-x-auto rounded-lg border bg-white p-4">
 					<div className="mb-2 font-semibold">Aging Summary</div>
 					<table className="w-full min-w-2xl text-sm">
 						<thead>
-							<tr className="border-b bg-muted/60 text-left">
+							<tr className="bg-muted/60 border-b text-left">
 								<th className="px-3 py-2 font-semibold">Bucket</th>
 								<th className="px-3 py-2 font-semibold">Invoices</th>
 								<th className="px-3 py-2 font-semibold">Outstanding</th>
@@ -494,7 +696,13 @@ export default function AccountsReceivablePage() {
 									<td className="px-3 py-3">{formatPhp(row.totalOutstanding)}</td>
 								</tr>
 							))}
-							{agingSummary.length === 0 ? <tr><td className="px-3 py-8 text-center text-muted-foreground" colSpan={3}>No aging data available.</td></tr> : null}
+							{agingSummary.length === 0 ? (
+								<tr>
+									<td className="text-muted-foreground px-3 py-8 text-center" colSpan={3}>
+										No aging data available.
+									</td>
+								</tr>
+							) : null}
 						</tbody>
 					</table>
 				</div>

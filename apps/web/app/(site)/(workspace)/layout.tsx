@@ -32,7 +32,7 @@ function buildShellBreadcrumbs(pathname: string): ShellCrumb[] {
 	const crumbs: ShellCrumb[] = [{ label: "Home", href: "/" }]
 
 	segments.forEach((segment, index) => {
-		const href = "/" + segments.slice(0, index + 1).join("/")
+		const href = `/${  segments.slice(0, index + 1).join("/")}`
 		const label = segment
 			.split("-")
 			.map(w => w.charAt(0).toUpperCase() + w.slice(1))

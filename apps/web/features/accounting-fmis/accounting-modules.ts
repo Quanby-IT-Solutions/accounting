@@ -2518,9 +2518,9 @@ export function getAccountingModulesByCategory() {
 		"Audit and Compliance": [],
 	}
 
-	for (const module of ACCOUNTING_MODULES) {
-		if (hiddenModuleSlugs.has(module.slug)) continue
-		categories[module.category].push(module)
+	for (const accountingModule of ACCOUNTING_MODULES) {
+		if (hiddenModuleSlugs.has(accountingModule.slug)) continue
+		categories[accountingModule.category].push(accountingModule)
 	}
 
 	return Object.entries(categories) as Array<
