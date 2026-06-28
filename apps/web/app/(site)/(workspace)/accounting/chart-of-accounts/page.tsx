@@ -16,6 +16,7 @@ const REQUIRED_ACCOUNT_CODES = [
 	"2100", // Output VAT Payable
 	"3100", // Retained Earnings
 	"4000", // Sales Revenue
+	"4010", // Service Revenue
 	"4020", // Sales Returns
 	"4030", // Sales Discounts
 	"5000", // Cost of Sales
@@ -33,7 +34,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	)
 	return [
 		{
-			label: "All 11 required system accounts active",
+			label: "All 12 required system accounts active",
 			detail:
 				missing.length === 0
 					? "All required POS posting accounts are active."

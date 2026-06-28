@@ -26,6 +26,7 @@ const REQUIRED_ACCOUNTS = [
 	["2100", "Output VAT Payable", "liability", "credit"],
 	["3100", "Retained Earnings", "equity", "credit"],
 	["4000", "Sales Revenue", "income", "credit"],
+	["4010", "Service Revenue", "income", "credit"],
 	["4020", "Sales Returns", "contra_income", "debit"],
 	["4030", "Sales Discounts", "contra_income", "debit"],
 	["5000", "Cost of Sales", "expense", "debit"],

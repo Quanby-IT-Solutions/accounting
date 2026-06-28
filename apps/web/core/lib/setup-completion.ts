@@ -124,9 +124,9 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 					FROM chart_of_accounts coa
 					WHERE coa.company_id = tc.id
 						AND coa.is_active = true
-						AND coa.account_code IN ('1010','1020','1100','1300','2000','2100','3100','4000','4020','4030','5000')
+						AND coa.account_code IN ('1010','1020','1100','1300','2000','2100','3100','4000','4010','4020','4030','5000')
 					GROUP BY coa.company_id
-					HAVING COUNT(DISTINCT coa.account_code) >= 11
+					HAVING COUNT(DISTINCT coa.account_code) >= 12
 				) AS "chartOfAccounts",
 				(
 					EXISTS (

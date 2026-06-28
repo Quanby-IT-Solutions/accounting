@@ -643,6 +643,14 @@ export class SalesInvoiceOfficialReceiptService {
 					updatedAt: now,
 				})
 				.where(eq(salesInvoices.id, invoice.id))
+
+			await this.createPaymentJournal(tx, {
+				companyId: invoice.companyId,
+				invoiceId: invoice.id,
+				amountApplied: amount,
+				paymentMethod: input.paymentMethod,
+				memo: `Payment for ${invoice.invoiceNo ?? invoice.transactionNo}`,
+			})
 		})
 
 		return this.get(invoice.id)
@@ -1229,24 +1237,12 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async buildPostingAggregates(companyId: string, totals: ComputedTotals) {
-		const [settlementAccount] = await this.db
-			.select({ id: chartOfAccounts.id })
-			.from(chartOfAccounts)
-			.where(
-				and(
-					eq(chartOfAccounts.companyId, companyId),
-					eq(chartOfAccounts.accountType, "asset"),
-					eq(chartOfAccounts.isActive, true)
-				)
-			)
-			.orderBy(chartOfAccounts.id)
-			.limit(1)
-
-		if (!settlementAccount) {
-			throw new BadRequestException(
-				"Posting blocked: no active settlement asset account configured."
-			)
-		}
+		const receivableAccountId = await this.getPostingAccountId(
+			this.db,
+			companyId,
+			"1100",
+			"accounts receivable"
+		)
 
 		const aggregates = new Map<number, AccountAggregate>()
 		const addDebit = (accountId: number, amount: number) => {
@@ -1260,7 +1256,7 @@ export class SalesInvoiceOfficialReceiptService {
 			aggregates.set(accountId, current)
 		}
 
-		addDebit(settlementAccount.id, toNumber(totals.netAmount))
+		addDebit(receivableAccountId, toNumber(totals.netAmount))
 
 		for (const line of totals.lines) {
 			const revenue = toNumber(line.revenueAmount)
@@ -1286,6 +1282,112 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 
 		return Array.from(aggregates.values())
+	}
+
+	private async createPaymentJournal(
+		tx: any,
+		input: {
+			companyId: string
+			invoiceId: number
+			amountApplied: number
+			paymentMethod: string
+			memo: string
+		}
+	) {
+		if (Math.abs(input.amountApplied) <= 0.009) return
+
+		const cashAccountCode =
+			input.paymentMethod === "cash" || input.paymentMethod === "credit" ? "1010" : "1020"
+		const cashAccountId = await this.getPostingAccountId(
+			tx,
+			input.companyId,
+			cashAccountCode,
+			"cash/bank settlement"
+		)
+		const receivableAccountId = await this.getPostingAccountId(
+			tx,
+			input.companyId,
+			"1100",
+			"accounts receivable"
+		)
+		const entryNo = await this.generateJournalEntryNo(input.companyId)
+		const [entry] = await tx
+			.insert(journalEntries)
+			.values({
+				companyId: input.companyId,
+				entryNo,
+				entryDate: new Date(),
+				sourceModule: "payments",
+				sourceDocumentType: "sales_payment",
+				sourceDocumentId: String(input.invoiceId),
+				description: input.memo,
+				status: "posted",
+				postedAt: new Date(),
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			})
+			.returning({ id: journalEntries.id })
+		if (!entry) return
+
+		const amount = Math.abs(input.amountApplied)
+		const lines = [
+			{ accountId: cashAccountId, debit: amount, credit: 0, memo: "Cash/Bank received" },
+			{ accountId: receivableAccountId, debit: 0, credit: amount, memo: "AR settlement" },
+		]
+
+		let lineNo = 1
+		for (const line of lines) {
+			const [entryLine] = await tx
+				.insert(journalEntryLines)
+				.values({
+					journalEntryId: entry.id,
+					lineNo,
+					accountId: line.accountId,
+					debit: line.debit.toFixed(2),
+					credit: line.credit.toFixed(2),
+					memo: line.memo,
+					createdAt: new Date(),
+				})
+				.returning({ id: journalEntryLines.id })
+			if (!entryLine) continue
+
+			await tx.insert(generalLedgerPostings).values({
+				companyId: input.companyId,
+				journalEntryLineId: entryLine.id,
+				accountId: line.accountId,
+				postingDate: new Date(),
+				debit: line.debit.toFixed(2),
+				credit: line.credit.toFixed(2),
+				runningBalance: (line.debit - line.credit).toFixed(2),
+				createdAt: new Date(),
+			})
+			lineNo += 1
+		}
+	}
+
+	private async getPostingAccountId(
+		db: any,
+		companyId: string,
+		accountCode: string,
+		purpose: string
+	) {
+		const [account] = await db
+			.select({ id: chartOfAccounts.id })
+			.from(chartOfAccounts)
+			.where(
+				and(
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.accountCode, accountCode),
+					eq(chartOfAccounts.isActive, true)
+				)
+			)
+			.limit(1)
+		if (!account) {
+			throw new BadRequestException(
+				`Posting blocked: active account ${accountCode} is required for ${purpose}.`
+			)
+		}
+		return account.id
 	}
 
 	private async hydrateInvoices(rows: SalesInvoiceRow[]): Promise<SalesInvoiceOutput[]> {

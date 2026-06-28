@@ -169,7 +169,7 @@ export const CHART_OF_ACCOUNT_RECORDS: SetupRecord[] = [
 	{
 		id: "coa-4010",
 		referenceNo: "COA-2026-0012",
-		status: "Draft",
+		status: "Active",
 		accountCode: "4010",
 		accountName: "Service Revenue",
 		accountType: "Income",
@@ -177,8 +177,8 @@ export const CHART_OF_ACCOUNT_RECORDS: SetupRecord[] = [
 		postingUse: "Service sales revenue",
 		taxMapping: "VATable and non-VAT sales",
 		isPostingAccount: "Yes",
-		isSystemRequired: "No",
+		isSystemRequired: "Yes",
 		requiredUse: "Service revenue",
-		accountNotes: "Optional starter account for service items.",
+		accountNotes: "Required service revenue account for QLegal platform fees and service items.",
 	},
 ]

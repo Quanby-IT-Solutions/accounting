@@ -215,6 +215,7 @@ export class PaymentsService {
 				companyId: invoice.companyId,
 				invoiceId: invoice.id,
 				amountApplied,
+				paymentMethod,
 				memo: `Apply ${paymentCode(created.id)}`,
 			})
 			await this.writeAudit(tx, {
@@ -288,6 +289,7 @@ export class PaymentsService {
 				companyId: invoice.companyId,
 				invoiceId: invoice.id,
 				amountApplied: -amount,
+				paymentMethod: original.paymentMethod,
 				memo: `Reverse ${paymentCode(input.id)}`,
 			})
 			await this.writeAudit(tx, {
@@ -419,26 +421,30 @@ export class PaymentsService {
 
 	private async createPaymentJournal(
 		tx: any,
-		input: { companyId: string; invoiceId: number; amountApplied: number; memo: string }
+		input: {
+			companyId: string
+			invoiceId: number
+			amountApplied: number
+			paymentMethod: string
+			memo: string
+		}
 	) {
 		if (Math.abs(input.amountApplied) <= 0.009) return
 
-		const assetAccounts = await tx
-			.select({ id: chartOfAccounts.id })
-			.from(chartOfAccounts)
-			.where(
-				and(
-					eq(chartOfAccounts.companyId, input.companyId),
-					eq(chartOfAccounts.accountType, "asset"),
-					eq(chartOfAccounts.isActive, true)
-				)
-			)
-			.orderBy(chartOfAccounts.id)
-			.limit(2)
-		if (assetAccounts.length < 2) return
-
-		const cashAccountId = assetAccounts[0]!.id
-		const receivableAccountId = assetAccounts[1]!.id
+		const cashAccountCode =
+			input.paymentMethod === "cash" || input.paymentMethod === "credit" ? "1010" : "1020"
+		const cashAccountId = await this.getPostingAccountId(
+			tx,
+			input.companyId,
+			cashAccountCode,
+			"cash/bank settlement"
+		)
+		const receivableAccountId = await this.getPostingAccountId(
+			tx,
+			input.companyId,
+			"1100",
+			"accounts receivable"
+		)
 
 		const entryNo = await this.generateJournalEntryNo(tx, input.companyId)
 		const [entry] = await tx
@@ -499,6 +505,31 @@ export class PaymentsService {
 			})
 			lineNo += 1
 		}
+	}
+
+	private async getPostingAccountId(
+		tx: any,
+		companyId: string,
+		accountCode: string,
+		purpose: string
+	) {
+		const [account] = await tx
+			.select({ id: chartOfAccounts.id })
+			.from(chartOfAccounts)
+			.where(
+				and(
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.accountCode, accountCode),
+					eq(chartOfAccounts.isActive, true)
+				)
+			)
+			.limit(1)
+		if (!account) {
+			throw new BadRequestException(
+				`Payment posting blocked: active account ${accountCode} is required for ${purpose}.`
+			)
+		}
+		return account.id
 	}
 
 	private async writeAudit(

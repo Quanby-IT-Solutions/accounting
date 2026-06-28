@@ -60,7 +60,7 @@ async function queryAllSteps(userId: string) {
 					)
 				)
 			) AS company_profile,
-			-- 2. Chart of Accounts: all 11 required posting accounts present
+			-- 2. Chart of Accounts: all 12 required posting accounts present
 			EXISTS (
 				SELECT 1 FROM chart_of_accounts coa
 				WHERE coa.company_id = t.company_id
@@ -69,10 +69,10 @@ async function queryAllSteps(userId: string) {
 				    '1010','1020','1100','1300',
 				    '2000','2100',
 				    '3100',
-				    '4000','4020','4030','5000'
+				    '4000','4010','4020','4030','5000'
 				  )
 				GROUP BY coa.company_id
-				HAVING COUNT(DISTINCT coa.account_code) >= 11
+				HAVING COUNT(DISTINCT coa.account_code) >= 12
 			) AS chart_of_accounts,
 			-- 3. Tax Configuration: active VAT + at least one non-VAT type
 			(
@@ -177,7 +177,8 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 	{
 		id: "chart-of-accounts",
 		label: "Chart of Accounts",
-		description: "All 9 required posting accounts for sales, AR, VAT, and inventory.",
+		description:
+			"All 12 required posting accounts for sales, service revenue, AR, VAT, and inventory.",
 		href: "/accounting/chart-of-accounts",
 		isRequired: true,
 	},
