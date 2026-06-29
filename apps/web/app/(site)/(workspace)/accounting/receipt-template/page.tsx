@@ -146,10 +146,9 @@ function templateSnapshot(template: ReceiptTemplateSettings) {
 }
 
 const fieldControlClass =
-	"border-slate-300 bg-white shadow-sm transition-colors placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-slate-500 focus-visible:ring-slate-500/20 dark:border-slate-700 dark:bg-background"
+	"border-input bg-background text-foreground shadow-sm transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:ring-ring/20 disabled:bg-muted disabled:text-muted-foreground"
 
-const fieldLabelClass =
-	"text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300"
+const fieldLabelClass = "text-muted-foreground text-xs font-semibold uppercase tracking-wide"
 
 function SettingsSection({
 	title,
@@ -163,7 +162,7 @@ function SettingsSection({
 	return (
 		<div className="space-y-4">
 			<div className="space-y-1">
-				<div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</div>
+				<div className="text-foreground text-sm font-semibold">{title}</div>
 				{description ? (
 					<div className="text-muted-foreground text-xs leading-relaxed">{description}</div>
 				) : null}
@@ -408,8 +407,8 @@ export default function ReceiptTemplatePage() {
 			}
 		>
 			<div className="grid gap-5 xl:grid-cols-[420px_minmax(0,1fr)]">
-				<Card className="dark:bg-card border-slate-200 bg-white shadow-sm dark:border-slate-800">
-					<CardHeader className="border-b border-slate-200 bg-slate-50/70 pb-4 dark:border-slate-800 dark:bg-slate-900/30">
+				<Card className="border-border bg-card text-card-foreground shadow-sm">
+					<CardHeader className="bg-muted/35 border-border border-b pb-4">
 						<div className="flex items-start justify-between gap-3">
 							<div className="space-y-1">
 								<CardTitle className="text-base">Template Settings</CardTitle>
@@ -446,7 +445,7 @@ export default function ReceiptTemplatePage() {
 									</Label>
 									<Input
 										id="receipt-title"
-										className={cn(fieldControlClass, "bg-slate-50 text-slate-700")}
+										className={fieldControlClass}
 										value={activeDocumentTitle}
 										disabled
 										readOnly
@@ -475,12 +474,12 @@ export default function ReceiptTemplatePage() {
 							</div>
 						</SettingsSection>
 
-						<Separator className="bg-slate-200 dark:bg-slate-800" />
+						<Separator />
 
 						<SettingsSection title="Brand Assets">
-							<div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/30">
+							<div className="border-border bg-muted/35 rounded-lg border p-3">
 								<div className="flex items-start gap-3">
-									<div className="dark:bg-background flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white p-2 shadow-sm dark:border-slate-700">
+									<div className="border-input bg-background flex h-16 w-16 shrink-0 items-center justify-center rounded-md border p-2 shadow-sm">
 										{template.logoUrl ? (
 											<img
 												src={template.logoUrl}
@@ -499,7 +498,7 @@ export default function ReceiptTemplatePage() {
 											id="receipt-logo-file"
 											type="file"
 											accept="image/*"
-											className={cn(fieldControlClass, "file:text-slate-700")}
+											className={cn(fieldControlClass, "file:text-foreground")}
 											onChange={event => {
 												void handleLogoUpload(event.target.files?.[0])
 												event.target.value = ""
@@ -563,7 +562,7 @@ export default function ReceiptTemplatePage() {
 							</div>
 						</SettingsSection>
 
-						<Separator className="bg-slate-200 dark:bg-slate-800" />
+						<Separator />
 
 						<SettingsSection title="Seller Identity">
 							<div className="space-y-2">
@@ -606,7 +605,7 @@ export default function ReceiptTemplatePage() {
 							</div>
 						</SettingsSection>
 
-						<Separator className="bg-slate-200 dark:bg-slate-800" />
+						<Separator />
 
 						<SettingsSection title="Appearance">
 							<div className="space-y-2">
@@ -632,7 +631,7 @@ export default function ReceiptTemplatePage() {
 								<Label className={fieldLabelClass} htmlFor="receipt-footer">
 									Footer Note
 								</Label>
-								<div className="dark:[&_[contenteditable]]:bg-background [&_.ProseMirror]:min-h-28 [&_[contenteditable]]:rounded-md [&_[contenteditable]]:border [&_[contenteditable]]:border-slate-300 [&_[contenteditable]]:bg-white [&_[contenteditable]]:shadow-sm dark:[&_[contenteditable]]:border-slate-700">
+								<div className="[&_[contenteditable]]:border-input [&_[contenteditable]]:bg-background [&_[contenteditable]]:text-foreground [&_.ProseMirror]:min-h-28 [&_[contenteditable]]:rounded-md [&_[contenteditable]]:border [&_[contenteditable]]:shadow-sm">
 									<ReceiptTemplateEditor
 										value={template.footerHtml}
 										onChange={footerHtml => updateTemplate({ footerHtml })}
@@ -641,11 +640,11 @@ export default function ReceiptTemplatePage() {
 							</div>
 						</SettingsSection>
 
-						<Separator className="bg-slate-200 dark:bg-slate-800" />
+						<Separator />
 
 						<SettingsSection title="Display Options">
 							<div className="grid gap-3">
-								<div className="dark:bg-background flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800">
+								<div className="border-border bg-background flex items-center justify-between gap-3 rounded-lg border p-3 shadow-sm">
 									<div>
 										<div className="text-sm font-medium">Show VAT Breakdown</div>
 										<div className="text-muted-foreground text-xs">
@@ -658,7 +657,7 @@ export default function ReceiptTemplatePage() {
 										onCheckedChange={checked => updateTemplate({ showVatBreakdown: checked })}
 									/>
 								</div>
-								<div className="dark:bg-background flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800">
+								<div className="border-border bg-background flex items-center justify-between gap-3 rounded-lg border p-3 shadow-sm">
 									<div>
 										<div className="text-sm font-medium">Show Draft Badge</div>
 										<div className="text-muted-foreground text-xs">Draft document indicator</div>
@@ -671,7 +670,7 @@ export default function ReceiptTemplatePage() {
 							</div>
 						</SettingsSection>
 					</CardContent>
-					<CardFooter className="dark:bg-card/95 sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white/95 p-4 backdrop-blur dark:border-slate-800">
+					<CardFooter className="bg-card/95 border-border sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t p-4 backdrop-blur">
 						<div className="text-muted-foreground text-xs">
 							{templateQuery.isFetching
 								? "Loading template..."
@@ -685,7 +684,7 @@ export default function ReceiptTemplatePage() {
 								variant="outline"
 								onClick={handleReset}
 								disabled={updateTemplateMutation.isPending || !companyId.trim()}
-								className="dark:bg-background border-slate-300 bg-white shadow-sm hover:bg-slate-50 dark:border-slate-700"
+								className="shadow-sm"
 							>
 								Reset
 							</Button>
@@ -703,7 +702,7 @@ export default function ReceiptTemplatePage() {
 					</CardFooter>
 				</Card>
 
-				<section className="bg-accent rounded-lg border p-4">
+				<section className="border-border bg-muted/35 rounded-lg border p-4">
 					<div className="mb-3 flex items-center justify-between gap-3">
 						<div>
 							<div className="text-sm font-semibold">Live Preview</div>
@@ -720,7 +719,7 @@ export default function ReceiptTemplatePage() {
 				</section>
 			</div>
 			{isOnboarding ? (
-				<footer className="mt-5 flex flex-col-reverse gap-3 rounded-lg border bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+				<footer className="border-border bg-card mt-5 flex flex-col-reverse gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
 					<Button
 						type="button"
 						variant="outline"
