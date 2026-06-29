@@ -946,6 +946,10 @@ export class GeneralLedgerService {
 	}
 
 	async getAccountLedger(input: AccountLedgerInput): Promise<AccountLedgerOutput> {
+		if (!input.accountId && !input.accountCode) {
+			return this.getAllAccountsLedger(input)
+		}
+
 		const account = await this.getChartAccountRowForLedger(input)
 		const accountId = account.id
 		const normalBalance = this.resolveNormalBalance(account.normalBalance, account.classification)
@@ -1070,6 +1074,100 @@ export class GeneralLedgerService {
 			totalCredit: totalCredit.toFixed(2),
 			endingBalance: endingBalance.toFixed(2),
 			hasImbalanceWarning,
+			lines,
+		}
+	}
+
+	private async getAllAccountsLedger(input: AccountLedgerInput): Promise<AccountLedgerOutput> {
+		await this.syncFinanceChartAccountsFromPrimaryChart()
+		const period = input.periodId ? await this.getPeriodRow(input.periodId) : null
+		const conditions = [
+			eq(glJournalEntries.status, "Posted"),
+			input.dateFrom ? gte(glJournalEntries.entryDate, this.parseDate(input.dateFrom)) : undefined,
+			input.dateTo ? lte(glJournalEntries.entryDate, this.parseDate(input.dateTo)) : undefined,
+			input.sourceModule ? eq(glJournalEntries.sourceModule, input.sourceModule) : undefined,
+			input.branchId ? eq(glJournalEntries.branchId, input.branchId) : undefined,
+			input.terminalId ? eq(glJournalEntries.terminalId, input.terminalId) : undefined,
+			input.customerId ? eq(glJournalEntries.customerId, input.customerId) : undefined,
+			input.supplierId ? eq(glJournalEntries.supplierId, input.supplierId) : undefined,
+			input.fiscalYear ? eq(glJournalEntries.fiscalYear, input.fiscalYear) : undefined,
+			period ? eq(glJournalEntries.period, period.label) : undefined,
+		].filter(Boolean)
+
+		const lineRows = await this.db
+			.select({
+				lineId: glJournalEntryLines.id,
+				entryId: glJournalEntries.id,
+				entryDate: glJournalEntries.entryDate,
+				referenceNo: glJournalEntries.referenceNo,
+				description: glJournalEntries.description,
+				accountCode: financeChartAccounts.accountCode,
+				accountTitle: financeChartAccounts.title,
+				debit: glJournalEntryLines.debitAmount,
+				credit: glJournalEntryLines.creditAmount,
+				remarks: glJournalEntryLines.remarks,
+				sourceModule: glJournalEntries.sourceModule,
+				sourceDocumentType: glJournalEntries.sourceDocumentType,
+				sourceDocumentId: glJournalEntries.sourceDocumentId,
+				branchId: glJournalEntries.branchId,
+				terminalId: glJournalEntries.terminalId,
+				customerId: glJournalEntries.customerId,
+				supplierId: glJournalEntries.supplierId,
+			})
+			.from(glJournalEntryLines)
+			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
+			.leftJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
+			.where(and(...conditions))
+			.orderBy(
+				asc(glJournalEntries.entryDate),
+				asc(glJournalEntries.id),
+				asc(glJournalEntryLines.lineNo)
+			)
+
+		const names = await this.resolveDimensionNames(
+			lineRows.map(row => ({
+				branchId: row.branchId,
+				terminalId: row.terminalId,
+				customerId: row.customerId,
+				supplierId: row.supplierId,
+			}))
+		)
+
+		let runningBalance = 0
+		let totalDebit = 0
+		let totalCredit = 0
+		const lines: LedgerLineOutput[] = lineRows.map(row => {
+			const debit = Number(row.debit)
+			const credit = Number(row.credit)
+			totalDebit += debit
+			totalCredit += credit
+			runningBalance += debit - credit
+			const accountLabel = [row.accountCode, row.accountTitle].filter(Boolean).join(" · ")
+			return {
+				lineId: row.lineId,
+				entryId: row.entryId,
+				entryDate: this.formatDate(row.entryDate),
+				referenceNo: row.referenceNo,
+				description: accountLabel ? `${accountLabel} — ${row.description}` : row.description,
+				debit: debit.toFixed(2),
+				credit: credit.toFixed(2),
+				runningBalance: runningBalance.toFixed(2),
+				remarks: row.remarks,
+				source: this.buildSourceTrace(row, names),
+			}
+		})
+
+		return {
+			accountId: 0,
+			accountCode: "ALL",
+			title: "All Accounts",
+			classification: null,
+			normalBalance: "debit",
+			beginningBalance: "0.00",
+			totalDebit: totalDebit.toFixed(2),
+			totalCredit: totalCredit.toFixed(2),
+			endingBalance: runningBalance.toFixed(2),
+			hasImbalanceWarning: false,
 			lines,
 		}
 	}

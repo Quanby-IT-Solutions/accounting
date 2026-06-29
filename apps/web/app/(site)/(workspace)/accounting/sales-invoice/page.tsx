@@ -204,15 +204,15 @@ const EMPTY_FORM: InvoiceFormState = {
 	branchId: "1",
 	terminalId: "1",
 	customerId: "1",
-	customerName: "QLegal",
+	customerName: "Quanby",
 	customerTin: "000-000-000-000",
 	customerAddress: "Metro Manila, Philippines",
 	transactionDate: new Date().toISOString().slice(0, 10),
 	dueDate: "",
 	salesType: "cash",
 	productServiceId: "1",
-	productServiceName: "QLegal Platform Fee",
-	description: "Platform access and service fee for the QLegal platform.",
+	productServiceName: "Quanby Platform Fee",
+	description: "Platform access and service fee for the Quanby platform.",
 	quantity: "1",
 	unitPrice: "100.00",
 	discountAmount: "0.00",
@@ -400,8 +400,8 @@ function invoiceNumber(invoice: SalesInvoiceRow) {
 
 function isQlegalPlatformFeeInvoice(invoice: SalesInvoiceRow) {
 	return (
-		invoice.transactionNo.startsWith("QLEGAL-") ||
-		invoice.lineItems.some(line => line.description.toLowerCase().includes("qlegal platform fee"))
+		invoice.transactionNo.startsWith("QUANBY-") ||
+		invoice.lineItems.some(line => line.description.toLowerCase().includes("quanby platform fee"))
 	)
 }
 
@@ -428,7 +428,7 @@ function canRefundInvoice(invoice: SalesInvoiceRow) {
 }
 
 function isQlegalItem(item: ProductServiceOption | null | undefined) {
-	return item?.sku === "QLEGAL-PLATFORM-FEE" || item?.name.toLowerCase().includes("qlegal")
+	return item?.sku === "QUANBY-PLATFORM-FEE" || item?.name.toLowerCase().includes("quanby")
 }
 
 function itemUnitPrice(item: ProductServiceOption | null | undefined, fallback: string) {
@@ -541,7 +541,7 @@ export default function SalesInvoicePage() {
 						options.terminals[0]
 					const firstCustomer =
 						options.customers.find(customer => customer.id === prev.customerId) ??
-						options.customers.find(customer => customer.customerNo === "QLEGAL") ??
+						options.customers.find(customer => customer.customerNo === "QUANBY") ??
 						options.customers[0]
 					const firstItem =
 						options.items.find(item => item.id === prev.productServiceId) ??
@@ -836,7 +836,7 @@ export default function SalesInvoicePage() {
 			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ??
 			setupOptions.terminals[0]
 		const firstCustomer =
-			setupOptions.customers.find(customer => customer.customerNo === "QLEGAL") ??
+			setupOptions.customers.find(customer => customer.customerNo === "QUANBY") ??
 			setupOptions.customers[0]
 		const firstItem = setupOptions.items.find(item => isQlegalItem(item)) ?? setupOptions.items[0]
 		setFormState(prev => ({
@@ -844,18 +844,18 @@ export default function SalesInvoicePage() {
 			branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
 			terminalId: firstTerminal?.id || prev.terminalId,
 			customerId: firstCustomer?.id || prev.customerId,
-			customerName: firstCustomer?.name || "QLegal",
+			customerName: firstCustomer?.name || "Quanby",
 			customerTin: firstCustomer?.tin || "000-000-000-000",
 			customerAddress: firstCustomer?.address || "Metro Manila, Philippines",
 			productServiceId: firstItem?.id || prev.productServiceId,
-			productServiceName: firstItem?.name || "QLegal Platform Fee",
+			productServiceName: firstItem?.name || "Quanby Platform Fee",
 			transactionDate: new Date().toISOString().slice(0, 10),
 			dueDate: "",
 			quantity: "1",
 			unitPrice: itemUnitPrice(firstItem, "100.00"),
 			discountAmount: "0.00",
 			description:
-				firstItem?.description || "Platform access and service fee for the QLegal platform.",
+				firstItem?.description || "Platform access and service fee for the Quanby platform.",
 			notes: "",
 		}))
 		setIsFormOpen(true)
@@ -1321,7 +1321,7 @@ export default function SalesInvoicePage() {
 														</span>
 														{isQlegalPlatformFeeInvoice(invoice) ? (
 															<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-																QLegal platform fee
+																Quanby platform fee
 															</Badge>
 														) : null}
 													</div>

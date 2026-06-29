@@ -288,14 +288,6 @@ export const GetGlAccountLedgerSchema = LedgerDimensionFiltersSchema.extend({
 	fiscalYear: z.string().optional(),
 	dateFrom: DateStringSchema.optional(),
 	dateTo: DateStringSchema.optional(),
-}).superRefine((input, context) => {
-	if (!input.accountId && !input.accountCode) {
-		context.addIssue({
-			code: z.ZodIssueCode.custom,
-			message: "Account id or account code is required.",
-			path: ["accountId"],
-		})
-	}
 })
 
 export const GlLedgerLineSchema = z.object({

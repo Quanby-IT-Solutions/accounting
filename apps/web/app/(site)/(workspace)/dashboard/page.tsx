@@ -168,7 +168,7 @@ function QuanbyDashboard({
 		{
 			label: "Total Sales",
 			value: "PHP 34.6K",
-			helper: "QLegal platform fee invoices",
+			helper: "Quanby platform fee invoices",
 			icon: ChartLineData01Icon,
 		},
 		{
@@ -196,13 +196,13 @@ function QuanbyDashboard({
 		{ label: "With Balance", value: "1" },
 	]
 	const recentSales = [
-		{ invoice: "SI-HO-2026-000003", customer: "QLegal", amount: "PHP 250.00", status: "Paid" },
-		{ invoice: "SI-HO-2026-000002", customer: "QLegal", amount: "PHP 150.00", status: "Submitted" },
-		{ invoice: "SI-HO-2026-000001", customer: "QLegal", amount: "PHP 100.00", status: "Paid" },
+		{ invoice: "SI-HO-2026-000003", customer: "Quanby", amount: "PHP 250.00", status: "Paid" },
+		{ invoice: "SI-HO-2026-000002", customer: "Quanby", amount: "PHP 150.00", status: "Submitted" },
+		{ invoice: "SI-HO-2026-000001", customer: "Quanby", amount: "PHP 100.00", status: "Paid" },
 	]
 	const outstandingInvoices = [
-		{ invoice: "SI-HO-2026-000002", customer: "QLegal", balance: "PHP 150.00" },
-		{ invoice: "INV-2026-000006", customer: "QLegal", balance: "PHP 25,000.00" },
+		{ invoice: "SI-HO-2026-000002", customer: "Quanby", balance: "PHP 150.00" },
+		{ invoice: "INV-2026-000006", customer: "Quanby", balance: "PHP 25,000.00" },
 	]
 
 	return (

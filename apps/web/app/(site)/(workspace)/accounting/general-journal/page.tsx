@@ -70,9 +70,9 @@ function formatSourceModule(value: string | null | undefined) {
 function getStatusBadgeClass(status: string) {
 	switch (status) {
 		case "Posted":
-			return "bg-primary/10 text-primary"
+			return "bg-[#00167a]/10 text-[#00167a]"
 		case "For Review":
-			return "bg-amber-100 text-amber-700"
+			return "bg-[#cc0880]/10 text-[#cc0880]"
 		case "Draft":
 			return "bg-slate-100 text-slate-600"
 		case "Reversed":
@@ -298,7 +298,9 @@ export default function GeneralJournalPage() {
 			description={description}
 			headerChildren={
 				isSuperAdmin ? (
-					<Button onClick={openCreate}>New Journal</Button>
+					<Button onClick={openCreate} className="bg-[#00167a] text-white hover:bg-[#00167a]/90">
+						New Journal
+					</Button>
 				) : (
 					<span className="text-muted-foreground text-xs">
 						Manual journals are restricted to Super Administrator.
@@ -330,45 +332,59 @@ export default function GeneralJournalPage() {
 					/>
 				</div>
 
-				<div className="bg-background rounded-lg border p-4">
-					<div className="mb-3 flex flex-wrap items-center gap-2">
-						{STATUS_FILTERS.map(status => (
+				<div className="overflow-hidden rounded-lg border border-[#00167a]/10 bg-white shadow-[0_18px_50px_rgba(0,22,122,0.08)]">
+					<div className="border-b border-[#00167a]/10 bg-gradient-to-r from-[#00167a]/10 via-white to-[#cc0880]/10 px-4 py-4">
+						<div className="flex flex-wrap items-center justify-between gap-3">
+							<div>
+								<h2 className="text-base font-semibold text-[#00167a]">Journal Register</h2>
+								<p className="text-muted-foreground mt-1 text-xs">
+									Posted accounting entries from the Quanby sales workflow.
+								</p>
+							</div>
+							<div className="rounded-full bg-[#cc0880]/10 px-3 py-1 text-xs font-semibold text-[#cc0880]">
+								{visibleEntries.length} visible
+							</div>
+						</div>
+					</div>
+					<div className="p-4">
+						<div className="mb-3 flex flex-wrap items-center gap-2">
+							{STATUS_FILTERS.map(status => (
+								<button
+									key={status}
+									type="button"
+									onClick={() => setStatusFilter(status)}
+									className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+										statusFilter === status
+											? "border-[#cc0880] bg-[#cc0880] text-white shadow-sm"
+											: "bg-background hover:bg-[#cc0880]/5 border-slate-200 text-slate-600"
+									}`}
+								>
+									{status} ({statusCount(status)})
+								</button>
+							))}
 							<button
-								key={status}
 								type="button"
-								onClick={() => setStatusFilter(status)}
-								className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-									statusFilter === status
-										? "border-green-600 bg-green-700 text-white"
-										: "bg-background hover:bg-muted border-slate-200 text-slate-600"
+								onClick={() => setGeneratedOnly(v => !v)}
+								className={`ml-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+									generatedOnly
+										? "border-[#00167a] bg-[#00167a] text-white shadow-sm"
+										: "bg-background hover:bg-[#00167a]/5 border-slate-200 text-slate-600"
 								}`}
 							>
-								{status} ({statusCount(status)})
+								Generated (engine)
 							</button>
-						))}
-						<button
-							type="button"
-							onClick={() => setGeneratedOnly(v => !v)}
-							className={`ml-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-								generatedOnly
-									? "border-sky-600 bg-sky-600 text-white"
-									: "bg-background hover:bg-muted border-slate-200 text-slate-600"
-							}`}
-						>
-							Generated (engine)
-						</button>
-					</div>
-					<Input
-						value={search}
-						onChange={e => setSearch(e.target.value)}
-						placeholder="Search by reference, period, description, or source…"
-						className="mb-3"
-					/>
+						</div>
+						<Input
+							value={search}
+							onChange={e => setSearch(e.target.value)}
+							placeholder="Search by reference, period, description, or source…"
+							className="mb-3 border-[#00167a]/15 bg-slate-50/70 focus-visible:ring-[#cc0880]/30"
+						/>
 
-					<div className="overflow-x-auto">
+					<div className="overflow-x-auto rounded-lg border border-[#00167a]/10">
 						<table className="min-w-full text-xs">
 							<thead>
-								<tr className="border-b bg-green-700 text-white">
+								<tr className="border-b bg-[#00167a] text-white">
 									<th className="px-3 py-2 text-left font-semibold">Reference No.</th>
 									<th className="px-3 py-2 text-left font-semibold">Date</th>
 									<th className="px-3 py-2 text-left font-semibold">Period</th>
@@ -388,7 +404,10 @@ export default function GeneralJournalPage() {
 									</tr>
 								) : (
 									visibleEntries.map(entry => (
-										<tr key={entry.id} className="hover:bg-muted border-b last:border-0">
+										<tr
+											key={entry.id}
+											className="border-b transition-colors last:border-0 hover:bg-[#cc0880]/5"
+										>
 											<td className="px-3 py-2 font-mono font-medium">
 												{entry.referenceNo}
 												<span
@@ -429,6 +448,7 @@ export default function GeneralJournalPage() {
 								)}
 							</tbody>
 						</table>
+					</div>
 					</div>
 				</div>
 			</div>

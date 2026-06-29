@@ -581,7 +581,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 				postingUse: "Service sales credit",
 				taxMapping: "VATable and non-VAT sales",
 				activeFlag: "Yes",
-				notes: "Mapped to QLegal platform fees and service items.",
+				notes: "Mapped to Quanby platform fees and service items.",
 			}),
 			row("COA-2026-0005", "Active", {
 				accountCode: "2050",

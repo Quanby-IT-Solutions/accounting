@@ -18,10 +18,10 @@ export function Footer() {
 					<div className="sm:col-span-2 lg:col-span-1">
 						<div className="mb-4 flex items-center gap-3">
 							<div className="relative h-8 w-8 shrink-0">
-								<Image src="/qaccounting.png" alt="Quanby Logo" fill className="object-contain" />
+								<Image src="/qaccounting.png" alt="QAcctg Logo" fill className="object-contain" />
 							</div>
 							<div className="flex flex-col leading-tight">
-								<span className="text-background text-sm font-bold tracking-tight">Quanby</span>
+								<span className="text-background text-sm font-bold tracking-tight">QAcctg</span>
 								<span className="text-background/50 text-[10px] tracking-wide">
 									POS + Accounting
 								</span>

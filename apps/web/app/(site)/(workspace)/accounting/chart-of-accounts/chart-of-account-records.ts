@@ -179,6 +179,6 @@ export const CHART_OF_ACCOUNT_RECORDS: SetupRecord[] = [
 		isPostingAccount: "Yes",
 		isSystemRequired: "Yes",
 		requiredUse: "Service revenue",
-		accountNotes: "Required service revenue account for QLegal platform fees and service items.",
+		accountNotes: "Required service revenue account for Quanby platform fees and service items.",
 	},
 ]

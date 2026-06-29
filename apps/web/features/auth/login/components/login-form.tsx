@@ -74,7 +74,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 			>
 				<FieldGroup className="w-full space-y-3">
 					<div className="mb-5 text-center">
-						<h1 className="text-foreground text-[1.55rem] leading-tight font-black tracking-normal">
+						<h1 className="text-[1.55rem] leading-tight font-black tracking-normal text-[#00167a]">
 							Welcome back, Accountant!
 						</h1>
 						<p className="text-muted-foreground mt-2 text-[11px] font-medium">
@@ -88,7 +88,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 							variant="outline"
 							onClick={() => void handleGoogleClick()}
 							disabled={isPending}
-							className="bg-muted text-foreground hover:bg-accent h-9 rounded-lg border-0 text-[12px] font-semibold shadow-none"
+							className="h-9 rounded-lg border border-[#00167a]/10 bg-[#00167a]/5 text-[12px] font-semibold text-[#00167a] shadow-none hover:border-[#cc0880]/20 hover:bg-[#cc0880]/10"
 						>
 							<GoogleIcon />
 							Log in with Google
@@ -98,7 +98,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 							variant="outline"
 							onClick={() => toast.info("Apple sign in is not configured yet.")}
 							disabled={isPending}
-							className="bg-muted text-foreground hover:bg-accent h-9 rounded-lg border-0 text-[12px] font-semibold shadow-none"
+							className="h-9 rounded-lg border border-[#00167a]/10 bg-[#00167a]/5 text-[12px] font-semibold text-[#00167a] shadow-none hover:border-[#cc0880]/20 hover:bg-[#cc0880]/10"
 						>
 							<AppleIcon />
 							Log in with Apple
@@ -106,11 +106,11 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 					</div>
 
 					<div className="flex items-center gap-3 py-1">
-						<div className="bg-border h-px flex-1" />
-						<span className="text-muted-foreground text-[10px] font-semibold tracking-wide uppercase">
+						<div className="h-px flex-1 bg-[#00167a]/10" />
+						<span className="text-[10px] font-semibold tracking-wide text-[#cc0880] uppercase">
 							or
 						</span>
-						<div className="bg-border h-px flex-1" />
+						<div className="h-px flex-1 bg-[#00167a]/10" />
 					</div>
 
 					{isError && (
@@ -140,7 +140,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 										autoComplete="email"
 										required
 										disabled={isPending}
-										className="border-input bg-background placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-ring/20 h-10 rounded-lg px-4 text-[12px] shadow-none"
+										className="h-10 rounded-lg border-[#00167a]/15 bg-white px-4 text-[12px] shadow-none placeholder:text-muted-foreground/60 focus-visible:border-[#cc0880] focus-visible:ring-[#cc0880]/20"
 									/>
 									{isInvalid && <FieldError errors={field.state.meta.errors} />}
 								</Field>
@@ -168,7 +168,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 										autoComplete="current-password"
 										disabled={isPending}
 										placeholder="Password"
-										className="border-input bg-background placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-ring/20 h-10 rounded-lg px-4 text-[12px] shadow-none"
+										className="h-10 rounded-lg border-[#00167a]/15 bg-white px-4 text-[12px] shadow-none placeholder:text-muted-foreground/60 focus-visible:border-[#cc0880] focus-visible:ring-[#cc0880]/20"
 									/>
 									{isInvalid && <FieldError errors={field.state.meta.errors} />}
 								</Field>
@@ -181,7 +181,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 							type="submit"
 							disabled={isPending}
 							size="lg"
-							className="h-10 w-full rounded-lg text-[12px] font-semibold hover:cursor-pointer"
+							className="h-10 w-full rounded-lg bg-[#00167a] text-[12px] font-semibold text-white shadow-[0_14px_32px_rgba(0,22,122,0.22)] hover:cursor-pointer hover:bg-[#cc0880]"
 						>
 							{isPending ? "Signing in..." : "Login"}
 						</Button>
@@ -200,7 +200,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 								variant="link"
 								disabled={isPending}
 								onClick={() => void quickLogin(DEMO_ACCOUNT.email)}
-								className="text-primary hover:text-primary/80 h-auto p-0 text-[11px] font-medium"
+								className="h-auto p-0 text-[11px] font-medium text-[#00167a] hover:text-[#cc0880]"
 							>
 								use demo admin
 							</Button>

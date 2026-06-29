@@ -136,8 +136,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		}
 
 		const candidates = [
-			resolve(process.cwd(), "apps/web/public/qaccounting.png"),
-			resolve(process.cwd(), "../../apps/web/public/qaccounting.png"),
+			resolve(process.cwd(), "apps/web/public/quanby.png"),
+			resolve(process.cwd(), "../../apps/web/public/quanby.png"),
 		]
 
 		return candidates.find(candidate => existsSync(candidate)) ?? candidates[0]

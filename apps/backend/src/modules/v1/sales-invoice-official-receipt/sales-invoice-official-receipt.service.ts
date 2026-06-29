@@ -97,10 +97,10 @@ type CreateInvoiceOptions = {
 	transactionNo?: string
 }
 
-const DEFAULT_QLEGAL_COMPANY_ID = "quanby-company-demo"
-const QLEGAL_CUSTOMER_NO = "QLEGAL"
-const QLEGAL_PLATFORM_FEE_SKU = "QLEGAL-PLATFORM-FEE"
-const QLEGAL_TRANSACTION_PREFIX = "QLEGAL"
+const DEFAULT_QUANBY_COMPANY_ID = "quanby-company-demo"
+const QUANBY_CUSTOMER_NO = "QUANBY"
+const QUANBY_PLATFORM_FEE_SKU = "QUANBY-PLATFORM-FEE"
+const QUANBY_TRANSACTION_PREFIX = "QUANBY"
 
 function toDateInput(value?: string | null) {
 	if (!value || value.trim().length === 0) return null
@@ -191,27 +191,34 @@ function normalizeExternalReference(value: string) {
 function buildQlegalTransactionNo(appointmentId: string) {
 	const normalized = normalizeExternalReference(appointmentId)
 	if (!normalized) {
-		throw new BadRequestException("QLegal appointmentId must include letters or numbers.")
+		throw new BadRequestException("Quanby appointmentId must include letters or numbers.")
 	}
-	return `${QLEGAL_TRANSACTION_PREFIX}-${normalized}`
+	return `${QUANBY_TRANSACTION_PREFIX}-${normalized}`
 }
 
 const defaultReceiptTemplate = {
 	templateType: "vat_invoice",
-	brandName: "SANDBOX",
-	brandSubtitle: "ANNYEONG SEYOH & CO",
-	logoUrl: "",
-	logoAlt: "Receipt logo",
-	sellerRegisteredName: "ANNYEONG SEYOH & CO",
-	sellerTin: "123-456-789-00000",
-	sellerAddress:
-		"4th Floor, Big Bldg. Sen. Miriam P. Defensor-Santiago Ave., Pinyahan, Quezon City 1000",
+	brandName: "Quanby",
+	brandSubtitle: "Quanby Solutions Inc.",
+	logoUrl: "/quanby.png",
+	logoAlt: "Quanby logo",
+	sellerRegisteredName: "Quanby Solutions Inc.",
+	sellerTin: "000-000-000-000",
+	sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 	documentTitle: "Invoice",
-	accentColor: "#05215a",
+	accentColor: "#cc0880",
 	footerHtml: "",
 	showVatBreakdown: true,
 	showDraftBadge: true,
 } as const
+
+function replaceLegacyQuanbyTemplateValue(value: string | null | undefined, fallback: string) {
+	if (!value) return fallback
+	return value
+		.replace(/Quanby Solutions Inc\./g, "Quanby Solutions Inc.")
+		.replace(/Quanby/g, "Quanby")
+		.replace(/qaccounting\.png/g, "quanby.png")
+}
 
 const receiptTemplateDefaultsByType = {
 	vat_invoice: {
@@ -657,11 +664,11 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	async recordQlegalPlatformFee(input: QlegalPlatformFeeInput): Promise<SalesInvoiceOutput> {
-		const companyId = input.companyId?.trim() || DEFAULT_QLEGAL_COMPANY_ID
+		const companyId = input.companyId?.trim() || DEFAULT_QUANBY_COMPANY_ID
 		const appointmentId = input.appointmentId.trim()
 		const platformFee = input.feeBreakdown.convenienceFeePhp
 		if (platformFee <= 0) {
-			throw new BadRequestException("QLegal convenienceFeePhp must be greater than zero.")
+			throw new BadRequestException("Quanby convenienceFeePhp must be greater than zero.")
 		}
 
 		const transactionNo = buildQlegalTransactionNo(appointmentId)
@@ -676,8 +683,8 @@ export class SalesInvoiceOfficialReceiptService {
 			new Date().toISOString().slice(0, 10)
 		const title = input.appointmentTitle?.trim()
 		const lineDescription = title
-			? `QLegal Platform Fee - ${title.slice(0, 180)}`
-			: "QLegal Platform Fee"
+			? `Quanby Platform Fee - ${title.slice(0, 180)}`
+			: "Quanby Platform Fee"
 		const paymentReference = input.paymentReferenceNo?.trim() || appointmentId
 
 		let created: SalesInvoiceOutput
@@ -864,13 +871,13 @@ export class SalesInvoiceOfficialReceiptService {
 		const [customer] = await this.db
 			.select()
 			.from(customers)
-			.where(and(eq(customers.companyId, companyId), eq(customers.customerNo, QLEGAL_CUSTOMER_NO)))
+			.where(and(eq(customers.companyId, companyId), eq(customers.customerNo, QUANBY_CUSTOMER_NO)))
 			.limit(1)
 		if (!customer) {
-			throw new BadRequestException(`Customer ${QLEGAL_CUSTOMER_NO} is required for QLegal sales.`)
+			throw new BadRequestException(`Customer ${QUANBY_CUSTOMER_NO} is required for Quanby sales.`)
 		}
 		if (!customer.isActive || customer.arStatus === "blocked") {
-			throw new BadRequestException(`Customer ${QLEGAL_CUSTOMER_NO} is inactive or blocked.`)
+			throw new BadRequestException(`Customer ${QUANBY_CUSTOMER_NO} is inactive or blocked.`)
 		}
 
 		const [product] = await this.db
@@ -879,17 +886,17 @@ export class SalesInvoiceOfficialReceiptService {
 			.where(
 				and(
 					eq(productsServices.companyId, companyId),
-					eq(productsServices.sku, QLEGAL_PLATFORM_FEE_SKU)
+					eq(productsServices.sku, QUANBY_PLATFORM_FEE_SKU)
 				)
 			)
 			.limit(1)
 		if (!product) {
 			throw new BadRequestException(
-				`Product/service ${QLEGAL_PLATFORM_FEE_SKU} is required for QLegal sales.`
+				`Product/service ${QUANBY_PLATFORM_FEE_SKU} is required for Quanby sales.`
 			)
 		}
 		if (product.status !== "active") {
-			throw new BadRequestException(`Product/service ${QLEGAL_PLATFORM_FEE_SKU} is inactive.`)
+			throw new BadRequestException(`Product/service ${QUANBY_PLATFORM_FEE_SKU} is inactive.`)
 		}
 
 		const requestedTerminal = input.terminalId ? await this.getTerminal(input.terminalId) : null
@@ -899,18 +906,18 @@ export class SalesInvoiceOfficialReceiptService {
 				? await this.getBranch(requestedTerminal.branchId)
 				: await this.getDefaultQlegalBranch(companyId)
 		if (branch.companyId !== companyId) {
-			throw new BadRequestException("QLegal branch does not belong to this company.")
+			throw new BadRequestException("Quanby branch does not belong to this company.")
 		}
 		if (!branch.isActive || branch.status !== "active") {
-			throw new BadRequestException("QLegal branch is inactive.")
+			throw new BadRequestException("Quanby branch is inactive.")
 		}
 
 		const terminal = requestedTerminal ?? (await this.getDefaultQlegalTerminal(branch.id))
 		if (terminal.branchId !== branch.id) {
-			throw new BadRequestException("QLegal terminal does not belong to the selected branch.")
+			throw new BadRequestException("Quanby terminal does not belong to the selected branch.")
 		}
 		if (!terminal.isActive || terminal.status !== "active") {
-			throw new BadRequestException("QLegal terminal is inactive.")
+			throw new BadRequestException("Quanby terminal is inactive.")
 		}
 
 		return {
@@ -929,7 +936,7 @@ export class SalesInvoiceOfficialReceiptService {
 		this.assertQlegalAmountMatches(invoice, platformFee)
 		if (["voided", "refunded", "cancelled"].includes(invoice.status)) {
 			throw new ConflictException(
-				`QLegal transaction ${invoice.transactionNo} already exists but is ${invoice.status}.`
+				`Quanby transaction ${invoice.transactionNo} already exists but is ${invoice.status}.`
 			)
 		}
 
@@ -943,7 +950,7 @@ export class SalesInvoiceOfficialReceiptService {
 		if (balanceDue > 0.009) {
 			if (!["posted", "partially_paid"].includes(current.status)) {
 				throw new ConflictException(
-					`QLegal transaction ${current.transactionNo} cannot receive payment from status ${current.status}.`
+					`Quanby transaction ${current.transactionNo} cannot receive payment from status ${current.status}.`
 				)
 			}
 			await this.recordPayment({
@@ -961,14 +968,14 @@ export class SalesInvoiceOfficialReceiptService {
 		const existingAmount = toNumber(invoice.netAmount)
 		if (Math.abs(existingAmount - platformFee) > 0.009) {
 			throw new ConflictException(
-				`QLegal transaction ${invoice.transactionNo} already exists for ${existingAmount.toFixed(2)}, not ${platformFee.toFixed(2)}.`
+				`Quanby transaction ${invoice.transactionNo} already exists for ${existingAmount.toFixed(2)}, not ${platformFee.toFixed(2)}.`
 			)
 		}
 	}
 
 	private buildQlegalNotes(input: QlegalPlatformFeeInput, platformFee: number) {
 		const lines = [
-			"Imported from QLegal platform fee transaction.",
+			"Imported from Quanby platform fee transaction.",
 			`Appointment ID: ${input.appointmentId.trim()}`,
 			`Recorded sales amount: convenienceFeePhp ${platformFee.toFixed(2)}.`,
 			"Only convenienceFeePhp was recorded; notarialFeePhp, processingFeePhp, vatPhp, and totalPhp were ignored for sales.",
@@ -1532,7 +1539,7 @@ export class SalesInvoiceOfficialReceiptService {
 			)
 			.orderBy(desc(branches.isHeadOffice), branches.id)
 			.limit(1)
-		if (!branch) throw new BadRequestException("No active branch is configured for QLegal sales.")
+		if (!branch) throw new BadRequestException("No active branch is configured for Quanby sales.")
 		return branch
 	}
 
@@ -1560,7 +1567,7 @@ export class SalesInvoiceOfficialReceiptService {
 			.orderBy(posTerminals.id)
 			.limit(1)
 		if (!terminal) {
-			throw new BadRequestException("No active POS terminal is configured for QLegal sales.")
+			throw new BadRequestException("No active POS terminal is configured for Quanby sales.")
 		}
 		return terminal
 	}
@@ -1609,11 +1616,17 @@ export class SalesInvoiceOfficialReceiptService {
 			id: template.id,
 			companyId: template.companyId,
 			templateType: template.templateType,
-			brandName: template.brandName,
-			brandSubtitle: template.brandSubtitle,
-			logoUrl: template.logoUrl ?? companyDefaults.logoUrl,
-			logoAlt: template.logoAlt ?? companyDefaults.logoAlt,
-			sellerRegisteredName: template.sellerRegisteredName ?? companyDefaults.sellerRegisteredName,
+			brandName: replaceLegacyQuanbyTemplateValue(template.brandName, companyDefaults.brandName),
+			brandSubtitle: replaceLegacyQuanbyTemplateValue(
+				template.brandSubtitle,
+				companyDefaults.brandSubtitle
+			),
+			logoUrl: replaceLegacyQuanbyTemplateValue(template.logoUrl, companyDefaults.logoUrl),
+			logoAlt: replaceLegacyQuanbyTemplateValue(template.logoAlt, companyDefaults.logoAlt),
+			sellerRegisteredName: replaceLegacyQuanbyTemplateValue(
+				template.sellerRegisteredName,
+				companyDefaults.sellerRegisteredName
+			),
 			sellerTin: template.sellerTin ?? companyDefaults.sellerTin,
 			sellerAddress: template.sellerAddress ?? companyDefaults.sellerAddress,
 			documentTitle: template.documentTitle,

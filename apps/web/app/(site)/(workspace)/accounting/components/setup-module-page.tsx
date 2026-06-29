@@ -166,7 +166,7 @@ export function SetupOnboardingShell({
 	)
 
 	return (
-		<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#fffdf7_0%,#f7f8fb_52%,#fff4bf_100%)] px-4 py-5 md:px-8 md:py-8">
+		<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#ffffff_0%,#f7f8fb_52%,#cc0880_180%)] px-4 py-5 md:px-8 md:py-8">
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 				<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 					<div className="flex items-center gap-3">
@@ -194,19 +194,19 @@ export function SetupOnboardingShell({
 									href={step.href}
 									className={`rounded-xl border px-3 py-3 text-left transition ${
 										isActive
-											? "text-foreground border-yellow-300 bg-yellow-400 shadow-sm"
+											? "border-[#cc0880] bg-[#cc0880] text-white shadow-sm shadow-[#cc0880]/20"
 											: isDone
-												? "border-emerald-200 bg-emerald-50 text-emerald-800"
-												: "bg-background hover:bg-muted border-slate-200 text-slate-700"
+												? "border-[#00167a]/20 bg-[#00167a]/10 text-[#00167a]"
+												: "bg-background hover:bg-[#00167a]/5 border-slate-200 text-slate-700"
 									}`}
 								>
 									<div className="flex items-center gap-2">
 										<span
 											className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
 												isActive
-													? "bg-background text-foreground"
+													? "bg-white text-[#cc0880]"
 													: isDone
-														? "bg-emerald-600 text-white"
+														? "bg-[#00167a] text-white"
 														: "bg-slate-100 text-slate-500"
 											}`}
 										>
@@ -220,7 +220,7 @@ export function SetupOnboardingShell({
 									</div>
 									<div
 										className={`mt-1 truncate text-xs ${
-											isActive ? "text-slate-700" : "text-slate-500"
+											isActive ? "text-white/85" : "text-slate-500"
 										}`}
 									>
 										{step.title}
@@ -237,7 +237,9 @@ export function SetupOnboardingShell({
 					<div className="border-b px-5 py-5 md:px-7">
 						<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 							<div>
-								<Badge variant="default">Required setup</Badge>
+								<Badge className="bg-[#00167a] text-white hover:bg-[#00167a]">
+									Required setup
+								</Badge>
 								<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 									{title}
 								</h1>
@@ -770,7 +772,7 @@ export function SetupModulePage({
 
 	if (isOnboarding) {
 		return (
-			<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#fffdf7_0%,#f7f8fb_52%,#fff4bf_100%)] px-4 py-5 md:px-8 md:py-8">
+			<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#ffffff_0%,#f7f8fb_52%,#cc0880_180%)] px-4 py-5 md:px-8 md:py-8">
 				<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 					<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 						<div className="flex items-center gap-3">
@@ -801,19 +803,19 @@ export function SetupModulePage({
 										href={step.href}
 										className={`rounded-xl border px-3 py-3 text-left transition ${
 											isActive
-												? "text-foreground border-yellow-300 bg-yellow-400 shadow-sm"
+												? "border-[#cc0880] bg-[#cc0880] text-white shadow-sm shadow-[#cc0880]/20"
 												: isDone
-													? "border-emerald-200 bg-emerald-50 text-emerald-800"
-													: "bg-background hover:bg-muted border-slate-200 text-slate-700"
+													? "border-[#00167a]/20 bg-[#00167a]/10 text-[#00167a]"
+													: "bg-background hover:bg-[#00167a]/5 border-slate-200 text-slate-700"
 										}`}
 									>
 										<div className="flex items-center gap-2">
 											<span
 												className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
 													isActive
-														? "bg-background text-foreground"
+														? "bg-white text-[#cc0880]"
 														: isDone
-															? "bg-emerald-600 text-white"
+															? "bg-[#00167a] text-white"
 															: "bg-slate-100 text-slate-500"
 												}`}
 											>
@@ -825,11 +827,11 @@ export function SetupModulePage({
 											</span>
 											<span className="truncate text-sm font-semibold">{step.label}</span>
 										</div>
-										<div
-											className={`mt-1 truncate text-xs ${
-												isActive ? "text-slate-700" : "text-slate-500"
-											}`}
-										>
+											<div
+												className={`mt-1 truncate text-xs ${
+													isActive ? "text-white/85" : "text-slate-500"
+												}`}
+											>
 											{step.title}
 										</div>
 									</Link>
@@ -842,7 +844,9 @@ export function SetupModulePage({
 						<div className="border-b px-5 py-5 md:px-7">
 							<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 								<div>
-									<Badge variant="default">Required setup</Badge>
+									<Badge className="bg-[#00167a] text-white hover:bg-[#00167a]">
+										Required setup
+									</Badge>
 									<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 										{title}
 									</h1>

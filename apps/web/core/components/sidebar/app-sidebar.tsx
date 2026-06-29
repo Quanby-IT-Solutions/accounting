@@ -170,14 +170,14 @@ export function AppSidebar({
 							<div className="flex aspect-square items-center justify-center p-1">
 								<Image
 									src="/qaccounting.png"
-									alt="Quanby"
+									alt="QAcctg"
 									width={42}
 									height={42}
 									className="rounded-md object-contain"
 								/>
 							</div>
 							<div className="grid flex-1 text-left leading-tight">
-								<span className="truncate text-lg font-semibold">Quanby</span>
+								<span className="truncate text-lg font-semibold">QAcctg</span>
 								<span className="truncate text-xs font-extralight">POS + Accounting</span>
 							</div>
 						</SidebarMenuButton>

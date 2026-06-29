@@ -28,17 +28,17 @@ const workCards = [
 
 export function LoginVisualPanel() {
 	return (
-		<section className="bg-primary relative hidden min-h-[520px] overflow-hidden lg:block">
-			<div className="absolute inset-0 [background-image:radial-gradient(var(--primary-foreground)_1.2px,transparent_1.2px)] [background-size:16px_16px] opacity-20" />
+		<section className="relative hidden min-h-[520px] overflow-hidden bg-[radial-gradient(circle_at_78%_20%,rgba(204,8,128,0.42),transparent_30%),linear-gradient(145deg,#00167a_0%,#001052_58%,#cc0880_145%)] lg:block">
+			<div className="absolute inset-0 [background-image:radial-gradient(rgba(255,255,255,0.62)_1.2px,transparent_1.2px)] [background-size:16px_16px] opacity-20" />
 			<Lottie
 				animationData={orbitAnimation}
 				loop
 				aria-hidden="true"
-				className="pointer-events-none absolute top-10 right-14 size-28 opacity-35"
+				className="pointer-events-none absolute top-10 right-14 size-28 opacity-45"
 			/>
 			<div className="relative z-10 flex h-full min-h-[520px] items-center justify-center p-10">
 				<div className="relative h-[390px] w-full max-w-[400px]">
-					<div className="border-primary-foreground/20 bg-primary-foreground/10 absolute inset-x-0 top-[28%] mx-auto h-56 w-56 rotate-12 rounded-[2rem] border-2 shadow-2xl backdrop-blur" />
+					<div className="absolute inset-x-0 top-[28%] mx-auto h-56 w-56 rotate-12 rounded-[2rem] border-2 border-white/20 bg-white/10 shadow-2xl shadow-[#cc0880]/20 backdrop-blur" />
 					<Lottie
 						animationData={ledgerAnimation}
 						loop
@@ -47,28 +47,28 @@ export function LoginVisualPanel() {
 					{workCards.map(card => (
 						<div
 							key={card.title}
-							className={`bg-card text-card-foreground border-foreground absolute z-20 w-52 rounded-2xl border-[3px] p-4 shadow-2xl ${card.className}`}
+							className={`absolute z-20 w-52 rounded-2xl border-[3px] border-[#00167a] bg-white p-4 text-[#00123f] shadow-2xl shadow-[#00167a]/30 ${card.className}`}
 						>
 							<div className="flex items-start justify-between gap-3">
 								<div>
-									<p className="text-primary text-[11px] font-semibold tracking-wide uppercase">
+									<p className="text-[11px] font-semibold tracking-wide text-[#00167a] uppercase">
 										{card.title}
 									</p>
 									<p className="mt-1 text-sm leading-tight font-bold">{card.subtitle}</p>
 								</div>
-								<span className="bg-muted rounded-full px-2 py-1 text-[10px] font-semibold">
+								<span className="rounded-full bg-[#cc0880]/10 px-2 py-1 text-[10px] font-semibold text-[#cc0880]">
 									{card.meta}
 								</span>
 							</div>
-							<div className="bg-muted mt-4 h-2 rounded-full">
-								<div className="bg-primary h-full w-2/3 rounded-full" />
+							<div className="mt-4 h-2 rounded-full bg-[#00167a]/10">
+								<div className="h-full w-2/3 rounded-full bg-[#cc0880]" />
 							</div>
 						</div>
 					))}
 				</div>
 			</div>
-			<div className="bg-card text-card-foreground absolute right-5 bottom-5 z-20 flex items-center gap-2 rounded-full px-4 py-3 text-xs font-semibold shadow-xl">
-				<span className="size-2 rounded-full bg-emerald-500" />
+			<div className="absolute right-5 bottom-5 z-20 flex items-center gap-2 rounded-full bg-white px-4 py-3 text-xs font-semibold text-[#00167a] shadow-xl">
+				<span className="size-2 rounded-full bg-[#cc0880]" />
 				Secure accounting workspace
 			</div>
 		</section>

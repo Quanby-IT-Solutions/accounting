@@ -46,13 +46,13 @@ async function archiveItem(record: SetupRecord): Promise<string | null> {
 
 const records: SetupRecord[] = [
 	{
-		id: "qlegal-platform-fee",
+		id: "quanby-platform-fee",
 		referenceNo: "PS-2026-0001",
 		status: "Active",
-		sku: "QLEGAL-PLATFORM-FEE",
-		barcode: "QLEGAL-PLATFORM-FEE",
-		name: "QLegal Platform Fee",
-		description: "Platform access and service fee for the QLegal platform.",
+		sku: "QUANBY-PLATFORM-FEE",
+		barcode: "QUANBY-PLATFORM-FEE",
+		name: "Quanby Platform Fee",
+		description: "Platform access and service fee for the Quanby platform.",
 		type: "Service",
 		unit: "month",
 		unitPrice: "100.00",
@@ -62,7 +62,7 @@ const records: SetupRecord[] = [
 		inventoryAccount: "",
 		cogsAccount: "",
 		discountable: "No",
-		notes: "Service invoice line for QLegal platform billing.",
+		notes: "Service invoice line for Quanby platform billing.",
 	},
 ]
 
@@ -132,17 +132,17 @@ export default function ProductsServicesPage() {
 		setIssuingScope(data.issuingScope ?? "goods_and_services")
 		setAllowedItemTypes(data.allowedItemTypes?.filter(isItemType) ?? ALL_ITEM_TYPES)
 		const loaded = data.records ?? []
-		const qlegalItems = loaded.filter(record => record.sku === "QLEGAL-PLATFORM-FEE")
-		if (qlegalItems.length > 0) return qlegalItems
+		const quanbyItems = loaded.filter(record => record.sku === "QUANBY-PLATFORM-FEE")
+		if (quanbyItems.length > 0) return quanbyItems
 
-		const qlegalRecord = records[0]
-		if (qlegalRecord) {
-			await saveItem(qlegalRecord, "create")
+		const quanbyRecord = records[0]
+		if (quanbyRecord) {
+			await saveItem(quanbyRecord, "create")
 			const res2 = await fetch("/api/v1/products-services")
 			if (res2.ok) {
 				const data2 = (await res2.json()) as ItemsResponse
 				const reloaded = (data2.records ?? []).filter(
-					record => record.sku === "QLEGAL-PLATFORM-FEE"
+					record => record.sku === "QUANBY-PLATFORM-FEE"
 				)
 				if (reloaded.length > 0) return reloaded
 			}
@@ -244,8 +244,8 @@ export default function ProductsServicesPage() {
 				"Blocked archive attempts for items referenced by open transactions.",
 			]}
 			seedNotes={[
-				"Seed includes the QLegal Platform Fee as the active service invoice item.",
-				"QLegal service billing uses sales and tax mappings only; inventory and COGS are not required.",
+				"Seed includes the Quanby Platform Fee as the active service invoice item.",
+				"Quanby service billing uses sales and tax mappings only; inventory and COGS are not required.",
 				"Seed item is mapped to Service Revenue and VAT 12%.",
 			]}
 			linkedActions={[

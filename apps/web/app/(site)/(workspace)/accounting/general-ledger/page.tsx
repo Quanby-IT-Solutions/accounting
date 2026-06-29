@@ -54,14 +54,16 @@ import { CHART_OF_ACCOUNT_RECORDS } from "../chart-of-accounts/chart-of-account-
 
 const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const ALL_ACCOUNTS_VALUE = "all"
 
 const SOURCE_MODULES = [
-	"billing",
-	"collections",
 	"sales",
-	"accounts-payable",
-	"treasury",
-	"refunds",
+	"payments",
+	"void-transactions",
+	"refund-transactions",
+	"sales-return",
+	"x-reading",
+	"z-reading",
 ]
 
 type LedgerFilters = {
@@ -102,12 +104,18 @@ export default function GeneralLedgerPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 
-	const [accountCode, setAccountCode] = useState<string>("")
+	const [accountCode, setAccountCode] = useState<string>(ALL_ACCOUNTS_VALUE)
 	const [periodId, setPeriodId] = useState<number | null>(null)
 	const [dateFrom, setDateFrom] = useState("")
 	const [dateTo, setDateTo] = useState("")
 	const [sourceModule, setSourceModule] = useState<string>("all")
-	const [submittedFilters, setSubmittedFilters] = useState<LedgerFilters | null>(null)
+	const [submittedFilters, setSubmittedFilters] = useState<LedgerFilters>({
+		accountCode: ALL_ACCOUNTS_VALUE,
+		periodId: null,
+		dateFrom: "",
+		dateTo: "",
+		sourceModule: "all",
+	})
 	const [isCreateEntryOpen, setIsCreateEntryOpen] = useState(false)
 	const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10))
 	const [entryPeriodId, setEntryPeriodId] = useState<number | null>(null)
@@ -147,12 +155,22 @@ export default function GeneralLedgerPage() {
 			)
 	}, [])
 	const selectedDraftAccount = useMemo(
-		() => accounts.find(account => account.accountCode === accountCode) ?? null,
+		() =>
+			accountCode === ALL_ACCOUNTS_VALUE
+				? null
+				: (accounts.find(account => account.accountCode === accountCode) ?? null),
 		[accountCode, accounts]
 	)
 	const selectedLedgerAccount = useMemo(
 		() =>
-			submittedFilters
+			submittedFilters.accountCode === ALL_ACCOUNTS_VALUE
+				? {
+						accountCode: "ALL",
+						accountName: "All Accounts",
+						accountType: "All",
+						normalBalance: "debit",
+					}
+				: submittedFilters
 				? (ledgerAccounts.find(account => account.accountCode === submittedFilters.accountCode) ??
 					accounts.find(account => account.accountCode === submittedFilters.accountCode) ??
 					null)
@@ -164,8 +182,14 @@ export default function GeneralLedgerPage() {
 	const ledgerInput = useMemo<GlAccountLedgerInput | null>(() => {
 		if (!submittedFilters) return null
 		return {
-			accountId: submittedFilters.accountId,
-			accountCode: submittedFilters.accountCode,
+			accountId:
+				submittedFilters.accountCode === ALL_ACCOUNTS_VALUE
+					? undefined
+					: submittedFilters.accountId,
+			accountCode:
+				submittedFilters.accountCode === ALL_ACCOUNTS_VALUE
+					? undefined
+					: submittedFilters.accountCode,
 			periodId: submittedFilters.periodId ?? undefined,
 			dateFrom: submittedFilters.dateFrom || undefined,
 			dateTo: submittedFilters.dateTo || undefined,
@@ -213,8 +237,14 @@ export default function GeneralLedgerPage() {
 		}
 		try {
 			const result = await exportMutation.mutateAsync({
-				accountId: submittedFilters.accountId,
-				accountCode: submittedFilters.accountCode,
+				accountId:
+					submittedFilters.accountCode === ALL_ACCOUNTS_VALUE
+						? undefined
+						: submittedFilters.accountId,
+				accountCode:
+					submittedFilters.accountCode === ALL_ACCOUNTS_VALUE
+						? undefined
+						: submittedFilters.accountCode,
 				periodId: submittedFilters.periodId ?? undefined,
 				dateFrom: submittedFilters.dateFrom || undefined,
 				dateTo: submittedFilters.dateTo || undefined,
@@ -235,30 +265,25 @@ export default function GeneralLedgerPage() {
 
 	async function handleFetchLedger(event?: FormEvent<HTMLFormElement>) {
 		event?.preventDefault()
-		if (!accountCode) {
-			toast.error("Select an account before fetching the ledger.")
-			return
-		}
-		if (!selectedDraftAccount) {
+		if (accountCode !== ALL_ACCOUNTS_VALUE && !selectedDraftAccount) {
 			toast.error("Select an account from Chart of Accounts before fetching the ledger.")
-			return
-		}
-		if (!periodId && (!dateFrom || !dateTo)) {
-			toast.error("Select a period or a complete date range before fetching the ledger.")
 			return
 		}
 		if (dateFrom && dateTo && dateFrom > dateTo) {
 			toast.error("The start date must be before the end date.")
 			return
 		}
-		let ledgerAccount =
-			ledgerAccounts.find(account => account.accountCode === accountCode) ??
-			accountsQuery.data?.find(account => account.accountCode === accountCode) ??
-			null
-		if (!ledgerAccount || accountsQuery.isError) {
-			const refreshedAccounts = await accountsQuery.refetch()
+		let ledgerAccount: (typeof ledgerAccounts)[number] | null = null
+		if (accountCode !== ALL_ACCOUNTS_VALUE) {
 			ledgerAccount =
-				refreshedAccounts.data?.find(account => account.accountCode === accountCode) ?? null
+				ledgerAccounts.find(account => account.accountCode === accountCode) ??
+				accountsQuery.data?.find(account => account.accountCode === accountCode) ??
+				null
+			if (!ledgerAccount || accountsQuery.isError) {
+				const refreshedAccounts = await accountsQuery.refetch()
+				ledgerAccount =
+					refreshedAccounts.data?.find(account => account.accountCode === accountCode) ?? null
+			}
 		}
 		setSubmittedFilters({
 			accountId: ledgerAccount?.id,
@@ -329,7 +354,7 @@ export default function GeneralLedgerPage() {
 			})
 			const createdAccountCode =
 				ledgerAccounts.find(account => account.id === debitAccountId)?.accountCode ?? ""
-			setAccountCode(createdAccountCode)
+			setAccountCode(createdAccountCode || ALL_ACCOUNTS_VALUE)
 			setPeriodId(entryPeriodId)
 			setSubmittedFilters(
 				createdAccountCode
@@ -341,7 +366,13 @@ export default function GeneralLedgerPage() {
 							dateTo: "",
 							sourceModule: "all",
 						}
-					: null
+					: {
+							accountCode: ALL_ACCOUNTS_VALUE,
+							periodId: entryPeriodId,
+							dateFrom: "",
+							dateTo: "",
+							sourceModule: "all",
+						}
 			)
 			setIsCreateEntryOpen(false)
 			resetEntryDraft()
@@ -468,9 +499,7 @@ export default function GeneralLedgerPage() {
 								onChange={event => setAccountCode(event.target.value)}
 								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-10 w-full rounded-md border px-3 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
 							>
-								<option value="">
-									{accounts.length === 0 ? "No chart accounts available" : "Select an account"}
-								</option>
+								<option value={ALL_ACCOUNTS_VALUE}>All Accounts</option>
 								{accounts.map(account => (
 									<option key={account.accountCode} value={account.accountCode}>
 										{account.accountCode} — {account.accountName}
@@ -573,7 +602,7 @@ export default function GeneralLedgerPage() {
 				<div className="bg-background rounded-lg border p-4">
 					{!submittedFilters ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">
-							Select an account and period or date range, then fetch the ledger.
+							Select an account and fetch the ledger.
 						</div>
 					) : !selectedLedgerAccount ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">

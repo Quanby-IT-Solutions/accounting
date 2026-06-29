@@ -8,20 +8,20 @@ import {
 
 const records: SetupRecord[] = [
 	{
-		id: "cust-qlegal",
+		id: "cust-quanby",
 		referenceNo: "CUST-2026-0001",
 		status: "Active",
-		customerNo: "QLEGAL",
+		customerNo: "QUANBY",
 		type: "Company",
-		name: "QLegal",
+		name: "Quanby",
 		tin: "000-000-000-000",
-		email: "billing@qlegal.com",
+		email: "billing@quanby.com",
 		phone: "+63 2 8000 0000",
 		address: "Metro Manila, Philippines",
 		creditLimit: "150000.00",
 		arStatus: "Good Standing",
 		isProtected: "No",
-		notes: "QLegal platform customer for service invoice billing.",
+		notes: "Quanby platform customer for service invoice billing.",
 	},
 ]
 
@@ -30,8 +30,8 @@ async function loadCustomers(): Promise<SetupRecord[]> {
 	if (!res.ok) return []
 	const data = (await res.json()) as { records?: SetupRecord[] }
 	const loaded = data.records ?? []
-	const qlegalCustomers = loaded.filter(r => r.customerNo === "QLEGAL")
-	if (qlegalCustomers.length > 0) return qlegalCustomers
+	const quanbyCustomers = loaded.filter(r => r.customerNo === "QUANBY")
+	if (quanbyCustomers.length > 0) return quanbyCustomers
 
 	const existingNos = new Set(loaded.map(r => r.customerNo))
 	const missing = records.filter(r => !existingNos.has(r.customerNo))
@@ -46,7 +46,7 @@ async function loadCustomers(): Promise<SetupRecord[]> {
 		const res2 = await fetch("/api/v1/customers")
 		if (!res2.ok) return []
 		const data2 = (await res2.json()) as { records?: SetupRecord[] }
-		return (data2.records ?? []).filter(r => r.customerNo === "QLEGAL")
+		return (data2.records ?? []).filter(r => r.customerNo === "QUANBY")
 	}
 	return records
 }
@@ -72,7 +72,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	return [
 		{
 			label: "Active sellable customers",
-			detail: "QLegal is active and available for service invoice billing.",
+			detail: "Quanby is active and available for service invoice billing.",
 			met: nonWalkIn.length > 0,
 		},
 		{
@@ -181,7 +181,7 @@ export default function CustomersPage() {
 			]}
 			validationNotes={[
 				"Customer number must be unique per company.",
-				"TIN, email, phone, and address are required for QLegal billing.",
+				"TIN, email, phone, and address are required for Quanby billing.",
 				"Blocked customers are restricted from credit sales.",
 				"Credit limit must be zero or a positive value.",
 			]}
@@ -191,8 +191,8 @@ export default function CustomersPage() {
 				"Credit limit updates and walk-in protection changes.",
 			]}
 			seedNotes={[
-				"Seed includes QLegal as the only active customer.",
-				"QLegal is the billing customer for service invoice platform fees.",
+				"Seed includes Quanby as the only active customer.",
+				"Quanby is the billing customer for service invoice platform fees.",
 			]}
 			linkedActions={[
 				{
@@ -212,7 +212,7 @@ export default function CustomersPage() {
 				},
 			]}
 			canArchive={record => {
-				if (record.customerNo === "QLEGAL") return "QLegal customer cannot be archived."
+				if (record.customerNo === "QUANBY") return "Quanby customer cannot be archived."
 				return null
 			}}
 			initialLoad={loadCustomers}

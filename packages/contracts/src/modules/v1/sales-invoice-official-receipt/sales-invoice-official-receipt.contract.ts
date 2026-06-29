@@ -82,8 +82,8 @@ export const salesInvoicesContract = {
 	recordQlegalPlatformFee: oc
 		.route({
 			method: "POST",
-			path: "/sales-invoice-official-receipt/qlegal-platform-fees",
-			summary: "Record a QLegal platform fee sales invoice",
+			path: "/sales-invoice-official-receipt/quanby-platform-fees",
+			summary: "Record a Quanby platform fee sales invoice",
 			tags: [SALES_INVOICE_TAG],
 		})
 		.input(RecordQlegalPlatformFeeSchema)
