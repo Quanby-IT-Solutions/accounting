@@ -153,7 +153,7 @@ export default function TrialBalancePage() {
 				description={accountingModule.description}
 				breadcrumbs={breadcrumbs}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -195,7 +195,7 @@ export default function TrialBalancePage() {
 					))}
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex flex-wrap gap-2">
 							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
@@ -276,7 +276,7 @@ export default function TrialBalancePage() {
 				</div>
 
 				{accountingModule.linkedPages.length > 0 ? (
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h3 className="text-sm font-semibold">Linked Pages</h3>
 						<div className="mt-3 grid gap-2 md:grid-cols-2">
 							{accountingModule.linkedPages.map(link => (

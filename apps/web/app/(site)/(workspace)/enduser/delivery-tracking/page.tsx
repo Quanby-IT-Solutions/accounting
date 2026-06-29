@@ -154,7 +154,7 @@ export default function Page() {
 				title="Delivery Tracking"
 				description="Track your item returns while they are in transit and when received by Supply."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only department-user accounts can view this page.
 				</div>
 			</PsmsModulePage>
@@ -166,7 +166,7 @@ export default function Page() {
 			title="Delivery Tracking"
 			description="Track your item returns while they are in transit and when received by Supply."
 		>
-			<div className="rounded-lg border bg-white p-4">
+			<div className="bg-background rounded-lg border p-4">
 				<div>
 					<StepperTabs
 						value={statusFilter}

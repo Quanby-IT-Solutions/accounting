@@ -829,7 +829,7 @@ function TaskForm({
 function TaskPreview({ draft }: { draft: TaskDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
-			<div className="rounded-md border bg-white p-4">
+			<div className="bg-background rounded-md border p-4">
 				<h3 className="mb-3 text-xs font-semibold tracking-widest text-sky-700 uppercase">
 					Task Preview
 				</h3>
@@ -999,7 +999,7 @@ function TemplateForm({
 function TemplatePreview({ draft }: { draft: TemplateDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
-			<div className="rounded-md border bg-white p-4">
+			<div className="bg-background rounded-md border p-4">
 				<h3 className="mb-3 text-xs font-semibold tracking-widest text-violet-700 uppercase">
 					Template Preview
 				</h3>

@@ -41,7 +41,7 @@ export default function Page() {
 				title="Financial Management"
 				description="Finance-core hub for budgeting, releases, collections, expenditures, and audit tracking."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only finance-core roles and system administrators can access this finance workspace.
 				</div>
 			</PsmsModulePage>
@@ -99,7 +99,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="mb-4 flex items-center justify-between gap-3">
 						<div>
 							<h3 className="text-foreground text-sm font-semibold">Finance-Core Modules</h3>
@@ -115,7 +115,7 @@ export default function Page() {
 							<Link
 								key={module.slug}
 								href={`/finance/${module.slug}` as Route}
-								className="rounded-2xl border bg-white p-5 transition hover:-translate-y-0.5 hover:bg-slate-50 hover:shadow-md"
+								className="bg-background hover:bg-muted rounded-2xl border p-5 transition hover:-translate-y-0.5 hover:shadow-md"
 							>
 								<p className="text-primary text-xs font-medium tracking-[0.2em] uppercase">
 									{module.prefix}

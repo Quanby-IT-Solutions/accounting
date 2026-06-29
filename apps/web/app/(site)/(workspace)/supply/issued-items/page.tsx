@@ -552,7 +552,7 @@ export default function Page() {
 				title="Issued Items Tracker"
 				description="Track all issued items, requester details, barcode data, and allocated batches."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only supply-property, inspection, and system-admin accounts can view this page.
 				</div>
 			</PsmsModulePage>
@@ -565,7 +565,7 @@ export default function Page() {
 			description="Track all issued items, requester details, barcode data, and allocated batches."
 		>
 			<div className="space-y-4">
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div>
 						<StepperTabs
 							value={statusFilter}

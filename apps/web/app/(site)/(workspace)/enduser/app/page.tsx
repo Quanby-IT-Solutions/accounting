@@ -1337,7 +1337,7 @@ export default function Page() {
 							</tbody>
 						</table>
 					</div>
-					<div className="space-y-2 rounded-md border bg-slate-50 p-3">
+					<div className="bg-muted space-y-2 rounded-md border p-3">
 						<p className="text-xs font-semibold">Add Procurement Project</p>
 						<div className="grid gap-2 md:grid-cols-3">
 							<input
@@ -1466,7 +1466,7 @@ export default function Page() {
 		const totalCo = itemsList.reduce((s, i) => s + Number(i.estimatedBudgetCo), 0)
 
 		return (
-			<div className="rounded-md border bg-white p-6 text-xs">
+			<div className="bg-background rounded-md border p-6 text-xs">
 				<h4 className="mb-1 text-center text-sm font-bold">
 					{form.agencyName || "(Name of Agency)"}
 				</h4>
@@ -1651,7 +1651,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<StepperTabs
 							value={statusFilter}

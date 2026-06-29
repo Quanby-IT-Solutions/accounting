@@ -211,7 +211,7 @@ export function RsmiCreateForm({
 									Number(lineDraft.quantityIssued || 0) * Number(lineDraft.unitCost || 0)
 								)}
 								readOnly
-								className="w-full rounded-md border bg-slate-50 px-2 py-1.5 text-xs shadow-sm"
+								className="bg-muted w-full rounded-md border px-2 py-1.5 text-xs shadow-sm"
 							/>
 						</div>
 					</div>
@@ -280,7 +280,7 @@ export function RsmiCreateForm({
 										Number(recapDraft.quantity || 0) * Number(recapDraft.unitCost || 0)
 									)}
 									readOnly
-									className="w-full rounded-md border bg-slate-50 px-2 py-1.5 text-xs shadow-sm"
+									className="bg-muted w-full rounded-md border px-2 py-1.5 text-xs shadow-sm"
 								/>
 							</div>
 							<div className="space-y-1">

@@ -433,7 +433,7 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+				<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
 					<p className="text-xs font-semibold text-slate-700">Signatories</p>
 					<div className="grid gap-2 md:grid-cols-2">
 						<div>
@@ -528,7 +528,7 @@ export default function Page() {
 					</table>
 				</div>
 
-				<div className="space-y-2 rounded-md border bg-slate-50 p-3">
+				<div className="bg-muted space-y-2 rounded-md border p-3">
 					<p className="text-xs font-semibold text-slate-700">Add Line Item</p>
 					<div className="grid gap-2 md:grid-cols-3">
 						<div>
@@ -703,7 +703,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<input
 							value={search}

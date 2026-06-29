@@ -60,7 +60,7 @@ export function statusTone(status: string) {
 		case "Disposed":
 			return "bg-rose-50 text-rose-700 border-rose-200"
 		default:
-			return "bg-slate-50 text-slate-700 border-slate-200"
+			return "bg-muted text-slate-700 border-slate-200"
 	}
 }
 
@@ -79,7 +79,7 @@ export function eventTone(eventType: string) {
 		case "Disposal":
 			return "bg-rose-50 text-rose-700"
 		default:
-			return "bg-slate-50 text-slate-700"
+			return "bg-muted text-slate-700"
 	}
 }
 

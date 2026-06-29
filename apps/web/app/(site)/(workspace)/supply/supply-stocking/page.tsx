@@ -33,7 +33,7 @@ export default function Page() {
 			title="Supply Stocking"
 			description="Maintain stocking levels and replenishment tasks."
 		>
-			<div className="mt-2 rounded-lg border bg-white p-4">
+			<div className="bg-background mt-2 rounded-lg border p-4">
 				<div className="mb-4 flex items-center justify-between">
 					<div className="flex items-center gap-4">
 						<div className="flex items-center gap-3">
@@ -86,7 +86,7 @@ export default function Page() {
 								</th>
 							</tr>
 						</thead>
-						<tbody className="divide-y divide-gray-200 bg-white">
+						<tbody className="bg-background divide-y divide-gray-200">
 							{MOCK_ITEMS.slice((page - 1) * perPage, page * perPage).map(item => (
 								<tr key={item.id}>
 									<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">{item.name}</td>

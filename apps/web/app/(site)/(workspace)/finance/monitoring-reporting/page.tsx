@@ -318,7 +318,7 @@ export default function Page() {
 				title="Monitoring and Reporting"
 				description="Real-time budget monitoring, periodic financial report generation, and compliance review workspace."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only budget officers, accounting officers, and system administrators can access this
 					monitoring workspace.
 				</div>
@@ -448,7 +448,7 @@ export default function Page() {
 						</CardHeader>
 						<CardContent className="space-y-3">
 							{reportCards.map(report => (
-								<div key={report.label} className="rounded-lg border bg-slate-50 p-3 text-sm">
+								<div key={report.label} className="bg-muted rounded-lg border p-3 text-sm">
 									<p className="text-foreground font-medium">{report.label}</p>
 									<p className="text-muted-foreground mt-2">
 										Appropriations / Release: {formatCurrency(report.appropriations)}
@@ -460,7 +460,7 @@ export default function Page() {
 								</div>
 							))}
 
-							<div className="text-muted-foreground rounded-lg border bg-white p-3 text-sm">
+							<div className="text-muted-foreground bg-background rounded-lg border p-3 text-sm">
 								<p>
 									Expenditure reports currently tracked:{" "}
 									<span className="text-foreground font-medium">{totalExpenditures}</span>

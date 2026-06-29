@@ -160,7 +160,7 @@ function InspectionPurchaseOrderPreview({
 	supplyOrder?: SupplyPurchaseOrderLookup
 }) {
 	return (
-		<div className="rounded-md border bg-white p-6 text-xs">
+		<div className="bg-background rounded-md border p-6 text-xs">
 			<h4 className="mb-1 text-center text-lg font-bold tracking-wide">
 				INSPECTION PURCHASE ORDER
 			</h4>
@@ -194,7 +194,7 @@ function InspectionPurchaseOrderPreview({
 				</p>
 			</div>
 
-			<div className="mt-4 rounded-md border bg-slate-50 p-3">
+			<div className="bg-muted mt-4 rounded-md border p-3">
 				<p className="mb-2 font-semibold">Findings</p>
 				<p className="text-[11px] leading-5 whitespace-pre-wrap text-slate-700">
 					{form.findings || "No findings entered."}
@@ -440,7 +440,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<StepperTabs
 							value={statusFilter}

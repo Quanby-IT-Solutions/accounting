@@ -137,7 +137,7 @@ export default function Page() {
 			title="Inventory Items"
 			description="Browse and check available inventory items."
 		>
-			<div className="mt-4 rounded-lg border bg-white">
+			<div className="bg-background mt-4 rounded-lg border">
 				<div className="p-4">
 					<InventoryItemsToolbar search={search} onSearchChange={setSearch} onCreate={openCreate} />
 

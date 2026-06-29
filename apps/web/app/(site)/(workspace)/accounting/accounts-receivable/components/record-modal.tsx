@@ -66,15 +66,15 @@ export function RecordModal({
 
 					{/* ── Preview panel ── */}
 					{preview && (
-						<div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-50">
-							<div className="border-border shrink-0 border-b bg-white px-6 pt-6 pb-4">
+						<div className="bg-muted flex min-h-0 flex-1 flex-col overflow-hidden">
+							<div className="border-border bg-background shrink-0 border-b px-6 pt-6 pb-4">
 								<h3 className="text-base font-semibold text-gray-900">Document Preview</h3>
 								<p className="text-muted-foreground mt-0.5 text-xs">
 									Preview updates while you edit fields.
 								</p>
 							</div>
 							<div className="min-h-0 flex-1 overflow-y-auto p-6">
-								<div className="rounded-lg border border-gray-200 bg-white shadow-sm">
+								<div className="bg-background rounded-lg border border-gray-200 shadow-sm">
 									{preview}
 								</div>
 							</div>

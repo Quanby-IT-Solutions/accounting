@@ -111,7 +111,7 @@ function SectionCard({
 	children: React.ReactNode
 }) {
 	return (
-		<div className="rounded-xl border bg-white p-4 shadow-sm">
+		<div className="bg-background rounded-xl border p-4 shadow-sm">
 			<div className="mb-4 space-y-1">
 				<h3 className="text-base font-semibold text-slate-900">{title}</h3>
 				<p className="text-sm text-slate-500">{description}</p>
@@ -681,7 +681,7 @@ export default function AccountsMaintenancePage() {
 				title="Accounts Maintenance"
 				description="Govern chart accounts, cost centers, fiscal years, and fund sources for downstream FMIS operations."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You need the `module.accounting.accounts-maintenance` capability to manage
 					accounts-maintenance governance data.
 				</div>

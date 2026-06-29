@@ -19,11 +19,11 @@ import { authClient } from "@/services/better-auth/auth-client"
 import { useFinanceModuleRecordsQuery } from "@/features/finance-core/api/use-finance-module"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
-import { WorkflowRibbon } from "@/features/workflow/components/workflow-ribbon"
 import {
 	useReconciliationItemsQuery,
 	useReconciliationSessionsQuery,
 } from "@/features/reconciliation/api/use-reconciliation"
+import { WorkflowRibbon } from "@/features/workflow/components/workflow-ribbon"
 
 const AUDIT_STEPS = [
 	{
@@ -87,8 +87,7 @@ export default function Page() {
 			item => item.matchStatus === "Unmatched" || item.matchStatus === "Excepted"
 		).length ??
 		(activeReconciliationSession
-			? activeReconciliationSession.unmatchedItems +
-				activeReconciliationSession.exceptionItems
+			? activeReconciliationSession.unmatchedItems + activeReconciliationSession.exceptionItems
 			: 0)
 	const reconciledReports = expenditureReports?.filter(r => r.status === "Audited").length ?? 0
 
@@ -109,7 +108,7 @@ export default function Page() {
 				title="Audit and Reconciliation"
 				description="Accounting workspace for internal and external audit support, account reconciliation, and audit finding resolution."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only accounting officers and system administrators can access this audit and
 					reconciliation workspace.
 				</div>

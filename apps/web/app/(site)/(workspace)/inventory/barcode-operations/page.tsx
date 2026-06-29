@@ -264,7 +264,7 @@ export default function Page() {
 		>
 			<div className="space-y-4">
 				<div className="grid gap-4 xl:grid-cols-[1.2fr_1fr]">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="grid gap-2 md:grid-cols-4">
 							<input
 								value={search}
@@ -304,7 +304,7 @@ export default function Page() {
 											<tr
 												key={group.id}
 												onClick={() => setSelectedBatchNo(group.batchNo)}
-												className={`cursor-pointer border-b ${isActive ? "bg-blue-50" : "hover:bg-slate-50"}`}
+												className={`cursor-pointer border-b ${isActive ? "bg-blue-50" : "hover:bg-muted"}`}
 											>
 												<td className="px-3 py-2 font-mono text-xs font-medium">{group.batchNo}</td>
 												<td className="px-3 py-2">
@@ -349,7 +349,7 @@ export default function Page() {
 						</div>
 					</div>
 
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h2 className="mb-1 text-sm font-semibold">Batch Barcode View</h2>
 						{selectedGroup ? (
 							<>
@@ -438,7 +438,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<h2 className="mb-3 text-sm font-semibold">Log Scan Event</h2>
 					<div className="grid gap-2 md:grid-cols-4">
 						<select
@@ -532,7 +532,10 @@ export default function Page() {
 								<p className="text-muted-foreground text-sm">No serialized units to preview.</p>
 							) : (
 								previewBatchUnits.map(unit => (
-									<div key={unit.unitId} className="rounded-md border bg-white p-3 text-center">
+									<div
+										key={unit.unitId}
+										className="bg-background rounded-md border p-3 text-center"
+									>
 										<p className="text-muted-foreground text-xs">{unit.itemDescription}</p>
 										<CentralizedBarcode
 											value={unit.barcode}

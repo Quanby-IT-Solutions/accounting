@@ -78,7 +78,7 @@ export default function Page() {
 				title="Revenue Collection"
 				description="Accounting workspace for entering local tax and fee collections, recording bank deposits, and generating revenue reports."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only accounting officers and system administrators can access this revenue collection
 					workspace.
 				</div>
@@ -164,8 +164,8 @@ export default function Page() {
 							accounting officer with the correct account code, fiscal year, and fund source.
 						</p>
 						<p>
-							Revenues are deposited into authorized depository bank accounts and deposit
-							references are matched to the collection entry for auditability.
+							Revenues are deposited into authorized depository bank accounts and deposit references
+							are matched to the collection entry for auditability.
 						</p>
 						<p>
 							The system updates revenue records after each deposit and generates periodic reports

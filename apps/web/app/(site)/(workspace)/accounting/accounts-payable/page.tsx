@@ -6,6 +6,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import { authClient } from "@/services/better-auth/auth-client"
 import {
 	useApPurchaseOrdersQuery,
 	useApSupplierInvoicesQuery,
@@ -15,14 +16,13 @@ import {
 	useCreateApVoucherMutation,
 } from "@/features/accounts-payable/api/use-accounts-payable-ap"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { authClient } from "@/services/better-auth/auth-client"
 
 const tabs = ["purchase-orders", "invoices", "vouchers"] as const
 type Tab = (typeof tabs)[number]
 const TAB_LABEL: Record<Tab, string> = {
 	"purchase-orders": "Purchase Orders",
-	invoices: "Supplier Invoices",
-	vouchers: "Vouchers",
+	"invoices": "Supplier Invoices",
+	"vouchers": "Vouchers",
 }
 
 function parseNumeric(value: string | number | undefined) {
@@ -42,7 +42,14 @@ function chip(status: string) {
 	return "bg-slate-100 text-slate-700"
 }
 
-type PoForm = { supplierId: string; description: string; quantity: string; unitCost: string; taxAmount: string; notes: string }
+type PoForm = {
+	supplierId: string
+	description: string
+	quantity: string
+	unitCost: string
+	taxAmount: string
+	notes: string
+}
 type InvForm = {
 	supplierId: string
 	invoiceNo: string
@@ -54,7 +61,14 @@ type InvForm = {
 }
 type VoucherForm = { supplierInvoiceId: string; amount: string; paymentReference: string }
 
-const EMPTY_PO: PoForm = { supplierId: "1", description: "Office supplies", quantity: "10", unitCost: "1000", taxAmount: "1200", notes: "" }
+const EMPTY_PO: PoForm = {
+	supplierId: "1",
+	description: "Office supplies",
+	quantity: "10",
+	unitCost: "1000",
+	taxAmount: "1200",
+	notes: "",
+}
 const EMPTY_INV: InvForm = {
 	supplierId: "1",
 	invoiceNo: "",
@@ -100,7 +114,9 @@ export default function AccountsPayablePage() {
 		return {
 			pos: pos.length,
 			invoices: invoices.length,
-			disputed: invoices.filter(inv => inv.approvalStatus === "disputed" || inv.discrepancyStatus !== "none").length,
+			disputed: invoices.filter(
+				inv => inv.approvalStatus === "disputed" || inv.discrepancyStatus !== "none"
+			).length,
 			payable,
 		}
 	}, [pos, invoices])
@@ -142,7 +158,9 @@ export default function AccountsPayablePage() {
 			await createInvoice.mutateAsync({
 				supplierId: Number(invForm.supplierId),
 				invoiceNo: invForm.invoiceNo.trim(),
-				purchaseOrderId: invForm.purchaseOrderId.trim() ? Number(invForm.purchaseOrderId) : undefined,
+				purchaseOrderId: invForm.purchaseOrderId.trim()
+					? Number(invForm.purchaseOrderId)
+					: undefined,
 				autoPost: options.autoPost,
 				approveDiscrepancy: options.approveDiscrepancy,
 				lines: [
@@ -179,14 +197,22 @@ export default function AccountsPayablePage() {
 
 	if (isPending) {
 		return (
-			<PsmsModulePage title="Accounts Payable" description="Purchase orders, supplier invoices, vouchers, and AP posting." breadcrumbs={breadcrumbs}>
+			<PsmsModulePage
+				title="Accounts Payable"
+				description="Purchase orders, supplier invoices, vouchers, and AP posting."
+				breadcrumbs={breadcrumbs}
+			>
 				<ModuleLoadingSkeleton />
 			</PsmsModulePage>
 		)
 	}
 
 	const addLabel =
-		activeTab === "purchase-orders" ? "Add Purchase Order" : activeTab === "invoices" ? "Add Supplier Invoice" : "Add Voucher"
+		activeTab === "purchase-orders"
+			? "Add Purchase Order"
+			: activeTab === "invoices"
+				? "Add Supplier Invoice"
+				: "Add Voucher"
 
 	return (
 		<PsmsModulePage
@@ -202,25 +228,25 @@ export default function AccountsPayablePage() {
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Purchase Orders</div>
 						<div className="mt-1 text-lg font-semibold">{metrics.pos}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Supplier Invoices</div>
 						<div className="mt-1 text-lg font-semibold">{metrics.invoices}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Disputed / Discrepant</div>
 						<div className="mt-1 text-lg font-semibold">{metrics.disputed}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Open Payable</div>
 						<div className="mt-1 text-lg font-semibold">{formatCurrency(metrics.payable)}</div>
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex flex-wrap gap-2">
 							{tabs.map(tab => (
@@ -240,7 +266,11 @@ export default function AccountsPayablePage() {
 							))}
 						</div>
 						<div className="flex w-full gap-2 md:max-w-xl">
-							<Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search accounts payable records" />
+							<Input
+								value={search}
+								onChange={e => setSearch(e.target.value)}
+								placeholder="Search accounts payable records"
+							/>
 							<Button type="button" onClick={openForm}>
 								{addLabel}
 							</Button>
@@ -251,7 +281,7 @@ export default function AccountsPayablePage() {
 						{activeTab === "purchase-orders" ? (
 							<table className="w-full min-w-5xl text-sm">
 								<thead>
-									<tr className="border-b bg-muted/60 text-left">
+									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-3 py-2 font-semibold">PO No.</th>
 										<th className="px-3 py-2 font-semibold">Supplier</th>
 										<th className="px-3 py-2 font-semibold">Lines</th>
@@ -277,7 +307,11 @@ export default function AccountsPayablePage() {
 											</td>
 											<td className="px-3 py-3 align-top">{formatCurrency(po.totalAmount)}</td>
 											<td className="px-3 py-3 align-top">
-												<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(po.status)}`}>{po.status}</span>
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(po.status)}`}
+												>
+													{po.status}
+												</span>
 											</td>
 										</tr>
 									))}
@@ -295,7 +329,7 @@ export default function AccountsPayablePage() {
 						{activeTab === "invoices" ? (
 							<table className="w-full min-w-6xl text-sm">
 								<thead>
-									<tr className="border-b bg-muted/60 text-left">
+									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-3 py-2 font-semibold">Invoice No.</th>
 										<th className="px-3 py-2 font-semibold">Supplier</th>
 										<th className="px-3 py-2 font-semibold">Matched PO</th>
@@ -318,17 +352,23 @@ export default function AccountsPayablePage() {
 												{formatCurrency(inv.totalAmount)} / {formatCurrency(inv.balanceDue)}
 											</td>
 											<td className="px-3 py-3 align-top">
-												<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.discrepancyStatus)}`}>
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.discrepancyStatus)}`}
+												>
 													{inv.discrepancyStatus}
 												</span>
 											</td>
 											<td className="px-3 py-3 align-top">
-												<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.approvalStatus)}`}>
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.approvalStatus)}`}
+												>
 													{inv.approvalStatus}
 												</span>
 											</td>
 											<td className="px-3 py-3 align-top">
-												<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.postingStatus)}`}>
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.postingStatus)}`}
+												>
 													{inv.postingStatus}
 												</span>
 											</td>
@@ -348,7 +388,7 @@ export default function AccountsPayablePage() {
 						{activeTab === "vouchers" ? (
 							<table className="w-full min-w-5xl text-sm">
 								<thead>
-									<tr className="border-b bg-muted/60 text-left">
+									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-3 py-2 font-semibold">Voucher No.</th>
 										<th className="px-3 py-2 font-semibold">Invoice</th>
 										<th className="px-3 py-2 font-semibold">Supplier</th>
@@ -366,7 +406,11 @@ export default function AccountsPayablePage() {
 											<td className="px-3 py-3 align-top">{formatCurrency(v.amount)}</td>
 											<td className="px-3 py-3 align-top">{v.paymentJournalRef ?? "-"}</td>
 											<td className="px-3 py-3 align-top">
-												<span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(v.status)}`}>{v.status}</span>
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(v.status)}`}
+												>
+													{v.status}
+												</span>
 											</td>
 										</tr>
 									))}
@@ -384,15 +428,39 @@ export default function AccountsPayablePage() {
 				</div>
 
 				{isFormOpen && activeTab === "purchase-orders" ? (
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h3 className="text-sm font-semibold">Create Purchase Order</h3>
 						<div className="mt-3 grid gap-3 md:grid-cols-3">
-							<Input value={poForm.supplierId} onChange={e => setPoForm(p => ({ ...p, supplierId: e.target.value }))} placeholder="Supplier ID" />
-							<Input value={poForm.description} onChange={e => setPoForm(p => ({ ...p, description: e.target.value }))} placeholder="Line Description" />
-							<Input value={poForm.quantity} onChange={e => setPoForm(p => ({ ...p, quantity: e.target.value }))} placeholder="Quantity" />
-							<Input value={poForm.unitCost} onChange={e => setPoForm(p => ({ ...p, unitCost: e.target.value }))} placeholder="Unit Cost" />
-							<Input value={poForm.taxAmount} onChange={e => setPoForm(p => ({ ...p, taxAmount: e.target.value }))} placeholder="Tax Amount" />
-							<Input value={poForm.notes} onChange={e => setPoForm(p => ({ ...p, notes: e.target.value }))} placeholder="Notes" />
+							<Input
+								value={poForm.supplierId}
+								onChange={e => setPoForm(p => ({ ...p, supplierId: e.target.value }))}
+								placeholder="Supplier ID"
+							/>
+							<Input
+								value={poForm.description}
+								onChange={e => setPoForm(p => ({ ...p, description: e.target.value }))}
+								placeholder="Line Description"
+							/>
+							<Input
+								value={poForm.quantity}
+								onChange={e => setPoForm(p => ({ ...p, quantity: e.target.value }))}
+								placeholder="Quantity"
+							/>
+							<Input
+								value={poForm.unitCost}
+								onChange={e => setPoForm(p => ({ ...p, unitCost: e.target.value }))}
+								placeholder="Unit Cost"
+							/>
+							<Input
+								value={poForm.taxAmount}
+								onChange={e => setPoForm(p => ({ ...p, taxAmount: e.target.value }))}
+								placeholder="Tax Amount"
+							/>
+							<Input
+								value={poForm.notes}
+								onChange={e => setPoForm(p => ({ ...p, notes: e.target.value }))}
+								placeholder="Notes"
+							/>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
 						<div className="mt-3">
@@ -404,26 +472,68 @@ export default function AccountsPayablePage() {
 				) : null}
 
 				{isFormOpen && activeTab === "invoices" ? (
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h3 className="text-sm font-semibold">Create Supplier Invoice</h3>
 						<div className="mt-3 grid gap-3 md:grid-cols-3">
-							<Input value={invForm.supplierId} onChange={e => setInvForm(p => ({ ...p, supplierId: e.target.value }))} placeholder="Supplier ID" />
-							<Input value={invForm.invoiceNo} onChange={e => setInvForm(p => ({ ...p, invoiceNo: e.target.value }))} placeholder="Supplier Invoice No" />
-							<Input value={invForm.purchaseOrderId} onChange={e => setInvForm(p => ({ ...p, purchaseOrderId: e.target.value }))} placeholder="Matched PO ID (optional)" />
-							<Input value={invForm.description} onChange={e => setInvForm(p => ({ ...p, description: e.target.value }))} placeholder="Line Description" />
-							<Input value={invForm.quantity} onChange={e => setInvForm(p => ({ ...p, quantity: e.target.value }))} placeholder="Quantity" />
-							<Input value={invForm.unitCost} onChange={e => setInvForm(p => ({ ...p, unitCost: e.target.value }))} placeholder="Unit Cost" />
-							<Input value={invForm.taxAmount} onChange={e => setInvForm(p => ({ ...p, taxAmount: e.target.value }))} placeholder="Tax Amount" />
+							<Input
+								value={invForm.supplierId}
+								onChange={e => setInvForm(p => ({ ...p, supplierId: e.target.value }))}
+								placeholder="Supplier ID"
+							/>
+							<Input
+								value={invForm.invoiceNo}
+								onChange={e => setInvForm(p => ({ ...p, invoiceNo: e.target.value }))}
+								placeholder="Supplier Invoice No"
+							/>
+							<Input
+								value={invForm.purchaseOrderId}
+								onChange={e => setInvForm(p => ({ ...p, purchaseOrderId: e.target.value }))}
+								placeholder="Matched PO ID (optional)"
+							/>
+							<Input
+								value={invForm.description}
+								onChange={e => setInvForm(p => ({ ...p, description: e.target.value }))}
+								placeholder="Line Description"
+							/>
+							<Input
+								value={invForm.quantity}
+								onChange={e => setInvForm(p => ({ ...p, quantity: e.target.value }))}
+								placeholder="Quantity"
+							/>
+							<Input
+								value={invForm.unitCost}
+								onChange={e => setInvForm(p => ({ ...p, unitCost: e.target.value }))}
+								placeholder="Unit Cost"
+							/>
+							<Input
+								value={invForm.taxAmount}
+								onChange={e => setInvForm(p => ({ ...p, taxAmount: e.target.value }))}
+								placeholder="Tax Amount"
+							/>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
 						<div className="mt-3 flex flex-wrap gap-2">
-							<Button type="button" onClick={() => handleCreateInvoice({ autoPost: false, approveDiscrepancy: false })} disabled={createInvoice.isPending}>
+							<Button
+								type="button"
+								onClick={() => handleCreateInvoice({ autoPost: false, approveDiscrepancy: false })}
+								disabled={createInvoice.isPending}
+							>
 								Create Supplier Invoice
 							</Button>
-							<Button type="button" variant="outline" onClick={() => handleCreateInvoice({ autoPost: true, approveDiscrepancy: false })} disabled={createInvoice.isPending}>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => handleCreateInvoice({ autoPost: true, approveDiscrepancy: false })}
+								disabled={createInvoice.isPending}
+							>
 								Create &amp; Post Invoice
 							</Button>
-							<Button type="button" variant="outline" onClick={() => handleCreateInvoice({ autoPost: false, approveDiscrepancy: true })} disabled={createInvoice.isPending}>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => handleCreateInvoice({ autoPost: false, approveDiscrepancy: true })}
+								disabled={createInvoice.isPending}
+							>
 								Create With Discrepancy Override
 							</Button>
 						</div>
@@ -431,19 +541,36 @@ export default function AccountsPayablePage() {
 				) : null}
 
 				{isFormOpen && activeTab === "vouchers" ? (
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h3 className="text-sm font-semibold">Create Disbursement Voucher</h3>
 						<p className="text-muted-foreground mt-1 text-xs">
-							Creates a voucher from an approved, posted invoice and posts the payment to AP control and cash/bank.
+							Creates a voucher from an approved, posted invoice and posts the payment to AP control
+							and cash/bank.
 						</p>
 						<div className="mt-3 grid gap-3 md:grid-cols-3">
-							<Input value={voucherForm.supplierInvoiceId} onChange={e => setVoucherForm(p => ({ ...p, supplierInvoiceId: e.target.value }))} placeholder="Supplier Invoice ID" />
-							<Input value={voucherForm.amount} onChange={e => setVoucherForm(p => ({ ...p, amount: e.target.value }))} placeholder="Amount (optional)" />
-							<Input value={voucherForm.paymentReference} onChange={e => setVoucherForm(p => ({ ...p, paymentReference: e.target.value }))} placeholder="Payment Reference" />
+							<Input
+								value={voucherForm.supplierInvoiceId}
+								onChange={e => setVoucherForm(p => ({ ...p, supplierInvoiceId: e.target.value }))}
+								placeholder="Supplier Invoice ID"
+							/>
+							<Input
+								value={voucherForm.amount}
+								onChange={e => setVoucherForm(p => ({ ...p, amount: e.target.value }))}
+								placeholder="Amount (optional)"
+							/>
+							<Input
+								value={voucherForm.paymentReference}
+								onChange={e => setVoucherForm(p => ({ ...p, paymentReference: e.target.value }))}
+								placeholder="Payment Reference"
+							/>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
 						<div className="mt-3">
-							<Button type="button" onClick={handleCreateVoucher} disabled={createVoucher.isPending}>
+							<Button
+								type="button"
+								onClick={handleCreateVoucher}
+								disabled={createVoucher.isPending}
+							>
 								Create &amp; Pay Voucher
 							</Button>
 						</div>

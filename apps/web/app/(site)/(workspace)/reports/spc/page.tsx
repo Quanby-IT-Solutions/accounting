@@ -253,7 +253,7 @@ const SPC_ACCEPTANCE_CHECKS = [
 ]
 
 const inputCls =
-	"w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 " +
+	"w-full rounded-md border border-gray-300 bg-background px-3 py-2 text-sm text-gray-900 " +
 	"placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 " +
 	"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
 
@@ -611,7 +611,7 @@ export default function Page() {
 
 	// ── Preview UI ────────────────────────────────────────────────────────────
 	const previewUI = (
-		<div className="rounded-md border bg-white p-6 text-xs dark:bg-gray-900">
+		<div className="bg-background rounded-md border p-6 text-xs dark:bg-gray-900">
 			<h4 className="mb-4 text-center text-lg font-semibold tracking-wide">
 				SEMI-EXPENDABLE PROPERTY CARD (SPC)
 			</h4>

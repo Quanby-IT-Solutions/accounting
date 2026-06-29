@@ -63,7 +63,9 @@ function fmtAmount(value: string) {
 	if (!value || value.trim() === "") return ""
 	const n = Number(value)
 	if (Number.isNaN(n)) return value
-	return n === 0 ? "" : n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+	return n === 0
+		? ""
+		: n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 const BORDER = "1px solid #9ca3af"
@@ -164,7 +166,7 @@ export function IirupPreview({
 
 			<div style={{ overflowX: "auto", width: "100%" }}>
 				<div
-					className="iirup-a4-page bg-white border border-gray-300 shadow-sm"
+					className="iirup-a4-page bg-background border border-gray-300 shadow-sm"
 					style={{
 						width: "297mm",
 						minHeight: "210mm",
@@ -176,7 +178,9 @@ export function IirupPreview({
 						flexDirection: "column",
 					}}
 				>
-					<div style={{ textAlign: "right", fontSize: "6.5pt", color: "#000", marginBottom: "2mm" }}>
+					<div
+						style={{ textAlign: "right", fontSize: "6.5pt", color: "#000", marginBottom: "2mm" }}
+					>
 						{iiruspNo}
 					</div>
 
@@ -193,7 +197,9 @@ export function IirupPreview({
 
 					<div style={{ textAlign: "center", fontSize: "7pt", marginBottom: "3mm" }}>
 						As at{" "}
-						<span style={{ borderBottom: "1px solid #333", display: "inline-block", minWidth: "36mm" }}>
+						<span
+							style={{ borderBottom: "1px solid #333", display: "inline-block", minWidth: "36mm" }}
+						>
 							{fmtDate(asAt)}
 						</span>
 					</div>
@@ -247,7 +253,9 @@ export function IirupPreview({
 									>
 										{nameOfAccountableOfficer}
 									</div>
-									<div style={{ fontSize: "6.5pt", marginTop: "1mm" }}>(Name of Accountable Officer)</div>
+									<div style={{ fontSize: "6.5pt", marginTop: "1mm" }}>
+										(Name of Accountable Officer)
+									</div>
 								</td>
 								<td style={{ width: "32%", paddingRight: "4mm", textAlign: "center" }}>
 									<div
@@ -359,23 +367,35 @@ export function IirupPreview({
 						<tbody>
 							{rows.map((row, index) => (
 								<tr key={index}>
-									<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtDate(row.dateAcquired) : ""}</td>
+									<td style={{ ...tdBase, textAlign: "center" }}>
+										{row ? fmtDate(row.dateAcquired) : ""}
+									</td>
 									<td style={tdBase}>{row?.particularsArticles ?? ""}</td>
 									<td style={tdBase}>{row?.propertyNo ?? ""}</td>
 									<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtQty(row.qty) : ""}</td>
-									<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.unitCost) : ""}</td>
-									<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.totalCost) : ""}</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.unitCost) : ""}
+									</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.totalCost) : ""}
+									</td>
 									<td style={{ ...tdBase, textAlign: "right" }}>
 										{row ? fmtAmount(row.accumulatedDepreciation) : ""}
 									</td>
-									<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.carryingAmount) : ""}</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.carryingAmount) : ""}
+									</td>
 									<td style={tdBase}>{row?.remarks ?? ""}</td>
 									<td style={{ ...tdBase, textAlign: "center" }}>{row?.sale ?? ""}</td>
 									<td style={{ ...tdBase, textAlign: "center" }}>{row?.transfer ?? ""}</td>
 									<td style={{ ...tdBase, textAlign: "center" }}>{row?.destruction ?? ""}</td>
 									<td style={tdBase}>{row?.othersSpecify ?? ""}</td>
-									<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.total) : ""}</td>
-									<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.appraisedValue) : ""}</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.total) : ""}
+									</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.appraisedValue) : ""}
+									</td>
 									<td style={tdBase}>{row?.recordOfSalesOrNo ?? ""}</td>
 									<td style={{ ...tdBase, textAlign: "right" }}>
 										{row ? fmtAmount(row.recordOfSalesAmount) : ""}
@@ -408,7 +428,9 @@ export function IirupPreview({
 											1445, of the property enumerated above.
 										</i>
 									</div>
-									<table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+									<table
+										style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}
+									>
 										<tbody>
 											<tr>
 												<td style={{ width: "50%", verticalAlign: "top", paddingRight: "2mm" }}>
@@ -490,9 +512,9 @@ export function IirupPreview({
 								<td style={{ border: BORDER, verticalAlign: "top", padding: "3mm" }}>
 									<div style={{ marginBottom: "8mm", lineHeight: 1.35 }}>
 										<i>
-											I CERTIFY that I have inspected each and every article enumerated in this report,
-											and that the disposition made thereof was, in my judgment, the best for the public
-											interest.
+											I CERTIFY that I have inspected each and every article enumerated in this
+											report, and that the disposition made thereof was, in my judgment, the best
+											for the public interest.
 										</i>
 									</div>
 									<div
@@ -515,8 +537,8 @@ export function IirupPreview({
 								<td style={{ border: BORDER, verticalAlign: "top", padding: "3mm" }}>
 									<div style={{ marginBottom: "8mm", lineHeight: 1.35 }}>
 										<i>
-											I CERTIFY that I have witnessed the disposition of the articles enumerated on this
-											report this {witnessDispositionDay || "____"} day of{" "}
+											I CERTIFY that I have witnessed the disposition of the articles enumerated on
+											this report this {witnessDispositionDay || "____"} day of{" "}
 											{witnessDispositionMonth || "___________"}.
 										</i>
 									</div>

@@ -15,8 +15,6 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
-import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { authClient } from "@/services/better-auth/auth-client"
 import {
 	Select,
 	SelectContent,
@@ -26,6 +24,8 @@ import {
 } from "@/core/components/ui/select"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { authClient } from "@/services/better-auth/auth-client"
 import {
 	useBillingCollectionsQuery,
 	useBillingRecordsQuery,
@@ -255,7 +255,7 @@ function BillFormPanel({
 
 				<div className="border-border/80 bg-muted/10 space-y-3 rounded-lg border p-3">
 					{form.lineItems.map((line, index) => (
-						<div key={line.localId} className="space-y-3 rounded-lg border bg-white p-3">
+						<div key={line.localId} className="bg-background space-y-3 rounded-lg border p-3">
 							<div className="flex items-center justify-between gap-3">
 								<p className="text-sm font-semibold">Line {index + 1}</p>
 								{form.lineItems.length > 1 ? (
@@ -347,7 +347,7 @@ function BillPreview({
 					Review the generated bill metadata, payment reference, and running balance before saving.
 				</p>
 			</div>
-			<div className="space-y-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm">
+			<div className="bg-muted space-y-2 rounded-lg border border-dashed border-slate-300 p-4 text-sm">
 				<div className="flex items-center justify-between gap-3">
 					<span className="font-semibold text-slate-700">Bill No.</span>
 					<span className="font-mono text-xs">{billNo ?? "Auto-generated on save"}</span>
@@ -810,7 +810,7 @@ export default function BillingCollectionsPage() {
 				title="Billing & Collections"
 				description="Create bills, record collections, and keep overdue accounts visible for follow-up."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -885,7 +885,7 @@ export default function BillingCollectionsPage() {
 					</TabsList>
 
 					<TabsContent value="bills" className="space-y-4">
-						<div className="rounded-lg border bg-white p-4">
+						<div className="bg-background rounded-lg border p-4">
 							<div className="space-y-3">
 								<StepperTabs
 									value={statusFilter}
@@ -1045,7 +1045,7 @@ export default function BillingCollectionsPage() {
 							This ledger shows every recorded collection with its linked bill and current billing
 							status.
 						</div>
-						<div className="rounded-lg border bg-white p-4">
+						<div className="bg-background rounded-lg border p-4">
 							<ModuleSearchFilterRow>
 								<Input
 									value={collectionsSearch}
@@ -1162,7 +1162,7 @@ export default function BillingCollectionsPage() {
 								}
 							/>
 						</div>
-						<div className="rounded-lg border bg-white p-4">
+						<div className="bg-background rounded-lg border p-4">
 							<ModuleSearchFilterRow>
 								<Input
 									value={overdueSearch}

@@ -330,7 +330,7 @@ export default function GeneralJournalPage() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="mb-3 flex flex-wrap items-center gap-2">
 						{STATUS_FILTERS.map(status => (
 							<button
@@ -340,7 +340,7 @@ export default function GeneralJournalPage() {
 								className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
 									statusFilter === status
 										? "border-green-600 bg-green-700 text-white"
-										: "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+										: "bg-background hover:bg-muted border-slate-200 text-slate-600"
 								}`}
 							>
 								{status} ({statusCount(status)})
@@ -352,7 +352,7 @@ export default function GeneralJournalPage() {
 							className={`ml-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
 								generatedOnly
 									? "border-sky-600 bg-sky-600 text-white"
-									: "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+									: "bg-background hover:bg-muted border-slate-200 text-slate-600"
 							}`}
 						>
 							Generated (engine)
@@ -388,7 +388,7 @@ export default function GeneralJournalPage() {
 									</tr>
 								) : (
 									visibleEntries.map(entry => (
-										<tr key={entry.id} className="border-b last:border-0 hover:bg-slate-50">
+										<tr key={entry.id} className="hover:bg-muted border-b last:border-0">
 											<td className="px-3 py-2 font-mono font-medium">
 												{entry.referenceNo}
 												<span
@@ -467,7 +467,7 @@ export default function GeneralJournalPage() {
 							</div>
 
 							{/* Source trace + ledger drill links */}
-							<div className="rounded-md border bg-slate-50 p-3 text-xs">
+							<div className="bg-muted rounded-md border p-3 text-xs">
 								<p className="mb-1 font-semibold text-slate-600">Source & Ledger Trace</p>
 								<p className="text-slate-600">
 									Source: {formatSourceModule(detail.source.sourceModule)}

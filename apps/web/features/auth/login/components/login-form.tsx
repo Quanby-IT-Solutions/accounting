@@ -65,11 +65,11 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 					>
 						<FieldGroup className="w-full space-y-5">
 							<div className="mb-1 flex flex-col items-center gap-4 text-center">
-								<div className="rounded-2xl border border-border/70 bg-white p-3 shadow-sm">
+								<div className="border-border/70 bg-background rounded-2xl border p-3 shadow-sm">
 									<Image src="/quanby.png" alt="Quanby" width={48} height={48} priority />
 								</div>
 								<div className="space-y-1">
-									<h1 className="text-2xl font-semibold tracking-normal text-foreground">
+									<h1 className="text-foreground text-2xl font-semibold tracking-normal">
 										Welcome back
 									</h1>
 									<p className="text-primary/90 text-sm font-medium">
@@ -106,7 +106,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 												autoComplete="email"
 												required
 												disabled={isPending}
-												className="h-11 rounded-xl bg-white"
+												className="bg-background h-11 rounded-xl"
 											/>
 											{isInvalid && <FieldError errors={field.state.meta.errors} />}
 										</Field>
@@ -142,7 +142,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 													required
 													autoComplete="current-password"
 													disabled={isPending}
-													className="h-11 rounded-xl bg-white"
+													className="bg-background h-11 rounded-xl"
 												/>
 												{isInvalid && <FieldError errors={field.state.meta.errors} />}
 											</Field>
@@ -177,7 +177,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 													variant="outline"
 													disabled={isPending}
 													onClick={() => void quickLogin(account.email)}
-													className="h-auto rounded-2xl border-border/80 bg-white px-4 py-3 text-left hover:bg-muted/60"
+													className="border-border/80 bg-background hover:bg-muted/60 h-auto rounded-2xl px-4 py-3 text-left"
 												>
 													<span className="flex w-full items-center justify-between gap-3">
 														<span className="font-medium">{account.label}</span>

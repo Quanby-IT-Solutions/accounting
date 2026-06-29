@@ -6,7 +6,7 @@ type InventoryItemPreviewProps = {
 
 export function InventoryItemPreview({ form }: InventoryItemPreviewProps) {
 	return (
-		<div className="space-y-2 rounded-lg border bg-white p-4 text-sm">
+		<div className="bg-background space-y-2 rounded-lg border p-4 text-sm">
 			<p className="font-semibold">{form.product || "Product Name"}</p>
 			<p>Property Code: {form.propertyCode || "-"}</p>
 			<p>Category: {form.category || "-"}</p>

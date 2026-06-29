@@ -159,7 +159,7 @@ export default function OpeningTrialBalancePage() {
 				description={accountingModule.description}
 				breadcrumbs={breadcrumbs}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -170,19 +170,19 @@ export default function OpeningTrialBalancePage() {
 		<>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Opening Debits</div>
 						<div className="mt-1 text-lg font-semibold">{formatCurrency(totals.debit)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Opening Credits</div>
 						<div className="mt-1 text-lg font-semibold">{formatCurrency(totals.credit)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Variance</div>
 						<div className="mt-1 text-lg font-semibold">{formatCurrency(totals.variance)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Status</div>
 						<div className="mt-1 text-lg font-semibold">
 							{savedAt ? "Saved" : Math.abs(totals.variance) < 0.01 ? "Ready" : "Needs review"}
@@ -190,7 +190,7 @@ export default function OpeningTrialBalancePage() {
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white">
+				<div className="bg-background rounded-lg border">
 					<div className="flex flex-col gap-3 border-b p-4 md:flex-row md:items-center md:justify-between">
 						<div>
 							<h2 className="text-base font-semibold">Opening Balances</h2>
@@ -263,7 +263,7 @@ export default function OpeningTrialBalancePage() {
 					</div>
 				) : null}
 				{isOnboarding ? (
-					<footer className="flex flex-col-reverse gap-3 rounded-lg border bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+					<footer className="bg-background flex flex-col-reverse gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
 						<Button
 							type="button"
 							variant="outline"

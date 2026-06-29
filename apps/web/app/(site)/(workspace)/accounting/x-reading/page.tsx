@@ -119,8 +119,8 @@ function PrintLine({
 
 function XReadingPrintCopy({ reading }: { reading: XReading }) {
 	return (
-		<section className="rounded-lg border bg-slate-50 p-4" data-testid="x-reading-print-copy">
-			<div className="mx-auto max-w-xl rounded-md border bg-white p-5 font-mono text-xs text-slate-900 shadow-sm">
+		<section className="bg-muted rounded-lg border p-4" data-testid="x-reading-print-copy">
+			<div className="bg-background mx-auto max-w-xl rounded-md border p-5 font-mono text-xs text-slate-900 shadow-sm">
 				<div className="text-center">
 					<div className="text-sm font-bold tracking-wide">QUANBY POS + ACCOUNTING</div>
 					<div>Sales Activity Summary</div>
@@ -325,7 +325,7 @@ export default function XReadingPage() {
 				description={accountingModule.description}
 				breadcrumbs={breadcrumbs}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -423,19 +423,19 @@ export default function XReadingPage() {
 					</p>
 				) : null}
 				<div className="grid gap-3 md:grid-cols-4">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Generated</div>
 						<div className="mt-1 text-lg font-semibold">{generatedCount}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Reviewed</div>
 						<div className="mt-1 text-lg font-semibold">{reviewedCount}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Net Sales</div>
 						<div className="mt-1 text-lg font-semibold">{formatCurrency(netSalesTotal)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Variance / Printed</div>
 						<div className="mt-1 text-lg font-semibold">
 							{varianceCount} / {lockedCount}
@@ -443,7 +443,7 @@ export default function XReadingPage() {
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex flex-wrap gap-2">
 							{statusTabs.map(status => (

@@ -4,23 +4,37 @@ import { useMemo } from "react"
 import { useRouter } from "next/navigation"
 import {
 	Alert02Icon,
-	Clock02Icon,
 	CheckmarkCircle01Icon,
+	Clock02Icon,
+	File01Icon,
 	PackageIcon,
 	ShoppingCart01Icon,
 	Undo02Icon,
-	File01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts"
+import {
+	CartesianGrid,
+	Line,
+	LineChart,
+	ResponsiveContainer,
+	Tooltip,
+	XAxis,
+	YAxis,
+} from "recharts"
 
 import { Avatar, AvatarFallback } from "@/core/components/ui/avatar"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/core/components/ui/card"
-import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "@/core/components/ui/card"
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
+import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
 
 type EnduserKpi = {
 	key: string
@@ -39,7 +53,13 @@ type RankedItem = {
 
 type ActivityItem = {
 	id: string
-	type: "issued" | "return-requested" | "return-received" | "disposal-requested" | "lost-reported" | "damage-reported"
+	type:
+		| "issued"
+		| "return-requested"
+		| "return-received"
+		| "disposal-requested"
+		| "lost-reported"
+		| "damage-reported"
 	title: string
 	description: string
 	timestamp: string
@@ -80,9 +100,12 @@ function kpiIntentClass(intent?: "neutral" | "good" | "warn" | "danger"): string
 }
 
 function kpiBgClass(intent?: "neutral" | "good" | "warn" | "danger"): string {
-	if (intent === "good") return "bg-gradient-to-br from-emerald-50 to-teal-50/50 border-emerald-200/60 dark:from-emerald-950/30 dark:to-teal-950/30 dark:border-emerald-800/40"
-	if (intent === "warn") return "bg-gradient-to-br from-amber-50 to-orange-50/50 border-amber-200/60 dark:from-amber-950/30 dark:to-orange-950/30 dark:border-amber-800/40"
-	if (intent === "danger") return "bg-gradient-to-br from-rose-50 to-pink-50/50 border-rose-200/60 dark:from-rose-950/30 dark:to-pink-950/30 dark:border-rose-800/40"
+	if (intent === "good")
+		return "bg-gradient-to-br from-emerald-50 to-teal-50/50 border-emerald-200/60 dark:from-emerald-950/30 dark:to-teal-950/30 dark:border-emerald-800/40"
+	if (intent === "warn")
+		return "bg-gradient-to-br from-amber-50 to-orange-50/50 border-amber-200/60 dark:from-amber-950/30 dark:to-orange-950/30 dark:border-amber-800/40"
+	if (intent === "danger")
+		return "bg-gradient-to-br from-rose-50 to-pink-50/50 border-rose-200/60 dark:from-rose-950/30 dark:to-pink-950/30 dark:border-rose-800/40"
 	return "bg-gradient-to-br from-slate-50 to-gray-50/50 border-slate-200/60 dark:from-slate-900/50 dark:to-gray-900/50 dark:border-slate-700/60"
 }
 
@@ -165,11 +188,16 @@ function EnduserHeroSection({
 	}, [generatedAt])
 
 	const initials = sessionName
-		? sessionName.split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase()
+		? sessionName
+				.split(" ")
+				.map(n => n[0])
+				.slice(0, 2)
+				.join("")
+				.toUpperCase()
 		: "EU"
 
 	return (
-		<div className="relative overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-r from-white via-emerald-50/50 to-cyan-50/50 p-4 shadow-sm transition-colors duration-200 dark:border-emerald-800 dark:from-slate-900 dark:via-emerald-950/20 dark:to-cyan-950/20 sm:p-6 md:p-8">
+		<div className="relative overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-r from-white via-emerald-50/50 to-cyan-50/50 p-4 shadow-sm transition-colors duration-200 sm:p-6 md:p-8 dark:border-emerald-800 dark:from-slate-900 dark:via-emerald-950/20 dark:to-cyan-950/20">
 			<div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
 				<div className="flex items-center gap-3 sm:gap-4">
 					<Avatar size="lg" className="ring-2 ring-emerald-500/30">
@@ -178,7 +206,7 @@ function EnduserHeroSection({
 						</AvatarFallback>
 					</Avatar>
 					<div>
-						<h1 className="text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
+						<h1 className="text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
 							Welcome back, {sessionName ?? "User"}!
 						</h1>
 						<p className="text-sm text-slate-600 dark:text-slate-300">
@@ -195,7 +223,7 @@ function EnduserHeroSection({
 					{formattedDate && (
 						<Badge
 							variant="outline"
-							className="border-emerald-300 bg-white text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400"
+							className="bg-background border-emerald-300 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400"
 						>
 							Updated {formattedDate}
 						</Badge>
@@ -215,8 +243,8 @@ function EnduserKPICards({ kpis }: { kpis: EnduserKpi[] }) {
 	}
 
 	return (
-		<div className="grid gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-4">
-			{kpis.map((kpi) => {
+		<div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+			{kpis.map(kpi => {
 				const Icon = kpiIcons[kpi.key] ?? PackageIcon
 				const numericValue = typeof kpi.value === "number" ? kpi.value : 0
 
@@ -228,17 +256,15 @@ function EnduserKPICards({ kpis }: { kpis: EnduserKpi[] }) {
 						<CardContent className="p-3 md:p-4">
 							<div className="flex items-start justify-between">
 								<div className="space-y-2">
-									<p className="text-xs font-medium uppercase tracking-wide text-slate-600 dark:text-slate-400">
+									<p className="text-xs font-medium tracking-wide text-slate-600 uppercase dark:text-slate-400">
 										{kpi.label}
 									</p>
 									<p className={`text-2xl font-bold ${kpiIntentClass(kpi.intent)}`}>
-										{typeof kpi.value === "number"
-											? kpi.value.toLocaleString()
-											: kpi.value}
+										{typeof kpi.value === "number" ? kpi.value.toLocaleString() : kpi.value}
 									</p>
 								</div>
 								<div
-									className={`flex size-9 shrink-0 place-items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50 md:size-10`}
+									className={`bg-background flex size-9 shrink-0 place-items-center justify-center rounded-lg shadow-sm ring-1 ring-slate-200/50 md:size-10 dark:bg-slate-800 dark:ring-slate-700/50`}
 								>
 									<HugeiconsIcon
 										icon={Icon}
@@ -247,7 +273,7 @@ function EnduserKPICards({ kpis }: { kpis: EnduserKpi[] }) {
 								</div>
 							</div>
 							{kpi.intent === "warn" && (
-								<div className="mt-2 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300 md:mt-3">
+								<div className="mt-2 flex items-center gap-1 text-xs text-amber-700 md:mt-3 dark:text-amber-300">
 									<HugeiconsIcon icon={Alert02Icon} className="size-3" />
 									<span>Review needed</span>
 								</div>
@@ -284,15 +310,16 @@ function OverviewProgressChart({ kpis }: { kpis: EnduserKpi[] }) {
 
 			// Generate values that sum approximately to totals
 			// Use randomization but keep it proportional
-			const issued = issuedTotal > 0
-				? Math.round((Math.random() * 2 + 0.5) * weight * (issuedTotal / days))
-				: 0
-			const returned = issuedTotal > 0
-				? Math.round(issued * (0.3 + Math.random() * 0.4)) // 30-70% of issued
-				: 0
-			const pending = pendingTotal > 0
-				? Math.round((Math.random() * 1.5 + 0.25) * weight * (pendingTotal / days))
-				: 0
+			const issued =
+				issuedTotal > 0 ? Math.round((Math.random() * 2 + 0.5) * weight * (issuedTotal / days)) : 0
+			const returned =
+				issuedTotal > 0
+					? Math.round(issued * (0.3 + Math.random() * 0.4)) // 30-70% of issued
+					: 0
+			const pending =
+				pendingTotal > 0
+					? Math.round((Math.random() * 1.5 + 0.25) * weight * (pendingTotal / days))
+					: 0
 
 			data.push({
 				date: dayLabel,
@@ -311,7 +338,7 @@ function OverviewProgressChart({ kpis }: { kpis: EnduserKpi[] }) {
 	const currentPending = pendingTotal
 
 	return (
-		<Card className="border-emerald-200 bg-white shadow-sm dark:border-emerald-800 dark:bg-slate-800">
+		<Card className="bg-background border-emerald-200 shadow-sm dark:border-emerald-800 dark:bg-slate-800">
 			<CardHeader className="border-b border-emerald-100 bg-gradient-to-r from-emerald-50/50 to-cyan-50/30 pb-4 dark:border-emerald-900 dark:from-emerald-950/20 dark:to-cyan-950/10">
 				<div className="flex items-center justify-between">
 					<div>
@@ -320,7 +347,10 @@ function OverviewProgressChart({ kpis }: { kpis: EnduserKpi[] }) {
 						</CardTitle>
 						<CardDescription>Distribution of your items</CardDescription>
 					</div>
-					<Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">
+					<Badge
+						variant="outline"
+						className="border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400"
+					>
 						<HugeiconsIcon icon={File01Icon} className="mr-1 size-3" />
 						Live
 					</Badge>
@@ -328,7 +358,7 @@ function OverviewProgressChart({ kpis }: { kpis: EnduserKpi[] }) {
 			</CardHeader>
 			<CardContent className="p-3 md:p-4">
 				{/* Line Chart */}
-				<div className="h-48 sm:h-52 md:h-56 lg:h-60 w-full">
+				<div className="h-48 w-full sm:h-52 md:h-56 lg:h-60">
 					<ResponsiveContainer width="100%" height="100%">
 						<LineChart data={chartData}>
 							<CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -394,7 +424,9 @@ function OverviewProgressChart({ kpis }: { kpis: EnduserKpi[] }) {
 							<div className="size-3 rounded-full bg-[hsl(161_84%_39%)]" />
 							<span className="text-xs text-slate-600 dark:text-slate-400">Issued</span>
 						</div>
-						<p className="text-xl font-bold text-emerald-700 dark:text-emerald-400">{totalIssued}</p>
+						<p className="text-xl font-bold text-emerald-700 dark:text-emerald-400">
+							{totalIssued}
+						</p>
 					</div>
 					<div className="flex flex-col items-center gap-1 rounded-lg border border-cyan-200 bg-cyan-50/50 p-3 dark:border-cyan-800 dark:bg-cyan-950/20">
 						<div className="flex items-center gap-2">
@@ -437,20 +469,17 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 							</CardTitle>
 							<CardDescription>Track your items through their journey</CardDescription>
 						</div>
-						<HugeiconsIcon
-							icon={CheckmarkCircle01Icon}
-							className="size-8 text-emerald-500"
-						/>
+						<HugeiconsIcon icon={CheckmarkCircle01Icon} className="size-8 text-emerald-500" />
 					</div>
 				</CardHeader>
 				<CardContent className="p-4">
 					{totalItems === 0 ? (
 						<div className="flex flex-col items-center justify-center py-8 text-center">
 							<HugeiconsIcon icon={PackageIcon} className="mb-3 size-12 text-slate-300" />
-							<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">No Items Yet</p>
-							<p className="text-xs text-muted-foreground">
-								Items you request will appear here
+							<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+								No Items Yet
 							</p>
+							<p className="text-muted-foreground text-xs">Items you request will appear here</p>
 						</div>
 					) : (
 						<div className="space-y-4">
@@ -459,7 +488,9 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 									<div className="flex size-12 place-items-center justify-center rounded-full bg-emerald-500 text-white shadow-md">
 										<HugeiconsIcon icon={ShoppingCart01Icon} className="size-5" />
 									</div>
-									<p className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">Requested</p>
+									<p className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+										Requested
+									</p>
 								</div>
 								<div className="flex-1 px-2">
 									<div className="h-1 w-full bg-gradient-to-r from-emerald-500 to-cyan-500" />
@@ -471,7 +502,9 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 									<div className="flex size-12 place-items-center justify-center rounded-full bg-cyan-500 text-white shadow-md">
 										<HugeiconsIcon icon={PackageIcon} className="size-5" />
 									</div>
-									<p className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">Issued</p>
+									<p className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+										Issued
+									</p>
 								</div>
 								<div className="flex-1 px-2">
 									<div className="h-1 w-full bg-gradient-to-r from-cyan-500 to-teal-500" />
@@ -480,18 +513,24 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 									<div className="flex size-12 place-items-center justify-center rounded-full bg-teal-500 text-white shadow-md">
 										<HugeiconsIcon icon={CheckmarkCircle01Icon} className="size-5" />
 									</div>
-									<p className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">Returned</p>
+									<p className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+										Returned
+									</p>
 								</div>
 							</div>
 
 							{/* Status Summary Cards with Real Data */}
 							<div className="mt-4 grid grid-cols-3 gap-2">
 								<div className="rounded-lg bg-emerald-100 p-3 text-center dark:bg-emerald-950/30">
-									<p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">{onTrackPercent}%</p>
+									<p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
+										{onTrackPercent}%
+									</p>
 									<p className="text-[10px] text-emerald-600 dark:text-emerald-500">On Track</p>
 								</div>
 								<div className="rounded-lg bg-cyan-100 p-3 text-center dark:bg-cyan-950/30">
-									<p className="text-lg font-bold text-cyan-700 dark:text-cyan-400">{pendingActions}</p>
+									<p className="text-lg font-bold text-cyan-700 dark:text-cyan-400">
+										{pendingActions}
+									</p>
 									<p className="text-[10px] text-cyan-600 dark:text-cyan-500">Pending</p>
 								</div>
 								<div className="rounded-lg bg-teal-100 p-3 text-center dark:bg-teal-950/30">
@@ -537,7 +576,7 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 	}
 
 	return (
-		<Card className="border-amber-200 bg-white shadow-sm dark:border-amber-800 dark:bg-slate-800">
+		<Card className="bg-background border-amber-200 shadow-sm dark:border-amber-800 dark:bg-slate-800">
 			<CardHeader className="border-b border-amber-100 bg-gradient-to-r from-amber-50/50 to-orange-50/30 pb-4 dark:border-amber-900 dark:from-amber-950/20 dark:to-orange-950/10">
 				<div className="flex items-center justify-between">
 					<div>
@@ -545,8 +584,8 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 							⚠️ Action Required
 						</CardTitle>
 						<CardDescription>
-							{actions.length} item{actions.length !== 1 ? "s" : ""} need{actions.length !== 1 ? "" : "s"} your
-							attention
+							{actions.length} item{actions.length !== 1 ? "s" : ""} need
+							{actions.length !== 1 ? "" : "s"} your attention
 						</CardDescription>
 					</div>
 					<Badge className="bg-amber-500 text-white hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500">
@@ -556,7 +595,7 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 			</CardHeader>
 			<CardContent className="p-4">
 				<div className="space-y-3">
-					{actions.map((action) => {
+					{actions.map(action => {
 						const Icon = getActionIcon(action.type)
 						return (
 							<div
@@ -566,13 +605,15 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 										? "border-rose-200 bg-rose-50/50 dark:border-rose-800 dark:bg-rose-950/20"
 										: action.urgency === "high"
 											? "border-amber-200 bg-amber-50/50 dark:border-amber-800 dark:bg-amber-950/20"
-											: "border-slate-200 bg-slate-50/50 dark:border-slate-700 dark:bg-slate-900/50"
+											: "bg-muted/50 border-slate-200 dark:border-slate-700 dark:bg-slate-900/50"
 								}`}
 							>
-								<div className={`absolute left-0 top-0 h-full w-1 ${getUrgencyColor(action.urgency)}`} />
+								<div
+									className={`absolute top-0 left-0 h-full w-1 ${getUrgencyColor(action.urgency)}`}
+								/>
 
 								<div className="flex items-start gap-4 pl-2">
-									<div className="flex size-10 shrink-0 place-items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50">
+									<div className="bg-background flex size-10 shrink-0 place-items-center justify-center rounded-lg shadow-sm ring-1 ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50">
 										<HugeiconsIcon icon={Icon} className="size-5" />
 									</div>
 
@@ -582,7 +623,9 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 												<p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
 													{action.description}
 												</p>
-												<p className="text-xs text-slate-600 dark:text-slate-400">{action.stockNo}</p>
+												<p className="text-xs text-slate-600 dark:text-slate-400">
+													{action.stockNo}
+												</p>
 											</div>
 											<Badge className={`${getUrgencyColor(action.urgency)} text-white`}>
 												{action.urgency.charAt(0).toUpperCase() + action.urgency.slice(1)}
@@ -609,7 +652,7 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 											<Button
 												size="sm"
 												variant="outline"
-												className="border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+												className="bg-background hover:bg-muted border-slate-300 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
 											>
 												View Details
 											</Button>
@@ -668,7 +711,7 @@ function RecentActivityTimeline({ activity }: { activity: ActivityItem[] }) {
 			case "damage-reported":
 				return "bg-orange-500"
 			default:
-				return "bg-slate-500"
+				return "bg-muted0"
 		}
 	}
 
@@ -693,7 +736,7 @@ function RecentActivityTimeline({ activity }: { activity: ActivityItem[] }) {
 
 	if (sortedActivity.length === 0) {
 		return (
-			<Card className="border-emerald-200 bg-white shadow-sm dark:border-emerald-800 dark:bg-slate-800">
+			<Card className="bg-background border-emerald-200 shadow-sm dark:border-emerald-800 dark:bg-slate-800">
 				<CardHeader className="border-b border-emerald-100 pb-4 dark:border-emerald-900">
 					<div className="flex items-center justify-between">
 						<div>
@@ -710,10 +753,10 @@ function RecentActivityTimeline({ activity }: { activity: ActivityItem[] }) {
 				<CardContent className="p-6">
 					<div className="flex flex-col items-center justify-center py-8 text-center">
 						<HugeiconsIcon icon={PackageIcon} className="mb-3 size-12 text-slate-300" />
-						<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">No Activity Yet</p>
-						<p className="text-xs text-muted-foreground">
-							Your item transactions will appear here
+						<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+							No Activity Yet
 						</p>
+						<p className="text-muted-foreground text-xs">Your item transactions will appear here</p>
 					</div>
 				</CardContent>
 			</Card>
@@ -721,7 +764,7 @@ function RecentActivityTimeline({ activity }: { activity: ActivityItem[] }) {
 	}
 
 	return (
-		<Card className="border-emerald-200 bg-white shadow-sm dark:border-emerald-800 dark:bg-slate-800">
+		<Card className="bg-background border-emerald-200 shadow-sm dark:border-emerald-800 dark:bg-slate-800">
 			<CardHeader className="border-b border-emerald-100 bg-gradient-to-r from-emerald-50/50 to-cyan-50/30 pb-4 dark:border-emerald-900 dark:from-emerald-950/20 dark:to-cyan-950/10">
 				<div className="flex items-center justify-between">
 					<div>
@@ -737,9 +780,9 @@ function RecentActivityTimeline({ activity }: { activity: ActivityItem[] }) {
 			</CardHeader>
 			<CardContent className="p-4">
 				<div className="relative space-y-4">
-					<div className="absolute left-4 top-0 h-full w-0.5 bg-gradient-to-b from-emerald-500/30 via-slate-300/50 to-slate-300/20 dark:from-emerald-500/20 dark:via-slate-600 dark:to-slate-700/20" />
+					<div className="absolute top-0 left-4 h-full w-0.5 bg-gradient-to-b from-emerald-500/30 via-slate-300/50 to-slate-300/20 dark:from-emerald-500/20 dark:via-slate-600 dark:to-slate-700/20" />
 
-					{sortedActivity.slice(0, 8).map((item) => {
+					{sortedActivity.slice(0, 8).map(item => {
 						const Icon = getActivityIcon(item.type)
 						const colorClass = getActivityColor(item.type)
 						const label = getActivityLabel(item.type)
@@ -752,13 +795,13 @@ function RecentActivityTimeline({ activity }: { activity: ActivityItem[] }) {
 									<HugeiconsIcon icon={Icon} className="size-3 text-white" />
 								</div>
 
-								<div className="flex-1 rounded-lg border border-slate-200 bg-white p-3 transition-all duration-200 hover:border-emerald-200 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:hover:border-emerald-800">
+								<div className="bg-background flex-1 rounded-lg border border-slate-200 p-3 transition-all duration-200 hover:border-emerald-200 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:hover:border-emerald-800">
 									<div className="flex items-start justify-between gap-2">
 										<div className="min-w-0 flex-1">
 											<p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
 												{item.title}
 											</p>
-											<p className="text-xs text-muted-foreground">{item.description}</p>
+											<p className="text-muted-foreground text-xs">{item.description}</p>
 										</div>
 										<div className="flex flex-col items-end gap-1">
 											<Badge
@@ -767,7 +810,7 @@ function RecentActivityTimeline({ activity }: { activity: ActivityItem[] }) {
 											>
 												{label}
 											</Badge>
-											<span className="text-[10px] text-muted-foreground">
+											<span className="text-muted-foreground text-[10px]">
 												{formatTimestamp(item.timestamp)}
 											</span>
 										</div>
@@ -779,7 +822,7 @@ function RecentActivityTimeline({ activity }: { activity: ActivityItem[] }) {
 
 					{sortedActivity.length > 8 && (
 						<div className="ml-12 text-center">
-							<p className="text-xs text-muted-foreground">
+							<p className="text-muted-foreground text-xs">
 								+{sortedActivity.length - 8} more activities
 							</p>
 						</div>
@@ -795,7 +838,7 @@ function AvailableItemsGrid({ items }: { items: RankedItem[] }) {
 
 	if (items.length === 0) {
 		return (
-			<Card className="border-emerald-200 bg-white shadow-sm dark:border-emerald-800 dark:bg-slate-800">
+			<Card className="bg-background border-emerald-200 shadow-sm dark:border-emerald-800 dark:bg-slate-800">
 				<CardHeader className="border-b border-emerald-100 bg-gradient-to-r from-emerald-50/50 to-cyan-50/30 pb-4 dark:border-emerald-900 dark:from-emerald-950/20 dark:to-cyan-950/10">
 					<div className="flex items-center justify-between">
 						<div>
@@ -813,7 +856,7 @@ function AvailableItemsGrid({ items }: { items: RankedItem[] }) {
 						<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
 							No Items Available
 						</p>
-						<p className="text-xs text-muted-foreground">
+						<p className="text-muted-foreground text-xs">
 							Check back later for available inventory
 						</p>
 					</div>
@@ -823,7 +866,7 @@ function AvailableItemsGrid({ items }: { items: RankedItem[] }) {
 	}
 
 	return (
-		<Card className="border-emerald-200 bg-white shadow-sm dark:border-emerald-800 dark:bg-slate-800">
+		<Card className="bg-background border-emerald-200 shadow-sm dark:border-emerald-800 dark:bg-slate-800">
 			<CardHeader className="border-b border-emerald-100 bg-gradient-to-r from-emerald-50/50 to-cyan-50/30 pb-4 dark:border-emerald-900 dark:from-emerald-950/20 dark:to-cyan-950/10">
 				<div className="flex items-center justify-between">
 					<div>
@@ -842,10 +885,10 @@ function AvailableItemsGrid({ items }: { items: RankedItem[] }) {
 							key={item.key}
 							className="group relative overflow-hidden rounded-xl border border-slate-200 bg-gradient-to-br from-white to-slate-50 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-lg dark:border-slate-700 dark:from-slate-800 dark:to-slate-900 dark:hover:border-emerald-800"
 						>
-							<div className="absolute right-2 top-2">
+							<div className="absolute top-2 right-2">
 								<Badge
 									variant="outline"
-									className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-800"
+									className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400"
 								>
 									#{index + 1}
 								</Badge>
@@ -860,13 +903,10 @@ function AvailableItemsGrid({ items }: { items: RankedItem[] }) {
 									{item.label}
 								</p>
 								{item.subtitle && (
-									<p className="truncate text-xs text-muted-foreground">{item.subtitle}</p>
+									<p className="text-muted-foreground truncate text-xs">{item.subtitle}</p>
 								)}
 								<div className="mt-2 flex items-center gap-1">
-									<HugeiconsIcon
-										icon={ShoppingCart01Icon}
-										className="size-3 text-emerald-500"
-									/>
+									<HugeiconsIcon icon={ShoppingCart01Icon} className="size-3 text-emerald-500" />
 									<span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
 										{item.value} available
 									</span>
@@ -874,7 +914,7 @@ function AvailableItemsGrid({ items }: { items: RankedItem[] }) {
 								<Button
 									size="sm"
 									variant="outline"
-									className="mt-3 w-full border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-800 dark:bg-slate-800 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
+									className="bg-background mt-3 w-full border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-800 dark:bg-slate-800 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
 									onClick={() => router.push("/enduser/request-item" as never)}
 								>
 									Request Item
@@ -900,10 +940,10 @@ export function EnduserDashboard() {
 	const activity = snapshot?.myRecentActivity ?? []
 	const mostAvailableItems = snapshot?.rankings?.mostAvailableItems ?? []
 
-	const issuedKpi = kpis.find((k) => k.key === "own_issued_items")
+	const issuedKpi = kpis.find(k => k.key === "own_issued_items")
 
 	return (
-		<div className="min-h-screen bg-slate-50 p-4 dark:bg-slate-900 md:p-6 lg:p-8">
+		<div className="bg-muted min-h-screen p-4 md:p-6 lg:p-8 dark:bg-slate-900">
 			<div className="mx-auto max-w-7xl space-y-6 md:space-y-8">
 				{/* Hero Section */}
 				<EnduserHeroSection
@@ -916,7 +956,7 @@ export function EnduserDashboard() {
 				<EnduserKPICards kpis={kpis} />
 
 				{/* Main Content Grid */}
-				<div className="grid gap-4 md:gap-6 lg:gap-8 lg:grid-cols-12">
+				<div className="grid gap-4 md:gap-6 lg:grid-cols-12 lg:gap-8">
 					{/* Left Column - Chart & Activity */}
 					<div className="space-y-6 md:space-y-8 lg:col-span-7">
 						<OverviewProgressChart kpis={kpis} />

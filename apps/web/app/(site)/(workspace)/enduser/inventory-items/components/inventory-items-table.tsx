@@ -44,53 +44,53 @@ export function InventoryItemsTable({
 			<table className="min-w-full divide-y divide-gray-200">
 				<thead className="bg-gray-50">
 					<tr>
-						<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+						<th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
 							Product
 						</th>
-						<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+						<th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
 							Property Code
 						</th>
-						<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+						<th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
 							Category
 						</th>
-						<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+						<th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
 							Warehouse
 						</th>
-						<th className="px-6 py-3 text-right text-xs font-medium tracking-wider text-gray-500 uppercase">
+						<th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500">
 							Quantity
 						</th>
-						<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+						<th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
 							Status
 						</th>
-						<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+						<th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
 							Date Added
 						</th>
-						<th className="px-6 py-3 text-center text-xs font-medium tracking-wider text-gray-500 uppercase">
+						<th className="px-6 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-500">
 							Actions
 						</th>
 					</tr>
 				</thead>
-				<tbody className="divide-y divide-gray-200 bg-white">
+				<tbody className="bg-background divide-y divide-gray-200">
 					{rows.slice((page - 1) * perPage, page * perPage).map(item => (
 						<tr key={item.id}>
-							<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">{item.product}</td>
-							<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+							<td className="whitespace-nowrap px-6 py-4 text-sm text-gray-700">{item.product}</td>
+							<td className="whitespace-nowrap px-6 py-4 text-sm text-gray-700">
 								{item.propertyCode}
 							</td>
-							<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">{item.category}</td>
-							<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+							<td className="whitespace-nowrap px-6 py-4 text-sm text-gray-700">{item.category}</td>
+							<td className="whitespace-nowrap px-6 py-4 text-sm text-gray-700">
 								{item.warehouse}
 							</td>
-							<td className="px-6 py-4 text-right text-sm whitespace-nowrap text-gray-700">
+							<td className="whitespace-nowrap px-6 py-4 text-right text-sm text-gray-700">
 								{item.quantity}
 							</td>
-							<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+							<td className="whitespace-nowrap px-6 py-4 text-sm text-gray-700">
 								<InventoryStatusBadge status={item.status} />
 							</td>
-							<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+							<td className="whitespace-nowrap px-6 py-4 text-sm text-gray-700">
 								{item.dateAdded}
 							</td>
-							<td className="px-6 py-4 text-center whitespace-nowrap">
+							<td className="whitespace-nowrap px-6 py-4 text-center">
 								<div className="flex items-center justify-center gap-2">
 									<button className="rounded-full border p-2 text-blue-600">👁️</button>
 									<button

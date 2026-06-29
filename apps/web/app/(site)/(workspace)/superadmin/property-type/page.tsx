@@ -17,7 +17,7 @@ export default function Page() {
 
 	return (
 		<PsmsModulePage title="Property Types" description="Manage property type classifications.">
-			<div className="mt-4 rounded-lg border bg-white p-4">
+			<div className="bg-background mt-4 rounded-lg border p-4">
 				<div className="mb-4 flex items-center justify-between">
 					<button className="border-primary text-primary rounded-md border px-3 py-1">
 						+ Add Property Type
@@ -30,7 +30,7 @@ export default function Page() {
 
 				<div className="overflow-x-auto">
 					<table className="min-w-full divide-y divide-gray-200">
-						<thead className="bg-white">
+						<thead className="bg-background">
 							<tr>
 								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Name</th>
 								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700">
@@ -39,7 +39,7 @@ export default function Page() {
 								<th className="px-6 py-3 text-center text-sm font-medium text-gray-700">Actions</th>
 							</tr>
 						</thead>
-						<tbody className="bg-white">
+						<tbody className="bg-background">
 							{MOCK_PROPERTY_TYPES.slice((page - 1) * perPage, page * perPage).map((p, idx) => (
 								<tr key={idx}>
 									<td className="w-48 px-6 py-4 align-top text-sm text-gray-700">{p.name}</td>

@@ -162,7 +162,7 @@ function DeliveryReceiptFormPanel({
 				))}
 			</select>
 
-			<div className="rounded-lg border bg-slate-50 p-4">
+			<div className="bg-muted rounded-lg border p-4">
 				<div className="mb-3 flex items-center justify-between gap-2">
 					<div>
 						<p className="text-sm font-semibold">Received Line Items</p>
@@ -211,7 +211,7 @@ function DeliveryReceiptFormPanel({
 
 				<div className="mt-3 overflow-x-auto">
 					<table className="min-w-full divide-y divide-gray-200 text-sm">
-						<thead className="bg-white">
+						<thead className="bg-background">
 							<tr>
 								<th className="px-3 py-2 text-left">Description</th>
 								<th className="px-3 py-2 text-right">Qty Received</th>
@@ -264,7 +264,7 @@ function DeliveryReceiptPreview({
 	supplyOrder?: SupplyPurchaseOrderLookup
 }) {
 	return (
-		<div className="rounded-md border bg-white p-6 text-xs">
+		<div className="bg-background rounded-md border p-6 text-xs">
 			<h4 className="mb-1 text-center text-lg font-bold tracking-wide">DELIVERY RECEIPT</h4>
 			<p className="text-muted-foreground mb-4 text-center text-[11px]">
 				Receiving document tied to a supply purchase order and inspected quantities
@@ -295,7 +295,7 @@ function DeliveryReceiptPreview({
 
 			<div className="mt-4 overflow-hidden rounded-md border">
 				<table className="min-w-full divide-y divide-gray-200 text-xs">
-					<thead className="bg-slate-50">
+					<thead className="bg-muted">
 						<tr>
 							<th className="px-3 py-2 text-left">Description</th>
 							<th className="px-3 py-2 text-right">Qty Received</th>
@@ -613,7 +613,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<StepperTabs
 							value={statusFilter}

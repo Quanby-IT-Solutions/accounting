@@ -8,8 +8,6 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
-import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { authClient } from "@/services/better-auth/auth-client"
 import {
 	Select,
 	SelectContent,
@@ -18,6 +16,8 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { authClient } from "@/services/better-auth/auth-client"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -181,7 +181,9 @@ function mapAccountToForm(account: TreasuryBankAccount) {
 		bankName: account.bankName,
 		accountNo: account.accountNo,
 		currencyCode: account.currencyCode ?? NO_CURRENCY_VALUE,
-		cashGlAccountId: account.cashGlAccountId ? String(account.cashGlAccountId) : NO_GL_ACCOUNT_VALUE,
+		cashGlAccountId: account.cashGlAccountId
+			? String(account.cashGlAccountId)
+			: NO_GL_ACCOUNT_VALUE,
 		openingBalance: account.openingBalance,
 		currentBalance: account.currentBalance,
 		lastStatementDate: account.lastStatementDate ?? "",
@@ -728,7 +730,9 @@ export default function TreasuryPage() {
 	const [transactionForm, setTransactionForm] = useState<TransactionFormState>(() =>
 		buildEmptyTransactionForm()
 	)
-	const [transferForm, setTransferForm] = useState<TransferFormState>(() => buildEmptyTransferForm())
+	const [transferForm, setTransferForm] = useState<TransferFormState>(() =>
+		buildEmptyTransferForm()
+	)
 	const [importForm, setImportForm] = useState<StatementImportFormState>(() =>
 		buildEmptyImportForm()
 	)
@@ -1179,7 +1183,7 @@ export default function TreasuryPage() {
 				title="Treasury"
 				description="Manage cash position, bank accounts, bank movements, and release utilization from one treasury workspace."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>

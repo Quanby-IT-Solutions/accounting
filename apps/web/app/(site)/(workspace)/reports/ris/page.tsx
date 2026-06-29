@@ -313,7 +313,7 @@ function PickingPlanPanel({
 					{plans.length} item{plans.length !== 1 ? "s" : ""}
 				</span>
 			</div>
-			<div className="mb-3 grid gap-2 rounded-md border border-violet-300 bg-white p-2.5 text-[10px] sm:grid-cols-3">
+			<div className="bg-background mb-3 grid gap-2 rounded-md border border-violet-300 p-2.5 text-[10px] sm:grid-cols-3">
 				<div>
 					<span className="font-semibold text-violet-800">FIFO:</span>
 					<span className="ml-1 text-slate-600">Oldest batch first</span>
@@ -329,7 +329,7 @@ function PickingPlanPanel({
 			</div>
 			<div className="space-y-3">
 				{plans.map(({ item, allocations, policy, available }) => (
-					<div key={item.id} className="rounded-md border border-violet-200 bg-white p-3">
+					<div key={item.id} className="bg-background rounded-md border border-violet-200 p-3">
 						<div className="flex items-start justify-between gap-2">
 							<div className="flex-1">
 								<p className="font-medium text-slate-800">{item.description || item.stockNo}</p>
@@ -1293,7 +1293,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div>
 						<StepperTabs
 							value={statusFilter}
@@ -1547,7 +1547,7 @@ export default function Page() {
 								</div>
 								{approveError && <p className="mt-3 text-sm text-rose-600">{approveError}</p>}
 							</div>
-							<div className="min-h-0 overflow-y-auto bg-slate-50 p-6">
+							<div className="bg-muted min-h-0 overflow-y-auto p-6">
 								<RisDocumentPreview
 									basicForm={toBasicForm(approveRecord)}
 									risNo={approveRecord.risNo}

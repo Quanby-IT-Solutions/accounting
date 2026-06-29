@@ -163,10 +163,10 @@ export function RisCreateForm({
 					View All
 				</a>
 			</div>
-			<div className="overflow-x-auto rounded-md border bg-white">
+			<div className="bg-background overflow-x-auto rounded-md border">
 				<Table>
 					<TableHeader>
-						<TableRow className="bg-slate-50">
+						<TableRow className="bg-muted">
 							<TableHead className="text-[11px]">Doc No.</TableHead>
 							<TableHead className="text-[11px]">Description</TableHead>
 							<TableHead className="text-[11px]">Status</TableHead>
@@ -231,7 +231,7 @@ export function RisCreateForm({
 						{!isEnduser && (
 							<button
 								onClick={onRefreshRisNo}
-								className="rounded-md border bg-white px-3 py-1 text-xs"
+								className="bg-background rounded-md border px-3 py-1 text-xs"
 							>
 								Refresh
 							</button>
@@ -311,7 +311,7 @@ export function RisCreateForm({
 					rows={3}
 				/>
 
-				<div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+				<div className="bg-muted rounded-md border border-slate-200 p-3">
 					<div className="mb-2 flex items-center gap-2">
 						<p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
 							{isEnduser ? "Requested By" : "Signatories"}
@@ -563,7 +563,7 @@ export function RisCreateForm({
 					</div>
 
 					{isEnduser && itemDraft.stockNo.trim().length > 0 && (
-						<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+						<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
 							<div className="space-y-0.5">
 								<p className="text-xs font-semibold text-slate-700">Related Item Documents</p>
 								<p className="text-[11px] text-slate-500">
@@ -586,10 +586,10 @@ export function RisCreateForm({
 											View All
 										</a>
 									</div>
-									<div className="overflow-x-auto rounded-md border bg-white">
+									<div className="bg-background overflow-x-auto rounded-md border">
 										<Table>
 											<TableHeader>
-												<TableRow className="bg-slate-50">
+												<TableRow className="bg-muted">
 													<TableHead className="text-[11px]">Stock Card No.</TableHead>
 													<TableHead className="text-[11px]">Date</TableHead>
 													<TableHead className="text-[11px]">Reference</TableHead>

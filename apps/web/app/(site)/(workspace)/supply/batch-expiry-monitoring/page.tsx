@@ -265,7 +265,7 @@ export default function Page() {
 				</div>
 
 				{/* Batch Registry Table */}
-				<div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+				<div className="bg-background rounded-xl border border-slate-200 shadow-sm">
 					<div className="border-b border-slate-200 p-5">
 						<div className="mb-4 flex items-center justify-between">
 							<h2 className="text-base font-semibold text-slate-800">Batch Registry</h2>
@@ -303,7 +303,7 @@ export default function Page() {
 
 					<div className="overflow-x-auto">
 						<table className="min-w-full divide-y divide-slate-200">
-							<thead className="bg-slate-50">
+							<thead className="bg-muted">
 								<tr>
 									<th className="px-5 py-3.5 text-left text-xs font-semibold tracking-wide text-slate-600 uppercase">
 										Item Information
@@ -322,7 +322,7 @@ export default function Page() {
 									</th>
 								</tr>
 							</thead>
-							<tbody className="divide-y divide-slate-200 bg-white">
+							<tbody className="bg-background divide-y divide-slate-200">
 								{paginatedBatches.length === 0 ? (
 									<tr>
 										<td colSpan={5} className="px-5 py-12 text-center">
@@ -338,7 +338,7 @@ export default function Page() {
 										const daysRemaining = daysUntil(batch.expiryDate)
 										const batchStatus = getBatchStatus(batch)
 										return (
-											<tr key={batch.id} className="transition-colors hover:bg-slate-50">
+											<tr key={batch.id} className="hover:bg-muted transition-colors">
 												<td className="px-5 py-4">
 													<p className="font-medium text-slate-800">{batch.itemName}</p>
 													<p className="text-xs text-slate-500">{batch.itemCode}</p>
@@ -412,14 +412,14 @@ export default function Page() {
 				</div>
 
 				{/* Issuance Audit Trail */}
-				<div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+				<div className="bg-background rounded-xl border border-slate-200 p-6 shadow-sm">
 					<div className="mb-4 flex items-center gap-2">
 						<HugeiconsIcon icon={File01Icon} className="size-5 text-slate-600" />
 						<h2 className="text-base font-semibold text-slate-800">Issuance Audit Trail</h2>
 					</div>
 
 					{logs.length === 0 ? (
-						<div className="rounded-lg border border-slate-200 bg-slate-50 p-8 text-center">
+						<div className="bg-muted rounded-lg border border-slate-200 p-8 text-center">
 							<p className="text-sm text-slate-500">
 								No issuance logs yet. Issue items using FEFO to see audit trails here.
 							</p>
@@ -429,7 +429,7 @@ export default function Page() {
 							{logs.map(log => (
 								<div
 									key={log.id}
-									className="rounded-lg border border-slate-200 bg-slate-50 p-4 transition-colors hover:bg-slate-100"
+									className="bg-muted rounded-lg border border-slate-200 p-4 transition-colors hover:bg-slate-100"
 								>
 									<div className="mb-2 flex items-start justify-between">
 										<div>
@@ -539,7 +539,7 @@ export default function Page() {
 								onChange={event =>
 									setReceiptForm(prev => ({ ...prev, category: event.target.value }))
 								}
-								className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+								className="bg-background w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 							>
 								<option value="Supplies">Supplies</option>
 								<option value="Semi-Expendable">Semi-Expendable</option>
@@ -570,7 +570,7 @@ export default function Page() {
 									onChange={event =>
 										setReceiptForm(prev => ({ ...prev, warehouse: event.target.value }))
 									}
-									className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+									className="bg-background w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
 								>
 									<option>WH-A</option>
 									<option>WH-B</option>
@@ -633,7 +633,7 @@ export default function Page() {
 							</p>
 						</div>
 
-						<div className="rounded-xl border-2 border-slate-200 bg-white p-6 shadow-lg">
+						<div className="bg-background rounded-xl border-2 border-slate-200 p-6 shadow-lg">
 							<div className="mb-6 border-b border-slate-200 pb-4">
 								<h4 className="text-center text-2xl font-bold text-slate-800">BATCH RECEIPT</h4>
 								<p className="mt-1 text-center text-xs text-slate-500">

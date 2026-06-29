@@ -116,7 +116,7 @@ function PostToInventoryModal({
 
 	return (
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-			<div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-lg bg-white shadow-xl">
+			<div className="bg-background flex max-h-[90vh] w-full max-w-2xl flex-col rounded-lg shadow-xl">
 				{/* Header */}
 				<div className="flex items-start justify-between border-b px-5 py-4">
 					<div>
@@ -152,9 +152,7 @@ function PostToInventoryModal({
 						<div
 							key={index}
 							className={`rounded-md border p-3 text-sm ${
-								item.existingItemId
-									? "border-amber-300 bg-amber-50"
-									: "border-slate-200 bg-slate-50"
+								item.existingItemId ? "border-amber-300 bg-amber-50" : "bg-muted border-slate-200"
 							}`}
 						>
 							<div className="flex items-start justify-between gap-3">
@@ -181,7 +179,7 @@ function PostToInventoryModal({
 									<select
 										value={item.category}
 										onChange={e => updateCategory(index, e.target.value as ItemCategory)}
-										className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+										className="bg-background rounded border border-slate-300 px-2 py-1.5 text-xs"
 									>
 										<option value="Supplies/Materials">Supplies / Materials</option>
 										<option value="Semi-Expendable">Semi-Expendable</option>
@@ -193,14 +191,14 @@ function PostToInventoryModal({
 					))}
 
 					{!hasItems && (
-						<div className="rounded-md border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+						<div className="bg-muted rounded-md border border-slate-200 p-6 text-center text-sm text-slate-500">
 							No items with descriptions found in this IAR.
 						</div>
 					)}
 				</div>
 
 				{/* Footer */}
-				<div className="flex items-center justify-between border-t bg-slate-50 px-5 py-4">
+				<div className="bg-muted flex items-center justify-between border-t px-5 py-4">
 					<Link
 						href="/supply/inventory-item"
 						className="text-xs text-slate-500 underline hover:text-slate-700"
@@ -714,7 +712,7 @@ export default function Page() {
 											</div>
 											<Link
 												href="/supply/inventory-item"
-												className="flex-shrink-0 rounded-md border border-green-300 bg-white px-3 py-1.5 text-xs font-medium text-green-800 hover:bg-green-50"
+												className="bg-background flex-shrink-0 rounded-md border border-green-300 px-3 py-1.5 text-xs font-medium text-green-800 hover:bg-green-50"
 											>
 												View Inventory →
 											</Link>

@@ -125,7 +125,7 @@ function StepCard({
 
 function LoadingSkeleton() {
 	return (
-		<section className="overflow-hidden rounded-lg border bg-white shadow-sm">
+		<section className="bg-background overflow-hidden rounded-lg border shadow-sm">
 			<div className="p-5 md:p-6">
 				<Skeleton className="h-5 w-28 rounded-full" />
 				<Skeleton className="mt-3 h-7 w-56" />
@@ -177,7 +177,7 @@ export function SetupProgressPanel() {
 	if (data.isAllComplete) return <AllCompleteCard totalCount={totalCount} />
 
 	return (
-		<section className="overflow-hidden rounded-lg border bg-white shadow-sm">
+		<section className="bg-background overflow-hidden rounded-lg border shadow-sm">
 			<div className="p-5 md:p-6">
 				<div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
 					<div className="min-w-0">

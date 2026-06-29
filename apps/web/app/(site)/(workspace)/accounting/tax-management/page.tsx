@@ -380,7 +380,7 @@ export default function TaxManagementPage() {
 
 				{/* ── Records ── */}
 				{activeTab === "records" && (
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="mb-3 flex flex-wrap gap-2">
 							{STATUS_FILTERS.map(status => (
 								<button
@@ -393,7 +393,7 @@ export default function TaxManagementPage() {
 									className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
 										statusFilter === status
 											? "border-green-600 bg-green-700 text-white"
-											: "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+											: "bg-background hover:bg-muted border-slate-200 text-slate-600"
 									}`}
 								>
 									{status} ({statusCount(status)})
@@ -434,7 +434,7 @@ export default function TaxManagementPage() {
 										</tr>
 									) : (
 										pagedRecords.map(record => (
-											<tr key={record.id} className="border-b last:border-0 hover:bg-slate-50">
+											<tr key={record.id} className="hover:bg-muted border-b last:border-0">
 												<td className="px-3 py-2 font-mono font-medium">
 													{record.referenceNo}
 													{record.amendedFromId ? (
@@ -501,11 +501,7 @@ export default function TaxManagementPage() {
 															</Button>
 														)}
 														{(record.status === "Filed" || record.status === "Paid") && (
-															<Button
-																size="sm"
-																variant="ghost"
-																onClick={() => handleAmend(record)}
-															>
+															<Button size="sm" variant="ghost" onClick={() => handleAmend(record)}>
 																Amend
 															</Button>
 														)}
@@ -538,7 +534,7 @@ export default function TaxManagementPage() {
 
 				{/* ── Templates ── */}
 				{activeTab === "templates" && (
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="overflow-x-auto">
 							<table className="min-w-full text-xs">
 								<thead>
@@ -561,7 +557,7 @@ export default function TaxManagementPage() {
 										</tr>
 									) : (
 										templates.map(tpl => (
-											<tr key={tpl.id} className="border-b last:border-0 hover:bg-slate-50">
+											<tr key={tpl.id} className="hover:bg-muted border-b last:border-0">
 												<td className="px-3 py-2 font-medium">{tpl.name}</td>
 												<td className="px-3 py-2">
 													{tpl.taxTypeCode} — {tpl.taxTypeName}
@@ -599,7 +595,7 @@ export default function TaxManagementPage() {
 
 				{/* ── Filing Calendar ── */}
 				{activeTab === "calendar" && (
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h3 className="mb-3 text-sm font-semibold">Upcoming Filing Schedule</h3>
 						<div className="overflow-x-auto">
 							<table className="min-w-full text-xs">
@@ -620,7 +616,7 @@ export default function TaxManagementPage() {
 										</tr>
 									) : (
 										calendarItems.map(item => (
-											<tr key={item.key} className="border-b last:border-0 hover:bg-slate-50">
+											<tr key={item.key} className="hover:bg-muted border-b last:border-0">
 												<td className="px-3 py-2 font-medium">{formatDate(item.date)}</td>
 												<td className="px-3 py-2">{item.label}</td>
 												<td className="px-3 py-2">{item.type}</td>
@@ -659,9 +655,7 @@ export default function TaxManagementPage() {
 								<input
 									type="month"
 									value={computeDraft.period}
-									onChange={e =>
-										setComputeDraft(prev => ({ ...prev, period: e.target.value }))
-									}
+									onChange={e => setComputeDraft(prev => ({ ...prev, period: e.target.value }))}
 									className="bg-background h-9 w-full rounded-md border px-2 text-sm"
 								/>
 							</div>
@@ -669,9 +663,7 @@ export default function TaxManagementPage() {
 								<label className="text-sm font-medium">Tax Type</label>
 								<select
 									value={computeDraft.taxTypeId}
-									onChange={e =>
-										setComputeDraft(prev => ({ ...prev, taxTypeId: e.target.value }))
-									}
+									onChange={e => setComputeDraft(prev => ({ ...prev, taxTypeId: e.target.value }))}
 									className="bg-background h-9 w-full rounded-md border px-2 text-sm"
 								>
 									<option value="">— Select tax type —</option>
@@ -700,9 +692,7 @@ export default function TaxManagementPage() {
 								<input
 									type="date"
 									value={computeDraft.dueDate}
-									onChange={e =>
-										setComputeDraft(prev => ({ ...prev, dueDate: e.target.value }))
-									}
+									onChange={e => setComputeDraft(prev => ({ ...prev, dueDate: e.target.value }))}
 									className="bg-background h-9 w-full rounded-md border px-2 text-sm"
 								/>
 							</div>
@@ -719,7 +709,7 @@ export default function TaxManagementPage() {
 				}
 				preview={
 					<div className="space-y-2 text-sm">
-						<div className="rounded-md border bg-white p-4">
+						<div className="bg-background rounded-md border p-4">
 							<h3 className="mb-2 text-xs font-semibold tracking-widest text-green-700 uppercase">
 								Computation
 							</h3>
@@ -731,7 +721,8 @@ export default function TaxManagementPage() {
 								<div className="flex justify-between">
 									<dt className="text-muted-foreground">Tax Type</dt>
 									<dd className="font-medium">
-										{computableTypes.find(t => String(t.id) === computeDraft.taxTypeId)?.code ?? "—"}
+										{computableTypes.find(t => String(t.id) === computeDraft.taxTypeId)?.code ??
+											"—"}
 									</dd>
 								</div>
 							</dl>
@@ -767,12 +758,14 @@ export default function TaxManagementPage() {
 						<Input
 							value={referenceValue}
 							onChange={e => setReferenceValue(e.target.value)}
-							placeholder={referenceMode === "Paid" ? "e.g. EFPS-2026-0001" : "e.g. BIR-2550M-2026-03"}
+							placeholder={
+								referenceMode === "Paid" ? "e.g. EFPS-2026-0001" : "e.g. BIR-2550M-2026-03"
+							}
 						/>
 					</div>
 				}
 				preview={
-					<div className="rounded-md border bg-white p-4 text-sm">
+					<div className="bg-background rounded-md border p-4 text-sm">
 						<p className="text-muted-foreground">
 							{referenceRecord?.referenceNo} · {referenceRecord?.period}
 						</p>

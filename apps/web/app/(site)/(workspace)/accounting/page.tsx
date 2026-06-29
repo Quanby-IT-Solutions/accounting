@@ -90,7 +90,7 @@ export default function AccountingPage() {
 	) {
 		return (
 			<PsmsModulePage title={pageTitle} description={pageDescription} breadcrumbs={breadcrumbs}>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Your role does not have access to Quanby POS + Accounting modules.
 				</div>
 			</PsmsModulePage>
@@ -151,7 +151,7 @@ export default function AccountingPage() {
 				</div>
 
 				{groupedModules.map(([category, modules]) => (
-					<div key={category} className="rounded-lg border bg-white p-4">
+					<div key={category} className="bg-background rounded-lg border p-4">
 						<div className="flex items-center justify-between">
 							<h2 className="text-xl font-semibold tracking-tight">{category}</h2>
 							<div className="flex flex-wrap items-center justify-end gap-2">

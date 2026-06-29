@@ -419,7 +419,7 @@ const ROLE_SECTIONS = [
 export default function Page() {
 	return (
 		<PsmsModulePage title="" description="">
-			<div className="space-y-8 rounded-lg border bg-white p-6">
+			<div className="bg-background space-y-8 rounded-lg border p-6">
 				{/* Header */}
 				<div className="flex items-start justify-between border-b pb-4">
 					<div className="flex items-start gap-3">

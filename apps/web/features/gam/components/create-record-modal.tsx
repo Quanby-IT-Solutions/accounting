@@ -91,55 +91,57 @@ export function CreateRecordModal({
 				<div className="min-h-0 flex-1 overflow-hidden border-t">
 					{viewMode ? (
 						<div className="flex h-full min-h-0 flex-col">
-							<div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/50 p-4 md:p-6">
-								<div className="mx-auto w-full rounded-xl border bg-white shadow-sm">
-										<div className="border-b px-6 py-4">
-											<h3 className="text-lg font-semibold text-slate-800">Document Details</h3>
-											<p className="text-sm text-slate-500">Review document information.</p>
-										</div>
-										<div ref={previewRef} className="p-6">{preview}</div>
+							<div className="bg-muted/50 min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+								<div className="bg-background mx-auto w-full rounded-xl border shadow-sm">
+									<div className="border-b px-6 py-4">
+										<h3 className="text-lg font-semibold text-slate-800">Document Details</h3>
+										<p className="text-sm text-slate-500">Review document information.</p>
 									</div>
-								</div>
-								<div className="space-y-4 border-t bg-white p-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
-									<div className="flex flex-wrap items-center justify-center gap-2 border-t pt-4">
-										<Button
-											type="button"
-											variant="outline"
-											onClick={handleExportPdf}
-											disabled={disabled || isLoading}
-										>
-											Download PDF
-										</Button>
-										{onExportXlsx ? (
-											<Button
-												type="button"
-												variant="outline"
-												onClick={onExportXlsx}
-												disabled={disabled || isLoading}
-											>
-												Download XLSX
-											</Button>
-										) : null}
-										<Button
-											type="button"
-											variant="outline"
-											onClick={onCreate}
-											className="px-8 shadow-sm"
-											disabled={disabled || isLoading}
-										>
-											{isLoading ? (
-												<div className="flex items-center gap-2">
-													<span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" />
-													<span>Processing...</span>
-												</div>
-											) : (
-												createLabel
-											)}
-										</Button>
+									<div ref={previewRef} className="p-6">
+										{preview}
 									</div>
 								</div>
 							</div>
-						) : (
+							<div className="bg-background space-y-4 border-t p-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
+								<div className="flex flex-wrap items-center justify-center gap-2 border-t pt-4">
+									<Button
+										type="button"
+										variant="outline"
+										onClick={handleExportPdf}
+										disabled={disabled || isLoading}
+									>
+										Download PDF
+									</Button>
+									{onExportXlsx ? (
+										<Button
+											type="button"
+											variant="outline"
+											onClick={onExportXlsx}
+											disabled={disabled || isLoading}
+										>
+											Download XLSX
+										</Button>
+									) : null}
+									<Button
+										type="button"
+										variant="outline"
+										onClick={onCreate}
+										className="px-8 shadow-sm"
+										disabled={disabled || isLoading}
+									>
+										{isLoading ? (
+											<div className="flex items-center gap-2">
+												<span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" />
+												<span>Processing...</span>
+											</div>
+										) : (
+											createLabel
+										)}
+									</Button>
+								</div>
+							</div>
+						</div>
+					) : (
 						<div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-2">
 							<div className="psms-create-form-pane min-h-0 overflow-y-auto p-6 pb-20 md:p-7 md:pb-24">
 								{form}

@@ -307,29 +307,29 @@ export default function AccountsReceivablePage() {
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-5">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">AR Invoices</div>
 						<div className="mt-1 text-lg font-semibold">{metrics.totalInvoices}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Open Balance</div>
 						<div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalReceivable)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Collected</div>
 						<div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalCollected)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Credit Memos</div>
 						<div className="mt-1 text-lg font-semibold">{formatPhp(metrics.totalCredited)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Overdue Accounts</div>
 						<div className="mt-1 text-lg font-semibold">{metrics.overdueCount}</div>
 					</div>
 				</div>
 
-				<div className="space-y-3 rounded-lg border bg-white p-4">
+				<div className="bg-background space-y-3 rounded-lg border p-4">
 					<div className="flex flex-wrap gap-2">
 						{STATUSES.map(status => (
 							<Button
@@ -350,7 +350,7 @@ export default function AccountsReceivablePage() {
 				</div>
 
 				<div className="grid gap-4 lg:grid-cols-3">
-					<div className="space-y-2 rounded-lg border bg-white p-4">
+					<div className="bg-background space-y-2 rounded-lg border p-4">
 						<div className="font-semibold">Create / Edit AR Invoice</div>
 						<Input
 							placeholder="Customer ID"
@@ -436,7 +436,7 @@ export default function AccountsReceivablePage() {
 						</div>
 					</div>
 
-					<div className="space-y-2 rounded-lg border bg-white p-4">
+					<div className="bg-background space-y-2 rounded-lg border p-4">
 						<div className="font-semibold">Record Collection</div>
 						<Input
 							placeholder="Invoice ID"
@@ -482,7 +482,7 @@ export default function AccountsReceivablePage() {
 						</Button>
 					</div>
 
-					<div className="space-y-2 rounded-lg border bg-white p-4">
+					<div className="bg-background space-y-2 rounded-lg border p-4">
 						<div className="font-semibold">Create Credit Memo</div>
 						<Input
 							placeholder="Invoice ID"
@@ -526,7 +526,7 @@ export default function AccountsReceivablePage() {
 					</div>
 				</div>
 
-				<div className="overflow-x-auto rounded-lg border bg-white p-4">
+				<div className="bg-background overflow-x-auto rounded-lg border p-4">
 					<div className="mb-2 font-semibold">AR Invoices</div>
 					<table className="w-full min-w-7xl text-sm">
 						<thead>
@@ -605,7 +605,7 @@ export default function AccountsReceivablePage() {
 				</div>
 
 				<div className="grid gap-4 lg:grid-cols-2">
-					<div className="overflow-x-auto rounded-lg border bg-white p-4">
+					<div className="bg-background overflow-x-auto rounded-lg border p-4">
 						<div className="mb-2 font-semibold">Collections</div>
 						<table className="w-full min-w-3xl text-sm">
 							<thead>
@@ -640,7 +640,7 @@ export default function AccountsReceivablePage() {
 						</table>
 					</div>
 
-					<div className="overflow-x-auto rounded-lg border bg-white p-4">
+					<div className="bg-background overflow-x-auto rounded-lg border p-4">
 						<div className="mb-2 font-semibold">Credit Memos</div>
 						<table className="w-full min-w-3xl text-sm">
 							<thead>
@@ -678,7 +678,7 @@ export default function AccountsReceivablePage() {
 					</div>
 				</div>
 
-				<div className="overflow-x-auto rounded-lg border bg-white p-4">
+				<div className="bg-background overflow-x-auto rounded-lg border p-4">
 					<div className="mb-2 font-semibold">Aging Summary</div>
 					<table className="w-full min-w-2xl text-sm">
 						<thead>

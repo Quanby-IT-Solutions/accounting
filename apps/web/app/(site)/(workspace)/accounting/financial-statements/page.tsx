@@ -308,7 +308,7 @@ export default function FinancialStatementsPage() {
 				description={accountingModule.description}
 				breadcrumbs={breadcrumbs}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -354,7 +354,7 @@ export default function FinancialStatementsPage() {
 				</div>
 
 				{/* Generation controls */}
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
 						<div>
 							<label className="text-muted-foreground mb-1 block text-xs font-medium">
@@ -452,7 +452,7 @@ export default function FinancialStatementsPage() {
 
 				<div className="grid gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
 					{/* Runs list */}
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h3 className="mb-3 text-sm font-semibold">Statement runs</h3>
 						{runsQuery.isLoading ? (
 							<div className="text-muted-foreground py-8 text-center text-sm">Loading runs…</div>
@@ -496,7 +496,7 @@ export default function FinancialStatementsPage() {
 					</div>
 
 					{/* Detail launcher */}
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground py-16 text-center text-sm">
 							Select a statement run to open its lines, review status, and export options in a
 							modal.

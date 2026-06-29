@@ -28,7 +28,7 @@ export default function Page() {
 	return (
 		<PsmsModulePage title="Purchase Order" description="Create and monitor purchase requests.">
 			<div className="mt-4">
-				<div className="rounded-lg border bg-white">
+				<div className="bg-background rounded-lg border">
 					<div className="p-4">
 						<div className="mb-4 flex items-center justify-between">
 							<div className="flex-1 pr-2">
@@ -88,7 +88,7 @@ export default function Page() {
 										</th>
 									</tr>
 								</thead>
-								<tbody className="divide-y divide-gray-200 bg-white">
+								<tbody className="bg-background divide-y divide-gray-200">
 									{filteredRows.slice((page - 1) * perPage, page * perPage).map(row => (
 										<tr key={row.id}>
 											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">

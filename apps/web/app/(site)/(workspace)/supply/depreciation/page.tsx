@@ -264,7 +264,7 @@ export default function Page() {
 				</div>
 
 				{/* ── Filters ──────────────────────────────────────────────────────── */}
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div>
 						<StepperTabs
 							value={statusFilter}
@@ -303,7 +303,7 @@ export default function Page() {
 				</div>
 
 				{/* ── Main table ───────────────────────────────────────────────────── */}
-				<div className="rounded-lg border bg-white">
+				<div className="bg-background rounded-lg border">
 					{batchesLoading && (
 						<div className="flex items-center justify-center py-16">
 							<p className="text-sm text-slate-400">Loading inventory batches…</p>
@@ -364,7 +364,7 @@ export default function Page() {
 										return (
 											<tr
 												key={rec.batchId}
-												className={`transition-colors hover:bg-slate-50/50 ${rec.isFullyDepreciated ? "bg-gray-50/60" : ""}`}
+												className={`hover:bg-muted/50 transition-colors ${rec.isFullyDepreciated ? "bg-gray-50/60" : ""}`}
 											>
 												{/* Item / Batch */}
 												<td className="px-4 py-3">
@@ -470,7 +470,7 @@ export default function Page() {
 																setSelectedRecord(rec)
 																setScheduleModalOpen(true)
 															}}
-															className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50"
+															className="hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium"
 														>
 															<HugeiconsIcon icon={ChevronRight} className="size-3" />
 															Schedule
@@ -480,7 +480,7 @@ export default function Page() {
 																setSelectedRecord(rec)
 																setTrailModalOpen(true)
 															}}
-															className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 ${rec.trail.length === 0 ? "cursor-not-allowed opacity-40" : ""}`}
+															className={`hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${rec.trail.length === 0 ? "cursor-not-allowed opacity-40" : ""}`}
 															disabled={rec.trail.length === 0}
 														>
 															<HugeiconsIcon icon={ChevronRight} className="size-3" />
@@ -515,7 +515,7 @@ export default function Page() {
 				<Dialog open={scheduleModalOpen} onOpenChange={setScheduleModalOpen}>
 					<DialogPortal>
 						<DialogOverlay className="fixed inset-0 z-50 bg-black/50" />
-						<DialogContent className="fixed top-[50%] left-[50%] z-50 max-h-[85vh] w-[60vw] max-w-[60vw] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg bg-white p-6 shadow-xl sm:max-w-[60vw]">
+						<DialogContent className="bg-background fixed top-[50%] left-[50%] z-50 max-h-[85vh] w-[60vw] max-w-[60vw] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg p-6 shadow-xl sm:max-w-[60vw]">
 							{selectedRecord && (
 								<>
 									<DialogHeader>
@@ -529,7 +529,7 @@ export default function Page() {
 										</DialogDescription>
 									</DialogHeader>
 
-									<div className="mt-4 overflow-x-auto rounded-md border bg-white">
+									<div className="bg-background mt-4 overflow-x-auto rounded-md border">
 										<table className="w-full text-xs">
 											<thead>
 												<tr className="border-b bg-gray-50 text-slate-500">
@@ -592,7 +592,7 @@ export default function Page() {
 				<Dialog open={trailModalOpen} onOpenChange={setTrailModalOpen}>
 					<DialogPortal>
 						<DialogOverlay className="fixed inset-0 z-50 bg-black/50" />
-						<DialogContent className="fixed top-[50%] left-[50%] z-50 max-h-[85vh] w-[60vw] max-w-[60vw] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg bg-white p-6 shadow-xl sm:max-w-[60vw]">
+						<DialogContent className="bg-background fixed top-[50%] left-[50%] z-50 max-h-[85vh] w-[60vw] max-w-[60vw] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg p-6 shadow-xl sm:max-w-[60vw]">
 							{selectedRecord && (
 								<>
 									<DialogHeader>
@@ -609,7 +609,7 @@ export default function Page() {
 									{selectedRecord.trail.length === 0 ? (
 										<p className="mt-4 text-sm text-slate-400 italic">No entries.</p>
 									) : (
-										<div className="mt-4 overflow-x-auto rounded-md border bg-white">
+										<div className="bg-background mt-4 overflow-x-auto rounded-md border">
 											<table className="w-full text-xs">
 												<thead>
 													<tr className="border-b bg-gray-50 text-slate-500">

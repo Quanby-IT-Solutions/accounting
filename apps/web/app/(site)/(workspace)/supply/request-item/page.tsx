@@ -271,7 +271,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<StepperTabs
 							value={filter}
@@ -407,7 +407,7 @@ export default function Page() {
 					</DialogHeader>
 					<div className="px-6 py-4">
 						{approvalPreviewRow ? (
-							<div className="rounded-md border bg-white p-6">
+							<div className="bg-background rounded-md border p-6">
 								<h4 className="text-center text-2xl font-semibold tracking-wide">
 									REQUISITION AND ISSUE SLIP
 								</h4>

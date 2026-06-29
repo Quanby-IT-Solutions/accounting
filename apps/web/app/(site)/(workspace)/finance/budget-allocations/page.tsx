@@ -125,7 +125,7 @@ export default function BudgetAllocationsPage() {
 				description={financeModule.description}
 				breadcrumbs={breadcrumbs}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this finance page.
 				</div>
 			</PsmsModulePage>
@@ -168,7 +168,7 @@ export default function BudgetAllocationsPage() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex flex-wrap gap-2">
 							{FINANCE_STATUSES.map(status => (

@@ -386,7 +386,7 @@ export default function GeneralLedgerPage() {
 				description={accountingModule.description}
 				breadcrumbs={breadcrumbs}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -487,7 +487,7 @@ export default function GeneralLedgerPage() {
 										type="button"
 										variant="outline"
 										size="sm"
-										className="h-7 shrink-0 bg-white px-2 text-xs"
+										className="bg-background h-7 shrink-0 px-2 text-xs"
 										onClick={() => void accountsQuery.refetch()}
 										disabled={accountsQuery.isRefetching}
 									>
@@ -570,7 +570,7 @@ export default function GeneralLedgerPage() {
 					</Alert>
 				) : null}
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					{!submittedFilters ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">
 							Select an account and period or date range, then fetch the ledger.
@@ -788,11 +788,11 @@ export default function GeneralLedgerPage() {
 				}
 				preview={
 					<div className="space-y-3 text-sm">
-						<div className="rounded-md border bg-white p-3">
+						<div className="bg-background rounded-md border p-3">
 							<div className="font-semibold">{entryDescription || "Manual journal entry"}</div>
 							<div className="text-muted-foreground mt-1">{entryDate}</div>
 						</div>
-						<div className="rounded-md border bg-white p-3">
+						<div className="bg-background rounded-md border p-3">
 							<div className="flex justify-between">
 								<span>Debit</span>
 								<span>{formatCurrency(entryAmount || 0)}</span>

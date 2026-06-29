@@ -8,7 +8,7 @@ type RisDocumentPreviewProps = {
 
 export function RisDocumentPreview({ basicForm, risNo, items }: RisDocumentPreviewProps) {
 	return (
-		<div className="rounded-md border bg-white p-6">
+		<div className="bg-background rounded-md border p-6">
 			<p className="text-muted-foreground mb-1 text-right text-xs italic">Appendix 63</p>
 			<h4 className="mb-4 text-center text-2xl font-semibold tracking-wide">
 				REQUISITION AND ISSUE SLIP
