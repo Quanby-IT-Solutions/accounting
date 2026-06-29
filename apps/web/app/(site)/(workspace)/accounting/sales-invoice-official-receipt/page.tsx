@@ -621,9 +621,12 @@ export default function SalesInvoiceOfficialReceiptPage() {
 			description={accountingModule.description}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge variant="default">Live API</Badge>
 					<Badge variant="outline">{invoices.length} records</Badge>
+					<Button type="button" onClick={openCreateDialog}>
+						Add Sales Invoice
+					</Button>
 				</div>
 			}
 		>
@@ -668,9 +671,6 @@ export default function SalesInvoiceOfficialReceiptPage() {
 								onChange={event => setSearch(event.target.value)}
 								placeholder="Search sales invoice / or records"
 							/>
-							<Button type="button" onClick={openCreateDialog}>
-								Add Sales Invoice
-							</Button>
 						</div>
 					</div>
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -48,7 +48,6 @@ import { TableSkeletonRows } from "../components/table-skeleton-rows"
 
 const moduleSlug = "sales-return"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
-const statusTabs = ["all", "pending", "approved", "rejected", "posted"] as const
 const conditionOptions = ["good", "damaged", "defective", "expired"] as const
 
 type FormState = {
@@ -111,20 +110,13 @@ export default function SalesReturnPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
 
-	const listInput = useMemo(
-		() => ({
-			search: search.trim() || undefined,
-			approvalStatus: statusFilter === "all" ? undefined : statusFilter,
-		}),
-		[search, statusFilter]
-	)
+	const listInput = { search: search.trim() || undefined }
 
 	const returnsQuery = useSalesReturnsQuery(listInput)
 	const salesInvoicesQuery = useSalesInvoicesQuery(undefined, !isPending)
@@ -187,7 +179,7 @@ export default function SalesReturnPage() {
 	}))
 
 	const rows = liveReturns.length > 0 ? liveReturns : fallbackRows
-	const rowPagination = useRecordPagination(rows, `${search}|${statusFilter}`)
+	const rowPagination = useRecordPagination(rows, search)
 
 	if (isPending) {
 		return (
@@ -350,9 +342,12 @@ export default function SalesReturnPage() {
 			description={accountingModule.description}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge variant="default">Live API</Badge>
 					<Badge variant="outline">{rows.length} records</Badge>
+					<Button type="button" onClick={openCreateDialog}>
+						Add {accountingModule.shortTitle}
+					</Button>
 				</div>
 			}
 		>
@@ -383,28 +378,12 @@ export default function SalesReturnPage() {
 
 				<div className="rounded-lg border bg-white p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex flex-wrap gap-2">
-							{statusTabs.map(status => (
-								<Button
-									key={status}
-									type="button"
-									variant={statusFilter === status ? "default" : "outline"}
-									size="sm"
-									onClick={() => setStatusFilter(status)}
-								>
-									{status === "all" ? "All" : status}
-								</Button>
-							))}
-						</div>
 						<div className="flex w-full gap-2 md:max-w-xl">
 							<Input
 								value={search}
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
 							/>
-							<Button type="button" onClick={openCreateDialog}>
-								Add {accountingModule.shortTitle}
-							</Button>
 						</div>
 					</div>
 
