@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { File01Icon } from "@hugeicons/core-free-icons"
+import { useRouter } from "next/navigation"
+import { File01Icon, ReceiptDollarIcon, ReturnRequestIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -56,7 +57,7 @@ import { TableSkeletonRows } from "../components/table-skeleton-rows"
 
 const moduleSlug = "payments"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
-const statusTabs = ["all", "posted", "reversed"] as const
+const statusTabs = ["all", "posted", "refund"] as const
 const modeOfPaymentOptions = ["cash", "card", "bank_transfer", "check"] as const
 
 type CustomerOption = {
@@ -242,12 +243,13 @@ function buildInvoicePreviewFromApi(
 
 function getStatusChipClass(status: string) {
 	if (status === "posted") return "bg-emerald-100 text-emerald-700"
-	if (status === "reversed") return "bg-rose-100 text-rose-700"
+	if (status === "refund") return "bg-rose-100 text-rose-700"
 	return "bg-slate-100 text-slate-700"
 }
 
 export default function PaymentsPage() {
 	const { data: session, isPending } = authClient.useSession()
+	const router = useRouter()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
@@ -255,6 +257,7 @@ export default function PaymentsPage() {
 	const [invoiceFileId, setInvoiceFileId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
+	const [actionError, setActionError] = useState<string | null>(null)
 	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
 	const [customers, setCustomers] = useState<CustomerOption[]>([])
 	const [receiptTemplate, setReceiptTemplate] =
@@ -375,7 +378,7 @@ export default function PaymentsPage() {
 		selectedId !== null ? payments.find(payment => payment.id === selectedId) : null
 	const detail = detailQuery.data ?? selectedPayment
 	const postedCount = payments.filter(payment => payment.status === "posted").length
-	const reversedCount = payments.filter(payment => payment.status === "reversed").length
+	const refundCount = payments.filter(payment => payment.status === "refund").length
 	const totalApplied = payments.reduce(
 		(sum, payment) => sum + parseNumeric(payment.amountApplied),
 		0
@@ -387,6 +390,7 @@ export default function PaymentsPage() {
 	)
 	const selectedInvoice =
 		payableInvoices.find(invoice => String(invoice.id) === formState.salesInvoiceId) ?? null
+	const invoiceById = new Map((salesInvoicesQuery.data ?? []).map(invoice => [invoice.id, invoice]))
 	const fileInvoice =
 		(salesInvoicesQuery.data ?? []).find(invoice => invoice.id === invoiceFileId) ?? null
 	const previewInvoice =
@@ -475,8 +479,18 @@ export default function PaymentsPage() {
 		}
 	}
 
-	async function handleReverse(id: number) {
-		await reverseMutation.mutateAsync({ id, reason: "UI reversal flow" })
+	async function handleRefund(id: number) {
+		setActionError(null)
+		try {
+			await reverseMutation.mutateAsync({ id, reason: "UI refund flow" })
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to refund payment.")
+		}
+	}
+
+	function openSalesReturn(salesInvoiceId: number) {
+		setActionError(null)
+		router.push(`/accounting/sales-return?invoiceId=${salesInvoiceId}`)
 	}
 
 	return (
@@ -509,8 +523,8 @@ export default function PaymentsPage() {
 						<div className="mt-1 text-lg font-semibold">{postedCount}</div>
 					</div>
 					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Reversed</div>
-						<div className="mt-1 text-lg font-semibold">{reversedCount}</div>
+						<div className="text-muted-foreground text-xs">Refund</div>
+						<div className="mt-1 text-lg font-semibold">{refundCount}</div>
 					</div>
 				</div>
 
@@ -522,6 +536,11 @@ export default function PaymentsPage() {
 								Search by payment, invoice, customer, mode of payment, reference, or status.
 							</p>
 						</div>
+						{actionError ? (
+							<div className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+								{actionError}
+							</div>
+						) : null}
 						<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
 							<div className="space-y-1.5">
 								<Label htmlFor="payments-search">Search</Label>
@@ -575,8 +594,13 @@ export default function PaymentsPage() {
 								{paymentsQuery.isLoading ? (
 									<TableSkeletonRows columnCount={12} rowCount={paymentPagination.pageSize} />
 								) : (
-									paymentPagination.pageItems.map(payment => (
-										<tr key={payment.id} className="border-b last:border-0">
+									paymentPagination.pageItems.map(payment => {
+										const linkedInvoice = invoiceById.get(payment.salesInvoiceId)
+										const canRefundOrReturn =
+											payment.status === "posted" && linkedInvoice?.status === "paid"
+
+										return (
+											<tr key={payment.id} className="border-b last:border-0">
 											<td className="px-3 py-3 align-top">
 												<div className="font-medium">{payment.paymentCode}</div>
 												<div className="text-muted-foreground text-xs">
@@ -630,11 +654,28 @@ export default function PaymentsPage() {
 															icon: <HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />,
 															onClick: row => setInvoiceFileId(row.salesInvoiceId),
 														},
-														...(payment.status === "posted"
+														...(canRefundOrReturn
 															? [
 																	{
-																		label: "Reverse",
-																		onClick: (row: typeof payment) => handleReverse(row.id),
+																		label: "Refund",
+																		icon: (
+																			<HugeiconsIcon
+																				icon={ReceiptDollarIcon}
+																				className="mr-2 h-4 w-4"
+																			/>
+																		),
+																		onClick: (row: typeof payment) => handleRefund(row.id),
+																	},
+																	{
+																		label: "Return",
+																		icon: (
+																			<HugeiconsIcon
+																				icon={ReturnRequestIcon}
+																				className="mr-2 h-4 w-4"
+																			/>
+																		),
+																		onClick: (row: typeof payment) =>
+																			openSalesReturn(row.salesInvoiceId),
 																	},
 																]
 															: []),
@@ -642,7 +683,8 @@ export default function PaymentsPage() {
 												/>
 											</td>
 										</tr>
-									))
+										)
+									})
 								)}
 								{!paymentsQuery.isLoading && payments.length === 0 ? (
 									<tr>

@@ -1,13 +1,15 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 import {
 	Cancel01Icon,
 	Edit,
 	Eye,
 	MoreHorizontal,
+	ReceiptDollarIcon,
+	ReturnRequestIcon,
 	TaskDone01Icon,
-	Undo02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -416,6 +418,7 @@ function displayInvoiceStatus(invoice: SalesInvoiceRow): DisplayInvoiceStatus {
 }
 
 function displayStatusLabel(status: DisplayInvoiceStatus) {
+	if (status === "refunded") return "refund"
 	return status.replaceAll("_", " ")
 }
 
@@ -425,6 +428,10 @@ function canVoidInvoice(invoice: SalesInvoiceRow) {
 
 function canRefundInvoice(invoice: SalesInvoiceRow) {
 	return ["paid", "partially_paid"].includes(invoice.status)
+}
+
+function canReturnInvoice(invoice: SalesInvoiceRow) {
+	return invoice.status === "paid" && parseMoney(invoice.netAmount) > 0
 }
 
 function isQlegalItem(item: ProductServiceOption | null | undefined) {
@@ -480,6 +487,7 @@ function toPositiveNumber(value: string, label: string) {
 
 export default function SalesInvoicePage() {
 	const { data: session, isPending } = authClient.useSession()
+	const router = useRouter()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
@@ -1067,6 +1075,10 @@ export default function SalesInvoicePage() {
 		}
 	}
 
+	function openSalesReturn(invoice: SalesInvoiceRow) {
+		router.push(`/accounting/sales-return?invoiceId=${invoice.id}`)
+	}
+
 	function buildInvoicePreviewFromInvoice(invoice: SalesInvoiceRow): ReceiptPreviewData {
 		const firstLine = invoice.lineItems[0]
 		const quantity = parseMoney(firstLine?.quantity ?? "1")
@@ -1231,7 +1243,7 @@ export default function SalesInvoicePage() {
 									<SelectContent>
 										{statusFilters.map(status => (
 											<SelectItem key={status} value={status}>
-												{status === "all" ? "All statuses" : status.replaceAll("_", " ")}
+												{status === "all" ? "All statuses" : displayStatusLabel(status)}
 											</SelectItem>
 										))}
 									</SelectContent>
@@ -1310,6 +1322,7 @@ export default function SalesInvoicePage() {
 										const canPost = invoice.status === "draft"
 										const canVoid = canVoidInvoice(invoice)
 										const canRefund = !isFinalStatus && canRefundInvoice(invoice)
+										const canReturn = !isFinalStatus && canReturnInvoice(invoice)
 
 										return (
 											<TableRow key={invoice.id}>
@@ -1393,8 +1406,21 @@ export default function SalesInvoicePage() {
 																disabled={!canRefund || requestRefundMutation.isPending}
 																onClick={() => void requestRefund(invoice)}
 															>
-																<HugeiconsIcon icon={Undo02Icon} className="mr-2 h-4 w-4" />
+																<HugeiconsIcon
+																	icon={ReceiptDollarIcon}
+																	className="mr-2 h-4 w-4"
+																/>
 																Refund
+															</DropdownMenuItem>
+															<DropdownMenuItem
+																disabled={!canReturn}
+																onClick={() => openSalesReturn(invoice)}
+															>
+																<HugeiconsIcon
+																	icon={ReturnRequestIcon}
+																	className="mr-2 h-4 w-4"
+																/>
+																Return
 															</DropdownMenuItem>
 														</DropdownMenuContent>
 													</DropdownMenu>

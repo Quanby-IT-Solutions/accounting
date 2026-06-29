@@ -14,7 +14,7 @@ export const paymentTenderTypes = [
 ] as const
 export const PaymentTenderTypeSchema = z.enum(paymentTenderTypes)
 
-export const paymentPostingStatuses = ["posted", "reversed"] as const
+export const paymentPostingStatuses = ["posted", "refund"] as const
 export const PaymentPostingStatusSchema = z.enum(paymentPostingStatuses)
 
 export const reconciliationStatuses = ["pending", "reconciled"] as const

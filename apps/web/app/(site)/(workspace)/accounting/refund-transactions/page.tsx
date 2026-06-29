@@ -290,8 +290,8 @@ export default function RefundTransactionsPage() {
 									<th className="px-3 py-2 font-semibold">Reason</th>
 									<th className="px-3 py-2 font-semibold">Refund Method</th>
 									<th className="px-3 py-2 font-semibold">Refunded Amount</th>
-									<th className="px-3 py-2 font-semibold">VAT Reversal</th>
-									<th className="px-3 py-2 font-semibold">Tender Reversal</th>
+									<th className="px-3 py-2 font-semibold">VAT Refund</th>
+									<th className="px-3 py-2 font-semibold">Tender Refund</th>
 									<th className="px-3 py-2 font-semibold">Linked Return</th>
 									<th className="px-3 py-2 font-semibold">Approval</th>
 									<th className="px-3 py-2 font-semibold">Posting</th>
@@ -431,7 +431,7 @@ export default function RefundTransactionsPage() {
 								onChange={event =>
 									setFormState(prev => ({ ...prev, outputVatAmount: event.target.value }))
 								}
-								placeholder="VAT Reversal (optional)"
+								placeholder="VAT Refund (optional)"
 							/>
 							<Input
 								value={formState.linkedReturnRef}
@@ -498,7 +498,7 @@ export default function RefundTransactionsPage() {
 									<div className="font-medium">{formatDateTime(detail.refundedAt)}</div>
 								</div>
 								<div>
-									<div className="text-muted-foreground text-xs">Reversal Journal Ref</div>
+									<div className="text-muted-foreground text-xs">Refund Journal Ref</div>
 									<div className="font-medium">{detail.reversalJournalRef ?? "-"}</div>
 								</div>
 								<div>
@@ -506,11 +506,11 @@ export default function RefundTransactionsPage() {
 									<div className="font-medium">{formatCurrency(detail.refundAmount)}</div>
 								</div>
 								<div>
-									<div className="text-muted-foreground text-xs">VAT Reversal</div>
+									<div className="text-muted-foreground text-xs">VAT Refund</div>
 									<div className="font-medium">{formatCurrency(detail.outputVatAmount)}</div>
 								</div>
 								<div>
-									<div className="text-muted-foreground text-xs">Tender Reversal</div>
+									<div className="text-muted-foreground text-xs">Tender Refund</div>
 									<div className="font-medium">{formatCurrency(detail.tenderReversalAmount)}</div>
 								</div>
 								<div>

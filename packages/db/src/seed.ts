@@ -156,47 +156,86 @@ async function bootstrap() {
 
 	const hashedPassword = await hashPassword(PASSWORD)
 	const superAdminId = "quanby-user-super-admin"
+	const chrismaAdminId = "quanby-user-chrisma-admin"
 
-	await db.insert(users).values({
-		id: superAdminId,
-		email: "admin@quanby.com",
-		name: "Quanby Admin",
-		fullname: "Quanby Admin",
-		username: "admin",
-		role: "super_administrator",
-		position: "Platform Super Administrator",
-		userType: "SuperAdmin",
-		isAdmin: true,
-		emailVerified: true,
-		mustChangePassword: false,
-		passwordExpiresAt: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
-		createdAt: now,
-		updatedAt: now,
-	})
-
-	await db.insert(accounts).values({
-		id: `${superAdminId}-credential`,
-		accountId: superAdminId,
-		providerId: "credential",
-		userId: superAdminId,
-		password: hashedPassword,
-		createdAt: now,
-		updatedAt: now,
-	})
-
-	await db.insert(passwordHistory).values({
-		userId: superAdminId,
-		passwordHash: hashedPassword,
-		createdAt: now,
-	})
-
-	await db.insert(userPageAccess).values(
-		SEEDED_ADMIN_ROUTES.map(routePath => ({
-			userId: superAdminId,
-			routePath,
+	await db.insert(users).values([
+		{
+			id: superAdminId,
+			email: "admin@quanby.com",
+			name: "Quanby Admin",
+			fullname: "Quanby Admin",
+			username: "admin",
+			role: "super_administrator",
+			position: "Platform Super Administrator",
+			userType: "SuperAdmin",
+			isAdmin: true,
+			emailVerified: true,
+			mustChangePassword: false,
+			passwordExpiresAt: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
 			createdAt: now,
 			updatedAt: now,
-		}))
+		},
+		{
+			id: chrismaAdminId,
+			email: "chrisma@quanbyit.com",
+			name: "Chrisma",
+			fullname: "Chrisma",
+			username: "chrisma",
+			role: "super_administrator",
+			position: "Platform Super Administrator",
+			userType: "SuperAdmin",
+			isAdmin: true,
+			emailVerified: true,
+			mustChangePassword: false,
+			passwordExpiresAt: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	await db.insert(accounts).values([
+		{
+			id: `${superAdminId}-credential`,
+			accountId: superAdminId,
+			providerId: "credential",
+			userId: superAdminId,
+			password: hashedPassword,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			id: `${chrismaAdminId}-credential`,
+			accountId: chrismaAdminId,
+			providerId: "credential",
+			userId: chrismaAdminId,
+			password: hashedPassword,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	await db.insert(passwordHistory).values([
+		{
+			userId: superAdminId,
+			passwordHash: hashedPassword,
+			createdAt: now,
+		},
+		{
+			userId: chrismaAdminId,
+			passwordHash: hashedPassword,
+			createdAt: now,
+		},
+	])
+
+	await db.insert(userPageAccess).values(
+		[superAdminId, chrismaAdminId].flatMap(userId =>
+			SEEDED_ADMIN_ROUTES.map(routePath => ({
+				userId,
+				routePath,
+				createdAt: now,
+				updatedAt: now,
+			}))
+		)
 	)
 
 	const company = requireRow(
@@ -845,7 +884,7 @@ async function bootstrap() {
 		SET "company_id" = ${company.id},
 			"branch_id" = ${branchId("HO")},
 			"updated_at" = ${now}
-		WHERE "id" = ${superAdminId}
+		WHERE "id" IN (${superAdminId}, ${chrismaAdminId})
 	`)
 
 	await db.insert(setupChecklist).values({
@@ -858,9 +897,9 @@ async function bootstrap() {
 		productsServicesCompleted: true,
 		customersCompleted: true,
 		usersRolesCompleted: true,
-		status: "pending",
-		completedAt: null,
-		completedById: null,
+		status: "complete",
+		completedAt: now,
+		completedById: superAdminId,
 		createdAt: now,
 		updatedAt: now,
 	})
@@ -1056,6 +1095,7 @@ async function bootstrap() {
 			paymentMethod: "cash",
 			amount: "100.00",
 			referenceNo: "CASH-HO-000001",
+			status: "posted",
 			receivedById: superAdminId,
 			receivedAt: new Date("2026-05-15T09:12:00+08:00"),
 			createdAt: now,
@@ -1066,6 +1106,7 @@ async function bootstrap() {
 			amount: "200.00",
 			referenceNo: "BT-QUANBY-2026-000003",
 			bankName: "Demo Bank",
+			status: "posted",
 			receivedById: superAdminId,
 			receivedAt: new Date("2026-05-17T11:45:00+08:00"),
 			createdAt: now,
@@ -1077,6 +1118,7 @@ async function bootstrap() {
 			referenceNo: "CARD-APP-7781",
 			cardType: "Visa",
 			bankName: "Demo Bank",
+			status: "posted",
 			receivedById: superAdminId,
 			receivedAt: new Date("2026-05-18T15:47:00+08:00"),
 			createdAt: now,
@@ -2356,6 +2398,7 @@ async function bootstrap() {
 					["1010", "Cash in Bank - Local Currency", "Asset", "debit"],
 					["1011", "Cash in Bank - Payroll", "Asset", "debit"],
 					["1012", "Cash in Bank - Trust Fund", "Asset", "debit"],
+					["1120", "Accounts Receivable - Trade", "Asset", "debit"],
 					["1210", "Accounts Receivable", "Asset", "debit"],
 					["1310", "Input VAT", "Asset", "debit"],
 					["2110", "Accounts Payable", "Liability", "credit"],
@@ -3479,6 +3522,28 @@ async function bootstrap() {
 		.insert(glJournalEntries)
 		.values([
 			{
+				entryDate: new Date("2026-01-01T00:00:00+08:00"),
+				description: "Opening trial balance",
+				referenceNo: "JE-2026-0000",
+				period: "Opening 2026",
+				currencyCode: "PHP",
+				exchangeRate: "1.000000",
+				status: "Posted",
+				fiscalYear: "2026",
+				notes: "Initial opening balances for Quanby setup.",
+				isManual: true,
+				sourceModule: "setup",
+				sourceDocumentType: "opening-trial-balance",
+				sourceDocumentId: "opening-trial-balance",
+				sourceReference: "Opening Trial Balance",
+				preparerId: superAdminId,
+				postedById: superAdminId,
+				postedAt: new Date("2026-01-01T00:00:00+08:00"),
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
 				entryDate: new Date("2026-06-29T09:10:00+08:00"),
 				description: "Quanby cash sale - SI-HO-2026-000001",
 				referenceNo: "JE-2026-0001",
@@ -3635,6 +3700,40 @@ async function bootstrap() {
 		).id
 
 	await db.insert(glJournalEntryLines).values([
+		// JE-0000 - opening trial balance
+		{
+			entryId: glEntryId("JE-2026-0000"),
+			lineNo: 1,
+			accountId: financeAccountId("1010"),
+			debitAmount: "50000.00",
+			creditAmount: "0.00",
+			currencyAmount: "50000.00",
+			remarks: "Beginning cash balance before sales launch.",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			entryId: glEntryId("JE-2026-0000"),
+			lineNo: 2,
+			accountId: financeAccountId("1120"),
+			debitAmount: "25000.00",
+			creditAmount: "0.00",
+			currencyAmount: "25000.00",
+			remarks: "Beginning receivable balance.",
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			entryId: glEntryId("JE-2026-0000"),
+			lineNo: 3,
+			accountId: financeAccountId("3010"),
+			debitAmount: "0.00",
+			creditAmount: "75000.00",
+			currencyAmount: "75000.00",
+			remarks: "Opening equity to balance setup.",
+			createdAt: now,
+			updatedAt: now,
+		},
 		// JE-0001 - paid cash sale
 		{
 			entryId: glEntryId("JE-2026-0001"),
@@ -4618,6 +4717,7 @@ async function bootstrap() {
 	console.log("Seeded one role: Super Administrator.")
 	console.log(`Seeded users use password: ${PASSWORD}`)
 	console.log("Quick login email: admin@quanby.com")
+	console.log("Quick login email: chrisma@quanbyit.com")
 	console.log(
 		"Seed coverage: setup masters, sales, discounts, payments, void/refund/return, X/Z readings, BIR reports, journal/ledger, trial balance, statements, audit, backup, and DR."
 	)

@@ -46,7 +46,7 @@ export const paymentsContract = {
 		.route({
 			method: "POST",
 			path: "/payments/{id}/reverse",
-			summary: "Reverse a payment",
+			summary: "Create a payment refund adjustment",
 			tags: [PAYMENTS_TAG],
 		})
 		.input(ReversePaymentSchema)

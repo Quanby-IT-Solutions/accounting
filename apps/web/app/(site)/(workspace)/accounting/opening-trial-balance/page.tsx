@@ -77,6 +77,7 @@ export default function OpeningTrialBalancePage() {
 	const [rows, setRows] = useState<OpeningBalanceRow[]>(() => buildInitialRows())
 	const [savedAt, setSavedAt] = useState<string | null>(null)
 	const [finishError, setFinishError] = useState<string | null>(null)
+	const [isSaving, setIsSaving] = useState(false)
 	const [isFinishing, setIsFinishing] = useState(false)
 
 	const totals = useMemo(() => {
@@ -104,17 +105,45 @@ export default function OpeningTrialBalancePage() {
 	) {
 		setRows(currentRows => currentRows.map(row => (row.id === id ? { ...row, [key]: value } : row)))
 		setSavedAt(null)
+		setFinishError(null)
 	}
 
-	function handleSave() {
+	async function saveOpeningBalances() {
+		if (Math.abs(totals.variance) >= 0.01) {
+			throw new Error("Opening debit and credit totals must be balanced.")
+		}
+
+		const response = await fetch("/api/accounting/opening-trial-balance", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ rows }),
+		})
+		const payload = (await response.json().catch(() => null)) as { message?: string } | null
+
+		if (!response.ok) {
+			throw new Error(payload?.message ?? "Unable to save opening balances.")
+		}
+
 		setSavedAt(new Date().toLocaleString("en-PH"))
 	}
 
+	async function handleSave() {
+		setIsSaving(true)
+		setFinishError(null)
+		try {
+			await saveOpeningBalances()
+		} catch (error) {
+			setFinishError(error instanceof Error ? error.message : "Unable to save opening balances.")
+		} finally {
+			setIsSaving(false)
+		}
+	}
+
 	async function handleFinishSetup() {
-		handleSave()
 		setIsFinishing(true)
 		setFinishError(null)
 		try {
+			await saveOpeningBalances()
 			const response = await fetch("/api/setup/complete", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -131,8 +160,8 @@ export default function OpeningTrialBalancePage() {
 			}
 			router.push((payload?.redirectTo ?? "/dashboard") as never)
 			router.refresh()
-		} catch {
-			setFinishError("Unable to finish setup. Please try again.")
+		} catch (error) {
+			setFinishError(error instanceof Error ? error.message : "Unable to finish setup. Please try again.")
 		} finally {
 			setIsFinishing(false)
 		}
@@ -206,9 +235,9 @@ export default function OpeningTrialBalancePage() {
 							<Button
 								type="button"
 								onClick={handleSave}
-								disabled={Math.abs(totals.variance) >= 0.01}
+								disabled={isSaving || isFinishing || Math.abs(totals.variance) >= 0.01}
 							>
-								Save Opening Balances
+								{isSaving ? "Saving..." : "Save Opening Balances"}
 							</Button>
 						</div>
 					</div>
@@ -275,7 +304,7 @@ export default function OpeningTrialBalancePage() {
 						<Button
 							type="button"
 							onClick={handleFinishSetup}
-							disabled={isFinishing || Math.abs(totals.variance) >= 0.01}
+							disabled={isSaving || isFinishing || Math.abs(totals.variance) >= 0.01}
 						>
 							{isFinishing ? "Completing Setup..." : "Finish Setup"}
 						</Button>

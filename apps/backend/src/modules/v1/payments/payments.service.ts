@@ -198,6 +198,7 @@ export class PaymentsService {
 				bankName: input.bankName?.trim() || null,
 				cardType: tenderType === "card" ? "card" : null,
 				ewalletProvider: metadata,
+				status: "posted",
 				receivedById: input.receivedById?.trim() || null,
 				receivedAt: new Date(),
 				createdAt: new Date(),
@@ -240,8 +241,8 @@ export class PaymentsService {
 
 	async reverse(input: ReversePaymentInput): Promise<PaymentOutput> {
 		const original = await this.getPaymentRow(input.id)
-		if (toNumber(original.amount) < 0) {
-			throw new BadRequestException("Payment is already a reversal entry.")
+		if (original.status === "refund" || toNumber(original.amount) < 0) {
+			throw new BadRequestException("Payment is already a refund entry.")
 		}
 
 		const invoice = await this.getInvoice(original.salesInvoiceId)
@@ -251,7 +252,7 @@ export class PaymentsService {
 			invoice.status === "cancelled"
 		) {
 			throw new BadRequestException(
-				"Cannot reverse a payment for a voided/refunded/cancelled document."
+				"Cannot refund a payment for a voided/refunded/cancelled document."
 			)
 		}
 
@@ -264,7 +265,7 @@ export class PaymentsService {
 				salesInvoiceId: original.salesInvoiceId,
 				paymentMethod: original.paymentMethod,
 				amount: toMoney(-amount),
-				referenceNo: `REV-${input.id}`,
+				referenceNo: `RF-${input.id}`,
 				bankName: original.bankName,
 				cardType: original.cardType,
 				ewalletProvider: encodeMeta({
@@ -272,13 +273,14 @@ export class PaymentsService {
 					amountTendered: toMoney(-(toNumber(metadata.amountTendered) || amount)),
 					notes: input.reason,
 				}),
+				status: "refund",
 				receivedById: input.reversedById?.trim() || null,
 				receivedAt: new Date(),
 				createdAt: new Date(),
 			})
 			.returning()
 
-		if (!created) throw new BadRequestException("Failed to create reversal payment record.")
+		if (!created) throw new BadRequestException("Failed to create refund payment record.")
 
 		await this.withTransaction(async tx => {
 			await this.applyPaymentToInvoice(tx, {
@@ -290,7 +292,7 @@ export class PaymentsService {
 				invoiceId: invoice.id,
 				amountApplied: -amount,
 				paymentMethod: original.paymentMethod,
-				memo: `Reverse ${paymentCode(input.id)}`,
+				memo: `Refund ${paymentCode(input.id)}`,
 			})
 			await this.writeAudit(tx, {
 				companyId: invoice.companyId,
@@ -298,7 +300,7 @@ export class PaymentsService {
 				userId: input.reversedById?.trim() || null,
 				action: "void",
 				entityId: String(created.id),
-				activity: `Reversed payment ${paymentCode(input.id)} -> ${paymentCode(created.id)}`,
+				activity: `Refunded payment ${paymentCode(input.id)} -> ${paymentCode(created.id)}`,
 				note: input.reason,
 			})
 		})
@@ -346,9 +348,9 @@ export class PaymentsService {
 			if (!invoice)
 				throw new NotFoundException(
 					`Sales invoice #${row.salesInvoiceId} not found for payment ${row.id}.`
-				)
+			)
 			const meta = decodeMeta(row.ewalletProvider)
-			const status: PaymentStatus = toNumber(row.amount) < 0 ? "reversed" : "posted"
+			const status: PaymentStatus = row.status ?? (toNumber(row.amount) < 0 ? "refund" : "posted")
 			const tenderType =
 				meta.tenderType ??
 				(paymentMethodToTenderType(row.paymentMethod as string) satisfies TenderType)

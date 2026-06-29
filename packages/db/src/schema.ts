@@ -75,6 +75,7 @@ export const paymentMethodEnum = pgEnum("payment_method", [
 	"check",
 	"credit",
 ])
+export const paymentPostingStatusEnum = pgEnum("payment_posting_status", ["posted", "refund"])
 export const journalStatusEnum = pgEnum("journal_status", ["draft", "posted", "reversed"])
 export const salesReturnConditionEnum = pgEnum("sales_return_condition", [
 	"good",
@@ -898,6 +899,7 @@ export const salesPayments = createTable(
 		cardType: t.text("card_type"),
 		bankName: t.text("bank_name"),
 		ewalletProvider: t.text("ewallet_provider"),
+		status: paymentPostingStatusEnum("status").notNull().default("posted"),
 		receivedById: t.text("received_by_id").references(() => users.id, { onDelete: "set null" }),
 		receivedAt: t.timestamp("received_at", { mode: "date" }).defaultNow().notNull(),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),

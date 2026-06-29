@@ -1,6 +1,7 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { useSearchParams } from "next/navigation"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -108,6 +109,7 @@ function getStatusChipClass(status: string) {
 
 export default function SalesReturnPage() {
 	const { data: session, isPending } = authClient.useSession()
+	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -180,6 +182,35 @@ export default function SalesReturnPage() {
 
 	const rows = liveReturns.length > 0 ? liveReturns : fallbackRows
 	const rowPagination = useRecordPagination(rows, search)
+	const requestedInvoiceId = searchParams.get("invoiceId")
+	const paidInvoiceOptions = (salesInvoicesQuery.data ?? []).filter(
+		invoice =>
+			invoice.status === "paid" &&
+			parseNumeric(invoice.netAmount) > 0 &&
+			parseNumeric(returnableAmountForInvoice(invoice)) > 0
+	)
+	const selectedInvoice =
+		paidInvoiceOptions.find(invoice => String(invoice.id) === formState.salesInvoiceId) ?? null
+	const selectedLine =
+		selectedInvoice?.lineItems.find(line => String(line.id) === formState.salesInvoiceLineId) ??
+		selectedInvoice?.lineItems[0] ??
+		null
+
+	useEffect(() => {
+		if (!requestedInvoiceId || salesInvoicesQuery.isLoading) return
+		const invoice = paidInvoiceOptions.find(row => String(row.id) === requestedInvoiceId)
+		if (!invoice) return
+		const line = invoice.lineItems[0]
+		setFormError(null)
+		setFormState({
+			...EMPTY_FORM,
+			salesInvoiceId: String(invoice.id),
+			salesInvoiceLineId: line ? String(line.id) : "",
+			returnAmount: returnableAmountForInvoice(invoice),
+			quantityReturned: line?.quantity ?? "1",
+		})
+		setIsCreateOpen(true)
+	}, [requestedInvoiceId, salesInvoicesQuery.isLoading, salesInvoicesQuery.data, liveReturns])
 
 	if (isPending) {
 		return (
@@ -213,18 +244,6 @@ export default function SalesReturnPage() {
 	const approvedCount = rows.filter(item => item.approvalStatus === "approved").length
 	const rejectedCount = rows.filter(item => item.approvalStatus === "rejected").length
 	const postedCount = rows.filter(item => item.approvalStatus === "posted").length
-	const paidInvoiceOptions = (salesInvoicesQuery.data ?? []).filter(
-		invoice =>
-			invoice.status === "paid" &&
-			parseNumeric(invoice.netAmount) > 0 &&
-			parseNumeric(returnableAmountForInvoice(invoice)) > 0
-	)
-	const selectedInvoice =
-		paidInvoiceOptions.find(invoice => String(invoice.id) === formState.salesInvoiceId) ?? null
-	const selectedLine =
-		selectedInvoice?.lineItems.find(line => String(line.id) === formState.salesInvoiceLineId) ??
-		selectedInvoice?.lineItems[0] ??
-		null
 
 	function returnableAmountForInvoice(invoice: SalesInvoice) {
 		const existingReturns = liveReturns
