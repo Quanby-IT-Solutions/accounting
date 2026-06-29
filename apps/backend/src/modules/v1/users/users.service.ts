@@ -5,11 +5,25 @@ import {
 	NotFoundException,
 } from "@nestjs/common"
 import { randomBytes, randomUUID } from "node:crypto"
-import { and, desc, eq } from "drizzle-orm"
+import { and, desc, eq, inArray } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
+import {
+	APP_ROUTE_PATHS,
+	DASHBOARD_ROUTE,
+	normalizeAllowedRoutes,
+	USER_MANAGEMENT_ROUTE,
+	type AppRoutePath,
+} from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
-import { accounts, passwordHistory, userEsigns, users, verifications } from "@repo/db/schema"
+import {
+	accounts,
+	passwordHistory,
+	userEsigns,
+	userPageAccess,
+	users,
+	verifications,
+} from "@repo/db/schema"
 
 import { SecurityEventsService } from "../security-events/security-events.service"
 import { CreateUserDto, UpdateUserDto } from "./dto"
@@ -40,6 +54,14 @@ type PasswordResetOptions = {
 	clearMustChangePassword?: boolean
 	reason?: string
 }
+
+type UserRow = typeof users.$inferSelect
+type UserWithPageAccess = UserRow & {
+	allowedRoutes: AppRoutePath[]
+	restrictedRedirectPath: AppRoutePath
+}
+type DbClient = ReturnType<typeof createDBClient>
+type PageAccessWriter = Pick<DbClient, "delete" | "insert">
 
 @Injectable()
 export class UsersService {
@@ -73,44 +95,116 @@ export class UsersService {
 		}
 	}
 
+	private assertKnownRoutes(routes: readonly string[]) {
+		const invalidRoutes = routes.filter(route => !APP_ROUTE_PATHS.includes(route as AppRoutePath))
+		if (invalidRoutes.length > 0) {
+			throw new BadRequestException(`Unknown route path: ${invalidRoutes.join(", ")}`)
+		}
+	}
+
+	private normalizeRouteAccess(routes: readonly string[] | null | undefined) {
+		this.assertKnownRoutes(routes ?? [])
+		return normalizeAllowedRoutes(routes)
+	}
+
+	private normalizeRestrictedRedirectPath(
+		routePath: string | null | undefined,
+		allowedRoutes: readonly AppRoutePath[]
+	) {
+		if (!routePath) return DASHBOARD_ROUTE
+		this.assertKnownRoutes([routePath])
+		return allowedRoutes.includes(routePath as AppRoutePath)
+			? (routePath as AppRoutePath)
+			: DASHBOARD_ROUTE
+	}
+
+	private async hydratePageAccess(rows: UserRow[]): Promise<UserWithPageAccess[]> {
+		if (rows.length === 0) return []
+
+		const ids = rows.map(row => row.id)
+		const accessRows = await this.db
+			.select({
+				userId: userPageAccess.userId,
+				routePath: userPageAccess.routePath,
+			})
+			.from(userPageAccess)
+			.where(inArray(userPageAccess.userId, ids))
+
+		const accessByUser = new Map<string, AppRoutePath[]>()
+		for (const row of accessRows) {
+			if (!APP_ROUTE_PATHS.includes(row.routePath as AppRoutePath)) continue
+			const routes = accessByUser.get(row.userId) ?? []
+			routes.push(row.routePath as AppRoutePath)
+			accessByUser.set(row.userId, routes)
+		}
+
+		return rows.map(row => {
+			const storedRoutes = accessByUser.get(row.id)
+			const allowedRoutes =
+				storedRoutes && storedRoutes.length > 0
+					? this.normalizeRouteAccess(storedRoutes)
+					: this.normalizeRouteAccess([DASHBOARD_ROUTE])
+			const restrictedRedirectPath = this.normalizeRestrictedRedirectPath(
+				row.restrictedRedirectPath,
+				allowedRoutes
+			)
+			return {
+				...row,
+				allowedRoutes,
+				restrictedRedirectPath,
+			}
+		})
+	}
+
+	private async hydrateOne(row: UserRow): Promise<UserWithPageAccess> {
+		const hydrated = await this.hydratePageAccess([row])
+		return hydrated[0]!
+	}
+
+	private async replacePageAccess(
+		tx: PageAccessWriter,
+		userId: string,
+		allowedRoutes: readonly AppRoutePath[],
+		grantedById?: string | null
+	) {
+		await tx.delete(userPageAccess).where(eq(userPageAccess.userId, userId))
+
+		if (allowedRoutes.length === 0) return
+
+		await tx.insert(userPageAccess).values(
+			allowedRoutes.map(routePath => ({
+				userId,
+				routePath,
+				grantedById: grantedById ?? null,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			}))
+		)
+	}
+
+	private async assertAnotherActiveUserManagementAdmin(targetUserId: string) {
+		const allUsers = await this.findAll()
+		const hasAnotherAdmin = allUsers.some(
+			user =>
+				user.id !== targetUserId &&
+				!user.isSuspended &&
+				user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
+		)
+
+		if (!hasAnotherAdmin) {
+			throw new BadRequestException(
+				"At least one active user must retain access to User Management."
+			)
+		}
+	}
+
 	private extractPasswordPolicyViolations(
 		password: string,
 		user?: { email?: string; name?: string }
 	) {
 		const violations: string[] = []
-		const normalized = password.trim().toLowerCase()
 
 		if (password.length < 8) violations.push("Password must be at least 8 characters long")
-		if (!/[A-Z]/.test(password))
-			violations.push("Password must include at least one uppercase letter")
-		if (!/[a-z]/.test(password))
-			violations.push("Password must include at least one lowercase letter")
-		if (!/[0-9]/.test(password)) violations.push("Password must include at least one number")
-		if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
-			violations.push("Password must include at least one special character")
-		}
-		if (COMMON_PASSWORDS.has(normalized)) {
-			violations.push("Password is too common and easy to guess")
-		}
-		if (/^(.)\1+$/.test(password)) {
-			violations.push("Password cannot be a repeated single character pattern")
-		}
-		if (/012345|123456|234567|345678|456789|567890|abcdef|qwerty/i.test(password)) {
-			violations.push("Password cannot use common sequential patterns")
-		}
-
-		const emailLocalPart = user?.email?.split("@")[0]?.trim().toLowerCase()
-		if (emailLocalPart && emailLocalPart.length >= 4 && normalized.includes(emailLocalPart)) {
-			violations.push("Password cannot contain your email address")
-		}
-
-		const nameTokens = (user?.name ?? "")
-			.toLowerCase()
-			.split(/\s+/)
-			.filter(token => token.length >= 4)
-		if (nameTokens.some(token => normalized.includes(token))) {
-			violations.push("Password cannot contain your name")
-		}
 
 		return violations
 	}
@@ -208,6 +302,11 @@ export class UsersService {
 		const hashedPassword = await this.hashPassword(createUserDto.password)
 		const userId = randomUUID()
 		const passwordExpiresAt = this.createPasswordExpiryDate()
+		const allowedRoutes = this.normalizeRouteAccess(createUserDto.allowedRoutes)
+		const restrictedRedirectPath = this.normalizeRestrictedRedirectPath(
+			createUserDto.restrictedRedirectPath,
+			allowedRoutes
+		)
 
 		const newUser = await this.db.transaction(async tx => {
 			const [createdUser] = await tx
@@ -225,6 +324,7 @@ export class UsersService {
 					firstname: createUserDto.firstname,
 					lastname: createUserDto.lastname,
 					role: createUserDto.role || "super_administrator",
+					restrictedRedirectPath,
 					phoneNumber: createUserDto.phoneNumber,
 					address: createUserDto.address,
 					nationality: createUserDto.nationality,
@@ -256,6 +356,8 @@ export class UsersService {
 				createdAt: new Date(),
 			})
 
+			await this.replacePageAccess(tx, userId, allowedRoutes)
+
 			if (!createdUser) {
 				throw new ConflictException("Failed to create user")
 			}
@@ -272,17 +374,20 @@ export class UsersService {
 				role: createUserDto.role || "super_administrator",
 			}),
 			action: "created",
+			allowedRoutes,
+			restrictedRedirectPath,
 			passwordExpiresAt: passwordExpiresAt.toISOString(),
 		})
 
-		return newUser
+		return this.hydrateOne(newUser)
 	}
 
 	/**
 	 * Get all users
 	 */
 	async findAll() {
-		return this.db.select().from(users).orderBy(desc(users.createdAt))
+		const rows = await this.db.select().from(users).orderBy(desc(users.createdAt))
+		return this.hydratePageAccess(rows)
 	}
 
 	/**
@@ -296,7 +401,7 @@ export class UsersService {
 			throw new NotFoundException(`User with ID ${id} not found`)
 		}
 
-		return user
+		return this.hydrateOne(user)
 	}
 
 	/**
@@ -310,7 +415,7 @@ export class UsersService {
 			throw new NotFoundException(`User with email ${email} not found`)
 		}
 
-		return user
+		return this.hydrateOne(user)
 	}
 
 	/**
@@ -331,16 +436,50 @@ export class UsersService {
 			}
 		}
 
-		const changes = { ...updateUserDto }
-		delete changes.id
-		const [updatedUser] = await this.db
-			.update(users)
-			.set({
-				...changes,
-				updatedAt: new Date(),
-			})
-			.where(eq(users.id, id))
-			.returning()
+		const {
+			id: _ignoredId,
+			allowedRoutes: allowedRoutesInput,
+			restrictedRedirectPath: restrictedRedirectPathInput,
+			...changes
+		} = updateUserDto
+		const nextAllowedRoutes = allowedRoutesInput
+			? this.normalizeRouteAccess(allowedRoutesInput)
+			: currentUser.allowedRoutes
+		const nextRestrictedRedirectPath = this.normalizeRestrictedRedirectPath(
+			restrictedRedirectPathInput ?? currentUser.restrictedRedirectPath,
+			nextAllowedRoutes
+		)
+		const nextIsSuspended = changes.isSuspended ?? currentUser.isSuspended
+
+		if (
+			(currentUser.allowedRoutes.includes(USER_MANAGEMENT_ROUTE) &&
+				!nextAllowedRoutes.includes(USER_MANAGEMENT_ROUTE)) ||
+			(!currentUser.isSuspended && nextIsSuspended)
+		) {
+			await this.assertAnotherActiveUserManagementAdmin(id)
+		}
+
+		const updatedUser = await this.db.transaction(async tx => {
+			const [row] = await tx
+				.update(users)
+				.set({
+					...changes,
+					restrictedRedirectPath: nextRestrictedRedirectPath,
+					updatedAt: new Date(),
+				})
+				.where(eq(users.id, id))
+				.returning()
+
+			if (!row) {
+				throw new NotFoundException(`User with ID ${id} not found`)
+			}
+
+			if (allowedRoutesInput) {
+				await this.replacePageAccess(tx, id, nextAllowedRoutes)
+			}
+
+			return row
+		})
 
 		if (!updatedUser) {
 			throw new NotFoundException(`User with ID ${id} not found`)
@@ -389,15 +528,19 @@ export class UsersService {
 		const changedFields = Object.keys(changes).filter(
 			key => !["role", "isSuspended", "lockedAt"].includes(key)
 		)
+		if (allowedRoutesInput) changedFields.push("allowedRoutes")
+		if (restrictedRedirectPathInput) changedFields.push("restrictedRedirectPath")
 		if (changedFields.length > 0) {
 			await this.securityEventsService.log("account_change", updatedUser.id, null, null, {
 				...detailsBase,
 				action: "updated",
 				changedFields,
+				allowedRoutes: nextAllowedRoutes,
+				restrictedRedirectPath: nextRestrictedRedirectPath,
 			})
 		}
 
-		return updatedUser
+		return this.hydrateOne(updatedUser)
 	}
 
 	/**
@@ -405,6 +548,9 @@ export class UsersService {
 	 */
 	async remove(id: string) {
 		const user = await this.findOne(id)
+		if (!user.isSuspended && user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)) {
+			await this.assertAnotherActiveUserManagementAdmin(id)
+		}
 
 		await this.securityEventsService.log("account_deleted", user.id, null, null, {
 			...this.buildUserSecurityDetails(user),
@@ -423,11 +569,12 @@ export class UsersService {
 	 * Get users by role
 	 */
 	async findByRole(role: string) {
-		return this.db
+		const rows = await this.db
 			.select()
 			.from(users)
 			.where(eq(users.role, role as (typeof users.$inferSelect)["role"]))
 			.orderBy(desc(users.createdAt))
+		return this.hydratePageAccess(rows)
 	}
 
 	/**
@@ -504,10 +651,11 @@ export class UsersService {
 			}
 		} catch (error) {
 			try {
-				await this.securityEventsService.log("password_change_failed", user.id, null, null, {
+				await this.securityEventsService.log("password_change", user.id, null, null, {
 					...this.buildUserSecurityDetails(user),
 					initiatedBy,
 					action,
+					status: "failed",
 					failureReason: error instanceof Error ? error.message : "Unknown error",
 				})
 			} catch {

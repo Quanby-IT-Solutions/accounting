@@ -2,6 +2,8 @@ import { Fragment } from "react"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
+import { isRouteAllowedByUser, USER_MANAGEMENT_ROUTE } from "@repo/contracts"
+
 import { HeaderSearch } from "@/core/components/header/header-search"
 import { NotificationsModal } from "@/core/components/header/notifications-modal"
 import { AppSidebar } from "@/core/components/sidebar/app-sidebar"
@@ -21,6 +23,7 @@ import {
 	isSetupRoute,
 	SETUP_START_PATH,
 } from "@/core/lib/setup-completion"
+import { getUserRouteAccess } from "@/core/lib/user-route-access"
 import { getSession } from "@/services/better-auth/auth-server"
 
 import { AccountingFlowRail } from "./accounting/components/accounting-flow-rail"
@@ -78,10 +81,21 @@ export default async function RootLayout({
 		)
 	}
 
+	const userRouteAccess = await getUserRouteAccess(session.user.id)
+	if (
+		pathname === "/accounting/users-roles" &&
+		userRouteAccess.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
+	) {
+		redirect(USER_MANAGEMENT_ROUTE)
+	}
+	if (!isRouteAllowedByUser(pathname, userRouteAccess.allowedRoutes)) {
+		redirect(userRouteAccess.restrictedRedirectPath)
+	}
+
 	return (
 		<SetupOnboardingProvider active={false}>
 			<SidebarProvider>
-				<AppSidebar session={session} />
+				<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
 				<SidebarInset className="bg-transparent">
 					<header className="border-border/70 bg-background/80 sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b backdrop-blur-md">
 						<div className="flex w-full items-center justify-between px-4 md:px-6">

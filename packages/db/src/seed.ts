@@ -75,6 +75,7 @@ import {
 	treasuryBankAccounts,
 	treasuryBankTransactions,
 	trialBalanceRuns,
+	userPageAccess,
 	users,
 	voidTransactions,
 	xReadings,
@@ -86,6 +87,37 @@ config()
 const db = createDBClient()
 const PASSWORD = "password123"
 const now = new Date("2026-06-08T08:00:00+08:00")
+const SEEDED_ADMIN_ROUTES = [
+	"/dashboard",
+	"/account",
+	"/accounting",
+	"/accounting/company-profile",
+	"/accounting/chart-of-accounts",
+	"/accounting/tax-configuration",
+	"/accounting/products-services",
+	"/accounting/customers",
+	"/accounting/user-management",
+	"/accounting/users-roles",
+	"/accounting/receipt-template",
+	"/accounting/sales-invoice",
+	"/accounting/payments",
+	"/accounting/discounts",
+	"/accounting/void-transactions",
+	"/accounting/refund-transactions",
+	"/accounting/sales-return",
+	"/accounting/x-reading",
+	"/accounting/z-reading",
+	"/accounting/general-journal",
+	"/accounting/general-ledger",
+	"/accounting/opening-trial-balance",
+	"/accounting/trial-balance",
+	"/accounting/financial-statements",
+	"/accounting/bir-reports",
+	"/accounting/bi-analytics",
+	"/accounting/task-manager",
+	"/accounting/audit-trail",
+	"/accounting/backup-disaster-recovery",
+] as const
 const aprilStart = new Date("2026-04-01T00:00:00+08:00")
 const aprilEnd = new Date("2026-04-30T23:59:59+08:00")
 const mayStart = new Date("2026-05-01T00:00:00+08:00")
@@ -158,6 +190,15 @@ async function bootstrap() {
 		passwordHash: hashedPassword,
 		createdAt: now,
 	})
+
+	await db.insert(userPageAccess).values(
+		SEEDED_ADMIN_ROUTES.map(routePath => ({
+			userId: superAdminId,
+			routePath,
+			createdAt: now,
+			updatedAt: now,
+		}))
+	)
 
 	const company = requireRow(
 		(

@@ -1,7 +1,7 @@
 import { createZodDto } from "nestjs-zod"
 import { z } from "zod"
 
-import { APP_ROLES } from "@repo/contracts"
+import { APP_ROLES, APP_ROUTE_PATHS } from "@repo/contracts"
 
 const updateUserSchema = z.object({
 	email: z.string().email().optional(),
@@ -14,6 +14,8 @@ const updateUserSchema = z.object({
 	userType: z.enum(["SuperAdmin"]).optional(),
 	officeId: z.string().nullable().optional(),
 	role: z.enum(APP_ROLES).optional(),
+	allowedRoutes: z.array(z.enum(APP_ROUTE_PATHS)).optional(),
+	restrictedRedirectPath: z.enum(APP_ROUTE_PATHS).optional(),
 	phoneNumber: z.string().optional(),
 	address: z.string().optional(),
 	nationality: z.string().optional(),

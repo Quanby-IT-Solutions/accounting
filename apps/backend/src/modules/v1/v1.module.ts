@@ -22,6 +22,7 @@ import { TaskManagerModule } from "./task-manager/task-manager.module"
 import { TaxManagementModule } from "./tax-management/tax-management.module"
 import { TreasuryModule } from "./treasury/treasury.module"
 import { TrialBalanceModule } from "./trial-balance/trial-balance.module"
+import { UsersModule } from "./users/users.module"
 import { VoidTransactionsModule } from "./void-transactions/void-transactions.module"
 import { XReadingsModule } from "./x-readings/x-readings.module"
 import { ZReadingsModule } from "./z-readings/z-readings.module"
@@ -53,6 +54,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		TreasuryModule,
 		TrialBalanceModule,
 		FinancialStatementsModule,
+		UsersModule,
 	],
 })
 export class V1Module {}
