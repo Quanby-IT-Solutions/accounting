@@ -198,7 +198,7 @@ export default function DiscountsPage() {
 				description={discountPolicyDescription}
 				breadcrumbs={breadcrumbs}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -326,25 +326,25 @@ export default function DiscountsPage() {
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Total Discounts</div>
 						<div className="mt-1 text-lg font-semibold">{formatCurrency(totalAmount)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Pending Approval</div>
 						<div className="mt-1 text-lg font-semibold">{pendingCount}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Applied</div>
 						<div className="mt-1 text-lg font-semibold">{appliedCount}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Reversed</div>
 						<div className="mt-1 text-lg font-semibold">{reversedCount}</div>
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex flex-wrap gap-2">
 							{statusTabs.map(status => (

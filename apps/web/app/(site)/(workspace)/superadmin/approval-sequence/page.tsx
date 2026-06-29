@@ -21,14 +21,7 @@ type ApprovalDocumentType = V1Inputs["approvalSequence"]["upsert"]["documentType
 type ApprovalRole = V1Inputs["approvalSequence"]["upsert"]["steps"][number]["assigneeRole"]
 type ApprovalDesignation = (typeof APPROVAL_DESIGNATIONS)[number]
 
-const docTypeOptions: ApprovalDocumentType[] = [
-	"PR",
-	"RIS",
-	"IAR",
-	"WMR",
-	"PERMIT",
-	"BUDGET",
-]
+const docTypeOptions: ApprovalDocumentType[] = ["PR", "RIS", "IAR", "WMR", "PERMIT", "BUDGET"]
 const roleOptions = APP_ROLE_OPTIONS
 
 function getDefaultAssigneeRole(_documentType: ApprovalDocumentType): ApprovalRole {
@@ -212,7 +205,7 @@ export default function ApprovalSequencePage() {
 				title="Approval Sequence"
 				description="Configure assignment and designation-based approval routing for core documents."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only Super Administrator accounts can manage approval sequence settings.
 				</div>
 			</PsmsModulePage>
@@ -225,7 +218,7 @@ export default function ApprovalSequencePage() {
 			description="Manage assignee-role and designation approval steps for procurement, permits, and budget workflows."
 		>
 			<div className="space-y-4">
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-3 md:grid-cols-3">
 						<div>
 							<label className="text-muted-foreground mb-1 block text-xs font-medium">
@@ -447,7 +440,7 @@ export default function ApprovalSequencePage() {
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<h3 className="mb-3 text-sm font-semibold">Existing Workflows</h3>
 					<div className="overflow-x-auto">
 						<table className="min-w-full divide-y divide-gray-200 text-sm">

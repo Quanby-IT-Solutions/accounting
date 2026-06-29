@@ -352,7 +352,7 @@ export default function Page() {
 				title="Return Delivery Tracking"
 				description="Track end-user item returns in transit and receive them into supply custody."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only supply-property and system-admin accounts can view this page.
 				</div>
 			</PsmsModulePage>
@@ -369,7 +369,7 @@ export default function Page() {
 					{inTransitCount} return delivery record(s) currently in transit.
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div>
 						<StepperTabs
 							value={statusFilter}

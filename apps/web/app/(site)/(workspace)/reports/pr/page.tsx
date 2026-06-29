@@ -1076,7 +1076,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<StepperTabs
 							value={statusFilter}
@@ -1373,20 +1373,20 @@ export default function Page() {
 									value={basicForm.requestedBy}
 									readOnly
 									placeholder="Requested By (auto)"
-									className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
+									className="bg-muted w-full rounded-md border px-3 py-2 text-sm"
 								/>
 								<input
 									value={basicForm.designation}
 									readOnly
 									placeholder="Designation (auto)"
-									className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
+									className="bg-muted w-full rounded-md border px-3 py-2 text-sm"
 								/>
 							</div>
 							<input
 								value={basicForm.approvedBy}
 								readOnly
 								placeholder="Approved By (set on Supply approval)"
-								className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
+								className="bg-muted w-full rounded-md border px-3 py-2 text-sm"
 							/>
 						</TabsContent>
 
@@ -1547,7 +1547,7 @@ export default function Page() {
 					</Tabs>
 				}
 				preview={
-					<div className="rounded-md border bg-white p-6">
+					<div className="bg-background rounded-md border p-6">
 						<h4 className="mb-4 text-center text-4xl font-semibold tracking-wide">
 							PURCHASE REQUEST
 						</h4>
@@ -1823,20 +1823,20 @@ export default function Page() {
 									value={editBasicForm.requestedBy}
 									readOnly
 									placeholder="Requested By (auto)"
-									className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
+									className="bg-muted w-full rounded-md border px-3 py-2 text-sm"
 								/>
 								<input
 									value={editBasicForm.designation}
 									readOnly
 									placeholder="Designation (auto)"
-									className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
+									className="bg-muted w-full rounded-md border px-3 py-2 text-sm"
 								/>
 							</div>
 							<input
 								value={editBasicForm.approvedBy}
 								readOnly
 								placeholder="Approved By (set on Supply approval)"
-								className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
+								className="bg-muted w-full rounded-md border px-3 py-2 text-sm"
 							/>
 						</TabsContent>
 

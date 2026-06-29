@@ -1231,7 +1231,7 @@ function renderFieldInput(
 			min={isNumber ? 0 : undefined}
 			step={step}
 			readOnly={isReadonly || undefined}
-			className={`w-full rounded-md border px-3 py-2 text-sm${isReadonly ? "bg-slate-50 text-slate-500" : ""}`}
+			className={`w-full rounded-md border px-3 py-2 text-sm${isReadonly ? "bg-muted text-slate-500" : ""}`}
 			placeholder={field.placeholder ?? field.label}
 		/>
 	)
@@ -1825,19 +1825,19 @@ export function GamReportWorkbench({
 
 				<ModuleSection>
 					<div
-						className={`rounded-lg border p-4 ${reportCode === "IIRUP" ? "bg-card text-card-foreground" : "bg-white"}`}
+						className={`rounded-lg border p-4 ${reportCode === "IIRUP" ? "bg-card text-card-foreground" : "bg-background"}`}
 					>
 						<ModuleSearchFilterRow>
 							<input
 								value={search}
 								onChange={event => setSearch(event.target.value)}
 								placeholder="Search records"
-								className={`rounded-md border px-3 py-2 text-sm md:col-span-2 ${reportCode === "IIRUP" ? "bg-background text-foreground" : "bg-white"}`}
+								className={`rounded-md border px-3 py-2 text-sm md:col-span-2 ${reportCode === "IIRUP" ? "bg-background text-foreground" : "bg-background"}`}
 							/>
 							<select
 								value={statusFilter}
 								onChange={event => setStatusFilter(event.target.value as GamStatus | "All")}
-								className={`rounded-md border px-3 py-2 text-sm ${reportCode === "IIRUP" ? "bg-background text-foreground" : "bg-white"}`}
+								className={`rounded-md border px-3 py-2 text-sm ${reportCode === "IIRUP" ? "bg-background text-foreground" : "bg-background"}`}
 							>
 								<option value="All">All Statuses</option>
 								<option value="Draft">Draft</option>
@@ -2113,8 +2113,8 @@ export function GamReportWorkbench({
 								{reportCode === "PTR" ? (
 									<>
 										{/* Document Information Section */}
-										<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-											<div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+										<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
+											<div className="bg-muted border-b border-slate-200 px-6 py-4">
 												<h3 className="text-sm font-medium text-slate-900">Document Information</h3>
 											</div>
 											<div className="p-6">
@@ -2150,8 +2150,8 @@ export function GamReportWorkbench({
 										</div>
 
 										{/* Transfer Details Section */}
-										<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-											<div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+										<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
+											<div className="bg-muted border-b border-slate-200 px-6 py-4">
 												<h3 className="text-sm font-medium text-slate-900">Transfer Details</h3>
 											</div>
 											<div className="p-6">
@@ -2214,8 +2214,8 @@ export function GamReportWorkbench({
 										</div>
 
 										{/* Signatories Section */}
-										<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-											<div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+										<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
+											<div className="bg-muted border-b border-slate-200 px-6 py-4">
 												<h3 className="text-sm font-medium text-slate-900">Signatories</h3>
 											</div>
 											<div className="p-6">
@@ -2251,9 +2251,9 @@ export function GamReportWorkbench({
 													].map(section => (
 														<div
 															key={section.label}
-															className="flex flex-col rounded-lg border border-slate-200 bg-slate-50 p-5 shadow-sm"
+															className="bg-muted flex flex-col rounded-lg border border-slate-200 p-5 shadow-sm"
 														>
-															<h4 className="mb-5 text-xs font-bold uppercase tracking-wider text-slate-500">
+															<h4 className="mb-5 text-xs font-bold tracking-wider text-slate-500 uppercase">
 																{section.label}
 															</h4>
 															<div className="flex-1 space-y-4">
@@ -2285,7 +2285,7 @@ export function GamReportWorkbench({
 									</>
 								) : (
 									/* Default Layout for non-PTR */
-									<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+									<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
 										<div className="p-6">
 											<div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
 												{fields
@@ -2321,25 +2321,25 @@ export function GamReportWorkbench({
 							</TabsContent>
 
 							<TabsContent value="details" className="mt-6 space-y-4">
-								<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+								<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
 									<div className="overflow-x-auto">
 										<table className="min-w-full divide-y divide-slate-200 text-sm">
-											<thead className="bg-slate-50">
+											<thead className="bg-muted">
 												<tr>
 													{tableFields.map(field => (
 														<th
 															key={`table-header-${field.id}`}
-															className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500"
+															className="px-4 py-3 text-left text-xs font-semibold tracking-wider text-slate-500 uppercase"
 														>
 															{field.label}
 														</th>
 													))}
-													<th className="w-24 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
+													<th className="w-24 px-4 py-3 text-center text-xs font-semibold tracking-wider text-slate-500 uppercase">
 														Action
 													</th>
 												</tr>
 											</thead>
-											<tbody className="divide-y divide-slate-200 bg-white">
+											<tbody className="bg-background divide-y divide-slate-200">
 												{tableRows.length === 0 ? (
 													<tr>
 														<td colSpan={tableFields.length + 1} className="px-4 py-12 text-center">
@@ -2353,7 +2353,7 @@ export function GamReportWorkbench({
 													</tr>
 												) : (
 													tableRows.map((row, rowIndex) => (
-														<tr key={rowIndex} className="transition-colors hover:bg-slate-50/50">
+														<tr key={rowIndex} className="hover:bg-muted/50 transition-colors">
 															{tableFields.map(field => (
 																<td key={`${rowIndex}-${field.id}`} className="px-4 py-3 align-top">
 																	{renderFieldInput(field, row[field.id] ?? "", value =>
@@ -2371,7 +2371,7 @@ export function GamReportWorkbench({
 																	onClick={() =>
 																		setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
 																	}
-																	className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-1"
+																	className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:ring-2 focus:ring-rose-500 focus:ring-offset-1 focus:outline-none"
 																>
 																	Remove
 																</button>
@@ -2384,13 +2384,13 @@ export function GamReportWorkbench({
 									</div>
 
 									{/* Footer Action Area */}
-									<div className="border-t border-slate-200 bg-slate-50 px-4 py-3">
+									<div className="bg-muted border-t border-slate-200 px-4 py-3">
 										<button
 											type="button"
 											onClick={() =>
 												setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
 											}
-											className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-1"
+											className="bg-background hover:bg-muted inline-flex items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors focus:ring-2 focus:ring-slate-900 focus:ring-offset-1 focus:outline-none"
 										>
 											+ Add Row
 										</button>
@@ -2715,7 +2715,7 @@ export function GamReportWorkbench({
 									</Button>
 								</div>
 							)}
-							<div className={`rounded-md border bg-white p-6 ${viewMode ? "shadow-sm" : ""}`}>
+							<div className={`bg-background rounded-md border p-6 ${viewMode ? "shadow-sm" : ""}`}>
 								<h4
 									className={`mb-4 text-center font-semibold tracking-wide ${viewMode ? "text-2xl" : "text-3xl"}`}
 								>
@@ -2755,8 +2755,8 @@ export function GamReportWorkbench({
 								<table className="mt-4 min-w-full border-collapse text-xs">
 									<thead>
 										<tr>
-											<th className="border bg-slate-50 p-2 text-left">Field</th>
-											<th className="border bg-slate-50 p-2 text-left">Value</th>
+											<th className="bg-muted border p-2 text-left">Field</th>
+											<th className="bg-muted border p-2 text-left">Value</th>
 										</tr>
 									</thead>
 									<tbody>

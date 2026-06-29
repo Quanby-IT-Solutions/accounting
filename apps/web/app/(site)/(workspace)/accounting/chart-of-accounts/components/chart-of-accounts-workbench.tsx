@@ -268,8 +268,8 @@ export function ClientDetailsOverlay({
 				className="animate-in fade-in fixed inset-0 bg-black/40 backdrop-blur-sm duration-200"
 				onClick={() => onOpenChange(false)}
 			/>
-			<div className="animate-in zoom-in-95 relative w-full max-w-lg overflow-hidden rounded-xl border bg-white shadow-2xl duration-200">
-				<div className="flex items-center justify-between border-b bg-slate-50/50 px-6 py-4">
+			<div className="animate-in zoom-in-95 bg-background relative w-full max-w-lg overflow-hidden rounded-xl border shadow-2xl duration-200">
+				<div className="bg-muted/50 flex items-center justify-between border-b px-6 py-4">
 					<div className="flex items-center gap-3">
 						<div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
 							<HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} />
@@ -307,7 +307,7 @@ export function ClientDetailsOverlay({
 						</div>
 					</div>
 
-					<div className="rounded-xl border border-slate-100 bg-slate-50/50 p-4">
+					<div className="bg-muted/50 rounded-xl border border-slate-100 p-4">
 						<h4 className="mb-3 text-xs font-bold tracking-widest text-slate-500 uppercase">
 							Recent Activity
 						</h4>
@@ -360,14 +360,14 @@ export function getAccountTypeClass(type: string) {
 		case "Equity":
 			return "bg-violet-50 text-violet-700 border-violet-200"
 		default:
-			return "bg-slate-50 text-slate-700 border-slate-200"
+			return "bg-muted text-slate-700 border-slate-200"
 	}
 }
 
 function getNormalBalanceClass(balance: string) {
 	if (balance === "Debit") return "bg-emerald-50 text-emerald-700"
 	if (balance === "Credit") return "bg-rose-50 text-rose-700"
-	return "bg-slate-50 text-slate-700"
+	return "bg-muted text-slate-700"
 }
 
 function getDefaultNormalBalance(type: AccountType): "Debit" | "Credit" {
@@ -530,7 +530,7 @@ function COAForm({
 
 function COAPreview({ record }: { record: COADraft & { id?: string } }) {
 	return (
-		<div className="rounded-md border bg-white p-6 text-xs">
+		<div className="bg-background rounded-md border p-6 text-xs">
 			<h4 className="mb-1 text-center text-base font-bold tracking-wide">
 				FINANCIAL MANAGEMENT INFORMATION SYSTEM
 			</h4>
@@ -548,7 +548,7 @@ function COAPreview({ record }: { record: COADraft & { id?: string } }) {
 						</tr>
 					</thead>
 					<tbody>
-						<tr className="border-t bg-white">
+						<tr className="bg-background border-t">
 							<td className="px-2 py-1.5 font-medium">
 								{record.accountNumber || <span className="text-slate-400 italic">Auto</span>}
 							</td>
@@ -579,7 +579,7 @@ function COAPreview({ record }: { record: COADraft & { id?: string } }) {
 				</table>
 			</div>
 
-			<div className="rounded-md border bg-slate-50 p-3">
+			<div className="bg-muted rounded-md border p-3">
 				<p className="mb-1 font-semibold">Description</p>
 				<p className="leading-5 text-slate-700">
 					{record.description || "No description provided."}
@@ -687,7 +687,7 @@ export function ChartOfAccountsWorkbench() {
 				title="Chart of Accounts"
 				description="Manage the master list of all accounts used across the General Ledger and financial reporting."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to the Chart of Accounts module.
 				</div>
 			</PsmsModulePage>
@@ -867,7 +867,7 @@ export function ChartOfAccountsWorkbench() {
 				</div>
 
 				{/* Main table */}
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<StepperTabs
 							value={typeFilter}
@@ -928,7 +928,7 @@ export function ChartOfAccountsWorkbench() {
 									paginatedAccounts.map(account => (
 										<tr
 											key={account.id}
-											className="border-b align-middle transition-colors hover:bg-slate-50"
+											className="hover:bg-muted border-b align-middle transition-colors"
 										>
 											<td className="px-3 py-2 font-mono text-xs font-semibold">
 												{account.accountNumber}

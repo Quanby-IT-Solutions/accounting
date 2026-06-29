@@ -52,7 +52,9 @@ function fmtAmount(value: string) {
 	if (!value || value.trim() === "") return ""
 	const n = Number(value)
 	if (Number.isNaN(n)) return value
-	return n === 0 ? "" : n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+	return n === 0
+		? ""
+		: n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 const BORDER = "1px solid #9ca3af"
@@ -101,7 +103,7 @@ export function RegSpiPreview({
 
 			<div style={{ overflowX: "auto", width: "100%" }}>
 				<div
-					className="regspi-a4-page bg-white border border-gray-300 shadow-sm"
+					className="regspi-a4-page bg-background border border-gray-300 shadow-sm"
 					style={{
 						width: "297mm",
 						minHeight: "210mm",
@@ -113,7 +115,9 @@ export function RegSpiPreview({
 					}}
 				>
 					{/* Appendix label */}
-					<div style={{ textAlign: "right", fontSize: "6.5pt", color: "#666", marginBottom: "2mm" }}>
+					<div
+						style={{ textAlign: "right", fontSize: "6.5pt", color: "#666", marginBottom: "2mm" }}
+					>
 						Appendix 68
 					</div>
 
@@ -239,48 +243,110 @@ export function RegSpiPreview({
 
 						<thead>
 							<tr>
-								<th rowSpan={2} style={thBase}>Date</th>
-								<th rowSpan={2} style={thBase}>Refer-<br />ence</th>
-								<th rowSpan={2} style={thBase}>IIC /<br />RRSP No.</th>
-								<th rowSpan={2} style={thBase}>Semi-Exp.<br />Prop. No.</th>
-								<th rowSpan={2} style={thBase}>Item<br />Description</th>
-								<th rowSpan={2} style={thBase}>Est.<br />Useful Life</th>
-								<th colSpan={2} style={{ ...thBase, verticalAlign: "bottom" }}>Issued</th>
-								<th colSpan={2} style={{ ...thBase, verticalAlign: "bottom" }}>Returned</th>
-								<th colSpan={2} style={{ ...thBase, verticalAlign: "bottom" }}>Reissued</th>
-								<th rowSpan={2} style={thBase}>Disposed<br />(Qty.)</th>
-								<th rowSpan={2} style={thBase}>Balance</th>
-								<th rowSpan={2} style={thBase}>Amount</th>
-								<th rowSpan={2} style={thBase}>Remarks</th>
+								<th rowSpan={2} style={thBase}>
+									Date
+								</th>
+								<th rowSpan={2} style={thBase}>
+									Refer-
+									<br />
+									ence
+								</th>
+								<th rowSpan={2} style={thBase}>
+									IIC /<br />
+									RRSP No.
+								</th>
+								<th rowSpan={2} style={thBase}>
+									Semi-Exp.
+									<br />
+									Prop. No.
+								</th>
+								<th rowSpan={2} style={thBase}>
+									Item
+									<br />
+									Description
+								</th>
+								<th rowSpan={2} style={thBase}>
+									Est.
+									<br />
+									Useful Life
+								</th>
+								<th colSpan={2} style={{ ...thBase, verticalAlign: "bottom" }}>
+									Issued
+								</th>
+								<th colSpan={2} style={{ ...thBase, verticalAlign: "bottom" }}>
+									Returned
+								</th>
+								<th colSpan={2} style={{ ...thBase, verticalAlign: "bottom" }}>
+									Reissued
+								</th>
+								<th rowSpan={2} style={thBase}>
+									Disposed
+									<br />
+									(Qty.)
+								</th>
+								<th rowSpan={2} style={thBase}>
+									Balance
+								</th>
+								<th rowSpan={2} style={thBase}>
+									Amount
+								</th>
+								<th rowSpan={2} style={thBase}>
+									Remarks
+								</th>
 							</tr>
 							<tr>
 								<th style={thBase}>Qty.</th>
-								<th style={thBase}>Office /<br />Officer</th>
+								<th style={thBase}>
+									Office /<br />
+									Officer
+								</th>
 								<th style={thBase}>Qty.</th>
-								<th style={thBase}>Office /<br />Officer</th>
+								<th style={thBase}>
+									Office /<br />
+									Officer
+								</th>
 								<th style={thBase}>Qty.</th>
-								<th style={thBase}>Office /<br />Officer</th>
+								<th style={thBase}>
+									Office /<br />
+									Officer
+								</th>
 							</tr>
 						</thead>
 
 						<tbody>
 							{rows.map((row, index) => (
 								<tr key={index}>
-									<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtDate(row.entryDate) : ""}</td>
+									<td style={{ ...tdBase, textAlign: "center" }}>
+										{row ? fmtDate(row.entryDate) : ""}
+									</td>
 									<td style={tdBase}>{row ? row.reference : ""}</td>
 									<td style={tdBase}>{row ? row.iicRrspNo : ""}</td>
 									<td style={tdBase}>{row ? row.semiExpendablePropertyNo : ""}</td>
 									<td style={tdBase}>{row ? row.itemDescription : ""}</td>
-									<td style={{ ...tdBase, textAlign: "center" }}>{row ? row.estimatedUsefulLife : ""}</td>
-									<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtQty(row.issuedQty) : ""}</td>
+									<td style={{ ...tdBase, textAlign: "center" }}>
+										{row ? row.estimatedUsefulLife : ""}
+									</td>
+									<td style={{ ...tdBase, textAlign: "center" }}>
+										{row ? fmtQty(row.issuedQty) : ""}
+									</td>
 									<td style={tdBase}>{row ? row.issuedOfficeOfficer : ""}</td>
-									<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtQty(row.returnedQty) : ""}</td>
+									<td style={{ ...tdBase, textAlign: "center" }}>
+										{row ? fmtQty(row.returnedQty) : ""}
+									</td>
 									<td style={tdBase}>{row ? row.returnedOfficeOfficer : ""}</td>
-									<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtQty(row.reissuedQty) : ""}</td>
+									<td style={{ ...tdBase, textAlign: "center" }}>
+										{row ? fmtQty(row.reissuedQty) : ""}
+									</td>
 									<td style={tdBase}>{row ? row.reissuedOfficeOfficer : ""}</td>
-									<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtQty(row.disposedQty) : ""}</td>
-									<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtQty(row.balance) : ""}</td>
-									<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.amount) : ""}</td>
+									<td style={{ ...tdBase, textAlign: "center" }}>
+										{row ? fmtQty(row.disposedQty) : ""}
+									</td>
+									<td style={{ ...tdBase, textAlign: "center" }}>
+										{row ? fmtQty(row.balance) : ""}
+									</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.amount) : ""}
+									</td>
 									<td style={tdBase}>{row ? row.remarks : ""}</td>
 								</tr>
 							))}

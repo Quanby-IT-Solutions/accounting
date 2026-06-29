@@ -178,7 +178,7 @@ export default function Page() {
 				title="Fund Release and Disbursement"
 				description="Budget execution workspace that links approved allocations, fund releases, and disbursement recording."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only budget officers and system administrators can access this fund release workspace.
 				</div>
 			</PsmsModulePage>

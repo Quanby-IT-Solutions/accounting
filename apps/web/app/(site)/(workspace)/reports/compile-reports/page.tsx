@@ -208,7 +208,7 @@ export default function Page() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-3 md:grid-cols-4">
 						<input
 							type="month"
@@ -253,7 +253,7 @@ export default function Page() {
 					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<h2 className="mb-3 text-sm font-semibold">Report Completeness Matrix</h2>
 					<div className="overflow-x-auto">
 						<table className="min-w-full divide-y divide-gray-200 text-sm">
@@ -319,7 +319,7 @@ export default function Page() {
 					)}
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<h2 className="mb-3 text-sm font-semibold">Compiled Packages</h2>
 					<div className="overflow-x-auto">
 						<table className="min-w-full divide-y divide-gray-200 text-sm">
@@ -453,7 +453,7 @@ export default function Page() {
 					</div>
 				}
 				preview={
-					<div className="rounded-md border bg-white p-6">
+					<div className="bg-background rounded-md border p-6">
 						<h4 className="text-center text-2xl font-semibold tracking-wide">
 							COMPILED PACKAGE PREVIEW
 						</h4>

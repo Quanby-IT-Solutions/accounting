@@ -68,7 +68,7 @@ export function IarPreview({
 		.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 	return (
-		<div className="mx-auto w-full max-w-[920px] border border-gray-500 bg-white p-4 text-[11px] text-black">
+		<div className="bg-background mx-auto w-full max-w-[920px] border border-gray-500 p-4 text-[11px] text-black">
 			<div className="mb-1 flex justify-between italic">
 				<span> </span>
 				<span>Appendix 62</span>
@@ -161,9 +161,7 @@ export function IarPreview({
 				</div>
 				<div className="p-2">
 					<p className="mb-2 font-semibold">Date Received: {dateReceived || "-"}</p>
-					<p className="mb-1">
-						[{isComplete ? "✓" : " "}] Complete
-					</p>
+					<p className="mb-1">[{isComplete ? "✓" : " "}] Complete</p>
 					<p className="mb-3">
 						[{!isComplete ? "✓" : " "}] Partial{" "}
 						{!isComplete && totalRejectedQty && Number(totalRejectedQty) > 0 && (

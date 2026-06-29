@@ -24,7 +24,7 @@ export default function Page() {
 			title="Procurement Process"
 			description="Define and manage procurement processes."
 		>
-			<div className="mt-4 rounded-lg border bg-white p-4">
+			<div className="bg-background mt-4 rounded-lg border p-4">
 				<div className="mb-4 flex items-center justify-between">
 					<input placeholder="Search" className="w-1/3 rounded-md border px-3 py-2" />
 					<button className="border-primary text-primary rounded-md border px-3 py-1">
@@ -51,7 +51,7 @@ export default function Page() {
 
 				<div className="mt-4 overflow-x-auto">
 					<table className="min-w-full divide-y divide-gray-200">
-						<thead className="bg-white">
+						<thead className="bg-background">
 							<tr>
 								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700">&nbsp;</th>
 								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Level</th>
@@ -59,7 +59,7 @@ export default function Page() {
 								<th className="px-6 py-3 text-center text-sm font-medium text-gray-700">Actions</th>
 							</tr>
 						</thead>
-						<tbody className="bg-white">
+						<tbody className="bg-background">
 							{visible.slice((page - 1) * perPage, page * perPage).map((s, idx) => (
 								<tr key={idx}>
 									<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">≡</td>

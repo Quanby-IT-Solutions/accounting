@@ -37,7 +37,7 @@ export function EditModal<TData>({
 }: EditModalProps<TData>) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="flex max-h-[92vh] w-[min(980px,calc(100vw-2rem))] !max-w-none sm:!max-w-none flex-col overflow-hidden p-0">
+			<DialogContent className="flex max-h-[92vh] w-[min(980px,calc(100vw-2rem))] !max-w-none flex-col overflow-hidden p-0 sm:!max-w-none">
 				<DialogHeader className="px-6 pt-6 pb-2">
 					<DialogTitle>{title}</DialogTitle>
 					{description && <DialogDescription>{description}</DialogDescription>}
@@ -45,7 +45,7 @@ export function EditModal<TData>({
 				<div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
 					<div className="grid gap-4">{children}</div>
 				</div>
-				<div className="flex justify-end gap-2 border-t bg-white px-6 py-4">
+				<div className="bg-background flex justify-end gap-2 border-t px-6 py-4">
 					<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
 						Cancel
 					</Button>

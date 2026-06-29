@@ -237,7 +237,7 @@ export default function Page() {
 							{ label: "Blacklisted", value: counts.blacklisted, color: "text-red-600" },
 						] as const
 					).map(card => (
-						<div key={card.label} className="rounded-lg border bg-white px-4 py-3 shadow-xs">
+						<div key={card.label} className="bg-background rounded-lg border px-4 py-3 shadow-xs">
 							<p className="text-xs text-slate-500">{card.label}</p>
 							<p className={`mt-0.5 text-2xl font-bold tabular-nums ${card.color}`}>{card.value}</p>
 						</div>
@@ -263,7 +263,7 @@ export default function Page() {
 					</div>
 
 					{/* Status filter */}
-					<div className="flex gap-1 rounded-lg border bg-white p-1">
+					<div className="bg-background flex gap-1 rounded-lg border p-1">
 						{(["All", "Active", "Inactive", "Blacklisted"] as const).map(s => (
 							<button
 								key={s}
@@ -282,7 +282,7 @@ export default function Page() {
 
 					{/* Category filter */}
 					<select
-						className="focus:ring-primary/20 h-8 rounded-lg border bg-white px-2.5 text-sm text-slate-700 outline-none focus:ring-2"
+						className="focus:ring-primary/20 bg-background h-8 rounded-lg border px-2.5 text-sm text-slate-700 outline-none focus:ring-2"
 						value={categoryFilter}
 						onChange={e => {
 							setCategoryFilter(e.target.value)
@@ -298,7 +298,7 @@ export default function Page() {
 				</div>
 
 				{/* ── Table ────────────────────────────────────────────────────── */}
-				<div className="overflow-hidden rounded-lg border bg-white shadow-xs">
+				<div className="bg-background overflow-hidden rounded-lg border shadow-xs">
 					{isLoading ? (
 						<div className="flex items-center justify-center py-20 text-sm text-slate-400">
 							Loading suppliers…
@@ -344,7 +344,7 @@ export default function Page() {
 									</thead>
 									<tbody className="divide-y divide-gray-100">
 										{paginated.map(s => (
-											<tr key={s.id} className="transition-colors hover:bg-slate-50/60">
+											<tr key={s.id} className="hover:bg-muted/60 transition-colors">
 												<td className="px-4 py-3">
 													<p className="font-medium text-slate-800">{s.name}</p>
 													{s.address && (

@@ -1150,7 +1150,7 @@ export default function BiAnalyticsPage() {
 				title="Business Intelligence & Analytics"
 				description="Monitor financial performance, KPI attainment, predictive outlooks, and collaborative annotations in one executive workspace."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Sign in to access the BI and Analytics workspace.
 				</div>
 			</PsmsModulePage>
@@ -1167,7 +1167,7 @@ export default function BiAnalyticsPage() {
 						value={fiscalYear}
 						onValueChange={value => setFiscalYear(value ?? String(currentYear))}
 					>
-						<SelectTrigger className="w-35 bg-white">
+						<SelectTrigger className="bg-background w-35">
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>

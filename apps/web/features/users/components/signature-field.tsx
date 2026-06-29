@@ -184,12 +184,13 @@ export function SignatureField({
 		<div className="space-y-4">
 			<div className="space-y-1">
 				<Label>{label}</Label>
-				<p className="text-xs text-muted-foreground">
-					Draw your signature or upload one. Uploaded files are cleaned with automatic light background removal.
+				<p className="text-muted-foreground text-xs">
+					Draw your signature or upload one. Uploaded files are cleaned with automatic light
+					background removal.
 				</p>
 			</div>
 
-			<div className="rounded-2xl border border-border/80 bg-gradient-to-b from-muted/30 to-muted/10 p-4 shadow-sm">
+			<div className="border-border/80 from-muted/30 to-muted/10 rounded-2xl border bg-gradient-to-b p-4 shadow-sm">
 				<canvas
 					ref={canvasRef}
 					width={900}
@@ -198,13 +199,15 @@ export function SignatureField({
 					onPointerMove={handlePointerMove}
 					onPointerUp={finishDrawing}
 					onPointerLeave={finishDrawing}
-					className="h-44 w-full touch-none rounded-xl border border-dashed border-border/90 bg-white"
+					className="border-border/90 bg-background h-44 w-full touch-none rounded-xl border border-dashed"
 				/>
 				<div className="mt-4 flex flex-wrap items-center gap-2">
 					<Button type="button" variant="outline" onClick={clearCanvas} disabled={disabled}>
 						Clear Canvas
 					</Button>
-					{hasDrawing && <span className="text-xs text-muted-foreground self-center">Drawing ready to save</span>}
+					{hasDrawing && (
+						<span className="text-muted-foreground self-center text-xs">Drawing ready to save</span>
+					)}
 					<input
 						ref={fileInputRef}
 						type="file"
@@ -228,12 +231,12 @@ export function SignatureField({
 			</div>
 
 			{previewUrl && (
-				<div className="rounded-xl border border-border bg-card p-3">
-					<p className="mb-2 text-xs text-muted-foreground">Preview</p>
+				<div className="border-border bg-card rounded-xl border p-3">
+					<p className="text-muted-foreground mb-2 text-xs">Preview</p>
 					<img
 						src={previewUrl}
 						alt="Signature preview"
-						className="max-h-28 w-auto rounded-md border border-border bg-white p-2"
+						className="border-border bg-background max-h-28 w-auto rounded-md border p-2"
 					/>
 				</div>
 			)}

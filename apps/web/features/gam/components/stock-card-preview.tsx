@@ -35,7 +35,7 @@ export function StockCardPreview({
 	status,
 }: StockCardPreviewProps) {
 	return (
-		<div className="rounded-md border bg-white p-6">
+		<div className="bg-background rounded-md border p-6">
 			<h4 className="mb-5 text-center text-lg font-semibold tracking-wide">STOCK CARD</h4>
 
 			<div className="grid gap-2 border p-3 text-xs md:grid-cols-2">
@@ -67,9 +67,9 @@ export function StockCardPreview({
 			<table className="mt-4 min-w-full border-collapse text-xs">
 				<thead>
 					<tr>
-						<th className="border bg-slate-50 p-2 text-left">Receipt Qty</th>
-						<th className="border bg-slate-50 p-2 text-left">Issue Qty</th>
-						<th className="border bg-slate-50 p-2 text-left">Balance Qty</th>
+						<th className="bg-muted border p-2 text-left">Receipt Qty</th>
+						<th className="bg-muted border p-2 text-left">Issue Qty</th>
+						<th className="bg-muted border p-2 text-left">Balance Qty</th>
 					</tr>
 				</thead>
 				<tbody>

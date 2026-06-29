@@ -119,7 +119,7 @@ export default function FinanceLandingPage() {
 	if (visibleModules.length === 0) {
 		return (
 			<PsmsModulePage title="Finance" description={description} breadcrumbs={breadcrumbs}>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Your role does not have access to any finance modules.
 				</div>
 			</PsmsModulePage>
@@ -131,9 +131,7 @@ export default function FinanceLandingPage() {
 			title="Finance"
 			description={description}
 			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<Badge variant="default">{visibleModules.length} Finance Modules</Badge>
-			}
+			headerChildren={<Badge variant="default">{visibleModules.length} Finance Modules</Badge>}
 		>
 			<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
 				{visibleModules.map(module => (

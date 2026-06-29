@@ -95,7 +95,7 @@ function statusClassName(status: WmrStatus) {
 }
 
 const inputCls =
-	"w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 " +
+	"w-full rounded-md border border-gray-300 bg-background px-3 py-2 text-sm text-gray-900 " +
 	"placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 " +
 	"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
 
@@ -709,7 +709,7 @@ export default function Page() {
 				title="Waste Material Report (WMR)"
 				description="Waste Material Report (WMR) for disposal and salvage documentation."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only supply-property and system-admin accounts can create WMR reports.
 				</div>
 			</PsmsModulePage>

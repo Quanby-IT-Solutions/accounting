@@ -80,8 +80,9 @@ export function PropertyCardPreview({
 	tableRows,
 }: PropertyCardPreviewProps) {
 	// Always render exactly FIXED_ROWS — data rows fill from top, rest are blank
-	const rows: (TableRow | null)[] = Array.from({ length: FIXED_ROWS }, (_, i) =>
-		tableRows[i] ?? null,
+	const rows: (TableRow | null)[] = Array.from(
+		{ length: FIXED_ROWS },
+		(_, i) => tableRows[i] ?? null
 	)
 
 	return (
@@ -98,7 +99,7 @@ export function PropertyCardPreview({
 			{/* Horizontal scroll wrapper so the modal is not clipped */}
 			<div style={{ overflowX: "auto", width: "100%" }}>
 				<div
-					className="pc-a4-page bg-white border border-gray-300 shadow-sm"
+					className="pc-a4-page bg-background border border-gray-300 shadow-sm"
 					style={{
 						width: "297mm",
 						minHeight: "210mm",

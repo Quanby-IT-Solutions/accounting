@@ -364,7 +364,7 @@ export default function PaymentsPage() {
 				description="Record cash, card, bank transfer, and check payments; update outstanding balances when applicable."
 				breadcrumbs={breadcrumbs}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -496,25 +496,25 @@ export default function PaymentsPage() {
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Total Applied</div>
 						<div className="mt-1 text-lg font-semibold">{formatCurrency(totalApplied)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Total Change</div>
 						<div className="mt-1 text-lg font-semibold">{formatCurrency(totalChange)}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Posted</div>
 						<div className="mt-1 text-lg font-semibold">{postedCount}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Reversed</div>
 						<div className="mt-1 text-lg font-semibold">{reversedCount}</div>
 					</div>
 				</div>
 
-				<div className="overflow-hidden rounded-lg border bg-white">
+				<div className="bg-background overflow-hidden rounded-lg border">
 					<div className="border-b p-4">
 						<div className="flex flex-col gap-1">
 							<h2 className="text-base font-semibold">Payment Records</h2>
@@ -801,7 +801,7 @@ export default function PaymentsPage() {
 									</div>
 									<Badge variant="outline">{receiptTemplate.templateType}</Badge>
 								</div>
-								<div className="max-h-[620px] overflow-auto rounded-md bg-white p-4">
+								<div className="bg-background max-h-[620px] overflow-auto rounded-md p-4">
 									{previewQuery.isLoading && !invoicePreview ? (
 										<div className="text-muted-foreground p-6 text-sm">
 											Loading invoice template...
@@ -921,7 +921,7 @@ export default function PaymentsPage() {
 							</DialogDescription>
 						</DialogHeader>
 						<div className="rounded-lg border bg-sky-50/70 p-4">
-							<div className="mx-auto max-w-[760px] rounded-md bg-white p-4">
+							<div className="bg-background mx-auto max-w-[760px] rounded-md p-4">
 								{previewQuery.isLoading && !invoicePreview ? (
 									<div className="text-muted-foreground p-6 text-sm">
 										Loading invoice template...

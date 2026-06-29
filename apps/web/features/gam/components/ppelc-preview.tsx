@@ -133,7 +133,7 @@ export function PPELCPreview({
 
 			<div style={{ overflowX: "auto", width: "100%" }}>
 				<div
-					className="ppelc-a4-page bg-white"
+					className="ppelc-a4-page bg-background"
 					style={{
 						width: "297mm",
 						minHeight: "210mm",

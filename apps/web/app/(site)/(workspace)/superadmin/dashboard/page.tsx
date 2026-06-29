@@ -352,7 +352,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						<div
 							data-page-enter-item=""
 							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-4 flex items-center justify-between gap-3">
 								<div>
@@ -395,7 +395,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 								{heroKpis.map(kpi => (
 									<div
 										key={kpi.key}
-										className="rounded-xl border bg-white p-3 transition-all duration-200 hover:border-emerald-200 hover:shadow-sm"
+										className="bg-background rounded-xl border p-3 transition-all duration-200 hover:border-emerald-200 hover:shadow-sm"
 									>
 										<p className="text-muted-foreground text-[11px] tracking-wide uppercase">
 											{kpi.label}
@@ -413,7 +413,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						<div
 							data-page-enter-item=""
 							data-page-enter-role="card"
-							className="rounded-lg border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="bg-background rounded-lg border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-2 flex items-center justify-between">
 								<p className="text-sm font-semibold text-slate-800">Queue Scoreboard</p>
@@ -454,7 +454,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						<div
 							data-page-enter-item=""
 							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<p className="mb-3 text-sm font-semibold text-slate-800">Completion Pulse</p>
 							<div className="flex items-center justify-center py-2">
@@ -464,7 +464,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 										background: `conic-gradient(#10b981 ${completionPercent}%, #e2e8f0 ${completionPercent}% 100%)`,
 									}}
 								>
-									<div className="grid size-28 place-items-center rounded-full bg-white">
+									<div className="bg-background grid size-28 place-items-center rounded-full">
 										<p className="text-2xl font-bold text-slate-800">{completionPercent}%</p>
 										<p className="text-muted-foreground text-[11px]">completion</p>
 									</div>
@@ -480,7 +480,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						<div
 							data-page-enter-item=""
 							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-3 flex items-center justify-between">
 								<p className="text-sm font-semibold text-slate-800">Priority Reminders</p>
@@ -495,7 +495,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 									reminderItems.map(queue => (
 										<div
 											key={queue.key}
-											className="rounded-xl border bg-slate-50 p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/30"
+											className="bg-muted rounded-xl border p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/30"
 										>
 											<div className="mb-1 flex items-center justify-between">
 												<p className="text-sm font-semibold text-slate-800">{queue.title}</p>
@@ -517,7 +517,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						<div
 							data-page-enter-item=""
 							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-3 flex items-center justify-between">
 								<p className="text-sm font-semibold text-slate-800">Action Board</p>
@@ -569,7 +569,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 					<div
 						data-page-enter-item=""
 						data-page-enter-role="card"
-						className="rounded-2xl border bg-white p-4 shadow-sm"
+						className="bg-background rounded-2xl border p-4 shadow-sm"
 					>
 						<div className="mb-3 flex items-center justify-between">
 							<h3 className="text-sm font-semibold">Queue Navigator</h3>
@@ -609,7 +609,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						<div
 							data-page-enter-item=""
 							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-3 flex items-center justify-between">
 								<h3 className="text-sm font-semibold">Most Purchased Items (Last 90 Days)</h3>
@@ -644,7 +644,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						<div
 							data-page-enter-item=""
 							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-3 flex items-center justify-between">
 								<h3 className="text-sm font-semibold">Most Available Items</h3>
@@ -682,13 +682,13 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 					<div
 						data-page-enter-item=""
 						data-page-enter-role="card"
-						className="rounded-2xl border bg-white p-4 shadow-sm"
+						className="bg-background rounded-2xl border p-4 shadow-sm"
 					>
 						<div className="mb-3 flex items-center justify-between">
 							<h3 className="text-sm font-semibold">Monthly Depreciation</h3>
 							<Badge>{depreciationMonthly.length} months</Badge>
 						</div>
-						<div className="mb-4 rounded-xl border bg-slate-50/70 p-2">
+						<div className="bg-muted/70 mb-4 rounded-xl border p-2">
 							<ChartContainer config={chartConfig} className="h-52 w-full">
 								<BarChart
 									data={depreciationMonthly.slice(-12).map(point => ({
@@ -750,7 +750,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 					<div
 						data-page-enter-item=""
 						data-page-enter-role="card"
-						className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+						className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 					>
 						<div className="mb-3 flex items-center justify-between">
 							<h3 className="text-sm font-semibold">Role Sections (All)</h3>

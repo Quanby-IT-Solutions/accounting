@@ -51,7 +51,9 @@ function fmtAmount(value: string) {
 	if (!value || value.trim() === "") return ""
 	const n = Number(value)
 	if (Number.isNaN(n)) return value
-	return n === 0 ? "" : n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+	return n === 0
+		? ""
+		: n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 const BORDER = "1px solid #222"
@@ -91,14 +93,15 @@ export function SplcPreview({
 	activeEntryIndex,
 }: SplcPreviewProps) {
 	const [hoveredEntryIndex, setHoveredEntryIndex] = useState<number | null>(null)
-	const rows: (SplcEntryRow | null)[] = Array.from({ length: FIXED_ROWS }, (_, index) =>
-		entries[index] ?? null,
+	const rows: (SplcEntryRow | null)[] = Array.from(
+		{ length: FIXED_ROWS },
+		(_, index) => entries[index] ?? null
 	)
 
 	return (
 		<div style={{ overflowX: "auto", width: "100%" }}>
 			<div
-				className="splc-a4-page bg-white border border-gray-300 shadow-sm"
+				className="splc-a4-page bg-background border border-gray-300 shadow-sm"
 				style={{
 					width: "297mm",
 					minHeight: "210mm",
@@ -109,11 +112,20 @@ export function SplcPreview({
 					flexDirection: "column",
 				}}
 			>
-				<div style={{ textAlign: "center", fontWeight: 700, fontSize: "11pt", marginBottom: "5mm" }}>
+				<div
+					style={{ textAlign: "center", fontWeight: 700, fontSize: "11pt", marginBottom: "5mm" }}
+				>
 					SEMI-EXPENDABLE PROPERTY LEDGER CARD
 				</div>
 
-				<table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "4mm", tableLayout: "fixed" }}>
+				<table
+					style={{
+						width: "100%",
+						borderCollapse: "collapse",
+						marginBottom: "4mm",
+						tableLayout: "fixed",
+					}}
+				>
 					<colgroup>
 						<col style={{ width: "8%" }} />
 						<col style={{ width: "13%" }} />
@@ -180,13 +192,30 @@ export function SplcPreview({
 					</colgroup>
 					<thead>
 						<tr>
-							<th rowSpan={2} style={thBase}>Date</th>
-							<th rowSpan={2} style={thBase}>Reference</th>
-							<th colSpan={3} style={thBase}>Receipt</th>
-							<th rowSpan={2} style={thBase}>Issues / Transfers /<br />Adjustments</th>
-							<th rowSpan={2} style={thBase}>Accumulated<br />Impairment Losses</th>
-							<th rowSpan={2} style={thBase}>Adjusted Cost</th>
-							<th colSpan={2} style={thBase}>Repair History</th>
+							<th rowSpan={2} style={thBase}>
+								Date
+							</th>
+							<th rowSpan={2} style={thBase}>
+								Reference
+							</th>
+							<th colSpan={3} style={thBase}>
+								Receipt
+							</th>
+							<th rowSpan={2} style={thBase}>
+								Issues / Transfers /<br />
+								Adjustments
+							</th>
+							<th rowSpan={2} style={thBase}>
+								Accumulated
+								<br />
+								Impairment Losses
+							</th>
+							<th rowSpan={2} style={thBase}>
+								Adjusted Cost
+							</th>
+							<th colSpan={2} style={thBase}>
+								Repair History
+							</th>
 						</tr>
 						<tr>
 							<th style={thBase}>Qty.</th>
@@ -261,18 +290,28 @@ export function SplcPreview({
 											</span>
 										) : null}
 									</td>
-								<td style={tdBase}>{row?.reference ?? ""}</td>
-								<td style={{ ...tdBase, textAlign: "center" }}>{row ? fmtQty(row.receiptQty) : ""}</td>
-								<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.unitCost) : ""}</td>
-								<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.totalCost) : ""}</td>
-								<td style={tdBase}>{row?.issuesTransfersAdjustments ?? ""}</td>
-								<td style={{ ...tdBase, textAlign: "right" }}>
-									{row ? fmtAmount(row.accumulatedImpairmentLosses) : ""}
-								</td>
-								<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.adjustedCost) : ""}</td>
-								<td style={tdBase}>{row?.natureOfRepair ?? ""}</td>
-								<td style={{ ...tdBase, textAlign: "right" }}>{row ? fmtAmount(row.amount) : ""}</td>
-							</tr>
+									<td style={tdBase}>{row?.reference ?? ""}</td>
+									<td style={{ ...tdBase, textAlign: "center" }}>
+										{row ? fmtQty(row.receiptQty) : ""}
+									</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.unitCost) : ""}
+									</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.totalCost) : ""}
+									</td>
+									<td style={tdBase}>{row?.issuesTransfersAdjustments ?? ""}</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.accumulatedImpairmentLosses) : ""}
+									</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.adjustedCost) : ""}
+									</td>
+									<td style={tdBase}>{row?.natureOfRepair ?? ""}</td>
+									<td style={{ ...tdBase, textAlign: "right" }}>
+										{row ? fmtAmount(row.amount) : ""}
+									</td>
+								</tr>
 							)
 						})}
 					</tbody>

@@ -1351,7 +1351,7 @@ export default function Page() {
 						<input
 							value={form.preparedBy}
 							readOnly
-							className="w-full rounded-md border bg-slate-50 px-3 py-2 text-sm"
+							className="bg-muted w-full rounded-md border px-3 py-2 text-sm"
 							placeholder="Name (auto)"
 						/>
 						<input
@@ -1429,7 +1429,7 @@ export default function Page() {
 							</tbody>
 						</table>
 					</div>
-					<div className="space-y-2 rounded-md border bg-slate-50 p-3">
+					<div className="bg-muted space-y-2 rounded-md border p-3">
 						<p className="text-xs font-semibold">Add Item</p>
 						<div className="grid gap-2 md:grid-cols-4">
 							<input
@@ -1506,7 +1506,7 @@ export default function Page() {
 		const totalEstimated = budget + inflation + contingency
 
 		return (
-			<div className="rounded-md border bg-white p-6 text-xs">
+			<div className="bg-background rounded-md border p-6 text-xs">
 				<h4 className="mb-1 text-center text-lg font-bold tracking-wide">
 					PROJECT PROCUREMENT MANAGEMENT PLAN (PPMP)
 				</h4>
@@ -1653,7 +1653,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<StepperTabs
 							value={statusFilter}

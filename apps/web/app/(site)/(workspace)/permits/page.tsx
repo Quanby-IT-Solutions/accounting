@@ -902,7 +902,7 @@ export default function Page() {
 	function PermitPreview({ form, reqs }: { form: typeof EMPTY_BASIC_FORM; reqs: Requirement[] }) {
 		const submittedCount = reqs.filter(r => r.submitted).length
 		return (
-			<div className="rounded-md border bg-white p-6 text-xs">
+			<div className="bg-background rounded-md border p-6 text-xs">
 				<h4 className="mb-1 text-center text-lg font-bold tracking-wide">LOCAL GOVERNMENT UNIT</h4>
 				<p className="mb-1 text-center text-sm font-semibold">
 					{form.permitType.toUpperCase()} APPLICATION
@@ -1067,7 +1067,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<StepperTabs
 							value={statusFilter}

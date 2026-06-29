@@ -89,9 +89,9 @@ export function RecordTypePicker({
 								onOpenChange(false)
 								onSelect(rt.type)
 							}}
-							className={`group flex items-start gap-4 rounded-xl border-2 p-4 text-left transition-all duration-150 ${rt.border} ${rt.bg} focus-visible:ring-primary/40 focus-visible:ring-2 focus-visible:outline-none`}
+							className={`group flex items-start gap-4 rounded-xl border-2 p-4 text-left transition-all duration-150 ${rt.border} ${rt.bg} focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-2`}
 						>
-							<div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-current/20 bg-white text-xl shadow-sm">
+							<div className="border-current/20 bg-background mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-xl shadow-sm">
 								{rt.icon}
 							</div>
 							<div className="min-w-0">

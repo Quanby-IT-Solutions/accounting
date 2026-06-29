@@ -51,7 +51,7 @@ export function PurchaseRequestCreateForm({
 						</div>
 						<button
 							onClick={onRefreshPrNo}
-							className="rounded-md border bg-white px-3 py-1 text-xs"
+							className="bg-background rounded-md border px-3 py-1 text-xs"
 						>
 							Refresh
 						</button>

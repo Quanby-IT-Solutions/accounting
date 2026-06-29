@@ -321,7 +321,7 @@ function DatePicker({
 				render={
 					<button
 						type="button"
-						className="border-input bg-background hover:bg-accent hover:text-accent-foreground inline-flex h-10 w-full cursor-pointer items-center rounded-md border px-3 text-sm font-normal"
+						className="border-input bg-background hover:bg-accent hover:text-foreground-foreground inline-flex h-10 w-full cursor-pointer items-center rounded-md border px-3 text-sm font-normal"
 					/>
 				}
 			>
@@ -519,13 +519,13 @@ function GLEntryPreview({
 	}, [record.debit, record.credit, entries])
 
 	return (
-		<div className="rounded-md border bg-white p-6 text-xs">
+		<div className="bg-background rounded-md border p-6 text-xs">
 			<h4 className="mb-1 text-center text-base font-bold tracking-wide">
 				FINANCIAL MANAGEMENT INFORMATION SYSTEM
 			</h4>
 			<p className="mb-4 text-center text-sm font-semibold">GENERAL LEDGER</p>
 
-			<div className="mb-4 flex flex-wrap items-start justify-between gap-2 rounded-md border bg-slate-50 p-3">
+			<div className="bg-muted mb-4 flex flex-wrap items-start justify-between gap-2 rounded-md border p-3">
 				<div className="space-y-1">
 					<p>
 						<span className="font-semibold">Account Name:</span> {metadata.accountName || "___"}
@@ -554,7 +554,7 @@ function GLEntryPreview({
 						</tr>
 					</thead>
 					<tbody>
-						<tr className="border-t bg-white">
+						<tr className="bg-background border-t">
 							<td className="px-2 py-1.5 text-slate-500">
 								{record.referenceNo ?? <span className="text-slate-400 italic">Auto</span>}
 							</td>
@@ -570,7 +570,7 @@ function GLEntryPreview({
 				</table>
 			</div>
 
-			<div className="mb-3 rounded-md border bg-slate-50 p-3">
+			<div className="bg-muted mb-3 rounded-md border p-3">
 				<p className="mb-1 font-semibold">Reference</p>
 				<p className="text-slate-700">
 					{record.referenceNo ?? (
@@ -579,7 +579,7 @@ function GLEntryPreview({
 				</p>
 			</div>
 
-			<div className="rounded-md border bg-slate-50 p-3">
+			<div className="bg-muted rounded-md border p-3">
 				<p className="mb-1 font-semibold">Notes</p>
 				<p className="leading-5 text-slate-700">{record.notes || "No notes provided."}</p>
 			</div>
@@ -723,7 +723,7 @@ export function GeneralLedgerWorkbench() {
 				title="General Ledger Module"
 				description="Manage chart-of-accounts posting cycles, month-end close packs, and journal review queues."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to the General Ledger module.
 				</div>
 			</PsmsModulePage>
@@ -911,7 +911,7 @@ export function GeneralLedgerWorkbench() {
 				</div>
 
 				{/* Ledger header strip */}
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="flex flex-wrap items-center justify-between gap-3">
 						<div className="flex flex-wrap items-center gap-6 text-sm">
 							<div>
@@ -932,7 +932,7 @@ export function GeneralLedgerWorkbench() {
 				</div>
 
 				{/* Main table panel */}
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-3">
 						<div className="flex flex-wrap items-center justify-between gap-3">
 							<StepperTabs
@@ -980,7 +980,7 @@ export function GeneralLedgerWorkbench() {
 										setClientFilter(e.target.value)
 										setPage(1)
 									}}
-									className="h-8 rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-medium focus:ring-2 focus:ring-green-500 focus:outline-none"
+									className="bg-muted h-8 rounded-md border border-slate-200 px-2 text-xs font-medium focus:ring-2 focus:ring-green-500 focus:outline-none"
 								>
 									<option value="All">All Clients</option>
 									{DEFAULT_TAX_CLIENTS.map(c => (
@@ -1046,7 +1046,7 @@ export function GeneralLedgerWorkbench() {
 										return (
 											<tr
 												key={entry.id}
-												className="border-b align-middle transition-colors hover:bg-slate-50"
+												className="hover:bg-muted border-b align-middle transition-colors"
 											>
 												<td className="text-muted-foreground px-3 py-2 text-xs font-medium">
 													{globalIndex}
@@ -1125,7 +1125,7 @@ export function GeneralLedgerWorkbench() {
 							</tbody>
 							{entries.length > 0 ? (
 								<tfoot>
-									<tr className="border-t-2 bg-slate-50 font-semibold">
+									<tr className="bg-muted border-t-2 font-semibold">
 										<td className="px-3 py-2 text-xs" colSpan={3}>
 											Totals
 										</td>

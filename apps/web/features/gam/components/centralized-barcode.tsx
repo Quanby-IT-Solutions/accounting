@@ -34,7 +34,7 @@ export function CentralizedBarcode({
 		return (
 			<div
 				className={cn(
-					"rounded border border-dashed bg-slate-50 px-2 py-1 text-center text-xs text-muted-foreground",
+					"text-muted-foreground bg-muted rounded border border-dashed px-2 py-1 text-center text-xs",
 					className
 				)}
 			>
@@ -44,7 +44,7 @@ export function CentralizedBarcode({
 	}
 
 	return (
-		<div className={cn("overflow-hidden rounded border bg-white p-1", className)}>
+		<div className={cn("bg-background overflow-hidden rounded border p-1", className)}>
 			<Barcode
 				value={safeValue}
 				format="CODE128"

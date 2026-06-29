@@ -207,7 +207,7 @@ export default function Page() {
 				title="For Approvals"
 				description="City Council approval workspace for Budget Planning and Annual Budget records."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only City Council approvers and system administrators can access this approval page.
 				</div>
 			</PsmsModulePage>
@@ -254,7 +254,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="mb-4 flex flex-wrap items-start justify-between gap-3">
 						<div>
 							<h3 className="text-foreground text-sm font-semibold">Budget Planning Approvals</h3>
@@ -325,7 +325,7 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="mb-4 flex flex-wrap items-start justify-between gap-3">
 						<div>
 							<h3 className="text-foreground text-sm font-semibold">Annual Budget Approvals</h3>

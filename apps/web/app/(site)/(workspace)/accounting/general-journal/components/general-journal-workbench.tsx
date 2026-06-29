@@ -328,7 +328,7 @@ function DatePicker({
 				render={
 					<button
 						type="button"
-						className="border-input bg-background hover:bg-accent hover:text-accent-foreground inline-flex h-10 w-full cursor-pointer items-center justify-start rounded-md border px-3 py-2 text-sm font-normal"
+						className="border-input bg-background hover:bg-accent hover:text-foreground-foreground inline-flex h-10 w-full cursor-pointer items-center justify-start rounded-md border px-3 py-2 text-sm font-normal"
 					/>
 				}
 			>
@@ -426,7 +426,7 @@ function JournalEntryForm({
 					<select
 						value={draft.clientId}
 						onChange={e => handleClientChange(e.target.value)}
-						className="flex h-9 w-full rounded-md border border-slate-200 bg-white px-3 py-1 text-sm shadow-sm transition-colors focus:border-green-500 focus:ring-1 focus:ring-green-500"
+						className="bg-background flex h-9 w-full rounded-md border border-slate-200 px-3 py-1 text-sm shadow-sm transition-colors focus:border-green-500 focus:ring-1 focus:ring-green-500"
 					>
 						<option value="">Select a client...</option>
 						{clients.map(c => (
@@ -462,7 +462,7 @@ function JournalEntryForm({
 					<button
 						type="button"
 						onClick={addLine}
-						className="h-7 rounded border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+						className="bg-background hover:bg-muted h-7 rounded border border-slate-300 px-3 text-xs font-medium text-slate-700"
 					>
 						+ Add Line
 					</button>
@@ -627,7 +627,7 @@ function JournalEntryPreview({
 	const { debit: debitTotal, credit: creditTotal, balanced } = getEntryTotals(record)
 
 	return (
-		<div className="rounded-md border bg-white p-4 text-xs">
+		<div className="bg-background rounded-md border p-4 text-xs">
 			<h4 className="mb-0.5 text-center text-sm font-bold tracking-wide">
 				FINANCIAL MANAGEMENT INFORMATION SYSTEM
 			</h4>
@@ -690,7 +690,7 @@ function JournalEntryPreview({
 						)}
 
 						{record.narration && (
-							<tr className="border-t bg-slate-50">
+							<tr className="bg-muted border-t">
 								<td className="px-2 py-1" />
 								<td className="text-muted-foreground px-2 py-1 italic" colSpan={3}>
 									({record.narration})
@@ -857,7 +857,7 @@ export function GeneralJournalWorkbench() {
 				title="General Journal"
 				description="Record and post balanced journal entries to the General Ledger."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to the General Journal module.
 				</div>
 			</PsmsModulePage>
@@ -1022,7 +1022,7 @@ export function GeneralJournalWorkbench() {
 	const headerContent = (
 		<div className="flex flex-wrap items-center justify-end gap-2">
 			<select
-				className="h-9 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 shadow-sm focus:border-orange-500 focus:ring-1 focus:ring-orange-500 focus:outline-none"
+				className="bg-background h-9 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-700 shadow-sm focus:border-orange-500 focus:ring-1 focus:ring-orange-500 focus:outline-none"
 				value={clientFilter}
 				onChange={e => {
 					setClientFilter(e.target.value)
@@ -1096,7 +1096,7 @@ export function GeneralJournalWorkbench() {
 				</div>
 
 				{/* Table */}
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<StepperTabs
 							value={statusFilter}
@@ -1182,7 +1182,7 @@ export function GeneralJournalWorkbench() {
 										return (
 											<tr
 												key={entry.id}
-												className="border-b align-middle transition-colors hover:bg-slate-50"
+												className="hover:bg-muted border-b align-middle transition-colors"
 											>
 												<td className="text-muted-foreground px-3 py-2 text-xs font-medium">
 													{globalIndex}

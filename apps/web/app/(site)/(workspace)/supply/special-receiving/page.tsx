@@ -26,7 +26,7 @@ export default function Page() {
 			description="Handle special receiving workflows and validations."
 		>
 			<div className="mt-4">
-				<div className="rounded-lg border bg-white">
+				<div className="bg-background rounded-lg border">
 					<div className="p-4">
 						<div className="mb-4 flex items-center justify-between">
 							<div />
@@ -61,7 +61,7 @@ export default function Page() {
 										</th>
 									</tr>
 								</thead>
-								<tbody className="divide-y divide-gray-200 bg-white">
+								<tbody className="bg-background divide-y divide-gray-200">
 									{MOCK_SPECIAL_ITEMS.slice((page - 1) * perPage, page * perPage).map(item => (
 										<tr key={item.id}>
 											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">

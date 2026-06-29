@@ -112,7 +112,7 @@ function PrintLine({
 	return (
 		<div className="flex items-start justify-between gap-4 border-b border-dashed border-slate-200 py-1.5">
 			<span className="text-muted-foreground">{label}</span>
-			<span className={emphasis ? "font-semibold text-slate-950" : "font-medium text-slate-900"}>
+			<span className={emphasis ? "text-foreground font-semibold" : "font-medium text-slate-900"}>
 				{value ?? "-"}
 			</span>
 		</div>
@@ -121,8 +121,8 @@ function PrintLine({
 
 function ZReadingPrintCopy({ reading }: { reading: ZReading }) {
 	return (
-		<section className="rounded-lg border bg-slate-50 p-4" data-testid="z-reading-print-copy">
-			<div className="mx-auto max-w-xl rounded-md border bg-white p-5 font-mono text-xs text-slate-900 shadow-sm">
+		<section className="bg-muted rounded-lg border p-4" data-testid="z-reading-print-copy">
+			<div className="bg-background mx-auto max-w-xl rounded-md border p-5 font-mono text-xs text-slate-900 shadow-sm">
 				<div className="text-center">
 					<div className="text-sm font-bold tracking-wide">QUANBY POS + ACCOUNTING</div>
 					<div>Sales Period Close</div>
@@ -316,7 +316,7 @@ export default function ZReadingPage() {
 				description={accountingModule.description}
 				breadcrumbs={breadcrumbs}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -430,19 +430,19 @@ export default function ZReadingPage() {
 					</p>
 				) : null}
 				<div className="grid gap-3 md:grid-cols-4">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Closed</div>
 						<div className="mt-1 text-lg font-semibold">{closedCount}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Reviewed</div>
 						<div className="mt-1 text-lg font-semibold">{reviewedCount}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Filed</div>
 						<div className="mt-1 text-lg font-semibold">{filedCount}</div>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Net Sales / Locked</div>
 						<div className="mt-1 text-lg font-semibold">
 							{formatCurrency(netSalesTotal)} · {lockedTotal}
@@ -450,7 +450,7 @@ export default function ZReadingPage() {
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex w-full gap-2 md:max-w-xl">
 							<Input

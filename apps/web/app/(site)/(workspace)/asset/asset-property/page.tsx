@@ -275,7 +275,7 @@ export default function Page() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="flex flex-wrap gap-2">
 						<button
 							onClick={() => setView("Registry")}
@@ -292,7 +292,7 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<h2 className="mb-3 text-sm font-semibold">Log Lifecycle Event</h2>
 					<div className="grid gap-2 md:grid-cols-4">
 						<select
@@ -368,7 +368,7 @@ export default function Page() {
 				</div>
 
 				{view === "Registry" && (
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="mb-3 space-y-2">
 							<StepperTabs
 								value={statusFilter}
@@ -473,7 +473,7 @@ export default function Page() {
 				)}
 
 				{view === "Lifecycle" && (
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<div className="overflow-x-auto">
 							<table className="min-w-full divide-y divide-gray-200 text-sm">
 								<thead className="bg-gray-50">
@@ -610,7 +610,7 @@ export default function Page() {
 					</div>
 				}
 				preview={
-					<div className="rounded-md border bg-white p-6">
+					<div className="bg-background rounded-md border p-6">
 						<h4 className="text-center text-2xl font-semibold tracking-wide">PROPERTY RECORD</h4>
 						<div className="mt-4 grid gap-2 border p-3 text-xs md:grid-cols-2">
 							<p>

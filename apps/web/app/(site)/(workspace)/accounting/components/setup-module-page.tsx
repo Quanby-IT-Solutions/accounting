@@ -166,24 +166,24 @@ export function SetupOnboardingShell({
 	)
 
 	return (
-		<main className="min-h-screen bg-[linear-gradient(135deg,#fffdf7_0%,#f7f8fb_52%,#fff4bf_100%)] px-4 py-5 text-slate-950 md:px-8 md:py-8">
+		<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#fffdf7_0%,#f7f8fb_52%,#fff4bf_100%)] px-4 py-5 md:px-8 md:py-8">
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 				<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 					<div className="flex items-center gap-3">
-						<div className="rounded-2xl border bg-white p-2 shadow-sm">
+						<div className="bg-background rounded-2xl border p-2 shadow-sm">
 							<Image src="/quanby.png" alt="Quanby" width={44} height={44} priority />
 						</div>
 						<div>
-							<div className="text-lg font-semibold text-slate-950">Quanby POS + Accounting</div>
-							<div className="text-sm text-slate-600">Initial workspace setup</div>
+							<div className="text-foreground text-lg font-semibold">Quanby POS + Accounting</div>
+							<div className="text-foreground text-sm">Initial workspace setup</div>
 						</div>
 					</div>
-					<Badge variant="outline" className="w-fit border-slate-200 bg-white text-slate-700">
+					<Badge variant="outline" className="bg-background text-foreground w-fit border-slate-200">
 						Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
 					</Badge>
 				</header>
 
-				<nav className="overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur">
+				<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
 					<div className="grid min-w-220 grid-cols-5 gap-2">
 						{SETUP_FLOW_STEPS.map((step, index) => {
 							const isActive = index === activeStepIndex
@@ -194,17 +194,17 @@ export function SetupOnboardingShell({
 									href={step.href}
 									className={`rounded-xl border px-3 py-3 text-left transition ${
 										isActive
-											? "border-yellow-300 bg-yellow-400 text-slate-950 shadow-sm"
+											? "text-foreground border-yellow-300 bg-yellow-400 shadow-sm"
 											: isDone
 												? "border-emerald-200 bg-emerald-50 text-emerald-800"
-												: "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+												: "bg-background hover:bg-muted border-slate-200 text-slate-700"
 									}`}
 								>
 									<div className="flex items-center gap-2">
 										<span
 											className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
 												isActive
-													? "bg-white text-slate-950"
+													? "bg-background text-foreground"
 													: isDone
 														? "bg-emerald-600 text-white"
 														: "bg-slate-100 text-slate-500"
@@ -232,13 +232,13 @@ export function SetupOnboardingShell({
 				</nav>
 
 				<section
-					className={`mx-auto w-full ${maxWidth} overflow-hidden rounded-3xl border bg-white shadow-2xl shadow-slate-900/10`}
+					className={`mx-auto w-full ${maxWidth} bg-background overflow-hidden rounded-3xl border shadow-2xl shadow-slate-900/10`}
 				>
 					<div className="border-b px-5 py-5 md:px-7">
 						<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 							<div>
 								<Badge variant="default">Required setup</Badge>
-								<h1 className="mt-3 text-2xl font-semibold tracking-tight text-slate-950 md:text-3xl">
+								<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 									{title}
 								</h1>
 								<p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base">{description}</p>
@@ -752,7 +752,7 @@ export function SetupModulePage({
 		if (isOnboarding) {
 			return (
 				<main className="bg-background flex min-h-screen items-center justify-center p-6">
-					<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+					<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 						You do not have access to this setup page.
 					</div>
 				</main>
@@ -761,7 +761,7 @@ export function SetupModulePage({
 
 		return (
 			<PsmsModulePage title={title} description={description} breadcrumbs={breadcrumbs}>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
 			</PsmsModulePage>
@@ -770,24 +770,27 @@ export function SetupModulePage({
 
 	if (isOnboarding) {
 		return (
-			<main className="min-h-screen bg-[linear-gradient(135deg,#fffdf7_0%,#f7f8fb_52%,#fff4bf_100%)] px-4 py-5 text-slate-950 md:px-8 md:py-8">
+			<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#fffdf7_0%,#f7f8fb_52%,#fff4bf_100%)] px-4 py-5 md:px-8 md:py-8">
 				<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 					<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 						<div className="flex items-center gap-3">
-							<div className="rounded-2xl border bg-white p-2 shadow-sm">
+							<div className="bg-background rounded-2xl border p-2 shadow-sm">
 								<Image src="/quanby.png" alt="Quanby" width={44} height={44} priority />
 							</div>
 							<div>
-								<div className="text-lg font-semibold text-slate-950">Quanby POS + Accounting</div>
+								<div className="text-foreground text-lg font-semibold">Quanby POS + Accounting</div>
 								<div className="text-sm text-slate-600">Initial workspace setup</div>
 							</div>
 						</div>
-						<Badge variant="outline" className="w-fit border-slate-200 bg-white text-slate-700">
+						<Badge
+							variant="outline"
+							className="bg-background w-fit border-slate-200 text-slate-700"
+						>
 							Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
 						</Badge>
 					</header>
 
-					<nav className="overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur">
+					<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
 						<div className="grid min-w-220 grid-cols-5 gap-2">
 							{SETUP_FLOW_STEPS.map((step, index) => {
 								const isActive = index === activeStepIndex
@@ -798,17 +801,17 @@ export function SetupModulePage({
 										href={step.href}
 										className={`rounded-xl border px-3 py-3 text-left transition ${
 											isActive
-												? "border-yellow-300 bg-yellow-400 text-slate-950 shadow-sm"
+												? "text-foreground border-yellow-300 bg-yellow-400 shadow-sm"
 												: isDone
 													? "border-emerald-200 bg-emerald-50 text-emerald-800"
-													: "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+													: "bg-background hover:bg-muted border-slate-200 text-slate-700"
 										}`}
 									>
 										<div className="flex items-center gap-2">
 											<span
 												className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
 													isActive
-														? "bg-white text-slate-950"
+														? "bg-background text-foreground"
 														: isDone
 															? "bg-emerald-600 text-white"
 															: "bg-slate-100 text-slate-500"
@@ -835,12 +838,12 @@ export function SetupModulePage({
 						</div>
 					</nav>
 
-					<section className="mx-auto w-full max-w-5xl rounded-3xl border bg-white shadow-2xl shadow-slate-900/10">
+					<section className="bg-background mx-auto w-full max-w-5xl rounded-3xl border shadow-2xl shadow-slate-900/10">
 						<div className="border-b px-5 py-5 md:px-7">
 							<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 								<div>
 									<Badge variant="default">Required setup</Badge>
-									<h1 className="mt-3 text-2xl font-semibold tracking-tight text-slate-950 md:text-3xl">
+									<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 										{title}
 									</h1>
 									<p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base">
@@ -870,7 +873,7 @@ export function SetupModulePage({
 												value={draft[field.key] ?? ""}
 												placeholder={field.placeholder}
 												onChange={event => updateDraftValue(field.key, event.target.value)}
-												className="mt-1 min-h-20 rounded-2xl border-slate-200 bg-white! text-slate-950! placeholder:text-slate-400"
+												className="bg-background! text-foreground! mt-1 min-h-20 rounded-2xl border-slate-200 placeholder:text-slate-400"
 											/>
 										) : field.type === "select" ? (
 											<select
@@ -882,7 +885,7 @@ export function SetupModulePage({
 														[field.key]: event.target.value,
 													}))
 												}
-												className="mt-1 h-10 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm text-slate-950"
+												className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
 											>
 												<option value="">Select {field.label}</option>
 												{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
@@ -909,7 +912,7 @@ export function SetupModulePage({
 														[field.key]: event.target.value,
 													}))
 												}
-												className="mt-1 h-10 rounded-2xl border-slate-200 bg-white! text-slate-950! placeholder:text-slate-400"
+												className="bg-background! text-foreground! mt-1 h-10 rounded-2xl border-slate-200 placeholder:text-slate-400"
 											/>
 										)}
 									</div>
@@ -922,7 +925,7 @@ export function SetupModulePage({
 										id={`onboarding-${shortTitle}-status`}
 										value={draft.status}
 										onChange={event => updateDraftValue("status", event.target.value)}
-										className="mt-1 h-10 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm text-slate-950"
+										className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
 									>
 										{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (
 											<option key={status} value={status}>
@@ -938,7 +941,7 @@ export function SetupModulePage({
 							<div className="border-t border-slate-200 px-5 py-5 md:px-7">
 								<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 									<div>
-										<h2 className="text-base font-semibold text-slate-950">
+										<h2 className="text-foreground text-base font-semibold">
 											Current {shortTitle} Records
 										</h2>
 										<p className="mt-1 text-sm text-slate-600">
@@ -962,7 +965,7 @@ export function SetupModulePage({
 
 								<div className="mt-4 max-h-80 overflow-auto rounded-2xl border border-slate-200">
 									<table className="w-full min-w-230 text-sm">
-										<thead className="bg-slate-50 text-left text-slate-700">
+										<thead className="bg-muted text-left text-slate-700">
 											<tr>
 												<th className="px-3 py-2 font-semibold">Reference</th>
 												{columns.map(column => (
@@ -973,7 +976,7 @@ export function SetupModulePage({
 												<th className="px-3 py-2 font-semibold">Status</th>
 											</tr>
 										</thead>
-										<tbody className="bg-white text-slate-950">
+										<tbody className="bg-background text-foreground">
 											{rows.map(row => (
 												<tr key={row.id} className="border-t border-slate-200">
 													<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
@@ -1073,12 +1076,12 @@ export function SetupModulePage({
 				{beforeContent}
 
 				{profileLayout && profileRecord ? (
-					<section className="overflow-hidden rounded-lg border bg-white">
-						<div className="border-b bg-slate-50 px-5 py-5">
+					<section className="bg-background overflow-hidden rounded-lg border">
+						<div className="bg-muted border-b px-5 py-5">
 							<div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
 								<div className="flex min-w-0 items-start gap-4">
 									<div
-										className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white text-2xl font-bold text-slate-950 shadow-sm"
+										className="bg-background text-foreground flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border text-2xl font-bold shadow-sm"
 										style={{
 											borderColor: profileRecord.profileAccentColor || undefined,
 										}}
@@ -1106,7 +1109,7 @@ export function SetupModulePage({
 									</div>
 									<div className="min-w-0">
 										<div className="flex flex-wrap items-center gap-2">
-											<h2 className="text-2xl font-semibold tracking-normal text-slate-950">
+											<h2 className="text-foreground text-2xl font-semibold tracking-normal">
 												{profileRecord.legalName}
 											</h2>
 											<span
@@ -1140,14 +1143,14 @@ export function SetupModulePage({
 							<div className="divide-y">
 								{previewSections.map(section => (
 									<section key={section.title} className="px-5 py-5">
-										<h3 className="text-sm font-semibold text-slate-950">{section.title}</h3>
+										<h3 className="text-foreground text-sm font-semibold">{section.title}</h3>
 										<div className="mt-4 grid gap-4 sm:grid-cols-2">
 											{section.fields.map(fieldKey => (
 												<div key={fieldKey} className="min-w-0">
 													<div className="text-muted-foreground text-xs font-medium">
 														{fieldLabel(fieldKey)}
 													</div>
-													<div className="mt-1 text-sm font-medium break-words text-slate-950">
+													<div className="text-foreground mt-1 text-sm font-medium break-words">
 														{profileRecord[fieldKey] || "-"}
 													</div>
 												</div>
@@ -1157,11 +1160,11 @@ export function SetupModulePage({
 								))}
 							</div>
 
-							<aside className="border-t bg-slate-50 p-5 lg:border-t-0 lg:border-l">
+							<aside className="bg-muted border-t p-5 lg:border-t-0 lg:border-l">
 								<div className="space-y-5">
 									<div>
-										<h3 className="text-sm font-semibold text-slate-950">BIR Document</h3>
-										<div className="mt-3 rounded-lg border bg-white p-4">
+										<h3 className="text-foreground text-sm font-semibold">BIR Document</h3>
+										<div className="bg-background mt-3 rounded-lg border p-4">
 											<div className="text-muted-foreground text-xs font-medium">Primary Label</div>
 											<div className="mt-1 text-xl font-semibold">
 												{profileRecord.defaultGoodsInvoiceTitle || "Invoice"}
@@ -1172,8 +1175,8 @@ export function SetupModulePage({
 										</div>
 									</div>
 									<div>
-										<h3 className="text-sm font-semibold text-slate-950">Profile Summary</h3>
-										<div className="mt-3 rounded-lg border bg-white p-4">
+										<h3 className="text-foreground text-sm font-semibold">Profile Summary</h3>
+										<div className="bg-background mt-3 rounded-lg border p-4">
 											<div className="space-y-3 text-sm">
 												<div>
 													<div className="text-muted-foreground text-xs font-medium">Reference</div>
@@ -1214,7 +1217,7 @@ export function SetupModulePage({
 							))}
 						</div>
 
-						<div className="rounded-lg border bg-white p-4">
+						<div className="bg-background rounded-lg border p-4">
 							<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 								<div className="overflow-x-auto">
 									<div className="flex min-w-max gap-2 sm:min-w-0 sm:flex-wrap">
@@ -1347,7 +1350,7 @@ export function SetupModulePage({
 							<a
 								key={action.href}
 								href={action.href}
-								className="hover:border-primary/50 hover:bg-primary/5 rounded-lg border bg-white p-4 transition"
+								className="hover:border-primary/50 hover:bg-primary/5 bg-background rounded-lg border p-4 transition"
 							>
 								<div className="font-semibold">{action.label}</div>
 								<div className="text-muted-foreground mt-1 text-sm">{action.note}</div>

@@ -92,7 +92,7 @@ export function RsmiRecordsPanel({
 				/>
 			</div>
 
-			<div className="rounded-md border bg-white">
+			<div className="bg-background rounded-md border">
 				<div className="border-b p-4">
 					<StepperTabs
 						value={statusFilter}
@@ -113,7 +113,7 @@ export function RsmiRecordsPanel({
 				</div>
 				<div className="overflow-x-auto">
 					<table className="w-full text-left text-sm">
-						<thead className="bg-slate-50 text-xs font-medium text-slate-500 uppercase">
+						<thead className="bg-muted text-xs font-medium text-slate-500 uppercase">
 							<tr>
 								<th className="px-4 py-3">RIS Number</th>
 								<th className="px-4 py-3">Entity Name</th>
@@ -128,7 +128,7 @@ export function RsmiRecordsPanel({
 							{paginatedRecords.map(record => (
 								<tr
 									key={record.id}
-									className="cursor-pointer hover:bg-slate-50"
+									className="hover:bg-muted cursor-pointer"
 									onClick={() => handleView(record)}
 								>
 									<td className="px-4 py-3 font-medium">{record.rsmiNo}</td>

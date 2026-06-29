@@ -1676,7 +1676,7 @@ export default function SalesInvoicePage() {
 								</div>
 							) : null}
 							{modalInvoicePreview ? (
-								<div className="rounded-lg border bg-white p-4">
+								<div className="bg-background rounded-lg border p-4">
 									<ReceiptDocument receipt={modalInvoicePreview} template={receiptTemplate} />
 								</div>
 							) : null}

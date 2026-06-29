@@ -78,7 +78,7 @@ export default function Page() {
 			description="Categorize and tag assets for proper inventory management"
 		>
 			<div className="mt-4">
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="mb-4 flex items-center justify-between gap-4">
 						<div className="flex flex-1 items-center gap-3">
 							<input
@@ -94,7 +94,7 @@ export default function Page() {
 
 					<div className="overflow-x-auto">
 						<table className="min-w-full divide-y divide-gray-200">
-							<thead className="bg-white">
+							<thead className="bg-background">
 								<tr>
 									<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
 										Asset Name ⇅
@@ -122,7 +122,7 @@ export default function Page() {
 									</th>
 								</tr>
 							</thead>
-							<tbody className="divide-y divide-gray-200 bg-white">
+							<tbody className="bg-background divide-y divide-gray-200">
 								{MOCK.slice((page - 1) * perPage, page * perPage).map(a => (
 									<tr key={a.id}>
 										<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900">{a.name}</td>

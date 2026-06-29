@@ -287,7 +287,7 @@ export default function Page() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2 md:grid-cols-4">
 						<input
 							value={search}
@@ -348,7 +348,7 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<h2 className="mb-3 text-sm font-semibold">Issuance Simulation and Override</h2>
 					<div className="grid gap-2 md:grid-cols-4">
 						<select
@@ -436,7 +436,7 @@ export default function Page() {
 				</div>
 
 				<div className="grid gap-4 lg:grid-cols-2">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h2 className="mb-3 text-sm font-semibold">Rule Versions</h2>
 						<div className="space-y-2 text-xs">
 							{rules.map(rule => (
@@ -456,7 +456,7 @@ export default function Page() {
 						</div>
 					</div>
 
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h2 className="mb-3 text-sm font-semibold">Override Trail</h2>
 						<div className="space-y-2 text-xs">
 							{overrideLogs.length === 0 && (
@@ -536,7 +536,7 @@ export default function Page() {
 					</div>
 				}
 				preview={
-					<div className="rounded-md border bg-white p-6">
+					<div className="bg-background rounded-md border p-6">
 						<h4 className="text-center text-2xl font-semibold tracking-wide">PICKING RULE MEMO</h4>
 						<div className="mt-4 grid gap-2 border p-3 text-xs md:grid-cols-2">
 							<p>

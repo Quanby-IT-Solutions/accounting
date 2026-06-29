@@ -28,7 +28,7 @@ import {
 
 // ─── Shared text input class ───────────────────────────────────────────────────
 const fieldCls =
-	"w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 " +
+	"w-full rounded-md border border-gray-300 bg-background px-3 py-2 text-sm text-gray-900 " +
 	"placeholder:text-gray-400 " +
 	"focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 " +
 	"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
@@ -55,7 +55,7 @@ function DatePicker({
 					type="button"
 					variant="outline"
 					className={cn(
-						"w-full justify-start border-gray-300 bg-white text-left text-sm font-normal text-gray-900",
+						"bg-background w-full justify-start border-gray-300 text-left text-sm font-normal text-gray-900",
 						!value && "text-gray-400",
 						"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-gray-800",
 						!value && "dark:text-gray-500"
@@ -100,7 +100,7 @@ function FieldSelect({
 		<Select value={value} onValueChange={val => val !== null && onValueChange(val)}>
 			<SelectTrigger
 				className={cn(
-					"w-full border-gray-300 bg-white text-sm text-gray-900",
+					"bg-background w-full border-gray-300 text-sm text-gray-900",
 					"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100",
 					!value && "text-gray-400 dark:text-gray-500"
 				)}
@@ -160,7 +160,7 @@ export function WastematerialReportWmrCreateForm({
 					<button
 						type="button"
 						onClick={onRefreshWmrNo}
-						className="border-input rounded-md border bg-white px-3 py-1.5 text-xs font-medium hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+						className="border-input bg-background rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
 					>
 						Refresh
 					</button>
@@ -422,7 +422,7 @@ export function WastematerialReportWmrDocumentPreview({ wmrNo, form }: WmrDocume
 	})
 
 	return (
-		<div className="rounded-md border border-gray-300 bg-white p-5 font-serif text-[11px] text-black shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
+		<div className="bg-background rounded-md border border-gray-300 p-5 font-serif text-[11px] text-black shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
 			<div className="mb-2 flex items-start justify-between">
 				<div />
 				<p className="text-xs italic">Appendix 65</p>

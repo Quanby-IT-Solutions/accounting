@@ -22,7 +22,7 @@ export default function Page() {
 			title="Manage Warehouse"
 			description="Configure and maintain warehouse operations."
 		>
-			<div className="mt-4 rounded-lg border bg-white">
+			<div className="bg-background mt-4 rounded-lg border">
 				<div className="p-4">
 					<div className="mb-4 flex items-center justify-between">
 						<div className="flex items-center gap-6">
@@ -64,7 +64,7 @@ export default function Page() {
 									</th>
 								</tr>
 							</thead>
-							<tbody className="divide-y divide-gray-200 bg-white">
+							<tbody className="bg-background divide-y divide-gray-200">
 								{MOCK_WAREHOUSES.slice((page - 1) * perPage, page * perPage).map(w => (
 									<tr key={w.id}>
 										<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">{w.name}</td>

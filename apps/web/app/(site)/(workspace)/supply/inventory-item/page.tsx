@@ -1088,7 +1088,7 @@ export default function Page() {
 								),
 							}))
 						}}
-						className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+						className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 					>
 						<option value="">Select item</option>
 						{items.map(item => (
@@ -1105,7 +1105,7 @@ export default function Page() {
 						min={0}
 						value={countForm.physicalQty}
 						onChange={event => setCountForm(prev => ({ ...prev, physicalQty: event.target.value }))}
-						className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+						className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 					/>
 				</div>
 			</div>
@@ -1116,7 +1116,7 @@ export default function Page() {
 						type="date"
 						value={countForm.countDate}
 						onChange={event => setCountForm(prev => ({ ...prev, countDate: event.target.value }))}
-						className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+						className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 					/>
 				</div>
 				<div>
@@ -1125,7 +1125,7 @@ export default function Page() {
 						value={countForm.countedBy}
 						onChange={event => setCountForm(prev => ({ ...prev, countedBy: event.target.value }))}
 						placeholder="supply.officer"
-						className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+						className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 					/>
 				</div>
 			</div>
@@ -1135,14 +1135,14 @@ export default function Page() {
 					value={countForm.remarks}
 					onChange={event => setCountForm(prev => ({ ...prev, remarks: event.target.value }))}
 					placeholder="Optional remarks"
-					className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+					className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 				/>
 			</div>
 		</div>
 	)
 
 	const countPreviewPane = (
-		<div className="space-y-3 rounded-md border bg-white p-4 text-sm">
+		<div className="bg-background space-y-3 rounded-md border p-4 text-sm">
 			<h4 className="text-center font-semibold tracking-wide uppercase">Physical Count Preview</h4>
 			<div className="grid gap-2 border p-3 text-xs sm:grid-cols-2">
 				<p>
@@ -1197,7 +1197,7 @@ export default function Page() {
 			/>
 			<Link
 				href={"/supply/audit-trails" as Route}
-				className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+				className="hover:bg-muted inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
 			>
 				<HugeiconsIcon icon={ListViewIcon} className="size-4" />
 				Open Audit Trails
@@ -1265,7 +1265,7 @@ export default function Page() {
 					</TabsList>
 
 					<TabsContent value="available" className="mt-0">
-						<div className="rounded-lg border bg-white p-4">
+						<div className="bg-background rounded-lg border p-4">
 							<div className="mb-3 grid gap-2 md:grid-cols-4">
 								<input
 									value={search}
@@ -1314,7 +1314,7 @@ export default function Page() {
 
 							<div className="overflow-x-auto">
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
-									<thead className="bg-slate-50/80">
+									<thead className="bg-muted/80">
 										<tr>
 											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
 												Unit ID
@@ -1360,7 +1360,7 @@ export default function Page() {
 											const itemUnits = unitsByItem.get(unit.itemCode) ?? []
 											const alertReasons = unit.alertReasons
 											return (
-												<tr key={unit.unitId} className="border-b align-top hover:bg-slate-50">
+												<tr key={unit.unitId} className="hover:bg-muted border-b align-top">
 													<td className="px-3 py-2 font-mono text-xs">{unit.unitId}</td>
 													<td className="px-3 py-2">
 														<CentralizedBarcode
@@ -1519,7 +1519,7 @@ export default function Page() {
 							/>
 						</div>
 
-						<div className="mt-4 rounded-lg border bg-white p-4">
+						<div className="bg-background mt-4 rounded-lg border p-4">
 							<div className="mb-3 flex items-center justify-between gap-3">
 								<h3 className="text-sm font-semibold">Physical Count (Recent)</h3>
 								<Button type="button" variant="outline" onClick={() => openCountModal()}>
@@ -1528,7 +1528,7 @@ export default function Page() {
 							</div>
 							<div className="overflow-x-auto">
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
-									<thead className="bg-slate-50">
+									<thead className="bg-muted">
 										<tr>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
 												Count ID
@@ -1603,7 +1603,7 @@ export default function Page() {
 					</TabsContent>
 
 					<TabsContent value="issued" className="mt-0">
-						<div className="rounded-lg border bg-white p-4">
+						<div className="bg-background rounded-lg border p-4">
 							<div className="mb-3 flex items-center justify-between gap-3">
 								<p className="text-muted-foreground text-sm">
 									Issued records are tracked at unit level and reflected in Issued Items Tracker.
@@ -1617,7 +1617,7 @@ export default function Page() {
 							</div>
 							<div className="overflow-x-auto">
 								<table className="min-w-full divide-y divide-gray-200 text-sm">
-									<thead className="bg-slate-50">
+									<thead className="bg-muted">
 										<tr>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
 												Unit ID
@@ -1719,7 +1719,7 @@ export default function Page() {
 
 			{itemModalOpen && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-					<div className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl">
+					<div className="bg-background flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl shadow-2xl">
 						<div className="flex items-start justify-between border-b px-6 py-5">
 							<div>
 								<p className="text-base font-semibold">
@@ -1770,7 +1770,7 @@ export default function Page() {
 													quantity: selected.quantity,
 												}))
 											}}
-											className="mt-2 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm"
+											className="bg-background mt-2 w-full rounded-lg border border-blue-200 px-3 py-2 text-sm"
 										>
 											<option value="">Select IAR item</option>
 											{iarItemOptions.map(option => (
@@ -1794,7 +1794,7 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, itemCode: event.target.value }))
 										}
-										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										disabled={itemModalMode === "edit"}
 									/>
 								</div>
@@ -1810,7 +1810,7 @@ export default function Page() {
 												category: event.target.value as ItemCategory,
 											}))
 										}
-										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									>
 										<option value="Supplies/Materials">Supplies / Materials</option>
 										<option value="Semi-Expendable">Semi-Expendable</option>
@@ -1828,7 +1828,7 @@ export default function Page() {
 									onChange={event =>
 										setItemForm(prev => ({ ...prev, description: event.target.value }))
 									}
-									className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+									className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 								/>
 							</div>
 
@@ -1838,7 +1838,7 @@ export default function Page() {
 									<input
 										value={itemForm.uom}
 										onChange={event => setItemForm(prev => ({ ...prev, uom: event.target.value }))}
-										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 								<div>
@@ -1851,7 +1851,7 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, unitCost: event.target.value }))
 										}
-										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 								<div>
@@ -1863,7 +1863,7 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, minStock: event.target.value }))
 										}
-										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 							</div>
@@ -1878,7 +1878,7 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, fundCluster: event.target.value }))
 										}
-										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 								<div>
@@ -1890,7 +1890,7 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, officeWarehouse: event.target.value }))
 										}
-										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 								<div>
@@ -1902,7 +1902,7 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, pickingCriteria: event.target.value }))
 										}
-										className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									>
 										<option value="">Auto (item/rule-based)</option>
 										<option value="FIFO">FIFO - Oldest first</option>
@@ -1923,7 +1923,7 @@ export default function Page() {
 												setItemForm(prev => ({ ...prev, quantity: event.target.value }))
 											}
 											disabled={iarSource}
-											className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-50"
+											className="bg-background disabled:bg-muted w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 									</div>
 								)}
@@ -1940,7 +1940,7 @@ export default function Page() {
 											onChange={event =>
 												setItemForm(prev => ({ ...prev, accountableOfficer: event.target.value }))
 											}
-											className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+											className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 									</div>
 									<div>
@@ -1952,7 +1952,7 @@ export default function Page() {
 											onChange={event =>
 												setItemForm(prev => ({ ...prev, officeAssignment: event.target.value }))
 											}
-											className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+											className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 									</div>
 									<div>
@@ -1964,7 +1964,7 @@ export default function Page() {
 											onChange={event =>
 												setItemForm(prev => ({ ...prev, propertyDocRef: event.target.value }))
 											}
-											className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+											className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 									</div>
 								</div>
@@ -2086,10 +2086,10 @@ export default function Page() {
 							</div>
 						)}
 
-						<div className="flex items-center justify-end gap-2 border-t bg-slate-50 px-6 py-4">
+						<div className="bg-muted flex items-center justify-end gap-2 border-t px-6 py-4">
 							<button
 								onClick={() => setItemModalOpen(false)}
-								className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-white"
+								className="hover:bg-background rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700"
 							>
 								Cancel
 							</button>
@@ -2170,7 +2170,7 @@ export default function Page() {
 						</div>
 						<div className="max-h-[60vh] overflow-auto rounded-md border">
 							<table className="min-w-full divide-y divide-gray-200 text-sm">
-								<thead className="bg-slate-50">
+								<thead className="bg-muted">
 									<tr>
 										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Unit ID</th>
 										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Barcode</th>
@@ -2254,7 +2254,7 @@ export default function Page() {
 						<DialogDescription>{selectedLabelUnit?.unitId}</DialogDescription>
 					</DialogHeader>
 					{selectedLabelUnit ? (
-						<div className="space-y-3 rounded-lg border bg-white p-4 text-center">
+						<div className="bg-background space-y-3 rounded-lg border p-4 text-center">
 							<p className="text-muted-foreground text-xs">{selectedLabelUnit.itemDescription}</p>
 							<CentralizedBarcode
 								value={selectedLabelUnit.barcode}
@@ -2281,7 +2281,7 @@ export default function Page() {
 
 			{viewBatchesItem && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-					<div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl bg-white shadow-2xl">
+					<div className="bg-background flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl shadow-2xl">
 						<div className="flex items-start justify-between border-b px-6 py-4">
 							<div>
 								<p className="text-base font-semibold">Batch / Lot Tracking</p>
@@ -2299,7 +2299,7 @@ export default function Page() {
 
 						<div className="flex-1 overflow-y-auto p-4">
 							<table className="w-full text-sm">
-								<thead className="bg-slate-50">
+								<thead className="bg-muted">
 									<tr>
 										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Batch</th>
 										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
@@ -2346,7 +2346,7 @@ export default function Page() {
 								</tbody>
 							</table>
 						</div>
-						<div className="flex justify-end border-t bg-slate-50 px-6 py-3">
+						<div className="bg-muted flex justify-end border-t px-6 py-3">
 							<Button type="button" variant="outline" onClick={() => setViewBatchesItem(null)}>
 								Close
 							</Button>

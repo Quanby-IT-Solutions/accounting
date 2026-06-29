@@ -489,7 +489,7 @@ export default function Page() {
 		>
 			<div className="space-y-4">
 				{/* ── Automated Inventory Batch Depreciation (Requirement 2.10) ──────── */}
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="mb-3 flex items-center justify-between">
 						<div>
 							<h2 className="text-sm font-semibold">Automated Inventory Depreciation</h2>
@@ -667,7 +667,7 @@ export default function Page() {
 																			: { batchId: rec.batchId, mode: "schedule" }
 																	)
 																}
-																className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 ${currentMode === "schedule" ? "border-blue-400 bg-blue-50 text-blue-700" : ""}`}
+																className={`hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${currentMode === "schedule" ? "border-blue-400 bg-blue-50 text-blue-700" : ""}`}
 															>
 																<HugeiconsIcon
 																	icon={currentMode === "schedule" ? ChevronDown : ChevronRight}
@@ -683,7 +683,7 @@ export default function Page() {
 																			: { batchId: rec.batchId, mode: "trail" }
 																	)
 																}
-																className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 ${currentMode === "trail" ? "border-emerald-400 bg-emerald-50 text-emerald-700" : ""} ${rec.trail.length === 0 ? "opacity-40" : ""}`}
+																className={`hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${currentMode === "trail" ? "border-emerald-400 bg-emerald-50 text-emerald-700" : ""} ${rec.trail.length === 0 ? "opacity-40" : ""}`}
 															>
 																<HugeiconsIcon
 																	icon={currentMode === "trail" ? ChevronDown : ChevronRight}
@@ -697,7 +697,7 @@ export default function Page() {
 												{/* Expandable depreciation schedule / trail */}
 												{currentMode !== null && (
 													<tr key={`${rec.batchId}-${currentMode}`}>
-														<td colSpan={8} className="bg-slate-50 px-4 py-3">
+														<td colSpan={8} className="bg-muted px-4 py-3">
 															{currentMode === "schedule" && (
 																<>
 																	<div className="mb-2 flex items-center justify-between">
@@ -849,7 +849,7 @@ export default function Page() {
 				</div>
 
 				{/* ── Period Controls & Manual Asset Depreciation ─────────────────── */}
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-3 md:grid-cols-4">
 						<input
 							type="month"
@@ -906,7 +906,7 @@ export default function Page() {
 					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<h2 className="mb-3 text-sm font-semibold">Post Adjustment</h2>
 					<div className="grid gap-2 md:grid-cols-4">
 						<select
@@ -964,7 +964,7 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="overflow-x-auto">
 						<table className="min-w-full divide-y divide-gray-200 text-sm">
 							<thead className="bg-gray-50">
@@ -1019,7 +1019,7 @@ export default function Page() {
 				</div>
 
 				<div className="grid gap-4 lg:grid-cols-2">
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h2 className="text-sm font-semibold">Run History</h2>
 						<div className="mt-2 space-y-2 text-xs">
 							{runs.length === 0 && (
@@ -1053,7 +1053,7 @@ export default function Page() {
 							}}
 						/>
 					</div>
-					<div className="rounded-lg border bg-white p-4">
+					<div className="bg-background rounded-lg border p-4">
 						<h2 className="text-sm font-semibold">Export Trail</h2>
 						<div className="mt-2 space-y-2 text-xs">
 							{exportTrail.length === 0 && <p className="text-muted-foreground">No exports yet.</p>}
@@ -1146,7 +1146,7 @@ export default function Page() {
 					</div>
 				}
 				preview={
-					<div className="rounded-md border bg-white p-6">
+					<div className="bg-background rounded-md border p-6">
 						<h4 className="text-center text-2xl font-semibold tracking-wide">PPE LEDGER CARD</h4>
 						<div className="mt-4 grid gap-2 border p-3 text-xs md:grid-cols-2">
 							<p>

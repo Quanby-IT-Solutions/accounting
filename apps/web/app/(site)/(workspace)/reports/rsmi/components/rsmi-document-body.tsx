@@ -39,7 +39,7 @@ export function RsmiDocumentBody({
 	const isEditable = Boolean(onEditLine && onRemoveLine)
 
 	return (
-		<div className="aspect-[1/1.41] w-full overflow-y-auto rounded border bg-white p-8 shadow-sm">
+		<div className="bg-background aspect-[1/1.41] w-full overflow-y-auto rounded border p-8 shadow-sm">
 			<div className="text-center">
 				<h2 className="text-2xl font-bold tracking-widest text-slate-800 uppercase">RSMI</h2>
 				<p className="text-muted-foreground mt-1 text-xs">
@@ -69,7 +69,7 @@ export function RsmiDocumentBody({
 			<div className="mt-6 rounded-sm border border-slate-300">
 				<table className="w-full border-collapse text-[8px] text-slate-700">
 					<thead>
-						<tr className="border-b border-slate-300 bg-slate-50 text-slate-600 uppercase">
+						<tr className="bg-muted border-b border-slate-300 text-slate-600 uppercase">
 							<th rowSpan={2} className="border-r border-slate-300 p-1 font-bold">
 								RIS NO.
 							</th>
@@ -98,7 +98,7 @@ export function RsmiDocumentBody({
 								RECAPITULATION
 							</th>
 						</tr>
-						<tr className="border-b border-slate-300 bg-slate-50 text-slate-600 uppercase">
+						<tr className="bg-muted border-b border-slate-300 text-slate-600 uppercase">
 							<th className="border-r border-slate-300 p-1 font-bold">STOCK NO.</th>
 							<th className="border-r border-slate-300 p-1 text-right font-bold">QTY</th>
 							<th className="border-r border-slate-300 p-1 text-right font-bold">UNIT COST</th>
@@ -112,18 +112,18 @@ export function RsmiDocumentBody({
 							return (
 								<tr
 									key={line.id}
-									className="group border-b border-slate-300 transition-colors hover:bg-slate-50"
+									className="group hover:bg-muted border-b border-slate-300 transition-colors"
 								>
 									<td
 										className={`border-r border-slate-300 p-1 ${isEditable ? "relative pr-16" : ""}`}
 									>
 										{isEditable && (
-											<div className="pointer-events-none absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center gap-1 rounded-md bg-white/95 px-1 py-0.5 opacity-0 shadow-sm ring-1 ring-slate-200 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+											<div className="bg-background/95 pointer-events-none absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center gap-1 rounded-md px-1 py-0.5 opacity-0 shadow-sm ring-1 ring-slate-200 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
 												<TooltipProvider>
 													<Tooltip>
 														<TooltipTrigger
 															onClick={() => onEditLine?.(line.id)}
-															className="flex size-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition-all hover:bg-slate-50 hover:text-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:outline-none"
+															className="bg-background hover:bg-muted flex size-7 items-center justify-center rounded-full border border-slate-200 text-slate-700 shadow-sm transition-all hover:text-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:outline-none"
 														>
 															<HugeiconsIcon icon={PencilEdit01Icon} className="size-3.5" />
 														</TooltipTrigger>
@@ -132,7 +132,7 @@ export function RsmiDocumentBody({
 													<Tooltip>
 														<TooltipTrigger
 															onClick={() => onRemoveLine?.(line.id)}
-															className="flex size-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition-all hover:bg-slate-50 hover:text-red-600 focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:outline-none"
+															className="bg-background hover:bg-muted flex size-7 items-center justify-center rounded-full border border-slate-200 text-slate-700 shadow-sm transition-all hover:text-red-600 focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:outline-none"
 														>
 															<HugeiconsIcon icon={Delete01Icon} className="size-3.5" />
 														</TooltipTrigger>

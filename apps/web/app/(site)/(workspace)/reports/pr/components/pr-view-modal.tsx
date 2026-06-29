@@ -39,7 +39,7 @@ export function PrViewModal({ record, open, onOpenChange }: PrViewModalProps) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="flex max-h-[92vh] w-[min(1100px,calc(100vw-2rem))] !max-w-none flex-col overflow-hidden p-0 sm:!max-w-none">
-				<DialogHeader className="px-6 pt-6 pb-2">
+				<DialogHeader className="px-6 pb-2 pt-6">
 					<DialogTitle>Purchase Request Details</DialogTitle>
 					<DialogDescription>Read-only view of the selected Purchase Request.</DialogDescription>
 				</DialogHeader>
@@ -49,7 +49,7 @@ export function PrViewModal({ record, open, onOpenChange }: PrViewModalProps) {
 							Download PDF
 						</Button>
 					</div>
-					<div ref={printRef} className="bg-white p-4">
+					<div ref={printRef} className="bg-background p-4">
 						{record ? (
 							<PrDocumentPreview record={record} />
 						) : (
@@ -57,7 +57,7 @@ export function PrViewModal({ record, open, onOpenChange }: PrViewModalProps) {
 						)}
 					</div>
 				</div>
-				<div className="flex justify-end border-t bg-white px-6 py-4">
+				<div className="bg-background flex justify-end border-t px-6 py-4">
 					<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
 						Close
 					</Button>

@@ -428,7 +428,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+				<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
 					<p className="text-xs font-semibold text-slate-700">Section 1 — Identification</p>
 					<div className="grid gap-2 md:grid-cols-3">
 						<div>
@@ -527,7 +527,7 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+				<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
 					<p className="text-xs font-semibold text-slate-700">Section 2 — Status of Property</p>
 					<div className="flex flex-wrap gap-6">
 						{(["Lost", "Stolen", "Damaged", "Destroyed"] as const).map(s => (
@@ -549,7 +549,7 @@ export default function Page() {
 
 			{/* ── Tab 2: Property & Circumstances ── */}
 			<TabsContent value="property" className="mt-4 space-y-3">
-				<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+				<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
 					<p className="text-xs font-semibold text-slate-700">Section 3 — Property Details</p>
 					<div className="grid gap-2 md:grid-cols-2">
 						<div>
@@ -585,7 +585,7 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+				<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
 					<p className="text-xs font-semibold text-slate-700">Section 4 — Circumstances</p>
 					<textarea
 						value={form.circumstances}
@@ -599,7 +599,7 @@ export default function Page() {
 
 			{/* ── Tab 3: Certification ── */}
 			<TabsContent value="certification" className="mt-4 space-y-3">
-				<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+				<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
 					<p className="text-xs font-semibold text-slate-700">
 						Section 5 — Certify (Accountable Officer)
 					</p>
@@ -658,7 +658,7 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+				<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
 					<p className="text-xs font-semibold text-slate-700">Noted by (Immediate Supervisor)</p>
 					<div className="grid gap-2 md:grid-cols-2">
 						<div>
@@ -684,7 +684,7 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+				<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
 					<p className="text-xs font-semibold text-slate-700">Section 6 — Notarial Details</p>
 					<div className="grid gap-2 md:grid-cols-3">
 						<div>
@@ -863,7 +863,7 @@ export default function Page() {
 				description="Capture and certify loss, damage, and shortage incidents for semi-expendable property."
 				headerChildren={headerContent}
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only supply-property and system-admin accounts can create RLSDDSP reports.
 				</div>
 			</PsmsModulePage>
@@ -900,7 +900,7 @@ export default function Page() {
 					/>
 				</div>
 
-				<div className="rounded-lg border bg-white p-4">
+				<div className="bg-background rounded-lg border p-4">
 					<div className="grid gap-2">
 						<input
 							value={search}

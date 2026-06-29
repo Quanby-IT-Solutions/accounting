@@ -82,7 +82,7 @@ export default function Page() {
 				title="Budget Planning and Preparation"
 				description="Budget cycle workspace for proposal intake, consolidation, and annual appropriation readiness."
 			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					Only budget officers and system administrators can access this budget planning workspace.
 				</div>
 			</PsmsModulePage>

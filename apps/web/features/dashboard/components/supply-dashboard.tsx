@@ -143,12 +143,12 @@ function SupplyHeroSection({
 	}, [generatedAt])
 
 	return (
-		<div className="bg-linear-to-r relative overflow-hidden rounded-2xl border border-slate-200 from-white via-slate-50 to-emerald-50/50 p-6 shadow-sm transition-colors duration-200 dark:border-slate-700 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900">
+		<div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-linear-to-r from-white via-slate-50 to-emerald-50/50 p-6 shadow-sm transition-colors duration-200 dark:border-slate-700 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900">
 			<div className="absolute inset-0 bg-[url('/grid-pattern.svg')] opacity-[0.03] dark:opacity-[0.05]" />
 			<div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
 				<div className="space-y-2">
 					<div className="flex items-center gap-3">
-						<div className="bg-linear-to-br flex size-12 shrink-0 place-items-center justify-center rounded-xl from-emerald-500 to-cyan-500 shadow-lg ring-1 ring-white/20 dark:ring-white/10">
+						<div className="flex size-12 shrink-0 place-items-center justify-center rounded-xl bg-linear-to-br from-emerald-500 to-cyan-500 shadow-lg ring-1 ring-white/20 dark:ring-white/10">
 							<HugeiconsIcon icon={PackageIcon} className="size-6 text-white drop-shadow-sm" />
 						</div>
 						<div>
@@ -172,7 +172,7 @@ function SupplyHeroSection({
 					{formattedDate && (
 						<Badge
 							variant="outline"
-							className="border-slate-300 bg-white text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300"
+							className="bg-background border-slate-300 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300"
 						>
 							Updated {formattedDate}
 						</Badge>
@@ -205,7 +205,7 @@ function SupplyKPICards({ kpis }: { kpis: SupplyKpi[] }) {
 						<CardContent className="p-4">
 							<div className="flex items-start justify-between">
 								<div className="space-y-2">
-									<p className="text-xs font-medium uppercase tracking-wide text-slate-600 dark:text-slate-400">
+									<p className="text-xs font-medium tracking-wide text-slate-600 uppercase dark:text-slate-400">
 										{kpi.label}
 									</p>
 									<p className={`text-2xl font-bold ${kpiIntentClass(kpi.intent)}`}>
@@ -213,7 +213,7 @@ function SupplyKPICards({ kpis }: { kpis: SupplyKpi[] }) {
 									</p>
 								</div>
 								<div
-									className={`flex size-10 shrink-0 place-items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50`}
+									className={`bg-background flex size-10 shrink-0 place-items-center justify-center rounded-lg shadow-sm ring-1 ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50`}
 								>
 									<HugeiconsIcon icon={Icon} className={`size-5 ${kpiIntentClass(kpi.intent)}`} />
 								</div>
@@ -254,8 +254,8 @@ function InventoryIntelligencePanel({
 	}, [mostPurchasedItems])
 
 	return (
-		<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-			<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+		<Card className="bg-background border-slate-200 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+			<CardHeader className="border-b border-slate-100 bg-linear-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 				<div className="flex items-center justify-between">
 					<div>
 						<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
@@ -273,7 +273,7 @@ function InventoryIntelligencePanel({
 				</div>
 			</CardHeader>
 			<CardContent className="p-4">
-				<div className="mb-6 rounded-xl border bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900">
+				<div className="bg-muted mb-6 rounded-xl border p-3 dark:border-slate-700 dark:bg-slate-900">
 					<ChartContainer config={chartConfig} className="h-48 w-full">
 						<AreaChart data={chartData}>
 							<CartesianGrid vertical={false} strokeDasharray="3 3" />
@@ -306,10 +306,10 @@ function InventoryIntelligencePanel({
 						{mostPurchasedItems.slice(0, 6).map((item, index) => (
 							<div
 								key={item.key}
-								className="group flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/30 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/30"
+								className="group bg-background flex items-center justify-between rounded-lg border border-slate-200 p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/30 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/30"
 							>
 								<div className="flex min-w-0 items-center gap-3">
-									<span className="bg-linear-to-br flex size-8 shrink-0 place-items-center justify-center rounded-full from-amber-100 to-orange-100 text-sm font-bold text-amber-700 dark:from-amber-900/50 dark:to-orange-900/50 dark:text-amber-400">
+									<span className="flex size-8 shrink-0 place-items-center justify-center rounded-full bg-linear-to-br from-amber-100 to-orange-100 text-sm font-bold text-amber-700 dark:from-amber-900/50 dark:to-orange-900/50 dark:text-amber-400">
 										{getRankEmoji(index)}
 									</span>
 									<div className="min-w-0">
@@ -384,8 +384,8 @@ function ActionQueuePanel({ queues, kpis }: { queues: SupplyQueue[]; kpis: Suppl
 
 	return (
 		<div className="space-y-4">
-			<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-				<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+			<Card className="bg-background border-slate-200 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+				<CardHeader className="border-b border-slate-100 bg-linear-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 					<div className="flex items-center justify-between">
 						<div>
 							<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
@@ -407,12 +407,12 @@ function ActionQueuePanel({ queues, kpis }: { queues: SupplyQueue[]; kpis: Suppl
 									key={queue.key}
 									className={`group relative overflow-hidden rounded-xl border p-4 transition-all duration-200 ${
 										hasItems
-											? "bg-linear-to-br border-amber-200 from-amber-50/50 to-orange-50/30 hover:border-amber-300 hover:shadow-md dark:border-amber-800 dark:from-amber-950/30 dark:to-orange-950/20 dark:hover:border-amber-700"
-											: "border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-slate-600"
+											? "border-amber-200 bg-linear-to-br from-amber-50/50 to-orange-50/30 hover:border-amber-300 hover:shadow-md dark:border-amber-800 dark:from-amber-950/30 dark:to-orange-950/20 dark:hover:border-amber-700"
+											: "bg-muted/50 border-slate-200 hover:border-slate-300 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-slate-600"
 									}`}
 								>
 									{hasItems && (
-										<div className="absolute -right-2 -top-2 flex size-8 place-items-center rounded-full bg-amber-500 text-xs font-bold text-white shadow-lg">
+										<div className="absolute -top-2 -right-2 flex size-8 place-items-center rounded-full bg-amber-500 text-xs font-bold text-white shadow-lg">
 											{index + 1}
 										</div>
 									)}
@@ -422,7 +422,7 @@ function ActionQueuePanel({ queues, kpis }: { queues: SupplyQueue[]; kpis: Suppl
 												className={`flex size-10 shrink-0 place-items-center justify-center rounded-lg shadow-sm ring-1 ${
 													hasItems
 														? "bg-amber-100 ring-amber-200/50 dark:bg-amber-900/40 dark:ring-amber-800/30"
-														: "bg-white ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50"
+														: "bg-background ring-slate-200/50 dark:bg-slate-800 dark:ring-slate-700/50"
 												}`}
 											>
 												<HugeiconsIcon
@@ -481,7 +481,7 @@ function ActionQueuePanel({ queues, kpis }: { queues: SupplyQueue[]; kpis: Suppl
 			</Card>
 
 			{/* Supply Chain Health Score Card */}
-			<Card className="bg-linear-to-br border-slate-200 from-slate-50 to-white shadow-sm dark:border-slate-700 dark:from-slate-800 dark:to-slate-900">
+			<Card className="border-slate-200 bg-linear-to-br from-slate-50 to-white shadow-sm dark:border-slate-700 dark:from-slate-800 dark:to-slate-900">
 				<CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-700">
 					<div className="flex items-center justify-between">
 						<div>
@@ -502,7 +502,7 @@ function ActionQueuePanel({ queues, kpis }: { queues: SupplyQueue[]; kpis: Suppl
 									background: `conic-gradient(${healthBgColor} ${healthScore}%, #e2e8f0 ${healthScore}% 100%)`,
 								}}
 							/>
-							<div className="relative grid size-20 place-items-center rounded-full bg-white shadow-inner dark:bg-slate-800">
+							<div className="bg-background relative grid size-20 place-items-center rounded-full shadow-inner dark:bg-slate-800">
 								<div className="text-center">
 									<p
 										className={`text-xl font-bold ${healthScore >= 80 ? "text-emerald-600 dark:text-emerald-400" : healthScore >= 60 ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}`}
@@ -556,8 +556,8 @@ function ExpiryWatchSection({ nearExpiryCount }: { nearExpiryCount: number }) {
 		nearExpiryCount > 10 ? "#f43f5e" : nearExpiryCount > 5 ? "#f59e0b" : "#10b981"
 
 	return (
-		<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-			<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+		<Card className="bg-background border-slate-200 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+			<CardHeader className="border-b border-slate-100 bg-linear-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 				<div className="flex items-center justify-between">
 					<div>
 						<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
@@ -587,7 +587,7 @@ function ExpiryWatchSection({ nearExpiryCount }: { nearExpiryCount: number }) {
 								background: `conic-gradient(${expiryBgColor} ${expiryPercent}%, #e2e8f0 ${expiryPercent}% 100%)`,
 							}}
 						/>
-						<div className="relative grid size-24 place-items-center rounded-full bg-white dark:bg-slate-800">
+						<div className="bg-background relative grid size-24 place-items-center rounded-full dark:bg-slate-800">
 							<div className="text-center">
 								<p className={`text-2xl font-bold ${expiryColor} dark:text-emerald-400`}>
 									{expiryPercent}%
@@ -625,8 +625,8 @@ function QuickActionsGrid({ queues }: { queues: SupplyQueue[] }) {
 	const queueByHref = Object.fromEntries(queues.map(queue => [queue.href, queue]))
 
 	return (
-		<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-			<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+		<Card className="bg-background border-slate-200 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+			<CardHeader className="border-b border-slate-100 bg-linear-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 				<div className="flex items-center justify-between">
 					<div>
 						<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
@@ -644,7 +644,7 @@ function QuickActionsGrid({ queues }: { queues: SupplyQueue[] }) {
 					{queues.map(queue => (
 						<div
 							key={queue.key}
-							className="group flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 p-3 transition-all duration-200 hover:border-cyan-200 hover:bg-cyan-50/30 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:hover:border-cyan-800 dark:hover:bg-cyan-950/30"
+							className="group bg-muted flex items-center justify-between rounded-lg border border-slate-200 p-3 transition-all duration-200 hover:border-cyan-200 hover:bg-cyan-50/30 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:hover:border-cyan-800 dark:hover:bg-cyan-950/30"
 						>
 							<div className="min-w-0 flex-1">
 								<p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
@@ -759,8 +759,8 @@ export function SupplyDashboard({ sessionName }: SupplyDashboardProps) {
 
 				{/* Additional Rankings - Most Available Items */}
 				{mostAvailableItems.length > 0 && (
-					<Card className="border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-						<CardHeader className="bg-linear-to-r border-b border-slate-100 from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
+					<Card className="bg-background border-slate-200 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+						<CardHeader className="border-b border-slate-100 bg-linear-to-r from-slate-50 to-white pb-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-700/50">
 							<div className="flex items-center justify-between">
 								<div>
 									<CardTitle className="text-base font-semibold text-slate-800 dark:text-slate-100">
@@ -783,7 +783,7 @@ export function SupplyDashboard({ sessionName }: SupplyDashboardProps) {
 								{mostAvailableItems.slice(0, 8).map((item, index) => (
 									<div
 										key={item.key}
-										className="bg-linear-to-br group rounded-lg border border-slate-200 from-cyan-50/50 to-blue-50/30 p-3 transition-all duration-200 hover:border-cyan-300 hover:shadow-md dark:border-slate-700 dark:from-cyan-950/20 dark:to-blue-950/20 dark:hover:border-cyan-700"
+										className="group rounded-lg border border-slate-200 bg-linear-to-br from-cyan-50/50 to-blue-50/30 p-3 transition-all duration-200 hover:border-cyan-300 hover:shadow-md dark:border-slate-700 dark:from-cyan-950/20 dark:to-blue-950/20 dark:hover:border-cyan-700"
 									>
 										<div className="mb-2 flex items-center justify-between">
 											<span className="flex size-6 place-items-center justify-center rounded-full bg-cyan-500 text-xs font-bold text-white">
