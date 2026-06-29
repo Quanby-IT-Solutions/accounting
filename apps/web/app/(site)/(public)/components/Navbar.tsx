@@ -36,7 +36,7 @@ export function Navbar() {
 							transition={{ type: "spring", stiffness: 300, damping: 20 }}
 							className="relative h-8 w-8 shrink-0"
 						>
-							<Image src="/quanby.png" alt="Quanby Logo" fill className="object-contain" priority />
+							<Image src="/qaccounting.png" alt="Quanby Logo" fill className="object-contain" priority />
 						</motion.div>
 						<div className="flex flex-col leading-tight">
 							<span className="text-foreground text-sm font-bold tracking-tight">Quanby</span>

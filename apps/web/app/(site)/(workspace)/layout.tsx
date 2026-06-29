@@ -62,8 +62,9 @@ export default async function RootLayout({
 
 	const pathname = (await headers()).get("x-pathname") ?? ""
 	const setupState = await getSetupCompletionState(session.user.id)
+	const isDashboardRoute = pathname === "/dashboard"
 
-	if (!setupState.isComplete && !isSetupRoute(pathname)) {
+	if (!setupState.isComplete && !isSetupRoute(pathname) && !isDashboardRoute) {
 		redirect(SETUP_START_PATH)
 	}
 

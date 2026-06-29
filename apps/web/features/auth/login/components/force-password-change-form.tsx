@@ -66,7 +66,7 @@ export function ForcePasswordChangeForm() {
 			setCurrentPassword("")
 			setNewPassword("")
 			setConfirmPassword("")
-			router.push("/accounting/company-profile")
+			router.push("/dashboard")
 			router.refresh()
 		} catch (error: any) {
 			toast.error(error?.message || "Failed to update password")

@@ -60,6 +60,14 @@ const categoryIcons: Record<AccountingModuleCategory, IconSvgElement> = {
 	"Audit and Compliance": Shield01Icon,
 }
 
+const popupCategoryTitles = new Set<AccountingModuleCategory>([
+	"Setup",
+	"Optional",
+	"Sales",
+	"Books of Accounts",
+	"Reports",
+])
+
 const biAnalyticsItem: NavMainItem & { url: string } = {
 	title: "BI Analytics",
 	url: "/accounting/bi-analytics",
@@ -87,6 +95,7 @@ function getQuanbySections(role: AppRole, primaryInvoiceTitle: string): NavSecti
 				url: `/accounting/${module.slug}`,
 				icon: Award,
 				badge: module.prefix,
+				description: module.description,
 			}))
 			.filter((item): item is NavMainItem & { url: string } =>
 				Boolean(item.url && canAccessRouteUrl(role, item.url))
@@ -105,7 +114,7 @@ function getQuanbySections(role: AppRole, primaryInvoiceTitle: string): NavSecti
 			const categorySlug = getAccountingCategorySlug(category)
 			workspaceItems.push({
 				title: category,
-				url: `/accounting?category=${categorySlug}`,
+				url: popupCategoryTitles.has(category) ? undefined : `/accounting?category=${categorySlug}`,
 				icon: categoryIcons[category],
 				categorySlug,
 				items: children,
@@ -150,7 +159,7 @@ export function AppSidebar({ session }: { session: AuthSession }) {
 						>
 							<div className="flex aspect-square items-center justify-center p-1">
 								<Image
-									src="/quanby.png"
+									src="/qaccounting.png"
 									alt="Quanby"
 									width={42}
 									height={42}

@@ -103,7 +103,7 @@ export function useLoginMutation() {
 
 			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
 
-			router.push("/accounting/company-profile" as Route)
+			router.push("/dashboard" as Route)
 
 			router.refresh()
 		},

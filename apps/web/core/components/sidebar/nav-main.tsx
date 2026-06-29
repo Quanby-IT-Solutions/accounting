@@ -6,6 +6,7 @@ import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import {
 	ArrowDown01Icon,
+	ArrowRight01Icon,
 	Award,
 	Bell,
 	BookOpen,
@@ -18,6 +19,14 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { Badge } from "@/core/components/ui/badge"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import {
 	SidebarGroup,
 	SidebarGroupContent,
@@ -37,9 +46,12 @@ export interface NavMainItem {
 	url?: string
 	icon: IconSvgElement
 	badge?: string
+	description?: string
 	categorySlug?: string
 	items?: NavMainItem[]
 }
+
+const popupCategoryTitles = new Set(["Setup", "Optional", "Sales", "Books of Accounts", "Reports"])
 
 export function NavMain({ items, label }: { items: NavMainItem[]; label?: string }) {
 	const pathname = usePathname()
@@ -48,6 +60,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 	const isCollapsed = state === "collapsed" && !isMobile
 	const activeCategory = searchParams.get("category")
 	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+	const [popupItem, setPopupItem] = useState<NavMainItem | null>(null)
 
 	function toggleGroup(key: string) {
 		setCollapsedGroups(current => {
@@ -81,15 +94,19 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 						const hasChildren = Boolean(item.items?.length)
 						const groupKey = item.categorySlug ?? item.title
 						const isOpen = hasChildren && !isCollapsed && !collapsedGroups.has(groupKey)
+						const opensPopup = hasChildren && popupCategoryTitles.has(item.title)
 
 						return (
 							<SidebarMenuItem key={item.title}>
 								<div className="relative">
 									<SidebarMenuButton
 										isActive={isActive}
-										aria-label={`Open ${item.title}`}
-										tooltip={item.url ? undefined : { children: `Open ${item.title}` }}
-										render={item.url ? <Link href={item.url as Route} /> : undefined}
+										aria-label={opensPopup ? `Open ${item.title} modules` : `Open ${item.title}`}
+										tooltip={
+											item.url || opensPopup ? undefined : { children: `Open ${item.title}` }
+										}
+										render={!opensPopup && item.url ? <Link href={item.url as Route} /> : undefined}
+										onClick={opensPopup ? () => setPopupItem(item) : undefined}
 										className="group/item hover:border-primary/10 hover:bg-accent/45 data-[active=true]:border-primary/20 data-[active=true]:bg-primary relative h-10 w-full rounded-xl border border-transparent px-3 transition-all duration-200 data-[active=true]:text-white data-[active=true]:shadow-sm dark:data-[active=true]:text-white"
 									>
 										<HugeiconsIcon
@@ -173,6 +190,79 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 					})}
 				</SidebarMenu>
 			</SidebarGroupContent>
+			<Dialog open={Boolean(popupItem)} onOpenChange={open => !open && setPopupItem(null)}>
+				<DialogContent className="max-h-[86vh] overflow-hidden p-0 sm:max-w-3xl">
+					<DialogHeader className="border-border bg-muted/25 border-b p-5 pr-12">
+						<div className="flex items-start gap-3">
+							<div className="border-primary/15 bg-primary/[0.08] text-primary grid size-11 shrink-0 place-items-center rounded-xl border">
+								{popupItem ? (
+									<HugeiconsIcon icon={popupItem.icon} className="size-5" strokeWidth={2.2} />
+								) : null}
+							</div>
+							<div className="min-w-0">
+								<DialogTitle className="text-xl">{popupItem?.title ?? "Modules"}</DialogTitle>
+								<DialogDescription className="mt-1">
+									Choose a module to open. Hover a card to preview the page details.
+								</DialogDescription>
+							</div>
+						</div>
+					</DialogHeader>
+					<div className="max-h-[calc(86vh-92px)] overflow-y-auto bg-slate-50/70 p-5">
+						<div className="grid gap-3 sm:grid-cols-2">
+							{popupItem?.items?.map(module => {
+								if (!module.url) return null
+								return (
+									<Tooltip key={module.title}>
+										<TooltipTrigger render={<div />}>
+											<Link
+												href={module.url as Route}
+												onClick={() => setPopupItem(null)}
+												className="group/card border-border/80 bg-background hover:border-primary/35 hover:bg-primary/[0.03] focus-visible:ring-ring/50 block h-full rounded-xl border p-4 shadow-sm transition duration-200 hover:-translate-y-1 hover:rotate-[0.7deg] hover:shadow-[0_18px_40px_-30px_rgba(14,116,144,0.7)] focus-visible:ring-[3px] focus-visible:outline-none"
+											>
+												<div className="flex items-start gap-3">
+													<div className="border-primary/15 bg-primary/[0.07] text-primary grid size-10 shrink-0 place-items-center rounded-lg border transition duration-200 group-hover/card:scale-105">
+														<span className="text-xs font-bold">{module.badge ?? "MOD"}</span>
+													</div>
+													<div className="min-w-0 flex-1">
+														<div className="flex items-start justify-between gap-2">
+															<div className="truncate text-sm font-semibold">{module.title}</div>
+															<HugeiconsIcon
+																icon={ArrowRight01Icon}
+																className="text-muted-foreground group-hover/card:text-primary size-4 shrink-0 transition"
+															/>
+														</div>
+														<p className="text-muted-foreground mt-2 line-clamp-3 text-xs leading-relaxed">
+															{module.description ?? "Open this accounting module."}
+														</p>
+													</div>
+												</div>
+											</Link>
+										</TooltipTrigger>
+										<TooltipContent side="top" className="max-w-xs">
+											<div className="space-y-1">
+												<div className="font-medium">{module.title}</div>
+												<div className="text-xs leading-relaxed">
+													{module.description ?? "Open this accounting module."}
+												</div>
+											</div>
+										</TooltipContent>
+									</Tooltip>
+								)
+							})}
+						</div>
+						{popupItem?.items?.length ? null : (
+							<div className="text-muted-foreground rounded-xl border bg-white p-6 text-sm">
+								No modules available for this category.
+							</div>
+						)}
+						<div className="mt-4 flex justify-end">
+							<Button variant="outline" onClick={() => setPopupItem(null)}>
+								Close
+							</Button>
+						</div>
+					</div>
+				</DialogContent>
+			</Dialog>
 		</SidebarGroup>
 	)
 }

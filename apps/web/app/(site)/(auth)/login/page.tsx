@@ -18,7 +18,7 @@ export default async function LoginPage() {
 					<section className="bg-card relative flex items-center justify-center px-7 py-14 sm:px-10">
 						<div className="text-card-foreground absolute top-6 left-6 flex items-center gap-2 text-xs font-bold">
 							<Image
-								src="/quanby.png"
+								src="/qaccounting.png"
 								alt=""
 								width={20}
 								height={20}

@@ -1,10 +1,12 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
-import { SearchIcon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { useEffect, useMemo, useState } from "react"
 import type { Route } from "next"
 import { useRouter } from "next/navigation"
+import { SearchIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import type { AppCapability } from "@repo/contracts"
 
 import {
 	Command,
@@ -17,173 +19,262 @@ import {
 	CommandShortcut,
 } from "@/core/components/ui/command"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
-import { canAccessAnyCapability, extractAppRole } from "@/core/lib/app-access"
+import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
 import { canAccessRouteUrl } from "@/core/lib/route-access"
-import { env } from "@/env"
-import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
-import { FINANCE_MODULES } from "@/features/finance-core/finance-config"
 import { authClient } from "@/services/better-auth/auth-client"
-import type { AppCapability } from "@repo/contracts"
+import {
+	ACCOUNTING_MODULES,
+	getAccountingCategorySlug,
+	getAccountingModulesByCategory,
+	type AccountingModuleCategory,
+	type AccountingModuleDefinition,
+	type AccountingModuleRecord,
+} from "@/features/accounting-fmis/accounting-modules"
 
 const OPEN_EVENT = "psms-open-global-search"
 
-type SearchItem = {
+type SidebarSearchItem = {
 	id: string
-	type: "page" | "record" | "file"
+	type: "group" | "page" | "data"
 	title: string
-	subtitle?: string
-	href?: string
+	subtitle: string
+	description?: string
+	href: string
+	badge?: string
 	searchText: string
 	capabilities?: AppCapability[]
 }
 
-type RecordSource = {
+type DataSource = {
 	label: string
 	endpoint: string
-	pageHref: string
-	identityField: string
+	href: string
+	capabilities: AppCapability[]
 }
 
-type FileSearchResult = {
-	id: string
-	name: string
-	excerpt: string
-	url: string
+const LIVE_DATA_SOURCES: DataSource[] = [
+	{
+		label: "Customers",
+		endpoint: "customers",
+		href: "/accounting/customers",
+		capabilities: ["setup.customers"],
+	},
+	{
+		label: "Products and Services",
+		endpoint: "products-services",
+		href: "/accounting/products-services",
+		capabilities: ["setup.products_services"],
+	},
+	{
+		label: "Branches",
+		endpoint: "branches",
+		href: "/accounting/company-profile",
+		capabilities: ["setup.company_profile"],
+	},
+	{
+		label: "POS Terminals",
+		endpoint: "pos-terminals",
+		href: "/accounting/company-profile",
+		capabilities: ["setup.company_profile"],
+	},
+]
+
+const sidebarGroupLabels = new Set<AccountingModuleCategory>([
+	"Setup",
+	"Optional",
+	"Sales",
+	"Books of Accounts",
+	"Reports",
+	"Audit and Compliance",
+])
+
+function titleForSidebarModule(slug: string, shortTitle: string, primaryInvoiceTitle: string) {
+	if (slug === "sales-invoice") return primaryInvoiceTitle
+	if (slug === "receipt-template") return `${primaryInvoiceTitle} Template`
+	return shortTitle
 }
 
-const STATIC_PAGE_ITEMS: SearchItem[] = [
-	{ id: "page-pr", type: "page", title: "Purchase Request", subtitle: "GAM Report Page", href: "/reports/pr", searchText: "purchase request pr reports" },
-	{ id: "page-ris", type: "page", title: "Requisition and Issue Slip", subtitle: "GAM Report Page", href: "/reports/ris", searchText: "requisition issue slip ris reports" },
-	{ id: "page-stock-card", type: "page", title: "Stock Card", subtitle: "GAM Report Page", href: "/reports/stock-card", searchText: "stock card reports" },
-	{ id: "page-property-card", type: "page", title: "Property Card", subtitle: "GAM Report Page", href: "/reports/property-card", searchText: "property card reports" },
-	{ id: "page-iar", type: "page", title: "Inspection and Acceptance Report", subtitle: "GAM Report Page", href: "/reports/iar", searchText: "inspection acceptance report iar" },
-	{ id: "page-ics", type: "page", title: "Inventory Custodian Slip", subtitle: "GAM Report Page", href: "/reports/ics", searchText: "inventory custodian slip ics" },
-	{ id: "page-par", type: "page", title: "Property Acknowledgement Receipt", subtitle: "GAM Report Page", href: "/reports/par", searchText: "property acknowledgement receipt par" },
-	{ id: "page-rsmi", type: "page", title: "Report of Supplies and Materials Issued", subtitle: "GAM Report Page", href: "/reports/rsmi", searchText: "report supplies materials issued rsmi" },
-	{ id: "page-wmr", type: "page", title: "Waste Material Report", subtitle: "GAM Report Page", href: "/reports/wmr", searchText: "waste material report wmr" },
-	{ id: "page-rlsddp", type: "page", title: "Report of Lost, Stolen, Damaged or Destroyed Property", subtitle: "GAM Report Page", href: "/reports/rlsddp", searchText: "rlsddp lost stolen damaged destroyed property" },
-	{ id: "page-ptr", type: "page", title: "Property Transfer Report", subtitle: "GAM Report Page", href: "/reports/ptr", searchText: "property transfer report ptr" },
-	{ id: "page-iirup", type: "page", title: "Inventory and Inspection Report of Unserviceable Property", subtitle: "GAM Report Page", href: "/reports/iirup", searchText: "iirup inventory inspection unserviceable property" },
-	{ id: "page-ppelc", type: "page", title: "Property, Plant and Equipment Ledger Card", subtitle: "GAM Report Page", href: "/reports/ppelc", searchText: "ppelc ppe ledger card" },
-	{ id: "page-rpcppe", type: "page", title: "Report on the Physical Count of PPE", subtitle: "GAM Report Page", href: "/reports/rpcppe", searchText: "rpcppe physical count ppe" },
-	{ id: "page-spc", type: "page", title: "Semi-Expendable Property Card", subtitle: "GAM Report Page", href: "/reports/spc", searchText: "spc semi expendable property card" },
-	{ id: "page-splc", type: "page", title: "Semi-Expendable Property Ledger Card", subtitle: "GAM Report Page", href: "/reports/splc", searchText: "splc semi expendable property ledger card" },
-	{ id: "page-regspi", type: "page", title: "Registry of Semi-Expendable Property Issued", subtitle: "GAM Report Page", href: "/reports/regspi", searchText: "regspi registry semi expendable property issued" },
-	{ id: "page-itr", type: "page", title: "Inventory Transfer Report", subtitle: "GAM Report Page", href: "/reports/itr", searchText: "itr inventory transfer report" },
-	{ id: "page-rrsp", type: "page", title: "Receipt of Returned Semi-Expendable Property", subtitle: "GAM Report Page", href: "/reports/rrsp", searchText: "rrsp returned semi expendable property" },
-	{ id: "page-rspi", type: "page", title: "Report of Semi-Expendable Property Issued", subtitle: "GAM Report Page", href: "/reports/rspi", searchText: "rspi report semi expendable property issued" },
-	{ id: "page-rpcsp", type: "page", title: "Report on the Physical Count of Semi-Expendable Property", subtitle: "GAM Report Page", href: "/reports/rpcsp", searchText: "rpcsp physical count semi expendable property" },
-	{ id: "page-iirusp", type: "page", title: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", subtitle: "GAM Report Page", href: "/reports/iirusp", searchText: "iirusp unserviceable semi expendable property" },
-]
-
-const SERVICE_PAGE_ITEMS: SearchItem[] = [
-	{
-		id: "page-permits",
-		type: "page",
-		title: "Permits and Clearances",
-		subtitle: "Services",
-		href: "/permits",
-		searchText: "permits clearances application review evaluation payment issuance monitoring",
-		capabilities: ["workspace.permits"],
-	},
-	{
-		id: "page-finance",
-		type: "page",
-		title: "Financial Management",
-		subtitle: "Finance",
-		href: "/finance",
-		searchText: "financial management finance budgets funds revenue expenditures audit",
-		capabilities: ["workspace.finance_core"],
-	},
-	...FINANCE_MODULES.map<SearchItem>(module => ({
-		id: `page-finance-${module.slug}`,
-		type: "page",
-		title: module.title,
-		subtitle: "Financial Management Module",
-		href: `/finance/${module.slug}`,
-		searchText: `${module.title} ${module.description} ${module.sourceDocumentTypes.join(" ")} finance core`.toLowerCase(),
-		capabilities: [`module.finance_core.${module.slug}` as AppCapability],
-	})),
-]
-
-const ACCOUNTING_PAGE_ITEMS: SearchItem[] = [
-	{
-		id: "page-accounting",
-		type: "page",
-		title: "Quanby POS + Accounting",
-		subtitle: "BIR POS + Accounting Modules",
-		href: "/accounting",
-		searchText: `quanby bir pos accounting workspace ${ACCOUNTING_MODULES.map(module => module.shortTitle).join(" ")}`.toLowerCase(),
-		capabilities: ["sales.invoice_receipt", "accounting.general_ledger", "reports.bir"],
-	},
-	...ACCOUNTING_MODULES.map<SearchItem>(module => ({
-		id: `page-accounting-${module.slug}`,
-		type: "page",
-		title: module.title,
-		subtitle: module.category,
-		href: `/accounting/${module.slug}`,
-		searchText: `${module.title} ${module.shortTitle} ${module.description} ${module.capabilities.join(" ")} ${module.linkedPages.map(link => link.label).join(" ")}`.toLowerCase(),
-		capabilities: [module.accessCapability],
-	})),
-]
-
-const PAGE_ITEMS: SearchItem[] = [...STATIC_PAGE_ITEMS, ...SERVICE_PAGE_ITEMS, ...ACCOUNTING_PAGE_ITEMS]
-
-const RECORD_SOURCES: RecordSource[] = [
-	{ label: "Purchase Request", endpoint: "purchase-requests", pageHref: "/reports/pr", identityField: "prNo" },
-	{ label: "Requisition and Issue Slip", endpoint: "requisition-and-issue-slips", pageHref: "/reports/ris", identityField: "risNo" },
-	{ label: "Stock Card", endpoint: "stock-cards", pageHref: "/reports/stock-card", identityField: "stockNo" },
-	{ label: "Property Card", endpoint: "property-cards", pageHref: "/reports/property-card", identityField: "propertyNo" },
-	{ label: "Inspection and Acceptance Report", endpoint: "inspection-and-acceptance-reports", pageHref: "/reports/iar", identityField: "iarNo" },
-	{ label: "Inventory Custodian Slip", endpoint: "inventory-custodian-slips", pageHref: "/reports/ics", identityField: "icsNo" },
-	{ label: "Property Acknowledgement Receipt", endpoint: "property-acknowledgement-receipts", pageHref: "/reports/par", identityField: "parNo" },
-	{ label: "Report of Supplies and Materials Issued", endpoint: "report-of-supplies-and-materials-issued", pageHref: "/reports/rsmi", identityField: "rsmiNo" },
-	{ label: "Waste Material Report", endpoint: "waste-material-reports", pageHref: "/reports/wmr", identityField: "wmrNo" },
-	{ label: "Report of Lost, Stolen, Damaged or Destroyed Property", endpoint: "rlsddp-reports", pageHref: "/reports/rlsddp", identityField: "rlsddpNo" },
-	{ label: "Property Transfer Report", endpoint: "property-transfer-reports", pageHref: "/reports/ptr", identityField: "ptrNo" },
-	{ label: "Inventory and Inspection Report of Unserviceable Property", endpoint: "iirup-reports", pageHref: "/reports/iirup", identityField: "iirupNo" },
-	{ label: "Property, Plant and Equipment Ledger Card", endpoint: "ppelc-reports", pageHref: "/reports/ppelc", identityField: "ppelcNo" },
-	{ label: "Report on the Physical Count of PPE", endpoint: "rpcppe-reports", pageHref: "/reports/rpcppe", identityField: "rpcppeNo" },
-	{ label: "Semi-Expendable Property Card", endpoint: "spc-reports", pageHref: "/reports/spc", identityField: "spcNo" },
-	{ label: "Semi-Expendable Property Ledger Card", endpoint: "splc-reports", pageHref: "/reports/splc", identityField: "splcNo" },
-	{ label: "Registry of Semi-Expendable Property Issued", endpoint: "reg-spi-reports", pageHref: "/reports/regspi", identityField: "regspiNo" },
-	{ label: "Inventory Transfer Report", endpoint: "itr-reports", pageHref: "/reports/itr", identityField: "itrNo" },
-	{ label: "Receipt of Returned Semi-Expendable Property", endpoint: "rrsp-reports", pageHref: "/reports/rrsp", identityField: "rrspNo" },
-	{ label: "Report of Semi-Expendable Property Issued", endpoint: "rspi-reports", pageHref: "/reports/rspi", identityField: "rspiNo" },
-	{ label: "Report on the Physical Count of Semi-Expendable Property", endpoint: "rpcsp-reports", pageHref: "/reports/rpcsp", identityField: "rpcspNo" },
-	{ label: "Inventory and Inspection Report of Unserviceable Semi-Expendable Property", endpoint: "iirusp-reports", pageHref: "/reports/iirusp", identityField: "iiruspNo" },
-	{ label: "Financial Management", endpoint: "finance-fms", pageHref: "/finance", identityField: "referenceNo" },
-]
-
-function buildApiBase() {
-	const baseUrl = env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "")
-	const apiBase = /\/api$/i.test(baseUrl) ? baseUrl : `${baseUrl}/api`
-	const apiVersion = env.NEXT_PUBLIC_API_VERSION.replace(/^\/+|\/+$/g, "")
-	return `${apiBase}/${apiVersion}`
-}
-
-function rankResult(item: SearchItem, query: string) {
-	if (!query) return 1
+function rankResult(item: SidebarSearchItem, query: string) {
+	if (!query) return item.type === "group" ? 90 : item.type === "page" ? 80 : 0
 	const haystack = item.searchText
-	if (item.title.toLowerCase().startsWith(query)) return 100
-	if (haystack.startsWith(query)) return 80
-	if (haystack.includes(query)) return 60
+	if (item.title.toLowerCase().startsWith(query)) return 120
+	if (haystack.startsWith(query)) return 100
+	if (haystack.includes(query)) return 70
 	return 0
 }
 
-function normalizeRecord(source: RecordSource, row: unknown, index: number): SearchItem {
-	const asRecord = (row ?? {}) as Record<string, unknown>
-	const values = Object.values(asRecord)
-	const primary = asRecord[source.identityField] ?? asRecord.id ?? `Record ${index + 1}`
-	const status = typeof asRecord.status === "string" ? asRecord.status : "No status"
-	return {
-		id: `record-${source.endpoint}-${String(asRecord.id ?? index)}`,
-		type: "record",
-		title: `${source.label}: ${String(primary)}`,
-		subtitle: `Status: ${status}`,
-		href: source.pageHref,
-		searchText: `${source.label} ${values.map(value => String(value ?? "")).join(" ")}`.toLowerCase(),
+function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem[] {
+	const items: SidebarSearchItem[] = [
+		{
+			id: "sidebar-dashboard",
+			type: "page",
+			title: "Dashboard",
+			subtitle: "Workspace",
+			description: "Quanby system health, setup status, sales analytics, and dashboard overview.",
+			href: "/dashboard",
+			badge: "HOME",
+			searchText: "dashboard workspace home overview",
+			capabilities: ["workspace.dashboard"],
+		},
+	]
+
+	for (const [category, modules] of getAccountingModulesByCategory()) {
+		if (!sidebarGroupLabels.has(category)) continue
+
+		const visibleModules = modules.map(module => ({
+			module,
+			title: titleForSidebarModule(module.slug, module.shortTitle, primaryInvoiceTitle),
+		}))
+		const categoryCapabilities = visibleModules.map(({ module }) => module.accessCapability)
+
+		if (category === "Audit and Compliance") {
+			categoryCapabilities.push("module.accounting.business-intelligence-and-analytics")
+		}
+
+		items.push({
+			id: `sidebar-group-${getAccountingCategorySlug(category)}`,
+			type: "group",
+			title: category,
+			subtitle: "Sidebar Group",
+			description: `Open the ${category.toLowerCase()} module group.`,
+			href: `/accounting?category=${getAccountingCategorySlug(category)}`,
+			badge: "GROUP",
+			searchText:
+				`${category} sidebar group ${visibleModules.map(({ title, module }) => `${title} ${module.description}`).join(" ")}`.toLowerCase(),
+			capabilities: categoryCapabilities,
+		})
+
+		for (const { module, title } of visibleModules) {
+			items.push({
+				id: `sidebar-page-${module.slug}`,
+				type: "page",
+				title,
+				subtitle: category,
+				description: module.description,
+				href: `/accounting/${module.slug}`,
+				badge: module.prefix,
+				searchText:
+					`${title} ${module.title} ${module.shortTitle} ${module.prefix} ${category} ${module.description} ${module.capabilities.join(" ")}`.toLowerCase(),
+				capabilities: [module.accessCapability],
+			})
+		}
+
+		if (category === "Audit and Compliance") {
+			items.push({
+				id: "sidebar-page-bi-analytics",
+				type: "page",
+				title: "BI Analytics",
+				subtitle: "Audit and Compliance",
+				description:
+					"Business intelligence analytics for accounting controls and operating insight.",
+				href: "/accounting/bi-analytics",
+				badge: "BI",
+				searchText: "bi analytics business intelligence audit compliance accounting",
+				capabilities: ["module.accounting.business-intelligence-and-analytics"],
+			})
+		}
 	}
+
+	return items
+}
+
+function visibleTitleForModule(module: AccountingModuleDefinition, primaryInvoiceTitle: string) {
+	return titleForSidebarModule(module.slug, module.shortTitle, primaryInvoiceTitle)
+}
+
+function stringifyRecordValue(value: unknown): string {
+	if (value === null || value === undefined) return ""
+	if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+		return String(value)
+	}
+	if (Array.isArray(value)) return value.map(stringifyRecordValue).filter(Boolean).join(" ")
+	if (typeof value === "object") return Object.values(value).map(stringifyRecordValue).join(" ")
+	return ""
+}
+
+function recordDisplayTitle(sourceLabel: string, row: Record<string, unknown>, index: number) {
+	const primary =
+		row.referenceNo ??
+		row.customerNo ??
+		row.sku ??
+		row.code ??
+		row.terminalCode ??
+		row.id ??
+		`Record ${index + 1}`
+	return `${sourceLabel}: ${String(primary)}`
+}
+
+function recordDescription(row: Record<string, unknown>) {
+	const candidates = [
+		row.name,
+		row.customerName,
+		row.itemName,
+		row.description,
+		row.accountName,
+		row.notes,
+		row.status,
+	]
+	return candidates
+		.map(value => stringifyRecordValue(value).trim())
+		.filter(Boolean)
+		.slice(0, 2)
+		.join(" · ")
+}
+
+function normalizeDataRecord(
+	source: Pick<DataSource, "label" | "href" | "capabilities"> & { badge?: string },
+	row: AccountingModuleRecord | Record<string, unknown>,
+	index: number
+): SidebarSearchItem {
+	const record = row as Record<string, unknown>
+	const description = recordDescription(record)
+	const values = Object.values(record).map(stringifyRecordValue).join(" ")
+	return {
+		id: `data-${source.label}-${String(record.id ?? index)}`
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, "-"),
+		type: "data",
+		title: recordDisplayTitle(source.label, record, index),
+		subtitle: "Data",
+		description,
+		href: source.href,
+		badge: source.badge ?? "DATA",
+		searchText: `${source.label} ${values}`.toLowerCase(),
+		capabilities: source.capabilities,
+	}
+}
+
+function buildStaticDataItems(primaryInvoiceTitle: string): SidebarSearchItem[] {
+	return ACCOUNTING_MODULES.flatMap(module => {
+		const title = visibleTitleForModule(module, primaryInvoiceTitle)
+		return module.defaultRows.map((row, index) =>
+			normalizeDataRecord(
+				{
+					label: title,
+					href: `/accounting/${module.slug}`,
+					badge: module.prefix,
+					capabilities: [module.accessCapability],
+				},
+				row,
+				index
+			)
+		)
+	})
+}
+
+function extractRows(json: unknown): Record<string, unknown>[] {
+	if (Array.isArray(json))
+		return json.filter(row => row && typeof row === "object") as Record<string, unknown>[]
+	if (!json || typeof json !== "object") return []
+	const record = json as Record<string, unknown>
+	for (const key of ["records", "items", "data", "rows", "results"]) {
+		const value = record[key]
+		if (Array.isArray(value)) {
+			return value.filter(row => row && typeof row === "object") as Record<string, unknown>[]
+		}
+	}
+	return []
 }
 
 export function HeaderSearchCompactTrigger() {
@@ -194,14 +285,14 @@ export function HeaderSearchCompactTrigger() {
 					<button
 						type="button"
 						onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
-						className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border/70 bg-card text-muted-foreground transition-colors hover:text-foreground"
-						aria-label="Open search"
+						className="border-border/70 bg-card text-muted-foreground inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:border-[#cc0880]/50 hover:text-[#cc0880]"
+						aria-label="Open sidebar search"
 					/>
 				}
 			>
 				<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4" />
 			</TooltipTrigger>
-			<TooltipContent>Search</TooltipContent>
+			<TooltipContent>Search sidebar</TooltipContent>
 		</Tooltip>
 	)
 }
@@ -209,15 +300,15 @@ export function HeaderSearchCompactTrigger() {
 export function HeaderSearch() {
 	const router = useRouter()
 	const { data: session } = authClient.useSession()
-	const currentRole = extractAppRole(session?.user)
+	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [open, setOpen] = useState(false)
 	const [query, setQuery] = useState("")
-	const [records, setRecords] = useState<SearchItem[]>([])
-	const [files, setFiles] = useState<SearchItem[]>([])
-	const [loadingRecords, setLoadingRecords] = useState(false)
-	const [loadingFiles, setLoadingFiles] = useState(false)
-	const [didHydrateRecords, setDidHydrateRecords] = useState(false)
-	const recordResultsCache = useRef(new Map<string, SearchItem[]>())
+	const [liveDataItems, setLiveDataItems] = useState<SidebarSearchItem[]>([])
+	const [isLoadingData, setIsLoadingData] = useState(false)
+	const [didLoadData, setDidLoadData] = useState(false)
+	const [primaryInvoiceTitle, setPrimaryInvoiceTitle] = useState(
+		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
+	)
 
 	useEffect(() => {
 		const handleOpen = () => setOpen(true)
@@ -236,119 +327,91 @@ export function HeaderSearch() {
 	}, [])
 
 	useEffect(() => {
-		if (!open || didHydrateRecords) return
+		if (!open || didLoadData) return
 		let cancelled = false
 
-		async function loadRecords() {
-			setLoadingRecords(true)
+		async function loadLiveData() {
+			setIsLoadingData(true)
 			try {
-				const apiBase = buildApiBase()
-				const data = await Promise.all(
-					RECORD_SOURCES.map(async source => {
+				const loaded = await Promise.all(
+					LIVE_DATA_SOURCES.filter(
+						source =>
+							canAccessAnyCapability(currentRole, source.capabilities) &&
+							canAccessRouteUrl(currentRole, source.href)
+					).map(async source => {
 						try {
-							const response = await fetch(`${apiBase}/${source.endpoint}`, { credentials: "include", cache: "no-store" })
+							const response = await fetch(`/api/v1/${source.endpoint}`, { cache: "no-store" })
 							if (!response.ok) return []
 							const json = (await response.json()) as unknown
-							if (!Array.isArray(json)) return []
-							return json.map((row, index) => normalizeRecord(source, row, index))
+							return extractRows(json).map((row, index) => normalizeDataRecord(source, row, index))
 						} catch {
 							return []
 						}
-					}),
+					})
 				)
 				if (!cancelled) {
-					setRecords(data.flat())
-					setDidHydrateRecords(true)
+					setLiveDataItems(loaded.flat())
+					setDidLoadData(true)
 				}
 			} finally {
-				if (!cancelled) setLoadingRecords(false)
+				if (!cancelled) setIsLoadingData(false)
 			}
 		}
 
-		void loadRecords()
+		void loadLiveData()
 
 		return () => {
 			cancelled = true
 		}
-	}, [open, didHydrateRecords])
+	}, [currentRole, didLoadData, open])
 
 	useEffect(() => {
-		const trimmed = query.trim()
-		if (!open || trimmed.length < 2) {
-			setFiles([])
-			return
-		}
-
 		let cancelled = false
-		const timer = window.setTimeout(async () => {
-			setLoadingFiles(true)
-			try {
-				const response = await fetch(`/api/search/files?q=${encodeURIComponent(trimmed)}`, { cache: "no-store" })
-				if (!response.ok) {
-					if (!cancelled) setFiles([])
-					return
-				}
-				const body = (await response.json()) as { items?: FileSearchResult[] }
-				const normalized = (body.items ?? []).map(item => ({
-					id: `file-${item.id}`,
-					type: "file" as const,
-					title: item.name,
-					subtitle: item.excerpt,
-					href: item.url,
-					searchText: `${item.name} ${item.excerpt}`.toLowerCase(),
-				}))
-				if (!cancelled) setFiles(normalized.slice(0, 8))
-			} finally {
-				if (!cancelled) setLoadingFiles(false)
-			}
-		}, 160)
-
+		fetch("/api/setup/issuing-scope", { cache: "no-store" })
+			.then(response => (response.ok ? response.json() : null))
+			.then((data: { documentTitle?: string } | null) => {
+				if (!cancelled && data?.documentTitle) setPrimaryInvoiceTitle(data.documentTitle)
+			})
+			.catch(() => {
+				if (!cancelled) setPrimaryInvoiceTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
+			})
 		return () => {
 			cancelled = true
-			window.clearTimeout(timer)
 		}
-	}, [open, query])
+	}, [])
 
 	const normalizedQuery = query.trim().toLowerCase()
-	const availablePageItems = useMemo(
+	const availableItems = useMemo(
 		() =>
-			PAGE_ITEMS.filter(item => {
-				if (item.capabilities?.length) {
-					return canAccessAnyCapability(currentRole, item.capabilities)
+			[
+				...buildSidebarSearchItems(primaryInvoiceTitle),
+				...buildStaticDataItems(primaryInvoiceTitle),
+				...liveDataItems,
+			].filter(item => {
+				if (item.capabilities?.length && !canAccessAnyCapability(currentRole, item.capabilities)) {
+					return false
 				}
-				if (item.href) {
-					return canAccessRouteUrl(currentRole, item.href)
-				}
-				return true
+				return canAccessRouteUrl(currentRole, item.href.split("?")[0] ?? item.href)
 			}),
-		[currentRole],
+		[currentRole, liveDataItems, primaryInvoiceTitle]
 	)
 
-	const pageResults = useMemo(() => {
-		const sorted = availablePageItems
-			.map(item => ({ item, rank: rankResult(item, normalizedQuery) }))
-			.filter(entry => (normalizedQuery ? entry.rank > 0 : true))
-			.sort((a, b) => b.rank - a.rank)
-			.slice(0, 8)
-			.map(entry => entry.item)
-		return sorted
-	}, [availablePageItems, normalizedQuery])
-
-	const recordResults = useMemo(() => {
-		if (!normalizedQuery) return []
-		const cached = recordResultsCache.current.get(normalizedQuery)
-		if (cached) return cached
-		const ranked = records
-			.map(item => ({ item, rank: rankResult(item, normalizedQuery) }))
-			.filter(entry => entry.rank > 0)
-			.sort((a, b) => b.rank - a.rank)
-			.slice(0, 12)
-			.map(entry => entry.item)
-		recordResultsCache.current.set(normalizedQuery, ranked)
-		return ranked
-	}, [records, normalizedQuery])
-
-	const isLoading = loadingRecords || loadingFiles
+	const results = useMemo(
+		() =>
+			availableItems
+				.map(item => ({ item, rank: rankResult(item, normalizedQuery) }))
+				.filter(entry => (normalizedQuery ? entry.rank > 0 : entry.item.type !== "data"))
+				.sort((a, b) => {
+					if (b.rank !== a.rank) return b.rank - a.rank
+					if (a.item.type !== b.item.type) return a.item.type === "group" ? -1 : 1
+					return a.item.title.localeCompare(b.item.title)
+				})
+				.slice(0, 32)
+				.map(entry => entry.item),
+		[availableItems, normalizedQuery]
+	)
+	const sidebarResults = results.filter(item => item.type !== "data")
+	const dataResults = results.filter(item => item.type === "data")
 
 	return (
 		<>
@@ -356,11 +419,13 @@ export function HeaderSearch() {
 				<button
 					type="button"
 					onClick={() => setOpen(true)}
-					className="group flex h-9 w-full max-w-md items-center gap-2 rounded-full border border-border/70 bg-card/80 px-3 text-sm text-muted-foreground shadow-sm transition-all duration-200 hover:bg-card hover:text-foreground"
+					className="group border-border/70 bg-card/90 text-muted-foreground hover:bg-card hover:text-foreground flex h-10 w-full max-w-xl items-center gap-3 rounded-full border px-3.5 text-sm shadow-sm transition-all duration-200 hover:border-[#cc0880]/40 hover:shadow-md"
 				>
-					<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4 shrink-0 text-muted-foreground/85" />
-					<span className="truncate">Search pages, records, files...</span>
-					<span className="ml-auto rounded-md border border-border/80 bg-background/75 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+					<span className="inline-flex size-7 items-center justify-center rounded-full bg-[#cc0880]/10 text-[#cc0880] transition-colors group-hover:bg-[#cc0880] group-hover:text-white">
+						<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4 shrink-0" />
+					</span>
+					<span className="truncate">Search pages and data...</span>
+					<span className="border-border/80 bg-background/75 text-muted-foreground ml-auto rounded-md border px-2 py-0.5 text-[11px] font-medium">
 						⌘K
 					</span>
 				</button>
@@ -369,8 +434,8 @@ export function HeaderSearch() {
 			<button
 				type="button"
 				onClick={() => setOpen(true)}
-				className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-card/85 text-muted-foreground"
-				aria-label="Open global search"
+				className="border-border/70 bg-card/85 text-muted-foreground inline-flex h-9 w-9 items-center justify-center rounded-full border hover:border-[#cc0880]/50 hover:text-[#cc0880] md:hidden"
+				aria-label="Open sidebar search"
 			>
 				<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4" />
 			</button>
@@ -381,87 +446,94 @@ export function HeaderSearch() {
 					setOpen(value)
 					if (!value) setQuery("")
 				}}
-				title="Global Search"
-				description="Search pages, records, and files."
-				className="max-w-3xl overflow-hidden border border-border/80 bg-card/98 p-0 shadow-2xl"
+				title="Workspace Search"
+				description="Search sidebar pages and accounting data."
+				className="border-border/80 bg-card max-w-2xl overflow-hidden border p-0 shadow-2xl"
 				showCloseButton
 			>
-				<Command shouldFilter={false} className="rounded-none p-0">
-					<div className="border-b border-border/70 px-2 py-2">
+				<Command shouldFilter={false} className="rounded-none bg-transparent p-0">
+					<div className="border-border/70 bg-background/70 border-b px-3 py-3">
 						<CommandInput
 							value={query}
 							onValueChange={setQuery}
-							placeholder="Search anything: pages, records, files..."
+							placeholder="Search pages, IDs, references, customers, products..."
 						/>
 					</div>
-					<CommandList className="max-h-[66vh] space-y-2.5 p-3">
-						{isLoading && <div className="px-2 py-2 text-xs text-muted-foreground">Searching...</div>}
-						<CommandEmpty>No results found.</CommandEmpty>
+					<CommandList className="max-h-[66vh] p-3">
+						{isLoadingData ? (
+							<div className="text-muted-foreground px-2 pb-2 text-xs">Loading data...</div>
+						) : null}
+						<CommandEmpty>No page or data found.</CommandEmpty>
 
-						{pageResults.length > 0 && (
-							<CommandGroup heading="Pages" className="space-y-1">
-								{pageResults.map(item => (
+						{sidebarResults.length > 0 ? (
+							<CommandGroup heading="Sidebar" className="space-y-1.5">
+								{sidebarResults.map(item => (
 									<CommandItem
 										key={item.id}
-										value={`${item.title} ${item.subtitle ?? ""}`}
-										className="mb-2 items-start rounded-lg border border-border/70 bg-muted/25 px-3 py-3 data-[selected=true]:border-primary/35 data-[selected=true]:bg-primary/12"
+										value={`${item.title} ${item.subtitle} ${item.description ?? ""}`}
+										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm data-[selected=true]:border-[#cc0880]/40 data-[selected=true]:bg-[#cc0880]/10"
 										onSelect={() => {
-											if (item.href) router.push(item.href as Route)
+											router.push(item.href as Route)
 											setOpen(false)
 										}}
 									>
+										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#00167a]/10 text-[11px] font-bold text-[#00167a]">
+											{item.badge}
+										</span>
 										<div className="flex min-w-0 flex-1 flex-col">
-											<span className="truncate font-medium">{item.title}</span>
-											{item.subtitle ? <span className="mt-0.5 text-xs text-muted-foreground">{item.subtitle}</span> : null}
+											<div className="flex items-center gap-2">
+												<span className="truncate font-semibold">{item.title}</span>
+												<span className="border-border/70 text-muted-foreground rounded-full border px-2 py-0.5 text-[10px] font-medium">
+													{item.subtitle}
+												</span>
+											</div>
+											{item.description ? (
+												<span className="text-muted-foreground mt-1 line-clamp-2 text-xs leading-5">
+													{item.description}
+												</span>
+											) : null}
 										</div>
-										<CommandShortcut>Page</CommandShortcut>
+										<CommandShortcut className="tracking-normal">
+											{item.type === "group" ? "Group" : "Page"}
+										</CommandShortcut>
 									</CommandItem>
 								))}
 							</CommandGroup>
-						)}
+						) : null}
 
-						{recordResults.length > 0 && (
-							<CommandGroup heading="Records" className="space-y-1">
-								{recordResults.map(item => (
+						{dataResults.length > 0 ? (
+							<CommandGroup heading="Data" className="space-y-1.5">
+								{dataResults.map(item => (
 									<CommandItem
 										key={item.id}
-										value={`${item.title} ${item.subtitle ?? ""}`}
-										className="mb-2 items-start rounded-lg border border-border/70 bg-muted/25 px-3 py-3 data-[selected=true]:border-primary/35 data-[selected=true]:bg-primary/12"
+										value={`${item.title} ${item.subtitle} ${item.description ?? ""}`}
+										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm data-[selected=true]:border-[#cc0880]/40 data-[selected=true]:bg-[#cc0880]/10"
 										onSelect={() => {
-											if (item.href) router.push(item.href as Route)
+											router.push(item.href as Route)
 											setOpen(false)
 										}}
 									>
+										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#cc0880]/10 text-[11px] font-bold text-[#cc0880]">
+											{item.badge}
+										</span>
 										<div className="flex min-w-0 flex-1 flex-col">
-											<span className="truncate font-medium">{item.title}</span>
-											{item.subtitle ? <span className="mt-0.5 text-xs text-muted-foreground">{item.subtitle}</span> : null}
+											<div className="flex items-center gap-2">
+												<span className="truncate font-semibold">{item.title}</span>
+												<span className="border-border/70 text-muted-foreground rounded-full border px-2 py-0.5 text-[10px] font-medium">
+													Record
+												</span>
+											</div>
+											{item.description ? (
+												<span className="text-muted-foreground mt-1 line-clamp-2 text-xs leading-5">
+													{item.description}
+												</span>
+											) : null}
 										</div>
-										<CommandShortcut>Record</CommandShortcut>
+										<CommandShortcut className="tracking-normal">Data</CommandShortcut>
 									</CommandItem>
 								))}
 							</CommandGroup>
-						)}
-
-						{files.length > 0 && (
-							<CommandGroup heading="Files" className="space-y-1">
-								{files.map(item => (
-									<CommandItem
-										key={item.id}
-										value={`${item.title} ${item.subtitle ?? ""}`}
-										className="mb-2 items-start rounded-lg border border-border/70 bg-muted/25 px-3 py-3 data-[selected=true]:border-primary/35 data-[selected=true]:bg-primary/12"
-										onSelect={() => {
-											if (item.href) window.open(item.href, "_blank", "noopener,noreferrer")
-										}}
-									>
-										<div className="flex min-w-0 flex-1 flex-col">
-											<span className="truncate font-medium">{item.title}</span>
-											{item.subtitle ? <span className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{item.subtitle}</span> : null}
-										</div>
-										<CommandShortcut>File</CommandShortcut>
-									</CommandItem>
-								))}
-							</CommandGroup>
-						)}
+						) : null}
 					</CommandList>
 				</Command>
 			</CommandDialog>

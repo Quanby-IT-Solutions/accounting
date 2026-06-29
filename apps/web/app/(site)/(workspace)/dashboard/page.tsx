@@ -149,11 +149,11 @@ function QuanbyDashboard({
 	const dashboardChartConfig = {
 		sales: {
 			label: "Sales",
-			color: "hsl(198 93% 60%)",
+			color: "#cc0880",
 		},
 		collections: {
 			label: "Collections",
-			color: "hsl(161 84% 39%)",
+			color: "#00167a",
 		},
 	} satisfies ChartConfig
 	const dashboardChartData = [
@@ -212,64 +212,81 @@ function QuanbyDashboard({
 					{analyticsCards.map((card, index) => (
 						<div
 							key={card.label}
-							className="dashboard-login-card border-border/80 bg-card rounded-lg border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="dashboard-login-card border-border/80 bg-card rounded-xl border bg-gradient-to-br from-white via-white to-slate-50/80 p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 							style={{ animationDelay: `${index * 70}ms` }}
 						>
-							<div className="flex items-start justify-between gap-3">
-								<div>
-									<div className="text-muted-foreground text-sm">{card.label}</div>
-									<div className="mt-2 text-3xl font-semibold tracking-tight">{card.value}</div>
+							<div className="flex min-h-32 flex-col justify-between gap-5">
+								<div className="flex items-start justify-between gap-3">
+									<div className="min-w-0">
+										<div className="text-muted-foreground text-sm font-medium">{card.label}</div>
+										<div className="mt-3 text-4xl leading-none font-semibold tracking-tight">
+											{card.value}
+										</div>
+									</div>
+									<div className="border-primary/15 bg-primary/[0.08] text-primary rounded-xl border p-2.5">
+										<HugeiconsIcon icon={card.icon} className="size-5" />
+									</div>
 								</div>
-								<div className="bg-primary/10 text-primary rounded-md p-2">
-									<HugeiconsIcon icon={card.icon} className="size-5" />
+								<div>
+									<div className="font-medium">Steady performance</div>
+									<div className="text-muted-foreground mt-1 text-sm">{card.helper}</div>
 								</div>
 							</div>
-							<div className="text-muted-foreground mt-3 text-xs">{card.helper}</div>
 						</div>
 					))}
 				</div>
 
-				<div className="grid gap-4 xl:grid-cols-3">
-					<div className="border-border/80 from-card to-muted/30 rounded-lg border bg-gradient-to-br p-4 shadow-sm xl:col-span-2">
+				<div className="grid items-stretch gap-4 xl:grid-cols-3">
+					<div className="border-border/80 bg-card flex min-h-[520px] flex-col rounded-xl border bg-gradient-to-br from-white via-white to-slate-50/80 p-6 shadow-sm xl:col-span-2">
 						<div className="flex flex-wrap items-start justify-between gap-3">
 							<div>
-								<div className="font-semibold">Sales Analytics</div>
+								<div className="text-lg font-semibold">Sales Analytics</div>
 								<div className="text-muted-foreground text-sm">
 									Monthly invoice and collection movement.
 								</div>
 							</div>
 							<Badge variant="secondary">{periodLabel}</Badge>
 						</div>
-						<ChartContainer config={dashboardChartConfig} className="mt-4 h-72 w-full">
+						<ChartContainer config={dashboardChartConfig} className="mt-6 min-h-0 w-full flex-1">
 							<AreaChart
 								accessibilityLayer
 								data={dashboardChartData}
-								margin={{ left: 12, right: 12, top: 8 }}
+								margin={{ left: 12, right: 12, top: 18, bottom: 8 }}
 							>
 								<CartesianGrid vertical={false} />
 								<XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
 								<ChartTooltip cursor={false} content={<ChartTooltipContent indicator="dot" />} />
+								<defs>
+									<linearGradient id="salesGradient" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="5%" stopColor="#cc0880" stopOpacity={0.34} />
+										<stop offset="95%" stopColor="#cc0880" stopOpacity={0.04} />
+									</linearGradient>
+									<linearGradient id="collectionsGradient" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="5%" stopColor="#00167a" stopOpacity={0.34} />
+										<stop offset="95%" stopColor="#00167a" stopOpacity={0.05} />
+									</linearGradient>
+								</defs>
 								<Area
 									dataKey="sales"
 									type="natural"
-									fill="var(--color-sales)"
-									fillOpacity={0.22}
+									fill="url(#salesGradient)"
+									fillOpacity={1}
 									stroke="var(--color-sales)"
-									strokeWidth={2}
+									strokeWidth={2.5}
 								/>
 								<Area
 									dataKey="collections"
 									type="natural"
-									fill="var(--color-collections)"
-									fillOpacity={0.18}
+									fill="url(#collectionsGradient)"
+									fillOpacity={1}
 									stroke="var(--color-collections)"
-									strokeWidth={2}
+									strokeWidth={2.5}
 								/>
 							</AreaChart>
 						</ChartContainer>
 					</div>
 
-					<div className="border-border/80 from-card to-muted/30 rounded-lg border bg-gradient-to-br p-4 shadow-sm">
+					<div className="border-border/80 from-card to-muted/30 rounded-xl border bg-gradient-to-br p-4 shadow-sm">
 						<div className="flex items-start justify-between gap-3">
 							<div>
 								<div className="font-semibold">Date & Period</div>
