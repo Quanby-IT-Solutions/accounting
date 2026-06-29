@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres"
 
 import { schema } from "./schema.js"
@@ -7,6 +9,68 @@ import { schema } from "./schema.js"
  */
 export type DBClient = NodePgDatabase<typeof schema>
 
+const DATABASE_ENV_KEYS = [
+	"DATABASE_URL",
+	"POSTGRES_URL",
+	"POSTGRES_PRISMA_URL",
+	"POSTGRES_URL_NON_POOLING",
+	"SUPABASE_DATABASE_URL",
+] as const
+
+function parseDotEnvValue(line: string, key: string) {
+	const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/)
+	if (!match || match[1] !== key) return null
+
+	let value = match[2] ?? ""
+	const commentIndex = value.search(/\s+#/)
+	if (commentIndex >= 0) value = value.slice(0, commentIndex)
+
+	value = value.trim()
+	if (
+		(value.startsWith('"') && value.endsWith('"')) ||
+		(value.startsWith("'") && value.endsWith("'"))
+	) {
+		value = value.slice(1, -1)
+	}
+
+	return value.trim() || null
+}
+
+function readDatabaseUrlFromEnvFiles() {
+	const candidates = [
+		resolve(process.cwd(), ".env"),
+		resolve(process.cwd(), "apps/web/.env"),
+		resolve(process.cwd(), "apps/backend/.env"),
+		resolve(process.cwd(), "packages/db/.env"),
+		resolve(process.cwd(), "../../packages/db/.env"),
+	]
+
+	for (const filePath of candidates) {
+		if (!existsSync(filePath)) continue
+
+		const lines = readFileSync(filePath, "utf8").split(/\r?\n/)
+		for (const key of DATABASE_ENV_KEYS) {
+			for (const line of lines) {
+				const value = parseDotEnvValue(line, key)
+				if (value) return value
+			}
+		}
+	}
+
+	return null
+}
+
+function resolveDatabaseUrl(connectionString?: string) {
+	if (connectionString?.trim()) return connectionString.trim()
+
+	for (const key of DATABASE_ENV_KEYS) {
+		const value = process.env[key]
+		if (value?.trim()) return value.trim()
+	}
+
+	return readDatabaseUrlFromEnvFiles()
+}
+
 /**
  * Creates a Drizzle ORM client with the configured schema
  *
@@ -15,9 +79,11 @@ export type DBClient = NodePgDatabase<typeof schema>
  * @throws Error if connection string is not provided and DATABASE_URL is not set
  */
 export function createDBClient(connectionString?: string): DBClient {
-	const rawConnString = connectionString ?? process.env.DATABASE_URL
+	const rawConnString = resolveDatabaseUrl(connectionString)
 	if (!rawConnString) {
-		throw new Error("DATABASE_URL environment variable is not set")
+		throw new Error(
+			`Database connection URL is not set. Configure one of: ${DATABASE_ENV_KEYS.join(", ")}.`
+		)
 	}
 
 	// Handle malformed credential pattern where password starts with `@`
