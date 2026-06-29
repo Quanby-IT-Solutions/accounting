@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common"
 
 import { AccountingEngineModule } from "./accounting-engine/accounting-engine.module"
+import { AccountsPayableApModule } from "./accounts-payable-ap/accounts-payable-ap.module"
 import { AccountsReceivableModule } from "./accounts-receivable/accounts-receivable.module"
 import { BiAnalyticsModule } from "./bi-analytics/bi-analytics.module"
 import { BillingCollectionsModule } from "./billing-collections/billing-collections.module"
@@ -11,18 +12,18 @@ import { GeneralLedgerModule } from "./general-ledger/general-ledger.module"
 import { HealthModule } from "./health/health.module"
 import { NotificationsModule } from "./notifications/notifications.module"
 import { PaymentsModule } from "./payments/payments.module"
-import { RefundTransactionsModule } from "./refund-transactions/refund-transactions.module"
 import { ReconciliationModule } from "./reconciliation/reconciliation.module"
-import { SalesReturnsModule } from "./sales-returns/sales-returns.module"
+import { RefundTransactionsModule } from "./refund-transactions/refund-transactions.module"
 import { SalesInvoiceOfficialReceiptModule } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.module"
+import { SalesReturnsModule } from "./sales-returns/sales-returns.module"
 import { SecurityEventsModule } from "./security-events/security-events.module"
+import { SetupModule } from "./setup/setup.module"
 import { TaxManagementModule } from "./tax-management/tax-management.module"
 import { TreasuryModule } from "./treasury/treasury.module"
 import { TrialBalanceModule } from "./trial-balance/trial-balance.module"
 import { VoidTransactionsModule } from "./void-transactions/void-transactions.module"
 import { XReadingsModule } from "./x-readings/x-readings.module"
 import { ZReadingsModule } from "./z-readings/z-readings.module"
-import { AccountsPayableApModule } from "./accounts-payable-ap/accounts-payable-ap.module"
 
 @Module({
 	imports: [
@@ -42,6 +43,7 @@ import { AccountsPayableApModule } from "./accounts-payable-ap/accounts-payable-
 		ZReadingsModule,
 		AccountsPayableApModule,
 		SecurityEventsModule,
+		SetupModule,
 		SalesInvoiceOfficialReceiptModule,
 		DiscountsModule,
 		TaxManagementModule,
