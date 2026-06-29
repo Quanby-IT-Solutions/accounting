@@ -1,27 +1,25 @@
 "use client"
 
 import { useState } from "react"
-import Image from "next/image"
 import { useForm } from "@tanstack/react-form"
+import { toast } from "sonner"
 
 import { Button } from "@/core/components/ui/button"
-import { Card, CardContent } from "@/core/components/ui/card"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
+import { authClient } from "@/services/better-auth/auth-client"
+import { getReadableErrorMessage } from "@/services/tanstack-query/mutation-toast"
 import { PasswordInput } from "@/features/auth/components/password-input"
+import { AppleIcon, GoogleIcon } from "@/features/auth/components/social-icons"
 
 import { useLoginMutation } from "../api/login.hooks"
 import { LoginSchema } from "../api/login.schema"
 import { ForgotPasswordModal } from "./forgot-password-modal"
 
-const QUICK_LOGIN_ACCOUNTS = [
-	{
-		label: "Super Administrator",
-		name: "Quanby Admin",
-		email: "admin@quanby.com",
-	},
-]
+const DEMO_ACCOUNT = {
+	email: "admin@quanby.com",
+}
 
 export function LoginForm({ className, ...props }: React.ComponentProps<"div">) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
@@ -31,6 +29,19 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 		try {
 			await login({ email, password: "password123" })
 		} catch {}
+	}
+
+	async function handleGoogleClick() {
+		const loadingId = toast.loading("Redirecting to Google sign in...")
+		try {
+			await authClient.signIn.social({ provider: "google" })
+		} catch (socialError) {
+			toast.error(getReadableErrorMessage(socialError, "Google sign in failed."), {
+				id: loadingId,
+			})
+			return
+		}
+		toast.success("Opening Google sign in...", { id: loadingId })
 	}
 
 	const form = useForm({
@@ -47,154 +58,156 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 	})
 
 	return (
-		<div className={cn("flex flex-col gap-6", className)} {...props}>
-			<Card className="border-border/70 bg-card/85 overflow-hidden rounded-3xl p-0 shadow-2xl shadow-slate-900/10 backdrop-blur-2xl">
-				<CardContent className="p-0">
-					<form
-						className="flex items-center p-7 sm:p-9"
-						onSubmit={e => {
-							e.preventDefault()
-							form.handleSubmit()
-						}}
-						onKeyDown={e => {
-							if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-								e.preventDefault()
-								form.handleSubmit()
-							}
-						}}
-					>
-						<FieldGroup className="w-full space-y-5">
-							<div className="mb-1 flex flex-col items-center gap-4 text-center">
-								<div className="border-border/70 bg-background rounded-2xl border p-3 shadow-sm">
-									<Image src="/quanby.png" alt="Quanby" width={48} height={48} priority />
-								</div>
-								<div className="space-y-1">
-									<h1 className="text-foreground text-2xl font-semibold tracking-normal">
-										Welcome back
-									</h1>
-									<p className="text-primary/90 text-sm font-medium">
-										Quanby POS + Accounting v1.0.0
-									</p>
-									<p className="text-muted-foreground text-xs">
-										Online/offline status is shown per POS terminal.
-									</p>
-								</div>
-							</div>
+		<div className={cn("flex flex-col", className)} {...props}>
+			<form
+				className="mx-auto w-full max-w-[310px]"
+				onSubmit={e => {
+					e.preventDefault()
+					form.handleSubmit()
+				}}
+				onKeyDown={e => {
+					if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+						e.preventDefault()
+						form.handleSubmit()
+					}
+				}}
+			>
+				<FieldGroup className="w-full space-y-3">
+					<div className="mb-5 text-center">
+						<h1 className="text-foreground text-[1.55rem] leading-tight font-black tracking-normal">
+							Welcome back, Accountant!
+						</h1>
+						<p className="text-muted-foreground mt-2 text-[11px] font-medium">
+							Good to see you again. Sign in to continue.
+						</p>
+					</div>
 
-							{isError && (
-								<div className="border-destructive/30 bg-destructive/10 text-destructive rounded-lg border p-3 text-sm">
-									{error instanceof Error ? error.message : "An unexpected error occurred"}
-								</div>
-							)}
+					<div className="grid gap-2">
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => void handleGoogleClick()}
+							disabled={isPending}
+							className="bg-muted text-foreground hover:bg-accent h-9 rounded-lg border-0 text-[12px] font-semibold shadow-none"
+						>
+							<GoogleIcon />
+							Log in with Google
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => toast.info("Apple sign in is not configured yet.")}
+							disabled={isPending}
+							className="bg-muted text-foreground hover:bg-accent h-9 rounded-lg border-0 text-[12px] font-semibold shadow-none"
+						>
+							<AppleIcon />
+							Log in with Apple
+						</Button>
+					</div>
 
-							<form.Field
-								name="email"
-								children={field => {
-									const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
-									return (
-										<Field data-invalid={isInvalid}>
-											<FieldLabel htmlFor={field.name}>Email Address</FieldLabel>
-											<Input
-												id={field.name}
-												name={field.name}
-												type="email"
-												value={field.state.value}
-												onBlur={field.handleBlur}
-												onChange={e => field.handleChange(e.target.value)}
-												aria-invalid={isInvalid}
-												placeholder="name@company.com"
-												autoComplete="email"
-												required
-												disabled={isPending}
-												className="bg-background h-11 rounded-xl"
-											/>
-											{isInvalid && <FieldError errors={field.state.meta.errors} />}
-										</Field>
-									)
-								}}
-							/>
-							<>
-								<form.Field
-									name="password"
-									children={field => {
-										const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
-										return (
-											<Field data-invalid={isInvalid}>
-												<div className="flex items-center">
-													<FieldLabel htmlFor={field.name}>Password</FieldLabel>
-													<Button
-														type="button"
-														size="sm"
-														variant="link"
-														onClick={() => setForgotPasswordOpen(true)}
-														className="text-muted-foreground hover:text-foreground ml-auto h-auto px-0"
-													>
-														Forgot password?
-													</Button>
-												</div>
-												<PasswordInput
-													id={field.name}
-													name={field.name}
-													value={field.state.value}
-													onBlur={field.handleBlur}
-													onChange={e => field.handleChange(e.target.value)}
-													aria-invalid={isInvalid}
-													required
-													autoComplete="current-password"
-													disabled={isPending}
-													className="bg-background h-11 rounded-xl"
-												/>
-												{isInvalid && <FieldError errors={field.state.meta.errors} />}
-											</Field>
-										)
-									}}
-								/>
+					<div className="flex items-center gap-3 py-1">
+						<div className="bg-border h-px flex-1" />
+						<span className="text-muted-foreground text-[10px] font-semibold tracking-wide uppercase">
+							or
+						</span>
+						<div className="bg-border h-px flex-1" />
+					</div>
 
-								<Field>
-									<Button
-										type="submit"
+					{isError && (
+						<div className="border-destructive/30 bg-destructive/10 text-destructive rounded-lg border p-3 text-xs">
+							{error instanceof Error ? error.message : "An unexpected error occurred"}
+						</div>
+					)}
+
+					<form.Field
+						name="email"
+						children={field => {
+							const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
+							return (
+								<Field data-invalid={isInvalid}>
+									<FieldLabel className="sr-only" htmlFor={field.name}>
+										Email Address
+									</FieldLabel>
+									<Input
+										id={field.name}
+										name={field.name}
+										type="email"
+										value={field.state.value}
+										onBlur={field.handleBlur}
+										onChange={e => field.handleChange(e.target.value)}
+										aria-invalid={isInvalid}
+										placeholder="Email"
+										autoComplete="email"
+										required
 										disabled={isPending}
-										size="lg"
-										className="h-11 w-full rounded-full font-medium hover:cursor-pointer"
-									>
-										{isPending ? "Signing in..." : "Login"}
-									</Button>
-									<p className="text-muted-foreground mt-3 text-center text-xs">
-										Shortcut: <kbd className="rounded border px-1">Ctrl</kbd> +{" "}
-										<kbd className="rounded border px-1">Enter</kbd> (or{" "}
-										<kbd className="rounded border px-1">⌘</kbd> +{" "}
-										<kbd className="rounded border px-1">Enter</kbd> on Mac)
-									</p>
+										className="border-input bg-background placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-ring/20 h-10 rounded-lg px-4 text-[12px] shadow-none"
+									/>
+									{isInvalid && <FieldError errors={field.state.meta.errors} />}
 								</Field>
-								<Field>
-									<div className="space-y-2">
-										<p className="text-muted-foreground text-xs">Quick login (seeded users)</p>
-										<div className="grid gap-2">
-											{QUICK_LOGIN_ACCOUNTS.map(account => (
-												<Button
-													key={account.email}
-													type="button"
-													variant="outline"
-													disabled={isPending}
-													onClick={() => void quickLogin(account.email)}
-													className="border-border/80 bg-background hover:bg-muted/60 h-auto rounded-2xl px-4 py-3 text-left"
-												>
-													<span className="flex w-full items-center justify-between gap-3">
-														<span className="font-medium">{account.label}</span>
-														<span className="text-muted-foreground text-[11px] font-normal">
-															{account.name}
-														</span>
-													</span>
-												</Button>
-											))}
-										</div>
-									</div>
+							)
+						}}
+					/>
+
+					<form.Field
+						name="password"
+						children={field => {
+							const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
+							return (
+								<Field data-invalid={isInvalid}>
+									<FieldLabel className="sr-only" htmlFor={field.name}>
+										Password
+									</FieldLabel>
+									<PasswordInput
+										id={field.name}
+										name={field.name}
+										value={field.state.value}
+										onBlur={field.handleBlur}
+										onChange={e => field.handleChange(e.target.value)}
+										aria-invalid={isInvalid}
+										required
+										autoComplete="current-password"
+										disabled={isPending}
+										placeholder="Password"
+										className="border-input bg-background placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-ring/20 h-10 rounded-lg px-4 text-[12px] shadow-none"
+									/>
+									{isInvalid && <FieldError errors={field.state.meta.errors} />}
 								</Field>
-							</>
-						</FieldGroup>
-					</form>
-				</CardContent>
-			</Card>
+							)
+						}}
+					/>
+
+					<Field>
+						<Button
+							type="submit"
+							disabled={isPending}
+							size="lg"
+							className="h-10 w-full rounded-lg text-[12px] font-semibold hover:cursor-pointer"
+						>
+							{isPending ? "Signing in..." : "Login"}
+						</Button>
+						<div className="text-muted-foreground mt-3 flex items-center justify-center gap-1 text-[11px]">
+							<Button
+								type="button"
+								variant="link"
+								onClick={() => setForgotPasswordOpen(true)}
+								className="text-muted-foreground hover:text-foreground h-auto p-0 text-[11px] font-medium"
+							>
+								Forgot password?
+							</Button>
+							<span>or</span>
+							<Button
+								type="button"
+								variant="link"
+								disabled={isPending}
+								onClick={() => void quickLogin(DEMO_ACCOUNT.email)}
+								className="text-primary hover:text-primary/80 h-auto p-0 text-[11px] font-medium"
+							>
+								use demo admin
+							</Button>
+						</div>
+					</Field>
+				</FieldGroup>
+			</form>
 			<ForgotPasswordModal
 				open={forgotPasswordOpen}
 				onOpenChange={setForgotPasswordOpen}
