@@ -27,6 +27,9 @@ out/
 .env.local
 .env.*.local
 .env.example
+!apps/web/.env
+!apps/backend/.env
+!packages/db/.env
 
 # Git
 .git/
