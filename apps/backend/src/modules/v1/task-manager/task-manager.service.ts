@@ -34,6 +34,7 @@ type TemplateRow = typeof taskManagerTemplates.$inferSelect
 type CommentRow = typeof taskManagerComments.$inferSelect
 type AuditRow = typeof taskManagerAuditEvents.$inferSelect
 type TaskStatus = TaskOutput["status"]
+type TaskCategory = TaskOutput["category"]
 type TemplateStatus = TemplateOutput["status"]
 type TaskChecklistItem = TaskOutput["checklistItems"][number]
 type TemplateChecklistItem = TemplateOutput["checklistItems"][number]
@@ -278,6 +279,14 @@ function normalizeText(value: string | null | undefined) {
 	return value?.trim() || null
 }
 
+function toPositiveInt(value: unknown, label = "ID") {
+	const parsed = typeof value === "number" ? value : Number(value)
+	if (!Number.isInteger(parsed) || parsed <= 0) {
+		throw new BadRequestException(`${label} must be a positive integer.`)
+	}
+	return parsed
+}
+
 function isClosed(status: TaskStatus) {
 	return CLOSED_STATUSES.includes(status)
 }
@@ -298,7 +307,7 @@ function validateTaskInput(input: Partial<CreateTaskInput>, template?: TemplateR
 	if (typeof input.title === "string" && !input.title.trim()) {
 		throw new BadRequestException("Task title is required.")
 	}
-	const category = input.category ?? template?.category
+	const category = input.category ?? (template?.category as TaskCategory | undefined)
 	const requiresDueDate = template?.requiresDueDate || category === "Compliance" || category === "Tax Filing" || category === "Report Filing"
 	if (requiresDueDate && !input.dueDate && !template) {
 		throw new BadRequestException("Due date is required for compliance and filing tasks.")
@@ -394,7 +403,10 @@ export class TaskManagerService {
 
 	async createTaskFromTemplate(input: CreateTaskFromTemplateInput, actor: Actor): Promise<TaskOutput> {
 		const template = await this.getTemplateRow(input.templateId)
-		validateTaskInput({ ...input, category: template.category, dueDate: input.dueDate }, template)
+		validateTaskInput(
+			{ ...input, category: template.category as TaskCategory, dueDate: input.dueDate },
+			template
+		)
 		const dueDate = toDate(input.dueDate)
 		if (template.requiresDueDate && !dueDate) {
 			throw new BadRequestException("Due date is required for this template.")
@@ -432,7 +444,8 @@ export class TaskManagerService {
 	}
 
 	async updateTask(input: UpdateTaskInput, actor: Actor): Promise<TaskOutput> {
-		const existing = await this.getTaskRow(input.id)
+		const taskId = toPositiveInt(input.id, "Task ID")
+		const existing = await this.getTaskRow(taskId)
 		validateTaskInput({
 			...input,
 			title: input.title ?? existing.title,
@@ -466,9 +479,9 @@ export class TaskManagerService {
 				notes: typeof input.notes === "string" ? normalizeText(input.notes) : existing.notes,
 				updatedAt: new Date(),
 			})
-			.where(eq(taskManagerTasks.id, input.id))
+			.where(eq(taskManagerTasks.id, taskId))
 			.returning()
-		if (!updated) throw new NotFoundException(`Task #${input.id} not found.`)
+		if (!updated) throw new NotFoundException(`Task #${taskId} not found.`)
 		await this.recordTaskAudit(updated.id, updated.templateId, "update", actor, {
 			title: updated.title,
 			oldAssigneeName: existing.assigneeName,
@@ -479,7 +492,8 @@ export class TaskManagerService {
 	}
 
 	async updateTaskStatus(input: UpdateTaskStatusInput, actor: Actor): Promise<TaskOutput> {
-		const existing = await this.getTaskRow(input.id)
+		const taskId = toPositiveInt(input.id, "Task ID")
+		const existing = await this.getTaskRow(taskId)
 		const nextStatus = input.status
 		this.validateStatusTransition(existing.status as TaskStatus, nextStatus, existing.checklistItems)
 		const now = new Date()
@@ -493,9 +507,9 @@ export class TaskManagerService {
 				archivedAt: nextStatus === "Archived" ? now : existing.archivedAt,
 				updatedAt: now,
 			})
-			.where(eq(taskManagerTasks.id, input.id))
+			.where(eq(taskManagerTasks.id, taskId))
 			.returning()
-		if (!updated) throw new NotFoundException(`Task #${input.id} not found.`)
+		if (!updated) throw new NotFoundException(`Task #${taskId} not found.`)
 		await this.recordTaskAudit(updated.id, updated.templateId, this.statusAction(nextStatus), actor, {
 			from: existing.status,
 			to: nextStatus,
@@ -558,7 +572,8 @@ export class TaskManagerService {
 	}
 
 	async updateTemplate(input: UpdateTemplateInput, actor: Actor): Promise<TemplateOutput> {
-		const existing = await this.getTemplateRow(input.id)
+		const templateId = toPositiveInt(input.id, "Template ID")
+		const existing = await this.getTemplateRow(templateId)
 		const [updated] = await this.db
 			.update(taskManagerTemplates)
 			.set({
@@ -575,9 +590,9 @@ export class TaskManagerService {
 				status: input.status ?? existing.status,
 				updatedAt: new Date(),
 			})
-			.where(eq(taskManagerTemplates.id, input.id))
+			.where(eq(taskManagerTemplates.id, templateId))
 			.returning()
-		if (!updated) throw new NotFoundException(`Template #${input.id} not found.`)
+		if (!updated) throw new NotFoundException(`Template #${templateId} not found.`)
 		await this.recordTaskAudit(null, updated.id, "template_update", actor, {
 			templateCode: updated.templateCode,
 			status: updated.status,
@@ -591,10 +606,11 @@ export class TaskManagerService {
 	}
 
 	async listComments(input: ListCommentsInput): Promise<CommentOutput[]> {
+		const taskId = toPositiveInt(input.taskId, "Task ID")
 		const rows = await this.db
 			.select()
 			.from(taskManagerComments)
-			.where(eq(taskManagerComments.taskId, input.taskId))
+			.where(eq(taskManagerComments.taskId, taskId))
 			.orderBy(desc(taskManagerComments.createdAt), desc(taskManagerComments.id))
 		return rows.map(row => this.mapCommentRow(row))
 	}
@@ -618,9 +634,11 @@ export class TaskManagerService {
 	}
 
 	async listAuditEvents(input: ListAuditInput): Promise<AuditEventOutput[]> {
+		const taskId = input.taskId ? toPositiveInt(input.taskId, "Task ID") : null
+		const templateId = input.templateId ? toPositiveInt(input.templateId, "Template ID") : null
 		const filters = [
-			input.taskId ? eq(taskManagerAuditEvents.taskId, input.taskId) : null,
-			input.templateId ? eq(taskManagerAuditEvents.templateId, input.templateId) : null,
+			taskId ? eq(taskManagerAuditEvents.taskId, taskId) : null,
+			templateId ? eq(taskManagerAuditEvents.templateId, templateId) : null,
 		].filter((filter): filter is NonNullable<typeof filter> => filter !== null)
 		const rows = filters.length
 			? await this.db.select().from(taskManagerAuditEvents).where(and(...filters)).orderBy(desc(taskManagerAuditEvents.createdAt))
