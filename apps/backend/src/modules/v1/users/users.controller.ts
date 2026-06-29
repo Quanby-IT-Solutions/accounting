@@ -3,7 +3,7 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { AllowAnonymous } from "@thallesp/nestjs-better-auth"
 
-import { defaultAppRole, toAppRole, type AppRole } from "@repo/contracts"
+import { defaultAppRole, toAppRole, type QuanbyAppRole } from "@repo/contracts"
 
 import { v1 } from "@/config/api-versions.config"
 
@@ -15,7 +15,7 @@ type UserRecord = Awaited<ReturnType<UsersService["findOne"]>>
 export class UsersController {
 	constructor(private readonly usersService: UsersService) {}
 
-	private normalizeRole(role: string | null | undefined): AppRole {
+	private normalizeRole(role: string | null | undefined): QuanbyAppRole {
 		return toAppRole(role) ?? defaultAppRole()
 	}
 
@@ -32,6 +32,8 @@ export class UsersController {
 			userType: user.userType ?? null,
 			officeId: user.officeId ?? null,
 			role: this.normalizeRole(user.role),
+			allowedRoutes: user.allowedRoutes,
+			restrictedRedirectPath: user.restrictedRedirectPath,
 			phoneNumber: user.phoneNumber ?? null,
 			address: user.address ?? null,
 			nationality: user.nationality ?? null,

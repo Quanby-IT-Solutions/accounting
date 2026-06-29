@@ -13,6 +13,7 @@ const SETUP_ROUTE_PREFIXES = [
 	"/accounting/opening-trial-balance",
 	"/accounting/products-services",
 	"/accounting/customers",
+	"/accounting/user-management",
 	"/accounting/users-roles",
 ] as const
 

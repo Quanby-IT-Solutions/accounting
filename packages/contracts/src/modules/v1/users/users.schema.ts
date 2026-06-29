@@ -1,10 +1,12 @@
 import { z } from "zod"
 
 import { APP_ROLES, defaultAppRole } from "../../../app-roles.js"
+import { APP_ROUTE_PATHS, DASHBOARD_ROUTE } from "../../../app-routes.js"
 
 export const UserRoleSchema = z.enum(APP_ROLES)
 export const UserTypeSchema = z.enum(["SuperAdmin"])
 const EmailSchema = z.string().email()
+export const AppRoutePathSchema = z.enum(APP_ROUTE_PATHS)
 
 export const UserStatusSchema = z.enum(["active", "inactive"])
 
@@ -21,6 +23,8 @@ export const CreateUserSchema = z.object({
 	userType: UserTypeSchema.optional(),
 	officeId: z.string().nullable().optional(),
 	role: UserRoleSchema.default(defaultAppRole()),
+	allowedRoutes: z.array(AppRoutePathSchema).default([DASHBOARD_ROUTE]),
+	restrictedRedirectPath: AppRoutePathSchema.default(DASHBOARD_ROUTE),
 	phoneNumber: z.string().optional(),
 	address: z.string().optional(),
 	nationality: z.string().optional(),
@@ -40,6 +44,8 @@ export const UpdateUserSchema = z.object({
 	userType: UserTypeSchema.optional(),
 	officeId: z.string().nullable().optional(),
 	role: UserRoleSchema.optional(),
+	allowedRoutes: z.array(AppRoutePathSchema).optional(),
+	restrictedRedirectPath: AppRoutePathSchema.optional(),
 	phoneNumber: z.string().optional(),
 	address: z.string().optional(),
 	nationality: z.string().optional(),
@@ -71,6 +77,8 @@ export const UserSchema = z.object({
 	userType: UserTypeSchema.nullable(),
 	officeId: z.string().nullable(),
 	role: UserRoleSchema,
+	allowedRoutes: z.array(AppRoutePathSchema),
+	restrictedRedirectPath: AppRoutePathSchema,
 	phoneNumber: z.string().nullable(),
 	address: z.string().nullable(),
 	nationality: z.string().nullable(),

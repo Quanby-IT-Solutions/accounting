@@ -6,6 +6,7 @@
 // Export version contracts and types
 export * from "./contracts.js"
 export * from "./app-roles.js"
+export * from "./app-routes.js"
 
 // Re-export useful types from @orpc packages for convenience
 export type { ContractRouter } from "@orpc/contract"

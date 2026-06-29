@@ -138,7 +138,7 @@ function FlowLink({
 					"group hover:border-primary/40 hover:bg-primary/[0.04] mb-2 block rounded-lg border p-3 text-sm shadow-[0_12px_28px_-24px_rgba(15,23,42,0.7)] transition",
 					active
 						? "border-primary/45 bg-primary/[0.08] text-primary ring-primary/15 ring-1"
-						: "border-border/75 text-foreground bg-white"
+						: "border-border/75 text-foreground bg-background"
 				)}
 			>
 				<div className="flex items-center justify-between gap-2">
@@ -237,7 +237,7 @@ export function AccountingFlowRail() {
 						Follow the correct setup, sales, books, and reports sequence.
 					</SheetDescription>
 				</SheetHeader>
-				<div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/60 px-4 py-4">
+				<div className="bg-muted/60 min-h-0 flex-1 overflow-y-auto px-4 py-4">
 					<AccountingFlowContent onNavigate={() => setOpen(false)} />
 				</div>
 			</SheetContent>

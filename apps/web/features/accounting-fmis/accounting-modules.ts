@@ -1039,6 +1039,45 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		],
 	},
 	{
+		slug: "user-management",
+		title: "User Management",
+		shortTitle: "User Management",
+		prefix: "USR",
+		category: "Setup",
+		description:
+			"Create user accounts, manage account status, and assign per-user page access with restricted-route redirects.",
+		coverage: "new",
+		accessCapability: "setup.users_roles",
+		capabilities: ["Account management", "Per-user page access", "Restricted-route redirect"],
+		linkedPages: [],
+		columns: [
+			column("userName", "User", { subKey: "email" }),
+			column("role", "Role"),
+			column("securityStatus", "Status"),
+			column("allowedRoutes", "Allowed Pages"),
+			column("redirectPath", "Restricted Redirect"),
+		],
+		formFields: userFields,
+		statusTabs: SETUP_TABS,
+		statusOptions: SETUP_STATUSES,
+		metrics: defaultMetrics("Active"),
+		previewSections: [
+			section("User Identity", ["userName", "email", "role"]),
+			section("Access Control", ["allowedRoutes", "redirectPath", "notes"]),
+		],
+		defaultRows: [
+			row("USR-2026-0001", "Active", {
+				userName: "Quanby Admin",
+				email: "admin@quanby.com",
+				role: "Super Administrator",
+				securityStatus: "Active",
+				allowedRoutes: "All pages",
+				redirectPath: "/dashboard",
+				notes: "Seeded administrator can manage page access for other users.",
+			}),
+		],
+	},
+	{
 		slug: "users-roles",
 		title: "Users and Roles",
 		shortTitle: "Users and Roles",
@@ -2500,7 +2539,7 @@ export function getAccountingCategoryBySlug(slug: string | null | undefined) {
 }
 
 export function getAccountingModulesByCategory() {
-	const hiddenModuleSlugs = new Set(["branch-setup", "pos-terminals"])
+	const hiddenModuleSlugs = new Set(["branch-setup", "pos-terminals", "users-roles"])
 	const categories: Record<AccountingModuleCategory, AccountingModuleDefinition[]> = {
 		"Setup": [],
 		"Optional": [],

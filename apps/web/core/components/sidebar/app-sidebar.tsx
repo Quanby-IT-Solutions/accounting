@@ -30,7 +30,7 @@ import {
 } from "@/core/components/ui/sidebar"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
-import { canAccessRouteUrl } from "@/core/lib/route-access"
+import { canAccessRouteForUser } from "@/core/lib/route-access"
 import {
 	getAccountingCategorySlug,
 	getAccountingModulesByCategory,
@@ -75,10 +75,14 @@ const biAnalyticsItem: NavMainItem & { url: string } = {
 	badge: "BI",
 }
 
-function getQuanbySections(role: AppRole, primaryInvoiceTitle: string): NavSection[] {
+function getQuanbySections(
+	role: AppRole,
+	primaryInvoiceTitle: string,
+	allowedRoutes: readonly string[]
+): NavSection[] {
 	const workspaceItems: NavMainItem[] = []
 
-	if (dashboardItem.url && canAccessRouteUrl(role, dashboardItem.url)) {
+	if (dashboardItem.url && canAccessRouteForUser(role, dashboardItem.url, allowedRoutes)) {
 		workspaceItems.push(dashboardItem)
 	}
 
@@ -98,14 +102,14 @@ function getQuanbySections(role: AppRole, primaryInvoiceTitle: string): NavSecti
 				description: module.description,
 			}))
 			.filter((item): item is NavMainItem & { url: string } =>
-				Boolean(item.url && canAccessRouteUrl(role, item.url))
+				Boolean(item.url && canAccessRouteForUser(role, item.url, allowedRoutes))
 			)
 
 		if (
 			category === "Audit and Compliance" &&
 			biAnalyticsItem.url &&
 			canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&
-			canAccessRouteUrl(role, biAnalyticsItem.url)
+			canAccessRouteForUser(role, biAnalyticsItem.url, allowedRoutes)
 		) {
 			children.push(biAnalyticsItem)
 		}
@@ -125,12 +129,18 @@ function getQuanbySections(role: AppRole, primaryInvoiceTitle: string): NavSecti
 	return [{ label: "Workspace", items: workspaceItems }]
 }
 
-export function AppSidebar({ session }: { session: AuthSession }) {
+export function AppSidebar({
+	session,
+	allowedRoutes,
+}: {
+	session: AuthSession
+	allowedRoutes: readonly string[]
+}) {
 	const userRole = extractAppRoleOrDefault(session?.user)
 	const [primaryInvoiceTitle, setPrimaryInvoiceTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
 	)
-	const sections = getQuanbySections(userRole, primaryInvoiceTitle)
+	const sections = getQuanbySections(userRole, primaryInvoiceTitle, allowedRoutes)
 
 	useEffect(() => {
 		let cancelled = false

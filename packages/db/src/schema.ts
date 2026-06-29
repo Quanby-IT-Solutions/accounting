@@ -202,8 +202,10 @@ export const users = createTable("users", t => ({
 	role: userRoleEnum("role").default("super_administrator").notNull(),
 	isAdmin: t.boolean("isAdmin").default(true).notNull(),
 	profile: t.text("profile").default(""),
+	restrictedRedirectPath: t.text("restricted_redirect_path").notNull().default("/dashboard"),
 	companyId: t.text("company_id"),
 	branchId: t.integer("branch_id"),
+	officeId: t.text("officeId"),
 	email: t.text("email").unique().notNull(),
 	name: t.text("name").notNull(),
 	firstname: t.text("firstname"),
@@ -227,6 +229,25 @@ export const users = createTable("users", t => ({
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
+
+export const userPageAccess = createTable(
+	"user_page_access",
+	t => ({
+		userId: t
+			.text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		routePath: t.text("route_path").notNull(),
+		grantedById: t.text("granted_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		primaryKey({ columns: [t.userId, t.routePath], name: "user_page_access_pk" }),
+		index("user_page_access_user_idx").on(t.userId),
+		index("user_page_access_route_idx").on(t.routePath),
+	]
+)
 
 export const gamPageCollections = createTable(
 	"gam_page_collections",
@@ -2834,6 +2855,7 @@ export const reconciliationAuditEvents = createTable(
 export const relations = defineRelations(
 	{
 		users,
+		userPageAccess,
 		twoFactors,
 		userEsigns,
 		sessions,
@@ -2870,9 +2892,22 @@ export const relations = defineRelations(
 		users: {
 			sessions: r.many.sessions(),
 			accounts: r.many.accounts(),
+			pageAccess: r.many.userPageAccess({ alias: "user_page_access_owner" }),
 			twoFactors: r.many.twoFactors(),
 			esign: r.one.userEsigns({ from: r.users.id, to: r.userEsigns.userId }),
 			completedSetups: r.many.setupChecklist(),
+		},
+		userPageAccess: {
+			user: r.one.users({
+				from: r.userPageAccess.userId,
+				to: r.users.id,
+				alias: "user_page_access_owner",
+			}),
+			grantedBy: r.one.users({
+				from: r.userPageAccess.grantedById,
+				to: r.users.id,
+				alias: "user_page_access_grantor",
+			}),
 		},
 		userEsigns: {
 			user: r.one.users({ from: r.userEsigns.userId, to: r.users.id }),
@@ -3029,6 +3064,7 @@ export const schema = Object.assign(
 		posTerminalStatusEnum,
 		auditActionEnum,
 		users,
+		userPageAccess,
 		twoFactors,
 		userEsigns,
 		sessions,

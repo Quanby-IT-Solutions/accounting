@@ -1,4 +1,9 @@
-import { roleHasAnyCapability, type AppCapability, type AppRole } from "@repo/contracts"
+import {
+	isRouteAllowedByUser,
+	roleHasAnyCapability,
+	type AppCapability,
+	type AppRole,
+} from "@repo/contracts"
 
 export type RouteAccessRule = {
 	capabilities?: readonly AppCapability[]
@@ -22,6 +27,7 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/accounting/products-services": { capabilities: ["setup.products_services"] },
 	"/accounting/customers": { capabilities: ["setup.customers"] },
 	"/accounting/users-roles": { capabilities: ["setup.users_roles"] },
+	"/accounting/user-management": { capabilities: ["setup.users_roles"] },
 	"/accounting/receipt-template": { capabilities: ["sales.invoice_receipt"] },
 	"/accounting/sales-invoice": { capabilities: ["sales.invoice_receipt"] },
 	"/accounting/sales-invoice-official-receipt": {
@@ -56,4 +62,14 @@ export function canAccessRouteUrl(role: AppRole | null | undefined, url: string)
 	if (rule.roles?.length) return rule.roles.includes(role)
 	if (rule.capabilities?.length) return roleHasAnyCapability(role, rule.capabilities)
 	return true
+}
+
+export function canAccessRouteForUser(
+	role: AppRole | null | undefined,
+	url: string,
+	allowedRoutes: readonly string[] | null | undefined
+) {
+	if (!canAccessRouteUrl(role, url)) return false
+	if (!allowedRoutes?.length) return false
+	return isRouteAllowedByUser(url, allowedRoutes)
 }
