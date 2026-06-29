@@ -40,6 +40,9 @@ import {
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
 
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
+
 const moduleSlug = "sales-invoice-official-receipt"
 const defaultCompanyId = "quanby-company-demo"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -260,6 +263,8 @@ export default function SalesInvoiceOfficialReceiptPage() {
 	const templateCompanyId =
 		formState.companyId.trim() || invoicesQuery.data?.[0]?.companyId || defaultCompanyId
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
+	const invoices = invoicesQuery.data ?? []
+	const invoicePagination = useRecordPagination(invoices, `${search}|${statusFilter}`)
 
 	useEffect(() => {
 		let isMounted = true
@@ -354,7 +359,6 @@ export default function SalesInvoiceOfficialReceiptPage() {
 		)
 	}
 
-	const invoices = invoicesQuery.data ?? []
 	type SalesInvoiceRow = (typeof invoices)[number]
 	const postedCount = invoices.filter(invoice => ["posted", "paid"].includes(invoice.status)).length
 	const draftCount = invoices.filter(invoice => invoice.status === "draft").length
@@ -685,62 +689,68 @@ export default function SalesInvoiceOfficialReceiptPage() {
 								</tr>
 							</thead>
 							<tbody>
-								{invoices.map(invoice => (
-									<tr key={invoice.id} className="border-b last:border-0">
-										<td className="px-3 py-3 align-top">{invoice.transactionNo}</td>
-										<td className="px-3 py-3 align-top">
-											<div>
-												{(invoice as SalesInvoiceRow & { primaryDocumentNo?: string })
-													.primaryDocumentNo ||
-													invoice.invoiceNo ||
-													invoice.receiptNo}
-											</div>
-											<div className="text-muted-foreground text-xs">
-												{invoice.status === "draft" ? "Pending assignment" : invoice.transactionNo}
-											</div>
-										</td>
-										<td className="px-3 py-3 align-top">{formatDate(invoice.transactionDate)}</td>
-										<td className="px-3 py-3 align-top">
-											{resolveCustomerName(invoice.customerId, customerChoices)}
-										</td>
-										<td className="px-3 py-3 align-top">{formatCurrency(invoice.netAmount)}</td>
-										<td className="px-3 py-3 align-top">{formatCurrency(invoice.balanceDue)}</td>
-										<td className="px-3 py-3 align-top">
-											<span
-												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${statusChipClass(invoice.status)}`}
-											>
-												{invoice.status}
-											</span>
-										</td>
-										<td className="px-3 py-3 align-top">
-											<DataTableRowActions
-												row={invoice}
-												onView={(row: SalesInvoiceRow) => setPreviewId(row.id)}
-												customActions={[
-													{
-														label: "Download",
-														onClick: (row: SalesInvoiceRow) =>
-															handleExportInvoiceReceipt(row, "download"),
-													},
-													{
-														label: "Export PDF",
-														onClick: (row: SalesInvoiceRow) =>
-															handleExportInvoiceReceipt(row, "pdf"),
-													},
-													...(invoice.status === "draft"
-														? [
-																{
-																	label: postMutation.isPending ? "Posting..." : "Post",
-																	onClick: (row: SalesInvoiceRow) => handlePost(row.id),
-																},
-															]
-														: []),
-												]}
-											/>
-										</td>
-									</tr>
-								))}
-								{invoices.length === 0 ? (
+								{invoicesQuery.isLoading ? (
+									<TableSkeletonRows columnCount={8} rowCount={invoicePagination.pageSize} />
+								) : (
+									invoicePagination.pageItems.map(invoice => (
+										<tr key={invoice.id} className="border-b last:border-0">
+											<td className="px-3 py-3 align-top">{invoice.transactionNo}</td>
+											<td className="px-3 py-3 align-top">
+												<div>
+													{(invoice as SalesInvoiceRow & { primaryDocumentNo?: string })
+														.primaryDocumentNo ||
+														invoice.invoiceNo ||
+														invoice.receiptNo}
+												</div>
+												<div className="text-muted-foreground text-xs">
+													{invoice.status === "draft"
+														? "Pending assignment"
+														: invoice.transactionNo}
+												</div>
+											</td>
+											<td className="px-3 py-3 align-top">{formatDate(invoice.transactionDate)}</td>
+											<td className="px-3 py-3 align-top">
+												{resolveCustomerName(invoice.customerId, customerChoices)}
+											</td>
+											<td className="px-3 py-3 align-top">{formatCurrency(invoice.netAmount)}</td>
+											<td className="px-3 py-3 align-top">{formatCurrency(invoice.balanceDue)}</td>
+											<td className="px-3 py-3 align-top">
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${statusChipClass(invoice.status)}`}
+												>
+													{invoice.status}
+												</span>
+											</td>
+											<td className="px-3 py-3 align-top">
+												<DataTableRowActions
+													row={invoice}
+													onView={(row: SalesInvoiceRow) => setPreviewId(row.id)}
+													customActions={[
+														{
+															label: "Download",
+															onClick: (row: SalesInvoiceRow) =>
+																handleExportInvoiceReceipt(row, "download"),
+														},
+														{
+															label: "Export PDF",
+															onClick: (row: SalesInvoiceRow) =>
+																handleExportInvoiceReceipt(row, "pdf"),
+														},
+														...(invoice.status === "draft"
+															? [
+																	{
+																		label: postMutation.isPending ? "Posting..." : "Post",
+																		onClick: (row: SalesInvoiceRow) => handlePost(row.id),
+																	},
+																]
+															: []),
+													]}
+												/>
+											</td>
+										</tr>
+									))
+								)}
+								{!invoicesQuery.isLoading && invoices.length === 0 ? (
 									<tr>
 										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={8}>
 											No records found.
@@ -750,6 +760,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 							</tbody>
 						</table>
 					</div>
+					<RecordPagination {...invoicePagination} itemLabel="sales invoices" />
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>

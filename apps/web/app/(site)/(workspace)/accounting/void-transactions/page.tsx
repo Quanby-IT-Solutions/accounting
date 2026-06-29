@@ -31,8 +31,11 @@ import {
 	useVoidTransactionsQuery,
 } from "@/features/void-transactions/api/use-void-transactions"
 
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
+
 const moduleSlug = "void-transactions"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
 const statusTabs = ["all", "pending", "approved", "rejected", "posted"] as const
 
 type FormState = {
@@ -98,8 +101,6 @@ export default function VoidTransactionsPage() {
 	const rejectMutation = useRejectVoidTransactionMutation()
 	const postMutation = usePostVoidTransactionMutation()
 
-	if (!accountingModule) return null
-
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -109,32 +110,6 @@ export default function VoidTransactionsPage() {
 		},
 		{ label: accountingModule.shortTitle },
 	]
-
-	if (isPending) {
-		return (
-			<PsmsModulePage
-				title={accountingModule.title}
-				description={accountingModule.description}
-				breadcrumbs={breadcrumbs}
-			>
-				<ModuleLoadingSkeleton />
-			</PsmsModulePage>
-		)
-	}
-
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
-		return (
-			<PsmsModulePage
-				title={accountingModule.title}
-				description={accountingModule.description}
-				breadcrumbs={breadcrumbs}
-			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
-					You do not have access to this accounting page.
-				</div>
-			</PsmsModulePage>
-		)
-	}
 
 	const liveVoids = voidsQuery.data ?? []
 	const fallbackRows = accountingModule.defaultRows.map((row, index) => ({
@@ -162,6 +137,34 @@ export default function VoidTransactionsPage() {
 	}))
 
 	const rows = liveVoids.length > 0 ? liveVoids : fallbackRows
+	const rowPagination = useRecordPagination(rows, `${search}|${statusFilter}`)
+
+	if (isPending) {
+		return (
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+		return (
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
+				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+					You do not have access to this accounting page.
+				</div>
+			</PsmsModulePage>
+		)
+	}
+
 	const selectedVoid = selectedId !== null ? rows.find(item => item.id === selectedId) : null
 	const detail = detailQuery.data ?? selectedVoid
 	const pendingCount = rows.filter(item => item.approvalStatus === "pending").length
@@ -271,80 +274,86 @@ export default function VoidTransactionsPage() {
 								</tr>
 							</thead>
 							<tbody>
-								{rows.map(item => {
-									const isLive = item.id > 0
-									return (
-										<tr key={item.id} className="border-b last:border-0">
-											<td className="px-3 py-3 align-top">
-												<div className="font-medium">{item.voidNo}</div>
-												<div className="text-muted-foreground text-xs">
-													Invoice #{item.salesInvoiceId}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">{item.originalReceiptNo}</td>
-											<td className="px-3 py-3 align-top">{item.originalSaleReference}</td>
-											<td className="px-3 py-3 align-top">
-												<div>Terminal {item.terminalId}</div>
-												<div className="text-muted-foreground text-xs">Branch {item.branchId}</div>
-											</td>
-											<td className="px-3 py-3 align-top">{item.voidReason}</td>
-											<td className="px-3 py-3 align-top">{item.requestedById ?? "-"}</td>
-											<td className="px-3 py-3 align-top">{item.approvedById ?? "-"}</td>
-											<td className="px-3 py-3 align-top">
-												{item.approvalStatus === "posted" ? formatDateTime(item.voidedAt) : "-"}
-											</td>
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.approvalStatus)}`}
-												>
-													{item.approvalStatus}
-												</span>
-											</td>
-											<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
-											<td className="px-3 py-3 align-top">
-												<div>{item.notes ?? "-"}</div>
-												<div className="text-muted-foreground text-xs">
-													{formatCurrency(item.originalNetAmount)}
-												</div>
-											</td>
-											<td className="px-3 py-3 text-right align-top">
-												<DataTableRowActions
-													row={item}
-													onView={row => setSelectedId(row.id)}
-													customActions={[
-														...(isLive && item.approvalStatus === "pending"
-															? [
-																	{
-																		label: "Approve",
-																		onClick: (row: typeof item) =>
-																			approveMutation.mutate({ id: row.id }),
-																	},
-																	{
-																		label: "Reject",
-																		onClick: (row: typeof item) =>
-																			rejectMutation.mutate({
-																				id: row.id,
-																				reason: "Rejected from UI",
-																			}),
-																	},
-																]
-															: []),
-														...(isLive && item.approvalStatus === "approved"
-															? [
-																	{
-																		label: "Post",
-																		onClick: (row: typeof item) =>
-																			postMutation.mutate({ id: row.id }),
-																	},
-																]
-															: []),
-													]}
-												/>
-											</td>
-										</tr>
-									)
-								})}
-								{rows.length === 0 ? (
+								{voidsQuery.isLoading ? (
+									<TableSkeletonRows columnCount={12} rowCount={rowPagination.pageSize} />
+								) : (
+									rowPagination.pageItems.map(item => {
+										const isLive = item.id > 0
+										return (
+											<tr key={item.id} className="border-b last:border-0">
+												<td className="px-3 py-3 align-top">
+													<div className="font-medium">{item.voidNo}</div>
+													<div className="text-muted-foreground text-xs">
+														Invoice #{item.salesInvoiceId}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">{item.originalReceiptNo}</td>
+												<td className="px-3 py-3 align-top">{item.originalSaleReference}</td>
+												<td className="px-3 py-3 align-top">
+													<div>Terminal {item.terminalId}</div>
+													<div className="text-muted-foreground text-xs">
+														Branch {item.branchId}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">{item.voidReason}</td>
+												<td className="px-3 py-3 align-top">{item.requestedById ?? "-"}</td>
+												<td className="px-3 py-3 align-top">{item.approvedById ?? "-"}</td>
+												<td className="px-3 py-3 align-top">
+													{item.approvalStatus === "posted" ? formatDateTime(item.voidedAt) : "-"}
+												</td>
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.approvalStatus)}`}
+													>
+														{item.approvalStatus}
+													</span>
+												</td>
+												<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
+												<td className="px-3 py-3 align-top">
+													<div>{item.notes ?? "-"}</div>
+													<div className="text-muted-foreground text-xs">
+														{formatCurrency(item.originalNetAmount)}
+													</div>
+												</td>
+												<td className="px-3 py-3 text-right align-top">
+													<DataTableRowActions
+														row={item}
+														onView={row => setSelectedId(row.id)}
+														customActions={[
+															...(isLive && item.approvalStatus === "pending"
+																? [
+																		{
+																			label: "Approve",
+																			onClick: (row: typeof item) =>
+																				approveMutation.mutate({ id: row.id }),
+																		},
+																		{
+																			label: "Reject",
+																			onClick: (row: typeof item) =>
+																				rejectMutation.mutate({
+																					id: row.id,
+																					reason: "Rejected from UI",
+																				}),
+																		},
+																	]
+																: []),
+															...(isLive && item.approvalStatus === "approved"
+																? [
+																		{
+																			label: "Post",
+																			onClick: (row: typeof item) =>
+																				postMutation.mutate({ id: row.id }),
+																		},
+																	]
+																: []),
+														]}
+													/>
+												</td>
+											</tr>
+										)
+									})
+								)}
+								{!voidsQuery.isLoading && rows.length === 0 ? (
 									<tr>
 										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
 											No void records match current filters.
@@ -354,6 +363,7 @@ export default function VoidTransactionsPage() {
 							</tbody>
 						</table>
 					</div>
+					<RecordPagination {...rowPagination} itemLabel="void records" />
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>

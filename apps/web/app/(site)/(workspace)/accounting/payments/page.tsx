@@ -51,8 +51,11 @@ import {
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
 
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
+
 const moduleSlug = "payments"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
 const statusTabs = ["all", "posted", "reversed"] as const
 const modeOfPaymentOptions = ["cash", "card", "bank_transfer", "check"] as const
 
@@ -329,8 +332,6 @@ export default function PaymentsPage() {
 		})
 	}, [templateQuery.data])
 
-	if (!accountingModule) return null
-
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -340,6 +341,9 @@ export default function PaymentsPage() {
 		},
 		{ label: accountingModule.shortTitle },
 	]
+
+	const payments = paymentsQuery.data ?? []
+	const paymentPagination = useRecordPagination(payments, `${search}|${statusFilter}`)
 
 	if (isPending) {
 		return (
@@ -367,7 +371,6 @@ export default function PaymentsPage() {
 		)
 	}
 
-	const payments = paymentsQuery.data ?? []
 	const selectedPayment =
 		selectedId !== null ? payments.find(payment => payment.id === selectedId) : null
 	const detail = detailQuery.data ?? selectedPayment
@@ -569,71 +572,79 @@ export default function PaymentsPage() {
 								</tr>
 							</thead>
 							<tbody>
-								{payments.map(payment => (
-									<tr key={payment.id} className="border-b last:border-0">
-										<td className="px-3 py-3 align-top">
-											<div className="font-medium">{payment.paymentCode}</div>
-											<div className="text-muted-foreground text-xs">
-												{formatDateTime(payment.createdAt)}
-											</div>
-										</td>
-										<td className="px-3 py-3 align-top">
-											<div className="font-medium">{payment.primaryDocumentNo}</div>
-											<div className="text-muted-foreground text-xs">{payment.saleReference}</div>
-											<div className="text-muted-foreground text-xs">{payment.receiptNo}</div>
-										</td>
-										<td className="px-3 py-3 align-top">
-											<div>{payment.customerName ?? "-"}</div>
-										</td>
-										<td className="px-3 py-3 align-top capitalize">
-											{modeOfPaymentLabel(payment.tenderType)}
-										</td>
-										<td className="px-3 py-3 align-top">
-											{formatCurrency(payment.amountTendered)}
-										</td>
-										<td className="px-3 py-3 align-top">{formatCurrency(payment.amountApplied)}</td>
-										<td className="px-3 py-3 align-top">{formatCurrency(payment.changeAmount)}</td>
-										<td className="px-3 py-3 align-top">
-											{formatCurrency(payment.balanceDueAfter)}
-										</td>
-										<td className="px-3 py-3 align-top">
-											<div>{payment.bankName ?? "-"}</div>
-											<div className="text-muted-foreground text-xs">
-												{payment.referenceNo ?? "-"}
-											</div>
-										</td>
-										<td className="px-3 py-3 align-top">{payment.reconciliationStatus}</td>
-										<td className="px-3 py-3 align-top">
-											<span
-												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
-											>
-												{payment.status}
-											</span>
-										</td>
-										<td className="px-3 py-3 text-right align-top">
-											<DataTableRowActions
-												row={payment}
-												onView={row => setSelectedId(row.id)}
-												customActions={[
-													{
-														label: "File",
-														icon: <HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />,
-														onClick: row => setInvoiceFileId(row.salesInvoiceId),
-													},
-													...(payment.status === "posted"
-														? [
-																{
-																	label: "Reverse",
-																	onClick: (row: typeof payment) => handleReverse(row.id),
-																},
-															]
-														: []),
-												]}
-											/>
-										</td>
-									</tr>
-								))}
-								{payments.length === 0 ? (
+								{paymentsQuery.isLoading ? (
+									<TableSkeletonRows columnCount={12} rowCount={paymentPagination.pageSize} />
+								) : (
+									paymentPagination.pageItems.map(payment => (
+										<tr key={payment.id} className="border-b last:border-0">
+											<td className="px-3 py-3 align-top">
+												<div className="font-medium">{payment.paymentCode}</div>
+												<div className="text-muted-foreground text-xs">
+													{formatDateTime(payment.createdAt)}
+												</div>
+											</td>
+											<td className="px-3 py-3 align-top">
+												<div className="font-medium">{payment.primaryDocumentNo}</div>
+												<div className="text-muted-foreground text-xs">{payment.saleReference}</div>
+												<div className="text-muted-foreground text-xs">{payment.receiptNo}</div>
+											</td>
+											<td className="px-3 py-3 align-top">
+												<div>{payment.customerName ?? "-"}</div>
+											</td>
+											<td className="px-3 py-3 align-top capitalize">
+												{modeOfPaymentLabel(payment.tenderType)}
+											</td>
+											<td className="px-3 py-3 align-top">
+												{formatCurrency(payment.amountTendered)}
+											</td>
+											<td className="px-3 py-3 align-top">
+												{formatCurrency(payment.amountApplied)}
+											</td>
+											<td className="px-3 py-3 align-top">
+												{formatCurrency(payment.changeAmount)}
+											</td>
+											<td className="px-3 py-3 align-top">
+												{formatCurrency(payment.balanceDueAfter)}
+											</td>
+											<td className="px-3 py-3 align-top">
+												<div>{payment.bankName ?? "-"}</div>
+												<div className="text-muted-foreground text-xs">
+													{payment.referenceNo ?? "-"}
+												</div>
+											</td>
+											<td className="px-3 py-3 align-top">{payment.reconciliationStatus}</td>
+											<td className="px-3 py-3 align-top">
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
+												>
+													{payment.status}
+												</span>
+											</td>
+											<td className="px-3 py-3 text-right align-top">
+												<DataTableRowActions
+													row={payment}
+													onView={row => setSelectedId(row.id)}
+													customActions={[
+														{
+															label: "File",
+															icon: <HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />,
+															onClick: row => setInvoiceFileId(row.salesInvoiceId),
+														},
+														...(payment.status === "posted"
+															? [
+																	{
+																		label: "Reverse",
+																		onClick: (row: typeof payment) => handleReverse(row.id),
+																	},
+																]
+															: []),
+													]}
+												/>
+											</td>
+										</tr>
+									))
+								)}
+								{!paymentsQuery.isLoading && payments.length === 0 ? (
 									<tr>
 										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
 											No payment records match current filters.
@@ -643,6 +654,7 @@ export default function PaymentsPage() {
 							</tbody>
 						</table>
 					</div>
+					<RecordPagination {...paymentPagination} itemLabel="payments" />
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>

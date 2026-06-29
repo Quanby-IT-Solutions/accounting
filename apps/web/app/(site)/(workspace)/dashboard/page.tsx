@@ -1,7 +1,6 @@
 "use client"
 
 import { useMemo } from "react"
-import type { Route } from "next"
 import { useRouter } from "next/navigation"
 import {
 	Alert02Icon,
@@ -28,10 +27,7 @@ import {
 } from "@/core/components/ui/chart"
 import { canAccessAnyCapability, extractAppRole, getAppRoleLabel } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
-import {
-	ACCOUNTING_MODULES,
-	getAccountingModulesByCategory,
-} from "@/features/accounting-fmis/accounting-modules"
+import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
 import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
 import { EnduserDashboard } from "@/features/dashboard/components/enduser-dashboard"
 import { SupplyDashboard } from "@/features/dashboard/components/supply-dashboard"
@@ -115,85 +111,274 @@ function QuanbyDashboard({
 	roleLabel: string
 	roleDescription: string
 }) {
-	const router = useRouter()
 	const visibleModules = ACCOUNTING_MODULES.filter(module =>
 		canAccessAnyCapability(activeRole, [module.accessCapability])
 	)
-	const groupedModules = Array.from(getAccountingModulesByCategory())
-		.map(([category, modules]) => ({
-			category,
-			modules: modules.filter(module => visibleModules.includes(module)),
-		}))
-		.filter(group => group.modules.length > 0)
 	const setupModules = visibleModules.filter(module => module.category === "Setup").length
 	const salesModules = visibleModules.filter(module => module.category === "Sales").length
 	const complianceModules = visibleModules.filter(
 		module => module.category === "Reports" || module.category === "Audit and Compliance"
 	).length
+	const booksModules = visibleModules.filter(
+		module => module.category === "Books of Accounts"
+	).length
+	const optionalModules = visibleModules.filter(module => module.category === "Optional").length
+	const today = new Date()
+	const todayLabel = new Intl.DateTimeFormat("en-PH", {
+		weekday: "long",
+		month: "long",
+		day: "2-digit",
+		year: "numeric",
+	}).format(today)
+	const periodLabel = new Intl.DateTimeFormat("en-PH", {
+		month: "long",
+		year: "numeric",
+	}).format(today)
+	const calendarMonthLabel = new Intl.DateTimeFormat("en-PH", {
+		month: "long",
+	}).format(today)
+	const currentYear = today.getFullYear()
+	const currentMonth = today.getMonth()
+	const todayDate = today.getDate()
+	const firstDayOfMonth = new Date(currentYear, currentMonth, 1).getDay()
+	const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate()
+	const calendarCells = Array.from({ length: 42 }, (_, index) => {
+		const day = index - firstDayOfMonth + 1
+		return day > 0 && day <= daysInMonth ? day : null
+	})
+	const dashboardChartConfig = {
+		sales: {
+			label: "Sales",
+			color: "hsl(198 93% 60%)",
+		},
+		collections: {
+			label: "Collections",
+			color: "hsl(161 84% 39%)",
+		},
+	} satisfies ChartConfig
+	const dashboardChartData = [
+		{ month: "Jan", sales: 560, collections: 430 },
+		{ month: "Feb", sales: 720, collections: 610 },
+		{ month: "Mar", sales: 680, collections: 590 },
+		{ month: "Apr", sales: 840, collections: 760 },
+		{ month: "May", sales: 920, collections: 850 },
+		{ month: "Jun", sales: 1040, collections: 960 },
+	]
+	const analyticsCards = [
+		{
+			label: "Total Sales",
+			value: "PHP 34.6K",
+			helper: "QLegal platform fee invoices",
+			icon: ChartLineData01Icon,
+		},
+		{
+			label: "Outstanding Balance",
+			value: "PHP 25.0K",
+			helper: "Submitted invoices awaiting payment",
+			icon: TimeQuarterPassIcon,
+		},
+		{
+			label: "Setup Coverage",
+			value: `${setupModules}/5`,
+			helper: "Required accounting setup modules",
+			icon: TaskDone01Icon,
+		},
+		{
+			label: "Active Modules",
+			value: visibleModules.length.toString(),
+			helper: `${salesModules} sales, ${booksModules} books, ${optionalModules} optional`,
+			icon: Building,
+		},
+	]
+	const clientSummaries = [
+		{ label: "Active Clients", value: "8" },
+		{ label: "New This Month", value: "2" },
+		{ label: "With Balance", value: "1" },
+	]
+	const recentSales = [
+		{ invoice: "SI-HO-2026-000003", customer: "QLegal", amount: "PHP 250.00", status: "Paid" },
+		{ invoice: "SI-HO-2026-000002", customer: "QLegal", amount: "PHP 150.00", status: "Submitted" },
+		{ invoice: "SI-HO-2026-000001", customer: "QLegal", amount: "PHP 100.00", status: "Paid" },
+	]
+	const outstandingInvoices = [
+		{ invoice: "SI-HO-2026-000002", customer: "QLegal", balance: "PHP 150.00" },
+		{ invoice: "INV-2026-000006", customer: "QLegal", balance: "PHP 25,000.00" },
+	]
 
 	return (
 		<PsmsModulePage title={roleLabel} description={roleDescription}>
-			<div className="space-y-5">
-				<div className="grid gap-3 md:grid-cols-3">
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-sm">Available Pages</div>
-						<div className="mt-2 text-3xl font-semibold">{visibleModules.length}</div>
-						<div className="text-muted-foreground mt-1 text-xs">
-							{activeRole === "super_administrator"
-								? "Full Quanby module access"
-								: getAppRoleLabel(activeRole)}
+			<div className="dashboard-login-enter space-y-5">
+				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+					{analyticsCards.map((card, index) => (
+						<div
+							key={card.label}
+							className="dashboard-login-card border-border/80 bg-card rounded-lg border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							style={{ animationDelay: `${index * 70}ms` }}
+						>
+							<div className="flex items-start justify-between gap-3">
+								<div>
+									<div className="text-muted-foreground text-sm">{card.label}</div>
+									<div className="mt-2 text-3xl font-semibold tracking-tight">{card.value}</div>
+								</div>
+								<div className="bg-primary/10 text-primary rounded-md p-2">
+									<HugeiconsIcon icon={card.icon} className="size-5" />
+								</div>
+							</div>
+							<div className="text-muted-foreground mt-3 text-xs">{card.helper}</div>
 						</div>
-					</div>
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-sm">Setup Coverage</div>
-						<div className="mt-2 text-3xl font-semibold">{setupModules}</div>
-						<div className="text-muted-foreground mt-1 text-xs">
-							Company, branches, terminals, users, tax, products, customers
+					))}
+				</div>
+
+				<div className="grid gap-4 xl:grid-cols-3">
+					<div className="border-border/80 from-card to-muted/30 rounded-lg border bg-gradient-to-br p-4 shadow-sm xl:col-span-2">
+						<div className="flex flex-wrap items-start justify-between gap-3">
+							<div>
+								<div className="font-semibold">Sales Analytics</div>
+								<div className="text-muted-foreground text-sm">
+									Monthly invoice and collection movement.
+								</div>
+							</div>
+							<Badge variant="secondary">{periodLabel}</Badge>
 						</div>
+						<ChartContainer config={dashboardChartConfig} className="mt-4 h-72 w-full">
+							<AreaChart
+								accessibilityLayer
+								data={dashboardChartData}
+								margin={{ left: 12, right: 12, top: 8 }}
+							>
+								<CartesianGrid vertical={false} />
+								<XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
+								<ChartTooltip cursor={false} content={<ChartTooltipContent indicator="dot" />} />
+								<Area
+									dataKey="sales"
+									type="natural"
+									fill="var(--color-sales)"
+									fillOpacity={0.22}
+									stroke="var(--color-sales)"
+									strokeWidth={2}
+								/>
+								<Area
+									dataKey="collections"
+									type="natural"
+									fill="var(--color-collections)"
+									fillOpacity={0.18}
+									stroke="var(--color-collections)"
+									strokeWidth={2}
+								/>
+							</AreaChart>
+						</ChartContainer>
 					</div>
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-sm">Sales and Compliance</div>
-						<div className="mt-2 text-3xl font-semibold">{salesModules + complianceModules}</div>
-						<div className="text-muted-foreground mt-1 text-xs">
-							POS sales, readings, BIR reports, audit, backup and recovery
+
+					<div className="border-border/80 from-card to-muted/30 rounded-lg border bg-gradient-to-br p-4 shadow-sm">
+						<div className="flex items-start justify-between gap-3">
+							<div>
+								<div className="font-semibold">Date & Period</div>
+								<div className="text-muted-foreground text-sm">Accounting calendar view.</div>
+							</div>
+							<div className="bg-primary/10 text-primary rounded-md p-2">
+								<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />
+							</div>
+						</div>
+						<div className="mt-4 rounded-lg border p-4">
+							<div className="flex items-center justify-between gap-3">
+								<div>
+									<div className="text-lg font-semibold">{calendarMonthLabel}</div>
+									<div className="text-muted-foreground text-sm">{currentYear}</div>
+								</div>
+								<Badge variant="secondary">{periodLabel}</Badge>
+							</div>
+							<div className="mt-4 grid grid-cols-7 gap-1 text-center text-xs">
+								{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(day => (
+									<div key={day} className="text-muted-foreground py-1 font-medium">
+										{day}
+									</div>
+								))}
+								{calendarCells.map((day, index) => (
+									<div
+										key={`${day ?? "blank"}-${index}`}
+										className={
+											day === todayDate
+												? "bg-primary text-primary-foreground flex aspect-square items-center justify-center rounded-md text-sm font-semibold"
+												: day
+													? "bg-muted/40 text-foreground flex aspect-square items-center justify-center rounded-md text-sm"
+													: "aspect-square"
+										}
+									>
+										{day}
+									</div>
+								))}
+							</div>
+						</div>
+						<div className="bg-muted/40 mt-4 rounded-lg border p-3">
+							<div className="text-muted-foreground text-xs tracking-wide uppercase">Today</div>
+							<div className="mt-1 text-sm font-medium">{todayLabel}</div>
 						</div>
 					</div>
 				</div>
 
-				<div className="bg-card rounded-lg border">
-					<div className="border-b p-4">
-						<div className="font-semibold">Quanby Workspace</div>
-						<div className="text-muted-foreground text-sm">
-							Open the required BIR POS and accounting pages from the list below.
+				<div className="grid gap-4 xl:grid-cols-4">
+					<div className="border-border/80 bg-card rounded-lg border p-4 shadow-sm">
+						<div className="flex items-start justify-between gap-3">
+							<div>
+								<div className="font-semibold">Clients</div>
+								<div className="text-muted-foreground text-sm">Customer account snapshot.</div>
+							</div>
+							<Badge variant="secondary">CRM</Badge>
+						</div>
+						<div className="mt-4 space-y-3">
+							{clientSummaries.map(item => (
+								<div key={item.label} className="flex items-center justify-between gap-3">
+									<div className="text-muted-foreground text-sm">{item.label}</div>
+									<div className="font-semibold">{item.value}</div>
+								</div>
+							))}
 						</div>
 					</div>
-					<div className="divide-y">
-						{groupedModules.map(group => (
-							<div key={group.category} className="p-4">
-								<div className="mb-3 flex items-center justify-between gap-3">
-									<div className="text-sm font-semibold">{group.category}</div>
-									<Badge variant="secondary">{group.modules.length} pages</Badge>
-								</div>
-								<div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-									{group.modules.map(module => (
-										<button
-											key={module.slug}
-											type="button"
-											onClick={() => router.push(`/accounting/${module.slug}` as Route)}
-											className="hover:bg-accent focus-visible:ring-ring rounded-md border p-3 text-left transition focus-visible:ring-2 focus-visible:outline-none"
-										>
-											<div className="flex items-center justify-between gap-2">
-												<div className="font-medium">{module.shortTitle}</div>
-												<Badge variant="outline">{module.prefix}</Badge>
-											</div>
-											<div className="text-muted-foreground mt-1 line-clamp-2 text-xs">
-												{module.description}
-											</div>
-										</button>
-									))}
+
+					<div className="border-border/80 bg-card rounded-lg border p-4 shadow-sm xl:col-span-2">
+						<div className="flex items-start justify-between gap-3">
+							<div>
+								<div className="font-semibold">Recent Sales</div>
+								<div className="text-muted-foreground text-sm">
+									Latest submitted and paid invoices.
 								</div>
 							</div>
-						))}
+							<Badge variant="secondary">Invoices</Badge>
+						</div>
+						<div className="mt-4 divide-y rounded-lg border">
+							{recentSales.map(sale => (
+								<div
+									key={sale.invoice}
+									className="grid gap-3 p-3 text-sm md:grid-cols-[1.2fr_1fr_auto_auto]"
+								>
+									<div className="font-medium">{sale.invoice}</div>
+									<div className="text-muted-foreground">{sale.customer}</div>
+									<div className="font-medium">{sale.amount}</div>
+									<Badge variant={sale.status === "Paid" ? "secondary" : "outline"}>
+										{sale.status}
+									</Badge>
+								</div>
+							))}
+						</div>
+					</div>
+
+					<div className="border-border/80 bg-card rounded-lg border p-4 shadow-sm">
+						<div className="flex items-start justify-between gap-3">
+							<div>
+								<div className="font-semibold">Outstanding</div>
+								<div className="text-muted-foreground text-sm">Invoices needing collection.</div>
+							</div>
+							<Badge variant="secondary">AR</Badge>
+						</div>
+						<div className="mt-4 space-y-3">
+							{outstandingInvoices.map(invoice => (
+								<div key={invoice.invoice} className="rounded-lg border p-3">
+									<div className="text-sm font-medium">{invoice.invoice}</div>
+									<div className="text-muted-foreground mt-1 text-xs">{invoice.customer}</div>
+									<div className="mt-2 font-semibold">{invoice.balance}</div>
+								</div>
+							))}
+						</div>
 					</div>
 				</div>
 			</div>
@@ -235,16 +420,10 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 	const snapshot = snapshotQuery.data
 	const kpis = snapshot?.kpis ?? []
 	const queues = snapshot?.queues ?? []
-	const kpiNumericValues = kpis.map(kpi => toNumericValue(kpi.value))
-	const highestKpiValue = Math.max(1, ...kpiNumericValues)
 	const queueRanking = [...queues].sort((a, b) => b.count - a.count)
 	const openQueueTotal = queues.reduce((sum, queue) => sum + Math.max(0, queue.count), 0)
 	const completionPercent = Math.max(5, Math.min(95, 100 - Math.min(85, openQueueTotal * 3)))
 	const reminderItems = queueRanking.slice(0, 4)
-	const activityItems = kpis.slice(0, 4).map(kpi => ({
-		...kpi,
-		percent: Math.min(100, Math.round((toNumericValue(kpi.value) / highestKpiValue) * 100)),
-	}))
 	const heroKpis = kpis.slice(0, 3)
 	const queueByHref = Object.fromEntries(queues.map(queue => [queue.href, queue]))
 	const mostPurchasedItems = snapshot?.rankings?.mostPurchasedItems ?? []
@@ -419,44 +598,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						<div
 							data-page-enter-item=""
 							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
-						>
-							<div className="mb-3 flex items-center justify-between">
-								<p className="text-sm font-semibold text-slate-800">Weekly Activity</p>
-								<Badge variant="outline" className="text-xs">
-									Auto
-								</Badge>
-							</div>
-							<div className="space-y-3">
-								{activityItems.length === 0 ? (
-									<p className="text-muted-foreground rounded-md border border-dashed p-3 text-xs">
-										No KPI activity yet.
-									</p>
-								) : (
-									activityItems.map(item => (
-										<div key={item.key}>
-											<div className="mb-1 flex items-center justify-between text-xs">
-												<span className="text-slate-700">{item.label}</span>
-												<span className={`font-semibold ${metricIntentClass(item.intent)}`}>
-													{String(item.value)}
-												</span>
-											</div>
-											<div className="h-2 rounded-full bg-slate-100">
-												<div
-													className="h-2 rounded-full bg-gradient-to-r from-emerald-400 to-cyan-500"
-													style={{ width: `${Math.max(6, item.percent)}%` }}
-												/>
-											</div>
-										</div>
-									))
-								)}
-							</div>
-						</div>
-
-						<div
-							data-page-enter-item=""
-							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="rounded-lg border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-2 flex items-center justify-between">
 								<p className="text-sm font-semibold text-slate-800">Queue Scoreboard</p>

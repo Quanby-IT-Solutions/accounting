@@ -43,8 +43,11 @@ import {
 	useSalesReturnsQuery,
 } from "@/features/sales-returns/api/use-sales-returns"
 
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
+
 const moduleSlug = "sales-return"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
 const statusTabs = ["all", "pending", "approved", "rejected", "posted"] as const
 const conditionOptions = ["good", "damaged", "defective", "expired"] as const
 
@@ -131,8 +134,6 @@ export default function SalesReturnPage() {
 	const rejectMutation = useRejectSalesReturnMutation()
 	const postMutation = usePostSalesReturnMutation()
 
-	if (!accountingModule) return null
-
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -142,32 +143,6 @@ export default function SalesReturnPage() {
 		},
 		{ label: accountingModule.shortTitle },
 	]
-
-	if (isPending) {
-		return (
-			<PsmsModulePage
-				title={accountingModule.title}
-				description={accountingModule.description}
-				breadcrumbs={breadcrumbs}
-			>
-				<ModuleLoadingSkeleton />
-			</PsmsModulePage>
-		)
-	}
-
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
-		return (
-			<PsmsModulePage
-				title={accountingModule.title}
-				description={accountingModule.description}
-				breadcrumbs={breadcrumbs}
-			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
-					You do not have access to this accounting page.
-				</div>
-			</PsmsModulePage>
-		)
-	}
 
 	const liveReturns = returnsQuery.data ?? []
 	const fallbackRows = accountingModule.defaultRows.map((row, index) => ({
@@ -212,6 +187,34 @@ export default function SalesReturnPage() {
 	}))
 
 	const rows = liveReturns.length > 0 ? liveReturns : fallbackRows
+	const rowPagination = useRecordPagination(rows, `${search}|${statusFilter}`)
+
+	if (isPending) {
+		return (
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+		return (
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
+				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+					You do not have access to this accounting page.
+				</div>
+			</PsmsModulePage>
+		)
+	}
+
 	const selectedReturn = selectedId !== null ? rows.find(item => item.id === selectedId) : null
 	const detail = detailQuery.data ?? selectedReturn
 	const pendingCount = rows.filter(item => item.approvalStatus === "pending").length
@@ -424,74 +427,78 @@ export default function SalesReturnPage() {
 								</tr>
 							</thead>
 							<tbody>
-								{rows.map(item => {
-									const isLive = item.id > 0
-									return (
-										<tr key={item.id} className="border-b last:border-0">
-											<td className="px-3 py-3 align-top">
-												<div className="font-medium">{item.returnNo}</div>
-												<div className="text-muted-foreground text-xs">
-													Invoice #{item.salesInvoiceId}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div>{item.originalReceiptNo}</div>
-												<div className="text-muted-foreground text-xs">
-													{item.originalSaleReference}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">{item.itemName}</td>
-											<td className="px-3 py-3 align-top">
-												{Number(item.quantitySold).toString()} /{" "}
-												{Number(item.quantityReturned).toString()}
-											</td>
-											<td className="px-3 py-3 align-top capitalize">{item.itemCondition}</td>
-											<td className="px-3 py-3 align-top">{item.restock ? "Yes" : "No"}</td>
-											<td className="px-3 py-3 align-top">{item.returnReason}</td>
-											<td className="px-3 py-3 align-top">{formatCurrency(item.returnAmount)}</td>
-											<td className="px-3 py-3 align-top">
-												{item.linkedRefundRef ?? item.creditMemoRef ?? "-"}
-											</td>
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.approvalStatus)}`}
-												>
-													{item.approvalStatus}
-												</span>
-											</td>
-											<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
-											<td className="px-3 py-3 text-right align-top">
-												<DataTableRowActions
-													row={item}
-													onView={row => setSelectedId(row.id)}
-													customActions={[
-														...(isLive && item.approvalStatus === "pending"
-															? [
-																	{
-																		label: "Approve",
-																		onClick: (row: typeof item) => handleApprove(row.id),
-																	},
-																	{
-																		label: "Reject",
-																		onClick: (row: typeof item) => handleReject(row.id),
-																	},
-																]
-															: []),
-														...(isLive && item.approvalStatus === "approved"
-															? [
-																	{
-																		label: "Post",
-																		onClick: (row: typeof item) => handlePost(row.id),
-																	},
-																]
-															: []),
-													]}
-												/>
-											</td>
-										</tr>
-									)
-								})}
-								{rows.length === 0 ? (
+								{returnsQuery.isLoading ? (
+									<TableSkeletonRows columnCount={12} rowCount={rowPagination.pageSize} />
+								) : (
+									rowPagination.pageItems.map(item => {
+										const isLive = item.id > 0
+										return (
+											<tr key={item.id} className="border-b last:border-0">
+												<td className="px-3 py-3 align-top">
+													<div className="font-medium">{item.returnNo}</div>
+													<div className="text-muted-foreground text-xs">
+														Invoice #{item.salesInvoiceId}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">
+													<div>{item.originalReceiptNo}</div>
+													<div className="text-muted-foreground text-xs">
+														{item.originalSaleReference}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">{item.itemName}</td>
+												<td className="px-3 py-3 align-top">
+													{Number(item.quantitySold).toString()} /{" "}
+													{Number(item.quantityReturned).toString()}
+												</td>
+												<td className="px-3 py-3 align-top capitalize">{item.itemCondition}</td>
+												<td className="px-3 py-3 align-top">{item.restock ? "Yes" : "No"}</td>
+												<td className="px-3 py-3 align-top">{item.returnReason}</td>
+												<td className="px-3 py-3 align-top">{formatCurrency(item.returnAmount)}</td>
+												<td className="px-3 py-3 align-top">
+													{item.linkedRefundRef ?? item.creditMemoRef ?? "-"}
+												</td>
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.approvalStatus)}`}
+													>
+														{item.approvalStatus}
+													</span>
+												</td>
+												<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
+												<td className="px-3 py-3 text-right align-top">
+													<DataTableRowActions
+														row={item}
+														onView={row => setSelectedId(row.id)}
+														customActions={[
+															...(isLive && item.approvalStatus === "pending"
+																? [
+																		{
+																			label: "Approve",
+																			onClick: (row: typeof item) => handleApprove(row.id),
+																		},
+																		{
+																			label: "Reject",
+																			onClick: (row: typeof item) => handleReject(row.id),
+																		},
+																	]
+																: []),
+															...(isLive && item.approvalStatus === "approved"
+																? [
+																		{
+																			label: "Post",
+																			onClick: (row: typeof item) => handlePost(row.id),
+																		},
+																	]
+																: []),
+														]}
+													/>
+												</td>
+											</tr>
+										)
+									})
+								)}
+								{!returnsQuery.isLoading && rows.length === 0 ? (
 									<tr>
 										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
 											No sales return records match current filters.
@@ -501,6 +508,7 @@ export default function SalesReturnPage() {
 							</tbody>
 						</table>
 					</div>
+					<RecordPagination {...rowPagination} itemLabel="sales returns" />
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>

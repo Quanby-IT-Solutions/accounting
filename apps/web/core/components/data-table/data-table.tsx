@@ -21,10 +21,12 @@ import {
 } from "@/core/components/ui/table"
 
 import { DataTablePagination } from "./data-table-pagination"
+import { DataTableSkeleton } from "./data-table-skeleton"
 
 interface DataTableProps<TData, TValue> {
 	columns: ColumnDef<TData, TValue>[]
 	data: TData[]
+	isLoading?: boolean
 	pageSize?: number
 	onRowClick?: (row: TData) => void
 }
@@ -32,6 +34,7 @@ interface DataTableProps<TData, TValue> {
 export function DataTable<TData, TValue>({
 	columns,
 	data,
+	isLoading = false,
 	pageSize = 10,
 	onRowClick,
 }: DataTableProps<TData, TValue>) {
@@ -53,6 +56,10 @@ export function DataTable<TData, TValue>({
 			},
 		},
 	})
+
+	if (isLoading) {
+		return <DataTableSkeleton columnCount={columns.length} rowCount={pageSize} />
+	}
 
 	return (
 		<div className="space-y-4">

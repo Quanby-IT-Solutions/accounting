@@ -31,8 +31,11 @@ import {
 	type XReading,
 } from "@/features/x-readings/api/use-x-readings"
 
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
+
 const moduleSlug = "x-reading"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
 const statusTabs = ["all", "generated", "reviewed"] as const
 
 type FormState = {
@@ -239,8 +242,6 @@ export default function XReadingPage() {
 	const detailQuery = useXReadingQuery(selectedId, typeof selectedId === "number")
 	const generateMutation = useGenerateXReadingMutation()
 
-	if (!accountingModule) return null
-
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -250,32 +251,6 @@ export default function XReadingPage() {
 		},
 		{ label: accountingModule.shortTitle },
 	]
-
-	if (isPending) {
-		return (
-			<PsmsModulePage
-				title={accountingModule.title}
-				description={accountingModule.description}
-				breadcrumbs={breadcrumbs}
-			>
-				<ModuleLoadingSkeleton />
-			</PsmsModulePage>
-		)
-	}
-
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
-		return (
-			<PsmsModulePage
-				title={accountingModule.title}
-				description={accountingModule.description}
-				breadcrumbs={breadcrumbs}
-			>
-				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
-					You do not have access to this accounting page.
-				</div>
-			</PsmsModulePage>
-		)
-	}
 
 	const liveReadings = readingsQuery.data ?? []
 	const fallbackRows = accountingModule.defaultRows.map((row, index) => {
@@ -329,6 +304,34 @@ export default function XReadingPage() {
 	})
 
 	const rows = liveReadings.length > 0 ? liveReadings : fallbackRows
+	const rowPagination = useRecordPagination(rows, `${search}|${statusFilter}`)
+
+	if (isPending) {
+		return (
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+
+	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+		return (
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
+				<div className="text-muted-foreground rounded-lg border bg-white p-8 text-sm">
+					You do not have access to this accounting page.
+				</div>
+			</PsmsModulePage>
+		)
+	}
+
 	const selectedReading = selectedId !== null ? rows.find(item => item.id === selectedId) : null
 	const detail = detailQuery.data ?? selectedReading
 	const generatedCount = rows.filter(item => item.status === "generated").length
@@ -485,88 +488,93 @@ export default function XReadingPage() {
 								</tr>
 							</thead>
 							<tbody>
-								{rows.map(item => {
-									const isLive = item.id > 0
-									return (
-										<tr key={item.id} className="border-b last:border-0">
-											<td className="px-3 py-3 align-top">
-												<div className="font-medium">{item.reportNo}</div>
-												<div className="text-muted-foreground text-xs">
-													Generated {formatDateTime(item.generatedAt)}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div>{formatDateTime(item.periodStart)}</div>
-												<div className="text-muted-foreground text-xs">
-													to {formatDateTime(item.periodEnd)}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">{formatDateTime(item.businessDate)}</td>
-											<td className="px-3 py-3 align-top">
-												{item.fromReceiptNo
-													? `${item.fromReceiptNo} → ${item.toReceiptNo}`
-													: "No receipts"}
-											</td>
-											<td className="px-3 py-3 align-top">{item.transactionCount}</td>
-											<td className="px-3 py-3 align-top">
-												<div>{formatCurrency(item.grossSales)}</div>
-												<div className="text-muted-foreground text-xs">
-													Net {formatCurrency(item.netSales)} · VAT {formatCurrency(item.outputVat)}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div>Disc {formatCurrency(item.discounts)}</div>
-												<div className="text-muted-foreground text-xs">
-													V/R/T {formatCurrency(item.voids)} · {formatCurrency(item.refunds)} ·{" "}
-													{formatCurrency(item.returns)}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div>{formatCurrency(item.expectedCash)}</div>
-												<div className="text-muted-foreground text-xs">
-													{formatCurrency(item.declaredCash)}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">{formatCurrency(item.cashVariance)}</td>
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.status)}`}
-												>
-													{item.status}
-												</span>
-											</td>
-											<td className="px-3 py-3 text-right align-top">
-												<DataTableRowActions
-													row={item}
-													onView={row => setSelectedId(row.id)}
-													customActions={[
-														...(isLive && item.status === "generated"
-															? [
-																	{
-																		label: "Review",
-																		onClick: (row: typeof item) => handleReview(row.id),
-																	},
-																]
-															: []),
-														...(isLive
-															? [
-																	{
-																		label: "Print",
-																		onClick: (row: typeof item) => handlePrint(row.id),
-																	},
-																	{
-																		label: "Export",
-																		onClick: (row: typeof item) => handleExport(row.id),
-																	},
-																]
-															: []),
-													]}
-												/>
-											</td>
-										</tr>
-									)
-								})}
-								{rows.length === 0 ? (
+								{readingsQuery.isLoading ? (
+									<TableSkeletonRows columnCount={11} rowCount={rowPagination.pageSize} />
+								) : (
+									rowPagination.pageItems.map(item => {
+										const isLive = item.id > 0
+										return (
+											<tr key={item.id} className="border-b last:border-0">
+												<td className="px-3 py-3 align-top">
+													<div className="font-medium">{item.reportNo}</div>
+													<div className="text-muted-foreground text-xs">
+														Generated {formatDateTime(item.generatedAt)}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">
+													<div>{formatDateTime(item.periodStart)}</div>
+													<div className="text-muted-foreground text-xs">
+														to {formatDateTime(item.periodEnd)}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">{formatDateTime(item.businessDate)}</td>
+												<td className="px-3 py-3 align-top">
+													{item.fromReceiptNo
+														? `${item.fromReceiptNo} → ${item.toReceiptNo}`
+														: "No receipts"}
+												</td>
+												<td className="px-3 py-3 align-top">{item.transactionCount}</td>
+												<td className="px-3 py-3 align-top">
+													<div>{formatCurrency(item.grossSales)}</div>
+													<div className="text-muted-foreground text-xs">
+														Net {formatCurrency(item.netSales)} · VAT{" "}
+														{formatCurrency(item.outputVat)}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">
+													<div>Disc {formatCurrency(item.discounts)}</div>
+													<div className="text-muted-foreground text-xs">
+														V/R/T {formatCurrency(item.voids)} · {formatCurrency(item.refunds)} ·{" "}
+														{formatCurrency(item.returns)}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">
+													<div>{formatCurrency(item.expectedCash)}</div>
+													<div className="text-muted-foreground text-xs">
+														{formatCurrency(item.declaredCash)}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">{formatCurrency(item.cashVariance)}</td>
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(item.status)}`}
+													>
+														{item.status}
+													</span>
+												</td>
+												<td className="px-3 py-3 text-right align-top">
+													<DataTableRowActions
+														row={item}
+														onView={row => setSelectedId(row.id)}
+														customActions={[
+															...(isLive && item.status === "generated"
+																? [
+																		{
+																			label: "Review",
+																			onClick: (row: typeof item) => handleReview(row.id),
+																		},
+																	]
+																: []),
+															...(isLive
+																? [
+																		{
+																			label: "Print",
+																			onClick: (row: typeof item) => handlePrint(row.id),
+																		},
+																		{
+																			label: "Export",
+																			onClick: (row: typeof item) => handleExport(row.id),
+																		},
+																	]
+																: []),
+														]}
+													/>
+												</td>
+											</tr>
+										)
+									})
+								)}
+								{!readingsQuery.isLoading && rows.length === 0 ? (
 									<tr>
 										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={11}>
 											No X reading records match current filters.
@@ -576,6 +584,7 @@ export default function XReadingPage() {
 							</tbody>
 						</table>
 					</div>
+					<RecordPagination {...rowPagination} itemLabel="X readings" />
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>

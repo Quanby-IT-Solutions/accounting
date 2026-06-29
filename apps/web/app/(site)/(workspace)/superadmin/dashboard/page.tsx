@@ -235,16 +235,10 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 	const snapshot = snapshotQuery.data
 	const kpis = snapshot?.kpis ?? []
 	const queues = snapshot?.queues ?? []
-	const kpiNumericValues = kpis.map(kpi => toNumericValue(kpi.value))
-	const highestKpiValue = Math.max(1, ...kpiNumericValues)
 	const queueRanking = [...queues].sort((a, b) => b.count - a.count)
 	const openQueueTotal = queues.reduce((sum, queue) => sum + Math.max(0, queue.count), 0)
 	const completionPercent = Math.max(5, Math.min(95, 100 - Math.min(85, openQueueTotal * 3)))
 	const reminderItems = queueRanking.slice(0, 4)
-	const activityItems = kpis.slice(0, 4).map(kpi => ({
-		...kpi,
-		percent: Math.min(100, Math.round((toNumericValue(kpi.value) / highestKpiValue) * 100)),
-	}))
 	const heroKpis = kpis.slice(0, 3)
 	const queueByHref = Object.fromEntries(queues.map(queue => [queue.href, queue]))
 	const mostPurchasedItems = snapshot?.rankings?.mostPurchasedItems ?? []
@@ -419,44 +413,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						<div
 							data-page-enter-item=""
 							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
-						>
-							<div className="mb-3 flex items-center justify-between">
-								<p className="text-sm font-semibold text-slate-800">Weekly Activity</p>
-								<Badge variant="outline" className="text-xs">
-									Auto
-								</Badge>
-							</div>
-							<div className="space-y-3">
-								{activityItems.length === 0 ? (
-									<p className="text-muted-foreground rounded-md border border-dashed p-3 text-xs">
-										No KPI activity yet.
-									</p>
-								) : (
-									activityItems.map(item => (
-										<div key={item.key}>
-											<div className="mb-1 flex items-center justify-between text-xs">
-												<span className="text-slate-700">{item.label}</span>
-												<span className={`font-semibold ${metricIntentClass(item.intent)}`}>
-													{String(item.value)}
-												</span>
-											</div>
-											<div className="h-2 rounded-full bg-slate-100">
-												<div
-													className="h-2 rounded-full bg-gradient-to-r from-emerald-400 to-cyan-500"
-													style={{ width: `${Math.max(6, item.percent)}%` }}
-												/>
-											</div>
-										</div>
-									))
-								)}
-							</div>
-						</div>
-
-						<div
-							data-page-enter-item=""
-							data-page-enter-role="card"
-							className="rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="rounded-lg border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-2 flex items-center justify-between">
 								<p className="text-sm font-semibold text-slate-800">Queue Scoreboard</p>

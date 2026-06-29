@@ -49,6 +49,8 @@ import {
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
+import { RecordPagination, useRecordPagination } from "./record-pagination"
+
 type FormState = Record<string, string>
 
 // Field grouping for the professional BIR Reports edit form. Fields not listed
@@ -229,6 +231,7 @@ export function StaticAccountingRecordPage({
 			return matchesSearch && matchesStatus
 		})
 	}, [module.statusTabs, rows, search, statusFilter])
+	const rowPagination = useRecordPagination(visibleRows, `${search}|${statusFilter}`)
 
 	const metricValues = useMemo(
 		() =>
@@ -436,7 +439,7 @@ export function StaticAccountingRecordPage({
 									</tr>
 								</thead>
 								<tbody>
-									{visibleRows.map(row => (
+									{rowPagination.pageItems.map(row => (
 										<tr key={row.id} className="border-b last:border-0">
 											{module.columns.map(column => (
 												<td key={column.key} className="px-3 py-3 align-top">
@@ -480,6 +483,10 @@ export function StaticAccountingRecordPage({
 								</tbody>
 							</table>
 						</div>
+						<RecordPagination
+							{...rowPagination}
+							itemLabel={`${module.shortTitle.toLowerCase()} records`}
+						/>
 					</CardContent>
 				</Card>
 

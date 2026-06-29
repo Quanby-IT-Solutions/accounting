@@ -5,22 +5,23 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import type { Table } from "@tanstack/react-table"
 
 import { Button } from "@/core/components/ui/button"
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/core/components/ui/select"
+import { Input } from "@/core/components/ui/input"
 
 interface DataTablePaginationProps<TData> {
 	table: Table<TData>
 }
 
 export function DataTablePagination<TData>({ table }: DataTablePaginationProps<TData>) {
+	function handlePageSizeChange(value: string) {
+		const nextPageSize = Number(value)
+		if (!Number.isInteger(nextPageSize) || nextPageSize < 1) return
+		table.setPageSize(nextPageSize)
+		table.setPageIndex(0)
+	}
+
 	return (
 		<div className="flex items-center justify-between px-2">
-			<div className="flex-1 text-sm text-muted-foreground">
+			<div className="text-muted-foreground flex-1 text-sm">
 				{table.getFilteredSelectedRowModel().rows.length > 0 && (
 					<span>
 						{table.getFilteredSelectedRowModel().rows.length} of{" "}
@@ -31,23 +32,13 @@ export function DataTablePagination<TData>({ table }: DataTablePaginationProps<T
 			<div className="flex items-center space-x-6 lg:space-x-8">
 				<div className="flex items-center space-x-2">
 					<p className="text-sm font-medium">Rows per page</p>
-					<Select
-						value={`${table.getState().pagination.pageSize}`}
-						onValueChange={value => {
-							table.setPageSize(Number(value))
-						}}
-					>
-						<SelectTrigger className="h-8 w-17.5">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent side="top">
-							{[10, 20, 30, 40, 50].map(pageSize => (
-								<SelectItem key={pageSize} value={`${pageSize}`}>
-									{pageSize}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+					<Input
+						type="number"
+						min={1}
+						value={table.getState().pagination.pageSize}
+						onChange={event => handlePageSizeChange(event.target.value)}
+						className="h-8 w-20"
+					/>
 				</div>
 				<div className="flex w-25 items-center justify-center text-sm font-medium">
 					Page {table.getState().pagination.pageIndex + 1} of {table.getPageCount()}

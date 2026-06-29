@@ -15,6 +15,7 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
+import { SetupOnboardingShell } from "../components/setup-module-page"
 import { useSetupOnboardingMode } from "../components/setup-onboarding-context"
 
 const moduleSlug = "opening-trial-balance"
@@ -165,21 +166,8 @@ export default function OpeningTrialBalancePage() {
 		)
 	}
 
-	return (
-		<PsmsModulePage
-			title={accountingModule.title}
-			description={accountingModule.description}
-			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant={Math.abs(totals.variance) < 0.01 ? "default" : "destructive"}>
-						{Math.abs(totals.variance) < 0.01 ? "Balanced" : "Unbalanced"}
-					</Badge>
-					<Badge variant="outline">{rows.length} accounts</Badge>
-					{isOnboarding ? <Badge variant="outline">First login setup</Badge> : null}
-				</div>
-			}
-		>
+	const openingBalanceBody = (
+		<>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
 					<div className="rounded-lg border bg-white p-4">
@@ -294,6 +282,36 @@ export default function OpeningTrialBalancePage() {
 					</footer>
 				) : null}
 			</div>
+		</>
+	)
+
+	if (isOnboarding) {
+		return (
+			<SetupOnboardingShell
+				title={accountingModule.title}
+				description={accountingModule.description}
+				maxWidth="max-w-6xl"
+			>
+				<div className="p-5 md:p-7">{openingBalanceBody}</div>
+			</SetupOnboardingShell>
+		)
+	}
+
+	return (
+		<PsmsModulePage
+			title={accountingModule.title}
+			description={accountingModule.description}
+			breadcrumbs={breadcrumbs}
+			headerChildren={
+				<div className="flex flex-wrap items-center gap-2">
+					<Badge variant={Math.abs(totals.variance) < 0.01 ? "default" : "destructive"}>
+						{Math.abs(totals.variance) < 0.01 ? "Balanced" : "Unbalanced"}
+					</Badge>
+					<Badge variant="outline">{rows.length} accounts</Badge>
+				</div>
+			}
+		>
+			{openingBalanceBody}
 		</PsmsModulePage>
 	)
 }

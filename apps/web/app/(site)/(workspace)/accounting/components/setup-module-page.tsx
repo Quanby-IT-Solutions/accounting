@@ -146,6 +146,113 @@ const SETUP_FLOW_STEPS = [
 	},
 ] as const
 
+export function SetupOnboardingShell({
+	title,
+	description,
+	children,
+	maxWidth = "max-w-5xl",
+}: {
+	title: string
+	description: string
+	children: ReactNode
+	maxWidth?: string
+}) {
+	const pathname = usePathname()
+	const activeStepIndex = Math.max(
+		0,
+		SETUP_FLOW_STEPS.findIndex(
+			step => pathname === step.href || pathname.startsWith(`${step.href}/`)
+		)
+	)
+
+	return (
+		<main className="min-h-screen bg-[linear-gradient(135deg,#fffdf7_0%,#f7f8fb_52%,#fff4bf_100%)] px-4 py-5 text-slate-950 md:px-8 md:py-8">
+			<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
+				<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+					<div className="flex items-center gap-3">
+						<div className="rounded-2xl border bg-white p-2 shadow-sm">
+							<Image src="/quanby.png" alt="Quanby" width={44} height={44} priority />
+						</div>
+						<div>
+							<div className="text-lg font-semibold text-slate-950">Quanby POS + Accounting</div>
+							<div className="text-sm text-slate-600">Initial workspace setup</div>
+						</div>
+					</div>
+					<Badge variant="outline" className="w-fit border-slate-200 bg-white text-slate-700">
+						Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
+					</Badge>
+				</header>
+
+				<nav className="overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur">
+					<div className="grid min-w-220 grid-cols-5 gap-2">
+						{SETUP_FLOW_STEPS.map((step, index) => {
+							const isActive = index === activeStepIndex
+							const isDone = index < activeStepIndex
+							return (
+								<Link
+									key={step.href}
+									href={step.href}
+									className={`rounded-xl border px-3 py-3 text-left transition ${
+										isActive
+											? "border-yellow-300 bg-yellow-400 text-slate-950 shadow-sm"
+											: isDone
+												? "border-emerald-200 bg-emerald-50 text-emerald-800"
+												: "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+									}`}
+								>
+									<div className="flex items-center gap-2">
+										<span
+											className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+												isActive
+													? "bg-white text-slate-950"
+													: isDone
+														? "bg-emerald-600 text-white"
+														: "bg-slate-100 text-slate-500"
+											}`}
+										>
+											{isDone ? (
+												<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
+											) : (
+												index + 1
+											)}
+										</span>
+										<span className="truncate text-sm font-semibold">{step.label}</span>
+									</div>
+									<div
+										className={`mt-1 truncate text-xs ${
+											isActive ? "text-slate-700" : "text-slate-500"
+										}`}
+									>
+										{step.title}
+									</div>
+								</Link>
+							)
+						})}
+					</div>
+				</nav>
+
+				<section
+					className={`mx-auto w-full ${maxWidth} overflow-hidden rounded-3xl border bg-white shadow-2xl shadow-slate-900/10`}
+				>
+					<div className="border-b px-5 py-5 md:px-7">
+						<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+							<div>
+								<Badge variant="default">Required setup</Badge>
+								<h1 className="mt-3 text-2xl font-semibold tracking-tight text-slate-950 md:text-3xl">
+									{title}
+								</h1>
+								<p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base">{description}</p>
+							</div>
+						</div>
+					</div>
+
+					{children}
+				</section>
+			</div>
+		</main>
+	)
+}
+
 function parseNumeric(value: string | undefined) {
 	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
 	return Number.isFinite(parsed) ? parsed : 0

@@ -48,6 +48,7 @@ import {
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
 import { env } from "@/env"
 
+import { SetupOnboardingShell } from "../components/setup-module-page"
 import { useSetupOnboardingMode } from "../components/setup-onboarding-context"
 
 const defaultCompanyId = "quanby-company-demo"
@@ -390,22 +391,8 @@ export default function ReceiptTemplatePage() {
 		setSavedSnapshot(templateSnapshot(nextTemplate))
 	}
 
-	return (
-		<PsmsModulePage
-			title={pageTitle}
-			description={`Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`}
-			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="outline">Saved Template</Badge>
-					{templateQuery.isFetching ? <Badge variant="outline">Loading</Badge> : null}
-					{!hasUnsavedChanges && !templateQuery.isFetching ? (
-						<Badge variant="default">Saved</Badge>
-					) : null}
-					{isOnboarding ? <Badge variant="outline">First login setup</Badge> : null}
-				</div>
-			}
-		>
+	const templateBody = (
+		<>
 			<div className="grid gap-5 xl:grid-cols-[420px_minmax(0,1fr)]">
 				<Card className="border-border bg-card text-card-foreground shadow-sm">
 					<CardHeader className="bg-muted/35 border-border border-b pb-4">
@@ -737,6 +724,37 @@ export default function ReceiptTemplatePage() {
 					</Button>
 				</footer>
 			) : null}
+		</>
+	)
+
+	if (isOnboarding) {
+		return (
+			<SetupOnboardingShell
+				title={pageTitle}
+				description={`Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`}
+				maxWidth="max-w-7xl"
+			>
+				<div className="p-5 md:p-7">{templateBody}</div>
+			</SetupOnboardingShell>
+		)
+	}
+
+	return (
+		<PsmsModulePage
+			title={pageTitle}
+			description={`Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`}
+			breadcrumbs={breadcrumbs}
+			headerChildren={
+				<div className="flex flex-wrap items-center gap-2">
+					<Badge variant="outline">Saved Template</Badge>
+					{templateQuery.isFetching ? <Badge variant="outline">Loading</Badge> : null}
+					{!hasUnsavedChanges && !templateQuery.isFetching ? (
+						<Badge variant="default">Saved</Badge>
+					) : null}
+				</div>
+			}
+		>
+			{templateBody}
 		</PsmsModulePage>
 	)
 }

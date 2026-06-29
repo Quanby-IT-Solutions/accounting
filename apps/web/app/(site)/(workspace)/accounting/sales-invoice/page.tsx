@@ -77,8 +77,10 @@ import {
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
 import { useRequestVoidTransactionMutation } from "@/features/void-transactions/api/use-void-transactions"
 
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
+
 const moduleSlug = "sales-invoice"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
 const statusFilters = [
 	"all",
 	"submitted",
@@ -621,8 +623,6 @@ export default function SalesInvoicePage() {
 		}))
 	}, [invoicesQuery.data, isFormOpen])
 
-	if (!accountingModule) return null
-
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -632,6 +632,25 @@ export default function SalesInvoicePage() {
 		},
 		{ label: documentTitle },
 	]
+
+	const rawInvoices = (invoicesQuery.data ?? []) as SalesInvoiceRow[]
+	const invoices = rawInvoices.filter(invoice => {
+		const invoiceDate = invoice.transactionDate ?? ""
+		const matchesDateFrom = dateFrom ? invoiceDate >= dateFrom : true
+		const matchesDateTo = dateTo ? invoiceDate <= dateTo : true
+		const matchesStatus =
+			statusFilter === "all"
+				? true
+				: statusFilter === "submitted"
+					? displayInvoiceStatus(invoice) === "submitted"
+					: invoice.status === statusFilter
+
+		return matchesDateFrom && matchesDateTo && matchesStatus
+	})
+	const invoicePagination = useRecordPagination(
+		invoices,
+		`${search}|${statusFilter}|${dateFrom}|${dateTo}`
+	)
 
 	if (isPending) {
 		return (
@@ -665,20 +684,6 @@ export default function SalesInvoicePage() {
 		)
 	}
 
-	const rawInvoices = (invoicesQuery.data ?? []) as SalesInvoiceRow[]
-	const invoices = rawInvoices.filter(invoice => {
-		const invoiceDate = invoice.transactionDate ?? ""
-		const matchesDateFrom = dateFrom ? invoiceDate >= dateFrom : true
-		const matchesDateTo = dateTo ? invoiceDate <= dateTo : true
-		const matchesStatus =
-			statusFilter === "all"
-				? true
-				: statusFilter === "submitted"
-					? displayInvoiceStatus(invoice) === "submitted"
-					: invoice.status === statusFilter
-
-		return matchesDateFrom && matchesDateTo && matchesStatus
-	})
 	const detailInvoice =
 		(detailQuery.data as SalesInvoiceRow | undefined) ??
 		rawInvoices.find(invoice => invoice.id === detailId) ??
@@ -1260,7 +1265,7 @@ export default function SalesInvoicePage() {
 						</TableHeader>
 						<TableBody>
 							{isInvoiceDataLoading
-								? Array.from({ length: 6 }).map((_, index) => (
+								? Array.from({ length: invoicePagination.pageSize }).map((_, index) => (
 										<TableRow key={`invoice-skeleton-${index}`}>
 											<TableCell>
 												<Skeleton className="h-4 w-36" />
@@ -1286,7 +1291,7 @@ export default function SalesInvoicePage() {
 											</TableCell>
 										</TableRow>
 									))
-								: invoices.map(invoice => {
+								: invoicePagination.pageItems.map(invoice => {
 										const visibleStatus = displayInvoiceStatus(invoice)
 										const isFinalStatus = ["voided", "refunded", "cancelled"].includes(
 											invoice.status
@@ -1392,6 +1397,7 @@ export default function SalesInvoicePage() {
 							) : null}
 						</TableBody>
 					</Table>
+					<RecordPagination {...invoicePagination} itemLabel={documentTitle.toLowerCase()} />
 				</div>
 
 				<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
