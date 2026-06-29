@@ -45,43 +45,29 @@ const setupSteps: FlowStep[] = [
 ]
 
 const salesSteps: FlowStep[] = [
-	{ label: "Sales", href: "/accounting?category=sales", note: "Start sales cycle" },
 	{ label: "Create Invoice", href: "/accounting/sales-invoice" },
 	{
-		label: "Record Sale / Receivable",
+		label: "Record Payment",
 		href: "/accounting/payments",
 		note: "Payments and receivable collection",
 	},
-	{ label: "Submitted", href: "/accounting/sales-invoice", note: "Invoice ready for action" },
-]
-
-const branchSections: FlowSection[] = [
 	{
-		title: "Submitted Actions",
-		description: "Actions available after an invoice is submitted.",
-		steps: [
-			{
-				label: "X Reading",
-				href: "/accounting/x-reading",
-				note: "Reads sales activity for the period",
-			},
-			{ label: "Void Transactions", href: "/accounting/void-transactions" },
-		],
+		label: "Void Transaction",
+		href: "/accounting/void-transactions",
+		note: "If submitted invoice is unpaid",
 	},
 	{
-		title: "Payment & Closeout",
-		description: "Payment, paid-invoice references, refunds, and period close.",
-		steps: [
-			{
-				label: "Record Payment",
-				href: "/accounting/payments",
-				note: "Reduces outstanding balance",
-			},
-			{ label: "Refund Transactions", href: "/accounting/refund-transactions" },
-			{ label: "References Paid Invoice", href: "/accounting/payments" },
-			{ label: "Z Reading", href: "/accounting/z-reading", note: "Closes sales period" },
-		],
+		label: "Refund Transaction",
+		href: "/accounting/refund-transactions",
+		note: "If paid invoice is refunded",
 	},
+	{
+		label: "Sales Return",
+		href: "/accounting/sales-return",
+		note: "If paid invoice has returned goods or services",
+	},
+	{ label: "X Reading", href: "/accounting/x-reading" },
+	{ label: "Z Reading", href: "/accounting/z-reading" },
 ]
 
 const setupSection: FlowSection = {
@@ -91,8 +77,8 @@ const setupSection: FlowSection = {
 }
 
 const salesSection: FlowSection = {
-	title: "Sales Cycle",
-	description: "Create invoices, record sales, and move receivables through payment.",
+	title: "Sales",
+	description: "Create invoices, collect payments, handle exceptions, and close the sales period.",
 	steps: salesSteps,
 }
 
@@ -215,33 +201,6 @@ function AccountingFlowContent({ onNavigate }: { onNavigate?: () => void }) {
 			<SectionCard section={salesSection}>
 				<LinearSection {...salesSection} onNavigate={onNavigate} />
 			</SectionCard>
-
-			<section className="border-border/80 bg-card rounded-xl border p-3.5 shadow-sm">
-				<div className="mb-3">
-					<div className="flex items-center justify-between gap-2">
-						<h3 className="text-sm font-semibold">Branches</h3>
-						<Badge variant="outline" className="h-5 px-1.5 text-[10px]">
-							{branchSections.reduce((total, section) => total + section.steps.length, 0)}
-						</Badge>
-					</div>
-					<p className="text-muted-foreground mt-1 text-xs leading-relaxed">
-						Choose the next action from submitted invoices, payment collection, and closeout.
-					</p>
-				</div>
-				<div className="space-y-3">
-					{branchSections.map(section => (
-						<div key={section.title} className="rounded-lg border bg-slate-50/70 p-3">
-							<div className="mb-2">
-								<div className="text-xs font-semibold tracking-wide text-slate-700 uppercase">
-									{section.title}
-								</div>
-								<div className="text-muted-foreground mt-1 text-xs">{section.description}</div>
-							</div>
-							<LinearSection {...section} onNavigate={onNavigate} />
-						</div>
-					))}
-				</div>
-			</section>
 
 			<SectionCard section={booksSection}>
 				<LinearSection {...booksSection} onNavigate={onNavigate} />

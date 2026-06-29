@@ -154,14 +154,10 @@ export default function AccountingPage() {
 				</div>
 
 				{groupedModules.map(([category, modules]) => (
-<<<<<<< HEAD
 					<div
 						key={category}
 						className="border-border/80 rounded-xl border bg-white p-4 shadow-[0_18px_36px_-30px_rgba(15,23,42,0.75)]"
 					>
-=======
-					<div key={category} className="bg-background rounded-lg border p-4">
->>>>>>> 8d089ee2efd5bf3b20cbad7c909268e3dc36135f
 						<div className="flex items-center justify-between">
 							<h2 className="text-xl font-semibold tracking-tight">{category}</h2>
 							<div className="flex flex-wrap items-center justify-end gap-2">

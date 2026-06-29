@@ -419,6 +419,14 @@ function displayStatusLabel(status: DisplayInvoiceStatus) {
 	return status.replaceAll("_", " ")
 }
 
+function canVoidInvoice(invoice: SalesInvoiceRow) {
+	return invoice.status === "posted" && invoice.paymentStatus === "unpaid"
+}
+
+function canRefundInvoice(invoice: SalesInvoiceRow) {
+	return ["paid", "partially_paid"].includes(invoice.status)
+}
+
 function isQlegalItem(item: ProductServiceOption | null | undefined) {
 	return item?.sku === "QLEGAL-PLATFORM-FEE" || item?.name.toLowerCase().includes("qlegal")
 }
@@ -1024,6 +1032,9 @@ export default function SalesInvoicePage() {
 	async function requestVoid(invoice: SalesInvoiceRow) {
 		setActionError(null)
 		try {
+			if (!canVoidInvoice(invoice)) {
+				throw new Error("Only submitted unpaid invoices can be voided.")
+			}
 			await requestVoidMutation.mutateAsync({
 				salesInvoiceId: invoice.id,
 				voidReason: "Requested from sales invoice action menu.",
@@ -1297,7 +1308,8 @@ export default function SalesInvoicePage() {
 											invoice.status
 										)
 										const canPost = invoice.status === "draft"
-										const canVoidOrRefund = invoice.status !== "draft" && !isFinalStatus
+										const canVoid = canVoidInvoice(invoice)
+										const canRefund = !isFinalStatus && canRefundInvoice(invoice)
 
 										return (
 											<TableRow key={invoice.id}>
@@ -1367,16 +1379,18 @@ export default function SalesInvoicePage() {
 																Post
 															</DropdownMenuItem>
 															<DropdownMenuSeparator />
+															{canVoid ? (
+																<DropdownMenuItem
+																	disabled={requestVoidMutation.isPending}
+																	variant="destructive"
+																	onClick={() => void requestVoid(invoice)}
+																>
+																	<HugeiconsIcon icon={Cancel01Icon} className="mr-2 h-4 w-4" />
+																	Void
+																</DropdownMenuItem>
+															) : null}
 															<DropdownMenuItem
-																disabled={!canVoidOrRefund || requestVoidMutation.isPending}
-																variant="destructive"
-																onClick={() => void requestVoid(invoice)}
-															>
-																<HugeiconsIcon icon={Cancel01Icon} className="mr-2 h-4 w-4" />
-																Void
-															</DropdownMenuItem>
-															<DropdownMenuItem
-																disabled={!canVoidOrRefund || requestRefundMutation.isPending}
+																disabled={!canRefund || requestRefundMutation.isPending}
 																onClick={() => void requestRefund(invoice)}
 															>
 																<HugeiconsIcon icon={Undo02Icon} className="mr-2 h-4 w-4" />
