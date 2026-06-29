@@ -23,6 +23,7 @@ import {
 } from "@/core/lib/setup-completion"
 import { getSession } from "@/services/better-auth/auth-server"
 
+import { AccountingFlowRail } from "./accounting/components/accounting-flow-rail"
 import { SetupOnboardingProvider } from "./accounting/components/setup-onboarding-context"
 
 type ShellCrumb = { label: string; href?: string }
@@ -32,7 +33,7 @@ function buildShellBreadcrumbs(pathname: string): ShellCrumb[] {
 	const crumbs: ShellCrumb[] = [{ label: "Home", href: "/" }]
 
 	segments.forEach((segment, index) => {
-		const href = `/${  segments.slice(0, index + 1).join("/")}`
+		const href = `/${segments.slice(0, index + 1).join("/")}`
 		const label = segment
 			.split("-")
 			.map(w => w.charAt(0).toUpperCase() + w.slice(1))
@@ -67,7 +68,14 @@ export default async function RootLayout({
 	}
 
 	if (!setupState.isComplete && isSetupRoute(pathname)) {
-		return <SetupOnboardingProvider active>{children}</SetupOnboardingProvider>
+		return (
+			<SetupOnboardingProvider active>
+				<div className="flex min-w-0">
+					<div className="min-w-0 flex-1">{children}</div>
+					<AccountingFlowRail />
+				</div>
+			</SetupOnboardingProvider>
+		)
 	}
 
 	return (
@@ -108,7 +116,14 @@ export default async function RootLayout({
 							</div>
 						</div>
 					</header>
-					{children}
+					{pathname.startsWith("/accounting") ? (
+						<div className="flex min-w-0 flex-1">
+							<div className="min-w-0 flex-1">{children}</div>
+							<AccountingFlowRail />
+						</div>
+					) : (
+						children
+					)}
 				</SidebarInset>
 			</SidebarProvider>
 		</SetupOnboardingProvider>
