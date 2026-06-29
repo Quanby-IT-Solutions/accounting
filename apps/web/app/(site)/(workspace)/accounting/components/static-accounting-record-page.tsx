@@ -115,7 +115,7 @@ function getStatusChipClass(status: string) {
 		return "bg-primary/10 text-primary"
 	}
 	if (["reviewed", "exported", "closed"].includes(normalized)) {
-		return "bg-accent text-accent-foreground"
+		return "bg-accent text-foreground-foreground"
 	}
 	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
 		return "bg-muted text-muted-foreground"

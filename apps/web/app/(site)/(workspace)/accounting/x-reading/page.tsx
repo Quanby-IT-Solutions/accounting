@@ -110,7 +110,7 @@ function PrintLine({
 	return (
 		<div className="flex items-start justify-between gap-4 border-b border-dashed border-slate-200 py-1.5">
 			<span className="text-muted-foreground">{label}</span>
-			<span className={emphasis ? "font-semibold text-slate-950" : "font-medium text-slate-900"}>
+			<span className={emphasis ? "text-foreground font-semibold" : "font-medium text-slate-900"}>
 				{value ?? "-"}
 			</span>
 		</div>

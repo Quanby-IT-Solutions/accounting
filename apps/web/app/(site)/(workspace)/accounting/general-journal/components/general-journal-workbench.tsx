@@ -328,7 +328,7 @@ function DatePicker({
 				render={
 					<button
 						type="button"
-						className="border-input bg-background hover:bg-accent hover:text-accent-foreground inline-flex h-10 w-full cursor-pointer items-center justify-start rounded-md border px-3 py-2 text-sm font-normal"
+						className="border-input bg-background hover:bg-accent hover:text-foreground-foreground inline-flex h-10 w-full cursor-pointer items-center justify-start rounded-md border px-3 py-2 text-sm font-normal"
 					/>
 				}
 			>
