@@ -360,9 +360,14 @@ export function StaticAccountingRecordPage({
 			description={module.description}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge variant="default">{module.category}</Badge>
 					<Badge variant="outline">{rows.length} records</Badge>
+					{hideCreate ? null : (
+						<Button type="button" onClick={openCreate}>
+							Add {module.shortTitle}
+						</Button>
+					)}
 				</div>
 			}
 		>
@@ -418,11 +423,6 @@ export function StaticAccountingRecordPage({
 										className="pl-9"
 									/>
 								</div>
-								{hideCreate ? null : (
-									<Button type="button" onClick={openCreate}>
-										Add {module.shortTitle}
-									</Button>
-								)}
 							</div>
 						</div>
 						<div className="mt-4">

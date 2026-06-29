@@ -1061,9 +1061,14 @@ export function SetupModulePage({
 			description={description}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge variant="default">{category}</Badge>
 					<Badge variant="outline">{rows.length} records</Badge>
+					{canCreateRecord ? (
+						<Button type="button" onClick={openCreate}>
+							Add {shortTitle}
+						</Button>
+					) : null}
 				</div>
 			}
 		>
@@ -1248,11 +1253,6 @@ export function SetupModulePage({
 											className="pl-9"
 										/>
 									</div>
-									{canCreateRecord ? (
-										<Button type="button" onClick={openCreate}>
-											Add {shortTitle}
-										</Button>
-									) : null}
 								</div>
 							</div>
 

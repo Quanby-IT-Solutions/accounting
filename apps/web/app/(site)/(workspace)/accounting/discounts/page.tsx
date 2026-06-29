@@ -315,9 +315,12 @@ export default function DiscountsPage() {
 			description={discountPolicyDescription}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge variant="default">Live API</Badge>
 					<Badge variant="outline">{discounts.length} records</Badge>
+					<Button type="button" onClick={openCreateModal}>
+						Add Discounts
+					</Button>
 				</div>
 			}
 		>
@@ -362,9 +365,6 @@ export default function DiscountsPage() {
 								onChange={event => setSearch(event.target.value)}
 								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
 							/>
-							<Button type="button" onClick={openCreateModal}>
-								Add Discounts
-							</Button>
 						</div>
 					</div>
 
