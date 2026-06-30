@@ -32,6 +32,7 @@ type SetupCompletionRow = Record<SetupRequirementKey, boolean> & {
 	checklistComplete: boolean
 	companyMarkedComplete: boolean
 	companyStatusActive: boolean
+	isCompleteDemoUser: boolean
 }
 
 let dbClient: ReturnType<typeof createDBClient> | null = null
@@ -61,6 +62,57 @@ function getDbClient() {
 	return dbClient
 }
 
+function rowsFromResult<T extends Record<string, unknown>>(result: unknown): T[] {
+	if (Array.isArray(result)) return result as T[]
+	if (result && typeof result === "object" && "rows" in result) {
+		return ((result as { rows?: T[] }).rows ?? []) as T[]
+	}
+	return []
+}
+
+async function ensureCompleteDemoUserCompanyLink(
+	db: ReturnType<typeof createDBClient>,
+	userId: string
+) {
+	const user = rowsFromResult<{ email: string | null; companyId: string | null }>(
+		await db.execute(sql`
+			SELECT lower(email) AS email, company_id AS "companyId"
+			FROM users
+			WHERE id = ${userId}
+			LIMIT 1
+		`)
+	)[0]
+
+	if (user?.email !== "admin@quanby.com" || user.companyId) return
+
+	const company = rowsFromResult<{ id: string }>(
+		await db.execute(sql`
+			SELECT id
+			FROM companies
+			WHERE id = 'quanby-company-demo'
+				OR lower(registered_email) = 'admin@quanby.com'
+				OR lower(trade_name) IN ('quanby', 'qacctg')
+			ORDER BY
+				CASE
+					WHEN id = 'quanby-company-demo' THEN 0
+					WHEN lower(registered_email) = 'admin@quanby.com' THEN 1
+					ELSE 2
+				END
+			LIMIT 1
+		`)
+	)[0]
+
+	if (!company) return
+
+	await db.execute(sql`
+		UPDATE users
+		SET company_id = ${company.id},
+			updated_at = NOW()
+		WHERE id = ${userId}
+			AND company_id IS NULL
+	`)
+}
+
 export async function loadSetupCompletionState(userId: string): Promise<SetupCompletionState> {
 	const incomplete: SetupCompletionState = {
 		companyId: null,
@@ -79,15 +131,38 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 
 	try {
 		const db = getDbClient()
+		await ensureCompleteDemoUserCompanyLink(db, userId)
 		const result = await db.execute(sql`
-			WITH target_company AS (
-				SELECT c.*
-				FROM companies c
-				WHERE c.id = (SELECT company_id FROM users WHERE id = ${userId})
+			WITH target_user AS (
+				SELECT id, lower(email) AS email, company_id
+				FROM users
+				WHERE id = ${userId}
+				LIMIT 1
+			),
+			target_company AS (
+				SELECT c.*, (tu.email = 'admin@quanby.com') AS is_complete_demo_user
+				FROM target_user tu
+				JOIN companies c ON c.id = tu.company_id
+					OR (
+						tu.email = 'admin@quanby.com'
+						AND (
+							c.id = 'quanby-company-demo'
+							OR lower(c.registered_email) = 'admin@quanby.com'
+							OR lower(c.trade_name) IN ('quanby', 'qacctg')
+						)
+					)
+				ORDER BY
+					CASE
+						WHEN c.id = tu.company_id THEN 0
+						WHEN c.id = 'quanby-company-demo' THEN 1
+						WHEN lower(c.registered_email) = 'admin@quanby.com' THEN 2
+						ELSE 3
+					END
 				LIMIT 1
 			)
 			SELECT
 				tc.id AS "companyId",
+				tc.is_complete_demo_user AS "isCompleteDemoUser",
 				(
 					tc.id IS NOT NULL
 					AND NULLIF(trim(tc.legal_name), '') IS NOT NULL
@@ -215,14 +290,16 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 			usersRoles: Boolean(row.usersRoles),
 		}
 		const hasRequiredSetupData = Object.values(requirements).every(Boolean)
+		const isCompleteDemoUser = Boolean(row.isCompleteDemoUser) && Boolean(row.companyId)
 
 		return {
 			companyId: row.companyId,
 			isComplete:
-				hasRequiredSetupData &&
-				(Boolean(row.companyMarkedComplete) ||
-					Boolean(row.checklistComplete) ||
-					Boolean(row.companyStatusActive)),
+				isCompleteDemoUser ||
+				(hasRequiredSetupData &&
+					(Boolean(row.companyMarkedComplete) ||
+						Boolean(row.checklistComplete) ||
+						Boolean(row.companyStatusActive))),
 			requirements,
 		}
 	} catch (error) {
