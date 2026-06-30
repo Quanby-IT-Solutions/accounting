@@ -200,7 +200,7 @@ export function SetupOnboardingShell({
 				</header>
 
 				<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
-					<div className="min-w-220 grid grid-cols-5 gap-2">
+					<div className="grid min-w-220 grid-cols-5 gap-2">
 						{SETUP_FLOW_STEPS.map((step, index) => {
 							const isActive = index === activeStepIndex
 							const isDone = index < activeStepIndex
@@ -841,7 +841,7 @@ export function SetupModulePage({
 					</header>
 
 					<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
-						<div className="min-w-220 grid grid-cols-5 gap-2">
+						<div className="grid min-w-220 grid-cols-5 gap-2">
 							{SETUP_FLOW_STEPS.map((step, index) => {
 								const isActive = index === activeStepIndex
 								const isDone = index < activeStepIndex
@@ -1001,7 +1001,7 @@ export function SetupModulePage({
 								</div>
 
 								<div className="mt-4 max-h-80 overflow-auto rounded-2xl border border-slate-200">
-									<table className="min-w-230 w-full text-sm">
+									<table className="w-full min-w-230 text-sm">
 										<thead className="bg-muted text-left text-slate-700">
 											<tr>
 												<th className="px-3 py-2 font-semibold">Reference</th>
@@ -1190,7 +1190,7 @@ export function SetupModulePage({
 													<div className="text-muted-foreground text-xs font-medium">
 														{fieldLabel(fieldKey)}
 													</div>
-													<div className="text-foreground mt-1 break-words text-sm font-medium">
+													<div className="text-foreground mt-1 text-sm font-medium break-words">
 														{profileRecord[fieldKey] || "-"}
 													</div>
 												</div>
@@ -1200,7 +1200,7 @@ export function SetupModulePage({
 								))}
 							</div>
 
-							<aside className="bg-muted border-t p-5 lg:border-l lg:border-t-0">
+							<aside className="bg-muted border-t p-5 lg:border-t-0 lg:border-l">
 								<div className="space-y-5">
 									<div>
 										<h3 className="text-foreground text-sm font-semibold">BIR Document</h3>
@@ -1281,7 +1281,7 @@ export function SetupModulePage({
 									<div className="relative w-full lg:w-80">
 										<HugeiconsIcon
 											icon={Search01Icon}
-											className="text-muted-foreground absolute left-3 top-2.5 size-4"
+											className="text-muted-foreground absolute top-2.5 left-3 size-4"
 										/>
 										<Input
 											value={search}
@@ -1303,7 +1303,7 @@ export function SetupModulePage({
 							) : null}
 
 							<ModuleTableShell>
-								<table className="min-w-245 w-full text-sm">
+								<table className="w-full min-w-245 text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Reference</th>
