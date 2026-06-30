@@ -526,6 +526,84 @@ async function ensureTaxConfigurations(
 	}
 }
 
+async function markSavedSetupStep(
+	db: ReturnType<typeof createDBClient>,
+	companyId: string,
+	userId: string,
+	step: SetupStep
+) {
+	const now = new Date()
+	await db.execute(sql`
+		INSERT INTO "setup_checklist" (
+			"company_id",
+			"company_profile_completed",
+			"chart_of_accounts_completed",
+			"tax_configuration_completed",
+			"products_services_completed",
+			"customers_completed",
+			"users_roles_completed",
+			"status",
+			"completed_by_id",
+			"created_at",
+			"updated_at"
+		)
+		VALUES (
+			${companyId},
+			${step === "company"},
+			${step === "accounts"},
+			${step === "tax"},
+			false,
+			false,
+			false,
+			'pending',
+			${userId},
+			${now},
+			${now}
+		)
+		ON CONFLICT ("company_id")
+		DO UPDATE SET
+			"company_profile_completed" =
+				CASE
+					WHEN "setup_checklist"."completed_by_id" = ${userId}
+					THEN "setup_checklist"."company_profile_completed" OR ${step === "company"}
+					ELSE ${step === "company"}
+				END,
+			"chart_of_accounts_completed" =
+				CASE
+					WHEN "setup_checklist"."completed_by_id" = ${userId}
+					THEN "setup_checklist"."chart_of_accounts_completed" OR ${step === "accounts"}
+					ELSE ${step === "accounts"}
+				END,
+			"tax_configuration_completed" =
+				CASE
+					WHEN "setup_checklist"."completed_by_id" = ${userId}
+					THEN "setup_checklist"."tax_configuration_completed" OR ${step === "tax"}
+					ELSE ${step === "tax"}
+				END,
+			"products_services_completed" =
+				CASE
+					WHEN "setup_checklist"."completed_by_id" = ${userId}
+					THEN "setup_checklist"."products_services_completed"
+					ELSE false
+				END,
+			"customers_completed" =
+				CASE
+					WHEN "setup_checklist"."completed_by_id" = ${userId}
+					THEN "setup_checklist"."customers_completed"
+					ELSE false
+				END,
+			"users_roles_completed" =
+				CASE
+					WHEN "setup_checklist"."completed_by_id" = ${userId}
+					THEN "setup_checklist"."users_roles_completed"
+					ELSE false
+				END,
+			"completed_by_id" = ${userId},
+			"status" = 'pending',
+			"updated_at" = ${now}
+	`)
+}
+
 export async function POST(request: NextRequest) {
 	const session = await getSession()
 	if (!session?.user?.id) {
@@ -552,6 +630,8 @@ export async function POST(request: NextRequest) {
 			await ensureTaxConfigurations(db, companyId, draft)
 			await ensureStarterSetupData(db, companyId)
 		}
+
+		await markSavedSetupStep(db, companyId, session.user.id, step)
 
 		return NextResponse.json({ ok: true, companyId, step })
 	} catch (error) {

@@ -435,7 +435,7 @@ export function SetupModulePage({
 		if (!initialLoad) return
 		initialLoad()
 			.then(loaded => {
-				setRows(loaded.length === 0 && isOnboarding ? records : loaded)
+				setRows(loaded)
 			})
 			.catch(() => {})
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -500,7 +500,7 @@ export function SetupModulePage({
 			}
 			if (initialLoad) {
 				initialLoad()
-					.then(loaded => setRows(loaded.length === 0 && isOnboarding ? records : loaded))
+					.then(loaded => setRows(loaded))
 					.catch(() => {})
 			} else {
 				setRows(current =>
@@ -601,7 +601,7 @@ export function SetupModulePage({
 			}
 			if (initialLoad) {
 				initialLoad()
-					.then(loaded => setRows(loaded.length === 0 && isOnboarding ? records : loaded))
+					.then(loaded => setRows(loaded))
 					.catch(() => {})
 			} else {
 				if (dialogMode === "edit" && selectedRecord) {

@@ -17,9 +17,20 @@ import { useLoginMutation } from "../api/login.hooks"
 import { LoginSchema } from "../api/login.schema"
 import { ForgotPasswordModal } from "./forgot-password-modal"
 
-const DEMO_ACCOUNT = {
-	email: "admin@quanby.com",
-}
+const DEMO_ACCOUNTS = [
+	{
+		label: "complete demo",
+		email: "admin@quanby.com",
+	},
+	{
+		label: "setup demo",
+		email: "setup@quanbyit.com",
+	},
+	{
+		label: "Chrisma setup",
+		email: "chrisma@quanbyit.com",
+	},
+] as const
 
 export function LoginForm({ className, ...props }: React.ComponentProps<"div">) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
@@ -185,7 +196,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 						>
 							{isPending ? "Signing in..." : "Login"}
 						</Button>
-						<div className="text-muted-foreground mt-3 flex items-center justify-center gap-1 text-[11px]">
+						<div className="text-muted-foreground mt-3 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-[11px]">
 							<Button
 								type="button"
 								variant="link"
@@ -195,15 +206,20 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 								Forgot password?
 							</Button>
 							<span>or</span>
-							<Button
-								type="button"
-								variant="link"
-								disabled={isPending}
-								onClick={() => void quickLogin(DEMO_ACCOUNT.email)}
-								className="h-auto p-0 text-[11px] font-medium text-[#00167a] hover:text-[#cc0880]"
-							>
-								use demo admin
-							</Button>
+							{DEMO_ACCOUNTS.map((account, index) => (
+								<span key={account.email} className="inline-flex items-center gap-1">
+									<Button
+										type="button"
+										variant="link"
+										disabled={isPending}
+										onClick={() => void quickLogin(account.email)}
+										className="h-auto p-0 text-[11px] font-medium text-[#00167a] hover:text-[#cc0880]"
+									>
+										{account.label}
+									</Button>
+									{index < DEMO_ACCOUNTS.length - 1 ? <span>/</span> : null}
+								</span>
+							))}
 						</div>
 					</Field>
 				</FieldGroup>

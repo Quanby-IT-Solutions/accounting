@@ -82,10 +82,7 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 			WITH target_company AS (
 				SELECT c.*
 				FROM companies c
-				WHERE c.id = COALESCE(
-					(SELECT company_id FROM users WHERE id = ${userId}),
-					(SELECT id FROM companies ORDER BY created_at ASC LIMIT 1)
-				)
+				WHERE c.id = (SELECT company_id FROM users WHERE id = ${userId})
 				LIMIT 1
 			)
 			SELECT
@@ -182,12 +179,16 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 						AND u.role = 'super_administrator'
 						AND u.is_suspended = false
 				) AS "usersRoles",
-				(tc.setup_completed_at IS NOT NULL) AS "companyMarkedComplete",
+				(
+					tc.setup_completed_at IS NOT NULL
+					AND tc.setup_completed_by_id = ${userId}
+				) AS "companyMarkedComplete",
 				EXISTS (
 					SELECT 1
 					FROM setup_checklist checklist
 					WHERE checklist.company_id = tc.id
 						AND checklist.status = 'complete'
+						AND checklist.completed_by_id = ${userId}
 							AND checklist.company_profile_completed = true
 							AND checklist.chart_of_accounts_completed = true
 							AND checklist.tax_configuration_completed = true

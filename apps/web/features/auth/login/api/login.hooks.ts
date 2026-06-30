@@ -1,7 +1,5 @@
 "use client"
 
-import type { Route } from "next"
-import { useRouter } from "next/navigation"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 
 import { authClient } from "@/services/better-auth/auth-client"
@@ -68,7 +66,6 @@ function getAuthErrorMessage(error: unknown, fallback: string): string {
 }
 
 export function useLoginMutation() {
-	const router = useRouter()
 	const queryClient = useQueryClient()
 
 	return useMutation({
@@ -103,9 +100,7 @@ export function useLoginMutation() {
 
 			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
 
-			router.push("/dashboard" as Route)
-
-			router.refresh()
+			window.location.assign("/dashboard")
 		},
 	})
 }

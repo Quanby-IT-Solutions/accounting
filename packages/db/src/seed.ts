@@ -156,6 +156,7 @@ async function bootstrap() {
 
 	const hashedPassword = await hashPassword(PASSWORD)
 	const superAdminId = "quanby-user-super-admin"
+	const setupAdminId = "quanby-user-setup-admin"
 	const chrismaAdminId = "quanby-user-chrisma-admin"
 
 	await db.insert(users).values([
@@ -167,6 +168,22 @@ async function bootstrap() {
 			username: "admin",
 			role: "super_administrator",
 			position: "Platform Super Administrator",
+			userType: "SuperAdmin",
+			isAdmin: true,
+			emailVerified: true,
+			mustChangePassword: false,
+			passwordExpiresAt: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			id: setupAdminId,
+			email: "setup@quanbyit.com",
+			name: "Setup Demo",
+			fullname: "Setup Demo",
+			username: "setup-demo",
+			role: "super_administrator",
+			position: "Setup Demo Administrator",
 			userType: "SuperAdmin",
 			isAdmin: true,
 			emailVerified: true,
@@ -204,6 +221,15 @@ async function bootstrap() {
 			updatedAt: now,
 		},
 		{
+			id: `${setupAdminId}-credential`,
+			accountId: setupAdminId,
+			providerId: "credential",
+			userId: setupAdminId,
+			password: hashedPassword,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
 			id: `${chrismaAdminId}-credential`,
 			accountId: chrismaAdminId,
 			providerId: "credential",
@@ -221,6 +247,11 @@ async function bootstrap() {
 			createdAt: now,
 		},
 		{
+			userId: setupAdminId,
+			passwordHash: hashedPassword,
+			createdAt: now,
+		},
+		{
 			userId: chrismaAdminId,
 			passwordHash: hashedPassword,
 			createdAt: now,
@@ -228,7 +259,7 @@ async function bootstrap() {
 	])
 
 	await db.insert(userPageAccess).values(
-		[superAdminId, chrismaAdminId].flatMap(userId =>
+		[superAdminId, setupAdminId, chrismaAdminId].flatMap(userId =>
 			SEEDED_ADMIN_ROUTES.map(routePath => ({
 				userId,
 				routePath,
@@ -521,6 +552,20 @@ async function bootstrap() {
 				accountType,
 				normalBalance,
 				isPostingAccount: true,
+				isSystemRequired: [
+					"1010",
+					"1020",
+					"1100",
+					"1300",
+					"2000",
+					"2100",
+					"3100",
+					"4000",
+					"4010",
+					"4020",
+					"4030",
+					"5000",
+				].includes(accountCode),
 				isActive: true,
 				createdAt: now,
 				updatedAt: now,
@@ -884,7 +929,7 @@ async function bootstrap() {
 		SET "company_id" = ${company.id},
 			"branch_id" = ${branchId("HO")},
 			"updated_at" = ${now}
-		WHERE "id" IN (${superAdminId}, ${chrismaAdminId})
+		WHERE "id" = ${superAdminId}
 	`)
 
 	await db.insert(setupChecklist).values({
@@ -4716,8 +4761,9 @@ async function bootstrap() {
 	console.log("Quanby seed complete.")
 	console.log("Seeded one role: Super Administrator.")
 	console.log(`Seeded users use password: ${PASSWORD}`)
-	console.log("Quick login email: admin@quanby.com")
-	console.log("Quick login email: chrisma@quanbyit.com")
+	console.log("Complete setup demo email: admin@quanby.com")
+	console.log("First-time setup demo email: setup@quanbyit.com")
+	console.log("Chrisma setup demo email: chrisma@quanbyit.com")
 	console.log(
 		"Seed coverage: setup masters, sales, discounts, payments, void/refund/return, X/Z readings, BIR reports, journal/ledger, trial balance, statements, audit, backup, and DR."
 	)

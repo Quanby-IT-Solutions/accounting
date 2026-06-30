@@ -22,10 +22,10 @@ async function queryAllSteps(userId: string) {
 
 	const result = await db.execute(sql`
 		WITH target AS (
-			SELECT COALESCE(
-				(SELECT company_id FROM users WHERE id = ${userId} LIMIT 1),
-				(SELECT id FROM companies ORDER BY created_at ASC LIMIT 1)
-			) AS company_id
+			SELECT company_id
+			FROM users
+			WHERE id = ${userId}
+			LIMIT 1
 		)
 		SELECT
 			t.company_id,

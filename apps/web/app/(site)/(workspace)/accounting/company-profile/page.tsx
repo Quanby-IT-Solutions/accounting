@@ -5,6 +5,7 @@ import {
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
+import { authClient } from "@/services/better-auth/auth-client"
 
 const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/
 const ISSUING_SCOPE_OPTIONS = ["Goods", "Service", "Goods and Services"] as const
@@ -48,6 +49,64 @@ const records: SetupRecord[] = [
 		defaultServicesInvoiceTitle: "Invoice",
 	},
 ]
+
+const DEFAULT_ONBOARDING_DRAFT: Partial<SetupRecord> = {
+	status: "Active",
+	legalName: "Quanby Solutions Inc.",
+	tradeName: "QAcctg",
+	logoUrl: "/qaccounting.png",
+	logoAlt: "QAcctg logo",
+	profileAccentColor: "#cc0880",
+	tin: "009-761-445-000",
+	branchCode: "00000",
+	rdoCode: "RDO 043 - Pasig",
+	birCertificateOfRegistrationNo: "BIR-2303-QACCTG-2026",
+	ptuAccreditationNo: "PTU-2026-QACCTG-0001",
+	businessStyle: "Cloud POS and Accounting Services",
+	businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	registeredEmail: "admin@quanbyit.com",
+	registeredPhone: "+63 2 8000 0000",
+	softwareName: "QAcctg POS + Accounting",
+	softwareVersion: "1.0.0",
+	complianceNotes: "Initial setup profile for receipts, BIR reports, and accounting records.",
+	issuingScope: "Goods and Services",
+	invoiceStrategy: "single_mixed",
+	dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
+	defaultGoodsInvoiceTitle: "Invoice",
+	defaultServicesInvoiceTitle: "Invoice",
+}
+
+const CHRISMA_ONBOARDING_DRAFT: Partial<SetupRecord> = {
+	status: "Active",
+	legalName: "Chrisma Accounting and Business Solutions",
+	tradeName: "Chrisma Books",
+	logoUrl: "/qaccounting.png",
+	logoAlt: "Chrisma Books logo",
+	profileAccentColor: "#00167a",
+	tin: "317-842-905-000",
+	branchCode: "00000",
+	rdoCode: "RDO 050 - South Makati",
+	birCertificateOfRegistrationNo: "BIR-2303-CHR-2026",
+	ptuAccreditationNo: "PTU-2026-CHR-0001",
+	businessStyle: "Accounting, Bookkeeping, and Tax Compliance Services",
+	businessAddress: "28F Ayala North Exchange, Makati City, Metro Manila",
+	registeredEmail: "chrisma@quanbyit.com",
+	registeredPhone: "+63 917 842 1905",
+	softwareName: "QAcctg POS + Accounting",
+	softwareVersion: "1.0.0",
+	complianceNotes: "Chrisma first-login setup profile for service invoice and BIR reports.",
+	issuingScope: "Service",
+	invoiceStrategy: "single_mixed",
+	dtiPsicDescriptor: "Accounting, bookkeeping, and auditing activities; tax consultancy (PSIC 6920)",
+	defaultGoodsInvoiceTitle: "Service Invoice",
+	defaultServicesInvoiceTitle: "Service Invoice",
+}
+
+function onboardingDraftForEmail(email: string | undefined | null) {
+	return email?.toLowerCase() === "chrisma@quanbyit.com"
+		? CHRISMA_ONBOARDING_DRAFT
+		: DEFAULT_ONBOARDING_DRAFT
+}
 
 async function loadCompanyProfile(): Promise<SetupRecord[]> {
 	const response = await fetch("/api/setup/module-records?module=company-profile", {
@@ -157,6 +216,9 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 }
 
 export default function CompanyProfilePage() {
+	const { data: session } = authClient.useSession()
+	const onboardingDefaultDraft = onboardingDraftForEmail(session?.user?.email)
+
 	return (
 		<SetupModulePage
 			title="Company Profile"
@@ -339,31 +401,7 @@ export default function CompanyProfilePage() {
 				defaultGoodsInvoiceTitle: "Invoice",
 				defaultServicesInvoiceTitle: "Invoice",
 			}}
-			onboardingDefaultDraft={{
-				status: "Active",
-				legalName: "Quanby Solutions Inc.",
-				tradeName: "QAcctg",
-				logoUrl: "/qaccounting.png",
-				logoAlt: "QAcctg logo",
-				profileAccentColor: "#cc0880",
-				tin: "009-761-445-000",
-				branchCode: "00000",
-				rdoCode: "RDO 043 - Pasig",
-				birCertificateOfRegistrationNo: "BIR-2303-QACCTG-2026",
-				ptuAccreditationNo: "PTU-2026-QACCTG-0001",
-				businessStyle: "Cloud POS and Accounting Services",
-				businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
-				registeredEmail: "admin@quanbyit.com",
-				registeredPhone: "+63 2 8000 0000",
-				softwareName: "QAcctg POS + Accounting",
-				softwareVersion: "1.0.0",
-				complianceNotes: "Initial setup profile for receipts, BIR reports, and accounting records.",
-				issuingScope: "Goods and Services",
-				invoiceStrategy: "single_mixed",
-				dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
-				defaultGoodsInvoiceTitle: "Invoice",
-				defaultServicesInvoiceTitle: "Invoice",
-			}}
+			onboardingDefaultDraft={onboardingDefaultDraft}
 			validateDraft={(draft, rows) => {
 				const tin = String(draft.tin ?? "").trim()
 				if (tin && !TIN_PATTERN.test(tin)) {

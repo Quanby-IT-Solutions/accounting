@@ -28,10 +28,10 @@ type RawRow = Record<string, unknown>
 async function resolveCompanyId(userId: string): Promise<string | null> {
 	const db = createDBClient()
 	const result = await db.execute(sql`
-		SELECT COALESCE(
-			(SELECT company_id FROM users WHERE id = ${userId} LIMIT 1),
-			(SELECT id FROM companies ORDER BY created_at ASC LIMIT 1)
-		) AS company_id
+		SELECT company_id
+		FROM users
+		WHERE id = ${userId}
+		LIMIT 1
 	`)
 	const rows = Array.isArray(result)
 		? (result as RawRow[])

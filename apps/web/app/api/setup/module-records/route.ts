@@ -19,10 +19,10 @@ async function getCompanyId(db: ReturnType<typeof createDBClient>, userId: strin
 	return (
 		rows<{ id: string }>(
 			await db.execute(sql`
-				SELECT COALESCE(
-					(SELECT company_id FROM users WHERE id = ${userId} LIMIT 1),
-					(SELECT id FROM companies ORDER BY created_at ASC LIMIT 1)
-				) AS id
+				SELECT company_id AS id
+				FROM users
+				WHERE id = ${userId}
+				LIMIT 1
 			`)
 		)[0]?.id ?? null
 	)
@@ -149,9 +149,9 @@ export async function GET(request: NextRequest) {
 				normalBalance: string
 				isPostingAccount: boolean
 				isSystemRequired: boolean
-				postingUse: string | null
-				taxMapping: string | null
-				requiredUse: string | null
+				postingUse: string
+				taxMapping: string
+				requiredUse: string
 				accountNotes: string | null
 				isActive: boolean
 			}>(
@@ -164,9 +164,44 @@ export async function GET(request: NextRequest) {
 						normal_balance::text AS "normalBalance",
 						is_posting_account AS "isPostingAccount",
 						is_system_required AS "isSystemRequired",
-						posting_use AS "postingUse",
-						tax_mapping AS "taxMapping",
-						required_use AS "requiredUse",
+						CASE account_code
+							WHEN '1010' THEN 'Cash sale debit and cashier accountability'
+							WHEN '1020' THEN 'Bank deposits, card settlements, and treasury'
+							WHEN '1100' THEN 'Credit sales and collections'
+							WHEN '1300' THEN 'Inventory item purchases and returns'
+							WHEN '2000' THEN 'Supplier invoices and payments'
+							WHEN '2100' THEN 'Output VAT credit and reversal'
+							WHEN '3100' THEN 'Closing entry and equity balance'
+							WHEN '4000' THEN 'Product sales revenue'
+							WHEN '4010' THEN 'Service sales revenue'
+							WHEN '4020' THEN 'Refunds and returns'
+							WHEN '4030' THEN 'Statutory and promotional discounts'
+							WHEN '5000' THEN 'COGS posting for inventory items'
+							ELSE ''
+						END AS "postingUse",
+						CASE account_code
+							WHEN '2100' THEN 'VAT12'
+							WHEN '4000' THEN 'VATable and non-VAT sales'
+							WHEN '4010' THEN 'VATable and non-VAT sales'
+							WHEN '4020' THEN 'VAT reversal'
+							WHEN '4030' THEN 'Discount VAT impact'
+							ELSE 'None'
+						END AS "taxMapping",
+						CASE account_code
+							WHEN '1010' THEN 'Cash sales'
+							WHEN '1020' THEN 'Bank and treasury'
+							WHEN '1100' THEN 'AR control'
+							WHEN '1300' THEN 'Inventory control'
+							WHEN '2000' THEN 'AP control'
+							WHEN '2100' THEN 'Output VAT'
+							WHEN '3100' THEN 'Equity close'
+							WHEN '4000' THEN 'Sales revenue'
+							WHEN '4010' THEN 'Service revenue'
+							WHEN '4020' THEN 'Returns'
+							WHEN '4030' THEN 'Discounts'
+							WHEN '5000' THEN 'COGS'
+							ELSE ''
+						END AS "requiredUse",
 						account_notes AS "accountNotes",
 						is_active AS "isActive"
 					FROM chart_of_accounts
@@ -182,9 +217,9 @@ export async function GET(request: NextRequest) {
 				normalBalance: normalBalanceLabel(row.normalBalance),
 				isPostingAccount: row.isPostingAccount ? "Yes" : "No",
 				isSystemRequired: row.isSystemRequired ? "Yes" : "No",
-				postingUse: row.postingUse ?? "",
-				taxMapping: row.taxMapping ?? "",
-				requiredUse: row.requiredUse ?? "",
+				postingUse: row.postingUse,
+				taxMapping: row.taxMapping,
+				requiredUse: row.requiredUse,
 				accountNotes: row.accountNotes ?? "",
 			}))
 

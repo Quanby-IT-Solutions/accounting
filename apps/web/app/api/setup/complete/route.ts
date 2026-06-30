@@ -26,6 +26,40 @@ function getMissingRequirements(state: SetupCompletionState) {
 		.map(([key]) => REQUIREMENT_LABELS[key as RequirementKey])
 }
 
+function rowsFromResult<T extends Record<string, unknown>>(result: unknown): T[] {
+	if (Array.isArray(result)) return result as T[]
+	if (result && typeof result === "object" && "rows" in result) {
+		return ((result as { rows?: T[] }).rows ?? []) as T[]
+	}
+	return []
+}
+
+async function getMissingUserSavedSteps(companyId: string, userId: string) {
+	const db = createDBClient()
+	const checklist = rowsFromResult<{
+		companyProfileCompleted: boolean
+		chartOfAccountsCompleted: boolean
+		taxConfigurationCompleted: boolean
+	}>(
+		await db.execute(sql`
+			SELECT
+				company_profile_completed AS "companyProfileCompleted",
+				chart_of_accounts_completed AS "chartOfAccountsCompleted",
+				tax_configuration_completed AS "taxConfigurationCompleted"
+			FROM setup_checklist
+			WHERE company_id = ${companyId}
+				AND completed_by_id = ${userId}
+			LIMIT 1
+		`)
+	)[0]
+
+	const missing: string[] = []
+	if (!checklist?.companyProfileCompleted) missing.push("Company Profile")
+	if (!checklist?.chartOfAccountsCompleted) missing.push("Chart of Accounts")
+	if (!checklist?.taxConfigurationCompleted) missing.push("Tax Configuration")
+	return missing
+}
+
 async function markSetupComplete(companyId: string, userId: string) {
 	const db = createDBClient()
 	const now = new Date()
@@ -98,6 +132,17 @@ export async function POST() {
 		if (!state.companyId) {
 			return NextResponse.json(
 				{ message: "Create a company profile before finishing setup.", missing },
+				{ status: 409 }
+			)
+		}
+
+		const missingUserSteps = await getMissingUserSavedSteps(state.companyId, session.user.id)
+		if (missingUserSteps.length > 0) {
+			return NextResponse.json(
+				{
+					message: "Save each required setup step first.",
+					missing: missingUserSteps,
+				},
 				{ status: 409 }
 			)
 		}

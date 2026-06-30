@@ -37,10 +37,10 @@ export async function GET() {
 		const [company] = rowsFromResult(
 			await db.execute(sql`
 				WITH target AS (
-					SELECT COALESCE(
-						(SELECT company_id FROM users WHERE id = ${session.user.id} LIMIT 1),
-						(SELECT id FROM companies ORDER BY created_at ASC LIMIT 1)
-					) AS company_id
+					SELECT company_id
+					FROM users
+					WHERE id = ${session.user.id}
+					LIMIT 1
 				)
 				SELECT
 					c.id AS "companyId",
