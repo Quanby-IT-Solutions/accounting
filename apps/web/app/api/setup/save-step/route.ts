@@ -21,6 +21,32 @@ type SaveSetupStepInput = {
 	draft?: SetupDraft
 }
 
+type CompanyPayload = {
+	legalName: string
+	tradeName: string
+	logoUrl: string
+	logoAlt: string
+	profileAccentColor: string
+	tin: string
+	branchCode: string
+	rdoCode: string
+	birCertificateOfRegistrationNo: string
+	ptuAccreditationNo: string
+	businessStyle: string
+	businessAddress: string
+	registeredEmail: string
+	registeredPhone: string
+	softwareName: string
+	softwareVersion: string
+	complianceNotes: string
+	status: string
+	issuingScope: string
+	invoiceStrategy: string
+	dtiPsicDescriptor: string
+	defaultGoodsInvoiceTitle: string
+	defaultServicesInvoiceTitle: string
+}
+
 const REQUIRED_ACCOUNTS = [
 	["1010", "Cash on Hand", "asset", "debit"],
 	["1020", "Cash in Bank", "asset", "debit"],
@@ -160,6 +186,10 @@ function dateValue(value: unknown) {
 	return Number.isNaN(parsed.getTime()) ? new Date() : parsed
 }
 
+function quotedColumn(column: string) {
+	return sql.raw(`"${column}"`)
+}
+
 async function getUserCompanyId(db: ReturnType<typeof createDBClient>, userId: string) {
 	return (
 		rows<{ companyId: string | null }>(
@@ -173,31 +203,103 @@ async function getUserCompanyId(db: ReturnType<typeof createDBClient>, userId: s
 	)
 }
 
-async function ensureCompanySetupColumns(db: ReturnType<typeof createDBClient>) {
-	await db.execute(sql`
-		DO $$
-		BEGIN
-			IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'issuing_scope') THEN
-				CREATE TYPE issuing_scope AS ENUM ('goods_only', 'services_only', 'goods_and_services');
-			END IF;
+async function getCompanyColumns(db: ReturnType<typeof createDBClient>) {
+	const result = rows<{ columnName: string }>(
+		await db.execute(sql`
+			SELECT column_name AS "columnName"
+			FROM information_schema.columns
+			WHERE table_schema = current_schema()
+				AND table_name = 'companies'
+		`)
+	)
 
-			IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'invoice_strategy') THEN
-				CREATE TYPE invoice_strategy AS ENUM ('single_mixed', 'separate_goods_services');
-			END IF;
-		END $$;
-	`)
+	return new Set(result.map(row => row.columnName))
+}
+
+function getCompanyColumnValues(company: CompanyPayload, now: Date, userId?: string) {
+	return {
+		legal_name: company.legalName,
+		trade_name: company.tradeName,
+		logo_url: company.logoUrl || null,
+		logo_alt: company.logoAlt || null,
+		profile_accent_color: company.profileAccentColor,
+		tin: company.tin,
+		branch_code: company.branchCode,
+		rdo_code: company.rdoCode,
+		bir_certificate_of_registration_no: company.birCertificateOfRegistrationNo,
+		ptu_accreditation_no: company.ptuAccreditationNo,
+		business_style: company.businessStyle || null,
+		business_address: company.businessAddress,
+		registered_email: company.registeredEmail,
+		registered_phone: company.registeredPhone,
+		software_name: company.softwareName,
+		software_version: company.softwareVersion,
+		compliance_notes: company.complianceNotes || null,
+		status: company.status,
+		issuing_scope: company.issuingScope,
+		invoice_strategy: company.invoiceStrategy,
+		dti_psic_descriptor: company.dtiPsicDescriptor || null,
+		default_goods_invoice_title: company.defaultGoodsInvoiceTitle || null,
+		default_services_invoice_title: company.defaultServicesInvoiceTitle || null,
+		...(userId ? { created_by_id: userId } : {}),
+		created_at: now,
+		updated_at: now,
+	} satisfies Record<string, unknown>
+}
+
+async function insertCompany(
+	db: ReturnType<typeof createDBClient>,
+	columns: Set<string>,
+	company: CompanyPayload,
+	userId: string,
+	now: Date
+) {
+	const values = getCompanyColumnValues(company, now, userId)
+	const entries = Object.entries(values).filter(([column]) => columns.has(column))
+	const inserted = rows<{ id: string }>(
+		await db.execute(sql`
+			INSERT INTO "companies" (
+				${sql.join(
+					entries.map(([column]) => quotedColumn(column)),
+					sql`, `
+				)}
+			)
+			VALUES (
+				${sql.join(
+					entries.map(([, value]) => sql`${value}`),
+					sql`, `
+				)}
+			)
+			RETURNING "id"
+		`)
+	)[0]
+
+	if (!inserted?.id) throw new Error("Unable to save company profile.")
+	return inserted.id
+}
+
+async function updateCompany(
+	db: ReturnType<typeof createDBClient>,
+	columns: Set<string>,
+	companyId: string,
+	company: CompanyPayload,
+	now: Date,
+	includeTin: boolean
+) {
+	const values = getCompanyColumnValues(company, now)
+	const entries = Object.entries(values).filter(([column]) => {
+		if (column === "created_at" || column === "created_by_id") return false
+		if (column === "tin" && !includeTin) return false
+		return columns.has(column)
+	})
 
 	await db.execute(sql`
-		ALTER TABLE "companies"
-			ADD COLUMN IF NOT EXISTS "logo_url" text,
-			ADD COLUMN IF NOT EXISTS "logo_alt" text,
-			ADD COLUMN IF NOT EXISTS "profile_accent_color" text NOT NULL DEFAULT '#cc0880',
-			ADD COLUMN IF NOT EXISTS "ptu_accreditation_no" text NOT NULL DEFAULT '',
-			ADD COLUMN IF NOT EXISTS "issuing_scope" issuing_scope NOT NULL DEFAULT 'goods_and_services',
-			ADD COLUMN IF NOT EXISTS "invoice_strategy" invoice_strategy NOT NULL DEFAULT 'single_mixed',
-			ADD COLUMN IF NOT EXISTS "dti_psic_descriptor" text,
-			ADD COLUMN IF NOT EXISTS "default_goods_invoice_title" text,
-			ADD COLUMN IF NOT EXISTS "default_services_invoice_title" text
+		UPDATE "companies"
+		SET ${sql.join(
+			entries.map(([column, value]) => sql`${quotedColumn(column)} = ${value}`),
+			sql`, `
+		)}
+		WHERE "id" = ${companyId}
 	`)
 }
 
@@ -208,6 +310,7 @@ async function ensureCompanyForUser(
 	draft: SetupDraft = {}
 ) {
 	const now = new Date()
+	const columns = await getCompanyColumns(db)
 	const existingCompanyId = await getUserCompanyId(db, userId)
 	const shouldUpdateCompany = hasCompanyDraftValues(draft)
 
@@ -258,35 +361,7 @@ async function ensureCompanyForUser(
 	}
 
 	if (existingCompanyId) {
-		await db.execute(sql`
-			UPDATE "companies"
-			SET
-				"legal_name" = ${company.legalName},
-				"trade_name" = ${company.tradeName},
-				"logo_url" = ${company.logoUrl || null},
-				"logo_alt" = ${company.logoAlt || null},
-				"profile_accent_color" = ${company.profileAccentColor},
-				"tin" = ${company.tin},
-				"branch_code" = ${company.branchCode},
-				"rdo_code" = ${company.rdoCode},
-				"bir_certificate_of_registration_no" = ${company.birCertificateOfRegistrationNo},
-				"ptu_accreditation_no" = ${company.ptuAccreditationNo},
-				"business_style" = ${company.businessStyle || null},
-				"business_address" = ${company.businessAddress},
-				"registered_email" = ${company.registeredEmail},
-				"registered_phone" = ${company.registeredPhone},
-				"software_name" = ${company.softwareName},
-				"software_version" = ${company.softwareVersion},
-				"compliance_notes" = ${company.complianceNotes || null},
-				"status" = ${company.status}::company_status,
-				"issuing_scope" = ${company.issuingScope}::issuing_scope,
-				"invoice_strategy" = ${company.invoiceStrategy}::invoice_strategy,
-				"dti_psic_descriptor" = ${company.dtiPsicDescriptor || null},
-				"default_goods_invoice_title" = ${company.defaultGoodsInvoiceTitle || null},
-				"default_services_invoice_title" = ${company.defaultServicesInvoiceTitle || null},
-				"updated_at" = ${now}
-			WHERE "id" = ${existingCompanyId}
-		`)
+		await updateCompany(db, columns, existingCompanyId, company, now, true)
 		return existingCompanyId
 	}
 
@@ -336,107 +411,18 @@ async function ensureCompanyForUser(
 				return fallbackByTin.id
 			}
 
-			const insertedFallback = rows<{ id: string }>(
-				await db.execute(sql`
-					INSERT INTO "companies" (
-						"legal_name",
-						"trade_name",
-						"logo_url",
-						"logo_alt",
-						"profile_accent_color",
-						"tin",
-						"branch_code",
-						"rdo_code",
-						"bir_certificate_of_registration_no",
-						"ptu_accreditation_no",
-						"business_style",
-						"business_address",
-						"registered_email",
-						"registered_phone",
-						"software_name",
-						"software_version",
-						"compliance_notes",
-						"status",
-						"issuing_scope",
-						"invoice_strategy",
-						"dti_psic_descriptor",
-						"default_goods_invoice_title",
-						"default_services_invoice_title",
-						"created_by_id",
-						"created_at",
-						"updated_at"
-					)
-					VALUES (
-						${company.legalName},
-						${company.tradeName},
-						${company.logoUrl || null},
-						${company.logoAlt || null},
-						${company.profileAccentColor},
-						${company.tin},
-						${company.branchCode},
-						${company.rdoCode},
-						${company.birCertificateOfRegistrationNo},
-						${company.ptuAccreditationNo},
-						${company.businessStyle || null},
-						${company.businessAddress},
-						${company.registeredEmail},
-						${company.registeredPhone},
-						${company.softwareName},
-						${company.softwareVersion},
-						${company.complianceNotes || null},
-						${company.status}::company_status,
-						${company.issuingScope}::issuing_scope,
-						${company.invoiceStrategy}::invoice_strategy,
-						${company.dtiPsicDescriptor || null},
-						${company.defaultGoodsInvoiceTitle || null},
-						${company.defaultServicesInvoiceTitle || null},
-						${userId},
-						${now},
-						${now}
-					)
-					RETURNING "id"
-				`)
-			)[0]
-
-			if (!insertedFallback?.id) throw new Error("Unable to save company profile.")
+			const insertedFallbackId = await insertCompany(db, columns, company, userId, now)
 
 			await db.execute(sql`
 				UPDATE "users"
-				SET "company_id" = ${insertedFallback.id}
+				SET "company_id" = ${insertedFallbackId}
 				WHERE "id" = ${userId}
 			`)
 
-			return insertedFallback.id
+			return insertedFallbackId
 		}
 
-		await db.execute(sql`
-			UPDATE "companies"
-			SET
-				"legal_name" = ${company.legalName},
-				"trade_name" = ${company.tradeName},
-				"logo_url" = ${company.logoUrl || null},
-				"logo_alt" = ${company.logoAlt || null},
-				"profile_accent_color" = ${company.profileAccentColor},
-				"branch_code" = ${company.branchCode},
-				"rdo_code" = ${company.rdoCode},
-				"bir_certificate_of_registration_no" = ${company.birCertificateOfRegistrationNo},
-				"ptu_accreditation_no" = ${company.ptuAccreditationNo},
-				"business_style" = ${company.businessStyle || null},
-				"business_address" = ${company.businessAddress},
-				"registered_email" = ${company.registeredEmail},
-				"registered_phone" = ${company.registeredPhone},
-				"software_name" = ${company.softwareName},
-				"software_version" = ${company.softwareVersion},
-				"compliance_notes" = ${company.complianceNotes || null},
-				"status" = ${company.status}::company_status,
-				"issuing_scope" = ${company.issuingScope}::issuing_scope,
-				"invoice_strategy" = ${company.invoiceStrategy}::invoice_strategy,
-				"dti_psic_descriptor" = ${company.dtiPsicDescriptor || null},
-				"default_goods_invoice_title" = ${company.defaultGoodsInvoiceTitle || null},
-				"default_services_invoice_title" = ${company.defaultServicesInvoiceTitle || null},
-				"updated_at" = ${now}
-			WHERE "id" = ${existingByTin.id}
-		`)
+		await updateCompany(db, columns, existingByTin.id, company, now, false)
 		await db.execute(sql`
 			UPDATE "users"
 			SET "company_id" = ${existingByTin.id}
@@ -445,77 +431,15 @@ async function ensureCompanyForUser(
 		return existingByTin.id
 	}
 
-	const inserted = rows<{ id: string }>(
-		await db.execute(sql`
-			INSERT INTO "companies" (
-				"legal_name",
-				"trade_name",
-				"logo_url",
-				"logo_alt",
-				"profile_accent_color",
-				"tin",
-				"branch_code",
-				"rdo_code",
-				"bir_certificate_of_registration_no",
-				"ptu_accreditation_no",
-				"business_style",
-				"business_address",
-				"registered_email",
-				"registered_phone",
-				"software_name",
-				"software_version",
-				"compliance_notes",
-				"status",
-				"issuing_scope",
-				"invoice_strategy",
-				"dti_psic_descriptor",
-				"default_goods_invoice_title",
-				"default_services_invoice_title",
-				"created_by_id",
-				"created_at",
-				"updated_at"
-			)
-			VALUES (
-				${company.legalName},
-				${company.tradeName},
-				${company.logoUrl || null},
-				${company.logoAlt || null},
-				${company.profileAccentColor},
-				${company.tin},
-				${company.branchCode},
-				${company.rdoCode},
-				${company.birCertificateOfRegistrationNo},
-				${company.ptuAccreditationNo},
-				${company.businessStyle || null},
-				${company.businessAddress},
-				${company.registeredEmail},
-				${company.registeredPhone},
-				${company.softwareName},
-				${company.softwareVersion},
-				${company.complianceNotes || null},
-				${company.status}::company_status,
-				${company.issuingScope}::issuing_scope,
-				${company.invoiceStrategy}::invoice_strategy,
-				${company.dtiPsicDescriptor || null},
-				${company.defaultGoodsInvoiceTitle || null},
-				${company.defaultServicesInvoiceTitle || null},
-				${userId},
-				${now},
-				${now}
-			)
-			RETURNING "id"
-		`)
-	)[0]
-
-	if (!inserted?.id) throw new Error("Unable to save company profile.")
+	const insertedId = await insertCompany(db, columns, company, userId, now)
 
 	await db.execute(sql`
 		UPDATE "users"
-		SET "company_id" = ${inserted.id}
+		SET "company_id" = ${insertedId}
 		WHERE "id" = ${userId}
 	`)
 
-	return inserted.id
+	return insertedId
 }
 
 async function upsertAccount(
@@ -700,6 +624,57 @@ async function markSavedSetupStep(
 	step: SetupStep
 ) {
 	const now = new Date()
+	const existing = rows<{
+		id: number
+		companyProfileCompleted: boolean
+		chartOfAccountsCompleted: boolean
+		taxConfigurationCompleted: boolean
+		productsServicesCompleted: boolean
+		customersCompleted: boolean
+		usersRolesCompleted: boolean
+		completedById: string | null
+	}>(
+		await db.execute(sql`
+			SELECT
+				"id",
+				"company_profile_completed" AS "companyProfileCompleted",
+				"chart_of_accounts_completed" AS "chartOfAccountsCompleted",
+				"tax_configuration_completed" AS "taxConfigurationCompleted",
+				"products_services_completed" AS "productsServicesCompleted",
+				"customers_completed" AS "customersCompleted",
+				"users_roles_completed" AS "usersRolesCompleted",
+				"completed_by_id" AS "completedById"
+			FROM "setup_checklist"
+			WHERE "company_id" = ${companyId}
+			LIMIT 1
+		`)
+	)[0]
+
+	if (existing) {
+		const sameUser = existing.completedById === userId
+		await db.execute(sql`
+			UPDATE "setup_checklist"
+			SET
+				"company_profile_completed" = ${
+					sameUser ? existing.companyProfileCompleted || step === "company" : step === "company"
+				},
+				"chart_of_accounts_completed" = ${
+					sameUser ? existing.chartOfAccountsCompleted || step === "accounts" : step === "accounts"
+				},
+				"tax_configuration_completed" = ${
+					sameUser ? existing.taxConfigurationCompleted || step === "tax" : step === "tax"
+				},
+				"products_services_completed" = ${sameUser ? existing.productsServicesCompleted : false},
+				"customers_completed" = ${sameUser ? existing.customersCompleted : false},
+				"users_roles_completed" = ${sameUser ? existing.usersRolesCompleted : false},
+				"completed_by_id" = ${userId},
+				"status" = 'pending',
+				"updated_at" = ${now}
+			WHERE "id" = ${existing.id}
+		`)
+		return
+	}
+
 	await db.execute(sql`
 		INSERT INTO "setup_checklist" (
 			"company_id",
@@ -727,47 +702,6 @@ async function markSavedSetupStep(
 			${now},
 			${now}
 		)
-		ON CONFLICT ("company_id")
-		DO UPDATE SET
-			"company_profile_completed" =
-				CASE
-					WHEN "setup_checklist"."completed_by_id" = ${userId}
-					THEN "setup_checklist"."company_profile_completed" OR ${step === "company"}
-					ELSE ${step === "company"}
-				END,
-			"chart_of_accounts_completed" =
-				CASE
-					WHEN "setup_checklist"."completed_by_id" = ${userId}
-					THEN "setup_checklist"."chart_of_accounts_completed" OR ${step === "accounts"}
-					ELSE ${step === "accounts"}
-				END,
-			"tax_configuration_completed" =
-				CASE
-					WHEN "setup_checklist"."completed_by_id" = ${userId}
-					THEN "setup_checklist"."tax_configuration_completed" OR ${step === "tax"}
-					ELSE ${step === "tax"}
-				END,
-			"products_services_completed" =
-				CASE
-					WHEN "setup_checklist"."completed_by_id" = ${userId}
-					THEN "setup_checklist"."products_services_completed"
-					ELSE false
-				END,
-			"customers_completed" =
-				CASE
-					WHEN "setup_checklist"."completed_by_id" = ${userId}
-					THEN "setup_checklist"."customers_completed"
-					ELSE false
-				END,
-			"users_roles_completed" =
-				CASE
-					WHEN "setup_checklist"."completed_by_id" = ${userId}
-					THEN "setup_checklist"."users_roles_completed"
-					ELSE false
-				END,
-			"completed_by_id" = ${userId},
-			"status" = 'pending',
-			"updated_at" = ${now}
 	`)
 }
 
@@ -787,7 +721,6 @@ export async function POST(request: NextRequest) {
 
 	try {
 		const db = createDBClient()
-		await ensureCompanySetupColumns(db)
 
 		const completeDemoUser = await ensureCompleteDemoLink(db, {
 			id: session.user.id,
