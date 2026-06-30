@@ -31,6 +31,7 @@ type SetupCompletionRow = Record<SetupRequirementKey, boolean> & {
 	companyId: string | null
 	checklistComplete: boolean
 	companyMarkedComplete: boolean
+	companyStatusActive: boolean
 }
 
 let dbClient: ReturnType<typeof createDBClient> | null = null
@@ -183,6 +184,7 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 					tc.setup_completed_at IS NOT NULL
 					AND tc.setup_completed_by_id = ${userId}
 				) AS "companyMarkedComplete",
+				(tc.status = 'active') AS "companyStatusActive",
 				EXISTS (
 					SELECT 1
 					FROM setup_checklist checklist
@@ -218,7 +220,9 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 			companyId: row.companyId,
 			isComplete:
 				hasRequiredSetupData &&
-				(Boolean(row.companyMarkedComplete) || Boolean(row.checklistComplete)),
+				(Boolean(row.companyMarkedComplete) ||
+					Boolean(row.checklistComplete) ||
+					Boolean(row.companyStatusActive)),
 			requirements,
 		}
 	} catch (error) {

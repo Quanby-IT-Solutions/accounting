@@ -297,8 +297,8 @@ async function bootstrap() {
 					defaultServicesInvoiceTitle: "Invoice",
 					status: "active",
 					createdById: superAdminId,
-					setupCompletedAt: null,
-					setupCompletedById: null,
+					setupCompletedAt: now,
+					setupCompletedById: superAdminId,
 					createdAt: now,
 					updatedAt: now,
 				})
