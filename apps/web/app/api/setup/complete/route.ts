@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 
 import { loadSetupCompletionState, type SetupCompletionState } from "@/core/lib/setup-completion"
+import { ensureStarterSetupData } from "@/core/lib/setup-starter-data"
 import { getSession } from "@/services/better-auth/auth-server"
 
 type RequirementKey = keyof SetupCompletionState["requirements"]
@@ -97,6 +98,25 @@ export async function POST() {
 		if (!state.companyId) {
 			return NextResponse.json(
 				{ message: "Create a company profile before finishing setup.", missing },
+				{ status: 409 }
+			)
+		}
+
+		if (
+			state.companyId &&
+			missing.some(item =>
+				["Document Series", "Products & Services", "Customers"].includes(item)
+			)
+		) {
+			await ensureStarterSetupData(createDBClient(), state.companyId)
+			const refreshedState = await loadSetupCompletionState(session.user.id)
+			const refreshedMissing = getMissingRequirements(refreshedState)
+			if (refreshedMissing.length === 0) {
+				await markSetupComplete(refreshedState.companyId ?? state.companyId, session.user.id)
+				return NextResponse.json({ ok: true, redirectTo: "/dashboard" })
+			}
+			return NextResponse.json(
+				{ message: "Finish each required setup step first.", missing: refreshedMissing },
 				{ status: 409 }
 			)
 		}

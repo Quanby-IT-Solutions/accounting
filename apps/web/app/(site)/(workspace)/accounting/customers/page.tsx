@@ -6,6 +6,25 @@ import {
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
+const STARTER_CUSTOMERS: SetupRecord[] = [
+	{
+		id: "cust-quanby",
+		referenceNo: "CUST-2026-0001",
+		status: "Active",
+		customerNo: "QUANBY",
+		type: "Company",
+		name: "Quanby Solutions Inc.",
+		tin: "009-761-445-000",
+		email: "billing@quanbyit.com",
+		phone: "+63 2 8000 0000",
+		address: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+		creditLimit: "150000.00",
+		arStatus: "Good Standing",
+		isProtected: "Yes",
+		notes: "Starter customer for first-login sales and receivable setup.",
+	},
+]
+
 async function loadCustomers(): Promise<SetupRecord[]> {
 	const res = await fetch("/api/v1/customers")
 	if (!res.ok) return []
@@ -65,7 +84,7 @@ export default function CustomersPage() {
 			category="Optional"
 			accessCapability="setup.customers"
 			prefix="CUST"
-			records={[]}
+			records={STARTER_CUSTOMERS}
 			columns={[
 				{ key: "customerNo", label: "Customer No.", subKey: "type" },
 				{ key: "name", label: "Name", subKey: "arStatus" },

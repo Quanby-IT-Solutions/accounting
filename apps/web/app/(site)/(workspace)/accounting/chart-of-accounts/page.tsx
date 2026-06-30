@@ -5,6 +5,7 @@ import {
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
+import { CHART_OF_ACCOUNT_RECORDS } from "./chart-of-account-records"
 
 const REQUIRED_ACCOUNT_CODES = [
 	"1010", // Cash on Hand
@@ -75,7 +76,7 @@ export default function ChartOfAccountsPage() {
 			accessCapability="setup.chart_of_accounts"
 			setupStep="accounts"
 			prefix="COA"
-			records={[]}
+			records={CHART_OF_ACCOUNT_RECORDS}
 			initialLoad={loadChartOfAccounts}
 			showOnboardingRecords
 			columns={[

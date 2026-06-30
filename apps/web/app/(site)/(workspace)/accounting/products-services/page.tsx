@@ -29,6 +29,28 @@ function defaultTypeForScope(scope: IssuingScope): ItemTypeLabel {
 	return scope === "services_only" ? "Service" : "Product"
 }
 
+const STARTER_ITEMS: SetupRecord[] = [
+	{
+		id: "qacctg-platform-fee",
+		referenceNo: "PS-2026-0001",
+		status: "Active",
+		sku: "QACCTG-PLATFORM-FEE",
+		barcode: "QACCTG-PLATFORM-FEE",
+		name: "QAcctg Platform Fee",
+		description: "Platform access and accounting service fee.",
+		type: "Service",
+		unit: "month",
+		unitPrice: "100.00",
+		cost: "0.00",
+		taxCode: "VAT12 - VAT 12%",
+		salesAccount: "4010 - Service Revenue",
+		inventoryAccount: "",
+		cogsAccount: "",
+		discountable: "No",
+		notes: "Starter service item for first-login invoice setup.",
+	},
+]
+
 async function saveItem(draft: SetupRecord, mode: "create" | "edit"): Promise<string | null> {
 	const res = await fetch("/api/v1/products-services", {
 		method: "POST",
@@ -120,7 +142,7 @@ export default function ProductsServicesPage() {
 			category="Optional"
 			accessCapability="setup.products_services"
 			prefix="PS"
-			records={[]}
+			records={STARTER_ITEMS}
 			columns={[
 				{ key: "sku", label: "SKU", subKey: "barcode" },
 				{ key: "name", label: "Product / Service", subKey: "description" },

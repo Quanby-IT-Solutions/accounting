@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { ensureStarterSetupData } from "@/core/lib/setup-starter-data"
 import { getSession } from "@/services/better-auth/auth-server"
 
 type SetupStep = "company" | "accounts" | "tax"
@@ -175,7 +176,7 @@ async function ensureCompanyForUser(
 	const normalizedScope = issuingScope(draft.issuingScope)
 	const defaultInvoiceTitle = invoiceTitleForScope(normalizedScope)
 	const company = {
-		legalName: stringValue(draft, "legalName", "Quanby Accounting Corporation"),
+		legalName: stringValue(draft, "legalName", "Quanby Solutions Inc."),
 		tradeName: stringValue(draft, "tradeName", "QAcctg"),
 		logoUrl: stringValue(draft, "logoUrl", "/qaccounting.png"),
 		logoAlt: stringValue(draft, "logoAlt", "QAcctg logo"),
@@ -549,6 +550,7 @@ export async function POST(request: NextRequest) {
 
 		if (step === "tax") {
 			await ensureTaxConfigurations(db, companyId, draft)
+			await ensureStarterSetupData(db, companyId)
 		}
 
 		return NextResponse.json({ ok: true, companyId, step })

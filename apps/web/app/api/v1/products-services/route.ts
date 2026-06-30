@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
-import { getAuthUrl } from "@/services/better-auth/lib/utils"
+import { getSession } from "@/services/better-auth/auth-server"
 
 type QueryRow = Record<string, unknown>
 
@@ -12,22 +12,6 @@ function rows<T extends QueryRow>(result: unknown): T[] {
 	if (result && typeof result === "object" && "rows" in result)
 		return ((result as { rows?: T[] }).rows ?? []) as T[]
 	return []
-}
-
-async function getSessionFromRequest(request: NextRequest): Promise<{ user: { id: string } } | null> {
-	try {
-		const cookie = request.headers.get("cookie") ?? ""
-		const res = await fetch(`${getAuthUrl()}/get-session`, {
-			headers: { "Content-Type": "application/json", cookie },
-			cache: "no-store",
-		})
-		if (!res.ok) return null
-		const data = (await res.json()) as { user?: { id: string } } | null
-		if (!data?.user?.id) return null
-		return { user: data.user }
-	} catch {
-		return null
-	}
 }
 
 type IssuingScope = "goods_only" | "services_only" | "goods_and_services"
@@ -82,8 +66,8 @@ function normalizeItemType(value: unknown): ItemType | null {
 	return null
 }
 
-export async function GET(request: NextRequest) {
-	const session = await getSessionFromRequest(request)
+export async function GET() {
+	const session = await getSession()
 	if (!session)
 		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
@@ -201,7 +185,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-	const session = await getSessionFromRequest(request)
+	const session = await getSession()
 	if (!session)
 		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 

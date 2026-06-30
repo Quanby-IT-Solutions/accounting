@@ -165,7 +165,7 @@ export default function TaxConfigurationPage() {
 			accessCapability="setup.tax_configuration"
 			setupStep="tax"
 			prefix="TAX"
-			records={[]}
+			records={records}
 			initialLoad={loadTaxConfigurations}
 			showOnboardingRecords
 			columns={[
