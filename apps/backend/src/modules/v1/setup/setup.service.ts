@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common"
-import { sql } from "drizzle-orm"
+import { inArray, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
+import { financeChartAccounts } from "@repo/db/schema"
 
 type SetupStep = "company" | "accounts" | "tax"
 type SetupDraft = Record<string, unknown>
@@ -9,6 +10,18 @@ type SetupDraft = Record<string, unknown>
 export type SaveSetupStepInput = {
 	step?: SetupStep
 	draft?: SetupDraft
+}
+
+type OpeningBalanceInput = {
+	accountCode?: unknown
+	accountName?: unknown
+	debit?: unknown
+	credit?: unknown
+	notes?: unknown
+}
+
+export type SaveOpeningBalancesInput = {
+	rows?: OpeningBalanceInput[]
 }
 
 type QueryRow = Record<string, unknown>
@@ -60,6 +73,23 @@ const DEFAULT_TAX_CODES = [
 	["VATEX", "VAT Exempt", "vat_exempt", "0.0000", false],
 	["ZERO", "Zero Rated", "zero_rated", "0.0000", false],
 	["NONVAT", "Non-VAT", "non_vat", "0.0000", false],
+] as const
+
+const OPENING_ENTRY_REFERENCE = "JE-2026-0000"
+const OPENING_ENTRY_DATE = new Date("2026-01-01T00:00:00+08:00")
+
+const ACCOUNT_CODE_FALLBACKS: Record<string, string[]> = {
+	"1010": ["1010"],
+	"1120": ["1120", "1210", "1100"],
+	"3010": ["3010", "3000"],
+}
+
+const REQUIRED_FINANCE_ACCOUNTS = [
+	{ accountCode: "1010", title: "Cash in Bank - Local Currency", classification: "Asset" },
+	{ accountCode: "1120", title: "Accounts Receivable - Trade", classification: "Asset" },
+	{ accountCode: "1210", title: "Accounts Receivable", classification: "Asset" },
+	{ accountCode: "3010", title: "Owner's Equity", classification: "Equity" },
+	{ accountCode: "3000", title: "Owner's Equity", classification: "Equity" },
 ] as const
 
 const COMPANY_DRAFT_KEYS = [
@@ -182,6 +212,60 @@ function quotedColumn(column: string) {
 	return sql.raw(`"${column}"`)
 }
 
+function parseMoney(value: unknown) {
+	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
+	return Number.isFinite(parsed) ? parsed : 0
+}
+
+function normalizeOpeningRows(rows: OpeningBalanceInput[]) {
+	return rows
+		.map(row => {
+			const accountCode = String(row.accountCode ?? "").trim()
+			const accountName = String(row.accountName ?? "").trim()
+			const debit = parseMoney(row.debit)
+			const credit = parseMoney(row.credit)
+			const notes = String(row.notes ?? "").trim()
+
+			return { accountCode, accountName, debit, credit, notes }
+		})
+		.filter(row => row.accountCode && (row.debit > 0 || row.credit > 0))
+}
+
+function getAccountCandidates(accountCode: string) {
+	return ACCOUNT_CODE_FALLBACKS[accountCode] ?? [accountCode]
+}
+
+function statusLabel(status: unknown, isActive?: unknown) {
+	const value = String(status ?? "").toLowerCase()
+	if (value === "active") return "Active"
+	if (value === "for_review") return "For Review"
+	if (value === "archived" || value === "inactive") return "Archived"
+	if (value === "draft") return "Draft"
+	return isActive === false ? "Archived" : "Active"
+}
+
+function normalBalanceLabel(value: unknown) {
+	const normalized = String(value ?? "").toLowerCase()
+	return normalized === "credit" ? "Credit" : "Debit"
+}
+
+function accountTypeLabel(value: unknown) {
+	return String(value ?? "")
+		.split("_")
+		.map(part => part.charAt(0).toUpperCase() + part.slice(1))
+		.join(" ")
+}
+
+function taxTypeLabel(value: unknown) {
+	const normalized = String(value ?? "").toLowerCase()
+	if (normalized === "vatable") return "VATable"
+	if (normalized === "vat_exempt") return "VAT Exempt"
+	if (normalized === "zero_rated") return "Zero Rated"
+	if (normalized === "non_vat") return "Non-VAT"
+	if (normalized === "out_of_scope") return "Out of Scope"
+	return String(value ?? "")
+}
+
 @Injectable()
 export class SetupService {
 	private readonly db = createDBClient()
@@ -246,6 +330,409 @@ export class SetupService {
 		}
 
 		return { ok: true, redirectTo: "/dashboard" }
+	}
+
+	async listModuleRecords(userId: string, moduleKey: string | undefined) {
+		const companyId = await this.getUserCompanyId(userId)
+		if (!companyId) return { records: [] }
+
+		if (moduleKey === "company-profile") {
+			const records = rowsFromExecuteResult<{
+				id: string
+				legalName: string
+				tradeName: string
+				logoUrl: string | null
+				logoAlt: string | null
+				profileAccentColor: string | null
+				tin: string
+				branchCode: string
+				rdoCode: string
+				birCertificateOfRegistrationNo: string
+				ptuAccreditationNo: string
+				businessStyle: string | null
+				businessAddress: string
+				registeredEmail: string
+				registeredPhone: string
+				softwareName: string
+				softwareVersion: string
+				complianceNotes: string | null
+				issuingScope: string
+				invoiceStrategy: string
+				dtiPsicDescriptor: string | null
+				defaultGoodsInvoiceTitle: string | null
+				defaultServicesInvoiceTitle: string | null
+				status: string
+			}>(
+				await this.db.execute(sql`
+					SELECT
+						"id",
+						"legal_name" AS "legalName",
+						"trade_name" AS "tradeName",
+						"logo_url" AS "logoUrl",
+						"logo_alt" AS "logoAlt",
+						"profile_accent_color" AS "profileAccentColor",
+						"tin",
+						"branch_code" AS "branchCode",
+						"rdo_code" AS "rdoCode",
+						"bir_certificate_of_registration_no" AS "birCertificateOfRegistrationNo",
+						"ptu_accreditation_no" AS "ptuAccreditationNo",
+						"business_style" AS "businessStyle",
+						"business_address" AS "businessAddress",
+						"registered_email" AS "registeredEmail",
+						"registered_phone" AS "registeredPhone",
+						"software_name" AS "softwareName",
+						"software_version" AS "softwareVersion",
+						"compliance_notes" AS "complianceNotes",
+						"issuing_scope" AS "issuingScope",
+						"invoice_strategy" AS "invoiceStrategy",
+						"dti_psic_descriptor" AS "dtiPsicDescriptor",
+						"default_goods_invoice_title" AS "defaultGoodsInvoiceTitle",
+						"default_services_invoice_title" AS "defaultServicesInvoiceTitle",
+						"status"::text
+					FROM "companies"
+					WHERE "id" = ${companyId}
+					LIMIT 1
+				`)
+			).map((row, index) => ({
+				...row,
+				id: row.id,
+				referenceNo: `CP-2026-${String(index + 1).padStart(4, "0")}`,
+				status: statusLabel(row.status),
+				issuingScope: accountTypeLabel(row.issuingScope),
+			}))
+
+			return { records }
+		}
+
+		if (moduleKey === "chart-of-accounts") {
+			const records = rowsFromExecuteResult<{
+				id: number
+				accountCode: string
+				accountName: string
+				accountType: string
+				normalBalance: string
+				isPostingAccount: boolean
+				isSystemRequired: boolean
+				postingUse: string
+				taxMapping: string
+				requiredUse: string
+				accountNotes: string | null
+				isActive: boolean
+			}>(
+				await this.db.execute(sql`
+					SELECT
+						"id",
+						"account_code" AS "accountCode",
+						"account_name" AS "accountName",
+						"account_type"::text AS "accountType",
+						"normal_balance"::text AS "normalBalance",
+						"is_posting_account" AS "isPostingAccount",
+						"is_system_required" AS "isSystemRequired",
+						CASE "account_code"
+							WHEN '1010' THEN 'Cash sale debit and cashier accountability'
+							WHEN '1020' THEN 'Bank deposits, card settlements, and treasury'
+							WHEN '1100' THEN 'Credit sales and collections'
+							WHEN '1300' THEN 'Inventory item purchases and returns'
+							WHEN '2000' THEN 'Supplier invoices and payments'
+							WHEN '2100' THEN 'Output VAT credit and reversal'
+							WHEN '3100' THEN 'Closing entry and equity balance'
+							WHEN '4000' THEN 'Product sales revenue'
+							WHEN '4010' THEN 'Service sales revenue'
+							WHEN '4020' THEN 'Refunds and returns'
+							WHEN '4030' THEN 'Statutory and promotional discounts'
+							WHEN '5000' THEN 'COGS posting for inventory items'
+							ELSE ''
+						END AS "postingUse",
+						CASE "account_code"
+							WHEN '2100' THEN 'VAT12'
+							WHEN '4000' THEN 'VATable and non-VAT sales'
+							WHEN '4010' THEN 'VATable and non-VAT sales'
+							WHEN '4020' THEN 'VAT reversal'
+							WHEN '4030' THEN 'Discount VAT impact'
+							ELSE 'None'
+						END AS "taxMapping",
+						CASE "account_code"
+							WHEN '1010' THEN 'Cash sales'
+							WHEN '1020' THEN 'Bank and treasury'
+							WHEN '1100' THEN 'AR control'
+							WHEN '1300' THEN 'Inventory control'
+							WHEN '2000' THEN 'AP control'
+							WHEN '2100' THEN 'Output VAT'
+							WHEN '3100' THEN 'Equity close'
+							WHEN '4000' THEN 'Sales revenue'
+							WHEN '4010' THEN 'Service revenue'
+							WHEN '4020' THEN 'Returns'
+							WHEN '4030' THEN 'Discounts'
+							WHEN '5000' THEN 'COGS'
+							ELSE ''
+						END AS "requiredUse",
+						"account_notes" AS "accountNotes",
+						"is_active" AS "isActive"
+					FROM "chart_of_accounts"
+					WHERE "company_id" = ${companyId}
+					ORDER BY "account_code" ASC
+				`)
+			).map((row, index) => ({
+				...row,
+				id: String(row.id),
+				referenceNo: `COA-2026-${String(index + 1).padStart(4, "0")}`,
+				status: statusLabel(null, row.isActive),
+				accountType: accountTypeLabel(row.accountType),
+				normalBalance: normalBalanceLabel(row.normalBalance),
+				isPostingAccount: row.isPostingAccount ? "Yes" : "No",
+				isSystemRequired: row.isSystemRequired ? "Yes" : "No",
+				accountNotes: row.accountNotes ?? "",
+			}))
+
+			return { records }
+		}
+
+		if (moduleKey === "tax-configuration") {
+			const records = rowsFromExecuteResult<{
+				id: number
+				code: string
+				name: string
+				taxType: string
+				rate: string
+				outputVatAccount: string | null
+				effectiveFrom: Date | string
+				effectiveTo: Date | string | null
+				isDefault: boolean
+				discountVatRule: string | null
+				taxNotes: string | null
+				isActive: boolean
+			}>(
+				await this.db.execute(sql`
+					SELECT
+						t."id",
+						t."code",
+						t."name",
+						t."tax_type"::text AS "taxType",
+						t."rate",
+						CONCAT(coa."account_code", ' - ', coa."account_name") AS "outputVatAccount",
+						t."effective_from" AS "effectiveFrom",
+						t."effective_to" AS "effectiveTo",
+						t."is_default" AS "isDefault",
+						t."discount_vat_rule" AS "discountVatRule",
+						t."tax_notes" AS "taxNotes",
+						t."is_active" AS "isActive"
+					FROM "tax_configurations" t
+					LEFT JOIN "chart_of_accounts" coa ON coa."id" = t."output_vat_account_id"
+					WHERE t."company_id" = ${companyId}
+					ORDER BY t."created_at" ASC
+				`)
+			).map((row, index) => ({
+				...row,
+				id: String(row.id),
+				referenceNo: `TAX-2026-${String(index + 1).padStart(4, "0")}`,
+				status: statusLabel(null, row.isActive),
+				taxType: taxTypeLabel(row.taxType),
+				effectiveFrom: row.effectiveFrom
+					? new Date(row.effectiveFrom).toISOString().slice(0, 10)
+					: "",
+				effectiveTo: row.effectiveTo ? new Date(row.effectiveTo).toISOString().slice(0, 10) : "",
+				isDefault: row.isDefault ? "Yes" : "No",
+				outputVatAccount: row.outputVatAccount ?? "",
+				discountVatRule: row.discountVatRule ?? "",
+				taxNotes: row.taxNotes ?? "",
+			}))
+
+			return { records }
+		}
+
+		throw new BadRequestException("Unsupported setup module.")
+	}
+
+	async saveOpeningBalances(input: SaveOpeningBalancesInput, userId: string) {
+		const normalizedRows = normalizeOpeningRows(Array.isArray(input?.rows) ? input.rows : [])
+		const totalDebit = normalizedRows.reduce((total, row) => total + row.debit, 0)
+		const totalCredit = normalizedRows.reduce((total, row) => total + row.credit, 0)
+
+		if (normalizedRows.length === 0) {
+			throw new BadRequestException("Enter at least one opening balance line.")
+		}
+
+		if (normalizedRows.some(row => row.debit > 0 && row.credit > 0)) {
+			throw new BadRequestException("Each account must use either debit or credit, not both.")
+		}
+
+		if (Math.abs(totalDebit - totalCredit) >= 0.01 || totalDebit <= 0) {
+			throw new BadRequestException("Opening debit and credit totals must be balanced.")
+		}
+
+		const now = new Date()
+
+		await this.db.execute(sql`
+			INSERT INTO "gl_currencies" (
+				"currency_code",
+				"name",
+				"exchange_rate_to_php",
+				"is_base",
+				"is_active",
+				"created_at",
+				"updated_at"
+			)
+			VALUES ('PHP', 'Philippine Peso', 1.000000, true, true, ${now}, ${now})
+			ON CONFLICT ("currency_code")
+			DO UPDATE SET
+				"name" = EXCLUDED."name",
+				"exchange_rate_to_php" = EXCLUDED."exchange_rate_to_php",
+				"is_base" = true,
+				"is_active" = true,
+				"updated_at" = ${now}
+		`)
+
+		for (const account of REQUIRED_FINANCE_ACCOUNTS) {
+			await this.db.execute(sql`
+				INSERT INTO "finance_chart_accounts" (
+					"account_code",
+					"title",
+					"classification",
+					"is_active",
+					"created_at",
+					"updated_at"
+				)
+				VALUES (
+					${account.accountCode},
+					${account.title},
+					${account.classification},
+					true,
+					${now},
+					${now}
+				)
+				ON CONFLICT ("account_code")
+				DO UPDATE SET
+					"title" = EXCLUDED."title",
+					"classification" = EXCLUDED."classification",
+					"is_active" = true,
+					"updated_at" = ${now}
+			`)
+		}
+
+		const candidateCodes = Array.from(
+			new Set(normalizedRows.flatMap(row => getAccountCandidates(row.accountCode)))
+		)
+		const accountRows = await this.db
+			.select({
+				id: financeChartAccounts.id,
+				accountCode: financeChartAccounts.accountCode,
+			})
+			.from(financeChartAccounts)
+			.where(inArray(financeChartAccounts.accountCode, candidateCodes))
+
+		const accountByCode = new Map(accountRows.map(row => [row.accountCode, row.id]))
+		const rowsWithAccounts = normalizedRows.map(row => {
+			const resolvedCode = getAccountCandidates(row.accountCode).find(code =>
+				accountByCode.has(code)
+			)
+			return {
+				...row,
+				accountId: resolvedCode ? accountByCode.get(resolvedCode) : null,
+				resolvedCode,
+			}
+		})
+		const missingAccounts = rowsWithAccounts
+			.filter(row => !row.accountId)
+			.map(row => `${row.accountCode}${row.accountName ? ` ${row.accountName}` : ""}`)
+
+		if (missingAccounts.length > 0) {
+			throw new BadRequestException(
+				`Missing GL account mapping for: ${missingAccounts.join(", ")}.`
+			)
+		}
+
+		await this.db.transaction(async tx => {
+			const entryResult = await tx.execute(sql`
+				INSERT INTO "gl_journal_entries" (
+					"entry_date",
+					"description",
+					"reference_no",
+					"period",
+					"currency_code",
+					"exchange_rate",
+					"status",
+					"fiscal_year",
+					"created_by_id",
+					"preparer_id",
+					"posted_by_id",
+					"posted_at",
+					"created_at",
+					"updated_at"
+				)
+				VALUES (
+					${OPENING_ENTRY_DATE},
+					'Opening trial balance',
+					${OPENING_ENTRY_REFERENCE},
+					'Opening 2026',
+					'PHP',
+					1.000000,
+					'Posted',
+					'2026',
+					${userId},
+					${userId},
+					${userId},
+					${now},
+					${now},
+					${now}
+				)
+				ON CONFLICT ("reference_no")
+				DO UPDATE SET
+					"entry_date" = EXCLUDED."entry_date",
+					"description" = EXCLUDED."description",
+					"period" = EXCLUDED."period",
+					"currency_code" = EXCLUDED."currency_code",
+					"exchange_rate" = EXCLUDED."exchange_rate",
+					"status" = EXCLUDED."status",
+					"fiscal_year" = EXCLUDED."fiscal_year",
+					"created_by_id" = COALESCE("gl_journal_entries"."created_by_id", EXCLUDED."created_by_id"),
+					"preparer_id" = COALESCE("gl_journal_entries"."preparer_id", EXCLUDED."preparer_id"),
+					"posted_by_id" = EXCLUDED."posted_by_id",
+					"posted_at" = EXCLUDED."posted_at",
+					"updated_at" = ${now}
+				RETURNING "id"
+			`)
+			const [entry] = rowsFromExecuteResult<{ id: number }>(entryResult)
+			if (!entry) throw new Error("Unable to create opening trial balance journal entry.")
+
+			await tx.execute(sql`
+				DELETE FROM "gl_journal_entry_lines"
+				WHERE "entry_id" = ${entry.id}
+			`)
+
+			for (const [index, row] of rowsWithAccounts.entries()) {
+				await tx.execute(sql`
+					INSERT INTO "gl_journal_entry_lines" (
+						"entry_id",
+						"line_no",
+						"account_id",
+						"debit_amount",
+						"credit_amount",
+						"currency_amount",
+						"remarks",
+						"created_at",
+						"updated_at"
+					)
+					VALUES (
+						${entry.id},
+						${index + 1},
+						${row.accountId},
+						${row.debit.toFixed(2)},
+						${row.credit.toFixed(2)},
+						${(row.debit || row.credit).toFixed(2)},
+						${row.notes || `Opening balance for ${row.accountName || row.resolvedCode || row.accountCode}`},
+						${now},
+						${now}
+					)
+				`)
+			}
+		})
+
+		return {
+			ok: true,
+			referenceNo: OPENING_ENTRY_REFERENCE,
+			totalDebit,
+			totalCredit,
+		}
 	}
 
 	private getMissingRequirements(state: SetupCompletionState) {
