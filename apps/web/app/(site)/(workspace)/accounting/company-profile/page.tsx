@@ -49,6 +49,15 @@ const records: SetupRecord[] = [
 	},
 ]
 
+async function loadCompanyProfile(): Promise<SetupRecord[]> {
+	const response = await fetch("/api/setup/module-records?module=company-profile", {
+		cache: "no-store",
+	})
+	if (!response.ok) return []
+	const data = (await response.json()) as { records?: SetupRecord[] }
+	return data.records ?? []
+}
+
 function hasValue(record: SetupRecord, key: string) {
 	return String(record[key] ?? "").trim().length > 0
 }
@@ -157,7 +166,8 @@ export default function CompanyProfilePage() {
 			accessCapability="setup.company_profile"
 			setupStep="company"
 			prefix="CP"
-			records={records}
+			records={[]}
+			initialLoad={loadCompanyProfile}
 			maxRecords={1}
 			profileLayout
 			columns={[

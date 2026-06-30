@@ -1,4 +1,4 @@
-import { env } from "@/env"
+import { getApiUrl } from "@/core/lib/utils"
 
 import type { RsmiStatus } from "../components/rsmi-types"
 
@@ -46,9 +46,9 @@ export type BackendRsmiRecapAccountingRow = {
 }
 
 function buildApiBase() {
-	const baseUrl = env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "")
+	const baseUrl = getApiUrl().replace(/\/+$/, "")
 	const apiBase = /\/api$/i.test(baseUrl) ? baseUrl : `${baseUrl}/api`
-	const apiVersion = env.NEXT_PUBLIC_API_VERSION.replace(/^\/+|\/+$/g, "")
+	const apiVersion = "v1"
 	return `${apiBase}/${apiVersion}`
 }
 

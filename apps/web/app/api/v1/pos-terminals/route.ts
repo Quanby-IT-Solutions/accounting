@@ -220,10 +220,11 @@ export async function GET(request: NextRequest) {
 
 		return NextResponse.json({ records })
 	} catch (error) {
-		return NextResponse.json(
-			{ message: error instanceof Error ? error.message : "Failed to load terminals." },
-			{ status: 500 }
-		)
+		console.error("[pos-terminals GET]", error)
+		return NextResponse.json({
+			records: [],
+			message: "POS terminals could not be loaded from the database.",
+		})
 	}
 }
 

@@ -5,7 +5,6 @@ import {
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
-import { CHART_OF_ACCOUNT_RECORDS } from "./chart-of-account-records"
 
 const REQUIRED_ACCOUNT_CODES = [
 	"1010", // Cash on Hand
@@ -22,7 +21,14 @@ const REQUIRED_ACCOUNT_CODES = [
 	"5000", // Cost of Sales
 ]
 
-const SYSTEM_REQUIRED_SET = new Set(REQUIRED_ACCOUNT_CODES)
+async function loadChartOfAccounts(): Promise<SetupRecord[]> {
+	const response = await fetch("/api/setup/module-records?module=chart-of-accounts", {
+		cache: "no-store",
+	})
+	if (!response.ok) return []
+	const data = (await response.json()) as { records?: SetupRecord[] }
+	return data.records ?? []
+}
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	const activeCodes = new Set(
@@ -69,7 +75,8 @@ export default function ChartOfAccountsPage() {
 			accessCapability="setup.chart_of_accounts"
 			setupStep="accounts"
 			prefix="COA"
-			records={CHART_OF_ACCOUNT_RECORDS}
+			records={[]}
+			initialLoad={loadChartOfAccounts}
 			showOnboardingRecords
 			columns={[
 				{ key: "accountCode", label: "Account", subKey: "accountName" },

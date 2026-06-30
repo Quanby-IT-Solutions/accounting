@@ -131,14 +131,10 @@ export async function GET(request: NextRequest) {
 		return NextResponse.json({ records })
 	} catch (error) {
 		console.error("[customers GET]", error)
-		const cause = (error as { cause?: unknown }).cause
-		const msg =
-			cause instanceof Error
-				? cause.message
-				: error instanceof Error
-					? error.message
-					: "Failed to load customers."
-		return NextResponse.json({ message: msg }, { status: 500 })
+		return NextResponse.json({
+			records: [],
+			message: "Customers could not be loaded from the database.",
+		})
 	}
 }
 

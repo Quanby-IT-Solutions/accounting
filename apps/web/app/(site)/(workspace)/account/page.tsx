@@ -26,6 +26,7 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/core/components/ui/input-otp"
 import { Label } from "@/core/components/ui/label"
+import { getApiUrl } from "@/core/lib/utils"
 import { isPasswordValid, PasswordStrength } from "@/core/components/ui/password-strength"
 import { isPasswordExpired } from "@/core/lib/security-policy"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -39,7 +40,6 @@ import {
 } from "@/features/users/api/users.hooks"
 import { AvatarUploadField } from "@/features/users/components/avatar-upload-field"
 import { SignatureField } from "@/features/users/components/signature-field"
-import { env } from "@/env"
 
 export default function AccountPage() {
 	const router = useRouter()
@@ -74,7 +74,7 @@ export default function AccountPage() {
 		const formData = new FormData()
 		formData.append("file", file)
 
-		const response = await fetch(`${env.NEXT_PUBLIC_API_BASE_URL}/upload/single?folder=${folder}`, {
+		const response = await fetch(`${getApiUrl()}/upload/single?folder=${folder}`, {
 			method: "POST",
 			body: formData,
 			credentials: "include",

@@ -32,30 +32,41 @@ export async function GET() {
 		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 	}
 
-	const db = createDBClient()
-	const [company] = rowsFromResult(
-		await db.execute(sql`
-			WITH target AS (
-				SELECT COALESCE(
-					(SELECT company_id FROM users WHERE id = ${session.user.id} LIMIT 1),
-					(SELECT id FROM companies ORDER BY created_at ASC LIMIT 1)
-				) AS company_id
-			)
-			SELECT
-				c.id AS "companyId",
-				c.issuing_scope AS "issuingScope"
-			FROM target t
-			LEFT JOIN companies c ON c.id = t.company_id
-			LIMIT 1
-		`)
-	)
+	try {
+		const db = createDBClient()
+		const [company] = rowsFromResult(
+			await db.execute(sql`
+				WITH target AS (
+					SELECT COALESCE(
+						(SELECT company_id FROM users WHERE id = ${session.user.id} LIMIT 1),
+						(SELECT id FROM companies ORDER BY created_at ASC LIMIT 1)
+					) AS company_id
+				)
+				SELECT
+					c.id AS "companyId",
+					c.issuing_scope AS "issuingScope"
+				FROM target t
+				LEFT JOIN companies c ON c.id = t.company_id
+				LIMIT 1
+			`)
+		)
 
-	const issuingScope = company?.issuingScope ?? DEFAULT_ISSUING_SCOPE
+		const issuingScope = company?.issuingScope ?? DEFAULT_ISSUING_SCOPE
 
-	return NextResponse.json({
-		companyId: company?.companyId ?? null,
-		issuingScope,
-		documentTitle: birDocumentTitleForScope(issuingScope),
-		templateTitle: birTemplateTitleForScope(issuingScope),
-	})
+		return NextResponse.json({
+			companyId: company?.companyId ?? null,
+			issuingScope,
+			documentTitle: birDocumentTitleForScope(issuingScope),
+			templateTitle: birTemplateTitleForScope(issuingScope),
+		})
+	} catch (error) {
+		console.error("[setup/issuing-scope] Failed to load issuing scope.", error)
+		const issuingScope = DEFAULT_ISSUING_SCOPE
+		return NextResponse.json({
+			companyId: null,
+			issuingScope,
+			documentTitle: birDocumentTitleForScope(issuingScope),
+			templateTitle: birTemplateTitleForScope(issuingScope),
+		})
+	}
 }

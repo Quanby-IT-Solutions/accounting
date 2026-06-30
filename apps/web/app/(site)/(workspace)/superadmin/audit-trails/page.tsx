@@ -15,6 +15,7 @@ import { DataTableSkeleton } from "@/core/components/data-table/data-table-skele
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
+import { getApiUrl } from "@/core/lib/utils"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -23,7 +24,6 @@ import {
 	ModuleSection,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
-import { env } from "@/env"
 
 type AuditLogRecord = {
 	id: number
@@ -52,9 +52,9 @@ type LogsResponse = {
 }
 
 function buildApiBase() {
-	const baseUrl = env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "")
+	const baseUrl = getApiUrl().replace(/\/+$/, "")
 	const apiBase = /\/api$/i.test(baseUrl) ? baseUrl : `${baseUrl}/api`
-	const apiVersion = env.NEXT_PUBLIC_API_VERSION.replace(/^\/+|\/+$/g, "")
+	const apiVersion = "v1"
 	return `${apiBase}/${apiVersion}`
 }
 

@@ -90,37 +90,48 @@ export async function POST() {
 		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 	}
 
-	const state = await loadSetupCompletionState(session.user.id)
-	const missing = getMissingRequirements(state)
+	try {
+		const state = await loadSetupCompletionState(session.user.id)
+		const missing = getMissingRequirements(state)
 
-	if (!state.companyId) {
-		return NextResponse.json(
-			{ message: "Create a company profile before finishing setup.", missing },
-			{ status: 409 }
-		)
-	}
+		if (!state.companyId) {
+			return NextResponse.json(
+				{ message: "Create a company profile before finishing setup.", missing },
+				{ status: 409 }
+			)
+		}
 
-	if (missing.length > 0) {
-		return NextResponse.json(
-			{ message: "Finish each required setup step first.", missing },
-			{ status: 409 }
-		)
-	}
+		if (missing.length > 0) {
+			return NextResponse.json(
+				{ message: "Finish each required setup step first.", missing },
+				{ status: 409 }
+			)
+		}
 
-	await markSetupComplete(state.companyId, session.user.id)
+		await markSetupComplete(state.companyId, session.user.id)
 
-	const updatedState = await loadSetupCompletionState(session.user.id)
-	const stillMissing = getMissingRequirements(updatedState)
+		const updatedState = await loadSetupCompletionState(session.user.id)
+		const stillMissing = getMissingRequirements(updatedState)
 
-	if (!updatedState.isComplete) {
+		if (!updatedState.isComplete) {
+			return NextResponse.json(
+				{
+					message: "Setup was saved, but the completion check is still failing.",
+					missing: stillMissing,
+				},
+				{ status: 409 }
+			)
+		}
+
+		return NextResponse.json({ ok: true, redirectTo: "/dashboard" })
+	} catch (error) {
+		console.error("[setup/complete] Failed to complete setup.", error)
 		return NextResponse.json(
 			{
-				message: "Setup was saved, but the completion check is still failing.",
-				missing: stillMissing,
+				message:
+					"Unable to finish setup. Please check the deployed server logs for [setup/complete].",
 			},
-			{ status: 409 }
+			{ status: 500 }
 		)
 	}
-
-	return NextResponse.json({ ok: true, redirectTo: "/dashboard" })
 }

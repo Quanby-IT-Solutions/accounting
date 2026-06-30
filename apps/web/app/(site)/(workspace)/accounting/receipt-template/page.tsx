@@ -32,7 +32,7 @@ import {
 	birTemplateTitleForScope,
 	DEFAULT_ISSUING_SCOPE,
 } from "@/core/lib/bir-document-labels"
-import { cn } from "@/core/lib/utils"
+import { cn, getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	useReceiptTemplateQuery,
@@ -46,7 +46,6 @@ import {
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
-import { env } from "@/env"
 
 import { SetupOnboardingShell } from "../components/setup-module-page"
 import { useSetupOnboardingMode } from "../components/setup-onboarding-context"
@@ -339,14 +338,11 @@ export default function ReceiptTemplatePage() {
 		try {
 			const formData = new FormData()
 			formData.append("file", file)
-			const response = await fetch(
-				`${env.NEXT_PUBLIC_API_BASE_URL}/upload/single?folder=receipt-template-logos`,
-				{
-					method: "POST",
-					body: formData,
-					credentials: "include",
-				}
-			)
+			const response = await fetch(`${getApiUrl()}/upload/single?folder=receipt-template-logos`, {
+				method: "POST",
+				body: formData,
+				credentials: "include",
+			})
 			if (!response.ok) {
 				let message = "Failed to upload receipt logo."
 				try {

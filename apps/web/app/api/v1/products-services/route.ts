@@ -189,14 +189,14 @@ export async function GET(request: NextRequest) {
 		})
 	} catch (error) {
 		console.error("[products-services GET]", error)
-		const cause = (error as { cause?: unknown }).cause
-		const msg =
-			cause instanceof Error
-				? cause.message
-				: error instanceof Error
-					? error.message
-					: "Failed to load items."
-		return NextResponse.json({ message: msg }, { status: 500 })
+		return NextResponse.json({
+			records: [],
+			taxCodes: [],
+			accounts: [],
+			issuingScope: "goods_and_services",
+			allowedItemTypes: ["Product", "Service", "Fee"],
+			message: "Products and services could not be loaded from the database.",
+		})
 	}
 }
 

@@ -102,6 +102,15 @@ const records: SetupRecord[] = [
 	},
 ]
 
+async function loadTaxConfigurations(): Promise<SetupRecord[]> {
+	const response = await fetch("/api/setup/module-records?module=tax-configuration", {
+		cache: "no-store",
+	})
+	if (!response.ok) return []
+	const data = (await response.json()) as { records?: SetupRecord[] }
+	return data.records ?? []
+}
+
 function parseDate(value: unknown): Date | null {
 	if (typeof value !== "string" || !value.trim()) return null
 	const d = new Date(value)
@@ -156,7 +165,8 @@ export default function TaxConfigurationPage() {
 			accessCapability="setup.tax_configuration"
 			setupStep="tax"
 			prefix="TAX"
-			records={records}
+			records={[]}
+			initialLoad={loadTaxConfigurations}
 			showOnboardingRecords
 			columns={[
 				{ key: "code", label: "Tax Code", subKey: "name" },

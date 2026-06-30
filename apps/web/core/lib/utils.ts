@@ -15,7 +15,7 @@ export function cn(...inputs: ClassValue[]) {
 
 function getRuntimeApiBase() {
 	if (typeof window !== "undefined") {
-		return env.NEXT_PUBLIC_API_BASE_URL
+		return window.location.origin
 	}
 
 	return env.API_BASE_URL ?? env.BACKEND_URL ?? env.NEXT_PUBLIC_API_BASE_URL

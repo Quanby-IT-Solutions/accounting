@@ -44,28 +44,6 @@ async function archiveItem(record: SetupRecord): Promise<string | null> {
 	return saveItem({ ...record, status: "Archived" }, "edit")
 }
 
-const records: SetupRecord[] = [
-	{
-		id: "quanby-platform-fee",
-		referenceNo: "PS-2026-0001",
-		status: "Active",
-		sku: "QUANBY-PLATFORM-FEE",
-		barcode: "QUANBY-PLATFORM-FEE",
-		name: "Quanby Platform Fee",
-		description: "Platform access and service fee for the Quanby platform.",
-		type: "Service",
-		unit: "month",
-		unitPrice: "100.00",
-		cost: "0.00",
-		taxCode: "VAT12 - VAT 12%",
-		salesAccount: "4010 - Service Revenue",
-		inventoryAccount: "",
-		cogsAccount: "",
-		discountable: "No",
-		notes: "Service invoice line for Quanby platform billing.",
-	},
-]
-
 function hasMappings(row: SetupRecord) {
 	const baseMapped = ["barcode", "description", "taxCode", "salesAccount"].every(key =>
 		row[key]?.trim()
@@ -131,23 +109,7 @@ export default function ProductsServicesPage() {
 		setAccountOptions(data.accounts ?? [])
 		setIssuingScope(data.issuingScope ?? "goods_and_services")
 		setAllowedItemTypes(data.allowedItemTypes?.filter(isItemType) ?? ALL_ITEM_TYPES)
-		const loaded = data.records ?? []
-		const quanbyItems = loaded.filter(record => record.sku === "QUANBY-PLATFORM-FEE")
-		if (quanbyItems.length > 0) return quanbyItems
-
-		const quanbyRecord = records[0]
-		if (quanbyRecord) {
-			await saveItem(quanbyRecord, "create")
-			const res2 = await fetch("/api/v1/products-services")
-			if (res2.ok) {
-				const data2 = (await res2.json()) as ItemsResponse
-				const reloaded = (data2.records ?? []).filter(
-					record => record.sku === "QUANBY-PLATFORM-FEE"
-				)
-				if (reloaded.length > 0) return reloaded
-			}
-		}
-		return records
+		return data.records ?? []
 	}, [])
 
 	return (
@@ -158,7 +120,7 @@ export default function ProductsServicesPage() {
 			category="Optional"
 			accessCapability="setup.products_services"
 			prefix="PS"
-			records={records}
+			records={[]}
 			columns={[
 				{ key: "sku", label: "SKU", subKey: "barcode" },
 				{ key: "name", label: "Product / Service", subKey: "description" },
