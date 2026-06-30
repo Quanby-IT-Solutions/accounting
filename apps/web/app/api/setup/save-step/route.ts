@@ -4,6 +4,12 @@ import { sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 
 import { ensureStarterSetupData } from "@/core/lib/setup-starter-data"
+import {
+	ensureCompleteDemoLink,
+	isCompleteDemoEmail,
+	isFirstTimeSetupEmail,
+	resolveSetupUser,
+} from "@/core/lib/setup-users"
 import { getSession } from "@/services/better-auth/auth-server"
 
 type SetupStep = "company" | "accounts" | "tax"
@@ -165,6 +171,7 @@ async function getUserCompanyId(db: ReturnType<typeof createDBClient>, userId: s
 async function ensureCompanyForUser(
 	db: ReturnType<typeof createDBClient>,
 	userId: string,
+	email: string | null | undefined,
 	draft: SetupDraft = {}
 ) {
 	const now = new Date()
@@ -176,12 +183,16 @@ async function ensureCompanyForUser(
 	const normalizedScope = issuingScope(draft.issuingScope)
 	const defaultInvoiceTitle = invoiceTitleForScope(normalizedScope)
 	const company = {
-		legalName: stringValue(draft, "legalName", "Quanby Solutions Inc."),
-		tradeName: stringValue(draft, "tradeName", "QAcctg"),
+		legalName: stringValue(
+			draft,
+			"legalName",
+			isFirstTimeSetupEmail(email) ? "New Company" : "Quanby Solutions Inc."
+		),
+		tradeName: stringValue(draft, "tradeName", isFirstTimeSetupEmail(email) ? "New Setup" : "QAcctg"),
 		logoUrl: stringValue(draft, "logoUrl", "/qaccounting.png"),
 		logoAlt: stringValue(draft, "logoAlt", "QAcctg logo"),
 		profileAccentColor: stringValue(draft, "profileAccentColor", "#cc0880"),
-		tin: stringValue(draft, "tin", "009-761-445-000"),
+		tin: stringValue(draft, "tin", `TMP-${userId.slice(0, 12).replace(/[^a-zA-Z0-9]/g, "")}`),
 		branchCode: stringValue(draft, "branchCode", "00000"),
 		rdoCode: stringValue(draft, "rdoCode", "043"),
 		birCertificateOfRegistrationNo: stringValue(
@@ -252,6 +263,20 @@ async function ensureCompanyForUser(
 	)[0]
 
 	if (existingByTin?.id) {
+		const owner = rows<{ id: string }>(
+			await db.execute(sql`
+				SELECT "id"
+				FROM "users"
+				WHERE "company_id" = ${existingByTin.id}
+					AND "id" <> ${userId}
+				LIMIT 1
+			`)
+		)[0]
+
+		if (owner?.id) {
+			throw new Error("TIN is already used by another company profile.")
+		}
+
 		await db.execute(sql`
 			UPDATE "companies"
 			SET
@@ -620,7 +645,30 @@ export async function POST(request: NextRequest) {
 
 	try {
 		const db = createDBClient()
-		const companyId = await ensureCompanyForUser(db, session.user.id, step === "company" ? draft : {})
+		const completeDemoUser = await ensureCompleteDemoLink(db, {
+			id: session.user.id,
+			email: session.user.email,
+		})
+
+		if (isCompleteDemoEmail(completeDemoUser.email)) {
+			return NextResponse.json({
+				ok: true,
+				companyId: completeDemoUser.companyId,
+				step,
+				redirectTo: "/dashboard",
+			})
+		}
+
+		const setupUser = await resolveSetupUser(db, {
+			id: session.user.id,
+			email: session.user.email,
+		})
+		const companyId = await ensureCompanyForUser(
+			db,
+			setupUser.id,
+			setupUser.email,
+			step === "company" ? draft : {}
+		)
 
 		if (step === "accounts") {
 			await ensureRequiredAccounts(db, companyId, draft)
@@ -631,7 +679,7 @@ export async function POST(request: NextRequest) {
 			await ensureStarterSetupData(db, companyId)
 		}
 
-		await markSavedSetupStep(db, companyId, session.user.id, step)
+		await markSavedSetupStep(db, companyId, setupUser.id, step)
 
 		return NextResponse.json({ ok: true, companyId, step })
 	} catch (error) {

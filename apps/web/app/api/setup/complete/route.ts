@@ -5,6 +5,11 @@ import { createDBClient } from "@repo/db/client"
 
 import { loadSetupCompletionState, type SetupCompletionState } from "@/core/lib/setup-completion"
 import { ensureStarterSetupData } from "@/core/lib/setup-starter-data"
+import {
+	ensureCompleteDemoLink,
+	isCompleteDemoEmail,
+	resolveSetupUser,
+} from "@/core/lib/setup-users"
 import { getSession } from "@/services/better-auth/auth-server"
 
 type RequirementKey = keyof SetupCompletionState["requirements"]
@@ -126,7 +131,21 @@ export async function POST() {
 	}
 
 	try {
-		const state = await loadSetupCompletionState(session.user.id)
+		const db = createDBClient()
+		const completeDemoUser = await ensureCompleteDemoLink(db, {
+			id: session.user.id,
+			email: session.user.email,
+		})
+
+		if (isCompleteDemoEmail(completeDemoUser.email)) {
+			return NextResponse.json({ ok: true, redirectTo: "/dashboard" })
+		}
+
+		const setupUser = await resolveSetupUser(db, {
+			id: session.user.id,
+			email: session.user.email,
+		})
+		const state = await loadSetupCompletionState(setupUser)
 		const missing = getMissingRequirements(state)
 
 		if (!state.companyId) {
@@ -136,7 +155,7 @@ export async function POST() {
 			)
 		}
 
-		const missingUserSteps = await getMissingUserSavedSteps(state.companyId, session.user.id)
+		const missingUserSteps = await getMissingUserSavedSteps(state.companyId, setupUser.id)
 		if (missingUserSteps.length > 0) {
 			return NextResponse.json(
 				{
@@ -153,11 +172,11 @@ export async function POST() {
 				["Document Series", "Products & Services", "Customers"].includes(item)
 			)
 		) {
-			await ensureStarterSetupData(createDBClient(), state.companyId)
-			const refreshedState = await loadSetupCompletionState(session.user.id)
+			await ensureStarterSetupData(db, state.companyId)
+			const refreshedState = await loadSetupCompletionState(setupUser)
 			const refreshedMissing = getMissingRequirements(refreshedState)
 			if (refreshedMissing.length === 0) {
-				await markSetupComplete(refreshedState.companyId ?? state.companyId, session.user.id)
+				await markSetupComplete(refreshedState.companyId ?? state.companyId, setupUser.id)
 				return NextResponse.json({ ok: true, redirectTo: "/dashboard" })
 			}
 			return NextResponse.json(
@@ -173,9 +192,9 @@ export async function POST() {
 			)
 		}
 
-		await markSetupComplete(state.companyId, session.user.id)
+		await markSetupComplete(state.companyId, setupUser.id)
 
-		const updatedState = await loadSetupCompletionState(session.user.id)
+		const updatedState = await loadSetupCompletionState(setupUser)
 		const stillMissing = getMissingRequirements(updatedState)
 
 		if (!updatedState.isComplete) {

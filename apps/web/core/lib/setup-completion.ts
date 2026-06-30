@@ -3,6 +3,13 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import {
+	ensureCompleteDemoLink,
+	findCompleteDemoCompanyId,
+	isCompleteDemoEmail,
+	type SetupSessionUser,
+} from "./setup-users"
+
 export const SETUP_START_PATH = "/accounting/company-profile"
 
 const SETUP_ROUTE_PREFIXES = [
@@ -62,58 +69,9 @@ function getDbClient() {
 	return dbClient
 }
 
-function rowsFromResult<T extends Record<string, unknown>>(result: unknown): T[] {
-	if (Array.isArray(result)) return result as T[]
-	if (result && typeof result === "object" && "rows" in result) {
-		return ((result as { rows?: T[] }).rows ?? []) as T[]
-	}
-	return []
-}
-
-async function ensureCompleteDemoUserCompanyLink(
-	db: ReturnType<typeof createDBClient>,
-	userId: string
-) {
-	const user = rowsFromResult<{ email: string | null; companyId: string | null }>(
-		await db.execute(sql`
-			SELECT lower(email) AS email, company_id AS "companyId"
-			FROM users
-			WHERE id = ${userId}
-			LIMIT 1
-		`)
-	)[0]
-
-	if (user?.email !== "admin@quanby.com" || user.companyId) return
-
-	const company = rowsFromResult<{ id: string }>(
-		await db.execute(sql`
-			SELECT id
-			FROM companies
-			WHERE id = 'quanby-company-demo'
-				OR lower(registered_email) = 'admin@quanby.com'
-				OR lower(trade_name) IN ('quanby', 'qacctg')
-			ORDER BY
-				CASE
-					WHEN id = 'quanby-company-demo' THEN 0
-					WHEN lower(registered_email) = 'admin@quanby.com' THEN 1
-					ELSE 2
-				END
-			LIMIT 1
-		`)
-	)[0]
-
-	if (!company) return
-
-	await db.execute(sql`
-		UPDATE users
-		SET company_id = ${company.id},
-			updated_at = NOW()
-		WHERE id = ${userId}
-			AND company_id IS NULL
-	`)
-}
-
-export async function loadSetupCompletionState(userId: string): Promise<SetupCompletionState> {
+export async function loadSetupCompletionState(
+	user: string | SetupSessionUser
+): Promise<SetupCompletionState> {
 	const incomplete: SetupCompletionState = {
 		companyId: null,
 		isComplete: false,
@@ -131,12 +89,25 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 
 	try {
 		const db = getDbClient()
-		await ensureCompleteDemoUserCompanyLink(db, userId)
+		const sessionUser = typeof user === "string" ? { id: user } : user
+		const resolvedUser = await ensureCompleteDemoLink(db, sessionUser)
+
+		if (isCompleteDemoEmail(resolvedUser.email)) {
+			const completeDemoCompanyId = resolvedUser.companyId ?? (await findCompleteDemoCompanyId(db))
+			if (completeDemoCompanyId) {
+				return {
+					...incomplete,
+					companyId: completeDemoCompanyId,
+					isComplete: true,
+				}
+			}
+		}
+
 		const result = await db.execute(sql`
 			WITH target_user AS (
 				SELECT id, lower(email) AS email, company_id
 				FROM users
-				WHERE id = ${userId}
+				WHERE id = ${resolvedUser.id}
 				LIMIT 1
 			),
 			target_company AS (
@@ -257,7 +228,7 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 				) AS "usersRoles",
 				(
 					tc.setup_completed_at IS NOT NULL
-					AND tc.setup_completed_by_id = ${userId}
+					AND tc.setup_completed_by_id = ${resolvedUser.id}
 				) AS "companyMarkedComplete",
 				(tc.status = 'active') AS "companyStatusActive",
 				EXISTS (
@@ -265,7 +236,7 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 					FROM setup_checklist checklist
 					WHERE checklist.company_id = tc.id
 						AND checklist.status = 'complete'
-						AND checklist.completed_by_id = ${userId}
+						AND checklist.completed_by_id = ${resolvedUser.id}
 							AND checklist.company_profile_completed = true
 							AND checklist.chart_of_accounts_completed = true
 							AND checklist.tax_configuration_completed = true
