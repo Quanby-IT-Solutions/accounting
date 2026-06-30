@@ -220,7 +220,8 @@ export async function loadSetupCompletionState(userId: string): Promise<SetupCom
 				(Boolean(row.companyMarkedComplete) || Boolean(row.checklistComplete)),
 			requirements,
 		}
-	} catch {
+	} catch (error) {
+		console.error("[setup-completion] Failed to load setup completion state.", error)
 		return incomplete
 	}
 }

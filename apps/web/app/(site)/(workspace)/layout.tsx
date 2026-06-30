@@ -48,6 +48,12 @@ function buildShellBreadcrumbs(pathname: string): ShellCrumb[] {
 	return crumbs
 }
 
+function getSessionRole(user: unknown) {
+	if (!user || typeof user !== "object" || !("role" in user)) return null
+	const role = (user as { role?: unknown }).role
+	return typeof role === "string" ? role : null
+}
+
 export default async function RootLayout({
 	children,
 }: Readonly<{
@@ -82,7 +88,7 @@ export default async function RootLayout({
 		)
 	}
 
-	const userRouteAccess = await getUserRouteAccess(session.user.id)
+	const userRouteAccess = await getUserRouteAccess(session.user.id, getSessionRole(session.user))
 	if (
 		pathname === "/accounting/users-roles" &&
 		userRouteAccess.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
