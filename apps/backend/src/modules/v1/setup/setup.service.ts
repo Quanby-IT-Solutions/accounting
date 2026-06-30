@@ -332,6 +332,10 @@ export class SetupService {
 		return { ok: true, redirectTo: "/dashboard" }
 	}
 
+	async getState(userId: string) {
+		return this.loadSetupCompletionState(userId)
+	}
+
 	async listModuleRecords(userId: string, moduleKey: string | undefined) {
 		const companyId = await this.getUserCompanyId(userId)
 		if (!companyId) return { records: [] }

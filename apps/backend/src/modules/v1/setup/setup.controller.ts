@@ -37,4 +37,13 @@ export class SetupController {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		return this.service.listModuleRecords(session.user.id, moduleKey)
 	}
+
+	@Get("state")
+	async state(
+		@Session()
+		session: UserSession
+	) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return this.service.getState(session.user.id)
+	}
 }
