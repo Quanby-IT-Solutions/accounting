@@ -39,7 +39,7 @@ function rowsFromResult<T extends Record<string, unknown>>(result: unknown): T[]
 	return []
 }
 
-async function getMissingUserSavedSteps(companyId: string, userId: string) {
+async function getMissingSavedSteps(companyId: string) {
 	const db = createDBClient()
 	const checklist = rowsFromResult<{
 		companyProfileCompleted: boolean
@@ -53,7 +53,6 @@ async function getMissingUserSavedSteps(companyId: string, userId: string) {
 				tax_configuration_completed AS "taxConfigurationCompleted"
 			FROM setup_checklist
 			WHERE company_id = ${companyId}
-				AND completed_by_id = ${userId}
 			LIMIT 1
 		`)
 	)[0]
@@ -85,6 +84,8 @@ async function markSetupComplete(companyId: string, userId: string) {
 			"company_profile_completed",
 			"chart_of_accounts_completed",
 			"tax_configuration_completed",
+			"document_series_completed",
+			"opening_trial_balance_completed",
 			"products_services_completed",
 			"customers_completed",
 			"users_roles_completed",
@@ -102,6 +103,8 @@ async function markSetupComplete(companyId: string, userId: string) {
 			true,
 			true,
 			true,
+			true,
+			true,
 			'complete',
 			${now},
 			${userId},
@@ -113,6 +116,8 @@ async function markSetupComplete(companyId: string, userId: string) {
 			"company_profile_completed" = true,
 			"chart_of_accounts_completed" = true,
 			"tax_configuration_completed" = true,
+			"document_series_completed" = true,
+			"opening_trial_balance_completed" = true,
 			"products_services_completed" = true,
 			"customers_completed" = true,
 			"users_roles_completed" = true,
@@ -155,22 +160,9 @@ export async function POST() {
 			)
 		}
 
-		const missingUserSteps = await getMissingUserSavedSteps(state.companyId, setupUser.id)
-		if (missingUserSteps.length > 0) {
-			return NextResponse.json(
-				{
-					message: "Save each required setup step first.",
-					missing: missingUserSteps,
-				},
-				{ status: 409 }
-			)
-		}
-
 		if (
 			state.companyId &&
-			missing.some(item =>
-				["Document Series", "Products & Services", "Customers"].includes(item)
-			)
+			missing.some(item => ["Document Series", "Products & Services", "Customers"].includes(item))
 		) {
 			await ensureStarterSetupData(db, state.companyId)
 			const refreshedState = await loadSetupCompletionState(setupUser)
@@ -186,8 +178,15 @@ export async function POST() {
 		}
 
 		if (missing.length > 0) {
+			const missingSavedSteps = await getMissingSavedSteps(state.companyId)
 			return NextResponse.json(
-				{ message: "Finish each required setup step first.", missing },
+				{
+					message:
+						missingSavedSteps.length > 0
+							? "Save each required setup step first."
+							: "Finish each required setup step first.",
+					missing: missingSavedSteps.length > 0 ? missingSavedSteps : missing,
+				},
 				{ status: 409 }
 			)
 		}

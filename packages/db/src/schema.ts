@@ -456,6 +456,11 @@ export const setupChecklist = createTable(
 		companyProfileCompleted: t.boolean("company_profile_completed").notNull().default(false),
 		chartOfAccountsCompleted: t.boolean("chart_of_accounts_completed").notNull().default(false),
 		taxConfigurationCompleted: t.boolean("tax_configuration_completed").notNull().default(false),
+		documentSeriesCompleted: t.boolean("document_series_completed").notNull().default(false),
+		openingTrialBalanceCompleted: t
+			.boolean("opening_trial_balance_completed")
+			.notNull()
+			.default(false),
 		branchSetupCompleted: t.boolean("branch_setup_completed").notNull().default(false),
 		posTerminalsCompleted: t.boolean("pos_terminals_completed").notNull().default(false),
 		productsServicesCompleted: t.boolean("products_services_completed").notNull().default(false),

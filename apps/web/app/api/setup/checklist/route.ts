@@ -104,8 +104,10 @@ async function queryAllSteps(userId: string) {
 				SELECT 1
 				FROM gl_journal_entries je
 				JOIN gl_journal_entry_lines line ON line.entry_id = je.id
+				JOIN users opening_actor ON opening_actor.id = je.created_by_id
 				WHERE je.reference_no = 'JE-2026-0000'
 				  AND je.status = 'Posted'
+				  AND opening_actor.company_id = t.company_id
 				GROUP BY je.id
 				HAVING
 					ABS(

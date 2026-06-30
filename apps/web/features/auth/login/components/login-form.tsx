@@ -35,11 +35,15 @@ const DEMO_ACCOUNTS = [
 export function LoginForm({ className, ...props }: React.ComponentProps<"div">) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
 	const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
+	const [isCheckingProfile, setIsCheckingProfile] = useState(false)
 
 	async function quickLogin(email: string) {
+		setIsCheckingProfile(true)
 		try {
 			await login({ email, password: "password123" })
-		} catch {}
+		} catch {
+			setIsCheckingProfile(false)
+		}
 	}
 
 	async function handleGoogleClick() {
@@ -64,12 +68,18 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 			onSubmit: LoginSchema,
 		},
 		onSubmit: async ({ value }) => {
-			await login(value)
+			setIsCheckingProfile(true)
+			try {
+				await login(value)
+			} catch {
+				setIsCheckingProfile(false)
+			}
 		},
 	})
 
 	return (
 		<div className={cn("flex flex-col", className)} {...props}>
+			{isCheckingProfile ? <CheckingProfileOverlay /> : null}
 			<form
 				className="mx-auto w-full max-w-[310px]"
 				onSubmit={e => {
@@ -151,7 +161,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 										autoComplete="email"
 										required
 										disabled={isPending}
-										className="h-10 rounded-lg border-[#00167a]/15 bg-white px-4 text-[12px] shadow-none placeholder:text-muted-foreground/60 focus-visible:border-[#cc0880] focus-visible:ring-[#cc0880]/20"
+										className="placeholder:text-muted-foreground/60 h-10 rounded-lg border-[#00167a]/15 bg-white px-4 text-[12px] shadow-none focus-visible:border-[#cc0880] focus-visible:ring-[#cc0880]/20"
 									/>
 									{isInvalid && <FieldError errors={field.state.meta.errors} />}
 								</Field>
@@ -179,7 +189,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 										autoComplete="current-password"
 										disabled={isPending}
 										placeholder="Password"
-										className="h-10 rounded-lg border-[#00167a]/15 bg-white px-4 text-[12px] shadow-none placeholder:text-muted-foreground/60 focus-visible:border-[#cc0880] focus-visible:ring-[#cc0880]/20"
+										className="placeholder:text-muted-foreground/60 h-10 rounded-lg border-[#00167a]/15 bg-white px-4 text-[12px] shadow-none focus-visible:border-[#cc0880] focus-visible:ring-[#cc0880]/20"
 									/>
 									{isInvalid && <FieldError errors={field.state.meta.errors} />}
 								</Field>
@@ -229,6 +239,34 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 				onOpenChange={setForgotPasswordOpen}
 				defaultEmail={form.state.values.email}
 			/>
+		</div>
+	)
+}
+
+function CheckingProfileOverlay() {
+	return (
+		<div className="fixed inset-0 z-50 grid place-items-center bg-white/92 px-6 backdrop-blur-md">
+			<div className="flex w-full max-w-[320px] flex-col items-center text-center">
+				<div className="relative grid size-24 place-items-center">
+					<div className="absolute inset-0 rounded-full border-2 border-[#00167a]/10" />
+					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-t-[#00167a] border-r-[#cc0880]" />
+					<div className="absolute inset-5 animate-pulse rounded-full bg-[#00167a]/8" />
+					<div className="size-9 rounded-full bg-[#00167a] shadow-[0_12px_34px_rgba(0,22,122,0.28)]" />
+				</div>
+				<div className="mt-5 space-y-2">
+					<h2 className="text-lg font-black tracking-normal text-[#00167a]">
+						Checking your profile
+					</h2>
+					<p className="text-muted-foreground text-sm">
+						Preparing your workspace and setup status.
+					</p>
+				</div>
+				<div className="mt-6 flex gap-1.5" aria-hidden="true">
+					<span className="size-2 animate-bounce rounded-full bg-[#00167a] [animation-delay:-180ms]" />
+					<span className="size-2 animate-bounce rounded-full bg-[#cc0880] [animation-delay:-90ms]" />
+					<span className="size-2 animate-bounce rounded-full bg-[#00167a]" />
+				</div>
+			</div>
 		</div>
 	)
 }

@@ -36,9 +36,6 @@ type SetupRequirementKey =
 
 type SetupCompletionRow = Record<SetupRequirementKey, boolean> & {
 	companyId: string | null
-	checklistComplete: boolean
-	companyMarkedComplete: boolean
-	companyStatusActive: boolean
 	isCompleteDemoUser: boolean
 }
 
@@ -195,22 +192,24 @@ export async function loadSetupCompletionState(
 						AND ds.status = 'active'
 						AND ds.is_primary = true
 						AND ds.next_no <= ds.end_no
-					) AS "documentSeries",
-					EXISTS (
-						SELECT 1
-						FROM gl_journal_entries je
-						JOIN gl_journal_entry_lines line ON line.entry_id = je.id
-						WHERE je.reference_no = 'JE-2026-0000'
-							AND je.status = 'Posted'
-						GROUP BY je.id
-						HAVING
-							ABS(
-								COALESCE(SUM(line.debit_amount::numeric), 0)
-								- COALESCE(SUM(line.credit_amount::numeric), 0)
-							) < 0.01
-							AND COALESCE(SUM(line.debit_amount::numeric), 0) > 0
-					) AS "openingTrialBalance",
-					EXISTS (
+				) AS "documentSeries",
+				EXISTS (
+					SELECT 1
+					FROM gl_journal_entries je
+					JOIN gl_journal_entry_lines line ON line.entry_id = je.id
+					JOIN users opening_actor ON opening_actor.id = je.created_by_id
+					WHERE je.reference_no = 'JE-2026-0000'
+						AND je.status = 'Posted'
+						AND opening_actor.company_id = tc.id
+					GROUP BY je.id
+					HAVING
+						ABS(
+							COALESCE(SUM(line.debit_amount::numeric), 0)
+							- COALESCE(SUM(line.credit_amount::numeric), 0)
+						) < 0.01
+						AND COALESCE(SUM(line.debit_amount::numeric), 0) > 0
+				) AS "openingTrialBalance",
+				EXISTS (
 					SELECT 1 FROM products_services ps
 					WHERE ps.company_id = tc.id
 						AND LOWER(ps.status::text) = 'active'
@@ -225,25 +224,7 @@ export async function loadSetupCompletionState(
 					WHERE u.company_id = tc.id
 						AND u.role = 'super_administrator'
 						AND u.is_suspended = false
-				) AS "usersRoles",
-				(
-					tc.setup_completed_at IS NOT NULL
-					AND tc.setup_completed_by_id = ${resolvedUser.id}
-				) AS "companyMarkedComplete",
-				(tc.status = 'active') AS "companyStatusActive",
-				EXISTS (
-					SELECT 1
-					FROM setup_checklist checklist
-					WHERE checklist.company_id = tc.id
-						AND checklist.status = 'complete'
-						AND checklist.completed_by_id = ${resolvedUser.id}
-							AND checklist.company_profile_completed = true
-							AND checklist.chart_of_accounts_completed = true
-							AND checklist.tax_configuration_completed = true
-							AND checklist.products_services_completed = true
-						AND checklist.customers_completed = true
-						AND checklist.users_roles_completed = true
-				) AS "checklistComplete"
+				) AS "usersRoles"
 			FROM target_company tc
 		`)
 		const row = rowsFromExecuteResult(result)[0]
@@ -265,12 +246,7 @@ export async function loadSetupCompletionState(
 
 		return {
 			companyId: row.companyId,
-			isComplete:
-				isCompleteDemoUser ||
-				(hasRequiredSetupData &&
-					(Boolean(row.companyMarkedComplete) ||
-						Boolean(row.checklistComplete) ||
-						Boolean(row.companyStatusActive))),
+			isComplete: isCompleteDemoUser || hasRequiredSetupData,
 			requirements,
 		}
 	} catch (error) {
