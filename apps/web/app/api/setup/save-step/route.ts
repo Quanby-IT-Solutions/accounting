@@ -82,6 +82,11 @@ function stringValue(draft: SetupDraft, key: string, fallback: string) {
 	return typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback
 }
 
+function tempTinForUser(userId: string) {
+	const suffix = userId.slice(0, 12).replace(/[^a-zA-Z0-9]/g, "")
+	return `TMP-${suffix || "SETUP"}`
+}
+
 function hasCompanyDraftValues(draft: SetupDraft) {
 	return COMPANY_DRAFT_KEYS.some(key => key in draft)
 }
@@ -168,6 +173,34 @@ async function getUserCompanyId(db: ReturnType<typeof createDBClient>, userId: s
 	)
 }
 
+async function ensureCompanySetupColumns(db: ReturnType<typeof createDBClient>) {
+	await db.execute(sql`
+		DO $$
+		BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'issuing_scope') THEN
+				CREATE TYPE issuing_scope AS ENUM ('goods_only', 'services_only', 'goods_and_services');
+			END IF;
+
+			IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'invoice_strategy') THEN
+				CREATE TYPE invoice_strategy AS ENUM ('single_mixed', 'separate_goods_services');
+			END IF;
+		END $$;
+	`)
+
+	await db.execute(sql`
+		ALTER TABLE "companies"
+			ADD COLUMN IF NOT EXISTS "logo_url" text,
+			ADD COLUMN IF NOT EXISTS "logo_alt" text,
+			ADD COLUMN IF NOT EXISTS "profile_accent_color" text NOT NULL DEFAULT '#cc0880',
+			ADD COLUMN IF NOT EXISTS "ptu_accreditation_no" text NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS "issuing_scope" issuing_scope NOT NULL DEFAULT 'goods_and_services',
+			ADD COLUMN IF NOT EXISTS "invoice_strategy" invoice_strategy NOT NULL DEFAULT 'single_mixed',
+			ADD COLUMN IF NOT EXISTS "dti_psic_descriptor" text,
+			ADD COLUMN IF NOT EXISTS "default_goods_invoice_title" text,
+			ADD COLUMN IF NOT EXISTS "default_services_invoice_title" text
+	`)
+}
+
 async function ensureCompanyForUser(
 	db: ReturnType<typeof createDBClient>,
 	userId: string,
@@ -188,11 +221,15 @@ async function ensureCompanyForUser(
 			"legalName",
 			isFirstTimeSetupEmail(email) ? "New Company" : "Quanby Solutions Inc."
 		),
-		tradeName: stringValue(draft, "tradeName", isFirstTimeSetupEmail(email) ? "New Setup" : "QAcctg"),
+		tradeName: stringValue(
+			draft,
+			"tradeName",
+			isFirstTimeSetupEmail(email) ? "New Setup" : "QAcctg"
+		),
 		logoUrl: stringValue(draft, "logoUrl", "/qaccounting.png"),
 		logoAlt: stringValue(draft, "logoAlt", "QAcctg logo"),
 		profileAccentColor: stringValue(draft, "profileAccentColor", "#cc0880"),
-		tin: stringValue(draft, "tin", `TMP-${userId.slice(0, 12).replace(/[^a-zA-Z0-9]/g, "")}`),
+		tin: stringValue(draft, "tin", tempTinForUser(userId)),
 		branchCode: stringValue(draft, "branchCode", "00000"),
 		rdoCode: stringValue(draft, "rdoCode", "043"),
 		birCertificateOfRegistrationNo: stringValue(
@@ -274,7 +311,102 @@ async function ensureCompanyForUser(
 		)[0]
 
 		if (owner?.id) {
-			throw new Error("TIN is already used by another company profile.")
+			if (!isFirstTimeSetupEmail(email)) {
+				throw new Error("TIN is already used by another company profile.")
+			}
+			company.tin = tempTinForUser(userId)
+		}
+
+		if (owner?.id) {
+			const fallbackByTin = rows<{ id: string }>(
+				await db.execute(sql`
+					SELECT "id"
+					FROM "companies"
+					WHERE "tin" = ${company.tin}
+					LIMIT 1
+				`)
+			)[0]
+
+			if (fallbackByTin?.id) {
+				await db.execute(sql`
+					UPDATE "users"
+					SET "company_id" = ${fallbackByTin.id}
+					WHERE "id" = ${userId}
+				`)
+				return fallbackByTin.id
+			}
+
+			const insertedFallback = rows<{ id: string }>(
+				await db.execute(sql`
+					INSERT INTO "companies" (
+						"legal_name",
+						"trade_name",
+						"logo_url",
+						"logo_alt",
+						"profile_accent_color",
+						"tin",
+						"branch_code",
+						"rdo_code",
+						"bir_certificate_of_registration_no",
+						"ptu_accreditation_no",
+						"business_style",
+						"business_address",
+						"registered_email",
+						"registered_phone",
+						"software_name",
+						"software_version",
+						"compliance_notes",
+						"status",
+						"issuing_scope",
+						"invoice_strategy",
+						"dti_psic_descriptor",
+						"default_goods_invoice_title",
+						"default_services_invoice_title",
+						"created_by_id",
+						"created_at",
+						"updated_at"
+					)
+					VALUES (
+						${company.legalName},
+						${company.tradeName},
+						${company.logoUrl || null},
+						${company.logoAlt || null},
+						${company.profileAccentColor},
+						${company.tin},
+						${company.branchCode},
+						${company.rdoCode},
+						${company.birCertificateOfRegistrationNo},
+						${company.ptuAccreditationNo},
+						${company.businessStyle || null},
+						${company.businessAddress},
+						${company.registeredEmail},
+						${company.registeredPhone},
+						${company.softwareName},
+						${company.softwareVersion},
+						${company.complianceNotes || null},
+						${company.status}::company_status,
+						${company.issuingScope}::issuing_scope,
+						${company.invoiceStrategy}::invoice_strategy,
+						${company.dtiPsicDescriptor || null},
+						${company.defaultGoodsInvoiceTitle || null},
+						${company.defaultServicesInvoiceTitle || null},
+						${userId},
+						${now},
+						${now}
+					)
+					RETURNING "id"
+				`)
+			)[0]
+
+			if (!insertedFallback?.id) throw new Error("Unable to save company profile.")
+
+			await db.execute(sql`
+				UPDATE "users"
+				SET "company_id" = ${insertedFallback.id}
+				WHERE "id" = ${userId}
+			`)
+
+			return insertedFallback.id
 		}
 
 		await db.execute(sql`
@@ -531,7 +663,17 @@ async function ensureTaxConfigurations(
 	const effectiveFrom = dateValue(draft.effectiveFrom)
 
 	for (const [code, name, type, rate, isDefault] of DEFAULT_TAX_CODES) {
-		await upsertTaxCode(db, companyId, outputVatAccountId, code, name, type, rate, isDefault, effectiveFrom)
+		await upsertTaxCode(
+			db,
+			companyId,
+			outputVatAccountId,
+			code,
+			name,
+			type,
+			rate,
+			isDefault,
+			effectiveFrom
+		)
 	}
 
 	const draftCode = stringValue(draft, "code", "")
@@ -645,6 +787,8 @@ export async function POST(request: NextRequest) {
 
 	try {
 		const db = createDBClient()
+		await ensureCompanySetupColumns(db)
+
 		const completeDemoUser = await ensureCompleteDemoLink(db, {
 			id: session.user.id,
 			email: session.user.email,
