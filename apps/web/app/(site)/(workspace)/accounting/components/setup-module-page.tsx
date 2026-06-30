@@ -200,7 +200,7 @@ export function SetupOnboardingShell({
 				</header>
 
 				<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
-					<div className="grid min-w-220 grid-cols-5 gap-2">
+					<div className="min-w-220 grid grid-cols-5 gap-2">
 						{SETUP_FLOW_STEPS.map((step, index) => {
 							const isActive = index === activeStepIndex
 							const isDone = index < activeStepIndex
@@ -213,7 +213,7 @@ export function SetupOnboardingShell({
 											? "border-[#cc0880] bg-[#cc0880] text-white shadow-sm shadow-[#cc0880]/20"
 											: isDone
 												? "border-[#00167a]/20 bg-[#00167a]/10 text-[#00167a]"
-												: "bg-background hover:bg-[#00167a]/5 border-slate-200 text-slate-700"
+												: "bg-background border-slate-200 text-slate-700 hover:bg-[#00167a]/5"
 									}`}
 								>
 									<div className="flex items-center gap-2">
@@ -253,9 +253,7 @@ export function SetupOnboardingShell({
 					<div className="border-b px-5 py-5 md:px-7">
 						<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 							<div>
-								<Badge className="bg-[#00167a] text-white hover:bg-[#00167a]">
-									Required setup
-								</Badge>
+								<Badge className="bg-[#00167a] text-white hover:bg-[#00167a]">Required setup</Badge>
 								<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 									{title}
 								</h1>
@@ -697,7 +695,7 @@ export function SetupModulePage({
 	async function persistSetupStep(draftOverride?: SetupRecord) {
 		if (!setupStep) return true
 
-		const response = await fetch("/api/setup/save-step", {
+		const response = await fetch("/api/v1/setup/save-step", {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
@@ -752,7 +750,7 @@ export function SetupModulePage({
 				return
 			}
 
-			const response = await fetch("/api/setup/complete", {
+			const response = await fetch("/api/v1/setup/complete", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -843,7 +841,7 @@ export function SetupModulePage({
 					</header>
 
 					<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
-						<div className="grid min-w-220 grid-cols-5 gap-2">
+						<div className="min-w-220 grid grid-cols-5 gap-2">
 							{SETUP_FLOW_STEPS.map((step, index) => {
 								const isActive = index === activeStepIndex
 								const isDone = index < activeStepIndex
@@ -856,7 +854,7 @@ export function SetupModulePage({
 												? "border-[#cc0880] bg-[#cc0880] text-white shadow-sm shadow-[#cc0880]/20"
 												: isDone
 													? "border-[#00167a]/20 bg-[#00167a]/10 text-[#00167a]"
-													: "bg-background hover:bg-[#00167a]/5 border-slate-200 text-slate-700"
+													: "bg-background border-slate-200 text-slate-700 hover:bg-[#00167a]/5"
 										}`}
 									>
 										<div className="flex items-center gap-2">
@@ -877,11 +875,11 @@ export function SetupModulePage({
 											</span>
 											<span className="truncate text-sm font-semibold">{step.label}</span>
 										</div>
-											<div
-												className={`mt-1 truncate text-xs ${
-													isActive ? "text-white/85" : "text-slate-500"
-												}`}
-											>
+										<div
+											className={`mt-1 truncate text-xs ${
+												isActive ? "text-white/85" : "text-slate-500"
+											}`}
+										>
 											{step.title}
 										</div>
 									</Link>
@@ -1003,7 +1001,7 @@ export function SetupModulePage({
 								</div>
 
 								<div className="mt-4 max-h-80 overflow-auto rounded-2xl border border-slate-200">
-									<table className="w-full min-w-230 text-sm">
+									<table className="min-w-230 w-full text-sm">
 										<thead className="bg-muted text-left text-slate-700">
 											<tr>
 												<th className="px-3 py-2 font-semibold">Reference</th>
@@ -1192,7 +1190,7 @@ export function SetupModulePage({
 													<div className="text-muted-foreground text-xs font-medium">
 														{fieldLabel(fieldKey)}
 													</div>
-													<div className="text-foreground mt-1 text-sm font-medium break-words">
+													<div className="text-foreground mt-1 break-words text-sm font-medium">
 														{profileRecord[fieldKey] || "-"}
 													</div>
 												</div>
@@ -1202,7 +1200,7 @@ export function SetupModulePage({
 								))}
 							</div>
 
-							<aside className="bg-muted border-t p-5 lg:border-t-0 lg:border-l">
+							<aside className="bg-muted border-t p-5 lg:border-l lg:border-t-0">
 								<div className="space-y-5">
 									<div>
 										<h3 className="text-foreground text-sm font-semibold">BIR Document</h3>
@@ -1283,7 +1281,7 @@ export function SetupModulePage({
 									<div className="relative w-full lg:w-80">
 										<HugeiconsIcon
 											icon={Search01Icon}
-											className="text-muted-foreground absolute top-2.5 left-3 size-4"
+											className="text-muted-foreground absolute left-3 top-2.5 size-4"
 										/>
 										<Input
 											value={search}
@@ -1305,7 +1303,7 @@ export function SetupModulePage({
 							) : null}
 
 							<ModuleTableShell>
-								<table className="w-full min-w-245 text-sm">
+								<table className="min-w-245 w-full text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Reference</th>

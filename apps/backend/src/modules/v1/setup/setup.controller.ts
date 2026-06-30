@@ -1,4 +1,4 @@
-import { Body, Controller, Post } from "@nestjs/common"
+import { Body, Controller, Post, UnauthorizedException } from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { SetupService, type SaveSetupStepInput } from "./setup.service"
@@ -14,6 +14,16 @@ export class SetupController {
 		@Session()
 		session: UserSession
 	) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		return this.service.saveStep(body, session.user.id)
+	}
+
+	@Post("complete")
+	async complete(
+		@Session()
+		session: UserSession
+	) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return this.service.complete(session.user.id)
 	}
 }

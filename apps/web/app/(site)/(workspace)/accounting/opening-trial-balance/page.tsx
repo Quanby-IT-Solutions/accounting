@@ -144,7 +144,7 @@ export default function OpeningTrialBalancePage() {
 		setFinishError(null)
 		try {
 			await saveOpeningBalances()
-			const response = await fetch("/api/setup/complete", {
+			const response = await fetch("/api/v1/setup/complete", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 			})
@@ -161,7 +161,9 @@ export default function OpeningTrialBalancePage() {
 			router.push((payload?.redirectTo ?? "/dashboard") as never)
 			router.refresh()
 		} catch (error) {
-			setFinishError(error instanceof Error ? error.message : "Unable to finish setup. Please try again.")
+			setFinishError(
+				error instanceof Error ? error.message : "Unable to finish setup. Please try again."
+			)
 		} finally {
 			setIsFinishing(false)
 		}
