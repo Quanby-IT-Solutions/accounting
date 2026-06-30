@@ -75,7 +75,6 @@ const DEFAULT_TAX_CODES = [
 	["NONVAT", "Non-VAT", "non_vat", "0.0000", false],
 ] as const
 
-const OPENING_ENTRY_REFERENCE = "JE-2026-0000"
 const OPENING_ENTRY_DATE = new Date("2026-01-01T00:00:00+08:00")
 
 const ACCOUNT_CODE_FALLBACKS: Record<string, string[]> = {
@@ -91,6 +90,9 @@ const REQUIRED_FINANCE_ACCOUNTS = [
 	{ accountCode: "3010", title: "Owner's Equity", classification: "Equity" },
 	{ accountCode: "3000", title: "Owner's Equity", classification: "Equity" },
 ] as const
+
+const SEEDED_COMPANY_TIN = "009-761-445-000"
+const UI_PLACEHOLDER_SETUP_TIN = "TMP-000-001-000"
 
 const COMPANY_DRAFT_KEYS = [
 	"legalName",
@@ -210,6 +212,26 @@ function dateValue(value: unknown) {
 
 function quotedColumn(column: string) {
 	return sql.raw(`"${column}"`)
+}
+
+function setupSuffix(value: string) {
+	return (
+		value
+			.replace(/[^a-zA-Z0-9]/g, "")
+			.slice(0, 10)
+			.toUpperCase() || "SETUP"
+	)
+}
+
+function generatedTinForUser(userId: string) {
+	const numeric = setupSuffix(userId)
+		.split("")
+		.reduce((total, char) => total + char.charCodeAt(0), 0)
+	return `TMP-${String(numeric).padStart(9, "0")}-${setupSuffix(userId).slice(0, 4)}`
+}
+
+function generatedOpeningReference(companyId: string) {
+	return `JE-SETUP-${setupSuffix(companyId).slice(0, 12)}`
 }
 
 function parseMoney(value: unknown) {
@@ -564,7 +586,12 @@ export class SetupService {
 			throw new BadRequestException("Opening debit and credit totals must be balanced.")
 		}
 
+		const companyId = await this.getUserCompanyId(userId)
+		if (!companyId)
+			throw new ConflictException("Create a company profile before saving opening balances.")
+
 		const now = new Date()
+		const openingReference = generatedOpeningReference(companyId)
 
 		await this.db.execute(sql`
 			INSERT INTO "gl_currencies" (
@@ -666,7 +693,7 @@ export class SetupService {
 				VALUES (
 					${OPENING_ENTRY_DATE},
 					'Opening trial balance',
-					${OPENING_ENTRY_REFERENCE},
+					${openingReference},
 					'Opening 2026',
 					'PHP',
 					1.000000,
@@ -733,7 +760,7 @@ export class SetupService {
 
 		return {
 			ok: true,
-			referenceNo: OPENING_ENTRY_REFERENCE,
+			referenceNo: openingReference,
 			totalDebit,
 			totalCredit,
 		}
@@ -786,10 +813,55 @@ export class SetupService {
 		return user?.companyId ?? null
 	}
 
+	private async getUserEmail(userId: string) {
+		return (
+			rowsFromExecuteResult<{ email: string | null }>(
+				await this.db.execute(sql`
+					SELECT lower("email") AS "email"
+					FROM "users"
+					WHERE "id" = ${userId}
+					LIMIT 1
+				`)
+			)[0]?.email ?? null
+		)
+	}
+
+	private async isSeedCompanyLinkedToNonDemoUser(companyId: string, userId: string) {
+		const [userEmail, company] = await Promise.all([
+			this.getUserEmail(userId),
+			this.db.execute(sql`
+				SELECT "tin", lower("registered_email") AS "registeredEmail", lower("trade_name") AS "tradeName"
+				FROM "companies"
+				WHERE "id" = ${companyId}
+				LIMIT 1
+			`),
+		])
+		const companyRow = rowsFromExecuteResult<{
+			tin: string
+			registeredEmail: string | null
+			tradeName: string | null
+		}>(company)[0]
+
+		if (!companyRow || userEmail === "admin@quanby.com") return false
+		return (
+			companyId === "quanby-company-demo" ||
+			companyRow.tin === SEEDED_COMPANY_TIN ||
+			companyRow.registeredEmail === "admin@quanby.com" ||
+			["quanby", "qacctg"].includes(companyRow.tradeName ?? "")
+		)
+	}
+
 	private async ensureCompanyForUser(userId: string, draft: SetupDraft = {}) {
 		const now = new Date()
-		const existingCompanyId = await this.getUserCompanyId(userId)
+		let existingCompanyId = await this.getUserCompanyId(userId)
 		const shouldUpdateCompany = hasCompanyDraftValues(draft)
+
+		if (
+			existingCompanyId &&
+			(await this.isSeedCompanyLinkedToNonDemoUser(existingCompanyId, userId))
+		) {
+			existingCompanyId = null
+		}
 
 		if (existingCompanyId && !shouldUpdateCompany) {
 			return existingCompanyId
@@ -797,28 +869,33 @@ export class SetupService {
 
 		const normalizedScope = issuingScope(draft.issuingScope)
 		const defaultInvoiceTitle = invoiceTitleForScope(normalizedScope)
+		const suffix = setupSuffix(userId)
 		const company = {
-			legalName: stringValue(draft, "legalName", "Quanby Demo Retail Corporation"),
-			tradeName: stringValue(draft, "tradeName", "Quanby Demo Store"),
+			legalName: stringValue(draft, "legalName", `Setup Company ${suffix}`),
+			tradeName: stringValue(draft, "tradeName", `Setup Store ${suffix}`),
 			logoUrl: stringValue(draft, "logoUrl", "/quanby.png"),
-			logoAlt: stringValue(draft, "logoAlt", "Quanby Demo Store logo"),
+			logoAlt: stringValue(draft, "logoAlt", `Setup Store ${suffix} logo`),
 			profileAccentColor: stringValue(draft, "profileAccentColor", "#0b5fff"),
-			tin: stringValue(draft, "tin", "009-761-445-000"),
+			tin: stringValue(draft, "tin", generatedTinForUser(userId)),
 			branchCode: stringValue(draft, "branchCode", "00000"),
 			rdoCode: stringValue(draft, "rdoCode", "043"),
 			birCertificateOfRegistrationNo: stringValue(
 				draft,
 				"birCertificateOfRegistrationNo",
-				"BIR-2303-QBY-2026"
+				`BIR-2303-SETUP-${suffix}`
 			),
-			ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", "PTU-2026-QBY-0001"),
+			ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", `PTU-2026-SETUP-${suffix}`),
 			businessStyle: stringValue(draft, "businessStyle", ""),
 			businessAddress: stringValue(
 				draft,
 				"businessAddress",
 				"Unit 1201 Ortigas Center, Pasig City, Metro Manila"
 			),
-			registeredEmail: stringValue(draft, "registeredEmail", "admin@quanby.com"),
+			registeredEmail: stringValue(
+				draft,
+				"registeredEmail",
+				`setup-${suffix.toLowerCase()}@quanbyit.com`
+			),
 			registeredPhone: stringValue(draft, "registeredPhone", "+63 2 8000 0000"),
 			softwareName: stringValue(draft, "softwareName", "Quanby POS + Accounting"),
 			softwareVersion: stringValue(draft, "softwareVersion", "1.0.0"),
@@ -829,6 +906,10 @@ export class SetupService {
 			dtiPsicDescriptor: stringValue(draft, "dtiPsicDescriptor", ""),
 			defaultGoodsInvoiceTitle: defaultInvoiceTitle,
 			defaultServicesInvoiceTitle: defaultInvoiceTitle,
+		}
+
+		if (company.tin === SEEDED_COMPANY_TIN || company.tin === UI_PLACEHOLDER_SETUP_TIN) {
+			company.tin = generatedTinForUser(userId)
 		}
 
 		if (existingCompanyId) {
@@ -874,40 +955,26 @@ export class SetupService {
 		)[0]
 
 		if (existingByTin?.id) {
+			if (!("tin" in draft) || company.tin === SEEDED_COMPANY_TIN) {
+				company.tin = generatedTinForUser(userId)
+			} else {
+				throw new ConflictException("TIN is already used by another company profile.")
+			}
+		}
+
+		const fallbackByTin = rowsFromExecuteResult<{ id: string }>(
 			await this.db.execute(sql`
-				UPDATE "companies"
-				SET
-					"legal_name" = ${company.legalName},
-					"trade_name" = ${company.tradeName},
-					"logo_url" = ${company.logoUrl || null},
-					"logo_alt" = ${company.logoAlt || null},
-					"profile_accent_color" = ${company.profileAccentColor},
-					"branch_code" = ${company.branchCode},
-					"rdo_code" = ${company.rdoCode},
-					"bir_certificate_of_registration_no" = ${company.birCertificateOfRegistrationNo},
-					"ptu_accreditation_no" = ${company.ptuAccreditationNo},
-					"business_style" = ${company.businessStyle || null},
-					"business_address" = ${company.businessAddress},
-					"registered_email" = ${company.registeredEmail},
-					"registered_phone" = ${company.registeredPhone},
-					"software_name" = ${company.softwareName},
-					"software_version" = ${company.softwareVersion},
-					"compliance_notes" = ${company.complianceNotes || null},
-					"status" = ${company.status}::company_status,
-					"issuing_scope" = ${company.issuingScope}::issuing_scope,
-					"invoice_strategy" = ${company.invoiceStrategy}::invoice_strategy,
-					"dti_psic_descriptor" = ${company.dtiPsicDescriptor || null},
-					"default_goods_invoice_title" = ${company.defaultGoodsInvoiceTitle || null},
-					"default_services_invoice_title" = ${company.defaultServicesInvoiceTitle || null},
-					"updated_at" = ${now}
-				WHERE "id" = ${existingByTin.id}
+				SELECT "id"
+				FROM "companies"
+				WHERE "tin" = ${company.tin}
+				LIMIT 1
 			`)
-			await this.db.execute(sql`
-				UPDATE "users"
-				SET "company_id" = ${existingByTin.id}
-				WHERE "id" = ${userId}
-			`)
-			return existingByTin.id
+		)[0]
+
+		if (fallbackByTin?.id) {
+			throw new ConflictException(
+				"Generated setup TIN is already used. Please enter your company TIN."
+			)
 		}
 
 		const inserted = rowsFromExecuteResult<{ id: string }>(
@@ -1249,6 +1316,9 @@ export class SetupService {
 
 	private async ensureStarterSetupData(companyId: string) {
 		const now = new Date()
+		const suffix = setupSuffix(companyId)
+		const customerNo = `SETUP-${suffix.slice(0, 8)}`
+		const productSku = `SETUP-PLATFORM-FEE-${suffix.slice(0, 8)}`
 
 		await this.db.execute(sql`
 			INSERT INTO "document_series" (
@@ -1274,12 +1344,12 @@ export class SetupService {
 				${companyId},
 				'invoice'::series_doc_type,
 				'Invoice',
-				'INV',
+				${`INV-${suffix.slice(0, 4)}`},
 				5000001,
 				5000001,
 				5000500,
-				'ATP-QACCTG-2026-0001',
-				'PTU-2026-QACCTG-0001',
+				${`ATP-SETUP-2026-${suffix}`},
+				${`PTU-SETUP-2026-${suffix}`},
 				'2026-06-01',
 				true,
 				true,
@@ -1312,11 +1382,11 @@ export class SetupService {
 			)
 			VALUES (
 				${companyId},
-				'QUANBY',
+				${customerNo},
 				'company'::customer_type,
-				'Quanby Solutions Inc.',
-				'009-761-445-000',
-				'billing@quanbyit.com',
+				${`Setup Customer ${suffix}`},
+				${`TMP-CUST-${suffix}`},
+				${`customer-${suffix.toLowerCase()}@quanbyit.com`},
 				'+63 2 8000 0000',
 				'Unit 1201 Ortigas Center, Pasig City, Metro Manila',
 				'150000.00',
@@ -1389,9 +1459,9 @@ export class SetupService {
 			)
 			VALUES (
 				${companyId},
-				'QACCTG-PLATFORM-FEE',
-				'QACCTG-PLATFORM-FEE',
-				'QAcctg Platform Fee',
+				${productSku},
+				${productSku},
+				${`Setup Platform Fee ${suffix}`},
 				'Platform access and accounting service fee.',
 				'service'::product_type,
 				'month',
@@ -1450,11 +1520,24 @@ export class SetupService {
 			}
 		>(
 			await this.db.execute(sql`
-				WITH target_company AS (
+				WITH target_user AS (
+					SELECT "id", lower("email") AS "email", "company_id"
+					FROM "users"
+					WHERE "id" = ${userId}
+					LIMIT 1
+				),
+				target_company AS (
 					SELECT c.*
-					FROM "users" u
+					FROM target_user u
 					JOIN "companies" c ON c.id = u.company_id
-					WHERE u.id = ${userId}
+					WHERE
+						u.email = 'admin@quanby.com'
+						OR NOT (
+							c."id" = 'quanby-company-demo'
+							OR c."tin" = ${SEEDED_COMPANY_TIN}
+							OR lower(c."registered_email") = 'admin@quanby.com'
+							OR lower(c."trade_name") IN ('quanby', 'qacctg')
+						)
 					LIMIT 1
 				)
 				SELECT
@@ -1513,12 +1596,9 @@ export class SetupService {
 						FROM "gl_journal_entries" je
 						JOIN "gl_journal_entry_lines" line ON line.entry_id = je.id
 						LEFT JOIN "users" opening_actor ON opening_actor.id = je.created_by_id
-						WHERE je.reference_no = 'JE-2026-0000'
-							AND je.status = 'Posted'
-							AND (
-								opening_actor.company_id = tc.id
-								OR je.created_by_id IS NULL
-							)
+					WHERE je.description = 'Opening trial balance'
+						AND je.status = 'Posted'
+						AND opening_actor.company_id = tc.id
 						GROUP BY je.id
 						HAVING
 							ABS(

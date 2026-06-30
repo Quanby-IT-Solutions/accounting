@@ -1,11 +1,12 @@
 "use client"
 
+import { authClient } from "@/services/better-auth/auth-client"
+
 import {
 	SetupModulePage,
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
-import { authClient } from "@/services/better-auth/auth-client"
 
 const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/
 const ISSUING_SCOPE_OPTIONS = ["Goods", "Service", "Goods and Services"] as const
@@ -52,19 +53,19 @@ const records: SetupRecord[] = [
 
 const DEFAULT_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 	status: "Active",
-	legalName: "Quanby Solutions Inc.",
-	tradeName: "QAcctg",
+	legalName: "New Setup Company",
+	tradeName: "New Setup Store",
 	logoUrl: "/qaccounting.png",
-	logoAlt: "QAcctg logo",
+	logoAlt: "New Setup Store logo",
 	profileAccentColor: "#cc0880",
-	tin: "009-761-445-000",
+	tin: "TMP-000-001-000",
 	branchCode: "00000",
 	rdoCode: "RDO 043 - Pasig",
-	birCertificateOfRegistrationNo: "BIR-2303-QACCTG-2026",
-	ptuAccreditationNo: "PTU-2026-QACCTG-0001",
-	businessStyle: "Cloud POS and Accounting Services",
+	birCertificateOfRegistrationNo: "BIR-2303-SETUP-2026",
+	ptuAccreditationNo: "PTU-2026-SETUP-0001",
+	businessStyle: "Retail and Accounting Setup Services",
 	businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
-	registeredEmail: "admin@quanbyit.com",
+	registeredEmail: "setup@quanbyit.com",
 	registeredPhone: "+63 2 8000 0000",
 	softwareName: "QAcctg POS + Accounting",
 	softwareVersion: "1.0.0",
@@ -97,7 +98,8 @@ const CHRISMA_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 	complianceNotes: "Chrisma first-login setup profile for service invoice and BIR reports.",
 	issuingScope: "Service",
 	invoiceStrategy: "single_mixed",
-	dtiPsicDescriptor: "Accounting, bookkeeping, and auditing activities; tax consultancy (PSIC 6920)",
+	dtiPsicDescriptor:
+		"Accounting, bookkeeping, and auditing activities; tax consultancy (PSIC 6920)",
 	defaultGoodsInvoiceTitle: "Service Invoice",
 	defaultServicesInvoiceTitle: "Service Invoice",
 }
