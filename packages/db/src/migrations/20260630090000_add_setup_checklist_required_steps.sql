@@ -21,8 +21,11 @@ WHERE checklist.status = 'complete'
 		SELECT 1
 		FROM "gl_journal_entries" je
 		JOIN "gl_journal_entry_lines" line ON line.entry_id = je.id
-		JOIN "users" opening_actor ON opening_actor.id = je.created_by_id
-		WHERE opening_actor.company_id = checklist.company_id
+		LEFT JOIN "users" opening_actor ON opening_actor.id = je.created_by_id
+		WHERE (
+				opening_actor.company_id = checklist.company_id
+				OR je.created_by_id IS NULL
+			)
 			AND je.reference_no = 'JE-2026-0000'
 			AND je.status = 'Posted'
 		GROUP BY je.id

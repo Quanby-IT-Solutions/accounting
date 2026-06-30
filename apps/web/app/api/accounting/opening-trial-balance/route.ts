@@ -69,7 +69,9 @@ export async function POST(request: Request) {
 		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 	}
 
-	const payload = (await request.json().catch(() => null)) as { rows?: OpeningBalanceInput[] } | null
+	const payload = (await request.json().catch(() => null)) as {
+		rows?: OpeningBalanceInput[]
+	} | null
 	const normalizedRows = normalizeRows(Array.isArray(payload?.rows) ? payload.rows : [])
 	const totalDebit = normalizedRows.reduce((total, row) => total + row.debit, 0)
 	const totalCredit = normalizedRows.reduce((total, row) => total + row.credit, 0)
@@ -190,6 +192,10 @@ export async function POST(request: Request) {
 					exchange_rate,
 					status,
 					fiscal_year,
+					created_by_id,
+					preparer_id,
+					posted_by_id,
+					posted_at,
 					created_at,
 					updated_at
 				)
@@ -202,6 +208,10 @@ export async function POST(request: Request) {
 					1.000000,
 					'Posted',
 					'2026',
+					${session.user.id},
+					${session.user.id},
+					${session.user.id},
+					${now},
 					${now},
 					${now}
 				)
@@ -214,6 +224,10 @@ export async function POST(request: Request) {
 					exchange_rate = EXCLUDED.exchange_rate,
 					status = EXCLUDED.status,
 					fiscal_year = EXCLUDED.fiscal_year,
+					created_by_id = COALESCE(gl_journal_entries.created_by_id, EXCLUDED.created_by_id),
+					preparer_id = COALESCE(gl_journal_entries.preparer_id, EXCLUDED.preparer_id),
+					posted_by_id = EXCLUDED.posted_by_id,
+					posted_at = EXCLUDED.posted_at,
 					updated_at = ${now}
 				RETURNING id
 			`)
@@ -248,10 +262,7 @@ export async function POST(request: Request) {
 						${row.debit.toFixed(2)},
 						${row.credit.toFixed(2)},
 						${(row.debit || row.credit).toFixed(2)},
-						${
-							row.notes ||
-							`Opening balance for ${row.accountName || row.resolvedCode || row.accountCode}`
-						},
+						${row.notes || `Opening balance for ${row.accountName || row.resolvedCode || row.accountCode}`},
 						${now},
 						${now}
 					)
@@ -259,14 +270,12 @@ export async function POST(request: Request) {
 			}
 		})
 
-		return NextResponse.json(
-			{
-				ok: true,
-				referenceNo: OPENING_ENTRY_REFERENCE,
-				totalDebit,
-				totalCredit,
-			}
-		)
+		return NextResponse.json({
+			ok: true,
+			referenceNo: OPENING_ENTRY_REFERENCE,
+			totalDebit,
+			totalCredit,
+		})
 	} catch (error) {
 		console.error("[opening-trial-balance] Failed to save opening balances.", error)
 		return NextResponse.json(

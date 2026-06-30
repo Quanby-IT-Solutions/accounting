@@ -36,6 +36,8 @@ type SetupRequirementKey =
 
 type SetupCompletionRow = Record<SetupRequirementKey, boolean> & {
 	companyId: string | null
+	checklistComplete: boolean
+	companyMarkedComplete: boolean
 	isCompleteDemoUser: boolean
 }
 
@@ -197,10 +199,13 @@ export async function loadSetupCompletionState(
 					SELECT 1
 					FROM gl_journal_entries je
 					JOIN gl_journal_entry_lines line ON line.entry_id = je.id
-					JOIN users opening_actor ON opening_actor.id = je.created_by_id
+					LEFT JOIN users opening_actor ON opening_actor.id = je.created_by_id
 					WHERE je.reference_no = 'JE-2026-0000'
 						AND je.status = 'Posted'
-						AND opening_actor.company_id = tc.id
+						AND (
+							opening_actor.company_id = tc.id
+							OR je.created_by_id IS NULL
+						)
 					GROUP BY je.id
 					HAVING
 						ABS(
@@ -224,7 +229,20 @@ export async function loadSetupCompletionState(
 					WHERE u.company_id = tc.id
 						AND u.role = 'super_administrator'
 						AND u.is_suspended = false
-				) AS "usersRoles"
+				) AS "usersRoles",
+				(tc.setup_completed_at IS NOT NULL) AS "companyMarkedComplete",
+				EXISTS (
+					SELECT 1
+					FROM setup_checklist checklist
+					WHERE checklist.company_id = tc.id
+						AND checklist.status = 'complete'
+						AND checklist.company_profile_completed = true
+						AND checklist.chart_of_accounts_completed = true
+						AND checklist.tax_configuration_completed = true
+						AND checklist.products_services_completed = true
+						AND checklist.customers_completed = true
+						AND checklist.users_roles_completed = true
+				) AS "checklistComplete"
 			FROM target_company tc
 		`)
 		const row = rowsFromExecuteResult(result)[0]
@@ -246,7 +264,11 @@ export async function loadSetupCompletionState(
 
 		return {
 			companyId: row.companyId,
-			isComplete: isCompleteDemoUser || hasRequiredSetupData,
+			isComplete:
+				isCompleteDemoUser ||
+				hasRequiredSetupData ||
+				Boolean(row.companyMarkedComplete) ||
+				Boolean(row.checklistComplete),
 			requirements,
 		}
 	} catch (error) {
