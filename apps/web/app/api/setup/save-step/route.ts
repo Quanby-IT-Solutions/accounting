@@ -213,16 +213,35 @@ async function getUserCompanyId(db: ReturnType<typeof createDBClient>, userId: s
 }
 
 async function getCompanyColumns(db: ReturnType<typeof createDBClient>) {
+	return getTableColumns(db, "companies")
+}
+
+async function getTableColumns(db: ReturnType<typeof createDBClient>, tableName: string) {
 	const result = rows<{ columnName: string }>(
 		await db.execute(sql`
 			SELECT column_name AS "columnName"
 			FROM information_schema.columns
 			WHERE table_schema = current_schema()
-				AND table_name = 'companies'
+				AND table_name = ${tableName}
 		`)
 	)
 
 	return new Set(result.map(row => row.columnName))
+}
+
+async function tableExists(db: ReturnType<typeof createDBClient>, tableName: string) {
+	return Boolean(
+		rows<{ exists: boolean }>(
+			await db.execute(sql`
+				SELECT EXISTS (
+					SELECT 1
+					FROM information_schema.tables
+					WHERE table_schema = current_schema()
+						AND table_name = ${tableName}
+				) AS "exists"
+			`)
+		)[0]?.exists
+	)
 }
 
 function getCompanyColumnValues(company: CompanyPayload, now: Date, userId?: string) {
@@ -667,22 +686,14 @@ async function markSavedSetupStep(
 	step: SetupStep
 ) {
 	const now = new Date()
-	const hasChecklistTable = rows<{ exists: boolean }>(
-		await db.execute(sql`
-			SELECT EXISTS (
-				SELECT 1
-				FROM information_schema.tables
-				WHERE table_schema = current_schema()
-					AND table_name = 'setup_checklist'
-			) AS "exists"
-		`)
-	)[0]?.exists
+	const hasChecklistTable = await tableExists(db, "setup_checklist")
 
 	if (!hasChecklistTable) {
 		console.warn("[setup/save-step] setup_checklist table is missing; skipping step marker.")
 		return
 	}
 
+	const columns = await getTableColumns(db, "setup_checklist")
 	const existing = rows<{
 		id: number
 		companyProfileCompleted: boolean
@@ -696,13 +707,13 @@ async function markSavedSetupStep(
 		await db.execute(sql`
 			SELECT
 				"id",
-				"company_profile_completed" AS "companyProfileCompleted",
-				"chart_of_accounts_completed" AS "chartOfAccountsCompleted",
-				"tax_configuration_completed" AS "taxConfigurationCompleted",
-				"products_services_completed" AS "productsServicesCompleted",
-				"customers_completed" AS "customersCompleted",
-				"users_roles_completed" AS "usersRolesCompleted",
-				"completed_by_id" AS "completedById"
+				${columns.has("company_profile_completed") ? sql`"company_profile_completed"` : sql`false`} AS "companyProfileCompleted",
+				${columns.has("chart_of_accounts_completed") ? sql`"chart_of_accounts_completed"` : sql`false`} AS "chartOfAccountsCompleted",
+				${columns.has("tax_configuration_completed") ? sql`"tax_configuration_completed"` : sql`false`} AS "taxConfigurationCompleted",
+				${columns.has("products_services_completed") ? sql`"products_services_completed"` : sql`false`} AS "productsServicesCompleted",
+				${columns.has("customers_completed") ? sql`"customers_completed"` : sql`false`} AS "customersCompleted",
+				${columns.has("users_roles_completed") ? sql`"users_roles_completed"` : sql`false`} AS "usersRolesCompleted",
+				${columns.has("completed_by_id") ? sql`"completed_by_id"` : sql`NULL`} AS "completedById"
 			FROM "setup_checklist"
 			WHERE "company_id" = ${companyId}
 			LIMIT 1
@@ -711,55 +722,70 @@ async function markSavedSetupStep(
 
 	if (existing) {
 		const sameUser = existing.completedById === userId
+		const values = {
+			company_profile_completed: sameUser
+				? existing.companyProfileCompleted || step === "company"
+				: step === "company",
+			chart_of_accounts_completed: sameUser
+				? existing.chartOfAccountsCompleted || step === "accounts"
+				: step === "accounts",
+			tax_configuration_completed: sameUser
+				? existing.taxConfigurationCompleted || step === "tax"
+				: step === "tax",
+			products_services_completed: sameUser ? existing.productsServicesCompleted : false,
+			customers_completed: sameUser ? existing.customersCompleted : false,
+			users_roles_completed: sameUser ? existing.usersRolesCompleted : false,
+			completed_by_id: userId,
+			status: "pending",
+			updated_at: now,
+		} satisfies Record<string, unknown>
+		const entries = Object.entries(values).filter(([column]) => columns.has(column))
+
+		if (entries.length === 0) return
+
 		await db.execute(sql`
 			UPDATE "setup_checklist"
-			SET
-				"company_profile_completed" = ${
-					sameUser ? existing.companyProfileCompleted || step === "company" : step === "company"
-				},
-				"chart_of_accounts_completed" = ${
-					sameUser ? existing.chartOfAccountsCompleted || step === "accounts" : step === "accounts"
-				},
-				"tax_configuration_completed" = ${
-					sameUser ? existing.taxConfigurationCompleted || step === "tax" : step === "tax"
-				},
-				"products_services_completed" = ${sameUser ? existing.productsServicesCompleted : false},
-				"customers_completed" = ${sameUser ? existing.customersCompleted : false},
-				"users_roles_completed" = ${sameUser ? existing.usersRolesCompleted : false},
-				"completed_by_id" = ${userId},
-				"status" = 'pending',
-				"updated_at" = ${now}
+			SET ${sql.join(
+				entries.map(([column, value]) => sql`${quotedColumn(column)} = ${value}`),
+				sql`, `
+			)}
 			WHERE "id" = ${existing.id}
 		`)
 		return
 	}
 
+	if (!columns.has("company_id")) {
+		console.warn("[setup/save-step] setup_checklist.company_id is missing; skipping step marker.")
+		return
+	}
+
+	const values = {
+		company_id: companyId,
+		company_profile_completed: step === "company",
+		chart_of_accounts_completed: step === "accounts",
+		tax_configuration_completed: step === "tax",
+		products_services_completed: false,
+		customers_completed: false,
+		users_roles_completed: false,
+		status: "pending",
+		completed_by_id: userId,
+		created_at: now,
+		updated_at: now,
+	} satisfies Record<string, unknown>
+	const entries = Object.entries(values).filter(([column]) => columns.has(column))
+
 	await db.execute(sql`
 		INSERT INTO "setup_checklist" (
-			"company_id",
-			"company_profile_completed",
-			"chart_of_accounts_completed",
-			"tax_configuration_completed",
-			"products_services_completed",
-			"customers_completed",
-			"users_roles_completed",
-			"status",
-			"completed_by_id",
-			"created_at",
-			"updated_at"
+			${sql.join(
+				entries.map(([column]) => quotedColumn(column)),
+				sql`, `
+			)}
 		)
 		VALUES (
-			${companyId},
-			${step === "company"},
-			${step === "accounts"},
-			${step === "tax"},
-			false,
-			false,
-			false,
-			'pending',
-			${userId},
-			${now},
-			${now}
+			${sql.join(
+				entries.map(([, value]) => sql`${value}`),
+				sql`, `
+			)}
 		)
 	`)
 }
