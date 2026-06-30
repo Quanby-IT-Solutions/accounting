@@ -9,6 +9,7 @@ import {
 	ArrowRight01Icon,
 	CheckmarkCircle02Icon,
 	File01Icon,
+	LogoutIcon,
 	Search01Icon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
@@ -33,6 +34,7 @@ import { Label } from "@/core/components/ui/label"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useSignOutMutation } from "@/features/auth/api/session.hooks"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -158,6 +160,7 @@ export function SetupOnboardingShell({
 	maxWidth?: string
 }) {
 	const pathname = usePathname()
+	const signOutMutation = useSignOutMutation()
 	const activeStepIndex = Math.max(
 		0,
 		SETUP_FLOW_STEPS.findIndex(
@@ -178,9 +181,22 @@ export function SetupOnboardingShell({
 							<div className="text-foreground text-sm">Initial workspace setup</div>
 						</div>
 					</div>
-					<Badge variant="outline" className="bg-background text-foreground w-fit border-slate-200">
-						Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
-					</Badge>
+					<div className="flex w-fit flex-wrap items-center gap-2">
+						<Badge variant="outline" className="bg-background text-foreground border-slate-200">
+							Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
+						</Badge>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => signOutMutation.mutate()}
+							disabled={signOutMutation.isPending}
+							className="border-[#00167a]/15 bg-white text-[#00167a] shadow-sm hover:border-[#cc0880]/30 hover:bg-[#cc0880]/10 hover:text-[#cc0880]"
+						>
+							<HugeiconsIcon icon={LogoutIcon} className="size-4" />
+							{signOutMutation.isPending ? "Logging out..." : "Log out"}
+						</Button>
+					</div>
 				</header>
 
 				<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
@@ -361,6 +377,7 @@ export function SetupModulePage({
 	const isOnboarding = useSetupOnboardingMode()
 	const pathname = usePathname()
 	const router = useRouter()
+	const signOutMutation = useSignOutMutation()
 	const draftDefaults = isOnboarding ? (onboardingDefaultDraft ?? defaultDraft) : defaultDraft
 	const [hasMounted, setHasMounted] = useState(false)
 	const currentRole = extractAppRoleOrDefault(session?.user)
@@ -378,6 +395,7 @@ export function SetupModulePage({
 		deriveDraft ? deriveDraft(makeDraft(fields, draftDefaults)) : makeDraft(fields, draftDefaults)
 	)
 	const [formError, setFormError] = useState<string | null>(null)
+	const [savedStepAt, setSavedStepAt] = useState<string | null>(null)
 	const [rowActionError, setRowActionError] = useState<string | null>(null)
 	const [isCompletingSetup, setIsCompletingSetup] = useState(false)
 	const [isSaving, setIsSaving] = useState(false)
@@ -450,6 +468,7 @@ export function SetupModulePage({
 	}
 
 	function updateDraftValue(key: string, value: string) {
+		setSavedStepAt(null)
 		setDraft(current => {
 			const next = { ...current, [key]: value }
 			return deriveDraft ? deriveDraft(next, key) : next
@@ -675,7 +694,7 @@ export function SetupModulePage({
 		return true
 	}
 
-	async function persistSetupStep() {
+	async function persistSetupStep(draftOverride?: SetupRecord) {
 		if (!setupStep) return true
 
 		const response = await fetch("/api/setup/save-step", {
@@ -685,7 +704,7 @@ export function SetupModulePage({
 			},
 			body: JSON.stringify({
 				step: setupStep,
-				draft,
+				draft: draftOverride ?? (deriveDraft ? deriveDraft(draft) : draft),
 			}),
 		})
 		const payload = (await response.json().catch(() => null)) as {
@@ -698,16 +717,34 @@ export function SetupModulePage({
 		}
 
 		setFormError(null)
+		setSavedStepAt(new Date().toLocaleString("en-PH"))
 		return true
 	}
 
+	async function addOnboardingRecord() {
+		const draftToPersist = deriveDraft ? deriveDraft(draft) : draft
+		const didSave = await saveDraft({
+			closeDialog: false,
+			resetAfterSave: true,
+		})
+		if (!didSave) return
+
+		setIsCompletingSetup(true)
+		try {
+			await persistSetupStep(draftToPersist)
+		} finally {
+			setIsCompletingSetup(false)
+		}
+	}
+
 	async function continueOnboarding() {
+		const draftToPersist = deriveDraft ? deriveDraft(draft) : draft
 		const didSave = await saveDraft({ closeDialog: false, skipEmptyDraftIfComplete: true })
 		if (!didSave) return
 
 		setIsCompletingSetup(true)
 		try {
-			const didPersist = await persistSetupStep()
+			const didPersist = await persistSetupStep(draftToPersist)
 			if (!didPersist) return
 
 			if (nextStep) {
@@ -784,12 +821,25 @@ export function SetupModulePage({
 								<div className="text-sm text-slate-600">Initial workspace setup</div>
 							</div>
 						</div>
-						<Badge
-							variant="outline"
-							className="bg-background w-fit border-slate-200 text-slate-700"
-						>
-							Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
-						</Badge>
+						<div className="flex w-fit flex-wrap items-center gap-2">
+							<Badge
+								variant="outline"
+								className="bg-background w-fit border-slate-200 text-slate-700"
+							>
+								Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
+							</Badge>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								onClick={() => signOutMutation.mutate()}
+								disabled={signOutMutation.isPending}
+								className="border-[#00167a]/15 bg-white text-[#00167a] shadow-sm hover:border-[#cc0880]/30 hover:bg-[#cc0880]/10 hover:text-[#cc0880]"
+							>
+								<HugeiconsIcon icon={LogoutIcon} className="size-4" />
+								{signOutMutation.isPending ? "Logging out..." : "Log out"}
+							</Button>
+						</div>
 					</header>
 
 					<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
@@ -883,12 +933,7 @@ export function SetupModulePage({
 											<select
 												id={`onboarding-${shortTitle}-${field.key}`}
 												value={draft[field.key] ?? ""}
-												onChange={event =>
-													setDraft(current => ({
-														...current,
-														[field.key]: event.target.value,
-													}))
-												}
+												onChange={event => updateDraftValue(field.key, event.target.value)}
 												className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
 											>
 												<option value="">Select {field.label}</option>
@@ -910,12 +955,7 @@ export function SetupModulePage({
 												}
 												value={draft[field.key] ?? ""}
 												placeholder={field.placeholder}
-												onChange={event =>
-													setDraft(current => ({
-														...current,
-														[field.key]: event.target.value,
-													}))
-												}
+												onChange={event => updateDraftValue(field.key, event.target.value)}
 												className="bg-background! text-foreground! mt-1 h-10 rounded-2xl border-slate-200 placeholder:text-slate-400"
 											/>
 										)}
@@ -955,15 +995,10 @@ export function SetupModulePage({
 									<Button
 										type="button"
 										variant="outline"
-										disabled={!canCreateRecord}
-										onClick={() =>
-											saveDraft({
-												closeDialog: false,
-												resetAfterSave: true,
-											})
-										}
+										disabled={!canCreateRecord || isCompletingSetup}
+										onClick={addOnboardingRecord}
 									>
-										Add {shortTitle}
+										{isCompletingSetup ? "Saving..." : `Add ${shortTitle}`}
 									</Button>
 								</div>
 
@@ -1037,6 +1072,9 @@ export function SetupModulePage({
 								<HugeiconsIcon icon={ArrowLeft01Icon} className="size-4" />
 								Previous
 							</Button>
+							{savedStepAt ? (
+								<div className="text-sm font-medium text-[#00167a]">Saved {savedStepAt}</div>
+							) : null}
 							<Button
 								type="button"
 								size="lg"
