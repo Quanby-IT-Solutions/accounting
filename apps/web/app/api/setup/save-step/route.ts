@@ -186,6 +186,15 @@ function dateValue(value: unknown) {
 	return Number.isNaN(parsed.getTime()) ? new Date() : parsed
 }
 
+function getErrorMessage(error: unknown) {
+	if (error instanceof Error && error.message.trim().length > 0) return error.message
+	if (typeof error === "object" && error !== null && "message" in error) {
+		const message = (error as { message?: unknown }).message
+		if (typeof message === "string" && message.trim().length > 0) return message
+	}
+	return "Unknown setup save error."
+}
+
 function quotedColumn(column: string) {
 	return sql.raw(`"${column}"`)
 }
@@ -452,6 +461,31 @@ async function upsertAccount(
 	isPostingAccount = true
 ) {
 	const now = new Date()
+	const existing = rows<{ id: number }>(
+		await db.execute(sql`
+			SELECT "id"
+			FROM "chart_of_accounts"
+			WHERE "company_id" = ${companyId}
+				AND "account_code" = ${accountCode}
+			LIMIT 1
+		`)
+	)[0]
+
+	if (existing?.id) {
+		await db.execute(sql`
+			UPDATE "chart_of_accounts"
+			SET
+				"account_name" = ${accountName},
+				"account_type" = ${type}::account_type,
+				"normal_balance" = ${balance}::account_normal_balance,
+				"is_posting_account" = ${isPostingAccount},
+				"is_active" = true,
+				"updated_at" = ${now}
+			WHERE "id" = ${existing.id}
+		`)
+		return
+	}
+
 	await db.execute(sql`
 		INSERT INTO "chart_of_accounts" (
 			"company_id",
@@ -475,14 +509,6 @@ async function upsertAccount(
 			${now},
 			${now}
 		)
-		ON CONFLICT ("company_id", "account_code")
-		DO UPDATE SET
-			"account_name" = EXCLUDED."account_name",
-			"account_type" = EXCLUDED."account_type",
-			"normal_balance" = EXCLUDED."normal_balance",
-			"is_posting_account" = EXCLUDED."is_posting_account",
-			"is_active" = true,
-			"updated_at" = EXCLUDED."updated_at"
 	`)
 }
 
@@ -537,6 +563,33 @@ async function upsertTaxCode(
 	effectiveFrom = new Date()
 ) {
 	const now = new Date()
+	const existing = rows<{ id: number }>(
+		await db.execute(sql`
+			SELECT "id"
+			FROM "tax_configurations"
+			WHERE "company_id" = ${companyId}
+				AND "code" = ${code}
+			LIMIT 1
+		`)
+	)[0]
+
+	if (existing?.id) {
+		await db.execute(sql`
+			UPDATE "tax_configurations"
+			SET
+				"name" = ${name},
+				"tax_type" = ${type}::tax_type,
+				"rate" = ${rate},
+				"output_vat_account_id" = ${outputVatAccountId},
+				"is_default" = ${isDefault},
+				"is_active" = true,
+				"effective_from" = ${effectiveFrom},
+				"updated_at" = ${now}
+			WHERE "id" = ${existing.id}
+		`)
+		return
+	}
+
 	await db.execute(sql`
 		INSERT INTO "tax_configurations" (
 			"company_id",
@@ -564,16 +617,6 @@ async function upsertTaxCode(
 			${now},
 			${now}
 		)
-		ON CONFLICT ("company_id", "code")
-		DO UPDATE SET
-			"name" = EXCLUDED."name",
-			"tax_type" = EXCLUDED."tax_type",
-			"rate" = EXCLUDED."rate",
-			"output_vat_account_id" = EXCLUDED."output_vat_account_id",
-			"is_default" = EXCLUDED."is_default",
-			"is_active" = true,
-			"effective_from" = EXCLUDED."effective_from",
-			"updated_at" = EXCLUDED."updated_at"
 	`)
 }
 
@@ -624,6 +667,22 @@ async function markSavedSetupStep(
 	step: SetupStep
 ) {
 	const now = new Date()
+	const hasChecklistTable = rows<{ exists: boolean }>(
+		await db.execute(sql`
+			SELECT EXISTS (
+				SELECT 1
+				FROM information_schema.tables
+				WHERE table_schema = current_schema()
+					AND table_name = 'setup_checklist'
+			) AS "exists"
+		`)
+	)[0]?.exists
+
+	if (!hasChecklistTable) {
+		console.warn("[setup/save-step] setup_checklist table is missing; skipping step marker.")
+		return
+	}
+
 	const existing = rows<{
 		id: number
 		companyProfileCompleted: boolean
@@ -761,10 +820,10 @@ export async function POST(request: NextRequest) {
 		return NextResponse.json({ ok: true, companyId, step })
 	} catch (error) {
 		console.error("[setup/save-step] Failed to save setup step.", error)
+		const detail = getErrorMessage(error)
 		return NextResponse.json(
 			{
-				message:
-					"Unable to save setup step. Please check the deployed server logs for [setup/save-step].",
+				message: `Unable to save setup step: ${detail}`,
 			},
 			{ status: 500 }
 		)
