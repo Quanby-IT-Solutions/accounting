@@ -8,6 +8,7 @@ import {
 	PostSalesInvoiceSchema,
 	ReceiptTemplateSchema,
 	RecordQlegalPlatformFeeSchema,
+	RecordQlegalSalesInvoiceSchema,
 	RecordSalesPaymentSchema,
 	SalesInvoiceIdSchema,
 	SalesInvoiceReceiptPreviewSchema,
@@ -87,6 +88,16 @@ export const salesInvoicesContract = {
 			tags: [SALES_INVOICE_TAG],
 		})
 		.input(RecordQlegalPlatformFeeSchema)
+		.output(SalesInvoiceSchema),
+
+	recordQlegalSalesInvoice: oc
+		.route({
+			method: "POST",
+			path: "/sales-invoice-official-receipt/qlegal/sales-invoices",
+			summary: "Create and post a QLegal sales invoice",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(RecordQlegalSalesInvoiceSchema)
 		.output(SalesInvoiceSchema),
 
 	preview: oc

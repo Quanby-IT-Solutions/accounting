@@ -8,6 +8,7 @@ import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 export type Payment = V1Outputs["payments"]["list"][number]
 export type PaymentListInput = V1Inputs["payments"]["list"]
 export type CreatePaymentInput = V1Inputs["payments"]["create"]
+export type RecordQlegalPaymentInput = V1Inputs["payments"]["recordQlegalPayment"]
 export type ReversePaymentInput = V1Inputs["payments"]["reverse"]
 
 async function invalidatePaymentQueries(queryClient: ReturnType<typeof useQueryClient>) {
@@ -37,6 +38,15 @@ export function useCreatePaymentMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(
 		orpc.payments.create.mutationOptions({
+			onSuccess: async () => invalidatePaymentQueries(queryClient),
+		})
+	)
+}
+
+export function useRecordQlegalPaymentMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.payments.recordQlegalPayment.mutationOptions({
 			onSuccess: async () => invalidatePaymentQueries(queryClient),
 		})
 	)

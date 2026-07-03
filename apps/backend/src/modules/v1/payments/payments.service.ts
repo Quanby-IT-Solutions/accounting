@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
+import {
+	BadRequestException,
+	ConflictException,
+	Injectable,
+	NotFoundException,
+} from "@nestjs/common"
 import { and, desc, eq, inArray } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -18,6 +23,7 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 type PaymentOutput = V1Outputs["payments"]["list"][number]
 type ListPaymentsInput = NonNullable<V1Inputs["payments"]["list"]>
 type CreatePaymentInput = V1Inputs["payments"]["create"]
+type QlegalPaymentInput = V1Inputs["payments"]["recordQlegalPayment"]
 type ReversePaymentInput = V1Inputs["payments"]["reverse"]
 
 type PaymentRow = typeof salesPayments.$inferSelect
@@ -43,6 +49,31 @@ function round2(value: number) {
 
 function paymentCode(id: number) {
 	return `PAY-${new Date().getFullYear()}-${String(id).padStart(6, "0")}`
+}
+
+function normalizeExternalReference(value: string) {
+	return value
+		.trim()
+		.replace(/[^a-zA-Z0-9._-]+/g, "-")
+		.replace(/-+/g, "-")
+		.replace(/^-|-$/g, "")
+		.slice(0, 160)
+}
+
+function buildQlegalSalesInvoiceTransactionNo(externalInvoiceId: string) {
+	const normalized = normalizeExternalReference(externalInvoiceId)
+	if (!normalized) {
+		throw new BadRequestException("QLegal externalInvoiceId must include letters or numbers.")
+	}
+	return `QLEGAL-SI-${normalized}`
+}
+
+function buildQlegalPaymentReferenceNo(externalPaymentId: string) {
+	const normalized = normalizeExternalReference(externalPaymentId)
+	if (!normalized) {
+		throw new BadRequestException("QLegal externalPaymentId must include letters or numbers.")
+	}
+	return `QLEGAL-PAY-${normalized}`
 }
 
 function paymentMethodToTenderType(value: string): TenderType {
@@ -239,6 +270,38 @@ export class PaymentsService {
 		}
 	}
 
+	async recordQlegalPayment(input: QlegalPaymentInput): Promise<PaymentOutput> {
+		const salesInvoiceId = await this.resolveQlegalSalesInvoiceId(input)
+		const referenceNo =
+			input.referenceNo?.trim() || buildQlegalPaymentReferenceNo(input.externalPaymentId)
+		const amountApplied = input.amountApplied
+			? toNumber(input.amountApplied)
+			: toNumber(input.amountTendered)
+		const existing = await this.findPostedPaymentByReference(salesInvoiceId, referenceNo)
+		if (existing) {
+			const existingAmount = toNumber(existing.amount)
+			if (Math.abs(existingAmount - amountApplied) > 0.009) {
+				throw new ConflictException(
+					`QLegal payment ${referenceNo} already exists for ${existingAmount.toFixed(2)}, not ${amountApplied.toFixed(2)}.`
+				)
+			}
+			return this.get(existing.id)
+		}
+
+		return this.create({
+			salesInvoiceId,
+			tenderType: input.tenderType,
+			amountTendered: input.amountTendered,
+			amountApplied: input.amountApplied,
+			referenceNo,
+			bankName: input.bankName,
+			notes: input.notes
+				? `Imported from QLegal payment ${input.externalPaymentId.trim()}.\n${input.notes.trim()}`
+				: `Imported from QLegal payment ${input.externalPaymentId.trim()}.`,
+			receivedById: input.receivedById,
+		})
+	}
+
 	async reverse(input: ReversePaymentInput): Promise<PaymentOutput> {
 		const original = await this.getPaymentRow(input.id)
 		if (original.status === "refund" || toNumber(original.amount) < 0) {
@@ -348,7 +411,7 @@ export class PaymentsService {
 			if (!invoice)
 				throw new NotFoundException(
 					`Sales invoice #${row.salesInvoiceId} not found for payment ${row.id}.`
-			)
+				)
 			const meta = decodeMeta(row.ewalletProvider)
 			const status: PaymentStatus = row.status ?? (toNumber(row.amount) < 0 ? "refund" : "posted")
 			const tenderType =
@@ -585,6 +648,41 @@ export class PaymentsService {
 			.limit(1)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
 		return invoice
+	}
+
+	private async resolveQlegalSalesInvoiceId(input: QlegalPaymentInput) {
+		if (input.salesInvoiceId) {
+			await this.getInvoice(input.salesInvoiceId)
+			return input.salesInvoiceId
+		}
+		if (!input.externalInvoiceId?.trim()) {
+			throw new BadRequestException("QLegal payment requires salesInvoiceId or externalInvoiceId.")
+		}
+		const transactionNo = buildQlegalSalesInvoiceTransactionNo(input.externalInvoiceId)
+		const [invoice] = await this.db
+			.select({ id: salesInvoices.id })
+			.from(salesInvoices)
+			.where(eq(salesInvoices.transactionNo, transactionNo))
+			.limit(1)
+		if (!invoice) {
+			throw new NotFoundException(`QLegal sales invoice ${transactionNo} not found.`)
+		}
+		return invoice.id
+	}
+
+	private async findPostedPaymentByReference(salesInvoiceId: number, referenceNo: string) {
+		const [payment] = await this.db
+			.select()
+			.from(salesPayments)
+			.where(
+				and(
+					eq(salesPayments.salesInvoiceId, salesInvoiceId),
+					eq(salesPayments.referenceNo, referenceNo),
+					eq(salesPayments.status, "posted")
+				)
+			)
+			.limit(1)
+		return payment ?? null
 	}
 
 	private async getPaymentRow(id: number) {

@@ -11,6 +11,7 @@ export type CreateSalesInvoiceInput = V1Inputs["salesInvoices"]["create"]
 export type UpdateSalesInvoiceInput = V1Inputs["salesInvoices"]["update"]
 export type RecordSalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
 export type RecordQlegalPlatformFeeInput = V1Inputs["salesInvoices"]["recordQlegalPlatformFee"]
+export type RecordQlegalSalesInvoiceInput = V1Inputs["salesInvoices"]["recordQlegalSalesInvoice"]
 export type ReceiptTemplate = V1Outputs["salesInvoices"]["getTemplate"]
 export type UpdateReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTemplate"]
 export type ReceiptTemplateType = ReceiptTemplate["templateType"]
@@ -97,6 +98,15 @@ export function useRecordQlegalPlatformFeeMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(
 		orpc.salesInvoices.recordQlegalPlatformFee.mutationOptions({
+			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
+		})
+	)
+}
+
+export function useRecordQlegalSalesInvoiceMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.salesInvoices.recordQlegalSalesInvoice.mutationOptions({
 			onSuccess: async () => invalidateSalesInvoiceQueries(queryClient),
 		})
 	)

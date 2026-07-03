@@ -78,17 +78,58 @@ describe("Sales Invoice / OR Service (e2e)", () => {
 
 		const recorded = await service.recordQlegalPlatformFee(payload)
 
-		expect(recorded.transactionNo).toBe(`QLEGAL-${payload.appointmentId}`)
+		expect(recorded.transactionNo).toBe(`QUANBY-${payload.appointmentId}`)
 		expect(recorded.status).toBe("paid")
 		expect(recorded.netAmount).toBe("10.00")
 		expect(recorded.amountPaid).toBe("10.00")
 		expect(recorded.balanceDue).toBe("0.00")
 		expect(recorded.lineItems).toHaveLength(1)
-		expect(recorded.lineItems[0]?.description).toContain("QLegal Platform Fee")
+		expect(recorded.lineItems[0]?.description).toContain("Quanby Platform Fee")
 		expect(recorded.lineItems[0]?.unitPrice).toBe("10.00")
 
 		const repeated = await service.recordQlegalPlatformFee(payload)
 		expect(repeated.id).toBe(recorded.id)
 		expect(repeated.netAmount).toBe("10.00")
+	})
+
+	it("creates an idempotent posted QLegal sales invoice", async () => {
+		const [seedInvoice] = await service.list({})
+		expect(seedInvoice).toBeDefined()
+		const seedDetail = await service.get(seedInvoice.id)
+		const seedLine = seedDetail.lineItems[0]
+		expect(seedLine?.productServiceId).not.toBeNull()
+		expect(seedDetail.customerId).not.toBeNull()
+
+		const payload = {
+			companyId: seedDetail.companyId,
+			externalInvoiceId: `e2e-qlegal-sales-invoice-${Date.now()}`,
+			customerId: seedDetail.customerId!,
+			branchId: seedDetail.branchId,
+			terminalId: seedDetail.terminalId,
+			transactionDate: new Date().toISOString().slice(0, 10),
+			salesType: "credit",
+			notes: "Created from QLegal",
+			lineItems: [
+				{
+					productServiceId: seedLine!.productServiceId!,
+					description: "QLegal service invoice",
+					quantity: "1",
+					unitPrice: "1250.00",
+					discountAmount: "0.00",
+				},
+			],
+		} as const
+
+		const created = await service.recordQlegalSalesInvoice(payload)
+
+		expect(created.transactionNo).toBe(`QLEGAL-SI-${payload.externalInvoiceId}`)
+		expect(created.status).toBe("posted")
+		expect(created.netAmount).toBe("1250.00")
+		expect(created.balanceDue).toBe("1250.00")
+		expect(created.primaryDocumentNo).not.toContain("DRAFT")
+
+		const repeated = await service.recordQlegalSalesInvoice(payload)
+		expect(repeated.id).toBe(created.id)
+		expect(repeated.netAmount).toBe("1250.00")
 	})
 })

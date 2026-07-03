@@ -25,6 +25,13 @@ export class PaymentsController {
 		return implement(v1.payments.create).handler(async ({ input }) => this.service.create(input))
 	}
 
+	@Implement(v1.payments.recordQlegalPayment)
+	async recordQlegalPayment() {
+		return implement(v1.payments.recordQlegalPayment).handler(async ({ input }) =>
+			this.service.recordQlegalPayment(input)
+		)
+	}
+
 	@Implement(v1.payments.reverse)
 	async reverse() {
 		return implement(v1.payments.reverse).handler(async ({ input }) => this.service.reverse(input))

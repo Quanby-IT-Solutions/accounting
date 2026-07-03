@@ -183,6 +183,26 @@ export const RecordQlegalPlatformFeeSchema = z.object({
 	feeBreakdown: MeetingFeeBreakdownSchema,
 })
 
+export const RecordQlegalSalesInvoiceSchema = z.object({
+	companyId: z.string().min(1).default("quanby-company-demo"),
+	externalInvoiceId: z.string().min(1).max(160),
+	customerId: z.number().int().positive().optional(),
+	customerNo: z.string().min(1).max(80).optional(),
+	customerName: z.string().min(1).max(160).optional(),
+	customerTin: z.string().max(60).optional(),
+	customerEmail: z.string().max(160).optional(),
+	customerPhone: z.string().max(80).optional(),
+	customerAddress: z.string().max(300).optional(),
+	branchId: z.number().int().positive().optional(),
+	terminalId: z.number().int().positive().optional(),
+	cashierId: z.string().optional(),
+	transactionDate: DateStringSchema,
+	dueDate: DateStringSchema.optional(),
+	salesType: SalesTypeSchema.default("credit"),
+	notes: z.string().optional(),
+	lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
+})
+
 export const ReceiptTemplateSchema = z.object({
 	id: z.number().int().positive().nullable(),
 	companyId: z.string().min(1),
@@ -287,4 +307,5 @@ export type SalesInvoiceStatus = z.infer<typeof SalesInvoiceStatusSchema>
 export type CreateSalesInvoiceInput = z.infer<typeof CreateSalesInvoiceSchema>
 export type UpdateSalesInvoiceInput = z.infer<typeof UpdateSalesInvoiceSchema>
 export type RecordQlegalPlatformFeeInput = z.infer<typeof RecordQlegalPlatformFeeSchema>
+export type RecordQlegalSalesInvoiceInput = z.infer<typeof RecordQlegalSalesInvoiceSchema>
 export type ReceiptTemplate = z.infer<typeof ReceiptTemplateSchema>

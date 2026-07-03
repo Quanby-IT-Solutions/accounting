@@ -1,6 +1,6 @@
 import { Test, type TestingModule } from "@nestjs/testing"
-import { config as loadEnv } from "dotenv"
 import path from "node:path"
+import { config as loadEnv } from "dotenv"
 
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
@@ -49,9 +49,62 @@ describe("Payments Service (e2e)", () => {
 		expect(Number(updatedInvoice.balanceDue)).toBeCloseTo(beforeBalance - applied, 2)
 
 		const reversed = await paymentsService.reverse({ id: created.id, reason: "e2e reverse" })
-		expect(reversed.status).toBe("reversed")
+		expect(reversed.status).toBe("refund")
 
 		const restoredInvoice = await invoicesService.get(target.id)
 		expect(Number(restoredInvoice.balanceDue)).toBeCloseTo(beforeBalance, 2)
+	})
+
+	it("records an idempotent QLegal payment against a sales invoice", async () => {
+		const [seedInvoice] = await invoicesService.list({})
+		expect(seedInvoice).toBeDefined()
+		const seedDetail = await invoicesService.get(seedInvoice.id)
+		const seedLine = seedDetail.lineItems[0]
+		expect(seedLine?.productServiceId).not.toBeNull()
+		expect(seedDetail.customerId).not.toBeNull()
+
+		const externalInvoiceId = `e2e-qlegal-payment-invoice-${Date.now()}`
+		const externalPaymentId = `e2e-qlegal-payment-${Date.now()}`
+		const invoice = await invoicesService.recordQlegalSalesInvoice({
+			companyId: seedDetail.companyId,
+			externalInvoiceId,
+			customerId: seedDetail.customerId!,
+			branchId: seedDetail.branchId,
+			terminalId: seedDetail.terminalId,
+			transactionDate: new Date().toISOString().slice(0, 10),
+			salesType: "credit",
+			lineItems: [
+				{
+					productServiceId: seedLine!.productServiceId!,
+					description: "QLegal paid invoice",
+					quantity: "1",
+					unitPrice: "500.00",
+					discountAmount: "0.00",
+				},
+			],
+		})
+
+		const payment = await paymentsService.recordQlegalPayment({
+			externalPaymentId,
+			externalInvoiceId,
+			salesInvoiceId: invoice.id,
+			tenderType: "bank_transfer",
+			amountTendered: "500.00",
+			referenceNo: "QLEGAL-E2E-PAYMENT",
+		})
+
+		expect(payment.status).toBe("posted")
+		expect(payment.salesInvoiceId).toBe(invoice.id)
+		expect(payment.amountApplied).toBe("500.00")
+		expect(payment.balanceDueAfter).toBe("0.00")
+
+		const repeated = await paymentsService.recordQlegalPayment({
+			externalPaymentId,
+			salesInvoiceId: invoice.id,
+			tenderType: "bank_transfer",
+			amountTendered: "500.00",
+			referenceNo: payment.referenceNo!,
+		})
+		expect(repeated.id).toBe(payment.id)
 	})
 })

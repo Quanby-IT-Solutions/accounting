@@ -6,6 +6,7 @@ import {
 	ListPaymentsSchema,
 	PaymentIdSchema,
 	PaymentSchema,
+	RecordQlegalPaymentSchema,
 	ReversePaymentSchema,
 } from "./payments.schema.js"
 
@@ -40,6 +41,16 @@ export const paymentsContract = {
 			tags: [PAYMENTS_TAG],
 		})
 		.input(CreatePaymentSchema)
+		.output(PaymentSchema),
+
+	recordQlegalPayment: oc
+		.route({
+			method: "POST",
+			path: "/payments/qlegal/payments",
+			summary: "Record a QLegal payment against a sales invoice",
+			tags: [PAYMENTS_TAG],
+		})
+		.input(RecordQlegalPaymentSchema)
 		.output(PaymentSchema),
 
 	reverse: oc

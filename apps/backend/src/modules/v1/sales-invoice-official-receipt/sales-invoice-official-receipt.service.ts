@@ -35,6 +35,7 @@ type SalesInvoiceCreateInput = V1Inputs["salesInvoices"]["create"]
 type SalesInvoiceUpdateInput = V1Inputs["salesInvoices"]["update"]
 type SalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
 type QlegalPlatformFeeInput = V1Inputs["salesInvoices"]["recordQlegalPlatformFee"]
+type QlegalSalesInvoiceInput = V1Inputs["salesInvoices"]["recordQlegalSalesInvoice"]
 type ReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTemplate"]
 type ReceiptTemplateType = NonNullable<ReceiptTemplateInput["templateType"]>
 type SalesInvoiceStatus = SalesInvoiceOutput["status"]
@@ -101,6 +102,7 @@ const DEFAULT_QUANBY_COMPANY_ID = "quanby-company-demo"
 const QUANBY_CUSTOMER_NO = "QUANBY"
 const QUANBY_PLATFORM_FEE_SKU = "QUANBY-PLATFORM-FEE"
 const QUANBY_TRANSACTION_PREFIX = "QUANBY"
+const QLEGAL_SALES_INVOICE_PREFIX = "QLEGAL-SI"
 
 function toDateInput(value?: string | null) {
 	if (!value || value.trim().length === 0) return null
@@ -194,6 +196,14 @@ function buildQlegalTransactionNo(appointmentId: string) {
 		throw new BadRequestException("Quanby appointmentId must include letters or numbers.")
 	}
 	return `${QUANBY_TRANSACTION_PREFIX}-${normalized}`
+}
+
+function buildQlegalSalesInvoiceTransactionNo(externalInvoiceId: string) {
+	const normalized = normalizeExternalReference(externalInvoiceId)
+	if (!normalized) {
+		throw new BadRequestException("QLegal externalInvoiceId must include letters or numbers.")
+	}
+	return `${QLEGAL_SALES_INVOICE_PREFIX}-${normalized}`
 }
 
 const defaultReceiptTemplate = {
@@ -723,6 +733,66 @@ export class SalesInvoiceOfficialReceiptService {
 		)
 	}
 
+	async recordQlegalSalesInvoice(input: QlegalSalesInvoiceInput): Promise<SalesInvoiceOutput> {
+		const companyId = input.companyId?.trim() || DEFAULT_QUANBY_COMPANY_ID
+		const transactionNo = buildQlegalSalesInvoiceTransactionNo(input.externalInvoiceId)
+		const totals = await this.computeTotals(input.lineItems, companyId)
+		const existing = await this.findInvoiceByTransactionNo(transactionNo)
+		if (existing) {
+			this.assertQlegalSalesInvoiceAmountMatches(existing, toNumber(totals.netAmount))
+			if (["voided", "refunded", "cancelled"].includes(existing.status)) {
+				throw new ConflictException(
+					`QLegal invoice ${transactionNo} already exists but is ${existing.status}.`
+				)
+			}
+			if (existing.status === "draft") {
+				await this.post(existing.id)
+			}
+			return this.get(existing.id)
+		}
+
+		const setup = await this.resolveQlegalInvoiceSetup(input, companyId)
+		const notes = [
+			"Imported from QLegal sales invoice.",
+			`External invoice ID: ${input.externalInvoiceId.trim()}`,
+			input.notes?.trim(),
+		]
+			.filter(Boolean)
+			.join("\n")
+
+		let created: SalesInvoiceOutput
+		try {
+			created = await this.create(
+				{
+					companyId,
+					branchId: setup.branchId,
+					terminalId: setup.terminalId,
+					customerId: setup.customerId,
+					cashierId: input.cashierId,
+					transactionDate: input.transactionDate,
+					dueDate: input.dueDate,
+					salesType: input.salesType ?? "credit",
+					notes,
+					lineItems: input.lineItems,
+				},
+				{ transactionNo }
+			)
+		} catch (error) {
+			const duplicate = await this.findInvoiceByTransactionNo(transactionNo)
+			if (duplicate) {
+				this.assertQlegalSalesInvoiceAmountMatches(duplicate, toNumber(totals.netAmount))
+				if (duplicate.status === "draft") await this.post(duplicate.id)
+				return this.get(duplicate.id)
+			}
+			throw error
+		}
+
+		if (created.status === "draft") {
+			await this.post(created.id)
+		}
+		return this.get(created.id)
+	}
+
 	async preview(id: number) {
 		const invoice = await this.get(id)
 		const [company, customer] = await Promise.all([
@@ -928,6 +998,95 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
+	private async resolveQlegalInvoiceSetup(input: QlegalSalesInvoiceInput, companyId: string) {
+		await this.getCompany(companyId)
+		const requestedTerminal = input.terminalId ? await this.getTerminal(input.terminalId) : null
+		const branch = input.branchId
+			? await this.getBranch(input.branchId)
+			: requestedTerminal
+				? await this.getBranch(requestedTerminal.branchId)
+				: await this.getDefaultQlegalBranch(companyId)
+		if (branch.companyId !== companyId) {
+			throw new BadRequestException("QLegal branch does not belong to this company.")
+		}
+		if (!branch.isActive || branch.status !== "active") {
+			throw new BadRequestException("QLegal branch is inactive.")
+		}
+
+		const terminal = requestedTerminal ?? (await this.getDefaultQlegalTerminal(branch.id))
+		if (terminal.branchId !== branch.id) {
+			throw new BadRequestException("QLegal terminal does not belong to the selected branch.")
+		}
+		if (!terminal.isActive || terminal.status !== "active") {
+			throw new BadRequestException("QLegal terminal is inactive.")
+		}
+
+		const customerId = await this.resolveQlegalCustomer(input, companyId)
+		return {
+			branchId: branch.id,
+			terminalId: terminal.id,
+			customerId,
+		}
+	}
+
+	private async resolveQlegalCustomer(input: QlegalSalesInvoiceInput, companyId: string) {
+		if (input.customerId) {
+			const customer = await this.getCustomer(input.customerId)
+			if (customer.companyId !== companyId) {
+				throw new BadRequestException("QLegal customer does not belong to this company.")
+			}
+			if (!customer.isActive || customer.arStatus === "blocked") {
+				throw new BadRequestException("QLegal customer is inactive or blocked.")
+			}
+			return customer.id
+		}
+
+		const explicitCustomerNo = input.customerNo?.trim()
+		const customerNo =
+			explicitCustomerNo ||
+			`QLEGAL-${normalizeExternalReference(input.externalInvoiceId).slice(0, 64)}`
+		const [existing] = await this.db
+			.select()
+			.from(customers)
+			.where(and(eq(customers.companyId, companyId), eq(customers.customerNo, customerNo)))
+			.limit(1)
+		if (existing) {
+			if (!existing.isActive || existing.arStatus === "blocked") {
+				throw new BadRequestException(`QLegal customer ${customerNo} is inactive or blocked.`)
+			}
+			return existing.id
+		}
+
+		const customerName = input.customerName?.trim()
+		if (!customerName) {
+			throw new BadRequestException(
+				"QLegal customerName is required when customerId/customerNo does not match an existing customer."
+			)
+		}
+
+		const now = new Date()
+		const [created] = await this.db
+			.insert(customers)
+			.values({
+				companyId,
+				customerNo,
+				type: "individual",
+				name: customerName,
+				tin: input.customerTin?.trim() || "000-000-000-000",
+				email: input.customerEmail?.trim() || "qlegal-client@example.invalid",
+				phone: input.customerPhone?.trim() || "N/A",
+				address: input.customerAddress?.trim() || "N/A",
+				arStatus: "good_standing",
+				isActive: true,
+				notes: `Imported from QLegal invoice ${input.externalInvoiceId.trim()}.`,
+				createdAt: now,
+				updatedAt: now,
+			})
+			.returning({ id: customers.id })
+		if (!created) throw new BadRequestException("Failed to create QLegal customer.")
+		return created.id
+	}
+
 	private async completeQlegalPlatformFeeInvoice(
 		invoice: SalesInvoiceRow,
 		input: QlegalPlatformFeeInput,
@@ -969,6 +1128,15 @@ export class SalesInvoiceOfficialReceiptService {
 		if (Math.abs(existingAmount - platformFee) > 0.009) {
 			throw new ConflictException(
 				`Quanby transaction ${invoice.transactionNo} already exists for ${existingAmount.toFixed(2)}, not ${platformFee.toFixed(2)}.`
+			)
+		}
+	}
+
+	private assertQlegalSalesInvoiceAmountMatches(invoice: SalesInvoiceRow, expectedAmount: number) {
+		const existingAmount = toNumber(invoice.netAmount)
+		if (Math.abs(existingAmount - expectedAmount) > 0.009) {
+			throw new ConflictException(
+				`QLegal invoice ${invoice.transactionNo} already exists for ${existingAmount.toFixed(2)}, not ${expectedAmount.toFixed(2)}.`
 			)
 		}
 	}

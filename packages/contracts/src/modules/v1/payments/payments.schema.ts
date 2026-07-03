@@ -69,6 +69,19 @@ export const CreatePaymentSchema = z.object({
 	receivedById: z.string().optional(),
 })
 
+export const RecordQlegalPaymentSchema = z.object({
+	externalPaymentId: z.string().min(1).max(160),
+	salesInvoiceId: z.number().int().positive().optional(),
+	externalInvoiceId: z.string().min(1).max(160).optional(),
+	tenderType: PaymentTenderTypeSchema,
+	amountTendered: MoneyStringSchema,
+	amountApplied: MoneyStringSchema.optional(),
+	referenceNo: z.string().optional(),
+	bankName: z.string().optional(),
+	notes: z.string().optional(),
+	receivedById: z.string().optional(),
+})
+
 export const ReversePaymentSchema = z.object({
 	id: z.number().int().positive(),
 	reason: z.string().optional(),
@@ -77,3 +90,4 @@ export const ReversePaymentSchema = z.object({
 
 export type Payment = z.infer<typeof PaymentSchema>
 export type PaymentTenderType = z.infer<typeof PaymentTenderTypeSchema>
+export type RecordQlegalPaymentInput = z.infer<typeof RecordQlegalPaymentSchema>
