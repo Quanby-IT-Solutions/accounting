@@ -386,10 +386,10 @@ export function Bir0605FormModal({
 														value
 															.replace(/[^a-z0-9]/gi, "")
 															.toUpperCase()
-															.slice(0, 3)
+															.slice(0, 2)
 													)
 												}
-												maxLength={3}
+												maxLength={2}
 											/>
 											<TextControl
 												id="bir-0605-bcs"

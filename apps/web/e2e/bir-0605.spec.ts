@@ -130,13 +130,13 @@ test("keeps overlay baselines close to the bottom border of their PDF fields", a
 
 	for (const target of [
 		{ label: "Year Ended", text: "1", xMin: 85, xMax: 87, fieldBottom: 168.48 },
-		{ label: "Return Period", text: "1", xMin: 43, xMax: 45, fieldBottom: 205.56 },
+		{ label: "Return Period", text: "1", xMin: 45, xMax: 46, fieldBottom: 205.56 },
 		{ label: "ATC", text: "MC200", xMin: 520, xMax: 526, fieldBottom: 168.48 },
 		{
 			label: "BCS No. / Item No.",
 			text: "BCS-0605-DEMO",
-			xMin: 325,
-			xMax: 332,
+			xMin: 324,
+			xMax: 326,
 			fieldBottom: 204.84,
 		},
 		{
@@ -153,7 +153,7 @@ test("keeps overlay baselines close to the bottom border of their PDF fields", a
 			xMax: 94,
 			fieldBottom: 328.08,
 		},
-		{ label: "Basic Tax", text: "1,000.00", xMin: 520, xMax: 530, fieldBottom: 475.32 },
+		{ label: "Basic Tax", text: "1,000.00", xMin: 535, xMax: 540, fieldBottom: 475.32 },
 		{ label: "Check Bank", text: "TEST", xMin: 78, xMax: 84, fieldBottom: 746.28 },
 	] as const) {
 		const word = words.find(
@@ -165,6 +165,215 @@ test("keeps overlay baselines close to the bottom border of their PDF fields", a
 			1.5
 		)
 		expect(bottomGap, `${target.label} overlay should sit near its bottom border`).toBeLessThan(3.5)
+	}
+})
+
+test("centers every segmented overlay character inside its printed PDF cell", async ({ page }) => {
+	const dialog = await openCreateModal(page)
+	const downloadPromise = page.waitForEvent("download")
+	await dialog.getByRole("button", { name: "Fill & Download PDF" }).click()
+	const download = await downloadPromise
+	const filePath = await download.path()
+	expect(filePath).toBeTruthy()
+
+	const { stdout } = await execFileAsync("pdftotext", [
+		"-f",
+		"1",
+		"-l",
+		"1",
+		"-bbox",
+		filePath!,
+		"-",
+	])
+	const words = [
+		...stdout.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([^<]+)<\/word>/g
+		),
+	].map(match => ({
+		xMin: Number(match[1]),
+		yMin: Number(match[2]),
+		xMax: Number(match[3]),
+		text: match[5],
+	}))
+
+	const segmentedFields = [
+		{
+			label: "Year Ended",
+			top: 149.52,
+			bottom: 168.48,
+			cellBoundaries: [82.32, 95.64, 109.08, 121.56, 136.56, 150.72, 165.72],
+		},
+		{
+			label: "Due Date",
+			top: 149.52,
+			bottom: 168.48,
+			cellBoundaries: [304.32, 317.64, 331.08, 344.4, 357.84, 372, 387, 401.16, 413.76],
+		},
+		{
+			label: "No. of Sheets Attached",
+			top: 149.52,
+			bottom: 168.48,
+			cellBoundaries: [464.28, 479.28, 495],
+		},
+		{
+			label: "Return Period",
+			top: 185.88,
+			bottom: 205.56,
+			cellBoundaries: [40.56, 54.72, 72, 87, 103.56, 118.44, 135, 150.72, 165.72],
+		},
+		{
+			label: "Tax Type Code",
+			top: 186.6,
+			bottom: 205.56,
+			cellBoundaries: [212.16, 227.04, 242.04],
+		},
+		{
+			label: "Taxpayer Identification No.",
+			top: 246.12,
+			bottom: 265.08,
+			cellBoundaries: [
+				30.24, 43.68, 57.12, 68.88, 81.48, 95.64, 109.08, 121.56, 134.16, 148.32, 161.76, 172.68,
+				183, 197.16, 211.32, 223.92,
+			],
+			skipCells: [3, 7, 11],
+		},
+		{
+			label: "RDO Code",
+			top: 246.12,
+			bottom: 265.08,
+			cellBoundaries: [242.76, 258.6, 272.04, 286.2],
+		},
+		{
+			label: "ZIP Code",
+			top: 309.36,
+			bottom: 328.08,
+			cellBoundaries: [518.52, 531.96, 546.96, 561.96, 576.12],
+		},
+		{
+			label: "Check Date",
+			top: 727.32,
+			bottom: 746.28,
+			cellBoundaries: [269.64, 282.96, 296.4, 310.56, 324, 337.32, 350.76, 363.36, 376.68],
+		},
+		{
+			label: "Tax Debit Memo Date",
+			top: 754.92,
+			bottom: 773.04,
+			cellBoundaries: [269.64, 282.96, 296.4, 310.56, 324, 337.32, 350.76, 363.36, 376.68],
+		},
+		{
+			label: "Others Date",
+			top: 778.08,
+			bottom: 797.04,
+			cellBoundaries: [269.64, 282.96, 296.4, 310.56, 324, 337.32, 350.76, 363.36, 376.68],
+		},
+	] as const
+
+	for (const field of segmentedFields) {
+		const rawCells = field.cellBoundaries
+			.slice(0, -1)
+			.map((left, index) => ({ left, right: field.cellBoundaries[index + 1]! }))
+		const skipped = new Set<number>("skipCells" in field ? field.skipCells : [])
+		const cells = rawCells.filter((_, index) => !skipped.has(index))
+		const fieldWords = words
+			.filter(
+				word =>
+					word.xMin >= field.cellBoundaries[0]! &&
+					word.xMax <= field.cellBoundaries.at(-1)! &&
+					word.yMin >= field.top &&
+					word.yMin <= field.bottom
+			)
+			.sort((a, b) => a.xMin - b.xMin)
+
+		expect(fieldWords, `${field.label} should fill each expected cell`).toHaveLength(cells.length)
+		for (const [index, word] of fieldWords.entries()) {
+			const expectedCenter = (cells[index]!.left + cells[index]!.right) / 2
+			const actualCenter = (word.xMin + word.xMax) / 2
+			expect(
+				Math.abs(actualCenter - expectedCenter),
+				`${field.label} character ${index + 1} should be centered in its printed cell`
+			).toBeLessThan(0.15)
+		}
+	}
+})
+
+test("uses the printed field edges for consistent text and amount padding", async ({ page }) => {
+	const dialog = await openCreateModal(page)
+	const downloadPromise = page.waitForEvent("download")
+	await dialog.getByRole("button", { name: "Fill & Download PDF" }).click()
+	const download = await downloadPromise
+	const filePath = await download.path()
+	expect(filePath).toBeTruthy()
+
+	const { stdout } = await execFileAsync("pdftotext", [
+		"-f",
+		"1",
+		"-l",
+		"1",
+		"-bbox",
+		filePath!,
+		"-",
+	])
+	const words = [
+		...stdout.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([^<]+)<\/word>/g
+		),
+	].map(match => ({
+		xMin: Number(match[1]),
+		yMin: Number(match[2]),
+		xMax: Number(match[3]),
+		text: match[5],
+	}))
+
+	for (const target of [
+		{ label: "ATC", text: "MC200", expectedX: 521.52, edge: "left" },
+		{
+			label: "BCS No. / Item No.",
+			text: "BCS-0605",
+			expectedX: 324.6,
+			edge: "left",
+			matchPrefix: true,
+		},
+		{
+			label: "Line of Business / Occupation",
+			text: "SOFTWARE",
+			expectedX: 421.44,
+			edge: "left",
+		},
+		{ label: "Taxpayer's Name", text: "QUANBY", expectedX: 95.52, edge: "left" },
+		{ label: "Telephone Number", text: "09171234567", expectedX: 475.92, edge: "left" },
+		{ label: "Check Number", text: "CHK001", expectedX: 175.68, edge: "left" },
+		{
+			label: "Basic Tax / Deposit / Advance Payment",
+			text: "1,000.00",
+			expectedX: 571.12,
+			edge: "right",
+		},
+		{
+			label: "Cash Amount",
+			text: "1,450.00",
+			expectedX: 571.12,
+			edge: "right",
+			minY: 700,
+			maxY: 722,
+		},
+	] as const) {
+		const word = words.find(item => {
+			const textMatches =
+				"matchPrefix" in target && target.matchPrefix
+					? item.text.startsWith(target.text)
+					: item.text === target.text
+			const yMatches =
+				(!("minY" in target) || item.yMin >= target.minY) &&
+				(!("maxY" in target) || item.yMin <= target.maxY)
+			return textMatches && yMatches
+		})
+		expect(word, `${target.label} overlay should be present`).toBeTruthy()
+		const actualX = target.edge === "left" ? word!.xMin : word!.xMax
+		expect(
+			Math.abs(actualX - target.expectedX),
+			`${target.label} should use consistent ${target.edge} padding from its printed field`
+		).toBeLessThan(0.15)
 	}
 })
 
@@ -285,6 +494,7 @@ test("preserves alphanumeric segmented values in the two-page filled PDF", async
 
 	await dialog.getByLabel("DLN", { exact: true }).fill("DLNTEST0605")
 	await dialog.getByLabel("Tax Type Code", { exact: true }).fill("Q7Z")
+	await expect(dialog.getByLabel("Tax Type Code", { exact: true })).toHaveValue("Q7")
 	await dialog.getByLabel("Taxpayer's Name", { exact: true }).fill("JUAN TEST")
 	await dialog
 		.getByLabel("Machine Validation / Revenue Official Receipt Details", { exact: true })
@@ -306,9 +516,20 @@ test("preserves alphanumeric segmented values in the two-page filled PDF", async
 
 	const { stdout } = await execFileAsync("pdftotext", ["-f", "1", "-l", "1", filePath!, "-"])
 	expect(stdout).toContain("DLNTEST0605")
-	expect(stdout).toMatch(/Q\s*7\s*Z/)
 	expect(stdout).toContain("JUAN TEST")
 	expect(stdout).toContain("VALIDATION TEST 0605")
+
+	const { stdout: bbox } = await execFileAsync("pdftotext", [
+		"-f",
+		"1",
+		"-l",
+		"1",
+		"-bbox",
+		filePath!,
+		"-",
+	])
+	expect(bbox).toMatch(/<word xMin="21[6-9]\.[^"]+"[^>]*>Q<\/word>/)
+	expect(bbox).toMatch(/<word xMin="23[1-4]\.[^"]+"[^>]*>7<\/word>/)
 })
 
 test("enforces printed limits, exclusive choices, and calculated totals", async ({ page }) => {
@@ -329,6 +550,9 @@ test("enforces printed limits, exclusive choices, and calculated totals", async 
 
 	await dialog.getByLabel("Taxpayer Identification No.").fill("123-456-789-000-999")
 	await expect(dialog.getByLabel("Taxpayer Identification No.")).toHaveValue("123456789000")
+
+	await dialog.getByLabel("Tax Type Code").fill("Q7Z")
+	await expect(dialog.getByLabel("Tax Type Code")).toHaveValue("Q7")
 
 	await dialog.getByLabel("Basic Tax / Deposit / Advance Payment").fill("1250")
 	await dialog.getByLabel("Surcharge").fill("250")
