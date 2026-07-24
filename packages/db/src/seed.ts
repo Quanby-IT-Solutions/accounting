@@ -369,6 +369,226 @@ function createBir1701ASeedForm(year: string, amendedReturn: "yes" | "no") {
 	}
 }
 
+function createBir1701SeedForm(year: string, amendedReturn: "yes" | "no") {
+	const base = createBir1701ASeedForm(year, amendedReturn)
+	const ordinary = (spouse: boolean) => {
+		const amount = spouse ? "500" : "1000"
+		return {
+			amortizations: amount,
+			badDebts: amount,
+			charitableContributions: amount,
+			depletion: amount,
+			depreciation: spouse ? "2500" : "5000",
+			entertainment: spouse ? "1000" : "2000",
+			fringeBenefits: amount,
+			interest: spouse ? "1000" : "2000",
+			losses: amount,
+			pensionTrusts: amount,
+			rental: spouse ? "3000" : "6000",
+			researchDevelopment: spouse ? "1000" : "2000",
+			salaries: spouse ? "5000" : "10000",
+			contributions: spouse ? "1500" : "3000",
+			taxesLicenses: spouse ? "1000" : "2000",
+			transportation: spouse ? "1500" : "3000",
+			janitorial: amount,
+			professionalFees: spouse ? "1000" : "2000",
+			securityServices: amount,
+			other: amount,
+			otherDescription: spouse ? "SPOUSE OTHER DEDUCTION" : "JANITORIAL SERVICES",
+		}
+	}
+	const nolco = (spouse: boolean) =>
+		[2023, 2024, 2025, 2026].map((incurred, index) => ({
+			yearIncurred: String(incurred),
+			amount: String((spouse ? 10000 : 20000) + index * 1000),
+			appliedPrevious: String((spouse ? 1000 : 2000) + index * 100),
+			expired: "0",
+			appliedCurrent: String((spouse ? 500 : 1000) + index * 100),
+		}))
+	const reconciliation = (spouse: boolean) => {
+		const prefix = spouse ? "SPOUSE" : "TAXPAYER"
+		return {
+			netIncomePerBooks: spouse ? "400000" : "700000",
+			nonDeductible: [
+				{ description: "NON-DEDUCTIBLE REPRESENTATION", amount: "10000" },
+				{ description: `${prefix} PROVISION EXPENSE`, amount: "5000" },
+				{ description: `${prefix} TAXABLE OTHER INCOME`, amount: "3000" },
+			],
+			nonTaxable: [
+				{ description: `${prefix} NON-TAXABLE INCOME`, amount: "2000" },
+				{ description: `${prefix} FINAL TAX INCOME`, amount: "1000" },
+			],
+			specialDeductions: [
+				{ description: `${prefix} SPECIAL DEDUCTION`, amount: "2500" },
+				{ description: `${prefix} OTHER ALLOWABLE DEDUCTION`, amount: "1500" },
+			],
+		}
+	}
+	const paymentDate = `${Number(year) + 1}-04-15`
+	return {
+		...base,
+		year,
+		amendedReturn,
+		shortPeriodReturn: "no",
+		taxpayerType: "single-proprietor",
+		taxpayerAtc: "II012",
+		taxpayerExemptIncome: "no",
+		taxpayerSpecialRateIncome: "no",
+		taxpayerTaxRate: "graduated",
+		taxpayerDeductionMethod: "osd",
+		spouseType: "professional",
+		spouseAtc: "II014",
+		spouseExemptIncome: "no",
+		spouseSpecialRateIncome: "no",
+		spouseTaxRate: "graduated",
+		spouseDeductionMethod: "osd",
+		employers: [
+			{
+				owner: "taxpayer",
+				name: "EMPLOYER ALPHA CORPORATION",
+				tin: "11122233300000",
+				compensationIncome: "700000",
+				taxWithheld: "70000",
+			},
+			{
+				owner: "spouse",
+				name: "EMPLOYER BETA CORPORATION",
+				tin: "22233344400000",
+				compensationIncome: "500000",
+				taxWithheld: "50000",
+			},
+		],
+		taxpayerNonTaxableCompensation: "100000",
+		spouseNonTaxableCompensation: "50000",
+		taxpayerGraduated: {
+			sales: "1200000",
+			returns: "100000",
+			costOfSales: "200000",
+			other1Description: "CONSULTING RETAINER",
+			other1Amount: "50000",
+			other2Description: "OTHER PROFESSIONAL FEES",
+			other2Amount: "25000",
+			gppShare: "35000",
+		},
+		spouseGraduated: {
+			sales: "800000",
+			returns: "50000",
+			costOfSales: "100000",
+			other1Description: "SPOUSE CONSULTING RETAINER",
+			other1Amount: "30000",
+			other2Description: "SPOUSE PROFESSIONAL FEES",
+			other2Amount: "15000",
+			gppShare: "20000",
+		},
+		taxpayerEightPercent: {
+			sales: "1000000",
+			otherDescription: "ONLINE PROFESSIONAL SERVICES",
+			otherAmount: "50000",
+		},
+		spouseEightPercent: {
+			sales: "900000",
+			otherDescription: "SPOUSE ONLINE SERVICES",
+			otherAmount: "50000",
+		},
+		taxpayerOrdinaryDeductions: ordinary(false),
+		spouseOrdinaryDeductions: ordinary(true),
+		taxpayerSpecialDeductions: [
+			{ description: "INVESTMENT INCENTIVE", legalBasis: "RA 11534", amount: "10000" },
+			{ description: "TRAINING INCENTIVE", legalBasis: "NIRC SEC 34", amount: "5000" },
+		],
+		spouseSpecialDeductions: [
+			{ description: "SPOUSE INVESTMENT INCENTIVE", legalBasis: "RA 11534", amount: "6000" },
+			{ description: "SPOUSE TRAINING INCENTIVE", legalBasis: "NIRC SEC 34", amount: "3000" },
+		],
+		taxpayerNolco: nolco(false),
+		spouseNolco: nolco(true),
+		taxpayerSpecialRateTaxDue: "0",
+		spouseSpecialRateTaxDue: "0",
+		taxpayerGovernmentAgencyShare: "0",
+		spouseGovernmentAgencyShare: "0",
+		taxpayerCredits: {
+			priorYearExcess: "10000",
+			firstThreeQuarterPayments: "20000",
+			firstThreeQuarterWithheld: "30000",
+			fourthQuarterWithheld: "40000",
+			previouslyFiled: "5000",
+			foreignTaxCredits: "2500",
+			specialTaxCredit: "1500",
+			otherDescription: "CREDITABLE TAX CERTIFICATE",
+			otherAmount: "1000",
+		},
+		spouseCredits: {
+			priorYearExcess: "5000",
+			firstThreeQuarterPayments: "10000",
+			firstThreeQuarterWithheld: "15000",
+			fourthQuarterWithheld: "20000",
+			previouslyFiled: "2500",
+			foreignTaxCredits: "1000",
+			specialTaxCredit: "500",
+			otherDescription: "SPOUSE CREDITABLE TAX CERTIFICATE",
+			otherAmount: "500",
+		},
+		taxpayerTaxRelief: {
+			specialRegularTaxOtherwiseDue: "10000",
+			specialDeductionTaxRelief: "5000",
+			specialIncomeTaxDue: "3000",
+			exemptRegularTaxOtherwiseDue: "8000",
+			exemptDeductionTaxRelief: "2000",
+		},
+		spouseTaxRelief: {
+			specialRegularTaxOtherwiseDue: "5000",
+			specialDeductionTaxRelief: "2500",
+			specialIncomeTaxDue: "1500",
+			exemptRegularTaxOtherwiseDue: "4000",
+			exemptDeductionTaxRelief: "1000",
+		},
+		taxpayerReconciliation: reconciliation(false),
+		spouseReconciliation: reconciliation(true),
+		taxpayerPayable: {
+			secondInstallment: "10000",
+			interest: "250",
+			surcharge: "500",
+			compromise: "1000",
+		},
+		spousePayable: {
+			secondInstallment: "5000",
+			interest: "150",
+			surcharge: "300",
+			compromise: "500",
+		},
+		overpaymentChoice: "refund",
+		signatoryName: "AUTHORIZED TAXPAYER",
+		numberOfAttachments: "12",
+		paymentRows: [
+			{
+				draweeBank: "TEST BANK CASH",
+				number: "PAY-1701-CASH",
+				date: paymentDate,
+				amount: "50000",
+			},
+			{
+				draweeBank: "TEST BANK CHECK",
+				number: "PAY-1701-CHECK",
+				date: paymentDate,
+				amount: "25000",
+			},
+			{
+				draweeBank: "BIR TAX DEBIT",
+				number: "PAY-1701-TDM",
+				date: paymentDate,
+				amount: "15000",
+			},
+		],
+		otherPaymentParticulars: "OTHER ELECTRONIC PAYMENT",
+		otherPaymentDraweeBank: "OTHER TEST BANK",
+		otherPaymentNumber: "PAY-1701-OTHER",
+		otherPaymentDate: paymentDate,
+		otherPaymentAmount: "10000",
+		machineValidationDetails: `REVENUE OFFICIAL RECEIPT ROR-1701-${year}-001`,
+		receivingOfficeDetails: `MAKATI RDO RECEIVED 04/15/${Number(year) + 1}`,
+	}
+}
+
 async function cleanup() {
 	await db.execute(sql`
 		DO $$
@@ -1882,6 +2102,48 @@ async function bootstrap() {
 			formData: createBir1700SeedForm("2026", "yes"),
 			templatePath: "/bir-forms/1700-Jan-2018-ENCS-v6.pdf",
 			outputPath: "/exports/bir/2026/bir-form-1700-12345678900000.pdf",
+			createdById: superAdminId,
+			updatedById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	await db.insert(birFormRecords).values([
+		{
+			companyId: company.id,
+			branchId: branchId("HO"),
+			formType: "1701",
+			formVersion: "January 2018 final with rates",
+			formNumber: "BIR-1701-2027-0001",
+			filingYear: 2027,
+			periodStart: new Date("2027-01-01T00:00:00+08:00"),
+			periodEnd: new Date("2027-12-31T23:59:59+08:00"),
+			taxpayerTin: "12345678900000",
+			taxpayerName: "JUAN QUANBY DELA CRUZ",
+			status: "draft",
+			formData: createBir1701SeedForm("2027", "no"),
+			templatePath: "/bir-forms/1701-Jan-2018-final-with-rates.pdf",
+			createdById: superAdminId,
+			updatedById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			companyId: company.id,
+			branchId: branchId("HO"),
+			formType: "1701",
+			formVersion: "January 2018 final with rates",
+			formNumber: "BIR-1701-2026-0002",
+			filingYear: 2026,
+			periodStart: new Date("2026-01-01T00:00:00+08:00"),
+			periodEnd: new Date("2026-12-31T23:59:59+08:00"),
+			taxpayerTin: "12345678900000",
+			taxpayerName: "JUAN QUANBY DELA CRUZ",
+			status: "generated",
+			formData: createBir1701SeedForm("2026", "yes"),
+			templatePath: "/bir-forms/1701-Jan-2018-final-with-rates.pdf",
+			outputPath: "/exports/bir/2026/bir-form-1701-12345678900000.pdf",
 			createdById: superAdminId,
 			updatedById: superAdminId,
 			createdAt: now,

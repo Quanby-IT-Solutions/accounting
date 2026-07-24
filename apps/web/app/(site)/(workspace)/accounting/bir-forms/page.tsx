@@ -164,6 +164,20 @@ import {
 	pdfBlobFromBytes as pdf1700BlobFromBytes,
 	pdfDataUrlFromBytes as pdf1700DataUrlFromBytes,
 } from "./1700-pdf"
+import { Bir1701FormModal } from "./1701-form-modal"
+import {
+	calculateAggregatePayable as calculate1701AggregatePayable,
+	createBlankBir1701Form,
+	formatWhole as format1701Amount,
+	validateBir1701Form,
+	type Bir1701FormData,
+} from "./1701-model"
+import {
+	BIR_1701_TEMPLATE_URL,
+	buildFilledBir1701,
+	pdfBlobFromBytes as pdf1701BlobFromBytes,
+	pdfDataUrlFromBytes as pdf1701DataUrlFromBytes,
+} from "./1701-pdf"
 import { Bir1701AFormModal } from "./1701a-form-modal"
 import {
 	calculateAggregatePayable as calculate1701AAggregatePayable,
@@ -246,6 +260,13 @@ type Bir1700Record = {
 	id: string
 	formNo: string
 	data: Bir1700FormData
+	status: "Draft" | "Ready for Filing"
+}
+
+type Bir1701Record = {
+	id: string
+	formNo: string
+	data: Bir1701FormData
 	status: "Draft" | "Ready for Filing"
 }
 
@@ -407,6 +428,21 @@ export default function BirFormsPage() {
 	const [template1700Bytes, setTemplate1700Bytes] = useState<ArrayBuffer | null>(null)
 	const [preview1700Source, setPreview1700Source] = useState(BIR_1700_TEMPLATE_URL)
 	const [preview1700Error, setPreview1700Error] = useState<string | null>(null)
+	const [form1701, setForm1701] = useState<Bir1701FormData>(() => createBlankBir1701Form())
+	const [records1701, setRecords1701] = useState<Bir1701Record[]>([
+		{
+			id: "bir-1701-2027-0001",
+			formNo: "BIR-1701-2027-0001",
+			data: createBlankBir1701Form(),
+			status: "Draft",
+		},
+	])
+	const [is1701Open, setIs1701Open] = useState(false)
+	const [editing1701RecordId, setEditing1701RecordId] = useState<string | null>(null)
+	const [is1701Generating, setIs1701Generating] = useState(false)
+	const [template1701Bytes, setTemplate1701Bytes] = useState<ArrayBuffer | null>(null)
+	const [preview1701Source, setPreview1701Source] = useState(BIR_1701_TEMPLATE_URL)
+	const [preview1701Error, setPreview1701Error] = useState<string | null>(null)
 	const [form1701A, setForm1701A] = useState<Bir1701AFormData>(() => createBlankBir1701AForm())
 	const [records1701A, setRecords1701A] = useState<Bir1701ARecord[]>([
 		{
@@ -652,6 +688,30 @@ export default function BirFormsPage() {
 			.catch(error => {
 				if (active) {
 					setPreview1700Error(
+						error instanceof Error ? error.message : "The PDF template could not be loaded."
+					)
+				}
+			})
+		return () => {
+			active = false
+		}
+	}, [])
+
+	useEffect(() => {
+		let active = true
+		void fetch(BIR_1701_TEMPLATE_URL)
+			.then(response => {
+				if (!response.ok) {
+					throw new Error("The BIR Form 1701 template could not be loaded.")
+				}
+				return response.arrayBuffer()
+			})
+			.then(bytes => {
+				if (active) setTemplate1701Bytes(bytes)
+			})
+			.catch(error => {
+				if (active) {
+					setPreview1701Error(
 						error instanceof Error ? error.message : "The PDF template could not be loaded."
 					)
 				}
@@ -936,6 +996,31 @@ export default function BirFormsPage() {
 	}, [form1700, is1700Open, template1700Bytes])
 
 	useEffect(() => {
+		if (!is1701Open || !template1701Bytes) return
+
+		let active = true
+		const timer = window.setTimeout(() => {
+			setPreview1701Error(null)
+			void buildFilledBir1701(form1701, template1701Bytes)
+				.then(pdfBytes => {
+					if (active) setPreview1701Source(pdf1701DataUrlFromBytes(pdfBytes))
+				})
+				.catch(error => {
+					if (active) {
+						setPreview1701Error(
+							error instanceof Error ? error.message : "The PDF preview could not be generated."
+						)
+					}
+				})
+		}, 180)
+
+		return () => {
+			active = false
+			window.clearTimeout(timer)
+		}
+	}, [form1701, is1701Open, template1701Bytes])
+
+	useEffect(() => {
 		if (!is1701AOpen || !template1701ABytes) return
 
 		let active = true
@@ -1197,6 +1282,30 @@ export default function BirFormsPage() {
 		if (!open) {
 			setPreview1700Source(BIR_1700_TEMPLATE_URL)
 			setPreview1700Error(null)
+		}
+	}
+
+	function openCreate1701Form() {
+		setForm1701(createBlankBir1701Form())
+		setEditing1701RecordId(null)
+		setPreview1701Source(BIR_1701_TEMPLATE_URL)
+		setPreview1701Error(null)
+		setIs1701Open(true)
+	}
+
+	function openEdit1701Form(record: Bir1701Record) {
+		setForm1701(structuredClone(record.data))
+		setEditing1701RecordId(record.id)
+		setPreview1701Source(BIR_1701_TEMPLATE_URL)
+		setPreview1701Error(null)
+		setIs1701Open(true)
+	}
+
+	function close1701Form(open: boolean) {
+		setIs1701Open(open)
+		if (!open) {
+			setPreview1701Source(BIR_1701_TEMPLATE_URL)
+			setPreview1701Error(null)
 		}
 	}
 
@@ -1780,6 +1889,58 @@ export default function BirFormsPage() {
 		}
 	}
 
+	function save1701Record() {
+		const validationErrors = validateBir1701Form(form1701)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 1701 fields before saving.")
+			return
+		}
+
+		const data = structuredClone(form1701)
+		if (editing1701RecordId) {
+			setRecords1701(current =>
+				current.map(record =>
+					record.id === editing1701RecordId ? { ...record, data, status: "Draft" } : record
+				)
+			)
+			toast.success("BIR Form 1701 draft updated.")
+		} else {
+			const formNo = `BIR-1701-${form1701.year}-${String(records1701.length + 1).padStart(4, "0")}`
+			setRecords1701(current => [
+				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
+				...current,
+			])
+			toast.success("BIR Form 1701 draft saved.")
+		}
+		setIs1701Open(false)
+	}
+
+	async function downloadFilled1701Pdf() {
+		const validationErrors = validateBir1701Form(form1701)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 1701 fields before downloading.")
+			return
+		}
+
+		setIs1701Generating(true)
+		try {
+			const pdfBytes = await buildFilledBir1701(form1701, template1701Bytes ?? undefined)
+			const url = URL.createObjectURL(pdf1701BlobFromBytes(pdfBytes))
+			const link = document.createElement("a")
+			link.href = url
+			link.download = `bir-form-1701-${form1701.taxpayerTin || "draft"}.pdf`
+			document.body.appendChild(link)
+			link.click()
+			link.remove()
+			URL.revokeObjectURL(url)
+			toast.success("Filled BIR Form 1701 downloaded.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1701.")
+		} finally {
+			setIs1701Generating(false)
+		}
+	}
+
 	function save1701ARecord() {
 		const validationErrors = validateBir1701AForm(form1701A)
 		if (Object.keys(validationErrors).length > 0) {
@@ -1855,6 +2016,7 @@ export default function BirFormsPage() {
 							records1604E.length +
 							records1604F.length +
 							records1700.length +
+							records1701.length +
 							records1701A.length}{" "}
 						records
 					</Badge>
@@ -1887,6 +2049,9 @@ export default function BirFormsPage() {
 					</Button>
 					<Button type="button" variant="secondary" onClick={openCreate1700Form}>
 						Create BIR Form 1700
+					</Button>
+					<Button type="button" variant="secondary" onClick={openCreate1701Form}>
+						Create BIR Form 1701
 					</Button>
 					<Button type="button" variant="secondary" onClick={openCreate1701AForm}>
 						Create BIR Form 1701A
@@ -2526,6 +2691,68 @@ export default function BirFormsPage() {
 
 				<Card className="overflow-hidden">
 					<CardHeader className="border-b">
+						<CardTitle>BIR Form No. 1701 - Annual Income Tax Return Records</CardTitle>
+						<CardDescription>
+							Four-page annual return for individuals with compensation, business, professional,
+							estate, trust, or mixed income.
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="p-0">
+						<div className="overflow-x-auto">
+							<table className="w-full min-w-[980px] text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-4 py-3 font-semibold">Form No.</th>
+										<th className="px-4 py-3 font-semibold">Form</th>
+										<th className="px-4 py-3 font-semibold">Taxpayer</th>
+										<th className="px-4 py-3 font-semibold">TIN</th>
+										<th className="px-4 py-3 font-semibold">Year</th>
+										<th className="px-4 py-3 text-right font-semibold">Amount Payable</th>
+										<th className="px-4 py-3 font-semibold">Status</th>
+										<th className="px-4 py-3 text-right font-semibold">Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									{records1701.map(record => (
+										<tr key={record.id} className="border-b last:border-0">
+											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
+											<td className="px-4 py-4 align-top">
+												<div className="font-medium">BIR Form No. 1701</div>
+												<div className="text-muted-foreground text-xs">
+													Annual Income Tax Return
+												</div>
+											</td>
+											<td className="px-4 py-4 align-top">{record.data.taxpayerName}</td>
+											<td className="px-4 py-4 align-top">{record.data.taxpayerTin}</td>
+											<td className="px-4 py-4 align-top">{record.data.year}</td>
+											<td className="px-4 py-4 text-right align-top">
+												PHP {format1701Amount(calculate1701AggregatePayable(record.data))}
+											</td>
+											<td className="px-4 py-4 align-top">
+												<Badge variant={record.status === "Draft" ? "secondary" : "default"}>
+													{record.status}
+												</Badge>
+											</td>
+											<td className="px-4 py-4 text-right align-top">
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													onClick={() => openEdit1701Form(record)}
+												>
+													Open Form
+												</Button>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					</CardContent>
+				</Card>
+
+				<Card className="overflow-hidden">
+					<CardHeader className="border-b">
 						<CardTitle>BIR Form No. 1701A - Annual Income Tax Return Records</CardTitle>
 						<CardDescription>
 							Annual return for individuals earning purely from business or profession, including
@@ -2705,6 +2932,18 @@ export default function BirFormsPage() {
 					isGenerating={is1700Generating}
 					previewSource={preview1700Source}
 					previewError={preview1700Error}
+				/>
+				<Bir1701FormModal
+					open={is1701Open}
+					editing={Boolean(editing1701RecordId)}
+					form={form1701}
+					onFormChange={setForm1701}
+					onOpenChange={close1701Form}
+					onSave={save1701Record}
+					onDownload={() => void downloadFilled1701Pdf()}
+					isGenerating={is1701Generating}
+					previewSource={preview1701Source}
+					previewError={preview1701Error}
 				/>
 				<Bir1701AFormModal
 					open={is1701AOpen}
