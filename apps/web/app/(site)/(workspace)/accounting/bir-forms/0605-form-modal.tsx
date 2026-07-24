@@ -251,8 +251,8 @@ export function Bir0605FormModal({
 						ref={setScrollAreaRef}
 						className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5"
 					>
-						<div className="grid gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(420px,0.92fr)]">
-							<Card className="min-w-0">
+						<div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+							<Card data-testid="bir-0605-form-panel" className="min-w-0">
 								<CardHeader>
 									<CardTitle>BIR Form No. 0605 - Payment Form</CardTitle>
 									<CardDescription>
@@ -261,7 +261,7 @@ export function Bir0605FormModal({
 								</CardHeader>
 								<CardContent className="space-y-6">
 									<Section title="Official Use">
-										<div className="grid gap-3 sm:grid-cols-3">
+										<div data-bir-0605-fields-grid className="grid gap-3 sm:grid-cols-2">
 											<TextControl
 												id="bir-0605-dln"
 												label="DLN"
@@ -287,7 +287,7 @@ export function Bir0605FormModal({
 									</Section>
 
 									<Section title="Return Details">
-										<div className="grid gap-4 lg:grid-cols-2">
+										<div data-bir-0605-fields-grid className="grid gap-4 lg:grid-cols-2">
 											<ChoiceGroup legend="For the">
 												<Choice
 													id="bir-0605-calendar"
@@ -302,7 +302,10 @@ export function Bir0605FormModal({
 													onChange={checked => setExclusive("fiscal", "calendar", checked)}
 												/>
 											</ChoiceGroup>
-											<div className="grid grid-cols-[minmax(0,1fr)_minmax(7rem,0.7fr)] gap-2">
+											<div
+												data-bir-0605-fields-grid
+												className="grid grid-cols-[minmax(0,1fr)_minmax(7rem,0.7fr)] gap-2"
+											>
 												<div className="space-y-1.5">
 													<Label htmlFor="bir-0605-year-month">Year Ended Month</Label>
 													<select
@@ -399,7 +402,7 @@ export function Bir0605FormModal({
 									</Section>
 
 									<Section title="Part I - Background Information">
-										<div className="grid gap-3 lg:grid-cols-2">
+										<div data-bir-0605-fields-grid className="grid gap-3 lg:grid-cols-2">
 											<TextControl
 												id="bir-0605-tin"
 												label="Taxpayer Identification No."
@@ -440,7 +443,10 @@ export function Bir0605FormModal({
 												onChange={value => setField("lineOfBusiness", value.slice(0, 80))}
 												maxLength={80}
 											/>
-											<div className="grid gap-3 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_15rem]">
+											<div
+												data-bir-0605-fields-grid
+												className="grid gap-3 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_15rem]"
+											>
 												<TextControl
 													id="bir-0605-name"
 													label="Taxpayer's Name"
@@ -457,7 +463,10 @@ export function Bir0605FormModal({
 													maxLength={24}
 												/>
 											</div>
-											<div className="grid gap-3 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_9rem]">
+											<div
+												data-bir-0605-fields-grid
+												className="grid gap-3 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_9rem]"
+											>
 												<TextControl
 													id="bir-0605-address"
 													label="Registered Address"
@@ -477,7 +486,7 @@ export function Bir0605FormModal({
 									</Section>
 
 									<Section title="Part I - Manner and Type of Payment">
-										<div className="grid gap-3 lg:grid-cols-[1fr_1fr_0.8fr]">
+										<div data-bir-0605-fields-grid className="grid gap-3 lg:grid-cols-2">
 											<fieldset className="bg-muted/20 space-y-3 rounded-lg border p-3">
 												<legend className="px-1 text-sm font-semibold">Voluntary Payment</legend>
 												<Choice
@@ -573,7 +582,7 @@ export function Bir0605FormModal({
 									</Section>
 
 									<Section title="Part II - Computation of Tax">
-										<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+										<div data-bir-0605-fields-grid className="grid gap-3 sm:grid-cols-2">
 											<TextControl
 												id="bir-0605-basic-tax"
 												label="Basic Tax / Deposit / Advance Payment"
@@ -622,7 +631,7 @@ export function Bir0605FormModal({
 									</Section>
 
 									<Section title="Signatory Information">
-										<div className="grid gap-3 lg:grid-cols-3">
+										<div data-bir-0605-fields-grid className="grid gap-3 sm:grid-cols-2">
 											<TextControl
 												id="bir-0605-signatory-name"
 												label="Taxpayer / Authorized Representative"
@@ -650,7 +659,7 @@ export function Bir0605FormModal({
 									<Section title="Part III - Details of Payment">
 										<div className="space-y-3">
 											<PaymentRow title="23 - Cash / Bank Debit Memo">
-												<div className="grid gap-3 sm:grid-cols-2">
+												<div data-bir-0605-fields-grid className="grid gap-3 sm:grid-cols-2">
 													<TextControl
 														id="bir-0605-cash-amount"
 														label="Cash Amount"
@@ -661,7 +670,7 @@ export function Bir0605FormModal({
 												</div>
 											</PaymentRow>
 											<PaymentRow title="24 - Check">
-												<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+												<div data-bir-0605-fields-grid className="grid gap-3 sm:grid-cols-2">
 													<TextControl
 														id="bir-0605-check-bank"
 														label="Check Drawee Bank / Agency"
@@ -693,7 +702,7 @@ export function Bir0605FormModal({
 												</div>
 											</PaymentRow>
 											<PaymentRow title="25 - Tax Debit Memo">
-												<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+												<div data-bir-0605-fields-grid className="grid gap-3 sm:grid-cols-2">
 													<TextControl
 														id="bir-0605-tdm-number"
 														label="Tax Debit Memo Number"
@@ -718,7 +727,7 @@ export function Bir0605FormModal({
 												</div>
 											</PaymentRow>
 											<PaymentRow title="26 - Others">
-												<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+												<div data-bir-0605-fields-grid className="grid gap-3 sm:grid-cols-2">
 													<TextControl
 														id="bir-0605-others-bank"
 														label="Others Bank / Agency or Supporting Detail"
@@ -768,7 +777,10 @@ export function Bir0605FormModal({
 								</CardContent>
 							</Card>
 
-							<Card className="min-w-0 xl:sticky xl:top-4 xl:self-start">
+							<Card
+								data-testid="bir-0605-preview-panel"
+								className="min-w-0 xl:sticky xl:top-4 xl:self-start"
+							>
 								<CardHeader>
 									<div className="flex items-start justify-between gap-3">
 										<div>

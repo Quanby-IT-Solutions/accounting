@@ -27,9 +27,76 @@ test("uses separate Year Ended month and year controls", async ({ page }) => {
 
 	await expect(dialog.getByLabel("Year Ended Month")).toBeVisible()
 	await expect(dialog.getByLabel("Year Ended Year")).toBeVisible()
-	await expect(dialog.getByLabel("Year Ended Month")).toHaveValue("01")
-	await expect(dialog.getByLabel("Year Ended Year")).toHaveValue("2026")
+	await expect(dialog.getByLabel("Year Ended Month")).toHaveValue("12")
+	await expect(dialog.getByLabel("Year Ended Year")).toHaveValue("2027")
 	await expect(dialog.getByLabel("Year Ended (MM/YYYY)")).toHaveCount(0)
+})
+
+test("opens with test data in every printable input field", async ({ page }) => {
+	const dialog = await openCreateModal(page)
+	const formPanel = dialog.getByTestId("bir-0605-form-panel")
+
+	await expect(formPanel).toBeVisible()
+	const controls = formPanel.locator("input:not([type=checkbox]), select, textarea")
+	expect(await controls.count()).toBeGreaterThanOrEqual(40)
+
+	for (let index = 0; index < (await controls.count()); index += 1) {
+		const control = controls.nth(index)
+		expect(await control.inputValue(), `control ${index + 1} should be prefilled`).not.toBe("")
+	}
+})
+
+test("uses a 40 percent form panel and no more than two field columns", async ({ page }) => {
+	await page.setViewportSize({ width: 1920, height: 1080 })
+	const dialog = await openCreateModal(page)
+	const formPanel = dialog.getByTestId("bir-0605-form-panel")
+	const previewPanel = dialog.getByTestId("bir-0605-preview-panel")
+
+	const formBox = await formPanel.boundingBox()
+	const previewBox = await previewPanel.boundingBox()
+	expect(formBox).toBeTruthy()
+	expect(previewBox).toBeTruthy()
+
+	const formShare = formBox!.width / (formBox!.width + previewBox!.width)
+	expect(formShare).toBeGreaterThan(0.38)
+	expect(formShare).toBeLessThan(0.42)
+
+	const fieldGrids = formPanel.locator("[data-bir-0605-fields-grid]")
+	expect(await fieldGrids.count()).toBeGreaterThan(5)
+	for (let index = 0; index < (await fieldGrids.count()); index += 1) {
+		const columnCount = await fieldGrids.nth(index).evaluate(element => {
+			const template = window.getComputedStyle(element).gridTemplateColumns
+			return template.split(" ").filter(Boolean).length
+		})
+		expect(
+			columnCount,
+			`field grid ${index + 1} should have at most two columns`
+		).toBeLessThanOrEqual(2)
+	}
+})
+
+test("uses a larger readable font for populated PDF overlays", async ({ page }) => {
+	const dialog = await openCreateModal(page)
+	const downloadPromise = page.waitForEvent("download")
+	await dialog.getByRole("button", { name: "Fill & Download PDF" }).click()
+	const download = await downloadPromise
+	const filePath = await download.path()
+	expect(filePath).toBeTruthy()
+
+	const { stdout } = await execFileAsync("pdftotext", [
+		"-f",
+		"1",
+		"-l",
+		"1",
+		"-bbox",
+		filePath!,
+		"-",
+	])
+	const dlnWord = stdout.match(
+		/<word xMin="[^"]+" yMin="([^"]+)" xMax="[^"]+" yMax="([^"]+)">DLN-0605-DEMO<\/word>/
+	)
+	expect(dlnWord, "the prefilled DLN should be present in the generated PDF").toBeTruthy()
+	expect(Number(dlnWord![2]) - Number(dlnWord![1])).toBeGreaterThan(8)
 })
 
 test("exposes every printable field in PDF section order", async ({ page }) => {
@@ -280,7 +347,8 @@ test("generates a fully populated calibration PDF", async ({ page }) => {
 		"Installment",
 		"Partial Payment",
 	]) {
-		await dialog.getByRole("checkbox", { name: label, exact: true }).click()
+		const checkbox = dialog.getByRole("checkbox", { name: label, exact: true })
+		if (!(await checkbox.isChecked())) await checkbox.click()
 	}
 
 	const downloadPromise = page.waitForEvent("download")

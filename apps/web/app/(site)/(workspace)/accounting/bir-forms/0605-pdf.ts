@@ -18,34 +18,34 @@ type TextPlacement = {
 }
 
 const TEXT_PLACEMENTS = {
-	dln: { x: 51, y: 897, width: 345, size: 8 },
-	psic: { x: 449, y: 897, width: 55, size: 8 },
-	psoc: { x: 536, y: 897, width: 55, size: 8 },
+	dln: { x: 51, y: 897, width: 345, size: 9 },
+	psic: { x: 449, y: 897, width: 55, size: 9 },
+	psoc: { x: 536, y: 897, width: 55, size: 9 },
 	atc: { x: 520, y: 776, width: 50 },
 	bcsNo: { x: 326, y: 738, width: 245 },
 	lineOfBusiness: { x: 422, y: 675, width: 150 },
 	taxpayerName: { x: 95, y: 652, width: 350 },
 	telephone: { x: 478, y: 643, width: 95 },
 	registeredAddress: { x: 88, y: 614, width: 350 },
-	voluntaryOthersSpecify: { x: 108, y: 514, width: 145, size: 7 },
-	installmentNo: { x: 470.64, y: 558, width: 12.48, size: 7 },
+	voluntaryOthersSpecify: { x: 108, y: 514, width: 145, size: 8 },
+	installmentNo: { x: 470.64, y: 558, width: 12.48, size: 8 },
 	basicTax: { x: 405, y: 469, width: 160, align: "right" },
 	surcharge: { x: 52, y: 437, width: 95, align: "right" },
 	interest: { x: 174, y: 437, width: 95, align: "right" },
 	compromise: { x: 297, y: 437, width: 85, align: "right" },
 	totalPenalties: { x: 405, y: 437, width: 160, align: "right" },
-	totalAmount: { x: 405, y: 416, width: 160, size: 9, align: "right" },
-	signatoryName: { x: 32, y: 293, width: 235, size: 7 },
-	signatoryTitle: { x: 278, y: 293, width: 105, size: 7 },
-	headOfficeName: { x: 402, y: 293, width: 145, size: 7 },
+	totalAmount: { x: 405, y: 416, width: 160, size: 10, align: "right" },
+	signatoryName: { x: 32, y: 293, width: 235, size: 8 },
+	signatoryTitle: { x: 278, y: 293, width: 105, size: 8 },
+	headOfficeName: { x: 402, y: 293, width: 145, size: 8 },
 	cashAmount: { x: 405, y: 221, width: 160, align: "right" },
-	checkBank: { x: 78, y: 195, width: 75, size: 7 },
-	checkNumber: { x: 174, y: 195, width: 70, size: 7 },
+	checkBank: { x: 78, y: 195, width: 75, size: 8 },
+	checkNumber: { x: 174, y: 195, width: 70, size: 8 },
 	checkAmount: { x: 405, y: 195, width: 160, align: "right" },
-	taxDebitMemoNumber: { x: 174, y: 169, width: 70, size: 7 },
+	taxDebitMemoNumber: { x: 174, y: 169, width: 70, size: 8 },
 	taxDebitMemoAmount: { x: 405, y: 169, width: 160, align: "right" },
-	othersBankAgency: { x: 78, y: 143, width: 75, size: 7 },
-	othersNumber: { x: 174, y: 143, width: 70, size: 7 },
+	othersBankAgency: { x: 78, y: 143, width: 75, size: 8 },
+	othersNumber: { x: 174, y: 143, width: 70, size: 8 },
 	othersAmount: { x: 405, y: 143, width: 160, align: "right" },
 } satisfies Record<string, TextPlacement>
 
@@ -93,7 +93,7 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 
 function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: TextPlacement) {
 	if (!value.trim()) return
-	const { text, size } = fitText(font, value, placement.width, placement.size ?? 8)
+	const { text, size } = fitText(font, value, placement.width, placement.size ?? 9)
 	const textWidth = font.widthOfTextAtSize(text, size)
 	page.drawText(text, {
 		x:
@@ -123,14 +123,14 @@ function drawSegmentedCharacters(
 			x: x + index * cellWidth + 2,
 			y,
 			font,
-			size: 7,
+			size: 8,
 		})
 	}
 }
 
 function drawCheck(page: PDFPage, font: PDFFont, checked: boolean, x: number, y: number) {
 	if (!checked) return
-	page.drawText("X", { x, y, font, size: 8 })
+	page.drawText("X", { x, y, font, size: 9 })
 }
 
 function dateDigits(value: string) {
@@ -156,7 +156,7 @@ function drawSegmentedDigits(
 			x: x + index * cellWidth + groupOffset + 2,
 			y,
 			font,
-			size: 7,
+			size: 8,
 		})
 	}
 }
@@ -182,8 +182,8 @@ function wrapText(font: PDFFont, value: string, width: number, size: number, max
 
 function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: string) {
 	if (!value.trim()) return
-	const size = 7
-	const lineHeight = 9
+	const size = 8
+	const lineHeight = 10
 	for (const [index, line] of wrapText(font, value, 574, size, 8).entries()) {
 		page.drawText(line, {
 			x: 18,
