@@ -16,7 +16,7 @@ The modal includes every printable text, number, date, amount, and selection bla
 - Manner and type of payment: all voluntary-payment choices, all audit or delinquent-account choices, installment, installment number, partial payment, and full payment.
 - Computation of tax: Basic Tax/Deposit/Advance Payment, Surcharge, Interest, Compromise, calculated Total Penalties, and calculated Total Amount Payable.
 - Signatory fields: taxpayer or authorized representative printed name, title or position, and head-of-office printed name.
-- Details of payment: Cash amount; Check bank/agency, number, date, and amount; Tax Debit Memo number, date, and amount; and Others bank/agency or supporting detail, number, date, and amount.
+- Details of payment: Cash amount; Check bank/agency, number, date, and amount; Tax Debit Memo number, date, and amount; Others bank/agency or supporting detail, number, date, and amount; and Machine Validation/Revenue Official Receipt Details.
 
 Physical receiving-office stamps and handwritten signature images are excluded. The corresponding printed-name and title fields remain included.
 
@@ -49,6 +49,7 @@ Within each section, fields use the same row and column relationships as the PDF
 - Taxpayer name and registered address use full-width rows with telephone and ZIP fields aligned to their printed positions.
 - Voluntary, audit/delinquent, and installment/payment coverage selections are presented as three visible groups, not simplified dropdowns.
 - Part III displays all four payment rows at once rather than selecting a single row.
+- The Machine Validation/Revenue Official Receipt Details control follows the four payment rows and maps to the large printed box at the bottom of page 1.
 
 The modal header and footer stay fixed while its central content scrolls. The footer retains Download Blank PDF, Cancel, Save Draft, and Fill & Download PDF actions.
 
