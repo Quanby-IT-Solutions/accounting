@@ -29,11 +29,33 @@ import {
 	pdfBlobFromBytes,
 	pdfDataUrlFromBytes,
 } from "./0605-pdf"
+import { Bir0619EFormModal } from "./0619-e-form-modal"
+import {
+	calculateTotalRemittance,
+	createBlankBir0619EForm,
+	formatMoney as format0619EMoney,
+	monthOfLabel,
+	validateBir0619EForm,
+	type Bir0619EFormData,
+} from "./0619-e-model"
+import {
+	BIR_0619_E_TEMPLATE_URL,
+	buildFilledBir0619E,
+	pdfBlobFromBytes as pdf0619EBlobFromBytes,
+	pdfDataUrlFromBytes as pdf0619EDataUrlFromBytes,
+} from "./0619-e-pdf"
 
 type BirFormRecord = {
 	id: string
 	formNo: string
 	data: Bir0605FormData
+	status: "Draft" | "Ready for Filing"
+}
+
+type Bir0619ERecord = {
+	id: string
+	formNo: string
+	data: Bir0619EFormData
 	status: "Draft" | "Ready for Filing"
 }
 
@@ -53,6 +75,21 @@ export default function BirFormsPage() {
 	const [templateBytes, setTemplateBytes] = useState<ArrayBuffer | null>(null)
 	const [previewSource, setPreviewSource] = useState(BIR_0605_TEMPLATE_URL)
 	const [previewError, setPreviewError] = useState<string | null>(null)
+	const [form0619E, setForm0619E] = useState<Bir0619EFormData>(() => createBlankBir0619EForm())
+	const [records0619E, setRecords0619E] = useState<Bir0619ERecord[]>([
+		{
+			id: "bir-0619-e-2027-0001",
+			formNo: "BIR-0619-E-2027-0001",
+			data: createBlankBir0619EForm(),
+			status: "Draft",
+		},
+	])
+	const [is0619EOpen, setIs0619EOpen] = useState(false)
+	const [editing0619ERecordId, setEditing0619ERecordId] = useState<string | null>(null)
+	const [is0619EGenerating, setIs0619EGenerating] = useState(false)
+	const [template0619EBytes, setTemplate0619EBytes] = useState<ArrayBuffer | null>(null)
+	const [preview0619ESource, setPreview0619ESource] = useState(BIR_0619_E_TEMPLATE_URL)
+	const [preview0619EError, setPreview0619EError] = useState<string | null>(null)
 
 	useEffect(() => {
 		let active = true
@@ -67,6 +104,30 @@ export default function BirFormsPage() {
 			.catch(error => {
 				if (active) {
 					setPreviewError(
+						error instanceof Error ? error.message : "The PDF template could not be loaded."
+					)
+				}
+			})
+		return () => {
+			active = false
+		}
+	}, [])
+
+	useEffect(() => {
+		let active = true
+		void fetch(BIR_0619_E_TEMPLATE_URL)
+			.then(response => {
+				if (!response.ok) {
+					throw new Error("The BIR Form 0619-E template could not be loaded.")
+				}
+				return response.arrayBuffer()
+			})
+			.then(bytes => {
+				if (active) setTemplate0619EBytes(bytes)
+			})
+			.catch(error => {
+				if (active) {
+					setPreview0619EError(
 						error instanceof Error ? error.message : "The PDF template could not be loaded."
 					)
 				}
@@ -101,6 +162,31 @@ export default function BirFormsPage() {
 		}
 	}, [form, isFormOpen, templateBytes])
 
+	useEffect(() => {
+		if (!is0619EOpen || !template0619EBytes) return
+
+		let active = true
+		const timer = window.setTimeout(() => {
+			setPreview0619EError(null)
+			void buildFilledBir0619E(form0619E, template0619EBytes)
+				.then(pdfBytes => {
+					if (active) setPreview0619ESource(pdf0619EDataUrlFromBytes(pdfBytes))
+				})
+				.catch(error => {
+					if (active) {
+						setPreview0619EError(
+							error instanceof Error ? error.message : "The PDF preview could not be generated."
+						)
+					}
+				})
+		}, 180)
+
+		return () => {
+			active = false
+			window.clearTimeout(timer)
+		}
+	}, [form0619E, is0619EOpen, template0619EBytes])
+
 	function openCreateForm() {
 		setForm(createBlankBir0605Form())
 		setEditingRecordId(null)
@@ -122,6 +208,30 @@ export default function BirFormsPage() {
 		if (!open) {
 			setPreviewSource(BIR_0605_TEMPLATE_URL)
 			setPreviewError(null)
+		}
+	}
+
+	function openCreate0619EForm() {
+		setForm0619E(createBlankBir0619EForm())
+		setEditing0619ERecordId(null)
+		setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
+		setPreview0619EError(null)
+		setIs0619EOpen(true)
+	}
+
+	function openEdit0619EForm(record: Bir0619ERecord) {
+		setForm0619E({ ...record.data })
+		setEditing0619ERecordId(record.id)
+		setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
+		setPreview0619EError(null)
+		setIs0619EOpen(true)
+	}
+
+	function close0619EForm(open: boolean) {
+		setIs0619EOpen(open)
+		if (!open) {
+			setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
+			setPreview0619EError(null)
 		}
 	}
 
@@ -182,6 +292,65 @@ export default function BirFormsPage() {
 		}
 	}
 
+	function save0619ERecord() {
+		const validationErrors = validateBir0619EForm(form0619E)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 0619-E fields before saving.")
+			return
+		}
+
+		const data = { ...form0619E }
+		if (editing0619ERecordId) {
+			setRecords0619E(current =>
+				current.map(record =>
+					record.id === editing0619ERecordId ? { ...record, data, status: "Draft" } : record
+				)
+			)
+			toast.success("BIR Form 0619-E draft updated.")
+		} else {
+			const formNo = `BIR-0619-E-${new Date().getFullYear()}-${String(
+				records0619E.length + 1
+			).padStart(4, "0")}`
+			setRecords0619E(current => [
+				{
+					id: formNo.toLowerCase(),
+					formNo,
+					data,
+					status: "Draft",
+				},
+				...current,
+			])
+			toast.success("BIR Form 0619-E draft saved.")
+		}
+		setIs0619EOpen(false)
+	}
+
+	async function downloadFilled0619EPdf() {
+		const validationErrors = validateBir0619EForm(form0619E)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 0619-E fields before downloading.")
+			return
+		}
+
+		setIs0619EGenerating(true)
+		try {
+			const pdfBytes = await buildFilledBir0619E(form0619E, template0619EBytes ?? undefined)
+			const url = URL.createObjectURL(pdf0619EBlobFromBytes(pdfBytes))
+			const link = document.createElement("a")
+			link.href = url
+			link.download = `bir-form-0619-e-${form0619E.tin || "draft"}.pdf`
+			document.body.appendChild(link)
+			link.click()
+			link.remove()
+			URL.revokeObjectURL(url)
+			toast.success("Filled BIR Form 0619-E downloaded.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 0619-E.")
+		} finally {
+			setIs0619EGenerating(false)
+		}
+	}
+
 	return (
 		<PsmsModulePage
 			title="BIR Forms"
@@ -194,9 +363,12 @@ export default function BirFormsPage() {
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge variant="default">PDF template</Badge>
-					<Badge variant="outline">{records.length} records</Badge>
+					<Badge variant="outline">{records.length + records0619E.length} records</Badge>
 					<Button type="button" onClick={openCreateForm}>
 						Create BIR Form
+					</Button>
+					<Button type="button" variant="secondary" onClick={openCreate0619EForm}>
+						Create BIR Form 0619-E
 					</Button>
 				</div>
 			}
@@ -263,6 +435,68 @@ export default function BirFormsPage() {
 					</CardContent>
 				</Card>
 
+				<Card className="overflow-hidden">
+					<CardHeader className="border-b">
+						<CardTitle>BIR Form No. 0619-E - Monthly Remittance Form Records</CardTitle>
+						<CardDescription>
+							Monthly remittance of creditable income taxes withheld (expanded), January 2018
+							revision.
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="p-0">
+						<div className="overflow-x-auto">
+							<table className="w-full min-w-[980px] text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-4 py-3 font-semibold">Form No.</th>
+										<th className="px-4 py-3 font-semibold">Form</th>
+										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
+										<th className="px-4 py-3 font-semibold">TIN</th>
+										<th className="px-4 py-3 font-semibold">Month</th>
+										<th className="px-4 py-3 text-right font-semibold">Total Remittance</th>
+										<th className="px-4 py-3 font-semibold">Status</th>
+										<th className="px-4 py-3 text-right font-semibold">Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									{records0619E.map(record => (
+										<tr key={record.id} className="border-b last:border-0">
+											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
+											<td className="px-4 py-4 align-top">
+												<div className="font-medium">BIR Form No. 0619-E</div>
+												<div className="text-muted-foreground text-xs">Monthly Remittance Form</div>
+											</td>
+											<td className="px-4 py-4 align-top">
+												{record.data.withholdingAgentName || "No withholding agent entered"}
+											</td>
+											<td className="px-4 py-4 align-top">{record.data.tin || "-"}</td>
+											<td className="px-4 py-4 align-top">{monthOfLabel(record.data) || "-"}</td>
+											<td className="px-4 py-4 text-right align-top">
+												PHP {format0619EMoney(calculateTotalRemittance(record.data))}
+											</td>
+											<td className="px-4 py-4 align-top">
+												<Badge variant={record.status === "Draft" ? "secondary" : "default"}>
+													{record.status}
+												</Badge>
+											</td>
+											<td className="px-4 py-4 text-right align-top">
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													onClick={() => openEdit0619EForm(record)}
+												>
+													Open Form
+												</Button>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					</CardContent>
+				</Card>
+
 				<Bir0605FormModal
 					open={isFormOpen}
 					editing={Boolean(editingRecordId)}
@@ -274,6 +508,18 @@ export default function BirFormsPage() {
 					isGenerating={isGenerating}
 					previewSource={previewSource}
 					previewError={previewError}
+				/>
+				<Bir0619EFormModal
+					open={is0619EOpen}
+					editing={Boolean(editing0619ERecordId)}
+					form={form0619E}
+					onFormChange={setForm0619E}
+					onOpenChange={close0619EForm}
+					onSave={save0619ERecord}
+					onDownload={() => void downloadFilled0619EPdf()}
+					isGenerating={is0619EGenerating}
+					previewSource={preview0619ESource}
+					previewError={preview0619EError}
 				/>
 			</div>
 		</PsmsModulePage>
