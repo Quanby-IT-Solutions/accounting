@@ -119,6 +119,21 @@ import {
 	pdfBlobFromBytes as pdf1604CBlobFromBytes,
 	pdfDataUrlFromBytes as pdf1604CDataUrlFromBytes,
 } from "./1604-c-pdf"
+import { Bir1604FFormModal } from "./1604-f-form-modal"
+import {
+	calculateGrandRemittanceTotal as calculate1604FGrandRemittanceTotal,
+	createBlankBir1604FForm,
+	formatMoney as format1604FMoney,
+	validateBir1604FForm,
+	yearLabel as year1604FLabel,
+	type Bir1604FFormData,
+} from "./1604-f-model"
+import {
+	BIR_1604_F_TEMPLATE_URL,
+	buildFilledBir1604F,
+	pdfBlobFromBytes as pdf1604FBlobFromBytes,
+	pdfDataUrlFromBytes as pdf1604FDataUrlFromBytes,
+} from "./1604-f-pdf"
 
 type BirFormRecord = {
 	id: string
@@ -166,6 +181,13 @@ type Bir1604CRecord = {
 	id: string
 	formNo: string
 	data: Bir1604CFormData
+	status: "Draft" | "Ready for Filing"
+}
+
+type Bir1604FRecord = {
+	id: string
+	formNo: string
+	data: Bir1604FFormData
 	status: "Draft" | "Ready for Filing"
 }
 
@@ -275,6 +297,21 @@ export default function BirFormsPage() {
 	const [template1604CBytes, setTemplate1604CBytes] = useState<ArrayBuffer | null>(null)
 	const [preview1604CSource, setPreview1604CSource] = useState(BIR_1604_C_TEMPLATE_URL)
 	const [preview1604CError, setPreview1604CError] = useState<string | null>(null)
+	const [form1604F, setForm1604F] = useState<Bir1604FFormData>(() => createBlankBir1604FForm())
+	const [records1604F, setRecords1604F] = useState<Bir1604FRecord[]>([
+		{
+			id: "bir-1604-f-2027-0001",
+			formNo: "BIR-1604-F-2027-0001",
+			data: createBlankBir1604FForm(),
+			status: "Draft",
+		},
+	])
+	const [is1604FOpen, setIs1604FOpen] = useState(false)
+	const [editing1604FRecordId, setEditing1604FRecordId] = useState<string | null>(null)
+	const [is1604FGenerating, setIs1604FGenerating] = useState(false)
+	const [template1604FBytes, setTemplate1604FBytes] = useState<ArrayBuffer | null>(null)
+	const [preview1604FSource, setPreview1604FSource] = useState(BIR_1604_F_TEMPLATE_URL)
+	const [preview1604FError, setPreview1604FError] = useState<string | null>(null)
 
 	useEffect(() => {
 		let active = true
@@ -433,6 +470,30 @@ export default function BirFormsPage() {
 			.catch(error => {
 				if (active) {
 					setPreview1604CError(
+						error instanceof Error ? error.message : "The PDF template could not be loaded."
+					)
+				}
+			})
+		return () => {
+			active = false
+		}
+	}, [])
+
+	useEffect(() => {
+		let active = true
+		void fetch(BIR_1604_F_TEMPLATE_URL)
+			.then(response => {
+				if (!response.ok) {
+					throw new Error("The BIR Form 1604-F template could not be loaded.")
+				}
+				return response.arrayBuffer()
+			})
+			.then(bytes => {
+				if (active) setTemplate1604FBytes(bytes)
+			})
+			.catch(error => {
+				if (active) {
+					setPreview1604FError(
 						error instanceof Error ? error.message : "The PDF template could not be loaded."
 					)
 				}
@@ -617,6 +678,31 @@ export default function BirFormsPage() {
 		}
 	}, [form1604C, is1604COpen, template1604CBytes])
 
+	useEffect(() => {
+		if (!is1604FOpen || !template1604FBytes) return
+
+		let active = true
+		const timer = window.setTimeout(() => {
+			setPreview1604FError(null)
+			void buildFilledBir1604F(form1604F, template1604FBytes)
+				.then(pdfBytes => {
+					if (active) setPreview1604FSource(pdf1604FDataUrlFromBytes(pdfBytes))
+				})
+				.catch(error => {
+					if (active) {
+						setPreview1604FError(
+							error instanceof Error ? error.message : "The PDF preview could not be generated."
+						)
+					}
+				})
+		}, 180)
+
+		return () => {
+			active = false
+			window.clearTimeout(timer)
+		}
+	}, [form1604F, is1604FOpen, template1604FBytes])
+
 	function openCreateForm() {
 		setForm(createBlankBir0605Form())
 		setEditingRecordId(null)
@@ -782,6 +868,30 @@ export default function BirFormsPage() {
 		if (!open) {
 			setPreview1604CSource(BIR_1604_C_TEMPLATE_URL)
 			setPreview1604CError(null)
+		}
+	}
+
+	function openCreate1604FForm() {
+		setForm1604F(createBlankBir1604FForm())
+		setEditing1604FRecordId(null)
+		setPreview1604FSource(BIR_1604_F_TEMPLATE_URL)
+		setPreview1604FError(null)
+		setIs1604FOpen(true)
+	}
+
+	function openEdit1604FForm(record: Bir1604FRecord) {
+		setForm1604F(structuredClone(record.data))
+		setEditing1604FRecordId(record.id)
+		setPreview1604FSource(BIR_1604_F_TEMPLATE_URL)
+		setPreview1604FError(null)
+		setIs1604FOpen(true)
+	}
+
+	function close1604FForm(open: boolean) {
+		setIs1604FOpen(open)
+		if (!open) {
+			setPreview1604FSource(BIR_1604_F_TEMPLATE_URL)
+			setPreview1604FError(null)
 		}
 	}
 
@@ -1181,6 +1291,60 @@ export default function BirFormsPage() {
 		}
 	}
 
+	function save1604FRecord() {
+		const validationErrors = validateBir1604FForm(form1604F)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 1604-F fields before saving.")
+			return
+		}
+
+		const data = structuredClone(form1604F)
+		if (editing1604FRecordId) {
+			setRecords1604F(current =>
+				current.map(record =>
+					record.id === editing1604FRecordId ? { ...record, data, status: "Draft" } : record
+				)
+			)
+			toast.success("BIR Form 1604-F draft updated.")
+		} else {
+			const formNo = `BIR-1604-F-${new Date().getFullYear()}-${String(
+				records1604F.length + 1
+			).padStart(4, "0")}`
+			setRecords1604F(current => [
+				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
+				...current,
+			])
+			toast.success("BIR Form 1604-F draft saved.")
+		}
+		setIs1604FOpen(false)
+	}
+
+	async function downloadFilled1604FPdf() {
+		const validationErrors = validateBir1604FForm(form1604F)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 1604-F fields before downloading.")
+			return
+		}
+
+		setIs1604FGenerating(true)
+		try {
+			const pdfBytes = await buildFilledBir1604F(form1604F, template1604FBytes ?? undefined)
+			const url = URL.createObjectURL(pdf1604FBlobFromBytes(pdfBytes))
+			const link = document.createElement("a")
+			link.href = url
+			link.download = `bir-form-1604-f-${form1604F.tin || "draft"}.pdf`
+			document.body.appendChild(link)
+			link.click()
+			link.remove()
+			URL.revokeObjectURL(url)
+			toast.success("Filled BIR Form 1604-F downloaded.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1604-F.")
+		} finally {
+			setIs1604FGenerating(false)
+		}
+	}
+
 	return (
 		<PsmsModulePage
 			title="BIR Forms"
@@ -1200,7 +1364,8 @@ export default function BirFormsPage() {
 							records1601FQ.length +
 							records1601C.length +
 							records1601EQ.length +
-							records1604C.length}{" "}
+							records1604C.length +
+							records1604F.length}{" "}
 						records
 					</Badge>
 					<Button type="button" onClick={openCreateForm}>
@@ -1223,6 +1388,9 @@ export default function BirFormsPage() {
 					</Button>
 					<Button type="button" variant="secondary" onClick={openCreate1604CForm}>
 						Create BIR Form 1604-C
+					</Button>
+					<Button type="button" variant="secondary" onClick={openCreate1604FForm}>
+						Create BIR Form 1604-F
 					</Button>
 				</div>
 			}
@@ -1667,6 +1835,70 @@ export default function BirFormsPage() {
 					</CardContent>
 				</Card>
 
+				<Card className="overflow-hidden">
+					<CardHeader className="border-b">
+						<CardTitle>BIR Form No. 1604-F - Annual Information Return Records</CardTitle>
+						<CardDescription>
+							Annual information return of income payments subjected to final withholding taxes,
+							January 2018 revision.
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="p-0">
+						<div className="overflow-x-auto">
+							<table className="w-full min-w-[980px] text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-4 py-3 font-semibold">Form No.</th>
+										<th className="px-4 py-3 font-semibold">Form</th>
+										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
+										<th className="px-4 py-3 font-semibold">TIN</th>
+										<th className="px-4 py-3 font-semibold">Year</th>
+										<th className="px-4 py-3 text-right font-semibold">Amount Remitted</th>
+										<th className="px-4 py-3 font-semibold">Status</th>
+										<th className="px-4 py-3 text-right font-semibold">Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									{records1604F.map(record => (
+										<tr key={record.id} className="border-b last:border-0">
+											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
+											<td className="px-4 py-4 align-top">
+												<div className="font-medium">BIR Form No. 1604-F</div>
+												<div className="text-muted-foreground text-xs">
+													Annual Information Return
+												</div>
+											</td>
+											<td className="px-4 py-4 align-top">
+												{record.data.withholdingAgentName || "No withholding agent entered"}
+											</td>
+											<td className="px-4 py-4 align-top">{record.data.tin || "-"}</td>
+											<td className="px-4 py-4 align-top">{year1604FLabel(record.data)}</td>
+											<td className="px-4 py-4 text-right align-top">
+												PHP {format1604FMoney(calculate1604FGrandRemittanceTotal(record.data))}
+											</td>
+											<td className="px-4 py-4 align-top">
+												<Badge variant={record.status === "Draft" ? "secondary" : "default"}>
+													{record.status}
+												</Badge>
+											</td>
+											<td className="px-4 py-4 text-right align-top">
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													onClick={() => openEdit1604FForm(record)}
+												>
+													Open Form
+												</Button>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					</CardContent>
+				</Card>
+
 				<Bir0605FormModal
 					open={isFormOpen}
 					editing={Boolean(editingRecordId)}
@@ -1750,6 +1982,18 @@ export default function BirFormsPage() {
 					isGenerating={is1604CGenerating}
 					previewSource={preview1604CSource}
 					previewError={preview1604CError}
+				/>
+				<Bir1604FFormModal
+					open={is1604FOpen}
+					editing={Boolean(editing1604FRecordId)}
+					form={form1604F}
+					onFormChange={setForm1604F}
+					onOpenChange={close1604FForm}
+					onSave={save1604FRecord}
+					onDownload={() => void downloadFilled1604FPdf()}
+					isGenerating={is1604FGenerating}
+					previewSource={preview1604FSource}
+					previewError={preview1604FError}
 				/>
 			</div>
 		</PsmsModulePage>
