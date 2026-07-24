@@ -206,6 +206,20 @@ import {
 	pdfBlobFromBytes as pdf1701ABlobFromBytes,
 	pdfDataUrlFromBytes as pdf1701ADataUrlFromBytes,
 } from "./1701a-pdf"
+import { Bir1701QFormModal } from "./1701q-form-modal"
+import {
+	calculateAggregatePayable as calculate1701QAggregatePayable,
+	createBlankBir1701QForm,
+	formatWhole as format1701QAmount,
+	validateBir1701QForm,
+	type Bir1701QFormData,
+} from "./1701q-model"
+import {
+	BIR_1701Q_TEMPLATE_URL,
+	buildFilledBir1701Q,
+	pdf1701QBlobFromBytes,
+	pdf1701QDataUrlFromBytes,
+} from "./1701q-pdf"
 
 type BirFormRecord = {
 	id: string
@@ -295,6 +309,13 @@ type Bir1701ARecord = {
 	id: string
 	formNo: string
 	data: Bir1701AFormData
+	status: "Draft" | "Ready for Filing"
+}
+
+type Bir1701QRecord = {
+	id: string
+	formNo: string
+	data: Bir1701QFormData
 	status: "Draft" | "Ready for Filing"
 }
 
@@ -494,6 +515,21 @@ export default function BirFormsPage() {
 	const [template1701ABytes, setTemplate1701ABytes] = useState<ArrayBuffer | null>(null)
 	const [preview1701ASource, setPreview1701ASource] = useState(BIR_1701A_TEMPLATE_URL)
 	const [preview1701AError, setPreview1701AError] = useState<string | null>(null)
+	const [form1701Q, setForm1701Q] = useState<Bir1701QFormData>(() => createBlankBir1701QForm())
+	const [records1701Q, setRecords1701Q] = useState<Bir1701QRecord[]>([
+		{
+			id: "bir-1701q-2027-q1-0001",
+			formNo: "BIR-1701Q-2027-Q1-0001",
+			data: createBlankBir1701QForm(),
+			status: "Draft",
+		},
+	])
+	const [is1701QOpen, setIs1701QOpen] = useState(false)
+	const [editing1701QRecordId, setEditing1701QRecordId] = useState<string | null>(null)
+	const [is1701QGenerating, setIs1701QGenerating] = useState(false)
+	const [template1701QBytes, setTemplate1701QBytes] = useState<ArrayBuffer | null>(null)
+	const [preview1701QSource, setPreview1701QSource] = useState(BIR_1701Q_TEMPLATE_URL)
+	const [preview1701QError, setPreview1701QError] = useState<string | null>(null)
 
 	useEffect(() => {
 		let active = true
@@ -796,6 +832,30 @@ export default function BirFormsPage() {
 			.catch(error => {
 				if (active) {
 					setPreview1701MsError(
+						error instanceof Error ? error.message : "The PDF template could not be loaded."
+					)
+				}
+			})
+		return () => {
+			active = false
+		}
+	}, [])
+
+	useEffect(() => {
+		let active = true
+		void fetch(BIR_1701Q_TEMPLATE_URL)
+			.then(response => {
+				if (!response.ok) {
+					throw new Error("The BIR Form 1701Q template could not be loaded.")
+				}
+				return response.arrayBuffer()
+			})
+			.then(bytes => {
+				if (active) setTemplate1701QBytes(bytes)
+			})
+			.catch(error => {
+				if (active) {
+					setPreview1701QError(
 						error instanceof Error ? error.message : "The PDF template could not be loaded."
 					)
 				}
@@ -1130,6 +1190,31 @@ export default function BirFormsPage() {
 		}
 	}, [form1701Ms, is1701MsOpen, template1701MsBytes])
 
+	useEffect(() => {
+		if (!is1701QOpen || !template1701QBytes) return
+
+		let active = true
+		const timer = window.setTimeout(() => {
+			setPreview1701QError(null)
+			void buildFilledBir1701Q(form1701Q, template1701QBytes)
+				.then(pdfBytes => {
+					if (active) setPreview1701QSource(pdf1701QDataUrlFromBytes(pdfBytes))
+				})
+				.catch(error => {
+					if (active) {
+						setPreview1701QError(
+							error instanceof Error ? error.message : "The PDF preview could not be generated."
+						)
+					}
+				})
+		}, 180)
+
+		return () => {
+			active = false
+			window.clearTimeout(timer)
+		}
+	}, [form1701Q, is1701QOpen, template1701QBytes])
+
 	function openCreateForm() {
 		setForm(createBlankBir0605Form())
 		setEditingRecordId(null)
@@ -1439,6 +1524,30 @@ export default function BirFormsPage() {
 		if (!open) {
 			setPreview1701ASource(BIR_1701A_TEMPLATE_URL)
 			setPreview1701AError(null)
+		}
+	}
+
+	function openCreate1701QForm() {
+		setForm1701Q(createBlankBir1701QForm())
+		setEditing1701QRecordId(null)
+		setPreview1701QSource(BIR_1701Q_TEMPLATE_URL)
+		setPreview1701QError(null)
+		setIs1701QOpen(true)
+	}
+
+	function openEdit1701QForm(record: Bir1701QRecord) {
+		setForm1701Q(structuredClone(record.data))
+		setEditing1701QRecordId(record.id)
+		setPreview1701QSource(BIR_1701Q_TEMPLATE_URL)
+		setPreview1701QError(null)
+		setIs1701QOpen(true)
+	}
+
+	function close1701QForm(open: boolean) {
+		setIs1701QOpen(open)
+		if (!open) {
+			setPreview1701QSource(BIR_1701Q_TEMPLATE_URL)
+			setPreview1701QError(null)
 		}
 	}
 
@@ -2154,6 +2263,60 @@ export default function BirFormsPage() {
 		}
 	}
 
+	function save1701QRecord() {
+		const validationErrors = validateBir1701QForm(form1701Q)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 1701Q fields before saving.")
+			return
+		}
+
+		const data = structuredClone(form1701Q)
+		if (editing1701QRecordId) {
+			setRecords1701Q(current =>
+				current.map(record =>
+					record.id === editing1701QRecordId ? { ...record, data, status: "Draft" } : record
+				)
+			)
+			toast.success("BIR Form 1701Q draft updated.")
+		} else {
+			const quarter =
+				form1701Q.quarter === "first" ? "Q1" : form1701Q.quarter === "second" ? "Q2" : "Q3"
+			const formNo = `BIR-1701Q-${form1701Q.year}-${quarter}-${String(records1701Q.length + 1).padStart(4, "0")}`
+			setRecords1701Q(current => [
+				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
+				...current,
+			])
+			toast.success("BIR Form 1701Q draft saved.")
+		}
+		setIs1701QOpen(false)
+	}
+
+	async function downloadFilled1701QPdf() {
+		const validationErrors = validateBir1701QForm(form1701Q)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 1701Q fields before downloading.")
+			return
+		}
+
+		setIs1701QGenerating(true)
+		try {
+			const pdfBytes = await buildFilledBir1701Q(form1701Q, template1701QBytes ?? undefined)
+			const url = URL.createObjectURL(pdf1701QBlobFromBytes(pdfBytes))
+			const link = document.createElement("a")
+			link.href = url
+			link.download = `bir-form-1701q-${form1701Q.taxpayer.tin || "draft"}.pdf`
+			document.body.appendChild(link)
+			link.click()
+			link.remove()
+			URL.revokeObjectURL(url)
+			toast.success("Filled BIR Form 1701Q downloaded.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1701Q.")
+		} finally {
+			setIs1701QGenerating(false)
+		}
+	}
+
 	return (
 		<PsmsModulePage
 			title="BIR Forms"
@@ -2179,7 +2342,8 @@ export default function BirFormsPage() {
 							records1700.length +
 							records1701.length +
 							records1701Ms.length +
-							records1701A.length}{" "}
+							records1701A.length +
+							records1701Q.length}{" "}
 						records
 					</Badge>
 					<Button type="button" onClick={openCreateForm}>
@@ -2220,6 +2384,9 @@ export default function BirFormsPage() {
 					</Button>
 					<Button type="button" variant="secondary" onClick={openCreate1701AForm}>
 						Create BIR Form 1701A
+					</Button>
+					<Button type="button" variant="secondary" onClick={openCreate1701QForm}>
+						Create BIR Form 1701Q
 					</Button>
 				</div>
 			}
@@ -3039,6 +3206,75 @@ export default function BirFormsPage() {
 					</CardContent>
 				</Card>
 
+				<Card className="overflow-hidden">
+					<CardHeader className="border-b">
+						<CardTitle>BIR Form No. 1701Q - Quarterly Income Tax Return Records</CardTitle>
+						<CardDescription>
+							Quarterly income tax returns for self-employed individuals, estates, and trusts using
+							graduated rates or the 8% income tax rate.
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="p-0">
+						<div className="overflow-x-auto">
+							<table className="w-full min-w-[980px] text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-4 py-3 font-semibold">Form No.</th>
+										<th className="px-4 py-3 font-semibold">Form</th>
+										<th className="px-4 py-3 font-semibold">Taxpayer</th>
+										<th className="px-4 py-3 font-semibold">TIN</th>
+										<th className="px-4 py-3 font-semibold">Year / Quarter</th>
+										<th className="px-4 py-3 text-right font-semibold">Amount Payable</th>
+										<th className="px-4 py-3 font-semibold">Status</th>
+										<th className="px-4 py-3 text-right font-semibold">Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									{records1701Q.map(record => (
+										<tr key={record.id} className="border-b last:border-0">
+											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
+											<td className="px-4 py-4 align-top">
+												<div className="font-medium">BIR Form No. 1701Q</div>
+												<div className="text-muted-foreground text-xs">
+													Quarterly Income Tax Return
+												</div>
+											</td>
+											<td className="px-4 py-4 align-top">{record.data.taxpayer.name}</td>
+											<td className="px-4 py-4 align-top">{record.data.taxpayer.tin}</td>
+											<td className="px-4 py-4 align-top">
+												{record.data.year} /{" "}
+												{record.data.quarter === "first"
+													? "Q1"
+													: record.data.quarter === "second"
+														? "Q2"
+														: "Q3"}
+											</td>
+											<td className="px-4 py-4 text-right align-top">
+												PHP {format1701QAmount(calculate1701QAggregatePayable(record.data))}
+											</td>
+											<td className="px-4 py-4 align-top">
+												<Badge variant={record.status === "Draft" ? "secondary" : "default"}>
+													{record.status}
+												</Badge>
+											</td>
+											<td className="px-4 py-4 text-right align-top">
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													onClick={() => openEdit1701QForm(record)}
+												>
+													Open Form
+												</Button>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					</CardContent>
+				</Card>
+
 				<Bir0605FormModal
 					open={isFormOpen}
 					editing={Boolean(editingRecordId)}
@@ -3194,6 +3430,18 @@ export default function BirFormsPage() {
 					isGenerating={is1701AGenerating}
 					previewSource={preview1701ASource}
 					previewError={preview1701AError}
+				/>
+				<Bir1701QFormModal
+					open={is1701QOpen}
+					editing={Boolean(editing1701QRecordId)}
+					form={form1701Q}
+					onFormChange={setForm1701Q}
+					onOpenChange={close1701QForm}
+					onSave={save1701QRecord}
+					onDownload={() => void downloadFilled1701QPdf()}
+					isGenerating={is1701QGenerating}
+					previewSource={preview1701QSource}
+					previewError={preview1701QError}
 				/>
 			</div>
 		</PsmsModulePage>

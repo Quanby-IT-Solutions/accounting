@@ -707,6 +707,123 @@ function createBir1701MsSeedForm(year: string, amendedReturn: "yes" | "no") {
 	}
 }
 
+function createBir1701QSeedForm(
+	year: string,
+	quarter: "first" | "second" | "third",
+	amendedReturn: "yes" | "no"
+) {
+	const information = (spouse: boolean) =>
+		spouse
+			? {
+					tin: "98765432100000",
+					rdoCode: "045",
+					type: "professional",
+					atc: "II017",
+					name: "MARIA QUANBY DELA CRUZ",
+					citizenship: "FILIPINO",
+					foreignTaxNumber: "FOREIGN-TAX-1701Q-SPOUSE",
+					claimsForeignTaxCredits: "yes",
+					taxRate: "eight-percent",
+					deductionMethod: "itemized",
+				}
+			: {
+					tin: "12345678900000",
+					rdoCode: "045",
+					type: "single-proprietor",
+					atc: "II012",
+					name: "JUAN QUANBY DELA CRUZ",
+					registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
+					zipCode: "1200",
+					dateOfBirth: "1990-01-15",
+					emailAddress: "ACCOUNTING@QUANBY.COM",
+					citizenship: "FILIPINO",
+					foreignTaxNumber: "FOREIGN-TAX-1701Q",
+					claimsForeignTaxCredits: "yes",
+					taxRate: "graduated",
+					deductionMethod: "osd",
+				}
+	const graduated = (spouse: boolean) => ({
+		sales: spouse ? "700000" : "1500000",
+		costOfSales: spouse ? "100000" : "250000",
+		itemizedDeductions: spouse ? "120000" : "300000",
+		previousQuarterTaxableIncome: spouse ? "150000" : "250000",
+		nonOperatingDescription: spouse ? "SPOUSE OTHER INCOME" : "TAXPAYER OTHER INCOME",
+		nonOperatingIncome: spouse ? "30000" : "75000",
+		gppShare: spouse ? "25000" : "50000",
+	})
+	const eightPercent = (spouse: boolean) => ({
+		sales: spouse ? "900000" : "1200000",
+		nonOperatingDescription: spouse
+			? "SPOUSE ONLINE PROFESSIONAL FEES"
+			: "TAXPAYER ONLINE PROFESSIONAL FEES",
+		nonOperatingIncome: "100000",
+		previousQuarterTaxableIncome: spouse ? "200000" : "300000",
+		allowableReduction: "250000",
+	})
+	const credits = (spouse: boolean) => ({
+		priorYearExcess: spouse ? "10000" : "20000",
+		previousQuarterPayments: spouse ? "15000" : "30000",
+		previousQuarterWithheld: spouse ? "20000" : "40000",
+		currentQuarterWithheld: spouse ? "25000" : "50000",
+		previouslyFiled: spouse ? "5000" : "10000",
+		foreignTaxCredits: spouse ? "2500" : "5000",
+		otherDescription: "SPECIAL QUARTERLY CREDIT",
+		otherAmount: spouse ? "2500" : "5000",
+	})
+	const paymentDate =
+		quarter === "first" ? `${year}-05-15` : quarter === "second" ? `${year}-08-15` : `${year}-11-15`
+	return {
+		year,
+		quarter,
+		amendedReturn,
+		numberOfAttachments: "08",
+		taxpayer: information(false),
+		spouse: information(true),
+		taxpayerGraduated: graduated(false),
+		spouseGraduated: graduated(true),
+		taxpayerEightPercent: eightPercent(false),
+		spouseEightPercent: eightPercent(true),
+		taxpayerCredits: credits(false),
+		spouseCredits: credits(true),
+		taxpayerPenalties: { surcharge: "1000", interest: "500", compromise: "250" },
+		spousePenalties: { surcharge: "500", interest: "250", compromise: "125" },
+		signatoryName: "AUTHORIZED TAXPAYER",
+		authorizedRepresentativeTin: "11122233300000",
+		paymentRows: [
+			{
+				particulars: "CASH / BANK DEBIT MEMO",
+				draweeBank: "QUANBY TEST BANK",
+				number: "BDM-1701Q-001",
+				date: paymentDate,
+				amount: "50000",
+			},
+			{
+				particulars: "CHECK",
+				draweeBank: "QUANBY TEST BANK",
+				number: "CHK-1701Q-002",
+				date: paymentDate,
+				amount: "25000",
+			},
+			{
+				particulars: "TAX DEBIT MEMO",
+				draweeBank: "BIR TAX DEBIT",
+				number: "TDM-1701Q-003",
+				date: paymentDate,
+				amount: "15000",
+			},
+			{
+				particulars: "OTHER ELECTRONIC PAYMENT",
+				draweeBank: "AUTHORIZED AGENT BANK",
+				number: "OTH-1701Q-004",
+				date: paymentDate,
+				amount: "10000",
+			},
+		],
+		machineValidationDetails: `REVENUE OFFICIAL RECEIPT ROR-1701Q-${year}-001`,
+		receivingOfficeDetails: `MAKATI RDO RECEIVED ${paymentDate}`,
+	}
+}
+
 async function cleanup() {
 	await db.execute(sql`
 		DO $$
@@ -2346,6 +2463,48 @@ async function bootstrap() {
 			formData: createBir1701MsSeedForm("2026", "yes"),
 			templatePath: "/bir-forms/1701-MS-August-2024-Fillable-01.pdf",
 			outputPath: "/exports/bir/2026/bir-form-1701-ms-12345678900000.pdf",
+			createdById: superAdminId,
+			updatedById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+	])
+
+	await db.insert(birFormRecords).values([
+		{
+			companyId: company.id,
+			branchId: branchId("HO"),
+			formType: "1701Q",
+			formVersion: "January 2018 final rev2",
+			formNumber: "BIR-1701Q-2027-0001",
+			filingYear: 2027,
+			periodStart: new Date("2027-01-01T00:00:00+08:00"),
+			periodEnd: new Date("2027-03-31T23:59:59+08:00"),
+			taxpayerTin: "12345678900000",
+			taxpayerName: "JUAN QUANBY DELA CRUZ",
+			status: "draft",
+			formData: createBir1701QSeedForm("2027", "first", "no"),
+			templatePath: "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf",
+			createdById: superAdminId,
+			updatedById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			companyId: company.id,
+			branchId: branchId("HO"),
+			formType: "1701Q",
+			formVersion: "January 2018 final rev2",
+			formNumber: "BIR-1701Q-2026-0002",
+			filingYear: 2026,
+			periodStart: new Date("2026-04-01T00:00:00+08:00"),
+			periodEnd: new Date("2026-06-30T23:59:59+08:00"),
+			taxpayerTin: "12345678900000",
+			taxpayerName: "JUAN QUANBY DELA CRUZ",
+			status: "generated",
+			formData: createBir1701QSeedForm("2026", "second", "yes"),
+			templatePath: "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf",
+			outputPath: "/exports/bir/2026/bir-form-1701q-12345678900000.pdf",
 			createdById: superAdminId,
 			updatedById: superAdminId,
 			createdAt: now,
