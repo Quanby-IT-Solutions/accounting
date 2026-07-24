@@ -377,6 +377,76 @@ test("uses the printed field edges for consistent text and amount padding", asyn
 	}
 })
 
+test("removes template marker dots and the stray dash below Interest", async ({ page }) => {
+	const dialog = await openCreateModal(page)
+	for (const label of [
+		"Basic Tax / Deposit / Advance Payment",
+		"Surcharge",
+		"Interest",
+		"Compromise",
+		"Cash Amount",
+		"Check Amount",
+		"Tax Debit Memo Amount",
+		"Others Amount",
+	]) {
+		await dialog.getByLabel(label, { exact: true }).fill("")
+	}
+
+	const downloadPromise = page.waitForEvent("download")
+	await dialog.getByRole("button", { name: "Fill & Download PDF" }).click()
+	const download = await downloadPromise
+	const filePath = await download.path()
+	expect(filePath).toBeTruthy()
+
+	const imagePrefix = `${filePath!}-without-decimal-markers`
+	await execFileAsync(
+		"pdftoppm",
+		["-f", "1", "-l", "1", "-r", "288", "-gray", "-singlefile", filePath!, imagePrefix],
+		{
+			env: {
+				...process.env,
+				FONTCONFIG_FILE: process.env.FONTCONFIG_FILE ?? "/opt/homebrew/etc/fonts/fonts.conf",
+			},
+		}
+	)
+	const pgm = await readFile(`${imagePrefix}.pgm`)
+	const header = pgm
+		.subarray(0, 100)
+		.toString("ascii")
+		.match(/^P5\n(\d+) (\d+)\n255\n/)
+	expect(header, "the rendered PDF should be a binary grayscale image").toBeTruthy()
+	const width = Number(header![1])
+	const pixels = pgm.subarray(Buffer.byteLength(header![0], "ascii"))
+
+	for (const [x, y] of [
+		[555, 471],
+		[139, 501],
+		[257, 501],
+		[373, 502],
+		[555, 501],
+		[555, 525],
+		[555, 717],
+		[555, 742],
+		[555, 769],
+		[555, 792],
+	] as const) {
+		expect(
+			pixels[y * 4 * width + x * 4],
+			`the template decimal marker at PDF coordinate ${x},${y} should be erased`
+		).toBeGreaterThan(245)
+	}
+
+	const dashPixels = []
+	for (let y = 507 * 4; y <= 509 * 4; y += 1) {
+		for (let x = 232 * 4; x <= 235 * 4; x += 1) {
+			dashPixels.push(pixels[y * width + x]!)
+		}
+	}
+	expect(Math.min(...dashPixels), "the stray dash below Interest should be erased").toBeGreaterThan(
+		180
+	)
+})
+
 test("exposes every printable field in PDF section order", async ({ page }) => {
 	const dialog = await openCreateModal(page)
 

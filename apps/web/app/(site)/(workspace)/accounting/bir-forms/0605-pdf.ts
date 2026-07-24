@@ -1,4 +1,4 @@
-import type { PDFFont, PDFPage } from "pdf-lib"
+import type { Color, PDFFont, PDFPage } from "pdf-lib"
 
 import {
 	calculateTotalAmount,
@@ -20,6 +20,21 @@ type TextPlacement = {
 
 const PDF_PAGE_HEIGHT = 936
 const FIELD_BOTTOM_GAP = 2.5
+
+const TEMPLATE_AMOUNT_MARKERS = [
+	{ x0: 554.76, x1: 556.44, top: 470.16, bottom: 471.72 },
+	{ x0: 138.12, x1: 139.68, top: 500.64, bottom: 502.08 },
+	{ x0: 256.2, x1: 257.76, top: 500.64, bottom: 502.08 },
+	{ x0: 372, x1: 373.56, top: 501.36, bottom: 502.8 },
+	{ x0: 554.76, x1: 556.44, top: 500.64, bottom: 502.08 },
+	{ x0: 554.76, x1: 556.44, top: 524.52, bottom: 525.96 },
+	{ x0: 554.76, x1: 556.44, top: 716.52, bottom: 717.96 },
+	{ x0: 554.76, x1: 556.44, top: 741.12, bottom: 742.56 },
+	{ x0: 554.76, x1: 556.44, top: 768.72, bottom: 770.16 },
+	{ x0: 554.76, x1: 556.44, top: 791.88, bottom: 793.32 },
+] as const
+
+const TEMPLATE_STRAY_MARKS = [{ x0: 232.56, x1: 234.12, top: 507.84, bottom: 507.84 }] as const
 
 const TEXT_PLACEMENTS = {
 	dln: { x: 51, y: 897, width: 345, size: 9 },
@@ -235,6 +250,29 @@ function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number
 	return PDF_PAGE_HEIGHT - fieldBottom + FIELD_BOTTOM_GAP + descender
 }
 
+function coverTemplateMarks(
+	page: PDFPage,
+	marks: readonly { x0: number; x1: number; top: number; bottom: number }[],
+	color: Color
+) {
+	const padding = 0.8
+	for (const marker of marks) {
+		page.drawRectangle({
+			x: marker.x0 - padding,
+			y: PDF_PAGE_HEIGHT - marker.bottom - padding,
+			width: marker.x1 - marker.x0 + padding * 2,
+			height: marker.bottom - marker.top + padding * 2,
+			color,
+			borderWidth: 0,
+		})
+	}
+}
+
+function eraseTemplateArtifacts(page: PDFPage, white: Color, gray: Color) {
+	coverTemplateMarks(page, TEMPLATE_AMOUNT_MARKERS, white)
+	coverTemplateMarks(page, TEMPLATE_STRAY_MARKS, gray)
+}
+
 function drawCharactersInCells(
 	page: PDFPage,
 	font: PDFFont,
@@ -309,7 +347,7 @@ function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: strin
 }
 
 export async function buildFilledBir0605(data: Bir0605FormData, cachedTemplateBytes?: ArrayBuffer) {
-	const { PDFDocument, StandardFonts } = await import("pdf-lib")
+	const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib")
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
 		const response = await fetch(BIR_0605_TEMPLATE_URL)
@@ -321,6 +359,7 @@ export async function buildFilledBir0605(data: Bir0605FormData, cachedTemplateBy
 	const page = pdf.getPages()[0]
 	if (!page) throw new Error("The BIR Form 0605 template has no first page.")
 	const font = await pdf.embedFont(StandardFonts.Helvetica)
+	eraseTemplateArtifacts(page, rgb(1, 1, 1), rgb(0.75, 0.75, 0.75))
 
 	const plainTextValues = {
 		dln: data.dln,
