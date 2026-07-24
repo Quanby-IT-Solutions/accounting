@@ -164,6 +164,20 @@ import {
 	pdfBlobFromBytes as pdf1700BlobFromBytes,
 	pdfDataUrlFromBytes as pdf1700DataUrlFromBytes,
 } from "./1700-pdf"
+import { Bir1701AFormModal } from "./1701a-form-modal"
+import {
+	calculateAggregatePayable as calculate1701AAggregatePayable,
+	createBlankBir1701AForm,
+	formatWhole as format1701AAmount,
+	validateBir1701AForm,
+	type Bir1701AFormData,
+} from "./1701a-model"
+import {
+	BIR_1701A_TEMPLATE_URL,
+	buildFilledBir1701A,
+	pdfBlobFromBytes as pdf1701ABlobFromBytes,
+	pdfDataUrlFromBytes as pdf1701ADataUrlFromBytes,
+} from "./1701a-pdf"
 
 type BirFormRecord = {
 	id: string
@@ -232,6 +246,13 @@ type Bir1700Record = {
 	id: string
 	formNo: string
 	data: Bir1700FormData
+	status: "Draft" | "Ready for Filing"
+}
+
+type Bir1701ARecord = {
+	id: string
+	formNo: string
+	data: Bir1701AFormData
 	status: "Draft" | "Ready for Filing"
 }
 
@@ -386,6 +407,21 @@ export default function BirFormsPage() {
 	const [template1700Bytes, setTemplate1700Bytes] = useState<ArrayBuffer | null>(null)
 	const [preview1700Source, setPreview1700Source] = useState(BIR_1700_TEMPLATE_URL)
 	const [preview1700Error, setPreview1700Error] = useState<string | null>(null)
+	const [form1701A, setForm1701A] = useState<Bir1701AFormData>(() => createBlankBir1701AForm())
+	const [records1701A, setRecords1701A] = useState<Bir1701ARecord[]>([
+		{
+			id: "bir-1701a-2027-0001",
+			formNo: "BIR-1701A-2027-0001",
+			data: createBlankBir1701AForm(),
+			status: "Draft",
+		},
+	])
+	const [is1701AOpen, setIs1701AOpen] = useState(false)
+	const [editing1701ARecordId, setEditing1701ARecordId] = useState<string | null>(null)
+	const [is1701AGenerating, setIs1701AGenerating] = useState(false)
+	const [template1701ABytes, setTemplate1701ABytes] = useState<ArrayBuffer | null>(null)
+	const [preview1701ASource, setPreview1701ASource] = useState(BIR_1701A_TEMPLATE_URL)
+	const [preview1701AError, setPreview1701AError] = useState<string | null>(null)
 
 	useEffect(() => {
 		let active = true
@@ -616,6 +652,30 @@ export default function BirFormsPage() {
 			.catch(error => {
 				if (active) {
 					setPreview1700Error(
+						error instanceof Error ? error.message : "The PDF template could not be loaded."
+					)
+				}
+			})
+		return () => {
+			active = false
+		}
+	}, [])
+
+	useEffect(() => {
+		let active = true
+		void fetch(BIR_1701A_TEMPLATE_URL)
+			.then(response => {
+				if (!response.ok) {
+					throw new Error("The BIR Form 1701A template could not be loaded.")
+				}
+				return response.arrayBuffer()
+			})
+			.then(bytes => {
+				if (active) setTemplate1701ABytes(bytes)
+			})
+			.catch(error => {
+				if (active) {
+					setPreview1701AError(
 						error instanceof Error ? error.message : "The PDF template could not be loaded."
 					)
 				}
@@ -875,6 +935,31 @@ export default function BirFormsPage() {
 		}
 	}, [form1700, is1700Open, template1700Bytes])
 
+	useEffect(() => {
+		if (!is1701AOpen || !template1701ABytes) return
+
+		let active = true
+		const timer = window.setTimeout(() => {
+			setPreview1701AError(null)
+			void buildFilledBir1701A(form1701A, template1701ABytes)
+				.then(pdfBytes => {
+					if (active) setPreview1701ASource(pdf1701ADataUrlFromBytes(pdfBytes))
+				})
+				.catch(error => {
+					if (active) {
+						setPreview1701AError(
+							error instanceof Error ? error.message : "The PDF preview could not be generated."
+						)
+					}
+				})
+		}, 180)
+
+		return () => {
+			active = false
+			window.clearTimeout(timer)
+		}
+	}, [form1701A, is1701AOpen, template1701ABytes])
+
 	function openCreateForm() {
 		setForm(createBlankBir0605Form())
 		setEditingRecordId(null)
@@ -1112,6 +1197,30 @@ export default function BirFormsPage() {
 		if (!open) {
 			setPreview1700Source(BIR_1700_TEMPLATE_URL)
 			setPreview1700Error(null)
+		}
+	}
+
+	function openCreate1701AForm() {
+		setForm1701A(createBlankBir1701AForm())
+		setEditing1701ARecordId(null)
+		setPreview1701ASource(BIR_1701A_TEMPLATE_URL)
+		setPreview1701AError(null)
+		setIs1701AOpen(true)
+	}
+
+	function openEdit1701AForm(record: Bir1701ARecord) {
+		setForm1701A(structuredClone(record.data))
+		setEditing1701ARecordId(record.id)
+		setPreview1701ASource(BIR_1701A_TEMPLATE_URL)
+		setPreview1701AError(null)
+		setIs1701AOpen(true)
+	}
+
+	function close1701AForm(open: boolean) {
+		setIs1701AOpen(open)
+		if (!open) {
+			setPreview1701ASource(BIR_1701A_TEMPLATE_URL)
+			setPreview1701AError(null)
 		}
 	}
 
@@ -1671,6 +1780,58 @@ export default function BirFormsPage() {
 		}
 	}
 
+	function save1701ARecord() {
+		const validationErrors = validateBir1701AForm(form1701A)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 1701A fields before saving.")
+			return
+		}
+
+		const data = structuredClone(form1701A)
+		if (editing1701ARecordId) {
+			setRecords1701A(current =>
+				current.map(record =>
+					record.id === editing1701ARecordId ? { ...record, data, status: "Draft" } : record
+				)
+			)
+			toast.success("BIR Form 1701A draft updated.")
+		} else {
+			const formNo = `BIR-1701A-${form1701A.year}-${String(records1701A.length + 1).padStart(4, "0")}`
+			setRecords1701A(current => [
+				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
+				...current,
+			])
+			toast.success("BIR Form 1701A draft saved.")
+		}
+		setIs1701AOpen(false)
+	}
+
+	async function downloadFilled1701APdf() {
+		const validationErrors = validateBir1701AForm(form1701A)
+		if (Object.keys(validationErrors).length > 0) {
+			toast.error("Correct the highlighted 1701A fields before downloading.")
+			return
+		}
+
+		setIs1701AGenerating(true)
+		try {
+			const pdfBytes = await buildFilledBir1701A(form1701A, template1701ABytes ?? undefined)
+			const url = URL.createObjectURL(pdf1701ABlobFromBytes(pdfBytes))
+			const link = document.createElement("a")
+			link.href = url
+			link.download = `bir-form-1701a-${form1701A.taxpayerTin || "draft"}.pdf`
+			document.body.appendChild(link)
+			link.click()
+			link.remove()
+			URL.revokeObjectURL(url)
+			toast.success("Filled BIR Form 1701A downloaded.")
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1701A.")
+		} finally {
+			setIs1701AGenerating(false)
+		}
+	}
+
 	return (
 		<PsmsModulePage
 			title="BIR Forms"
@@ -1693,7 +1854,8 @@ export default function BirFormsPage() {
 							records1604C.length +
 							records1604E.length +
 							records1604F.length +
-							records1700.length}{" "}
+							records1700.length +
+							records1701A.length}{" "}
 						records
 					</Badge>
 					<Button type="button" onClick={openCreateForm}>
@@ -1725,6 +1887,9 @@ export default function BirFormsPage() {
 					</Button>
 					<Button type="button" variant="secondary" onClick={openCreate1700Form}>
 						Create BIR Form 1700
+					</Button>
+					<Button type="button" variant="secondary" onClick={openCreate1701AForm}>
+						Create BIR Form 1701A
 					</Button>
 				</div>
 			}
@@ -2359,6 +2524,68 @@ export default function BirFormsPage() {
 					</CardContent>
 				</Card>
 
+				<Card className="overflow-hidden">
+					<CardHeader className="border-b">
+						<CardTitle>BIR Form No. 1701A - Annual Income Tax Return Records</CardTitle>
+						<CardDescription>
+							Annual return for individuals earning purely from business or profession, including
+							graduated-rate OSD and 8% income-tax computations.
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="p-0">
+						<div className="overflow-x-auto">
+							<table className="w-full min-w-[980px] text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-4 py-3 font-semibold">Form No.</th>
+										<th className="px-4 py-3 font-semibold">Form</th>
+										<th className="px-4 py-3 font-semibold">Taxpayer</th>
+										<th className="px-4 py-3 font-semibold">TIN</th>
+										<th className="px-4 py-3 font-semibold">Year</th>
+										<th className="px-4 py-3 text-right font-semibold">Amount Payable</th>
+										<th className="px-4 py-3 font-semibold">Status</th>
+										<th className="px-4 py-3 text-right font-semibold">Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									{records1701A.map(record => (
+										<tr key={record.id} className="border-b last:border-0">
+											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
+											<td className="px-4 py-4 align-top">
+												<div className="font-medium">BIR Form No. 1701A</div>
+												<div className="text-muted-foreground text-xs">
+													Annual Income Tax Return
+												</div>
+											</td>
+											<td className="px-4 py-4 align-top">{record.data.taxpayerName}</td>
+											<td className="px-4 py-4 align-top">{record.data.taxpayerTin}</td>
+											<td className="px-4 py-4 align-top">{record.data.year}</td>
+											<td className="px-4 py-4 text-right align-top">
+												PHP {format1701AAmount(calculate1701AAggregatePayable(record.data))}
+											</td>
+											<td className="px-4 py-4 align-top">
+												<Badge variant={record.status === "Draft" ? "secondary" : "default"}>
+													{record.status}
+												</Badge>
+											</td>
+											<td className="px-4 py-4 text-right align-top">
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													onClick={() => openEdit1701AForm(record)}
+												>
+													Open Form
+												</Button>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					</CardContent>
+				</Card>
+
 				<Bir0605FormModal
 					open={isFormOpen}
 					editing={Boolean(editingRecordId)}
@@ -2478,6 +2705,18 @@ export default function BirFormsPage() {
 					isGenerating={is1700Generating}
 					previewSource={preview1700Source}
 					previewError={preview1700Error}
+				/>
+				<Bir1701AFormModal
+					open={is1701AOpen}
+					editing={Boolean(editing1701ARecordId)}
+					form={form1701A}
+					onFormChange={setForm1701A}
+					onOpenChange={close1701AForm}
+					onSave={save1701ARecord}
+					onDownload={() => void downloadFilled1701APdf()}
+					isGenerating={is1701AGenerating}
+					previewSource={preview1701ASource}
+					previewError={preview1701AError}
 				/>
 			</div>
 		</PsmsModulePage>
