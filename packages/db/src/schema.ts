@@ -2139,6 +2139,44 @@ export const birReportRuns = createTable(
 	]
 )
 
+export const birFormRecords = createTable(
+	"bir_form_records",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
+		formType: t.text("form_type").notNull(),
+		formVersion: t.text("form_version").notNull(),
+		formNumber: t.text("form_number").notNull(),
+		filingYear: t.integer("filing_year").notNull(),
+		periodStart: t.timestamp("period_start", { mode: "date" }),
+		periodEnd: t.timestamp("period_end", { mode: "date" }),
+		taxpayerTin: t.text("taxpayer_tin"),
+		taxpayerName: t.text("taxpayer_name"),
+		status: reportStatusEnum("status").notNull().default("draft"),
+		formData: t
+			.jsonb("form_data")
+			.$type<Record<string, unknown>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+		templatePath: t.text("template_path").notNull(),
+		outputPath: t.text("output_path"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		filedAt: t.timestamp("filed_at", { mode: "date" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("bir_form_records_company_number_idx").on(t.companyId, t.formNumber),
+		index("bir_form_records_company_type_year_idx").on(t.companyId, t.formType, t.filingYear),
+		index("bir_form_records_status_idx").on(t.status),
+	]
+)
+
 // ============================================================================
 // BUSINESS INTELLIGENCE AND ANALYTICS
 // ============================================================================
@@ -3137,6 +3175,7 @@ export const schema = Object.assign(
 		xReadings,
 		zReadings,
 		birReportRuns,
+		birFormRecords,
 		biDashboardWidgets,
 		biKpiDefinitions,
 		biAnnotations,
