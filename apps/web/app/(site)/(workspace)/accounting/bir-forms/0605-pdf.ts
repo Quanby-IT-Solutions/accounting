@@ -15,38 +15,79 @@ type TextPlacement = {
 	width: number
 	size?: number
 	align?: "left" | "right"
+	fieldBottom?: number
 }
+
+const PDF_PAGE_HEIGHT = 936
+const FIELD_BOTTOM_GAP = 2.5
 
 const TEXT_PLACEMENTS = {
 	dln: { x: 51, y: 897, width: 345, size: 9 },
 	psic: { x: 449, y: 897, width: 55, size: 9 },
 	psoc: { x: 536, y: 897, width: 55, size: 9 },
-	atc: { x: 520, y: 776, width: 50 },
-	bcsNo: { x: 326, y: 738, width: 245 },
-	lineOfBusiness: { x: 422, y: 675, width: 150 },
-	taxpayerName: { x: 95, y: 652, width: 350 },
-	telephone: { x: 478, y: 643, width: 95 },
-	registeredAddress: { x: 88, y: 614, width: 350 },
-	voluntaryOthersSpecify: { x: 108, y: 514, width: 145, size: 8 },
-	installmentNo: { x: 470.64, y: 558, width: 12.48, size: 8 },
-	basicTax: { x: 405, y: 469, width: 160, align: "right" },
-	surcharge: { x: 52, y: 437, width: 95, align: "right" },
-	interest: { x: 174, y: 437, width: 95, align: "right" },
-	compromise: { x: 297, y: 437, width: 85, align: "right" },
-	totalPenalties: { x: 405, y: 437, width: 160, align: "right" },
-	totalAmount: { x: 405, y: 416, width: 160, size: 10, align: "right" },
+	atc: { x: 520, y: 776, width: 50, fieldBottom: 168.48 },
+	bcsNo: { x: 326, y: 738, width: 245, fieldBottom: 204.84 },
+	lineOfBusiness: { x: 422, y: 675, width: 150, fieldBottom: 265.08 },
+	taxpayerName: { x: 95, y: 652, width: 350, fieldBottom: 291.24 },
+	telephone: { x: 478, y: 643, width: 95, fieldBottom: 300 },
+	registeredAddress: { x: 88, y: 614, width: 350, fieldBottom: 328.08 },
+	voluntaryOthersSpecify: {
+		x: 108,
+		y: 514,
+		width: 145,
+		size: 8,
+		fieldBottom: 426.12,
+	},
+	installmentNo: {
+		x: 470.64,
+		y: 558,
+		width: 12.48,
+		size: 8,
+		fieldBottom: 380.28,
+	},
+	basicTax: { x: 405, y: 469, width: 160, align: "right", fieldBottom: 475.32 },
+	surcharge: { x: 52, y: 437, width: 95, align: "right", fieldBottom: 505.68 },
+	interest: { x: 174, y: 437, width: 95, align: "right", fieldBottom: 505.68 },
+	compromise: { x: 297, y: 437, width: 85, align: "right", fieldBottom: 505.68 },
+	totalPenalties: {
+		x: 405,
+		y: 437,
+		width: 160,
+		align: "right",
+		fieldBottom: 504.96,
+	},
+	totalAmount: {
+		x: 405,
+		y: 416,
+		width: 160,
+		size: 10,
+		align: "right",
+		fieldBottom: 528.24,
+	},
 	signatoryName: { x: 32, y: 293, width: 235, size: 8 },
 	signatoryTitle: { x: 278, y: 293, width: 105, size: 8 },
 	headOfficeName: { x: 402, y: 293, width: 145, size: 8 },
-	cashAmount: { x: 405, y: 221, width: 160, align: "right" },
-	checkBank: { x: 78, y: 195, width: 75, size: 8 },
-	checkNumber: { x: 174, y: 195, width: 70, size: 8 },
-	checkAmount: { x: 405, y: 195, width: 160, align: "right" },
-	taxDebitMemoNumber: { x: 174, y: 169, width: 70, size: 8 },
-	taxDebitMemoAmount: { x: 405, y: 169, width: 160, align: "right" },
-	othersBankAgency: { x: 78, y: 143, width: 75, size: 8 },
-	othersNumber: { x: 174, y: 143, width: 70, size: 8 },
-	othersAmount: { x: 405, y: 143, width: 160, align: "right" },
+	cashAmount: { x: 405, y: 221, width: 160, align: "right", fieldBottom: 721.56 },
+	checkBank: { x: 78, y: 195, width: 75, size: 8, fieldBottom: 746.28 },
+	checkNumber: { x: 174, y: 195, width: 70, size: 8, fieldBottom: 746.28 },
+	checkAmount: { x: 405, y: 195, width: 160, align: "right", fieldBottom: 747.04 },
+	taxDebitMemoNumber: {
+		x: 174,
+		y: 169,
+		width: 70,
+		size: 8,
+		fieldBottom: 773.76,
+	},
+	taxDebitMemoAmount: {
+		x: 405,
+		y: 169,
+		width: 160,
+		align: "right",
+		fieldBottom: 773.76,
+	},
+	othersBankAgency: { x: 78, y: 143, width: 75, size: 8, fieldBottom: 797.04 },
+	othersNumber: { x: 174, y: 143, width: 70, size: 8, fieldBottom: 797.04 },
+	othersAmount: { x: 405, y: 143, width: 160, align: "right", fieldBottom: 797.76 },
 } satisfies Record<string, TextPlacement>
 
 const CHECK_PLACEMENTS = {
@@ -95,14 +136,23 @@ function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: 
 	if (!value.trim()) return
 	const { text, size } = fitText(font, value, placement.width, placement.size ?? 9)
 	const textWidth = font.widthOfTextAtSize(text, size)
+	const y =
+		placement.fieldBottom === undefined
+			? placement.y
+			: baselineForFieldBottom(font, size, placement.fieldBottom)
 	page.drawText(text, {
 		x:
 			placement.align === "right" ? placement.x + placement.width - textWidth - 5 : placement.x + 3,
-		y: placement.y,
+		y,
 		font,
 		size,
 		maxWidth: placement.width - 6,
 	})
+}
+
+function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
+	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
+	return PDF_PAGE_HEIGHT - fieldBottom + FIELD_BOTTOM_GAP + descender
 }
 
 function drawSegmentedCharacters(
@@ -294,18 +344,127 @@ export async function buildFilledBir0605(data: Bir0605FormData, cachedTemplateBy
 		drawCheck(page, font, checked, x, y)
 	}
 
-	drawSegmentedDigits(page, font, data.yearEndedMonth, 84, 776, 13.5, 2)
-	drawSegmentedDigits(page, font, data.yearEndedYear, 111.5, 776, 13.5, 4)
-	drawSegmentedDigits(page, font, dateDigits(data.dueDate), 313, 776, 10.5, 8, 2, 4)
-	drawSegmentedDigits(page, font, data.sheetsAttached, 466, 776, 12, 2)
-	drawSegmentedDigits(page, font, dateDigits(data.returnPeriod), 42, 738, 12.5, 8, 2, 4)
-	drawSegmentedCharacters(page, font, data.taxTypeCode, 218, 738, 8, 3)
-	drawSegmentedDigits(page, font, data.tin, 32, 675, 12.5, 12, 3, 13)
-	drawSegmentedDigits(page, font, data.rdoCode, 246, 675, 13, 3)
-	drawSegmentedDigits(page, font, data.zipCode, 524, 614, 12, 4)
-	drawSegmentedDigits(page, font, dateDigits(data.checkDate), 275, 195, 13, 8, 2, 4)
-	drawSegmentedDigits(page, font, dateDigits(data.taxDebitMemoDate), 275, 169, 13, 8, 2, 4)
-	drawSegmentedDigits(page, font, dateDigits(data.othersDate), 275, 143, 13, 8, 2, 4)
+	const segmentedSize = 8
+	drawSegmentedDigits(
+		page,
+		font,
+		data.yearEndedMonth,
+		84,
+		baselineForFieldBottom(font, segmentedSize, 168.48),
+		13.5,
+		2
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		data.yearEndedYear,
+		111.5,
+		baselineForFieldBottom(font, segmentedSize, 168.48),
+		13.5,
+		4
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		dateDigits(data.dueDate),
+		313,
+		baselineForFieldBottom(font, segmentedSize, 168.48),
+		10.5,
+		8,
+		2,
+		4
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		data.sheetsAttached,
+		466,
+		baselineForFieldBottom(font, segmentedSize, 168.48),
+		12,
+		2
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		dateDigits(data.returnPeriod),
+		42,
+		baselineForFieldBottom(font, segmentedSize, 205.56),
+		12.5,
+		8,
+		2,
+		4
+	)
+	drawSegmentedCharacters(
+		page,
+		font,
+		data.taxTypeCode,
+		218,
+		baselineForFieldBottom(font, segmentedSize, 205.56),
+		8,
+		3
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		data.tin,
+		32,
+		baselineForFieldBottom(font, segmentedSize, 265.08),
+		12.5,
+		12,
+		3,
+		13
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		data.rdoCode,
+		246,
+		baselineForFieldBottom(font, segmentedSize, 265.08),
+		13,
+		3
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		data.zipCode,
+		524,
+		baselineForFieldBottom(font, segmentedSize, 328.08),
+		12,
+		4
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		dateDigits(data.checkDate),
+		275,
+		baselineForFieldBottom(font, segmentedSize, 746.28),
+		13,
+		8,
+		2,
+		4
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		dateDigits(data.taxDebitMemoDate),
+		275,
+		baselineForFieldBottom(font, segmentedSize, 773.04),
+		13,
+		8,
+		2,
+		4
+	)
+	drawSegmentedDigits(
+		page,
+		font,
+		dateDigits(data.othersDate),
+		275,
+		baselineForFieldBottom(font, segmentedSize, 797.04),
+		13,
+		8,
+		2,
+		4
+	)
 	drawMachineValidationDetails(page, font, data.machineValidationDetails)
 
 	return pdf.save()

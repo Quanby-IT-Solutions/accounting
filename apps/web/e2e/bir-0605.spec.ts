@@ -99,6 +99,75 @@ test("uses a larger readable font for populated PDF overlays", async ({ page }) 
 	expect(Number(dlnWord![2]) - Number(dlnWord![1])).toBeGreaterThan(8)
 })
 
+test("keeps overlay baselines close to the bottom border of their PDF fields", async ({ page }) => {
+	const dialog = await openCreateModal(page)
+	const downloadPromise = page.waitForEvent("download")
+	await dialog.getByRole("button", { name: "Fill & Download PDF" }).click()
+	const download = await downloadPromise
+	const filePath = await download.path()
+	expect(filePath).toBeTruthy()
+
+	const { stdout } = await execFileAsync("pdftotext", [
+		"-f",
+		"1",
+		"-l",
+		"1",
+		"-bbox",
+		filePath!,
+		"-",
+	])
+	const words = [
+		...stdout.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([^<]+)<\/word>/g
+		),
+	].map(match => ({
+		xMin: Number(match[1]),
+		yMin: Number(match[2]),
+		xMax: Number(match[3]),
+		yMax: Number(match[4]),
+		text: match[5],
+	}))
+
+	for (const target of [
+		{ label: "Year Ended", text: "1", xMin: 85, xMax: 87, fieldBottom: 168.48 },
+		{ label: "Return Period", text: "1", xMin: 43, xMax: 45, fieldBottom: 205.56 },
+		{ label: "ATC", text: "MC200", xMin: 520, xMax: 526, fieldBottom: 168.48 },
+		{
+			label: "BCS No. / Item No.",
+			text: "BCS-0605-DEMO",
+			xMin: 325,
+			xMax: 332,
+			fieldBottom: 204.84,
+		},
+		{
+			label: "Taxpayer's Name",
+			text: "QUANBY",
+			xMin: 95,
+			xMax: 101,
+			fieldBottom: 291.24,
+		},
+		{
+			label: "Registered Address",
+			text: "123",
+			xMin: 88,
+			xMax: 94,
+			fieldBottom: 328.08,
+		},
+		{ label: "Basic Tax", text: "1,000.00", xMin: 520, xMax: 530, fieldBottom: 475.32 },
+		{ label: "Check Bank", text: "TEST", xMin: 78, xMax: 84, fieldBottom: 746.28 },
+	] as const) {
+		const word = words.find(
+			item => item.text === target.text && item.xMin >= target.xMin && item.xMin <= target.xMax
+		)
+		expect(word, `${target.label} overlay should be present`).toBeTruthy()
+		const bottomGap = target.fieldBottom - word!.yMax
+		expect(bottomGap, `${target.label} overlay should sit near its bottom border`).toBeGreaterThan(
+			1.5
+		)
+		expect(bottomGap, `${target.label} overlay should sit near its bottom border`).toBeLessThan(3.5)
+	}
+})
+
 test("exposes every printable field in PDF section order", async ({ page }) => {
 	const dialog = await openCreateModal(page)
 
