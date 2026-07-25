@@ -13,7 +13,7 @@ async function loginAsSuperAdministrator(page: Page) {
 }
 
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms")
+	await page.goto("/accounting/bir-forms/1700")
 	await page.getByRole("button", { name: "Create BIR Form 1700", exact: true }).click()
 	return page.getByRole("dialog", {
 		name: "Create BIR Form No. 1700 - Annual Income Tax Return",

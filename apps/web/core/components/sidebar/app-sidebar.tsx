@@ -30,6 +30,7 @@ import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-
 import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
 import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
+import { BIR_FORM_CATALOG, birFormPath } from "@/features/accounting-fmis/bir-form-catalog"
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
@@ -134,9 +135,16 @@ function getQuanbySections(
 
 	const birForms = [
 		routeItem(
-			"BIR Form No. 0605 - Payment Form",
+			"All BIR Forms",
 			"/accounting/bir-forms",
-			"Fill and download the fixed BIR Form 0605 PDF."
+			"Browse every available BIR form and open its dedicated records page."
+		),
+		...BIR_FORM_CATALOG.map(form =>
+			routeItem(
+				`BIR Form No. ${form.formNo}`,
+				birFormPath(form.slug),
+				`${form.shortTitle}. ${form.description}`
+			)
 		),
 	].filter(item => item !== null)
 
