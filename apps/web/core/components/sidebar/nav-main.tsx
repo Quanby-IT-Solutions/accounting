@@ -101,12 +101,24 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 								<div className="relative">
 									<SidebarMenuButton
 										isActive={isActive}
-										aria-label={opensPopup ? `Open ${item.title} modules` : `Open ${item.title}`}
+										aria-label={
+											opensPopup
+												? `Open ${item.title} modules`
+												: hasChildren
+													? `Toggle ${item.title} modules`
+													: `Open ${item.title}`
+										}
 										tooltip={
 											item.url || opensPopup ? undefined : { children: `Open ${item.title}` }
 										}
 										render={!opensPopup && item.url ? <Link href={item.url as Route} /> : undefined}
-										onClick={opensPopup ? () => setPopupItem(item) : undefined}
+										onClick={
+											opensPopup
+												? () => setPopupItem(item)
+												: hasChildren
+													? () => toggleGroup(groupKey)
+													: undefined
+										}
 										className="group/item hover:border-primary/10 hover:bg-accent/45 data-[active=true]:border-primary/20 data-[active=true]:bg-primary relative h-10 w-full rounded-xl border border-transparent px-3 transition-all duration-200 data-[active=true]:text-white data-[active=true]:shadow-sm dark:data-[active=true]:text-white"
 									>
 										<HugeiconsIcon
@@ -161,13 +173,13 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 								{isOpen && item.items ? (
 									<SidebarMenuSub className="mt-1">
 										{item.items.map(child => {
-											if (!child.url) return null
 											const childIsActive = pathname === child.url
 											return (
 												<SidebarMenuSubItem key={child.title}>
 													<SidebarMenuSubButton
 														isActive={childIsActive}
-														render={<Link href={child.url as Route} />}
+														aria-disabled={!child.url}
+														render={child.url ? <Link href={child.url as Route} /> : <span />}
 														className="h-8"
 													>
 														<span className="min-w-0 flex-1 truncate">{child.title}</span>

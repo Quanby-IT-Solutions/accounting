@@ -1,4 +1,5 @@
 import { Fragment } from "react"
+import type { Route } from "next"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
@@ -95,7 +96,7 @@ export default async function RootLayout({
 		redirect(USER_MANAGEMENT_ROUTE)
 	}
 	if (!isRouteAllowedByUser(pathname, userRouteAccess.allowedRoutes)) {
-		redirect(userRouteAccess.restrictedRedirectPath)
+		redirect(userRouteAccess.restrictedRedirectPath as Route)
 	}
 
 	return (

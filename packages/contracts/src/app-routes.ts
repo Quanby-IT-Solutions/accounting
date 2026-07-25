@@ -21,6 +21,8 @@ export const VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/sales-return", label: "Sales Return", category: "Sales" },
 	{ path: "/accounting/x-reading", label: "X Reading", category: "Sales" },
 	{ path: "/accounting/z-reading", label: "Z Reading", category: "Sales" },
+	{ path: "/accounting/treasury", label: "Bank Statements", category: "SOURCE DOCUMENTS" },
+	{ path: "/accounting/time-sheets", label: "Time Sheets", category: "SOURCE DOCUMENTS" },
 	{ path: "/accounting/general-journal", label: "General Journal", category: "Books of Accounts" },
 	{ path: "/accounting/general-ledger", label: "General Ledger", category: "Books of Accounts" },
 	{
@@ -31,6 +33,9 @@ export const VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/trial-balance", label: "Trial Balance", category: "Books of Accounts" },
 	{ path: "/accounting/financial-statements", label: "Financial Statements", category: "Reports" },
 	{ path: "/accounting/bir-reports", label: "BIR Reports", category: "Reports" },
+	{ path: "/accounting/bir-forms", label: "BIR Forms", category: "Reports" },
+	{ path: "/accounting/schedules", label: "Schedules", category: "Reports" },
+	{ path: "/accounting/payroll", label: "Payroll", category: "Reports" },
 	{ path: "/accounting/bi-analytics", label: "BI Analytics", category: "Audit and Compliance" },
 	{ path: "/accounting/task-manager", label: "Task Manager", category: "Audit and Compliance" },
 	{ path: "/accounting/audit-trail", label: "Audit Trail", category: "Audit and Compliance" },

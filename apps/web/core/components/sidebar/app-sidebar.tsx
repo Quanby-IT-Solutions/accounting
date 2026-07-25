@@ -6,12 +6,10 @@ import Link from "next/link"
 import {
 	Award,
 	BookOpen,
-	Building,
 	ClipboardList,
 	LayoutDashboard,
 	NoteIcon,
 	Settings02Icon,
-	Shield01Icon,
 } from "@hugeicons/core-free-icons"
 import type { IconSvgElement } from "@hugeicons/react"
 
@@ -31,11 +29,7 @@ import {
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
 import { canAccessRouteForUser } from "@/core/lib/route-access"
-import {
-	getAccountingCategorySlug,
-	getAccountingModulesByCategory,
-	type AccountingModuleCategory,
-} from "@/features/accounting-fmis/accounting-modules"
+import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
@@ -51,23 +45,6 @@ const dashboardItem: NavMainItem = {
 	icon: LayoutDashboard,
 }
 
-const categoryIcons: Record<AccountingModuleCategory, IconSvgElement> = {
-	"Setup": Building,
-	"Optional": Settings02Icon,
-	"Sales": ClipboardList,
-	"Books of Accounts": BookOpen,
-	"Reports": NoteIcon,
-	"Audit and Compliance": Shield01Icon,
-}
-
-const popupCategoryTitles = new Set<AccountingModuleCategory>([
-	"Setup",
-	"Optional",
-	"Sales",
-	"Books of Accounts",
-	"Reports",
-])
-
 const biAnalyticsItem: NavMainItem & { url: string } = {
 	title: "BI Analytics",
 	url: "/accounting/bi-analytics",
@@ -75,58 +52,131 @@ const biAnalyticsItem: NavMainItem & { url: string } = {
 	badge: "BI",
 }
 
+const PLACEHOLDER_ITEM_DESCRIPTION = "Reserved for this accounting workflow."
+
+function placeholderItem(title: string): NavMainItem {
+	return {
+		title,
+		icon: Award,
+		description: PLACEHOLDER_ITEM_DESCRIPTION,
+	}
+}
+
 function getQuanbySections(
 	role: AppRole,
 	primaryInvoiceTitle: string,
 	allowedRoutes: readonly string[]
 ): NavSection[] {
-	const workspaceItems: NavMainItem[] = []
-
-	if (dashboardItem.url && canAccessRouteForUser(role, dashboardItem.url, allowedRoutes)) {
-		workspaceItems.push(dashboardItem)
-	}
-
-	for (const [category, modules] of getAccountingModulesByCategory()) {
-		const children = modules
+	const usedModuleSlugs = new Set<string>()
+	const visibleModules = getAccountingModulesByCategory().flatMap(([, modules]) =>
+		modules
 			.filter(module => canAccessAnyCapability(role, [module.accessCapability]))
-			.map<NavMainItem>(module => ({
-				title:
-					module.slug === "sales-invoice"
-						? primaryInvoiceTitle
-						: module.slug === "receipt-template"
-							? `${primaryInvoiceTitle} Template`
-							: module.shortTitle,
-				url: `/accounting/${module.slug}`,
-				icon: Award,
-				badge: module.prefix,
-				description: module.description,
+			.map(module => ({
+				module,
+				item: {
+					title:
+						module.slug === "sales-invoice"
+							? primaryInvoiceTitle
+							: module.slug === "receipt-template"
+								? `${primaryInvoiceTitle} Template`
+								: module.shortTitle,
+					url: `/accounting/${module.slug}`,
+					icon: Award,
+					badge: module.prefix,
+					description: module.description,
+				} satisfies NavMainItem,
 			}))
-			.filter((item): item is NavMainItem & { url: string } =>
-				Boolean(item.url && canAccessRouteForUser(role, item.url, allowedRoutes))
-			)
+			.filter(({ item }) => canAccessRouteForUser(role, item.url, allowedRoutes))
+	)
+	const visibleModuleItems = new Map(visibleModules.map(({ module, item }) => [module.slug, item]))
 
-		if (
-			category === "Audit and Compliance" &&
-			biAnalyticsItem.url &&
-			canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&
-			canAccessRouteForUser(role, biAnalyticsItem.url, allowedRoutes)
-		) {
-			children.push(biAnalyticsItem)
-		}
-
-		if (children.length > 0) {
-			const categorySlug = getAccountingCategorySlug(category)
-			workspaceItems.push({
-				title: category,
-				url: popupCategoryTitles.has(category) ? undefined : `/accounting?category=${categorySlug}`,
-				icon: categoryIcons[category],
-				categorySlug,
-				items: children,
-			})
-		}
+	function takeModule(slug: string, title: string) {
+		const item = visibleModuleItems.get(slug)
+		if (!item) return null
+		usedModuleSlugs.add(slug)
+		return { ...item, title }
 	}
 
-	return [{ label: "Workspace", items: workspaceItems }]
+	function routeItem(title: string, url: string, description: string) {
+		if (!canAccessRouteForUser(role, url, allowedRoutes)) return null
+		return { title, url, icon: Award, description } satisfies NavMainItem
+	}
+
+	const sourceDocuments = [
+		takeModule("sales-invoice", "Invoices"),
+		takeModule("payments", "Receipts"),
+		routeItem("Bank Statements", "/accounting/treasury", "Review and import bank statements.") ??
+			placeholderItem("Bank Statements"),
+		routeItem(
+			"Time Sheets",
+			"/accounting/time-sheets",
+			"Track employee hours for payroll preparation."
+		) ?? placeholderItem("Time Sheets"),
+	].filter(item => item !== null)
+
+	const books = [
+		takeModule("general-journal", "Journals"),
+		takeModule("general-ledger", "Ledgers"),
+	].filter(item => item !== null)
+
+	const financialReports = [
+		takeModule("trial-balance", "Trial Balance"),
+		takeModule("financial-statements", "Financial Statements"),
+		takeModule("bir-reports", "Tax Returns"),
+		routeItem(
+			"Schedules",
+			"/accounting/schedules",
+			"Prepare recurring financial and compliance schedules."
+		) ?? placeholderItem("Schedules"),
+		routeItem("Payroll", "/accounting/payroll", "Prepare and review payroll runs.") ??
+			placeholderItem("Payroll"),
+	].filter(item => item !== null)
+
+	const birForms = [
+		routeItem(
+			"BIR Form No. 0605 - Payment Form",
+			"/accounting/bir-forms",
+			"Fill and download the fixed BIR Form 0605 PDF."
+		),
+	].filter(item => item !== null)
+
+	const undecidedItems: NavMainItem[] = []
+	if (dashboardItem.url && canAccessRouteForUser(role, dashboardItem.url, allowedRoutes)) {
+		undecidedItems.push(dashboardItem)
+	}
+	for (const { module, item } of visibleModules) {
+		if (!usedModuleSlugs.has(module.slug)) undecidedItems.push(item)
+	}
+	if (
+		canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&
+		biAnalyticsItem.url &&
+		canAccessRouteForUser(role, biAnalyticsItem.url, allowedRoutes)
+	) {
+		undecidedItems.push(biAnalyticsItem)
+	}
+
+	const group = (title: string, items: NavMainItem[], icon: IconSvgElement): NavMainItem => ({
+		title,
+		icon,
+		categorySlug: title
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, "-")
+			.replace(/^-|-$/g, ""),
+		items,
+	})
+
+	return [
+		{
+			label: "Workspace",
+			items: [
+				group("SOURCE DOCUMENTS", sourceDocuments, ClipboardList),
+				group("Books", books, BookOpen),
+				group("Financial Reports", financialReports, NoteIcon),
+				group("BIR Forms", birForms, NoteIcon),
+				group("Undecided", undecidedItems, Settings02Icon),
+			],
+		},
+	]
 }
 
 export function AppSidebar({

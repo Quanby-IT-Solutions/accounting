@@ -7,7 +7,6 @@ import {
 	CheckmarkCircle02Icon,
 	File01Icon,
 	Invoice01Icon,
-	Search01Icon,
 	Store01Icon,
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
@@ -47,7 +46,6 @@ import {
 	type AccountingModuleRecord,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
 import { RecordPagination, useRecordPagination } from "./record-pagination"
 
@@ -252,6 +250,7 @@ export function StaticAccountingRecordPage({
 			}),
 		[module.metrics, rows]
 	)
+	const displayColumns = module.columns.filter(column => column.key !== "status")
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -365,7 +364,7 @@ export function StaticAccountingRecordPage({
 					<Badge variant="outline">{rows.length} records</Badge>
 					{hideCreate ? null : (
 						<Button type="button" onClick={openCreate}>
-							Add {module.shortTitle}
+							Create {module.shortTitle}
 						</Button>
 					)}
 				</div>
@@ -373,122 +372,132 @@ export function StaticAccountingRecordPage({
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={
-										index === 0
-											? File01Icon
-											: index === 1
-												? CheckmarkCircle02Icon
-												: TimeQuarterPassIcon
-									}
-									className="size-5"
-								/>
-							}
-						/>
+					{metricValues.map(metric => (
+						<div key={metric.label} className="bg-card rounded-lg border p-4">
+							<div className="text-muted-foreground text-xs font-medium">{metric.label}</div>
+							<div className="mt-1 text-xl font-semibold">
+								{formatMetricValue(metric.value, metric.format)}
+							</div>
+						</div>
 					))}
 				</div>
 
-				<Card>
-					<CardContent>
-						<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-							<div className="flex flex-wrap gap-2">
-								{["All", ...module.statusTabs.map(tab => tab.value)].map(status => (
-									<Button
-										key={status}
-										type="button"
-										variant={statusFilter === status ? "default" : "outline"}
-										size="sm"
-										onClick={() => setStatusFilter(status)}
-									>
-										{status}
-									</Button>
-								))}
+				<div className="bg-card overflow-hidden rounded-lg border">
+					<div className="border-b p-4">
+						<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+							<div>
+								<div className="text-sm font-semibold">{module.shortTitle} Records</div>
+								<div className="text-muted-foreground text-xs">{module.description}</div>
 							</div>
-							<div className="flex flex-col gap-2 md:flex-row md:items-center">
-								<div className="relative w-full md:w-80">
-									<HugeiconsIcon
-										icon={Search01Icon}
-										className="text-muted-foreground absolute top-2.5 left-3 size-4"
-									/>
-									<Input
-										value={search}
-										onChange={event => setSearch(event.target.value)}
-										placeholder={`Search ${module.shortTitle.toLowerCase()} records`}
-										className="pl-9"
-									/>
-								</div>
-							</div>
+							{search || statusFilter !== "All" ? (
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									onClick={() => {
+										setSearch("")
+										setStatusFilter("All")
+									}}
+								>
+									Reset filters
+								</Button>
+							) : null}
 						</div>
-						<div className="mt-4">
-							<table className="w-full min-w-[960px] text-sm">
-								<thead>
-									<tr className="bg-muted/60 border-b text-left">
-										{module.columns.map(column => (
-											<th key={column.key} className="px-3 py-2 font-semibold">
-												{column.label}
-											</th>
+						<div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
+							<div className="space-y-2">
+								<Label htmlFor={`${module.slug}-search`}>Search</Label>
+								<Input
+									id={`${module.slug}-search`}
+									value={search}
+									onChange={event => setSearch(event.target.value)}
+									placeholder={`Search ${module.shortTitle.toLowerCase()} records`}
+								/>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor={`${module.slug}-status`}>Status</Label>
+								<Select
+									value={statusFilter}
+									onValueChange={value => setStatusFilter(value ?? "All")}
+								>
+									<SelectTrigger id={`${module.slug}-status`} className="h-9 w-full">
+										<SelectValue placeholder="Status" />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="All">All statuses</SelectItem>
+										{module.statusTabs.map(tab => (
+											<SelectItem key={tab.value} value={tab.value}>
+												{tab.label}
+											</SelectItem>
 										))}
-										<th className="px-3 py-2 font-semibold">Status</th>
-										<th className="px-3 py-2 text-right font-semibold">Actions</th>
-									</tr>
-								</thead>
-								<tbody>
-									{rowPagination.pageItems.map(row => (
-										<tr key={row.id} className="border-b last:border-0">
-											{module.columns.map(column => (
-												<td key={column.key} className="px-3 py-3 align-top">
-													<div className="font-medium">
-														{formatCellValue(row[column.key], column.format)}
-													</div>
-													{column.subKey ? (
-														<div className="text-muted-foreground text-xs">
-															{formatCellValue(row[column.subKey])}
-														</div>
-													) : null}
-												</td>
-											))}
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
-												>
-													{row.status}
-												</span>
-											</td>
-											<td className="px-3 py-3 text-right align-top">
-												<DataTableRowActions
-													row={row}
-													onView={setSelectedRecord}
-													onEdit={openEdit}
-													onDelete={setDeleteRecord}
-												/>
-											</td>
-										</tr>
-									))}
-									{visibleRows.length === 0 ? (
-										<tr>
-											<td
-												className="text-muted-foreground px-3 py-8 text-center"
-												colSpan={module.columns.length + 2}
-											>
-												No records match the current filters.
-											</td>
-										</tr>
-									) : null}
-								</tbody>
-							</table>
+									</SelectContent>
+								</Select>
+							</div>
 						</div>
-						<RecordPagination
-							{...rowPagination}
-							itemLabel={`${module.shortTitle.toLowerCase()} records`}
-						/>
-					</CardContent>
-				</Card>
+					</div>
+
+					<div className="overflow-x-auto">
+						<table className="w-full min-w-[960px] text-sm">
+							<thead>
+								<tr className="bg-muted/60 border-b text-left">
+									{displayColumns.map(column => (
+										<th key={column.key} className="px-3 py-2 font-semibold">
+											{column.label}
+										</th>
+									))}
+									<th className="px-3 py-2 font-semibold">Status</th>
+									<th className="px-3 py-2 text-right font-semibold">Actions</th>
+								</tr>
+							</thead>
+							<tbody>
+								{rowPagination.pageItems.map(row => (
+									<tr key={row.id} className="border-b last:border-0">
+										{displayColumns.map(column => (
+											<td key={column.key} className="px-3 py-3 align-top">
+												<div className="font-medium">
+													{formatCellValue(row[column.key], column.format)}
+												</div>
+												{column.subKey ? (
+													<div className="text-muted-foreground text-xs">
+														{formatCellValue(row[column.subKey])}
+													</div>
+												) : null}
+											</td>
+										))}
+										<td className="px-3 py-3 align-top">
+											<span
+												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
+											>
+												{row.status}
+											</span>
+										</td>
+										<td className="px-3 py-3 text-right align-top">
+											<DataTableRowActions
+												row={row}
+												onView={setSelectedRecord}
+												onEdit={openEdit}
+												onDelete={setDeleteRecord}
+											/>
+										</td>
+									</tr>
+								))}
+								{visibleRows.length === 0 ? (
+									<tr>
+										<td
+											className="text-muted-foreground px-3 py-8 text-center"
+											colSpan={displayColumns.length + 2}
+										>
+											No records match the current filters.
+										</td>
+									</tr>
+								) : null}
+							</tbody>
+						</table>
+					</div>
+					<RecordPagination
+						{...rowPagination}
+						itemLabel={`${module.shortTitle.toLowerCase()} records`}
+					/>
+				</div>
 
 				{module.linkedPages.length > 0 ? (
 					<Card>
@@ -636,7 +645,7 @@ export function StaticAccountingRecordPage({
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
 						<DialogHeader>
 							<DialogTitle>
-								{formMode === "edit" ? "Edit" : "Add"} {module.shortTitle}
+								{formMode === "edit" ? "Edit" : "Create"} {module.shortTitle}
 							</DialogTitle>
 							<DialogDescription>
 								{formMode === "edit"

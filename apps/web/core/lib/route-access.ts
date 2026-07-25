@@ -40,6 +40,8 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/accounting/sales-return": { capabilities: ["sales.returns"] },
 	"/accounting/x-reading": { capabilities: ["reading.x_reading"] },
 	"/accounting/z-reading": { capabilities: ["reading.z_reading"] },
+	"/accounting/treasury": { capabilities: ["module.accounting.treasury"] },
+	"/accounting/time-sheets": { capabilities: ["module.accounting.workflow-task-management"] },
 	"/accounting/accounting-engine": { capabilities: ["accounting.general_journal"] },
 	"/accounting/general-journal": { capabilities: ["accounting.general_journal"] },
 	"/accounting/general-ledger": { capabilities: ["accounting.general_ledger"] },
@@ -47,6 +49,9 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/accounting/trial-balance": { capabilities: ["accounting.trial_balance"] },
 	"/accounting/financial-statements": { capabilities: ["accounting.financial_statements"] },
 	"/accounting/bir-reports": { capabilities: ["reports.bir"] },
+	"/accounting/bir-forms": { capabilities: ["reports.bir"] },
+	"/accounting/schedules": { capabilities: ["accounting.financial_statements"] },
+	"/accounting/payroll": { capabilities: ["module.accounting.treasury"] },
 	"/accounting/bi-analytics": {
 		capabilities: ["module.accounting.business-intelligence-and-analytics"],
 	},
