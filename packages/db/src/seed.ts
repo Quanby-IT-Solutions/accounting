@@ -81,6 +81,7 @@ import {
 	xReadings,
 	zReadings,
 } from "./schema.js"
+import { createBir1702QSeedRecords } from "./seed-data/bir-1702q.js"
 
 config()
 
@@ -2511,6 +2512,15 @@ async function bootstrap() {
 			updatedAt: now,
 		},
 	])
+
+	await db.insert(birFormRecords).values(
+		createBir1702QSeedRecords({
+			companyId: company.id,
+			branchId: branchId("HO"),
+			userId: superAdminId,
+			now,
+		})
+	)
 
 	const journalRows = await db
 		.insert(journalEntries)
