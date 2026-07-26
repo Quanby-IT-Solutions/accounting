@@ -153,6 +153,15 @@ export const BIR_FORM_CATALOG = [
 			"Prepare an annual income tax return for corporations, partnerships, and other non-individual taxpayers with mixed income subject to multiple, special, or preferential tax rates.",
 		revision: "January 2018",
 	},
+	{
+		slug: "2000-dst",
+		formNo: "2000-DST",
+		shortTitle: "Monthly Documentary Stamp Tax Return",
+		title: "BIR Form No. 2000 - Monthly Documentary Stamp Tax Declaration/Return",
+		description:
+			"Prepare the monthly declaration and remittance schedules for documentary stamp tax.",
+		revision: "January 2018",
+	},
 ] as const
 
 export type BirFormSlug = (typeof BIR_FORM_CATALOG)[number]["slug"]
