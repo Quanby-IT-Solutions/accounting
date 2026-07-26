@@ -370,7 +370,9 @@ function filterFormRecords<
 	})
 }
 
-export function BirFormsWorkspace({ formSlug }: { formSlug: BirFormSlug }) {
+type SharedBirFormSlug = Exclude<BirFormSlug, "1702-ex" | "1702-rt">
+
+export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug }) {
 	const formMeta = getBirFormCatalogEntry(formSlug)
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<"all" | "Draft" | "Ready for Filing">("all")
@@ -2528,7 +2530,10 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: BirFormSlug }) {
 		}
 	}
 
-	const recordsByForm: Record<BirFormSlug, readonly { status: "Draft" | "Ready for Filing" }[]> = {
+	const recordsByForm: Record<
+		SharedBirFormSlug,
+		readonly { status: "Draft" | "Ready for Filing" }[]
+	> = {
 		"0605": records,
 		"0619-e": records0619E,
 		"0619-f": records0619F,
@@ -2545,7 +2550,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: BirFormSlug }) {
 		"1701q": records1701Q,
 		"1702q": records1702Q,
 	}
-	const createActions: Record<BirFormSlug, () => void> = {
+	const createActions: Record<SharedBirFormSlug, () => void> = {
 		"0605": openCreateForm,
 		"0619-e": openCreate0619EForm,
 		"0619-f": openCreate0619FForm,
@@ -2582,7 +2587,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: BirFormSlug }) {
 	const filteredRecords1701A = filterFormRecords(records1701A, search, statusFilter)
 	const filteredRecords1701Q = filterFormRecords(records1701Q, search, statusFilter)
 	const filteredRecords1702Q = filterFormRecords(records1702Q, search, statusFilter)
-	const activeFilteredRecordCount: Record<BirFormSlug, number> = {
+	const activeFilteredRecordCount: Record<SharedBirFormSlug, number> = {
 		"0605": filteredRecords.length,
 		"0619-e": filteredRecords0619E.length,
 		"0619-f": filteredRecords0619F.length,

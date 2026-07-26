@@ -2,6 +2,8 @@ import { notFound } from "next/navigation"
 
 import { BIR_FORM_CATALOG, isBirFormSlug } from "@/features/accounting-fmis/bir-form-catalog"
 
+import { Bir1702ExWorkspace } from "../1702-ex-workspace"
+import { Bir1702RtWorkspace } from "../1702-rt-workspace"
 import { BirFormsWorkspace } from "../bir-forms-workspace"
 
 export function generateStaticParams() {
@@ -11,6 +13,8 @@ export function generateStaticParams() {
 export default async function BirFormPage({ params }: { params: Promise<{ formSlug: string }> }) {
 	const { formSlug } = await params
 	if (!isBirFormSlug(formSlug)) notFound()
+	if (formSlug === "1702-ex") return <Bir1702ExWorkspace />
+	if (formSlug === "1702-rt") return <Bir1702RtWorkspace />
 
 	return <BirFormsWorkspace formSlug={formSlug} />
 }

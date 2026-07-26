@@ -126,6 +126,24 @@ export const BIR_FORM_CATALOG = [
 			"Prepare a quarterly income tax return for corporations, partnerships, and other non-individual taxpayers.",
 		revision: "January 2018",
 	},
+	{
+		slug: "1702-ex",
+		formNo: "1702-EX",
+		shortTitle: "Annual Income Tax Return",
+		title: "BIR Form No. 1702-EX - Annual Income Tax Return",
+		description:
+			"Prepare an annual income tax return for corporations, partnerships, and other exempt non-individual taxpayers.",
+		revision: "January 2018",
+	},
+	{
+		slug: "1702-rt",
+		formNo: "1702-RT",
+		shortTitle: "Annual Income Tax Return",
+		title: "BIR Form No. 1702-RT - Annual Income Tax Return",
+		description:
+			"Prepare an annual income tax return for corporations, partnerships, and other non-individual taxpayers subject only to the regular income tax rate.",
+		revision: "January 2018",
+	},
 ] as const
 
 export type BirFormSlug = (typeof BIR_FORM_CATALOG)[number]["slug"]
