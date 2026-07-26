@@ -171,6 +171,15 @@ export const BIR_FORM_CATALOG = [
 			"Prepare the quarterly VAT return, tax payable computation, and supporting VAT schedules.",
 		revision: "April 2024",
 	},
+	{
+		slug: "2551q",
+		formNo: "2551Q",
+		shortTitle: "Quarterly Percentage Tax Return",
+		title: "BIR Form No. 2551Q - Quarterly Percentage Tax Return",
+		description:
+			"Prepare the quarterly percentage tax return, tax payable computation, and Schedule 1 tax details.",
+		revision: "January 2018",
+	},
 ] as const
 
 export type BirFormSlug = (typeof BIR_FORM_CATALOG)[number]["slug"]

@@ -372,7 +372,7 @@ function filterFormRecords<
 
 type SharedBirFormSlug = Exclude<
 	BirFormSlug,
-	"1702-ex" | "1702-mx" | "1702-rt" | "2000-dst" | "2550q"
+	"1702-ex" | "1702-mx" | "1702-rt" | "2000-dst" | "2550q" | "2551q"
 >
 
 export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug }) {

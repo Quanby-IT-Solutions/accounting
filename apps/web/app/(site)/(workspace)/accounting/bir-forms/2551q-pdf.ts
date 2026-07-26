@@ -1,0 +1,359 @@
+import fontkit from "@pdf-lib/fontkit"
+import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib"
+
+import { amountValue, calculateBir2551Q, formatMoney, type Bir2551QFormData } from "./2551q-model"
+
+export const BIR_2551Q_TEMPLATE_URL = "/bir-forms/2551Q-Jan-2018-ENCS-final-rev-3.pdf"
+const BIR_2551Q_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
+const PAGE_HEIGHT = 936
+const BOTTOM_GAP = 2.25
+
+type Cell = readonly [number, number]
+
+let fontBytesPromise: Promise<ArrayBuffer> | null = null
+
+function loadOverlayFont() {
+	fontBytesPromise ??= fetch(BIR_2551Q_FONT_URL).then(response => {
+		if (!response.ok) throw new Error("The embedded PDF overlay font could not be loaded.")
+		return response.arrayBuffer()
+	})
+	return fontBytesPromise
+}
+
+function equalCells(left: number, right: number, count: number): Cell[] {
+	const width = (right - left) / count
+	return Array.from({ length: count }, (_, index) => [
+		left + width * index,
+		left + width * (index + 1),
+	])
+}
+
+function clean(value: string) {
+	return value
+		.replace(/[–—]/g, "-")
+		.replace(/[‘’]/g, "'")
+		.replace(/[“”]/g, '"')
+		.replace(/[^\u0020-\u007e\u00a0-\u00ff]/g, " ")
+		.trim()
+		.toUpperCase()
+}
+
+function fit(font: PDFFont, value: string, width: number, preferred: number) {
+	const normalized = clean(value)
+	let size = preferred
+	while (size > 3.5 && font.widthOfTextAtSize(normalized, size) > width - 4) size -= 0.25
+	if (font.widthOfTextAtSize(normalized, size) <= width - 4) return { text: normalized, size }
+	let shortened = normalized
+	while (shortened.length > 1 && font.widthOfTextAtSize(`${shortened}...`, size) > width - 4) {
+		shortened = shortened.slice(0, -1)
+	}
+	return { text: `${shortened}...`, size }
+}
+
+function baseline(font: PDFFont, size: number, fieldBottom: number) {
+	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
+	return PAGE_HEIGHT - fieldBottom + BOTTOM_GAP + descender
+}
+
+function text(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	x: number,
+	width: number,
+	fieldBottom: number,
+	size = 7,
+	align: "left" | "center" | "right" = "left"
+) {
+	if (!value.trim()) return
+	const fitted = fit(font, value, width, size)
+	const textWidth = font.widthOfTextAtSize(fitted.text, fitted.size)
+	const drawX =
+		align === "right"
+			? x + width - textWidth - 2.5
+			: align === "center"
+				? x + (width - textWidth) / 2
+				: x + 2.5
+	page.drawText(fitted.text, {
+		x: drawX,
+		y: baseline(font, fitted.size, fieldBottom),
+		font,
+		size: fitted.size,
+		maxWidth: width - 4,
+	})
+}
+
+function characters(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	cells: readonly Cell[],
+	fieldBottom: number,
+	size = 7.2,
+	digits = true
+) {
+	const normalized = (digits ? value.replace(/\D/g, "") : clean(value)).slice(0, cells.length)
+	const y = baseline(font, size, fieldBottom)
+	for (const [index, character] of [...normalized].entries()) {
+		if (character === " ") continue
+		const [left, right] = cells[index]!
+		page.drawText(character, {
+			x: left + (right - left - font.widthOfTextAtSize(character, size)) / 2,
+			y,
+			font,
+			size,
+		})
+	}
+}
+
+function charactersRight(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	cells: readonly Cell[],
+	fieldBottom: number,
+	size = 7.2
+) {
+	const normalized = clean(value).slice(-cells.length)
+	const offset = cells.length - normalized.length
+	const y = baseline(font, size, fieldBottom)
+	for (const [index, character] of [...normalized].entries()) {
+		if (character === " ") continue
+		const [left, right] = cells[index + offset]!
+		page.drawText(character, {
+			x: left + (right - left - font.widthOfTextAtSize(character, size)) / 2,
+			y,
+			font,
+			size,
+		})
+	}
+}
+
+function characterGrid(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	left: number,
+	right: number,
+	columns: number,
+	bottom: number,
+	size = 6.5
+) {
+	characters(page, font, value, equalCells(left, right, columns), bottom, size, false)
+}
+
+function check(
+	page: PDFPage,
+	font: PDFFont,
+	checked: boolean,
+	left: number,
+	right: number,
+	boxBottom: number
+) {
+	if (!checked) return
+	const size = 8
+	page.drawText("X", {
+		x: left + (right - left - font.widthOfTextAtSize("X", size)) / 2,
+		y: baseline(font, size, boxBottom) - 0.7,
+		font,
+		size,
+	})
+}
+
+function dateText(value: string) {
+	const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+	return match ? `${match[2]}/${match[3]}/${match[1]}` : value
+}
+
+function money(
+	page: PDFPage,
+	font: PDFFont,
+	value: number | string,
+	x: number,
+	width: number,
+	bottom: number,
+	size = 7
+) {
+	const numeric = typeof value === "number" ? value : amountValue(value)
+	text(page, font, formatMoney(numeric), x, width, bottom, size, "right")
+}
+
+function moneyGrid(
+	page: PDFPage,
+	font: PDFFont,
+	value: number | string,
+	wholeLeft: number,
+	separatorLeft: number,
+	decimalLeft: number,
+	right: number,
+	bottom: number
+) {
+	const numeric = typeof value === "number" ? value : amountValue(value)
+	const [whole = "0", decimals = "00"] = Math.abs(numeric).toFixed(2).split(".")
+	const signedWhole = numeric < 0 ? `-${whole}` : whole
+	charactersRight(page, font, signedWhole, equalCells(wholeLeft, separatorLeft, 12), bottom, 6.7)
+	characters(page, font, decimals, equalCells(decimalLeft, right, 2), bottom, 6.7, false)
+}
+
+const PAGE_ONE_TIN_CELLS: Cell[] = [
+	...equalCells(220.61, 263.57, 3),
+	...equalCells(277.25, 320.45, 3),
+	...equalCells(334.15, 377.23, 3),
+	...equalCells(390.91, 462.46, 5),
+]
+
+function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
+	const computed = calculateBir2551Q(data)
+
+	check(page, font, data.periodType === "calendar", 85.08, 98.52, 125.04)
+	check(page, font, data.periodType === "fiscal", 157.44, 170.76, 125.04)
+	characters(
+		page,
+		font,
+		`${data.yearEndedMonth}${data.yearEndedYear}`,
+		equalCells(136.58, 221.21, 6),
+		137.18
+	)
+	const quarterBoxes: Record<Bir2551QFormData["quarter"], Cell> = {
+		first: [244.44, 257.76],
+		second: [286.68, 300.12],
+		third: [329.16, 342.48],
+		fourth: [371.16, 384.6],
+	}
+	for (const [quarter, [left, right]] of Object.entries(quarterBoxes)) {
+		check(page, font, data.quarter === quarter, left, right, 138.36)
+	}
+	check(page, font, data.amendedReturn === "yes", 425.64, 439.08, 139.2)
+	check(page, font, data.amendedReturn === "no", 467.4, 480.84, 139.8)
+	characters(page, font, data.numberOfSheets, equalCells(505.3, 561.46, 4), 144.62)
+
+	characters(page, font, data.taxpayerTin, PAGE_ONE_TIN_CELLS, 177.86)
+	characters(page, font, data.rdoCode, equalCells(547.18, 589.42, 3), 177.86)
+	text(page, font, data.taxpayerName, 28.44, 556.3, 207.5, 7.2)
+	text(page, font, data.registeredAddress, 28.44, 430, 254.42, 6.8)
+	characters(page, font, data.zipCode, equalCells(532.9, 589.42, 4), 254.42)
+	characterGrid(page, font, data.contactNumber, 23.76, 192.14, 12, 284.21)
+	characterGrid(page, font, data.emailAddress, 192.62, 589.41, 28, 284.21, 6.1)
+	check(page, font, data.taxRelief === "yes", 191.88, 205.32, 299.28)
+	check(page, font, data.taxRelief === "no", 235.08, 248.4, 299.52)
+	text(page, font, data.taxReliefDetails, 362.47, 226.95, 303.05, 6.2)
+	check(page, font, data.incomeTaxRate === "graduated", 181.2, 194.52, 339.96)
+	check(page, font, data.incomeTaxRate === "eightPercent", 348.48, 361.92, 340.2)
+
+	const payableRows = [
+		computed.totalTaxDue,
+		amountValue(data.creditablePercentageTaxWithheld),
+		amountValue(data.taxPaidPreviously),
+		amountValue(data.otherTaxCreditAmount),
+		computed.totalTaxCredits,
+		computed.taxStillPayable,
+		amountValue(data.surcharge),
+		amountValue(data.interest),
+		amountValue(data.compromise),
+		computed.totalPenalties,
+		computed.totalAmountPayable,
+	]
+	const payableBottoms = [
+		379.85, 409.49, 427.85, 446.09, 464.35, 482.59, 512.23, 530.47, 548.71, 566.95, 585.67,
+	]
+	text(page, font, data.otherTaxCreditDescription, 224.09, 151.22, 446.09, 5.3)
+	payableRows.forEach((value, index) =>
+		moneyGrid(page, font, value, 376.51, 547.66, 561.46, 589.42, payableBottoms[index]!)
+	)
+
+	check(page, font, data.overpaymentOption === "refund", 198, 211.32, 599.16)
+	check(page, font, data.overpaymentOption === "taxCreditCertificate", 296.4, 309.84, 599.04)
+	text(
+		page,
+		font,
+		`${data.individualSignatory.name} / ${data.individualSignatory.title} / ${data.individualSignatory.tin}`,
+		24.6,
+		282.05,
+		672.82,
+		5.2,
+		"center"
+	)
+	text(
+		page,
+		font,
+		`${data.nonIndividualSignatory.name} / ${data.nonIndividualSignatory.title} / ${data.nonIndividualSignatory.tin}`,
+		307.25,
+		282.17,
+		672.82,
+		5.2,
+		"center"
+	)
+	text(page, font, data.taxAgentAccreditationNo, 135.62, 118.83, 718.66, 5.5)
+	text(page, font, dateText(data.accreditationDateIssued), 321.41, 102.62, 718.66, 5.5, "center")
+	text(page, font, dateText(data.accreditationDateExpiry), 483.33, 106.09, 718.66, 5.5, "center")
+
+	const paymentBottoms = [768.58, 786.82, 805.06, 835.56]
+	data.paymentRows.slice(0, 4).forEach((row, index) => {
+		const bottom = paymentBottoms[index]!
+		if (index === 3) text(page, font, row.particulars, 36.48, 87.74, 817.32, 5.1)
+		text(page, font, row.draweeBank, 124.7, 62.76, bottom, 5.2)
+		text(page, font, row.number, 187.94, 88.34, bottom, 5.2)
+		text(page, font, dateText(row.date), 276.77, 101.66, bottom, 5.2, "center")
+		moneyGrid(page, font, row.amount, 378.91, 548.86, 562.54, 589.53, bottom)
+	})
+	text(page, font, data.machineValidationDetails, 24.6, 354.31, 900, 5.4)
+	text(page, font, data.receivingOfficeDetails, 378.91, 210.62, 900, 5.2)
+}
+
+function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
+	characters(page, font, data.taxpayerTin, equalCells(23.76, 221.33, 14), 129.5)
+	characterGrid(page, font, data.taxpayerName, 221.81, 589.42, 26, 129.5, 6.2)
+
+	const rowBottoms = [180.26, 198.5, 216.74, 234.98, 253.22, 271.49]
+	data.scheduleRows.slice(0, 6).forEach((row, index) => {
+		const bottom = rowBottoms[index]!
+		text(page, font, row.atc, 36.96, 71.42, bottom, 6.6, "center")
+		moneyGrid(page, font, row.taxableAmount, 108.38, 278.45, 292.13, 320.44, bottom)
+		text(page, font, row.taxRate, 321.05, 28.34, bottom, 6.6, "center")
+		moneyGrid(page, font, row.taxDue, 363.55, 533.74, 547.3, 576.1, bottom)
+	})
+	moneyGrid(page, font, calculateBir2551Q(data).totalTaxDue, 363.55, 533.74, 547.3, 576.1, 289.73)
+}
+
+export async function buildFilledBir2551Q(data: Bir2551QFormData, templateBytes?: ArrayBuffer) {
+	let sourceBytes: ArrayBuffer
+	if (templateBytes) sourceBytes = templateBytes
+	else {
+		sourceBytes = await fetch(BIR_2551Q_TEMPLATE_URL).then(response => {
+			if (!response.ok) throw new Error("The BIR Form 2551Q template could not be loaded.")
+			return response.arrayBuffer()
+		})
+	}
+	const source = await PDFDocument.load(sourceBytes)
+	const output = await PDFDocument.create()
+	output.registerFontkit(fontkit)
+	const embeddedPages = await output.embedPdf(sourceBytes, source.getPageIndices())
+	for (const embeddedPage of embeddedPages) {
+		const page = output.addPage([embeddedPage.width, embeddedPage.height])
+		page.drawPage(embeddedPage)
+	}
+	if (output.getPageCount() !== 2) {
+		throw new Error("The BIR Form 2551Q template must have two pages.")
+	}
+	const font = await output.embedFont(await loadOverlayFont(), { subset: true })
+	drawPageOne(output.getPage(0), font, data)
+	drawPageTwo(output.getPage(1), font, data)
+	output.setTitle("BIR Form No. 2551Q - Quarterly Percentage Tax Return")
+	output.setSubject("Filled January 2018 ENCS BIR Form 2551Q")
+	output.setCreator("Quanby Accounting")
+	return output.save()
+}
+
+export function pdf2551QDataUrlFromBytes(bytes: Uint8Array) {
+	const chunks: string[] = []
+	for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+		chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 0x8000)))
+	}
+	return `data:application/pdf;base64,${btoa(chunks.join(""))}`
+}
+
+export function pdf2551QBlobFromBytes(bytes: Uint8Array) {
+	const buffer = new ArrayBuffer(bytes.byteLength)
+	new Uint8Array(buffer).set(bytes)
+	return new Blob([buffer], { type: "application/pdf" })
+}
