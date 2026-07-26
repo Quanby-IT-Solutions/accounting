@@ -370,7 +370,10 @@ function filterFormRecords<
 	})
 }
 
-type SharedBirFormSlug = Exclude<BirFormSlug, "1702-ex" | "1702-mx" | "1702-rt" | "2000-dst">
+type SharedBirFormSlug = Exclude<
+	BirFormSlug,
+	"1702-ex" | "1702-mx" | "1702-rt" | "2000-dst" | "2550q"
+>
 
 export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug }) {
 	const formMeta = getBirFormCatalogEntry(formSlug)

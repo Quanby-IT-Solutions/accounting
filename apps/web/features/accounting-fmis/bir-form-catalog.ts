@@ -162,6 +162,15 @@ export const BIR_FORM_CATALOG = [
 			"Prepare the monthly declaration and remittance schedules for documentary stamp tax.",
 		revision: "January 2018",
 	},
+	{
+		slug: "2550q",
+		formNo: "2550Q",
+		shortTitle: "Quarterly Value-Added Tax Return",
+		title: "BIR Form No. 2550Q - Quarterly Value-Added Tax Return",
+		description:
+			"Prepare the quarterly VAT return, tax payable computation, and supporting VAT schedules.",
+		revision: "April 2024",
+	},
 ] as const
 
 export type BirFormSlug = (typeof BIR_FORM_CATALOG)[number]["slug"]

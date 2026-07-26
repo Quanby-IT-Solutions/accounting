@@ -86,6 +86,7 @@ import { createBir1702MxSeedRecords } from "./seed-data/bir-1702-mx.js"
 import { createBir1702RtSeedRecords } from "./seed-data/bir-1702-rt.js"
 import { createBir1702QSeedRecords } from "./seed-data/bir-1702q.js"
 import { createBir2000DstSeedRecords } from "./seed-data/bir-2000-dst.js"
+import { createBir2550QSeedRecords } from "./seed-data/bir-2550q.js"
 
 config()
 
@@ -2560,6 +2561,15 @@ async function bootstrap() {
 
 	await db.insert(birFormRecords).values(
 		createBir2000DstSeedRecords({
+			companyId: company.id,
+			branchId: branchId("HO"),
+			userId: superAdminId,
+			now,
+		})
+	)
+
+	await db.insert(birFormRecords).values(
+		createBir2550QSeedRecords({
 			companyId: company.id,
 			branchId: branchId("HO"),
 			userId: superAdminId,
