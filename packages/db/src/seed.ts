@@ -82,6 +82,7 @@ import {
 	zReadings,
 } from "./schema.js"
 import { createBir1702ExSeedRecords } from "./seed-data/bir-1702-ex.js"
+import { createBir1702MxSeedRecords } from "./seed-data/bir-1702-mx.js"
 import { createBir1702RtSeedRecords } from "./seed-data/bir-1702-rt.js"
 import { createBir1702QSeedRecords } from "./seed-data/bir-1702q.js"
 
@@ -2540,6 +2541,15 @@ async function bootstrap() {
 
 	await db.insert(birFormRecords).values(
 		createBir1702RtSeedRecords({
+			companyId: company.id,
+			branchId: branchId("HO"),
+			userId: superAdminId,
+			now,
+		})
+	)
+
+	await db.insert(birFormRecords).values(
+		createBir1702MxSeedRecords({
 			companyId: company.id,
 			branchId: branchId("HO"),
 			userId: superAdminId,

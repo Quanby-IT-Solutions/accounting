@@ -144,6 +144,15 @@ export const BIR_FORM_CATALOG = [
 			"Prepare an annual income tax return for corporations, partnerships, and other non-individual taxpayers subject only to the regular income tax rate.",
 		revision: "January 2018",
 	},
+	{
+		slug: "1702-mx",
+		formNo: "1702-MX",
+		shortTitle: "Annual Mixed Income Tax Return",
+		title: "BIR Form No. 1702-MX - Annual Income Tax Return",
+		description:
+			"Prepare an annual income tax return for corporations, partnerships, and other non-individual taxpayers with mixed income subject to multiple, special, or preferential tax rates.",
+		revision: "January 2018",
+	},
 ] as const
 
 export type BirFormSlug = (typeof BIR_FORM_CATALOG)[number]["slug"]
