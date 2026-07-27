@@ -276,6 +276,38 @@ test("downloads a populated two-page PDF using the supplied 1601-C template", as
 		expect(compactText).toContain(expected)
 	}
 	const { stdout: bboxOutput } = await execFileAsync("pdftotext", ["-bbox", filePath!, "-"])
+	const positionedWords = [
+		...bboxOutput.matchAll(
+			/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]+)<\/word>/g
+		),
+	].map(match => ({
+		xMin: Number(match[1]),
+		yMin: Number(match[2]),
+		xMax: Number(match[3]),
+		yMax: Number(match[4]),
+		text: match[5],
+	}))
+	for (const [digit, expectedCenter] of [
+		["0", (447.31 + 461.25) / 2],
+		["2", (461.26 + 475.3) / 2],
+	] as const) {
+		const sheetDigit = positionedWords.find(
+			word =>
+				word.text === digit &&
+				word.yMin > 117 &&
+				word.yMax < 128 &&
+				Math.abs((word.xMin + word.xMax) / 2 - expectedCenter) < 0.2
+		)
+		expect(sheetDigit, `sheet-count digit ${digit} should be centered in item 4`).toBeTruthy()
+	}
+
+	const overlaidAtc = positionedWords.find(
+		word => word.text === "WW010" && word.yMin > 117 && word.yMax < 128
+	)
+	expect(overlaidAtc, "the editable ATC should be drawn once inside item 5").toBeTruthy()
+	expect(overlaidAtc!.xMin).toBeGreaterThanOrEqual(538)
+	expect(overlaidAtc!.xMax).toBeLessThanOrEqual(581)
+
 	const amountDigits = [
 		...bboxOutput.matchAll(
 			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="[^"]+" yMax="([^"]+)">(\d)<\/word>/g

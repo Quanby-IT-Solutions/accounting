@@ -21,6 +21,7 @@ export const BIR_1601_C_TEMPLATE_URL = "/bir-forms/1601C-final-Jan-2018-with-DPA
 const PDF_PAGE_HEIGHT = 936
 const FIELD_BOTTOM_GAP = 2.5
 const MARKER_GRAY = rgb(166 / 255, 166 / 255, 166 / 255)
+const FIELD_WHITE = rgb(1, 1, 1)
 
 type CharacterCell = readonly [left: number, right: number]
 type TextPlacement = {
@@ -170,16 +171,16 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 
 	drawCharactersInCells(page, font, monthDigits(data.month), equalCells(32.28, 132.02, 6), 127.22)
 	page.drawRectangle({
-		x: 537.5,
-		y: PDF_PAGE_HEIGHT - 124.5,
-		width: 40,
-		height: 11.5,
-		color: MARKER_GRAY,
+		x: 534.7,
+		y: PDF_PAGE_HEIGHT - 126.7,
+		width: 45.48,
+		height: 17.9,
+		color: FIELD_WHITE,
 		borderWidth: 0,
 	})
 	drawPlacedText(page, font, data.taxTypeCode || "WW010", {
 		x: 534.46,
-		width: 59.18,
+		width: 45.96,
 		fieldBottom: 127.22,
 		size: 7,
 		align: "center",
@@ -199,12 +200,16 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 	drawCharactersInCells(page, font, data.rdoCode, equalCells(549.34, 593.64, 3), 157.46)
 	drawCharactersInCells(page, font, data.zipCode, equalCells(534.1, 593.64, 4), 226.1)
 
-	drawPlacedText(page, font, data.sheetsAttached, {
-		x: 520.3,
-		width: 73.34,
-		fieldBottom: 128.66,
-		align: "center",
-	})
+	drawCharactersInCells(
+		page,
+		font,
+		data.sheetsAttached.replace(/\D/g, "").padStart(2, "0"),
+		[
+			[447.31, 461.25],
+			[461.26, 475.3],
+		],
+		127.22
+	)
 	drawPdfCharacterRows(
 		page,
 		font,

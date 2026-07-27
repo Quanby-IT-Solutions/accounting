@@ -285,14 +285,14 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 		page,
 		font,
 		data.spouseContactNumber,
-		[{ left: 13.58, right: 156.02, columns: 10, fieldBottom: 440.69 }],
+		[{ left: 98.54, right: 256.61, columns: 11, fieldBottom: 440.69 }],
 		{ size: 7 }
 	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.spouseCitizenship,
-		[{ left: 156.02, right: 242.09, columns: 6, fieldBottom: 440.69 }],
+		[{ left: 328.27, right: 595.8, columns: 18, fieldBottom: 440.69 }],
 		{ size: 7 }
 	)
 	drawCheck(page, font, data.spouseClaimsForeignTaxCredits === "yes", 157.8, 170.76, 454.32)
@@ -301,7 +301,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 		page,
 		font,
 		data.spouseForeignTaxNumber,
-		[{ left: 242.09, right: 596.38, columns: 24, fieldBottom: 462.07 }],
+		[{ left: 343.63, right: 596.4, columns: 17, fieldBottom: 462.07 }],
 		{ size: 7 }
 	)
 

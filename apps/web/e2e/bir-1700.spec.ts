@@ -237,6 +237,29 @@ test("downloads a populated two-page PDF using the supplied BIR 1700 template", 
 		text: match[4],
 		y: Number(match[2]),
 	}))
+
+	for (const [label, text, left, right, columns, minY, maxY] of [
+		["spouse contact number", "09179876543", 98.54, 256.61, 11, 427, 440],
+		["spouse citizenship", "FILIPINO", 328.27, 595.8, 18, 427, 440],
+		["spouse foreign tax number", "FTN-PH-1700-002", 343.63, 596.4, 17, 449, 462],
+	] as const) {
+		const cellWidth = (right - left) / columns
+		for (const [index, character] of [...text].entries()) {
+			if (character === " ") continue
+			const expectedCenter = left + cellWidth * (index + 0.5)
+			expect(
+				taxpayerNameCharacters.some(
+					word =>
+						word.text === character &&
+						word.y > minY &&
+						word.y < maxY &&
+						Math.abs(word.center - expectedCenter) < 0.35
+				),
+				`${label} character ${index + 1} should be centered in its printed cell`
+			).toBe(true)
+		}
+	}
+
 	const taxpayerNameCellWidth = (596.38 - 13.58) / 40
 	for (const [index, character] of [..."JUAN QUANBY DELA CRUZ"].entries()) {
 		if (character === " ") continue
