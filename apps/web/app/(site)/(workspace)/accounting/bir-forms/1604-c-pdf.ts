@@ -9,7 +9,7 @@ import {
 	formatMoney,
 	type Bir1604CFormData,
 } from "./1604-c-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfAmountCells, drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1604_C_TEMPLATE_URL = "/bir-forms/1604-C-Jan-2018-Final.pdf"
 
@@ -118,12 +118,6 @@ function amountText(value: string | number) {
 	if (typeof value === "number") return formatMoney(value)
 	const parsed = Number(value.replaceAll(",", ""))
 	return value.trim() && Number.isFinite(parsed) ? formatMoney(parsed) : ""
-}
-
-function amountParts(value: string | number) {
-	const formatted = amountText(value)
-	const [integer = "", cents = ""] = formatted.split(".")
-	return { integer, cents }
 }
 
 function drawAmount(
@@ -262,23 +256,19 @@ function drawPage(page: PDFPage, font: PDFFont, data: Bir1604CFormData) {
 	)
 
 	coverMarker(page, 327.41, 347.45, 350.35, 14.52)
-	const overRemittance = amountParts(data.overRemittanceAmount)
-	drawPlacedText(page, font, overRemittance.integer, {
-		x: 182.66,
-		width: 167.69,
-		fieldBottom: 347.45,
-		size: 7,
-		align: "right",
-	})
-	drawCharactersInCells(
+	drawPdfAmountCells(
 		page,
 		font,
-		overRemittance.cents,
-		[
-			[365.35, 379.03],
-			[379.51, 392.59],
-		],
-		347.45
+		data.overRemittanceAmount,
+		{
+			wholeLeft: 182.66,
+			separatorLeft: 350.35,
+			decimalLeft: 365.35,
+			right: 392.59,
+			wholeColumns: 12,
+			fieldBottom: 347.45,
+		},
+		{ size: 7 }
 	)
 	drawCharactersInCells(page, font, data.firstCreditingMonth, equalCells(561.94, 591.22, 2), 347.45)
 

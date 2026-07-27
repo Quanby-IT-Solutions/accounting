@@ -12,12 +12,11 @@ import {
 	calculateReconciliation,
 	calculateSummary,
 	calculateTaxRelief,
-	formatWhole,
 	ORDINARY_DEDUCTION_LABELS,
 	type Bir1701FormData,
 	type Party,
 } from "./1701-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfWholeAmountCells } from "./pdf-character-cells"
 
 export const BIR_1701_TEMPLATE_URL = "/bir-forms/1701-Jan-2018-final-with-rates.pdf"
 
@@ -163,7 +162,18 @@ function money(
 	bottom: number,
 	size = 7
 ) {
-	text(page, font, formatWhole(value), x, width, bottom, size, "right")
+	drawPdfWholeAmountCells(
+		page,
+		font,
+		value,
+		{
+			left: x,
+			right: x + width,
+			columns: Math.max(1, Math.round(width / 15.2)),
+			fieldBottom: bottom,
+		},
+		{ size, bottomGap: BOTTOM_GAP }
+	)
 }
 
 const TAXPAYER_X = 321.5

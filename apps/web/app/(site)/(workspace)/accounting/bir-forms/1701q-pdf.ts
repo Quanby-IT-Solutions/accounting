@@ -4,11 +4,10 @@ import {
 	amountValue,
 	calculateAggregatePayable,
 	calculatePartyTax,
-	formatWhole,
 	type Bir1701QFormData,
 	type Party,
 } from "./1701q-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfWholeAmountCells } from "./pdf-character-cells"
 
 export const BIR_1701Q_TEMPLATE_URL = "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf"
 
@@ -126,7 +125,18 @@ function amount(
 	width: number,
 	bottom: number
 ) {
-	text(page, font, formatWhole(value), x, width, bottom, 7, "right")
+	drawPdfWholeAmountCells(
+		page,
+		font,
+		value,
+		{
+			left: x,
+			right: x + width,
+			columns: Math.max(1, Math.round(width / 15.2)),
+			fieldBottom: bottom,
+		},
+		{ size: 7, bottomGap: BOTTOM_GAP }
+	)
 }
 
 function dateText(value: string) {

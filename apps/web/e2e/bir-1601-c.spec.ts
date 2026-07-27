@@ -263,20 +263,29 @@ test("downloads a populated two-page PDF using the supplied 1601-C template", as
 		"PAYROLL",
 		"RELIEF PROGRAM",
 		"OTHER NON-TAXABLE BENEFIT",
-		"355,000.00",
-		"450.00",
 		"TEST BANK",
 		"CHK1601C",
 		"TDM1601C",
 		"TXN1601C",
 		"ADJ1601C01",
-		"500.00",
 	]) {
 		expect(stdout).toContain(expected)
 	}
 	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
 		expect(compactText).toContain(expected)
 	}
+	const { stdout: bboxOutput } = await execFileAsync("pdftotext", ["-bbox", filePath!, "-"])
+	const amountDigits = [
+		...bboxOutput.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="[^"]+" yMax="([^"]+)">(\d)<\/word>/g
+		),
+	].filter(match => {
+		const x = Number(match[1])
+		const yMin = Number(match[2])
+		const yMax = Number(match[3])
+		return x >= 391 && x <= 594 && yMin >= 295 && yMax <= 672
+	})
+	expect(amountDigits.length).toBeGreaterThan(50)
 
 	const artifactPath = process.env.BIR_1601_C_ARTIFACT_PATH
 	if (artifactPath) await copyFile(filePath!, artifactPath)

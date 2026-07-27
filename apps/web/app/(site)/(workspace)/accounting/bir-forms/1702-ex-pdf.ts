@@ -3,10 +3,10 @@ import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 import {
 	amountValue,
 	calculateBir1702Ex,
-	formatWhole,
 	ORDINARY_DEDUCTION_FIELDS,
 	type Bir1702ExFormData,
 } from "./1702-ex-model"
+import { drawPdfWholeAmountCells } from "./pdf-character-cells"
 
 export const BIR_1702_EX_TEMPLATE_URL = "/bir-forms/1702-EX-Jan-2018-ENCS-v2.pdf"
 
@@ -149,7 +149,18 @@ export function amount(
 	width: number,
 	bottom: number
 ) {
-	text(page, font, formatWhole(value), x, width, bottom, 7.2, "right")
+	drawPdfWholeAmountCells(
+		page,
+		font,
+		value,
+		{
+			left: x,
+			right: x + width,
+			columns: Math.max(1, Math.round(width / 15.2)),
+			fieldBottom: bottom,
+		},
+		{ size: 7.2, bottomGap: BOTTOM_GAP }
+	)
 }
 
 export function dateText(value: string) {

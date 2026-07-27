@@ -4,11 +4,10 @@ import {
 	calculateAggregatePayable,
 	calculatePartyTax,
 	calculateScheduleTotals,
-	formatWhole,
 	type Bir1700FormData,
 	type ComputedPartyTax,
 } from "./1700-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfWholeAmountCells } from "./pdf-character-cells"
 
 export const BIR_1700_TEMPLATE_URL = "/bir-forms/1700-Jan-2018-ENCS-v6.pdf"
 
@@ -133,10 +132,6 @@ function dateText(value: string) {
 	return match ? `${match[2]}/${match[3]}/${match[1]}` : value
 }
 
-function amountText(value: number) {
-	return formatWhole(value)
-}
-
 function drawAmount(
 	page: PDFPage,
 	font: PDFFont,
@@ -146,13 +141,18 @@ function drawAmount(
 	fieldBottom: number,
 	size = 6.5
 ) {
-	drawPlacedText(page, font, amountText(value), {
-		x,
-		width,
-		fieldBottom,
-		size,
-		align: "right",
-	})
+	drawPdfWholeAmountCells(
+		page,
+		font,
+		value,
+		{
+			left: x,
+			right: x + width,
+			columns: Math.max(1, Math.round(width / 13.55)),
+			fieldBottom,
+		},
+		{ size, bottomGap: FIELD_BOTTOM_GAP }
+	)
 }
 
 function drawPageOnePartyAmounts(

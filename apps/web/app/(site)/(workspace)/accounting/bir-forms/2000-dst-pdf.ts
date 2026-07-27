@@ -10,12 +10,8 @@ import {
 	text,
 	tinCells,
 } from "./1702-ex-pdf"
-import {
-	amountValue,
-	calculateBir2000Dst,
-	formatMoney,
-	type Bir2000DstFormData,
-} from "./2000-dst-model"
+import { amountValue, calculateBir2000Dst, type Bir2000DstFormData } from "./2000-dst-model"
+import { drawPdfDecimalAmountCells } from "./pdf-character-cells"
 
 export const BIR_2000_DST_TEMPLATE_URL = "/bir-forms/2000-DST-Jan-2018-final.pdf"
 const BIR_2000_DST_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
@@ -112,7 +108,18 @@ function money(
 	bottom: number
 ) {
 	const numeric = typeof value === "number" ? value : amountValue(value)
-	text(page, font, formatMoney(numeric), x, width, bottom, 7.2, "right")
+	drawPdfDecimalAmountCells(
+		page,
+		font,
+		numeric,
+		{
+			left: x,
+			right: x + width,
+			columns: Math.max(4, Math.round(width / 14)),
+			fieldBottom: bottom,
+		},
+		{ size: 7.2, bottomGap: 2.25 }
+	)
 }
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {

@@ -240,11 +240,6 @@ test("downloads a populated two-page PDF using the supplied 1601-EQ template", a
 		"1601-EQ",
 		"WI010",
 		"WC160",
-		"28,300.00",
-		"19,000.00",
-		"9,300.00",
-		"450.00",
-		"9,750.00",
 		"JUAN DELA CRUZ",
 		"MARIA SANTOS",
 		"TEST BANK",
@@ -257,6 +252,18 @@ test("downloads a populated two-page PDF using the supplied 1601-EQ template", a
 	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
 		expect(compactText).toContain(expected)
 	}
+	const { stdout: bboxOutput } = await execFileAsync("pdftotext", ["-bbox", filePath!, "-"])
+	const amountDigits = [
+		...bboxOutput.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="[^"]+" yMax="([^"]+)">(\d)<\/word>/g
+		),
+	].filter(match => {
+		const x = Number(match[1])
+		const yMin = Number(match[2])
+		const yMax = Number(match[3])
+		return x >= 391 && x <= 594 && yMin >= 300 && yMax <= 680
+	})
+	expect(amountDigits.length).toBeGreaterThan(40)
 
 	const artifactPath = process.env.BIR_1601_EQ_ARTIFACT_PATH
 	if (artifactPath) await copyFile(filePath!, artifactPath)

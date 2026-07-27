@@ -8,7 +8,7 @@ import {
 	formatMoney,
 	type Bir0619FFormData,
 } from "./0619-f-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfAmountCells, drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_0619_F_TEMPLATE_URL = "/bir-forms/0619-F-Jan-2018-rev-final.pdf"
 
@@ -135,6 +135,14 @@ const SEGMENTED_CELLS = {
 	taxDebitMemoDate: PAYMENT_DATE_CELLS,
 	othersDate: PAYMENT_DATE_CELLS,
 } as const satisfies Record<string, readonly CharacterCell[]>
+
+const AMOUNT_GRID = {
+	wholeLeft: 392.35,
+	separatorLeft: 550.66,
+	decimalLeft: 564.58,
+	right: 593.16,
+	wholeColumns: 11,
+} as const
 
 const CHECK_PLACEMENTS = {
 	amendedYes: [321.9, 669.5],
@@ -263,11 +271,6 @@ function eraseTemplateArtifacts(page: PDFPage, gray: Color) {
 	for (const marker of TEMPLATE_MARKERS) coverRect(page, marker, gray)
 }
 
-function formatAmount(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return value.trim() && Number.isFinite(amount) ? formatMoney(amount) : ""
-}
-
 function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: string) {
 	const words = sanitizePdfText(value.trim()).split(/\s+/)
 	const lines: string[] = []
@@ -349,13 +352,13 @@ export async function buildFilledBir0619F(
 		othersAmount: data.othersAmount,
 	} as const
 	for (const [key, value] of Object.entries(amounts)) {
-		drawPlacedText(
+		const placement = TEXT_PLACEMENTS[key as keyof typeof TEXT_PLACEMENTS]
+		drawPdfAmountCells(
 			page,
 			font,
-			key.startsWith("total") || key === "atcTotal" || key === "netRemittance"
-				? value
-				: formatAmount(value),
-			TEXT_PLACEMENTS[key as keyof typeof TEXT_PLACEMENTS]
+			value,
+			{ ...AMOUNT_GRID, fieldBottom: placement.fieldBottom },
+			{ size: "size" in placement ? placement.size : 8 }
 		)
 	}
 

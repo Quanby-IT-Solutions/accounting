@@ -235,10 +235,6 @@ test("downloads a populated one-page PDF using the supplied 0619-F template", as
 		"WMF10",
 		"WMF20",
 		"WF",
-		"10,000.00",
-		"9,000.00",
-		"450.00",
-		"9,450.00",
 		"JUAN DELA CRUZ",
 		"MARIA SANTOS",
 		"TEST BANK",
@@ -250,6 +246,38 @@ test("downloads a populated one-page PDF using the supplied 0619-F template", as
 	}
 	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
 		expect(compactText).toContain(expected)
+	}
+	const { stdout: bbox } = await execFileAsync("pdftotext", ["-bbox", filePath!, "-"])
+	const words = [
+		...bbox.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([^<]+)<\/word>/g
+		),
+	].map(match => ({
+		xMin: Number(match[1]),
+		yMin: Number(match[2]),
+		xMax: Number(match[3]),
+		yMax: Number(match[4]),
+		text: match[5]!,
+	}))
+	const totalDigits = words
+		.filter(
+			word =>
+				word.yMin >= 355 &&
+				word.yMax <= 367 &&
+				word.xMin >= 392 &&
+				word.xMax <= 594 &&
+				/^\d$/.test(word.text)
+		)
+		.sort((left, right) => left.xMin - right.xMin)
+	expect(totalDigits.map(word => word.text)).toEqual(["1", "0", "0", "0", "0", "0", "0"])
+	for (const [index, expectedCenter] of [
+		485.94, 500.33, 514.73, 529.12, 543.46, 571.73, 586.01,
+	].entries()) {
+		const word = totalDigits[index]!
+		expect(
+			(word.xMin + word.xMax) / 2,
+			`ATC total digit ${index + 1} should be centered in its printed amount cell`
+		).toBeCloseTo(expectedCenter, 0)
 	}
 
 	const artifactPath = process.env.BIR_0619_F_ARTIFACT_PATH

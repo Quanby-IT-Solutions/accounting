@@ -14,7 +14,7 @@ import {
 	formatMoney,
 	type Bir1601CFormData,
 } from "./1601-c-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfDecimalAmountCells } from "./pdf-character-cells"
 
 export const BIR_1601_C_TEMPLATE_URL = "/bir-forms/1601C-final-Jan-2018-with-DPA.pdf"
 
@@ -128,13 +128,18 @@ function drawAmount(
 	x = 391.03,
 	width = 202.61
 ) {
-	drawPlacedText(page, font, amountText(value), {
-		x,
-		width,
-		fieldBottom,
-		size: 7,
-		align: "right",
-	})
+	drawPdfDecimalAmountCells(
+		page,
+		font,
+		amountText(value),
+		{
+			left: x,
+			right: x + width,
+			columns: Math.round(width / 14.4),
+			fieldBottom,
+		},
+		{ size: 7 }
+	)
 }
 
 function coverMarker(page: PDFPage, top: number, bottom: number, x = 549.1, width = 15.4) {

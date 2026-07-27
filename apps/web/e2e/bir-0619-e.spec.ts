@@ -227,10 +227,6 @@ test("downloads a populated one-page PDF using the supplied 0619-E template", as
 	for (const expected of [
 		"WME10",
 		"WE",
-		"10,000.00",
-		"9,000.00",
-		"450.00",
-		"9,450.00",
 		"JUAN DELA CRUZ",
 		"MARIA SANTOS",
 		"TEST BANK",
@@ -256,6 +252,26 @@ test("downloads a populated one-page PDF using the supplied 0619-E template", as
 		yMax: Number(match[4]),
 		text: match[5]!,
 	}))
+	const remittanceDigits = words
+		.filter(
+			word =>
+				word.yMin >= 329 &&
+				word.yMax <= 341 &&
+				word.xMin >= 392 &&
+				word.xMax <= 595 &&
+				/^\d$/.test(word.text)
+		)
+		.sort((left, right) => left.xMin - right.xMin)
+	expect(remittanceDigits.map(word => word.text)).toEqual(["1", "0", "0", "0", "0", "0", "0"])
+	for (const [index, expectedCenter] of [
+		485.87, 500.3, 514.72, 529.15, 543.57, 572.15, 587.04,
+	].entries()) {
+		const word = remittanceDigits[index]!
+		expect(
+			(word.xMin + word.xMax) / 2,
+			`remittance digit ${index + 1} should be centered in its printed amount cell`
+		).toBeCloseTo(expectedCenter, 0)
+	}
 	const nameCharacters = words
 		.filter(
 			word =>

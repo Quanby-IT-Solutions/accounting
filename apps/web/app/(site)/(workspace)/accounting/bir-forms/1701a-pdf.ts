@@ -4,12 +4,11 @@ import {
 	amountValue,
 	calculateAggregatePayable,
 	calculatePartyTax,
-	formatWhole,
 	type Bir1701AFormData,
 	type ComputedPartyTax,
 	type Party,
 } from "./1701a-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfWholeAmountCells } from "./pdf-character-cells"
 
 export const BIR_1701A_TEMPLATE_URL = "/bir-forms/1701A-Jan-2018-v5-with-rates.pdf"
 
@@ -142,7 +141,18 @@ function amount(
 	width: number,
 	bottom: number
 ) {
-	text(page, font, formatWhole(value), x, width, bottom, 7, "right")
+	drawPdfWholeAmountCells(
+		page,
+		font,
+		value,
+		{
+			left: x,
+			right: x + width,
+			columns: Math.max(1, Math.round(width / 15.2)),
+			fieldBottom: bottom,
+		},
+		{ size: 7, bottomGap: BOTTOM_GAP }
+	)
 }
 
 function drawPageOneAmounts(page: PDFPage, font: PDFFont, computed: ComputedPartyTax, x: number) {

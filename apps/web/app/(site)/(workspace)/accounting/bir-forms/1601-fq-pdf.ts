@@ -12,7 +12,7 @@ import {
 	formatMoney,
 	type Bir1601FQFormData,
 } from "./1601-fq-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfDecimalAmountCells } from "./pdf-character-cells"
 
 export const BIR_1601_FQ_TEMPLATE_URL = "/bir-forms/1601-FQ-2020-final.pdf"
 
@@ -264,13 +264,13 @@ function formatAmount(value: string) {
 }
 
 function drawAmount(page: PDFPage, font: PDFFont, value: string | number, fieldBottom: number) {
-	drawPlacedText(page, font, typeof value === "number" ? formatMoney(value) : formatAmount(value), {
-		x: 391.03,
-		width: 202.61,
-		fieldBottom,
-		size: 7,
-		align: "right",
-	})
+	drawPdfDecimalAmountCells(
+		page,
+		font,
+		typeof value === "number" ? formatMoney(value) : formatAmount(value),
+		{ left: 391.03, right: 593.64, columns: 14, fieldBottom },
+		{ size: 7 }
+	)
 }
 
 function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: string) {
@@ -395,13 +395,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 			size: 7,
 			align: "center",
 		})
-		drawPlacedText(page, font, formatAmount(row.taxBase), {
-			x: 104.54,
-			width: 214.22,
-			fieldBottom,
-			size: 7,
-			align: "right",
-		})
+		drawPdfDecimalAmountCells(
+			page,
+			font,
+			formatAmount(row.taxBase),
+			{ left: 104.54, right: 318.76, columns: 15, fieldBottom },
+			{ size: 7 }
+		)
 		drawPlacedText(page, font, row.taxRate, {
 			x: 319.25,
 			width: 57.38,
@@ -426,15 +426,25 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 	drawAmount(page, font, calculateTotalPenalties(data), TOTAL_ROW_BOTTOMS.totalPenalties)
 	drawAmount(page, font, calculateTotalAmountDue(data), TOTAL_ROW_BOTTOMS.totalAmountDue)
 
-	drawPlacedText(page, font, formatAmount(data.cashAmount), TEXT_PLACEMENTS.cashAmount)
-	drawPlacedText(page, font, formatAmount(data.checkAmount), TEXT_PLACEMENTS.checkAmount)
-	drawPlacedText(
-		page,
-		font,
-		formatAmount(data.taxDebitMemoAmount),
-		TEXT_PLACEMENTS.taxDebitMemoAmount
-	)
-	drawPlacedText(page, font, formatAmount(data.othersAmount), TEXT_PLACEMENTS.othersAmount)
+	for (const [value, placement] of [
+		[data.cashAmount, TEXT_PLACEMENTS.cashAmount],
+		[data.checkAmount, TEXT_PLACEMENTS.checkAmount],
+		[data.taxDebitMemoAmount, TEXT_PLACEMENTS.taxDebitMemoAmount],
+		[data.othersAmount, TEXT_PLACEMENTS.othersAmount],
+	] as const) {
+		drawPdfDecimalAmountCells(
+			page,
+			font,
+			formatAmount(value),
+			{
+				left: placement.x,
+				right: placement.x + placement.width,
+				columns: 14,
+				fieldBottom: placement.fieldBottom,
+			},
+			{ size: placement.size }
+		)
+	}
 	for (const [date, bottom] of [
 		[data.cashDate, 802.06],
 		[data.checkDate, 820.32],
