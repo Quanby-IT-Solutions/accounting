@@ -223,11 +223,10 @@ test("downloads a populated one-page PDF using the supplied 0619-E template", as
 	expect(bytes.getPage(0).getSize()).toEqual({ width: 612, height: 792 })
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const compactText = stdout.replace(/\s+/g, "")
 	for (const expected of [
 		"WME10",
 		"WE",
-		"QUANBY TECHNOLOGIES INC.",
-		"ACCOUNTING@QUANBY.COM",
 		"10,000.00",
 		"9,000.00",
 		"450.00",
@@ -240,6 +239,40 @@ test("downloads a populated one-page PDF using the supplied 0619-E template", as
 		"TXN0619E",
 	]) {
 		expect(stdout).toContain(expected)
+	}
+	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
+	}
+
+	const { stdout: bbox } = await execFileAsync("pdftotext", ["-bbox", filePath!, "-"])
+	const words = [
+		...bbox.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([^<]+)<\/word>/g
+		),
+	].map(match => ({
+		xMin: Number(match[1]),
+		yMin: Number(match[2]),
+		xMax: Number(match[3]),
+		yMax: Number(match[4]),
+		text: match[5]!,
+	}))
+	const nameCharacters = words
+		.filter(
+			word =>
+				word.yMin >= 200 &&
+				word.yMax <= 212 &&
+				word.xMin >= 17 &&
+				word.xMax <= 594 &&
+				word.text.length === 1
+		)
+		.sort((left, right) => left.xMin - right.xMin)
+	expect(nameCharacters.slice(0, 6).map(word => word.text)).toEqual(["Q", "U", "A", "N", "B", "Y"])
+	for (const [index, expectedCenter] of [25, 39.4, 53.8, 68.2, 82.6, 97].entries()) {
+		const word = nameCharacters[index]!
+		expect(
+			(word.xMin + word.xMax) / 2,
+			`Withholding Agent's Name character ${index + 1} should be centered in its printed cell`
+		).toBeCloseTo(expectedCenter, 0)
 	}
 
 	const artifactPath = process.env.BIR_0619_E_ARTIFACT_PATH

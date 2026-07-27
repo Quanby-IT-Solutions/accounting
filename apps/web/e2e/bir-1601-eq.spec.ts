@@ -235,10 +235,9 @@ test("downloads a populated two-page PDF using the supplied 1601-EQ template", a
 	expect(pdf.getPage(1).getSize()).toEqual({ width: 612, height: 936 })
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const compactText = stdout.replace(/\s+/g, "")
 	for (const expected of [
 		"1601-EQ",
-		"QUANBY TECHNOLOGIES INC.",
-		"ACCOUNTING@QUANBY.COM",
 		"WI010",
 		"WC160",
 		"28,300.00",
@@ -254,6 +253,9 @@ test("downloads a populated two-page PDF using the supplied 1601-EQ template", a
 		"TXN1601EQ",
 	]) {
 		expect(stdout).toContain(expected)
+	}
+	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
 	}
 
 	const artifactPath = process.env.BIR_1601_EQ_ARTIFACT_PATH

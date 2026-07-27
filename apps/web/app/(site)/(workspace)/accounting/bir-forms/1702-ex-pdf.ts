@@ -195,9 +195,9 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [227.7, 242.4, 257.1, 271.8])
 	characterGrid(page, font, data.registeredAddress, 23.4, 588.8, 38, [296.8, 311.5, 326.1, 340.8])
 	characters(page, font, data.zipCode, equalCells(548.7, 593.5, 4), 340.8)
-	text(page, font, dateText(data.dateOfIncorporation), 184.6, 152.1, 359.8, 7, "center")
-	text(page, font, data.contactNumber, 427.2, 166.3, 359.8, 7, "center")
-	text(page, font, data.emailAddress, 108.7, 484.8, 379.1, 7)
+	characters(page, font, dateText(data.dateOfIncorporation), equalCells(184.6, 336.7, 8), 359.8)
+	characterGrid(page, font, data.contactNumber, 427.2, 593.5, 11, [359.8])
+	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [379.1])
 	check(page, font, data.deductionMethod === "itemized", 124.2, 139.3, 394.2)
 	check(page, font, data.deductionMethod === "osd", 275.8, 290.9, 394.2)
 	text(page, font, data.legalBasisOfExemption, 23.4, 201.5, 431.1, 6.4)
@@ -243,7 +243,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	const computed = calculateBir1702Ex(data)
 	characters(page, font, data.taxpayerTin, equalCells(23.4, 224.9, 14), 186.1)
-	text(page, font, data.registeredName, 235.7, 353.1, 186.1, 7)
+	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [186.1])
 
 	const values = [
 		amountValue(data.sales),
@@ -285,7 +285,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	const computed = calculateBir1702Ex(data)
 	characters(page, font, data.taxpayerTin, equalCells(23.4, 224.9, 14), 129.9)
-	text(page, font, data.registeredName, 235.7, 353.1, 129.9, 7)
+	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [129.9])
 
 	const ordinaryBottoms = [
 		169, 184.9, 200.9, 216.9, 233.8, 249.7, 265.7, 281.7, 298.6, 314.6, 330.5, 346.4, 362.3, 378.3,

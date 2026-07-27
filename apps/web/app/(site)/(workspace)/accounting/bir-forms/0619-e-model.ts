@@ -63,7 +63,7 @@ export function createBlankBir0619EForm(): Bir0619EFormData {
 		tin: "123456789000",
 		rdoCode: "045",
 		withholdingAgentName: "QUANBY TECHNOLOGIES INC.",
-		registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		registeredAddress: "123 TEST STREET, MAKATI CITY",
 		zipCode: "1200",
 		contactNumber: "09171234567",
 		category: "private",

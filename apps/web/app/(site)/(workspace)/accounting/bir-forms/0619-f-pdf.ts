@@ -8,6 +8,7 @@ import {
 	formatMoney,
 	type Bir0619FFormData,
 } from "./0619-f-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_0619_F_TEMPLATE_URL = "/bir-forms/0619-F-Jan-2018-rev-final.pdf"
 
@@ -312,10 +313,6 @@ export async function buildFilledBir0619F(
 
 	const plainText = {
 		taxTypeCode: data.taxTypeCode,
-		withholdingAgentName: data.withholdingAgentName,
-		registeredAddress: data.registeredAddress,
-		contactNumber: data.contactNumber,
-		emailAddress: data.emailAddress,
 		individualSignatoryName: data.individualSignatoryName,
 		individualTitleAndTin: `${data.individualTitle} / TIN ${data.individualTin}`,
 		nonIndividualSignatoryName: data.nonIndividualSignatoryName,
@@ -380,6 +377,37 @@ export async function buildFilledBir0619F(
 	drawCharactersInCells(page, font, data.tin, SEGMENTED_CELLS.tin, 161.3)
 	drawCharactersInCells(page, font, data.rdoCode, SEGMENTED_CELLS.rdoCode, 161.3)
 	drawCharactersInCells(page, font, data.zipCode, SEGMENTED_CELLS.zipCode, 237.27)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 17.78, right: 593.62, columns: 40, fieldBottom: 190.34 }],
+		{ size: 8 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 17.78, right: 593.62, columns: 40, fieldBottom: 218.4 },
+			{ left: 17.78, right: 420.22, columns: 28, fieldBottom: 237.27 },
+		],
+		{ size: 7.25 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.contactNumber,
+		[{ left: 102.89, right: 275.48, columns: 12, fieldBottom: 254.93 }],
+		{ size: 7.5 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.emailAddress,
+		[{ left: 17.78, right: 593.62, columns: 40, fieldBottom: 287.69 }],
+		{ size: 7.5 }
+	)
 	drawCharactersInCells(
 		page,
 		font,

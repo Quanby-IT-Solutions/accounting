@@ -14,6 +14,7 @@ import {
 	type Bir1604FFormData,
 	type QuarterlyRemittanceRow,
 } from "./1604-f-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1604_F_TEMPLATE_URL = "/bir-forms/1604-F-Jan-2018-Final-2.pdf"
 
@@ -211,18 +212,23 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 		163.82
 	)
 	drawCharactersInCells(page, font, data.rdoCode, equalCells(546.1, 590.74, 3), 163.82)
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 15.36,
-		width: 576.82,
-		fieldBottom: 194.06,
-		size: 8,
-	})
-	drawPlacedText(page, font, data.registeredAddress, {
-		x: 15.36,
-		width: 443.47,
-		fieldBottom: 241.58,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 14.8, right: 591.3, columns: 40, fieldBottom: 194.06 }],
+		{ size: 7.5 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 14.8, right: 591.3, columns: 40, fieldBottom: 223.3 },
+			{ left: 14.8, right: 458.83, columns: 31, fieldBottom: 241.58 },
+		],
+		{ size: 7 }
+	)
 	drawCharactersInCells(page, font, data.zipCode, equalCells(531.58, 590.74, 4), 241.58)
 
 	drawCheck(page, font, data.category === "private", 172.08, 185.52, 256.56)
@@ -230,18 +236,20 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 	drawCheck(page, font, data.topWithholdingAgent === "yes", 486.84, 500.28, 256.68)
 	drawCheck(page, font, data.topWithholdingAgent === "no", 545.28, 558.72, 256.92)
 
-	drawPlacedText(page, font, data.contactNumber, {
-		x: 15.36,
-		width: 155.18,
-		fieldBottom: 290.09,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.emailAddress, {
-		x: 170.54,
-		width: 421.64,
-		fieldBottom: 290.09,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.contactNumber,
+		[{ left: 14.8, right: 170.54, columns: 11, fieldBottom: 290.09 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.emailAddress,
+		[{ left: 170.54, right: 591.3, columns: 29, fieldBottom: 290.09 }],
+		{ size: 7 }
+	)
 
 	drawCheck(page, font, data.hasTaxRelief === "yes", 185.64, 199.08, 303.72, 7)
 	drawCheck(page, font, data.hasTaxRelief === "no", 230.16, 243.6, 303.84, 7)
@@ -308,12 +316,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 	drawCharactersInCells(page, font, data.tin, equalCells(21, 225.65, 14), 121.1)
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 225.65,
-		width: 372.19,
-		fieldBottom: 121.1,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 225.65, right: 597.84, columns: 26, fieldBottom: 121.1 }],
+		{ size: 6.5 }
+	)
 
 	for (const [index, row] of data.schedule4.entries()) {
 		const fieldBottom = [199.1, 209.9, 220.82][index]!

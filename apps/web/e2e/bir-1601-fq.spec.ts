@@ -275,6 +275,7 @@ test("downloads a populated two-page PDF using the supplied 1601-FQ template", a
 	expect(bytes.getPage(1).getSize()).toEqual({ width: 612, height: 936 })
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const compactText = stdout.replace(/\s+/g, "")
 	for (const expected of [
 		"1601-FQ",
 		"WMF10",
@@ -282,8 +283,6 @@ test("downloads a populated two-page PDF using the supplied 1601-FQ template", a
 		"US / UNITED",
 		"STATES",
 		"INTEREST INCOME",
-		"QUANBY TECHNOLOGIES INC.",
-		"ACCOUNTING@QUANBY.COM",
 		"22,800.00",
 		"5,400.00",
 		"28,200.00",
@@ -298,6 +297,9 @@ test("downloads a populated two-page PDF using the supplied 1601-FQ template", a
 		"TXN1601FQ",
 	]) {
 		expect(stdout).toContain(expected)
+	}
+	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
 	}
 
 	const artifactPath = process.env.BIR_1601_FQ_ARTIFACT_PATH

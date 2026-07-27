@@ -8,6 +8,7 @@ import {
 	type Bir1700FormData,
 	type ComputedPartyTax,
 } from "./1700-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1700_TEMPLATE_URL = "/bir-forms/1700-Jan-2018-ENCS-v6.pdf"
 
@@ -194,52 +195,61 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 	drawCharactersInCells(page, font, data.taxpayerRdoCode, equalCells(327.41, 370.27, 3), 171.5)
 	drawCheck(page, font, data.taxpayerType === "employee", 432.48, 445.44, 162.6)
 	drawCheck(page, font, data.taxpayerType === "nranetb", 522.84, 535.8, 162.6)
-	drawPlacedText(page, font, data.taxpayerName, {
-		x: 14.28,
-		width: 581.52,
-		fieldBottom: 198.98,
-		size: 8,
-	})
-	drawPlacedText(page, font, data.registeredAddress, {
-		x: 14.28,
-		width: 460.78,
-		fieldBottom: 243.5,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerName,
+		[{ left: 13.58, right: 596.38, columns: 40, fieldBottom: 198.98 }],
+		{ size: 7.5 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 13.58, right: 596.38, columns: 40, fieldBottom: 226.3 },
+			{ left: 13.58, right: 474.85, columns: 32, fieldBottom: 243.5 },
+		],
+		{ size: 7 }
+	)
 	drawCharactersInCells(page, font, data.zipCode, equalCells(535.78, 595.8, 4), 243.5)
-	drawPlacedText(page, font, dateText(data.dateOfBirth), {
-		x: 14.28,
-		width: 111.5,
-		fieldBottom: 271.49,
-		size: 7,
-		align: "center",
-	})
-	drawPlacedText(page, font, data.emailAddress, {
-		x: 125.78,
-		width: 470.02,
-		fieldBottom: 271.49,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.taxpayerCitizenship, {
-		x: 14.28,
-		width: 225.05,
-		fieldBottom: 299.93,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		dateText(data.dateOfBirth).replace(/\D/g, ""),
+		[{ left: 13.58, right: 125.57, columns: 8, fieldBottom: 271.49 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.emailAddress,
+		[{ left: 125.57, right: 596.38, columns: 32, fieldBottom: 271.49 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerCitizenship,
+		[{ left: 13.58, right: 239.2, columns: 16, fieldBottom: 299.93 }],
+		{ size: 7 }
+	)
 	drawCheck(page, font, data.taxpayerClaimsForeignTaxCredits === "yes", 267.65, 280.61, 296.81)
 	drawCheck(page, font, data.taxpayerClaimsForeignTaxCredits === "no", 311.69, 324.65, 296.81)
-	drawPlacedText(page, font, data.taxpayerForeignTaxNumber, {
-		x: 354.67,
-		width: 241.13,
-		fieldBottom: 299.93,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.taxpayerContactNumber, {
-		x: 14.28,
-		width: 184.97,
-		fieldBottom: 332.81,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerForeignTaxNumber,
+		[{ left: 354.46, right: 596.38, columns: 16, fieldBottom: 299.93 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerContactNumber,
+		[{ left: 13.58, right: 199.25, columns: 13, fieldBottom: 332.81 }],
+		{ size: 7 }
+	)
 	drawCheck(page, font, data.civilStatus === "single", 241.61, 254.57, 329.45)
 	drawCheck(page, font, data.civilStatus === "married", 327.17, 340.13, 329.45)
 	drawCheck(page, font, data.civilStatus === "legally-separated", 416.35, 429.31, 329.45)
@@ -257,32 +267,36 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 	drawCharactersInCells(page, font, data.spouseRdoCode, equalCells(327.41, 370.27, 3), 395.69)
 	drawCheck(page, font, data.spouseType === "employee", 432.48, 445.44, 386.64)
 	drawCheck(page, font, data.spouseType === "nranetb", 525, 537.96, 384.6)
-	drawPlacedText(page, font, data.spouseName, {
-		x: 14.28,
-		width: 581.52,
-		fieldBottom: 423.53,
-		size: 8,
-	})
-	drawPlacedText(page, font, data.spouseContactNumber, {
-		x: 14.28,
-		width: 141.74,
-		fieldBottom: 440.69,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.spouseCitizenship, {
-		x: 156.02,
-		width: 86.07,
-		fieldBottom: 440.69,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouseName,
+		[{ left: 13.58, right: 596.38, columns: 40, fieldBottom: 423.53 }],
+		{ size: 7.5 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouseContactNumber,
+		[{ left: 13.58, right: 156.02, columns: 10, fieldBottom: 440.69 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouseCitizenship,
+		[{ left: 156.02, right: 242.09, columns: 6, fieldBottom: 440.69 }],
+		{ size: 7 }
+	)
 	drawCheck(page, font, data.spouseClaimsForeignTaxCredits === "yes", 157.8, 170.76, 454.32)
 	drawCheck(page, font, data.spouseClaimsForeignTaxCredits === "no", 198.84, 211.8, 454.32)
-	drawPlacedText(page, font, data.spouseForeignTaxNumber, {
-		x: 242.09,
-		width: 354.19,
-		fieldBottom: 462.07,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouseForeignTaxNumber,
+		[{ left: 242.09, right: 596.38, columns: 24, fieldBottom: 462.07 }],
+		{ size: 7 }
+	)
 
 	const taxpayer = calculatePartyTax(data, "taxpayer")
 	const spouse = calculatePartyTax(data, "spouse")
@@ -404,12 +418,13 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 		[99.14, 141.26],
 		[155.42, 198.05],
 	])
-	drawPlacedText(page, font, data.taxpayerLastName, {
-		x: 211.01,
-		width: 385.75,
-		fieldBottom: 120.38,
-		size: 8,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerLastName,
+		[{ left: 211.01, right: 596.76, columns: 26, fieldBottom: 120.38 }],
+		{ size: 7 }
+	)
 
 	const taxpayer = calculatePartyTax(data, "taxpayer")
 	const spouse = calculatePartyTax(data, "spouse")

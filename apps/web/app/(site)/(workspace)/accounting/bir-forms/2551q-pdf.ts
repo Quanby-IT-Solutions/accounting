@@ -2,6 +2,7 @@ import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { amountValue, calculateBir2551Q, formatMoney, type Bir2551QFormData } from "./2551q-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_2551Q_TEMPLATE_URL = "/bir-forms/2551Q-Jan-2018-ENCS-final-rev-3.pdf"
 const BIR_2551Q_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
@@ -229,8 +230,23 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 
 	characters(page, font, data.taxpayerTin, PAGE_ONE_TIN_CELLS, 177.86)
 	characters(page, font, data.rdoCode, equalCells(547.18, 589.42, 3), 177.86)
-	text(page, font, data.taxpayerName, 28.44, 556.3, 207.5, 7.2)
-	text(page, font, data.registeredAddress, 28.44, 430, 254.42, 6.8)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerName,
+		[{ left: 23.18, right: 590, columns: 40, fieldBottom: 207.5 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 23.18, right: 590, columns: 40, fieldBottom: 236.2 },
+			{ left: 23.18, right: 447.94, columns: 30, fieldBottom: 254.42 },
+		],
+		{ size: 6.8 }
+	)
 	characters(page, font, data.zipCode, equalCells(532.9, 589.42, 4), 254.42)
 	characterGrid(page, font, data.contactNumber, 23.76, 192.14, 12, 284.21)
 	characterGrid(page, font, data.emailAddress, 192.62, 589.41, 28, 284.21, 6.1)

@@ -198,10 +198,9 @@ test("downloads a populated two-page PDF using the supplied 1604-E template", as
 	}
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const compactText = stdout.replace(/\s+/g, "")
 	for (const expected of [
 		"1604-E",
-		"QUANBY TECHNOLOGIES INC.",
-		"ACCOUNTING@QUANBY.COM",
 		"S1-Q1-1604E",
 		"S2-DEC-1604E",
 		"EXPANDED PAYEE ONE",
@@ -211,6 +210,9 @@ test("downloads a populated two-page PDF using the supplied 1604-E template", as
 		"BIR-ACC-1604E-001",
 	]) {
 		expect(stdout).toContain(expected)
+	}
+	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
 	}
 
 	const { stdout: bboxOutput } = await execFileAsync("pdftotext", ["-bbox-layout", filePath!, "-"])

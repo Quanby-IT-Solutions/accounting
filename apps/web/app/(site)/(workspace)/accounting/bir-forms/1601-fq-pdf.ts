@@ -12,6 +12,7 @@ import {
 	formatMoney,
 	type Bir1601FQFormData,
 } from "./1601-fq-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1601_FQ_TEMPLATE_URL = "/bir-forms/1601-FQ-2020-final.pdf"
 
@@ -295,10 +296,6 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 
 	const plainText = {
 		sheetsAttached: data.sheetsAttached,
-		withholdingAgentName: data.withholdingAgentName,
-		registeredAddress: data.registeredAddress,
-		contactNumber: data.contactNumber,
-		emailAddress: data.emailAddress,
 		taxReliefSpecification: data.taxReliefSpecification,
 		individualSignatoryName: data.individualSignatoryName,
 		individualTitleAndTin: `${data.individualTitle} / TIN ${data.individualTin}`,
@@ -342,6 +339,37 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 	drawCharactersInCells(page, font, data.tin, SEGMENTED_CELLS.tin, 165.98)
 	drawCharactersInCells(page, font, data.rdoCode, SEGMENTED_CELLS.rdoCode, 165.98)
 	drawCharactersInCells(page, font, data.zipCode, SEGMENTED_CELLS.zipCode, 241.94)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 17.78, right: 594.34, columns: 40, fieldBottom: 195.14 }],
+		{ size: 7.5 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 17.78, right: 594.34, columns: 40, fieldBottom: 223.7 },
+			{ left: 17.78, right: 462.64, columns: 31, fieldBottom: 241.94 },
+		],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.contactNumber,
+		[{ left: 103.94, right: 275.84, columns: 12, fieldBottom: 259.7 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.emailAddress,
+		[{ left: 103.94, right: 594.34, columns: 34, fieldBottom: 277.97 }],
+		{ size: 7 }
+	)
 	drawCharactersInCells(
 		page,
 		font,
@@ -420,12 +448,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
 	drawCharactersInCells(page, font, data.tin, SEGMENTED_CELLS.pageTwoTin, 128.3)
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 218.93,
-		width: 374.83,
-		fieldBottom: 128.3,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 218.93, right: 593.76, columns: 26, fieldBottom: 128.3 }],
+		{ size: 6.5 }
+	)
 
 	for (const [index, row] of data.treatyScheduleRows.entries()) {
 		const fieldBottom = SCHEDULE_ROW_BOTTOMS[index]

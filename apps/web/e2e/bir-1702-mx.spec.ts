@@ -94,8 +94,6 @@ test("updates the live preview and downloads a populated four-page static 1702-M
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", path!, "-"])
 	const normalized = stdout.replace(/\s+/g, " ")
 	for (const expected of [
-		"FINAL LIVE PREVIEW MIXED CORPORATION",
-		"ACCOUNTING@QUANBY.COM",
 		"BOARD OF INVESTMENTS",
 		"REGISTERED SOFTWARE EXPORT",
 		"REGULAR NOLCO",
@@ -103,5 +101,9 @@ test("updates the live preview and downloads a populated four-page static 1702-M
 		"NON-DEDUCTIBLE REPRESENTATION EXPENSE",
 	]) {
 		expect(normalized).toContain(expected)
+	}
+	const compactText = stdout.replace(/\s+/g, "")
+	for (const expected of ["FINALLIVEPREVIEWMIXEDCORPORATION", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
 	}
 })

@@ -9,6 +9,7 @@ import {
 	formatMoney,
 	type Bir1604CFormData,
 } from "./1604-c-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1604_C_TEMPLATE_URL = "/bir-forms/1604-C-Jan-2018-Final.pdf"
 
@@ -211,18 +212,23 @@ function drawPage(page: PDFPage, font: PDFFont, data: Bir1604CFormData) {
 	)
 	drawCharactersInCells(page, font, data.rdoCode, equalCells(547.18, 591.22, 3), 171.86)
 
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 23.28,
-		width: 567.94,
-		fieldBottom: 204.38,
-		size: 8,
-	})
-	drawPlacedText(page, font, data.registeredAddress, {
-		x: 23.28,
-		width: 439.66,
-		fieldBottom: 256.58,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 22.8, right: 591.7, columns: 40, fieldBottom: 204.38 }],
+		{ size: 7.5 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 22.8, right: 591.7, columns: 40, fieldBottom: 236.1 },
+			{ left: 22.8, right: 462.94, columns: 31, fieldBottom: 256.58 },
+		],
+		{ size: 7 }
+	)
 	drawCharactersInCells(page, font, data.zipCode, equalCells(531.82, 591.22, 4), 256.58)
 
 	drawCheck(page, font, data.category === "private", 177.48, 190.92, 270.24)
@@ -230,18 +236,20 @@ function drawPage(page: PDFPage, font: PDFFont, data: Bir1604CFormData) {
 	drawCheck(page, font, data.topWithholdingAgent === "yes", 492.96, 506.4, 270.24)
 	drawCheck(page, font, data.topWithholdingAgent === "no", 542.76, 556.2, 270.36)
 
-	drawPlacedText(page, font, data.contactNumber, {
-		x: 23.28,
-		width: 159.38,
-		fieldBottom: 307.37,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.emailAddress, {
-		x: 182.66,
-		width: 408.44,
-		fieldBottom: 307.37,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.contactNumber,
+		[{ left: 22.8, right: 182.66, columns: 11, fieldBottom: 307.37 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.emailAddress,
+		[{ left: 182.66, right: 591.7, columns: 29, fieldBottom: 307.37 }],
+		{ size: 7 }
+	)
 
 	drawCheck(page, font, data.releasedRefunds === "yes", 210.41, 224.21, 326.93, 6)
 	drawCheck(page, font, data.releasedRefunds === "no", 265.85, 279.65, 326.93, 6)

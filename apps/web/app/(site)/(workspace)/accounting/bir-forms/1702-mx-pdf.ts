@@ -42,7 +42,7 @@ const REGIME_COLUMNS = {
 
 function drawHeader(page: PDFPage, font: PDFFont, data: Bir1702MxFormData, bottom: number) {
 	characters(page, font, data.taxpayerTin, equalCells(23.4, 224.9, 14), bottom)
-	text(page, font, data.registeredName, 235.7, 353.1, bottom, 7)
+	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [bottom])
 }
 
 function all(values: Record<Regime, number>) {
@@ -79,9 +79,9 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [225.7, 240.4, 255.1, 269.8])
 	characterGrid(page, font, data.registeredAddress, 23.4, 588.8, 38, [294.8, 309.5, 324.1, 338.8])
 	characters(page, font, data.zipCode, equalCells(548.7, 593.5, 4), 338.8)
-	text(page, font, dateText(data.dateOfIncorporation), 184.6, 152.1, 358.2, 7, "center")
-	text(page, font, data.contactNumber, 427.2, 166.3, 358.2, 7, "center")
-	text(page, font, data.emailAddress, 108.7, 484.8, 377.5, 7)
+	characters(page, font, dateText(data.dateOfIncorporation), equalCells(184.6, 336.7, 8), 358.2)
+	characterGrid(page, font, data.contactNumber, 427.2, 593.5, 11, [358.2])
+	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [377.5])
 	check(page, font, data.deductionMethod === "itemized", 124.2, 139.3, 394)
 	check(page, font, data.deductionMethod === "osd", 275.8, 290.9, 394)
 

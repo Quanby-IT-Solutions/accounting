@@ -22,7 +22,7 @@ export const BIR_1702_RT_TEMPLATE_URL = "/bir-forms/1702-RT-Jan-2018-ENCS-Final-
 
 function drawHeader(page: PDFPage, font: PDFFont, data: Bir1702RtFormData, bottom: number) {
 	characters(page, font, data.taxpayerTin, equalCells(23.4, 224.9, 14), bottom)
-	text(page, font, data.registeredName, 235.7, 353.1, bottom, 7)
+	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [bottom])
 }
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
@@ -42,9 +42,9 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [221.7, 241.1, 260.4, 278.7])
 	characterGrid(page, font, data.registeredAddress, 23.4, 588.8, 38, [290.7, 310.1, 329.6, 348.9])
 	characters(page, font, data.zipCode, equalCells(548.7, 593.5, 4), 348.9)
-	text(page, font, dateText(data.dateOfIncorporation), 184.6, 152.1, 368.3, 7, "center")
-	text(page, font, data.contactNumber, 427.2, 166.3, 368.3, 7, "center")
-	text(page, font, data.emailAddress, 108.7, 484.8, 379.1, 7)
+	characters(page, font, dateText(data.dateOfIncorporation), equalCells(184.6, 336.7, 8), 368.3)
+	characterGrid(page, font, data.contactNumber, 427.2, 593.5, 11, [368.3])
+	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [379.1])
 	check(page, font, data.deductionMethod === "itemized", 124.2, 139.3, 393.4)
 	check(page, font, data.deductionMethod === "osd", 275.8, 290.9, 393.4)
 

@@ -8,6 +8,7 @@ import {
 	type Bir1701QFormData,
 	type Party,
 } from "./1701q-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1701Q_TEMPLATE_URL = "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf"
 
@@ -232,13 +233,52 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	characters(page, font, data.numberOfAttachments, equalCells(566.6, 594.7, 2), 110.8)
 
 	drawPartyBackground(page, font, data, "taxpayer")
-	text(page, font, data.taxpayer.name, 21, 569, 218.5, 7.5)
-	text(page, font, data.taxpayer.registeredAddress, 21, 454, 259.7, 7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayer.name,
+		[{ left: 15.74, right: 595.42, columns: 40, fieldBottom: 218.5 }],
+		{ size: 7.25, bottomGap: 2.25 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayer.registeredAddress,
+		[
+			{ left: 15.74, right: 595.42, columns: 40, fieldBottom: 245.7 },
+			{ left: 15.74, right: 475.57, columns: 32, fieldBottom: 259.7 },
+		],
+		{ size: 7, bottomGap: 2.25 }
+	)
 	characters(page, font, data.taxpayer.zipCode, equalCells(475.8, 594.7, 4), 262.8)
-	text(page, font, dateText(data.taxpayer.dateOfBirth), 21, 101, 290.7, 7, "center")
-	text(page, font, data.taxpayer.emailAddress, 247.2, 222.9, 290.7, 7)
-	text(page, font, data.taxpayer.citizenship, 21, 215.4, 318.2, 7)
-	text(page, font, data.taxpayer.foreignTaxNumber, 247.2, 222.9, 318.2, 7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		dateText(data.taxpayer.dateOfBirth).replace(/\D/g, ""),
+		[{ left: 21, right: 122, columns: 8, fieldBottom: 290.7 }],
+		{ size: 7, bottomGap: 2.25 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayer.emailAddress,
+		[{ left: 247.2, right: 470.1, columns: 15, fieldBottom: 290.7 }],
+		{ size: 6.6, bottomGap: 2.25 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayer.citizenship,
+		[{ left: 21, right: 236.4, columns: 15, fieldBottom: 318.2 }],
+		{ size: 7, bottomGap: 2.25 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayer.foreignTaxNumber,
+		[{ left: 247.2, right: 469.6, columns: 15, fieldBottom: 318.2 }],
+		{ size: 7, bottomGap: 2.25 }
+	)
 	check(page, font, data.taxpayer.claimsForeignTaxCredits === "yes", 504, 517.4, 318.2)
 	check(page, font, data.taxpayer.claimsForeignTaxCredits === "no", 550.2, 563.5, 318.2)
 	check(page, font, data.taxpayer.taxRate === "graduated", 59.9, 73.2, 341.9)
@@ -247,9 +287,27 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	check(page, font, data.taxpayer.deductionMethod === "osd", 358, 371.4, 341.8)
 
 	drawPartyBackground(page, font, data, "spouse")
-	text(page, font, data.spouse.name, 98, 492, 477.1, 7.5)
-	text(page, font, data.spouse.citizenship, 21, 215.2, 504.6, 7)
-	text(page, font, data.spouse.foreignTaxNumber, 247, 222.4, 504.6, 7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouse.name,
+		[{ left: 98, right: 590, columns: 34, fieldBottom: 477.1 }],
+		{ size: 7.25, bottomGap: 2.25 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouse.citizenship,
+		[{ left: 21, right: 236.2, columns: 15, fieldBottom: 504.6 }],
+		{ size: 7, bottomGap: 2.25 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouse.foreignTaxNumber,
+		[{ left: 247, right: 469.4, columns: 15, fieldBottom: 504.6 }],
+		{ size: 7, bottomGap: 2.25 }
+	)
 	check(page, font, data.spouse.claimsForeignTaxCredits === "yes", 504.2, 515.5, 504.6)
 	check(page, font, data.spouse.claimsForeignTaxCredits === "no", 550.7, 562, 504.6)
 	check(page, font, data.spouse.taxRate === "graduated", 60, 73.3, 528.2)
@@ -366,7 +424,13 @@ function drawScheduleAmounts(
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	characters(page, font, data.taxpayer.tin, tinCells(18.8, 202), 98.4, 5.8)
-	text(page, font, data.taxpayer.name, 212.8, 379.2, 98.4, 6.2)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayer.name,
+		[{ left: 212.8, right: 592, columns: 26, fieldBottom: 98.4 }],
+		{ size: 6.2, bottomGap: 2.25 }
+	)
 	text(
 		page,
 		font,

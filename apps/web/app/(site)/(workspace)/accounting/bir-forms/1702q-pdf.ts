@@ -176,10 +176,10 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	characters(page, font, data.taxpayerTin, pageOneTinCells(), 195.4)
 	characters(page, font, data.rdoCode, equalCells(533.7, 578.7, 3), 195.4)
 	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [244])
-	text(page, font, data.registeredAddress, 23.4, 448, 274, 7.2)
+	characterGrid(page, font, data.registeredAddress, 23.4, 471.4, 28, [274, 292.4])
 	characters(page, font, data.zipCode, equalCells(533.7, 593.5, 4), 292.4)
-	text(page, font, data.contactNumber, 23.4, 156, 315.2, 7, "center")
-	text(page, font, data.emailAddress, 190.2, 398.6, 315.2, 7)
+	characterGrid(page, font, data.contactNumber, 23.4, 179.4, 11, [315.2])
+	characterGrid(page, font, data.emailAddress, 190.2, 588.8, 26, [315.2])
 	check(page, font, data.deductionMethod === "itemized", 135.7, 149.2, 338)
 	check(page, font, data.deductionMethod === "osd", 352, 365.4, 338)
 	check(page, font, data.availingTaxRelief === "yes", 178.8, 192.2, 356.3)
@@ -258,7 +258,7 @@ function drawDeclarationColumns(
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	const computed = calculateBir1702Q(data)
 	characters(page, font, data.taxpayerTin, equalCells(23.4, 224.9, 14), 102.1)
-	text(page, font, data.registeredName, 235.7, 353.1, 102.1, 7)
+	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [102.1])
 
 	drawDeclarationColumns(page, font, data.schedule1Exempt, computed.exempt, 230.8, 180.9)
 	drawDeclarationColumns(page, font, data.schedule1Special, computed.special, 412.8, 180.7)

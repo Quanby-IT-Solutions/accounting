@@ -9,6 +9,7 @@ import {
 	formatMoney,
 	type Bir1601EQFormData,
 } from "./1601-eq-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1601_EQ_TEMPLATE_URL = "/bir-forms/1601-EQ-January-2019-ENCS-final.pdf"
 
@@ -181,30 +182,37 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 		fieldBottom: 130.7,
 		align: "center",
 	})
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 18.36,
-		width: 575.28,
-		fieldBottom: 189.74,
-		size: 8,
-	})
-	drawPlacedText(page, font, data.registeredAddress, {
-		x: 18.36,
-		width: 444,
-		fieldBottom: 234.26,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.contactNumber, {
-		x: 103.94,
-		width: 172.35,
-		fieldBottom: 252.02,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.emailAddress, {
-		x: 103.94,
-		width: 489.7,
-		fieldBottom: 271.73,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 17.78, right: 594.34, columns: 40, fieldBottom: 189.74 }],
+		{ size: 7.5 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 17.78, right: 594.34, columns: 40, fieldBottom: 216.6 },
+			{ left: 17.78, right: 462.58, columns: 31, fieldBottom: 234.26 },
+		],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.contactNumber,
+		[{ left: 103.94, right: 276.2, columns: 12, fieldBottom: 252.02 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.emailAddress,
+		[{ left: 103.94, right: 594.34, columns: 34, fieldBottom: 271.73 }],
+		{ size: 7 }
+	)
 
 	drawCheck(page, font, data.quarter === "1", 120.2, 812)
 	drawCheck(page, font, data.quarter === "2", 164.2, 812)
@@ -367,12 +375,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 	drawCharactersInCells(page, font, data.tin, equalCells(23.04, 213.05, 14), 128.42)
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 218.81,
-		width: 374,
-		fieldBottom: 128.42,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 218.81, right: 592.81, columns: 26, fieldBottom: 128.42 }],
+		{ size: 6.5 }
+	)
 }
 
 export async function buildFilledBir1601EQ(

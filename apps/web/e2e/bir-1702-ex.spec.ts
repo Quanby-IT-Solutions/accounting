@@ -112,14 +112,17 @@ test("downloads a static three-page 1702-EX PDF with populated overlays", async 
 	}
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const normalized = stdout.replace(/\s+/g, " ")
 	for (const expected of [
-		"QUANBY COMMUNITY FOUNDATION INC.",
-		"FOUNDATION@QUANBY.COM",
 		"SCHOLARSHIP PROGRAM EXPENSE",
 		"NON-DEDUCTIBLE REPRESENTATION EXPENSE",
 		"MARIA SANTOS",
 		"JUAN DELA CRUZ",
 	]) {
-		expect(stdout.replace(/\s+/g, " ")).toContain(expected)
+		expect(normalized).toContain(expected)
+	}
+	const compactText = stdout.replace(/\s+/g, "")
+	for (const expected of ["QUANBYCOMMUNITYFOUNDATIONINC.", "FOUNDATION@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
 	}
 })

@@ -91,13 +91,15 @@ test("updates the live preview and downloads a populated four-page static PDF", 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", path!, "-"])
 	const normalized = stdout.replace(/\s+/g, " ")
 	for (const expected of [
-		"FINAL LIVE PREVIEW REGULAR CORPORATION",
-		"ACCOUNTING@QUANBY.COM",
 		"AUTHORIZED PRESIDENT",
 		"SCHOLARSHIP PROGRAM EXPENSE",
 		"NON-DEDUCTIBLE REPRESENTATION EXPENSE",
 	]) {
 		expect(normalized).toContain(expected)
+	}
+	const compactText = stdout.replace(/\s+/g, "")
+	for (const expected of ["FINALLIVEPREVIEWREGULARCORPORATION", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
 	}
 
 	const { stdout: bbox } = await execFileAsync("pdftotext", [
@@ -109,12 +111,15 @@ test("updates the live preview and downloads a populated four-page static PDF", 
 		path!,
 		"-",
 	])
-	const emailWord = bbox.match(
-		/<word xMin="[^"]+" yMin="([^"]+)" xMax="[^"]+" yMax="([^"]+)">ACCOUNTING@QUANBY\.COM<\/word>/
-	)
-	expect(emailWord, "the email overlay should be present on page 1").toBeTruthy()
+	const emailCharacters = [
+		...bbox.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([^<])<\/word>/g
+		),
+	]
+		.filter(match => Number(match[2]) > 365 && Number(match[4]) < 380)
+		.sort((a, b) => Number(a[1]) - Number(b[1]))
 	expect(
-		Number(emailWord![2]),
-		"the email overlay must remain inside item 12 instead of overlapping item 13"
-	).toBeLessThan(380)
+		emailCharacters.map(match => match[5]).join(""),
+		"the email overlay should occupy individual cells inside item 12"
+	).toContain("ACCOUNTING@QUANBY.COM")
 })

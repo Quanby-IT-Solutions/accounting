@@ -17,6 +17,7 @@ import {
 	type Bir1701FormData,
 	type Party,
 } from "./1701-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1701_TEMPLATE_URL = "/bir-forms/1701-Jan-2018-final-with-rates.pdf"
 
@@ -228,16 +229,61 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	])
 	characters(page, font, data.taxpayerRdoCode, equalCells(542.5, 595.8, 3), 149)
 	drawReturnChoices(page, font, data)
-	text(page, font, data.taxpayerName, 14.3, 581.5, 223.4, 8)
-	text(page, font, data.registeredAddress, 14.3, 439.7, 263.8, 7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerName,
+		[{ left: 14.88, right: 598.2, columns: 40, fieldBottom: 226.94 }],
+		{ size: 7.5, bottomGap: 2.35 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 14.88, right: 598.2, columns: 40, fieldBottom: 253.18 },
+			{ left: 14.88, right: 447.79, columns: 30, fieldBottom: 263.8 },
+		],
+		{ size: 7, bottomGap: 2.35 }
+	)
 	characters(page, font, data.zipCode, equalCells(527.8, 595.8, 4), 263.8)
-	text(page, font, dateText(data.dateOfBirth), 14.3, 109.5, 289.8, 7, "center")
-	text(page, font, data.emailAddress, 123.8, 472, 289.8, 7)
-	text(page, font, data.taxpayerCitizenship, 14.3, 221, 318.4, 7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		dateText(data.dateOfBirth).replace(/\D/g, ""),
+		[{ left: 14.88, right: 126.62, columns: 8, fieldBottom: 289.8 }],
+		{ size: 7, bottomGap: 2.35 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.emailAddress,
+		[{ left: 126.62, right: 598.2, columns: 32, fieldBottom: 289.8 }],
+		{ size: 7, bottomGap: 2.35 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerCitizenship,
+		[{ left: 14.88, right: 226.49, columns: 15, fieldBottom: 318.4 }],
+		{ size: 7, bottomGap: 2.35 }
+	)
 	check(page, font, data.taxpayerClaimsForeignTaxCredits === "yes", 263.4, 276.4, 315)
 	check(page, font, data.taxpayerClaimsForeignTaxCredits === "no", 304.7, 317.7, 315)
-	text(page, font, data.taxpayerForeignTaxNumber, 350.2, 245.6, 318.4, 7)
-	text(page, font, data.taxpayerContactNumber, 14.3, 178.6, 344.4, 7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerForeignTaxNumber,
+		[{ left: 350.2, right: 598.2, columns: 16, fieldBottom: 318.4 }],
+		{ size: 7, bottomGap: 2.35 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerContactNumber,
+		[{ left: 14.88, right: 192.9, columns: 12, fieldBottom: 344.4 }],
+		{ size: 7, bottomGap: 2.35 }
+	)
 	const civilBoxes = {
 		"single": [240.5, 253.5],
 		"married": [326, 339],
@@ -284,7 +330,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 
 function drawPageHeader(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	tin(page, font, data.taxpayerTin, 92.9)
-	text(page, font, data.taxpayerLastName, 207, 388.8, 92.9, 7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerLastName,
+		[{ left: 207, right: 595.8, columns: 26, fieldBottom: 92.9 }],
+		{ size: 7, bottomGap: 2.35 }
+	)
 }
 
 function drawSpouseChoices(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
@@ -318,12 +370,36 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	])
 	characters(page, font, data.spouseRdoCode, equalCells(542.5, 595.8, 3), 122.4)
 	drawSpouseChoices(page, font, data)
-	text(page, font, data.spouseName, 14.3, 581.5, 191.3, 8)
-	text(page, font, data.spouseContactNumber, 14.3, 221.3, 214, 7)
-	text(page, font, data.spouseCitizenship, 253.6, 342.2, 214, 7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouseName,
+		[{ left: 14.88, right: 598.2, columns: 40, fieldBottom: 191.3 }],
+		{ size: 7.5, bottomGap: 2.35 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouseContactNumber,
+		[{ left: 14.88, right: 235.6, columns: 15, fieldBottom: 214 }],
+		{ size: 7, bottomGap: 2.35 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouseCitizenship,
+		[{ left: 253.6, right: 598.2, columns: 24, fieldBottom: 214 }],
+		{ size: 7, bottomGap: 2.35 }
+	)
 	check(page, font, data.spouseClaimsForeignTaxCredits === "yes", 152.2, 165.2, 223.5)
 	check(page, font, data.spouseClaimsForeignTaxCredits === "no", 194.4, 207.4, 223.5)
-	text(page, font, data.spouseForeignTaxNumber, 335, 260.8, 231.5, 7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.spouseForeignTaxNumber,
+		[{ left: 343.51, right: 598.32, columns: 17, fieldBottom: 231.5 }],
+		{ size: 7, bottomGap: 2.35 }
+	)
 	check(page, font, data.spouseExemptIncome === "yes", 203.8, 216.8, 240)
 	check(page, font, data.spouseExemptIncome === "no", 257.4, 270.4, 240)
 	check(page, font, data.spouseSpecialRateIncome === "yes", 504.8, 517.8, 240)

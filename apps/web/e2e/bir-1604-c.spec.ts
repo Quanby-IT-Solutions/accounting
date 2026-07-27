@@ -211,10 +211,9 @@ test("downloads a populated one-page PDF using the supplied 1604-C template", as
 	expect(pdf.getPage(0).getSize()).toEqual({ width: 612, height: 936 })
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const compactText = stdout.replace(/\s+/g, "")
 	for (const expected of [
 		"1604-C",
-		"QUANBY TECHNOLOGIES INC.",
-		"ACCOUNTING@QUANBY.COM",
 		"JAN-TRA-1604C",
 		"DEC-TRA-1604C",
 		"186,000.00",
@@ -226,6 +225,9 @@ test("downloads a populated one-page PDF using the supplied 1604-C template", as
 		"BIR-ACC-1604C-001",
 	]) {
 		expect(stdout).toContain(expected)
+	}
+	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
 	}
 
 	const { stdout: bboxOutput } = await execFileAsync("pdftotext", ["-bbox-layout", filePath!, "-"])

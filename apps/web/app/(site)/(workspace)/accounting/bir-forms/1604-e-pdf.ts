@@ -11,6 +11,7 @@ import {
 	type Bir1604EFormData,
 	type RemittanceRow,
 } from "./1604-e-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1604_E_TEMPLATE_URL = "/bir-forms/1604E-Jan-2018-ENCS-Final2.pdf"
 
@@ -206,18 +207,23 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 		177.98
 	)
 	drawCharactersInCells(page, font, data.rdoCode, equalCells(547.53, 591.1, 3), 177.98)
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 23.28,
-		width: 568.9,
-		fieldBottom: 210.5,
-		size: 8,
-	})
-	drawPlacedText(page, font, data.registeredAddress, {
-		x: 23.28,
-		width: 438.2,
-		fieldBottom: 262.58,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 22.8, right: 591.7, columns: 40, fieldBottom: 210.5 }],
+		{ size: 7.5 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 22.8, right: 591.7, columns: 40, fieldBottom: 242.1 },
+			{ left: 22.8, right: 461.48, columns: 31, fieldBottom: 262.58 },
+		],
+		{ size: 7 }
+	)
 	drawCharactersInCells(page, font, data.zipCode, equalCells(531.1, 591.1, 4), 262.58)
 
 	drawCheck(page, font, data.category === "private", 177.5, 190.94, 277.2)
@@ -225,18 +231,20 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 	drawCheck(page, font, data.topWithholdingAgent === "yes", 489.1, 502.54, 277.2)
 	drawCheck(page, font, data.topWithholdingAgent === "no", 541.1, 554.54, 277.2)
 
-	drawPlacedText(page, font, data.contactNumber, {
-		x: 23.28,
-		width: 156.14,
-		fieldBottom: 315.65,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.emailAddress, {
-		x: 179.42,
-		width: 412.76,
-		fieldBottom: 315.65,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.contactNumber,
+		[{ left: 22.8, right: 179.42, columns: 11, fieldBottom: 315.65 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.emailAddress,
+		[{ left: 179.42, right: 591.7, columns: 29, fieldBottom: 315.65 }],
+		{ size: 7 }
+	)
 
 	drawRemittanceSchedule(page, font, data.schedule1, [398.33, 413.21, 428.09, 442.97], 462.19, 5.5)
 	drawRemittanceSchedule(
@@ -300,12 +308,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 	drawCharactersInCells(page, font, data.tin, equalCells(23.28, 221.69, 14), 141.98)
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 221.69,
-		width: 370.49,
-		fieldBottom: 141.98,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 221.69, right: 592.18, columns: 26, fieldBottom: 141.98 }],
+		{ size: 6.5 }
+	)
 
 	for (const [index, row] of data.schedule3.entries()) {
 		const fieldBottom = [233.9, 247.34, 260.78][index]!

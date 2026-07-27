@@ -193,10 +193,9 @@ test("downloads a populated static three-page Form 1702Q PDF", async ({ page }) 
 	}
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const compactText = stdout.replace(/\s+/g, "")
 	for (const expected of [
 		"1702Q",
-		"QUANBY TECHNOLOGIES INC.",
-		"ACCOUNTING@QUANBY.COM",
 		"CREATE LAW INCENTIVE",
 		"AUTHORIZED PRESIDENT",
 		"AUTHORIZED TREASURER",
@@ -204,6 +203,9 @@ test("downloads a populated static three-page Form 1702Q PDF", async ({ page }) 
 		"INDUSTRY CREDIT",
 	]) {
 		expect(stdout).toContain(expected)
+	}
+	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
 	}
 
 	const { stdout: bbox } = await execFileAsync("pdftotext", [

@@ -234,11 +234,9 @@ test("downloads a populated two-page PDF using the supplied BIR 1701A template",
 	}
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const compactText = stdout.replace(/\s+/g, "")
 	for (const expected of [
 		"1701A",
-		"JUAN QUANBY DELA CRUZ",
-		"MARIA QUANBY DELA CRUZ",
-		"ACCOUNTING@QUANBY.COM",
 		"AUTHORIZED TAXPAYER",
 		"CONSULTING RETAINER",
 		"PROFESSIONAL SPEAKING FEE",
@@ -247,17 +245,47 @@ test("downloads a populated two-page PDF using the supplied BIR 1701A template",
 	]) {
 		expect(stdout).toContain(expected)
 	}
+	for (const expected of ["JUANQUANBYDELACRUZ", "MARIAQUANBYDELACRUZ", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
+	}
 
-	const { stdout: bboxOutput } = await execFileAsync("pdftotext", ["-bbox-layout", filePath!, "-"])
-	const taxpayerName = [
-		...bboxOutput.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>JUAN<\/word>/g),
-	].find(match => Number(match[2]) > 210 && Number(match[2]) < 240)
-	expect(taxpayerName).toBeTruthy()
-
-	const spouseName = [
-		...bboxOutput.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>MARIA<\/word>/g),
-	].find(match => Number(match[2]) > 780 && Number(match[2]) < 825)
-	expect(spouseName).toBeTruthy()
+	for (const [pageNumber, expectedName, expectedY] of [
+		[1, "JUAN QUANBY DELA CRUZ", 223.31],
+		[2, "MARIA QUANBY DELA CRUZ", 790.71],
+	] as const) {
+		const { stdout: pageBbox } = await execFileAsync("pdftotext", [
+			"-f",
+			String(pageNumber),
+			"-l",
+			String(pageNumber),
+			"-bbox",
+			filePath!,
+			"-",
+		])
+		const words = [
+			...pageBbox.matchAll(
+				/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)"[^>]*>([^<])<\/word>/g
+			),
+		].map(match => ({
+			center: (Number(match[1]) + Number(match[3])) / 2,
+			text: match[4],
+			y: Number(match[2]),
+		}))
+		const cellWidth = (598.3 - 14.9) / 40
+		for (const [index, character] of [...expectedName].entries()) {
+			if (character === " ") continue
+			const expectedCenter = 14.9 + cellWidth * (index + 0.5)
+			expect(
+				words.some(
+					word =>
+						word.text === character &&
+						Math.abs(word.y - expectedY) < 0.2 &&
+						Math.abs(word.center - expectedCenter) < 0.15
+				),
+				`${expectedName} character ${index + 1} should be centered in its printed cell`
+			).toBe(true)
+		}
+	}
 })
 
 test("regenerates the live preview when a field changes", async ({ page }) => {

@@ -14,6 +14,7 @@ import {
 	formatMoney,
 	type Bir1601CFormData,
 } from "./1601-c-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_1601_C_TEMPLATE_URL = "/bir-forms/1601C-final-Jan-2018-with-DPA.pdf"
 
@@ -184,30 +185,37 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 		fieldBottom: 128.66,
 		align: "center",
 	})
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 18.36,
-		width: 575.28,
-		fieldBottom: 184.34,
-		size: 8,
-	})
-	drawPlacedText(page, font, data.registeredAddress, {
-		x: 18.36,
-		width: 444,
-		fieldBottom: 226.1,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.contactNumber, {
-		x: 103.94,
-		width: 172.35,
-		fieldBottom: 244.34,
-		size: 7,
-	})
-	drawPlacedText(page, font, data.emailAddress, {
-		x: 103.94,
-		width: 489.7,
-		fieldBottom: 260.3,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 17.78, right: 594.34, columns: 40, fieldBottom: 184.34 }],
+		{ size: 7.5 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 17.78, right: 594.34, columns: 40, fieldBottom: 210.1 },
+			{ left: 17.78, right: 462.46, columns: 31, fieldBottom: 226.1 },
+		],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.contactNumber,
+		[{ left: 103.94, right: 276.08, columns: 12, fieldBottom: 244.34 }],
+		{ size: 7 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.emailAddress,
+		[{ left: 103.94, right: 594.34, columns: 34, fieldBottom: 260.3 }],
+		{ size: 7 }
+	)
 	drawPlacedText(page, font, data.taxReliefSpecification, {
 		x: 347.59,
 		width: 246.05,
@@ -351,12 +359,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 	drawCharactersInCells(page, font, data.tin, equalCells(23.04, 213.05, 14), 102.14)
-	drawPlacedText(page, font, data.withholdingAgentName, {
-		x: 218.81,
-		width: 374,
-		fieldBottom: 102.14,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.withholdingAgentName,
+		[{ left: 218.81, right: 592.81, columns: 26, fieldBottom: 102.14 }],
+		{ size: 6.5 }
+	)
 
 	const rowBottoms = [182.42, 198.74, 215.06] as const
 	const adjustmentBottoms = [252.98, 269.33, 285.65] as const

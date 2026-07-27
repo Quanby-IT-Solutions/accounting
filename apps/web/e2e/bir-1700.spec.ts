@@ -219,11 +219,9 @@ test("downloads a populated two-page PDF using the supplied BIR 1700 template", 
 	}
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const compactText = stdout.replace(/\s+/g, "")
 	for (const expected of [
 		"1700",
-		"JUAN QUANBY DELA CRUZ",
-		"MARIA QUANBY DELA CRUZ",
-		"ACCOUNTING@QUANBY.COM",
 		"AUTHORIZED TAXPAYER",
 		"EMPLOYER ALPHA CORPORATION",
 		"EMPLOYER DELTA CORPORATION",
@@ -232,12 +230,35 @@ test("downloads a populated two-page PDF using the supplied BIR 1700 template", 
 	]) {
 		expect(stdout).toContain(expected)
 	}
+	for (const expected of ["JUANQUANBYDELACRUZ", "MARIAQUANBYDELACRUZ", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
+	}
 
 	const { stdout: bboxOutput } = await execFileAsync("pdftotext", ["-bbox-layout", filePath!, "-"])
-	const taxpayerName = [
-		...bboxOutput.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>JUAN<\/word>/g),
-	].find(match => Number(match[2]) > 180 && Number(match[2]) < 200)
-	expect(taxpayerName).toBeTruthy()
+	const taxpayerNameCharacters = [
+		...bboxOutput.matchAll(
+			/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)"[^>]*>([^<])<\/word>/g
+		),
+	].map(match => ({
+		center: (Number(match[1]) + Number(match[3])) / 2,
+		text: match[4],
+		y: Number(match[2]),
+	}))
+	const taxpayerNameCellWidth = (596.38 - 13.58) / 40
+	for (const [index, character] of [..."JUAN QUANBY DELA CRUZ"].entries()) {
+		if (character === " ") continue
+		const expectedCenter = 13.58 + taxpayerNameCellWidth * (index + 0.5)
+		expect(
+			taxpayerNameCharacters.some(
+				word =>
+					word.text === character &&
+					word.y > 185 &&
+					word.y < 200 &&
+					Math.abs(word.center - expectedCenter) < 0.15
+			),
+			`taxpayer-name character ${index + 1} should be centered in its printed cell`
+		).toBe(true)
+	}
 
 	const firstEmployer = [
 		...bboxOutput.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>EMPLOYER<\/word>/g),

@@ -230,12 +230,11 @@ test("downloads a populated one-page PDF using the supplied 0619-F template", as
 	expect(bytes.getPage(0).getSize()).toEqual({ width: 612, height: 792 })
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
+	const compactText = stdout.replace(/\s+/g, "")
 	for (const expected of [
 		"WMF10",
 		"WMF20",
 		"WF",
-		"QUANBY TECHNOLOGIES INC.",
-		"ACCOUNTING@QUANBY.COM",
 		"10,000.00",
 		"9,000.00",
 		"450.00",
@@ -248,6 +247,9 @@ test("downloads a populated one-page PDF using the supplied 0619-F template", as
 		"TXN0619F",
 	]) {
 		expect(stdout).toContain(expected)
+	}
+	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
+		expect(compactText).toContain(expected)
 	}
 
 	const artifactPath = process.env.BIR_0619_F_ARTIFACT_PATH
