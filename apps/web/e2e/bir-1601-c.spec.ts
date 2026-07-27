@@ -52,6 +52,7 @@ test("opens a dedicated 1601-C editor with every printable field in PDF order", 
 
 	for (const label of [
 		"For the Month",
+		"Tax Type Code",
 		"No. of Sheet/s Attached",
 		"Taxpayer Identification Number",
 		"RDO Code",
@@ -286,6 +287,7 @@ test("downloads a populated two-page PDF using the supplied 1601-C template", as
 		return x >= 391 && x <= 594 && yMin >= 295 && yMax <= 672
 	})
 	expect(amountDigits.length).toBeGreaterThan(50)
+	expect(compactText).toContain("WW010")
 
 	const artifactPath = process.env.BIR_1601_C_ARTIFACT_PATH
 	if (artifactPath) await copyFile(filePath!, artifactPath)

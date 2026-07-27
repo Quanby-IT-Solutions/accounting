@@ -12,6 +12,7 @@ export type AdjustmentScheduleRow = {
 
 export type Bir1601CFormData = {
 	month: string
+	taxTypeCode: string
 	amendedReturn: YesNo
 	taxesWithheld: YesNo
 	sheetsAttached: string
@@ -148,6 +149,7 @@ export function calculateTotalAmountDue(data: Bir1601CFormData) {
 export function createBlankBir1601CForm(): Bir1601CFormData {
 	return {
 		month: "2027-12",
+		taxTypeCode: "WW010",
 		amendedReturn: "no",
 		taxesWithheld: "yes",
 		sheetsAttached: "2",

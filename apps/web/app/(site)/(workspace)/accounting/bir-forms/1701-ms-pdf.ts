@@ -3,6 +3,7 @@ import {
 	PDFDocument,
 	PDFName,
 	PDFTextField,
+	rgb,
 	StandardFonts,
 	TextAlignment,
 	type PDFForm,
@@ -289,7 +290,6 @@ export async function buildFilledBir1701Ms(
 		templateBytes ?? new Uint8Array(await (await fetch(BIR_1701_MS_TEMPLATE_URL)).arrayBuffer())
 	const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true })
 	const form = pdf.getForm()
-	const formFont = await pdf.embedFont(StandardFonts.Helvetica)
 
 	for (const field of form.getFields()) {
 		if (field instanceof PDFTextField) {
@@ -396,33 +396,90 @@ export async function buildFilledBir1701Ms(
 				rect: widget.getRectangle(),
 				value,
 				alignment: field.getAlignment(),
+				combed: field.isCombed(),
+				maxLength: field.getMaxLength(),
+			}
+		})
+	})
+	const checkboxOverlays = form.getFields().flatMap(field => {
+		if (!(field instanceof PDFCheckBox)) return []
+		return field.acroField.getWidgets().map(widget => {
+			const pageRef = widget.P()
+			return {
+				pageIndex: pageRef ? (pageIndexByRef.get(pageRef.toString()) ?? 0) : 0,
+				rect: widget.getRectangle(),
+				checked: field.isChecked(),
 			}
 		})
 	})
 
-	for (const field of form.getFields()) {
-		if (field instanceof PDFTextField) field.setText("")
-	}
-
-	form.updateFieldAppearances(formFont)
-	form.flatten({ updateFieldAppearances: false })
+	// The supplied 1701-MS AcroForm contains malformed Helvetica appearance
+	// resources. Flattening those widgets makes any subsequently drawn text
+	// invisible in several PDF renderers. Keep the printed page artwork, remove
+	// every widget annotation, and redraw text/check marks in a clean document.
 	for (const page of pdf.getPages()) page.node.delete(PDFName.of("Annots"))
 
-	// The supplied AcroForm contains dangling cross-reference entries after flattening.
-	// Copy the completed pages into a clean container so every PDF reader receives a
-	// structurally valid, static two-page document. Draw text only after this copy so
-	// the clean document owns the overlay font resource instead of inheriting the
-	// source PDF's malformed font references.
 	const output = await PDFDocument.create()
 	const completedPages = await output.copyPages(pdf, [0, 1])
 	for (const page of completedPages) output.addPage(page)
 	const overlayFont = await output.embedFont(StandardFonts.Helvetica)
+
+	for (const overlay of checkboxOverlays) {
+		const page = completedPages[overlay.pageIndex]
+		if (!page) continue
+		const { x, y, width, height } = overlay.rect
+		page.drawRectangle({
+			x,
+			y,
+			width,
+			height,
+			color: rgb(1, 1, 1),
+			borderColor: rgb(0, 0, 0),
+			borderWidth: 0.65,
+		})
+		if (!overlay.checked) continue
+		const inset = Math.max(1.4, Math.min(width, height) * 0.2)
+		page.drawLine({
+			start: { x: x + inset, y: y + inset },
+			end: { x: x + width - inset, y: y + height - inset },
+			color: rgb(0, 0, 0),
+			thickness: 0.8,
+		})
+		page.drawLine({
+			start: { x: x + inset, y: y + height - inset },
+			end: { x: x + width - inset, y: y + inset },
+			color: rgb(0, 0, 0),
+			thickness: 0.8,
+		})
+	}
 
 	for (const overlay of textOverlays) {
 		const page = completedPages[overlay.pageIndex]
 		if (!page) continue
 		const { x, y, width, height } = overlay.rect
 		let size = Math.min(7.25, Math.max(5, height * 0.56))
+		if (overlay.combed && overlay.maxLength) {
+			const value = overlay.value.slice(0, overlay.maxLength)
+			const cellWidth = width / overlay.maxLength
+			const offset =
+				overlay.alignment === TextAlignment.Right
+					? overlay.maxLength - value.length
+					: overlay.alignment === TextAlignment.Center
+						? Math.floor((overlay.maxLength - value.length) / 2)
+						: 0
+			for (const [index, character] of [...value].entries()) {
+				if (character === " ") continue
+				const characterWidth = overlayFont.widthOfTextAtSize(character, size)
+				page.drawText(character, {
+					x: x + cellWidth * (index + offset) + (cellWidth - characterWidth) / 2,
+					y: y + Math.max(2, (height - size) / 2),
+					size,
+					font: overlayFont,
+					color: rgb(0, 0, 0),
+				})
+			}
+			continue
+		}
 		while (size > 4 && overlayFont.widthOfTextAtSize(overlay.value, size) > width - 4) size -= 0.25
 		let value = overlay.value
 		while (value.length > 1 && overlayFont.widthOfTextAtSize(value, size) > width - 4) {
@@ -440,6 +497,7 @@ export async function buildFilledBir1701Ms(
 			y: y + Math.max(2, (height - size) / 2),
 			size,
 			font: overlayFont,
+			color: rgb(0, 0, 0),
 		})
 	}
 
@@ -447,14 +505,20 @@ export async function buildFilledBir1701Ms(
 	if (otherPaymentDate) {
 		const page = completedPages[0]
 		const size = 5.5
-		const width = 89
-		const textWidth = overlayFont.widthOfTextAtSize(otherPaymentDate, size)
-		page?.drawText(otherPaymentDate, {
-			x: 372 + (width - textWidth) / 2,
-			y: 94,
-			size,
-			font: overlayFont,
-		})
+		const left = 342.4
+		const width = 118.17
+		const value = otherPaymentDate.slice(0, 10)
+		const cellWidth = width / 10
+		for (const [index, character] of [...value].entries()) {
+			const characterWidth = overlayFont.widthOfTextAtSize(character, size)
+			page?.drawText(character, {
+				x: left + cellWidth * index + (cellWidth - characterWidth) / 2,
+				y: 94,
+				size,
+				font: overlayFont,
+				color: rgb(0, 0, 0),
+			})
+		}
 	}
 
 	output.setTitle("BIR Form No. 1701-MS - Annual Income Tax Return")

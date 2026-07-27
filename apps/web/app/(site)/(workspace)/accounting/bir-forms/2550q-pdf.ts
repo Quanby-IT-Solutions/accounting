@@ -2,6 +2,7 @@ import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { amountValue, calculateBir2550Q, formatMoney, type Bir2550QFormData } from "./2550q-model"
+import { drawPdfCharacterRows } from "./pdf-character-cells"
 
 export const BIR_2550Q_TEMPLATE_URL = "/bir-forms/2550Q-April-2024-ENCS-Final.pdf"
 const BIR_2550Q_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
@@ -319,11 +320,37 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	const paymentBottoms = [738.28, 755.37, 772.48, 817.58]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
-		if (index === 3) text(page, font, row.particulars, 22.9, 154.83, 800.48, 5.1)
-		text(page, font, row.draweeBank, 107.22, 70.5, bottom, 5.2)
-		text(page, font, row.number, 178.23, 84.92, bottom, 5.2)
-		text(page, font, dateText(row.date), 263.65, 113.73, bottom, 5.4, "center")
-		money(page, font, row.amount, 377.88, 213.63, bottom, 6.3)
+		if (index === 3) {
+			drawPdfCharacterRows(
+				page,
+				font,
+				row.particulars,
+				[{ left: 22.9, right: 107.22, columns: 6, fieldBottom: 800.48 }],
+				{ size: 5.1, bottomGap: BOTTOM_GAP }
+			)
+		}
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.draweeBank,
+			[{ left: 107.22, right: 177.72, columns: 5, fieldBottom: bottom }],
+			{ size: 5.2, bottomGap: BOTTOM_GAP }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.number,
+			[{ left: 178.23, right: 263.15, columns: 6, fieldBottom: bottom }],
+			{ size: 5.2, bottomGap: BOTTOM_GAP }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			dateText(row.date).replace(/\D/g, ""),
+			[{ left: 263.65, right: 377.38, columns: 8, fieldBottom: bottom }],
+			{ size: 5.4, bottomGap: BOTTOM_GAP }
+		)
+		moneyGrid(page, font, row.amount, 377.28, 549.1, 563.3, 591.5, bottom)
 	})
 	text(page, font, data.machineValidationDetails, 22.9, 354.48, 847, 5.6)
 	text(page, font, data.receivingOfficeDetails, 378.77, 212.73, 847, 5.4)

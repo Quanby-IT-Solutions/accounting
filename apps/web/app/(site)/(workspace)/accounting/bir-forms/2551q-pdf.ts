@@ -306,10 +306,36 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	const paymentBottoms = [768.58, 786.82, 805.06, 835.56]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
-		if (index === 3) text(page, font, row.particulars, 36.48, 87.74, 817.32, 5.1)
-		text(page, font, row.draweeBank, 124.7, 62.76, bottom, 5.2)
-		text(page, font, row.number, 187.94, 88.34, bottom, 5.2)
-		text(page, font, dateText(row.date), 276.77, 101.66, bottom, 5.2, "center")
+		if (index === 3) {
+			drawPdfCharacterRows(
+				page,
+				font,
+				row.particulars,
+				[{ left: 36.48, right: 124.22, columns: 6, fieldBottom: 817.32 }],
+				{ size: 5.1, bottomGap: BOTTOM_GAP }
+			)
+		}
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.draweeBank,
+			[{ left: 124.7, right: 187.46, columns: 4, fieldBottom: bottom }],
+			{ size: 5.2, bottomGap: BOTTOM_GAP }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.number,
+			[{ left: 187.94, right: 276.28, columns: 6, fieldBottom: bottom }],
+			{ size: 5.2, bottomGap: BOTTOM_GAP }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			dateText(row.date).replace(/\D/g, ""),
+			[{ left: 276.77, right: 378.43, columns: 8, fieldBottom: bottom }],
+			{ size: 5.2, bottomGap: BOTTOM_GAP }
+		)
 		moneyGrid(page, font, row.amount, 378.91, 548.86, 562.54, 589.53, bottom)
 	})
 	text(page, font, data.machineValidationDetails, 24.6, 354.31, 900, 5.4)

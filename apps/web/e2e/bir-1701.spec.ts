@@ -250,18 +250,22 @@ test("downloads a populated four-page PDF using the supplied BIR 1701 template",
 	for (const expected of [
 		"1701",
 		"AUTHORIZED TAXPAYER",
-		"EMPLOYER ALPHA CORPORATION",
 		"CONSULTING RETAINER",
 		"OTHER PROFESSIONAL FEES",
 		"JANITORIAL SERVICES",
 		"INVESTMENT INCENTIVE",
 		"CREDITABLE TAX CERTIFICATE",
 		"NON-DEDUCTIBLE REPRESENTATION",
-		"PAY-1701-CASH",
 	]) {
 		expect(stdout).toContain(expected)
 	}
-	for (const expected of ["JUANQUANBYDELACRUZ", "MARIAQUANBYDELACRUZ", "ACCOUNTING@QUANBY.COM"]) {
+	for (const expected of [
+		"JUANQUANBYDELACRUZ",
+		"MARIAQUANBYDELACRUZ",
+		"ACCOUNTING@QUANBY.COM",
+		"1701CASH0001",
+		"EMPLOYERALPHA",
+	]) {
 		expect(compactText).toContain(expected)
 	}
 

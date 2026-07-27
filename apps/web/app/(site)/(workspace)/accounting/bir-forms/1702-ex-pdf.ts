@@ -6,7 +6,7 @@ import {
 	ORDINARY_DEDUCTION_FIELDS,
 	type Bir1702ExFormData,
 } from "./1702-ex-model"
-import { drawPdfWholeAmountCells } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfWholeAmountCells } from "./pdf-character-cells"
 
 export const BIR_1702_EX_TEMPLATE_URL = "/bir-forms/1702-EX-Jan-2018-ENCS-v2.pdf"
 
@@ -168,6 +168,45 @@ export function dateText(value: string) {
 	return match ? `${match[2]}/${match[3]}/${match[1]}` : value
 }
 
+export function drawPaymentCharacterCells(
+	page: PDFPage,
+	font: PDFFont,
+	row: { particulars: string; draweeBank: string; number: string; date: string },
+	fieldBottom: number,
+	particularsBottom?: number
+) {
+	if (particularsBottom !== undefined) {
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.particulars,
+			[{ left: 23.4, right: 127.9, columns: 7, fieldBottom: particularsBottom }],
+			{ size: 5.2, bottomGap: BOTTOM_GAP }
+		)
+	}
+	drawPdfCharacterRows(
+		page,
+		font,
+		row.draweeBank,
+		[{ left: 138.7, right: 200, columns: 4, fieldBottom }],
+		{ size: 5.4, bottomGap: BOTTOM_GAP }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		row.number,
+		[{ left: 210.8, right: 300.9, columns: 6, fieldBottom }],
+		{ size: 5.5, bottomGap: BOTTOM_GAP }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		dateText(row.date).replace(/\D/g, ""),
+		[{ left: 311.7, right: 416.1, columns: 8, fieldBottom }],
+		{ size: 5.7, bottomGap: BOTTOM_GAP }
+	)
+}
+
 export function tinCells(left: number, right: number) {
 	const gap = 3
 	const groupWidth = (right - left - gap * 3) / 4
@@ -241,10 +280,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	const paymentBottoms = [743.3, 762.7, 782, 812.9]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
-		if (index === 3) text(page, font, row.particulars, 23.4, 104.5, 792.9, 5.2)
-		text(page, font, row.draweeBank, 138.7, 61.3, bottom, 5.4)
-		text(page, font, row.number, 210.8, 90.1, bottom, 5.5)
-		text(page, font, dateText(row.date), 311.7, 104.4, bottom, 5.7, "center")
+		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 792.9 : undefined)
 		amount(page, font, amountValue(row.amount), 426.9, 162.3, bottom)
 	})
 	text(page, font, data.machineValidationDetails, 23.4, 392.7, 845, 5.8)

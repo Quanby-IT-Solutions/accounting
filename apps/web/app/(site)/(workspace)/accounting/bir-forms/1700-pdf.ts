@@ -184,6 +184,13 @@ function drawPageOnePartyAmounts(
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 	drawCharactersInCells(page, font, data.year, equalCells(112.46, 196.13, 4), 123.98)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.atc,
+		[{ left: 523.78, right: 595.8, columns: 5, fieldBottom: 123.98 }],
+		{ size: 7 }
+	)
 	drawCheck(page, font, data.amendedReturn === "yes", 298.68, 311.4, 120.48)
 	drawCheck(page, font, data.amendedReturn === "no", 343.92, 356.64, 120.48)
 
@@ -315,50 +322,51 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 
 	for (const [index, row] of data.paymentRows.slice(0, 3).entries()) {
 		const fieldBottom = [785.5, 803.74, 822][index]!
-		drawPlacedText(page, font, row.draweeBank, {
-			x: 112.82,
-			width: 86.43,
-			fieldBottom,
-			size: 5.5,
-			align: "center",
-		})
-		drawPlacedText(page, font, row.number, {
-			x: 199.25,
-			width: 158.18,
-			fieldBottom,
-			size: 6,
-			align: "center",
-		})
-		drawPlacedText(page, font, dateText(row.date), {
-			x: 357.43,
-			width: 120.39,
-			fieldBottom,
-			size: 6,
-			align: "center",
-		})
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.draweeBank,
+			[{ left: 112.82, right: 198.77, columns: 6, fieldBottom }],
+			{ size: 6 }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.number,
+			[{ left: 199.25, right: 356.95, columns: 11, fieldBottom }],
+			{ size: 6 }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			dateText(row.date).replace(/\D/g, ""),
+			[{ left: 357.43, right: 477.34, columns: 8, fieldBottom }],
+			{ size: 6 }
+		)
 		drawAmount(page, font, Number(row.amount), 477.82, 118.46, fieldBottom, 6)
 	}
 	const otherPayment = data.paymentRows[3]!
-	drawPlacedText(page, font, data.otherPaymentParticulars, {
-		x: 14.28,
-		width: 184.97,
-		fieldBottom: 850.08,
-		size: 5.75,
-	})
-	drawPlacedText(page, font, otherPayment.number, {
-		x: 199.25,
-		width: 158.18,
-		fieldBottom: 850.08,
-		size: 6,
-		align: "center",
-	})
-	drawPlacedText(page, font, dateText(otherPayment.date), {
-		x: 357.43,
-		width: 120.39,
-		fieldBottom: 850.08,
-		size: 6,
-		align: "center",
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.otherPaymentParticulars,
+		[{ left: 14.28, right: 198.77, columns: 13, fieldBottom: 850.08 }],
+		{ size: 6 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		otherPayment.number,
+		[{ left: 199.25, right: 356.95, columns: 11, fieldBottom: 850.08 }],
+		{ size: 6 }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		dateText(otherPayment.date).replace(/\D/g, ""),
+		[{ left: 357.43, right: 477.34, columns: 8, fieldBottom: 850.08 }],
+		{ size: 6 }
+	)
 	drawAmount(page, font, Number(otherPayment.amount), 477.82, 118.46, 850.08, 6)
 	drawPlacedText(page, font, data.machineValidationDetails, {
 		x: 14.28,
@@ -483,19 +491,20 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 			spouseBoxBottoms[index]!,
 			7
 		)
-		drawPlacedText(page, font, employer.name, {
-			x: 84.98,
-			width: 511.42,
-			fieldBottom: nameBottoms[index]!,
-			size: 6,
-		})
-		drawPlacedText(page, font, employer.tin, {
-			x: 384.79,
-			width: 211.61,
-			fieldBottom: tinBottoms[index]!,
-			size: 6,
-			align: "center",
-		})
+		drawPdfCharacterRows(
+			page,
+			font,
+			employer.name,
+			[{ left: 84.98, right: 384.79, columns: 21, fieldBottom: nameBottoms[index]! }],
+			{ size: 6 }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			employer.tin,
+			[{ left: 384.79, right: 596.4, columns: 14, fieldBottom: tinBottoms[index]! }],
+			{ size: 6 }
+		)
 		const rowBottom = [741.46, 759.7, 777.94, 796.18][index]!
 		drawAmount(page, font, Number(employer.compensationRegular), 255.41, 114.98, rowBottom, 6)
 		drawAmount(page, font, Number(employer.compensationFlat), 370.39, 120.87, rowBottom, 6)

@@ -205,7 +205,7 @@ export function createBlankBir1702RtForm(): Bir1702RtFormData {
 		treasurer: { ...base.treasurer, name: "AUTHORIZED TREASURER" },
 		paymentRows: base.paymentRows.map((row, index) => ({
 			...row,
-			number: `RT-${index + 1}-2027`,
+			number: `RT000${index + 1}`,
 			amount: String(25000 * (index + 1)),
 		})),
 		machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1702RT-2027-001",

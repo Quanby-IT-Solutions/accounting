@@ -6,6 +6,7 @@ import {
 	characters,
 	check,
 	dateText,
+	drawPaymentCharacterCells,
 	equalCells,
 	pageOneTinCells,
 	text,
@@ -75,10 +76,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	const paymentBottoms = [750.1, 769.5, 788.9, 811.8]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
-		if (index === 3) text(page, font, row.particulars, 23.4, 104.5, 811.8, 5.2)
-		text(page, font, row.draweeBank, 138.7, 61.3, bottom, 5.4)
-		text(page, font, row.number, 210.8, 90.1, bottom, 5.5)
-		text(page, font, dateText(row.date), 311.7, 104.4, bottom, 5.7, "center")
+		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 811.8 : undefined)
 		amount(page, font, amountValue(row.amount), 426.9, 162.3, bottom)
 	})
 	text(page, font, data.machineValidationDetails, 23.4, 392.7, 850.1, 5.8)

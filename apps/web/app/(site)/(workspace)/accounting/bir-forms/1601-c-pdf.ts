@@ -169,6 +169,21 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 	}
 
 	drawCharactersInCells(page, font, monthDigits(data.month), equalCells(32.28, 132.02, 6), 127.22)
+	page.drawRectangle({
+		x: 537.5,
+		y: PDF_PAGE_HEIGHT - 124.5,
+		width: 40,
+		height: 11.5,
+		color: MARKER_GRAY,
+		borderWidth: 0,
+	})
+	drawPlacedText(page, font, data.taxTypeCode || "WW010", {
+		x: 534.46,
+		width: 59.18,
+		fieldBottom: 127.22,
+		size: 7,
+		align: "center",
+	})
 	drawCharactersInCells(
 		page,
 		font,

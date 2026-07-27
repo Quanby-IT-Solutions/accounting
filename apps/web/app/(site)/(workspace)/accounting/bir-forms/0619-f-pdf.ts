@@ -315,7 +315,6 @@ export async function buildFilledBir0619F(
 	eraseTemplateArtifacts(page, rgb(0.651, 0.651, 0.651))
 
 	const plainText = {
-		taxTypeCode: data.taxTypeCode,
 		individualSignatoryName: data.individualSignatoryName,
 		individualTitleAndTin: `${data.individualTitle} / TIN ${data.individualTin}`,
 		nonIndividualSignatoryName: data.nonIndividualSignatoryName,
@@ -377,6 +376,13 @@ export async function buildFilledBir0619F(
 
 	drawCharactersInCells(page, font, monthDigits(data.monthOf), SEGMENTED_CELLS.monthOf, 127.46)
 	drawCharactersInCells(page, font, dateDigits(data.dueDate), SEGMENTED_CELLS.dueDate, 127.46)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxTypeCode,
+		[{ left: 536.26, right: 593.04, columns: 2, fieldBottom: 127.46 }],
+		{ size: 9 }
+	)
 	drawCharactersInCells(page, font, data.tin, SEGMENTED_CELLS.tin, 161.3)
 	drawCharactersInCells(page, font, data.rdoCode, SEGMENTED_CELLS.rdoCode, 161.3)
 	drawCharactersInCells(page, font, data.zipCode, SEGMENTED_CELLS.zipCode, 237.27)

@@ -324,15 +324,57 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	const paymentBottoms = [795.6, 811.4, 827.7]
 	for (const [index, row] of data.paymentRows.entries()) {
 		const bottom = paymentBottoms[index]!
-		text(page, font, row.draweeBank, 111.5, 82.9, bottom, 6.5)
-		text(page, font, row.number, 194.4, 171.4, bottom, 6.5)
-		text(page, font, dateText(row.date), 365.8, 114.8, bottom, 6.5, "center")
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.draweeBank,
+			[{ left: 111.5, right: 194.4, columns: 6, fieldBottom: bottom }],
+			{ size: 6.5, bottomGap: BOTTOM_GAP }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.number,
+			[{ left: 194.4, right: 365.8, columns: 12, fieldBottom: bottom }],
+			{ size: 6.5, bottomGap: BOTTOM_GAP }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			dateText(row.date).replace(/\D/g, ""),
+			[{ left: 365.8, right: 480.6, columns: 8, fieldBottom: bottom }],
+			{ size: 6.5, bottomGap: BOTTOM_GAP }
+		)
 		money(page, font, amountValue(row.amount), 480.6, 115.2, bottom)
 	}
-	text(page, font, data.otherPaymentParticulars, 14.3, 97.2, 850.7, 5.5)
-	text(page, font, data.otherPaymentDraweeBank, 111.5, 82.9, 850.7, 5.5)
-	text(page, font, data.otherPaymentNumber, 194.4, 171.4, 850.7, 5.5)
-	text(page, font, dateText(data.otherPaymentDate), 365.8, 114.8, 850.7, 5.5, "center")
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.otherPaymentParticulars,
+		[{ left: 14.3, right: 111.5, columns: 7, fieldBottom: 850.7 }],
+		{ size: 5.5, bottomGap: BOTTOM_GAP }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.otherPaymentDraweeBank,
+		[{ left: 111.5, right: 194.4, columns: 6, fieldBottom: 850.7 }],
+		{ size: 5.5, bottomGap: BOTTOM_GAP }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.otherPaymentNumber,
+		[{ left: 194.4, right: 365.8, columns: 12, fieldBottom: 850.7 }],
+		{ size: 5.5, bottomGap: BOTTOM_GAP }
+	)
+	drawPdfCharacterRows(
+		page,
+		font,
+		dateText(data.otherPaymentDate).replace(/\D/g, ""),
+		[{ left: 365.8, right: 480.6, columns: 8, fieldBottom: 850.7 }],
+		{ size: 5.5, bottomGap: BOTTOM_GAP }
+	)
 	money(page, font, amountValue(data.otherPaymentAmount), 480.6, 115.2, 850.7)
 	text(page, font, data.machineValidationDetails, 14.3, 379.5, 897.9, 6)
 	text(page, font, data.receivingOfficeDetails, 393.8, 202, 897.9, 6, "center")
@@ -424,7 +466,13 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		const bottom = employerBottoms[index]!
 		check(page, font, employer.owner === "taxpayer", 30.5, 43.5, bottom - 10)
 		check(page, font, employer.owner === "spouse", 30.5, 43.5, bottom)
-		text(page, font, employer.name, 87, 216.8, bottom - 15.2, 6.5)
+		drawPdfCharacterRows(
+			page,
+			font,
+			employer.name,
+			[{ left: 87, right: 303.8, columns: 15, fieldBottom: bottom - 15.2 }],
+			{ size: 6.5, bottomGap: BOTTOM_GAP }
+		)
 		tinAt(page, font, employer.tin, bottom, [
 			[379, 422],
 			[437, 480],

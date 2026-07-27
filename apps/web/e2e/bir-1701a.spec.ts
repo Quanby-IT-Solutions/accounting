@@ -240,12 +240,16 @@ test("downloads a populated two-page PDF using the supplied BIR 1701A template",
 		"AUTHORIZED TAXPAYER",
 		"CONSULTING RETAINER",
 		"PROFESSIONAL SPEAKING FEE",
-		"PAY-1701A-CASH",
 		"CREDITABLE TAX CERTIFICATE",
 	]) {
 		expect(stdout).toContain(expected)
 	}
-	for (const expected of ["JUANQUANBYDELACRUZ", "MARIAQUANBYDELACRUZ", "ACCOUNTING@QUANBY.COM"]) {
+	for (const expected of [
+		"JUANQUANBYDELACRUZ",
+		"MARIAQUANBYDELACRUZ",
+		"ACCOUNTING@QUANBY.COM",
+		"1701ACASH001",
+	]) {
 		expect(compactText).toContain(expected)
 	}
 

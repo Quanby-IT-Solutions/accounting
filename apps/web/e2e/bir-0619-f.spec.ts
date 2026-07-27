@@ -234,7 +234,6 @@ test("downloads a populated one-page PDF using the supplied 0619-F template", as
 	for (const expected of [
 		"WMF10",
 		"WMF20",
-		"WF",
 		"JUAN DELA CRUZ",
 		"MARIA SANTOS",
 		"TEST BANK",
@@ -244,7 +243,7 @@ test("downloads a populated one-page PDF using the supplied 0619-F template", as
 	]) {
 		expect(stdout).toContain(expected)
 	}
-	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
+	for (const expected of ["WF", "QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
 		expect(compactText).toContain(expected)
 	}
 	const { stdout: bbox } = await execFileAsync("pdftotext", ["-bbox", filePath!, "-"])
@@ -259,6 +258,28 @@ test("downloads a populated one-page PDF using the supplied 0619-F template", as
 		yMax: Number(match[4]),
 		text: match[5]!,
 	}))
+	for (const [label, expectedText, expectedCenters] of [
+		["month", "122027", [55.79, 74.74, 93.68, 112.62, 131.57, 150.51]],
+		["due date", "01102028", [182.51, 198.78, 215.04, 231.3, 247.57, 263.83, 280.1, 296.36]],
+		["tax type code", "WF", [550.36, 578.75]],
+	] as const) {
+		const fieldCharacters = words
+			.filter(
+				word =>
+					word.yMin >= 116 &&
+					word.yMax <= 129 &&
+					word.text.length === 1 &&
+					expectedText.includes(word.text)
+			)
+			.filter(word =>
+				expectedCenters.some(center => Math.abs((word.xMin + word.xMax) / 2 - center) < 0.2)
+			)
+			.sort((left, right) => left.xMin - right.xMin)
+		expect(
+			fieldCharacters.map(word => word.text).join(""),
+			`${label} should place one character in every printed slot`
+		).toBe(expectedText)
+	}
 	const totalDigits = words
 		.filter(
 			word =>

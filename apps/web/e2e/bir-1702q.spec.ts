@@ -199,12 +199,11 @@ test("downloads a populated static three-page Form 1702Q PDF", async ({ page }) 
 		"CREATE LAW INCENTIVE",
 		"AUTHORIZED PRESIDENT",
 		"AUTHORIZED TREASURER",
-		"QUANBY TEST BANK",
 		"INDUSTRY CREDIT",
 	]) {
 		expect(stdout).toContain(expected)
 	}
-	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM"]) {
+	for (const expected of ["QUANBYTECHNOLOGIESINC.", "ACCOUNTING@QUANBY.COM", "BDO1", "2Q0001"]) {
 		expect(compactText).toContain(expected)
 	}
 

@@ -11,7 +11,7 @@ import {
 	tinCells,
 } from "./1702-ex-pdf"
 import { amountValue, calculateBir2000Dst, type Bir2000DstFormData } from "./2000-dst-model"
-import { drawPdfDecimalAmountCells } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfDecimalAmountCells } from "./pdf-character-cells"
 
 export const BIR_2000_DST_TEMPLATE_URL = "/bir-forms/2000-DST-Jan-2018-final.pdf"
 const BIR_2000_DST_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
@@ -197,10 +197,36 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 	const paymentBottoms = [757, 775, 793.5, 823]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
-		if (index === 3) text(page, font, row.particulars, 23.5, 98.25, bottom, 5.2)
-		text(page, font, row.draweeBank, 121.75, 70.5, bottom, 5.2)
-		text(page, font, row.number, 192.25, 84, bottom, 5.2)
-		text(page, font, dateText(row.date), 276.25, 112.5, bottom, 5.4, "center")
+		if (index === 3) {
+			drawPdfCharacterRows(
+				page,
+				font,
+				row.particulars,
+				[{ left: 23.5, right: 121.75, columns: 7, fieldBottom: bottom }],
+				{ size: 5.2 }
+			)
+		}
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.draweeBank,
+			[{ left: 121.75, right: 192.25, columns: 5, fieldBottom: bottom }],
+			{ size: 5.2 }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.number,
+			[{ left: 192.25, right: 276.25, columns: 6, fieldBottom: bottom }],
+			{ size: 5.2 }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			dateText(row.date).replace(/\D/g, ""),
+			[{ left: 276.25, right: 388.75, columns: 8, fieldBottom: bottom }],
+			{ size: 5.4 }
+		)
 		money(page, font, row.amount, 388.75, 196.75, bottom)
 	})
 	text(page, font, data.machineValidationDetails, 23.5, 365.25, 846, 5.7)

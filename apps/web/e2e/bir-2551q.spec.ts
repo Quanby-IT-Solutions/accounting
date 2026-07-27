@@ -97,7 +97,7 @@ test("updates the preview and downloads a populated two-page static 2551Q PDF", 
 	expect(compact).toContain("PERCENTAGE-TAX@QUANBY.COM")
 	expect(compact).toContain("QUARTERLYPERCENTAGETAX")
 	expect(compact).toContain("CREDIT2500.00")
-	for (const expected of ["PT 010", "PT 040", "BDA-2551Q-001"]) {
+	for (const expected of ["PT 010", "PT 040", "51Q001"]) {
 		expect(compact).toContain(expected.replaceAll(" ", ""))
 	}
 })

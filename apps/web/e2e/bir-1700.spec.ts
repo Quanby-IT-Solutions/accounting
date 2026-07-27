@@ -220,14 +220,7 @@ test("downloads a populated two-page PDF using the supplied BIR 1700 template", 
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
 	const compactText = stdout.replace(/\s+/g, "")
-	for (const expected of [
-		"1700",
-		"AUTHORIZED TAXPAYER",
-		"EMPLOYER ALPHA CORPORATION",
-		"EMPLOYER DELTA CORPORATION",
-		"PAY-1700-CASH",
-		"OTHER EMPLOYER BONUS",
-	]) {
+	for (const expected of ["1700", "AUTHORIZED TAXPAYER", "OTHER EMPLOYER BONUS"]) {
 		expect(stdout).toContain(expected)
 	}
 	for (const expected of ["JUANQUANBYDELACRUZ", "MARIAQUANBYDELACRUZ", "ACCOUNTING@QUANBY.COM"]) {
@@ -260,10 +253,30 @@ test("downloads a populated two-page PDF using the supplied BIR 1700 template", 
 		).toBe(true)
 	}
 
-	const firstEmployer = [
-		...bboxOutput.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>EMPLOYER<\/word>/g),
-	].find(match => Number(match[2]) > 550 && Number(match[2]) < 575)
-	expect(firstEmployer).toBeTruthy()
+	for (const [label, text, left, right, columns, minY, maxY] of [
+		["ATC", "II011", 523.78, 595.8, 5, 111, 124],
+		["cash bank", "CASH01", 112.82, 198.77, 6, 772, 786],
+		["cash number", "1700CASH001", 199.25, 356.95, 11, 772, 786],
+		["cash date", "04152027", 357.43, 477.34, 8, 772, 786],
+		["employer name", "EMPLOYER ALPHA CORP", 84.98, 384.79, 21, 558, 572],
+		["employer TIN", "11122233300000", 384.79, 596.4, 14, 576, 590],
+	] as const) {
+		const cellWidth = (right - left) / columns
+		for (const [index, character] of [...text].entries()) {
+			if (character === " ") continue
+			const expectedCenter = left + cellWidth * (index + 0.5)
+			expect(
+				taxpayerNameCharacters.some(
+					word =>
+						word.text === character &&
+						word.y > minY &&
+						word.y < maxY &&
+						Math.abs(word.center - expectedCenter) < 0.35
+				),
+				`${label} character ${index + 1} should be centered in its printed cell`
+			).toBe(true)
+		}
+	}
 
 	const artifactPath = process.env.BIR_1700_ARTIFACT_PATH
 	if (artifactPath) await copyFile(filePath!, artifactPath)

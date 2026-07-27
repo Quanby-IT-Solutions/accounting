@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
-import { characterGrid } from "./1702-ex-pdf"
+import { characterGrid, drawPaymentCharacterCells } from "./1702-ex-pdf"
 import {
 	calculateBir1702Q,
 	type Bir1702QFormData,
@@ -227,12 +227,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	const paymentBottoms = [758, 777.5, 796.8, 828.2]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
-		if (index === 3) {
-			text(page, font, row.particulars, 23.4, 104.5, 820.8, 5.2)
-		}
-		text(page, font, row.draweeBank, 138.7, 61.3, bottom, 5.4)
-		text(page, font, row.number, 210.8, 90.1, bottom, 5.6)
-		text(page, font, dateText(row.date), 311.7, 104.4, bottom, 5.8, "center")
+		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 820.8 : undefined)
 		amount(page, font, Number(row.amount.replaceAll(",", "")) || 0, 426.9, 162.3, bottom)
 	})
 	text(page, font, data.machineValidationDetails, 23.4, 392.7, 904.7, 6)

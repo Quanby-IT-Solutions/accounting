@@ -293,31 +293,31 @@ export function createBlankBir1700Form(): Bir1700FormData {
 		numberOfAttachments: "8",
 		paymentRows: [
 			{
-				draweeBank: "TEST BANK CASH",
-				number: "PAY-1700-CASH",
+				draweeBank: "CASH01",
+				number: "1700CASH001",
 				date: "2027-04-15",
 				amount: "50000",
 			},
 			{
-				draweeBank: "TEST BANK CHECK",
-				number: "PAY-1700-CHECK",
+				draweeBank: "CHECK1",
+				number: "1700CHECK01",
 				date: "2027-04-15",
 				amount: "25000",
 			},
 			{
-				draweeBank: "BIR TAX DEBIT",
-				number: "PAY-1700-TDM",
+				draweeBank: "BIRTDM",
+				number: "1700TDM0001",
 				date: "2027-04-15",
 				amount: "15000",
 			},
 			{
 				draweeBank: "OTHER BANK",
-				number: "PAY-1700-OTHER",
+				number: "1700OTHER01",
 				date: "2027-04-15",
 				amount: "10000",
 			},
 		],
-		otherPaymentParticulars: "OTHER EMPLOYER BONUS",
+		otherPaymentParticulars: "OTHER PAYMENT",
 		machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1700-2027-001",
 		receivingOfficeDetails: "MAKATI RDO RECEIVED 04/15/2027",
 		otherTaxableRegularDescription: "OTHER EMPLOYER BONUS",
@@ -345,7 +345,7 @@ export function createBlankBir1700Form(): Bir1700FormData {
 		employers: [
 			{
 				owner: "taxpayer",
-				name: "EMPLOYER ALPHA CORPORATION",
+				name: "EMPLOYER ALPHA CORP",
 				tin: "11122233300000",
 				compensationRegular: "600000",
 				compensationFlat: "0",
@@ -353,7 +353,7 @@ export function createBlankBir1700Form(): Bir1700FormData {
 			},
 			{
 				owner: "taxpayer",
-				name: "EMPLOYER BETA CORPORATION",
+				name: "EMPLOYER BETA CORP",
 				tin: "22233344400000",
 				compensationRegular: "200000",
 				compensationFlat: "0",
@@ -361,7 +361,7 @@ export function createBlankBir1700Form(): Bir1700FormData {
 			},
 			{
 				owner: "spouse",
-				name: "EMPLOYER GAMMA CORPORATION",
+				name: "EMPLOYER GAMMA CORP",
 				tin: "33344455500000",
 				compensationRegular: "450000",
 				compensationFlat: "0",
@@ -369,7 +369,7 @@ export function createBlankBir1700Form(): Bir1700FormData {
 			},
 			{
 				owner: "spouse",
-				name: "EMPLOYER DELTA CORPORATION",
+				name: "EMPLOYER DELTA CORP",
 				tin: "44455566600000",
 				compensationRegular: "150000",
 				compensationFlat: "0",

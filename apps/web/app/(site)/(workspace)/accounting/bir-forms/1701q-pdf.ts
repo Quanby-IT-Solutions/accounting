@@ -354,10 +354,36 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	const paymentBottoms = [788.4, 804.2, 820.2, 846]
 	for (const [index, row] of data.paymentRows.entries()) {
 		const bottom = paymentBottoms[index]!
-		if (index === 3) text(page, font, row.particulars, 21, 90.9, bottom, 5.3)
-		text(page, font, row.draweeBank, 122.7, 75.8, bottom, 5.8)
-		text(page, font, row.number, 209.3, 148.3, bottom, 5.8)
-		text(page, font, dateText(row.date), 368.4, 105.8, bottom, 5.8, "center")
+		if (index === 3) {
+			drawPdfCharacterRows(
+				page,
+				font,
+				row.particulars,
+				[{ left: 21, right: 111.9, columns: 6, fieldBottom: bottom }],
+				{ size: 5.3, bottomGap: BOTTOM_GAP }
+			)
+		}
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.draweeBank,
+			[{ left: 122.7, right: 198.5, columns: 5, fieldBottom: bottom }],
+			{ size: 5.8, bottomGap: BOTTOM_GAP }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.number,
+			[{ left: 209.3, right: 357.6, columns: 10, fieldBottom: bottom }],
+			{ size: 5.8, bottomGap: BOTTOM_GAP }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			dateText(row.date).replace(/\D/g, ""),
+			[{ left: 368.4, right: 474.2, columns: 8, fieldBottom: bottom }],
+			{ size: 5.8, bottomGap: BOTTOM_GAP }
+		)
 		amount(page, font, amountValue(row.amount), 485, 105.1, bottom)
 	}
 	text(page, font, data.machineValidationDetails, 21, 405, 904, 5.8)

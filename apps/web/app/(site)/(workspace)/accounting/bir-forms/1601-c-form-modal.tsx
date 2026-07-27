@@ -369,6 +369,21 @@ export function Bir1601CFormModal({
 												error={errors.month}
 											/>
 											<TextControl
+												id="bir-1601-c-tax-type-code"
+												label="Tax Type Code"
+												value={form.taxTypeCode}
+												onChange={value =>
+													setField(
+														"taxTypeCode",
+														value
+															.replace(/[^a-z0-9]/gi, "")
+															.toUpperCase()
+															.slice(0, 5)
+													)
+												}
+												maxLength={5}
+											/>
+											<TextControl
 												id="bir-1601-c-sheets"
 												label="No. of Sheet/s Attached"
 												value={form.sheetsAttached}

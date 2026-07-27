@@ -197,12 +197,7 @@ test("downloads a populated static two-page PDF using the supplied Form 1701Q te
 
 	const { stdout } = await execFileAsync("pdftotext", ["-layout", filePath!, "-"])
 	const compactText = stdout.replace(/\s+/g, "")
-	for (const expected of [
-		"1701Q",
-		"AUTHORIZED TAXPAYER",
-		"QUANBY TEST BANK",
-		"SPECIAL QUARTERLY CREDIT",
-	]) {
+	for (const expected of ["1701Q", "AUTHORIZED TAXPAYER", "SPECIAL QUARTERLY CREDIT"]) {
 		expect(stdout).toContain(expected)
 	}
 	for (const expected of [
@@ -211,6 +206,8 @@ test("downloads a populated static two-page PDF using the supplied Form 1701Q te
 		"TAX@QUANBY.COM",
 		"FTAX-1701Q",
 		"SFTAX-1701Q",
+		"BDO01",
+		"1701QBD001",
 	]) {
 		expect(compactText).toContain(expected)
 	}
