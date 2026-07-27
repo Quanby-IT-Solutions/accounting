@@ -44,7 +44,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	characters(page, font, data.zipCode, equalCells(548.7, 593.5, 4), 348.9)
 	text(page, font, dateText(data.dateOfIncorporation), 184.6, 152.1, 368.3, 7, "center")
 	text(page, font, data.contactNumber, 427.2, 166.3, 368.3, 7, "center")
-	text(page, font, data.emailAddress, 108.7, 484.8, 395, 7)
+	text(page, font, data.emailAddress, 108.7, 484.8, 379.1, 7)
 	check(page, font, data.deductionMethod === "itemized", 124.2, 139.3, 393.4)
 	check(page, font, data.deductionMethod === "osd", 275.8, 290.9, 393.4)
 

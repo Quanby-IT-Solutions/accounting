@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
+import { characterGrid } from "./1702-ex-pdf"
 import {
 	calculateBir1702Q,
 	formatWhole,
@@ -174,7 +175,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 
 	characters(page, font, data.taxpayerTin, pageOneTinCells(), 195.4)
 	characters(page, font, data.rdoCode, equalCells(533.7, 578.7, 3), 195.4)
-	text(page, font, data.registeredName, 23.4, 565.4, 244, 7.5)
+	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [244])
 	text(page, font, data.registeredAddress, 23.4, 448, 274, 7.2)
 	characters(page, font, data.zipCode, equalCells(533.7, 593.5, 4), 292.4)
 	text(page, font, data.contactNumber, 23.4, 156, 315.2, 7, "center")

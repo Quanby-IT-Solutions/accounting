@@ -99,4 +99,22 @@ test("updates the live preview and downloads a populated four-page static PDF", 
 	]) {
 		expect(normalized).toContain(expected)
 	}
+
+	const { stdout: bbox } = await execFileAsync("pdftotext", [
+		"-f",
+		"1",
+		"-l",
+		"1",
+		"-bbox",
+		path!,
+		"-",
+	])
+	const emailWord = bbox.match(
+		/<word xMin="[^"]+" yMin="([^"]+)" xMax="[^"]+" yMax="([^"]+)">ACCOUNTING@QUANBY\.COM<\/word>/
+	)
+	expect(emailWord, "the email overlay should be present on page 1").toBeTruthy()
+	expect(
+		Number(emailWord![2]),
+		"the email overlay must remain inside item 12 instead of overlapping item 13"
+	).toBeLessThan(380)
 })

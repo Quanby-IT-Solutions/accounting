@@ -205,4 +205,51 @@ test("downloads a populated static three-page Form 1702Q PDF", async ({ page }) 
 	]) {
 		expect(stdout).toContain(expected)
 	}
+
+	const { stdout: bbox } = await execFileAsync("pdftotext", [
+		"-f",
+		"1",
+		"-l",
+		"1",
+		"-bbox",
+		filePath!,
+		"-",
+	])
+	const words = [
+		...bbox.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([^<]+)<\/word>/g
+		),
+	].map(match => ({
+		xMin: Number(match[1]),
+		yMin: Number(match[2]),
+		xMax: Number(match[3]),
+		text: match[5],
+	}))
+	const registeredNameCharacters = words
+		.filter(
+			word =>
+				word.text.length === 1 &&
+				word.xMin >= 23.4 &&
+				word.xMax <= 588.8 &&
+				word.yMin >= 235 &&
+				word.yMin <= 243
+		)
+		.sort((a, b) => a.xMin - b.xMin)
+	const expectedName = "QUANBY TECHNOLOGIES INC."
+	const expectedCharacters = [...expectedName]
+		.map((character, index) => ({ character, index }))
+		.filter(item => item.character !== " ")
+	expect(registeredNameCharacters).toHaveLength(expectedCharacters.length)
+
+	const cellWidth = (588.8 - 23.4) / 38
+	for (const [position, word] of registeredNameCharacters.entries()) {
+		const expected = expectedCharacters[position]!
+		expect(word.text).toBe(expected.character)
+		const expectedCenter = 23.4 + cellWidth * (expected.index + 0.5)
+		const actualCenter = (word.xMin + word.xMax) / 2
+		expect(
+			Math.abs(actualCenter - expectedCenter),
+			`registered-name character ${position + 1} should be centered in its printed cell`
+		).toBeLessThan(0.15)
+	}
 })
