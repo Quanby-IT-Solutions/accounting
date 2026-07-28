@@ -2,7 +2,7 @@ import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { amountValue, calculateBir2551Q, formatMoney, type Bir2551QFormData } from "./2551q-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfCharacterRows, editableTinDigits } from "./pdf-character-cells"
 
 export const BIR_2551Q_TEMPLATE_URL = "/bir-forms/2551Q-Jan-2018-ENCS-final-rev-3.pdf"
 const BIR_2551Q_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
@@ -228,7 +228,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	check(page, font, data.amendedReturn === "no", 467.4, 480.84, 139.8)
 	characters(page, font, data.numberOfSheets, equalCells(505.3, 561.46, 4), 144.62)
 
-	characters(page, font, data.taxpayerTin, PAGE_ONE_TIN_CELLS, 177.86)
+	characters(page, font, editableTinDigits(data.taxpayerTin), PAGE_ONE_TIN_CELLS, 177.86)
 	characters(page, font, data.rdoCode, equalCells(547.18, 589.42, 3), 177.86)
 	drawPdfCharacterRows(
 		page,
@@ -343,7 +343,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
-	characters(page, font, data.taxpayerTin, equalCells(23.76, 221.33, 14), 129.5)
+	characters(page, font, editableTinDigits(data.taxpayerTin), equalCells(23.76, 221.33, 14), 129.5)
 	characterGrid(page, font, data.taxpayerName, 221.81, 589.42, 26, 129.5, 6.2)
 
 	const rowBottoms = [180.26, 198.5, 216.74, 234.98, 253.22, 271.49]

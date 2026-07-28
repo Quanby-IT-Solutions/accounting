@@ -252,7 +252,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 		font,
 		data.schedule2,
 		[531.79, 546.67, 561.55, 576.55, 591.43, 606.31, 621.2, 636.1, 650.98, 665.98, 680.86, 695.74],
-		712.78,
+		705.5,
 		4.75
 	)
 
@@ -285,22 +285,22 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 		align: "center",
 	})
 	drawPlacedText(page, font, data.taxAgentAccreditationNo, {
-		x: 126,
-		width: 148,
-		fieldBottom: 847.44,
+		x: 147,
+		width: 147,
+		fieldBottom: 844.2,
 		size: 5.5,
 	})
 	drawPlacedText(page, font, dateText(data.accreditationDateOfIssue), {
-		x: 343,
-		width: 88,
-		fieldBottom: 847.44,
+		x: 354,
+		width: 78,
+		fieldBottom: 844.2,
 		size: 5.5,
 		align: "center",
 	})
 	drawPlacedText(page, font, dateText(data.accreditationDateOfExpiry), {
-		x: 501,
+		x: 512,
 		width: 91.18,
-		fieldBottom: 847.44,
+		fieldBottom: 844.2,
 		size: 5.5,
 		align: "center",
 	})
@@ -355,7 +355,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 		})
 		drawAmount(page, font, calculateExpandedTaxWithheld(row), 491.38, 100.8, fieldBottom, 5)
 	}
-	drawAmount(page, font, calculateSchedule3Total(data), 491.38, 100.8, 273.77, 5.75)
+	drawAmount(page, font, calculateSchedule3Total(data), 491.38, 100.8, 266.5, 5.75)
 
 	for (const [index, row] of data.schedule4.entries()) {
 		const fieldBottom = [354.53, 367.97, 381.41, 395.81][index]!

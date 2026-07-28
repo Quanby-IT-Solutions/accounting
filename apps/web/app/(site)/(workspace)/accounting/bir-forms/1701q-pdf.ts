@@ -7,7 +7,11 @@ import {
 	type Bir1701QFormData,
 	type Party,
 } from "./1701q-model"
-import { drawPdfCharacterRows, drawPdfWholeAmountCells } from "./pdf-character-cells"
+import {
+	drawPdfCharacterRows,
+	drawPdfWholeAmountCells,
+	editableTinDigits,
+} from "./pdf-character-cells"
 
 export const BIR_1701Q_TEMPLATE_URL = "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf"
 
@@ -164,7 +168,7 @@ function drawPartyBackground(page: PDFPage, font: PDFFont, data: Bir1701QFormDat
 	const secondAtcBottom = taxpayer ? 190.8 : 449.1
 	const tinLeft = taxpayer ? 201.5 : 200
 	const tinRight = taxpayer ? 446.5 : 445.8
-	characters(page, font, info.tin, tinCells(tinLeft, tinRight), tinBottom, 7.2)
+	characters(page, font, editableTinDigits(info.tin), tinCells(tinLeft, tinRight), tinBottom, 7.2)
 	characters(
 		page,
 		font,
@@ -260,7 +264,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 		],
 		{ size: 7, bottomGap: 2.25 }
 	)
-	characters(page, font, data.taxpayer.zipCode, equalCells(475.8, 594.7, 4), 262.8)
+	characters(page, font, data.taxpayer.zipCode, equalCells(533.4, 594.7, 4), 262.8)
 	drawPdfCharacterRows(
 		page,
 		font,

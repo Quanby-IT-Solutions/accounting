@@ -26,6 +26,14 @@ function normalizePdfCharacters(value: string) {
 		.toUpperCase()
 }
 
+/**
+ * Fixed BIR templates print the five-digit branch code as `00000`.
+ * Only the nine taxpayer-identification digits are editable overlay content.
+ */
+export function editableTinDigits(value: string) {
+	return value.replace(/\D/g, "").slice(0, 9)
+}
+
 function baselineForFieldBottom(
 	page: PDFPage,
 	font: PDFFont,

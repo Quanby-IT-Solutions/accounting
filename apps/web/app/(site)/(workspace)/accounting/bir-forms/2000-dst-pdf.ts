@@ -11,7 +11,11 @@ import {
 	tinCells,
 } from "./1702-ex-pdf"
 import { amountValue, calculateBir2000Dst, type Bir2000DstFormData } from "./2000-dst-model"
-import { drawPdfCharacterRows, drawPdfDecimalAmountCells } from "./pdf-character-cells"
+import {
+	drawPdfCharacterRows,
+	drawPdfDecimalAmountCells,
+	editableTinDigits,
+} from "./pdf-character-cells"
 
 export const BIR_2000_DST_TEMPLATE_URL = "/bir-forms/2000-DST-Jan-2018-final.pdf"
 const BIR_2000_DST_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
@@ -131,7 +135,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 	check(page, font, data.amendedReturn === "no", 390, 403.5, 129.5)
 	characters(page, font, data.numberOfSheets, equalCells(557.5, 585.5, 2), 129.5)
 
-	characters(page, font, data.taxpayerTin, tinCells(192, 459), 160.5)
+	characters(page, font, editableTinDigits(data.taxpayerTin), tinCells(192, 459), 160.5)
 	characters(page, font, data.rdoCode, equalCells(529.5, 585.5, 3), 160.5)
 	characterGrid(page, font, data.taxpayerName, 23.5, 585.5, 39, [189.5])
 	characterGrid(page, font, data.registeredAddress, 23.5, 459, 30, [218.5, 237])
@@ -237,7 +241,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 	const computed = calculateBir2000Dst(data)
 	eraseMarkers(page, PAGE_TWO_MARKERS)
 
-	characters(page, font, data.taxpayerTin, tinCells(26, 222.5), 120.25)
+	characters(page, font, editableTinDigits(data.taxpayerTin), tinCells(26, 222.5), 120.25)
 	characterGrid(page, font, data.taxpayerName, 222.5, 587, 25, [120.25])
 
 	const taxBottoms = [164, 182.5, 200.5]

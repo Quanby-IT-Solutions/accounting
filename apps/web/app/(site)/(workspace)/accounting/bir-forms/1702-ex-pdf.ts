@@ -6,7 +6,11 @@ import {
 	ORDINARY_DEDUCTION_FIELDS,
 	type Bir1702ExFormData,
 } from "./1702-ex-model"
-import { drawPdfCharacterRows, drawPdfWholeAmountCells } from "./pdf-character-cells"
+import {
+	drawPdfCharacterRows,
+	drawPdfWholeAmountCells,
+	editableTinDigits,
+} from "./pdf-character-cells"
 
 export const BIR_1702_EX_TEMPLATE_URL = "/bir-forms/1702-EX-Jan-2018-ENCS-v2.pdf"
 
@@ -135,7 +139,7 @@ export function check(
 	const size = 8
 	page.drawText("X", {
 		x: left + (right - left - font.widthOfTextAtSize("X", size)) / 2,
-		y: baseline(font, size, boxBottom) - 0.7,
+		y: baseline(font, size, boxBottom + 8.5) - 0.7,
 		font,
 		size,
 	})
@@ -237,10 +241,10 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	check(page, font, data.amendedReturn === "no", 203.3, 216.7, 152)
 	check(page, font, data.shortPeriodReturn === "yes", 256.1, 269.4, 152)
 	check(page, font, data.shortPeriodReturn === "no", 299.4, 312.7, 152)
-	check(page, font, data.atc === "IC011", 341.6, 354.7, 150.6)
-	check(page, font, data.atc === "IC021", 341.6, 354.7, 163.5)
+	check(page, font, data.atc === "IC011", 562.5, 576.5, 142.1)
+	check(page, font, data.atc === "IC021", 562.5, 576.5, 155)
 
-	characters(page, font, data.taxpayerTin, pageOneTinCells(), 195.4)
+	characters(page, font, editableTinDigits(data.taxpayerTin), pageOneTinCells(), 195.4)
 	characters(page, font, data.rdoCode, equalCells(548.7, 593.5, 3), 195.4)
 	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [227.7, 242.4, 257.1, 271.8])
 	characterGrid(page, font, data.registeredAddress, 23.4, 588.8, 38, [296.8, 311.5, 326.1, 340.8])
@@ -248,8 +252,8 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	characters(page, font, dateText(data.dateOfIncorporation), equalCells(184.6, 336.7, 8), 359.8)
 	characterGrid(page, font, data.contactNumber, 427.2, 593.5, 11, [359.8])
 	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [379.1])
-	check(page, font, data.deductionMethod === "itemized", 124.2, 139.3, 394.2)
-	check(page, font, data.deductionMethod === "osd", 275.8, 290.9, 394.2)
+	check(page, font, data.deductionMethod === "itemized", 134.2, 149.3, 385.7)
+	check(page, font, data.deductionMethod === "osd", 275.8, 290.9, 385.7)
 	text(page, font, data.legalBasisOfExemption, 23.4, 201.5, 431.1, 6.4)
 	text(page, font, data.investmentPromotionAgency, 235.7, 353.1, 431.1, 6.4)
 	text(page, font, data.registeredActivity, 23.4, 247, 465.9, 6.2)
@@ -265,17 +269,31 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	]
 	const partTwoBottoms = [496.8, 516.1, 535.5, 555, 574.3]
 	partTwo.forEach((value, index) => amount(page, font, value, 411.7, 181.8, partTwoBottoms[index]!))
-	check(page, font, data.overpaymentDisposition === "refund", 36.2, 49.7, 600.1)
-	check(page, font, data.overpaymentDisposition === "tcc", 129.6, 142.9, 600.1)
-	check(page, font, data.overpaymentDisposition === "carryover", 336.5, 349.8, 600.1)
+	check(page, font, data.overpaymentDisposition === "refund", 36.2, 49.7, 591.6)
+	check(page, font, data.overpaymentDisposition === "tcc", 129.6, 142.9, 591.6)
+	check(page, font, data.overpaymentDisposition === "carryover", 336.5, 349.8, 591.6)
 
 	characters(page, font, data.numberOfAttachments, equalCells(518.9, 593.5, 5), 675.3)
 	text(page, font, data.president.name, 23.4, 247, 672, 6.8, "center")
 	text(page, font, data.treasurer.name, 281.1, 231.9, 672, 6.8, "center")
-	text(page, font, data.president.title, 23.4, 67, 697.5, 5.2, "right")
-	characters(page, font, data.president.tin, tinCells(93.5, 275.2), 697.5, 6.2)
-	text(page, font, data.treasurer.title, 281.1, 67, 697.5, 5.2, "right")
-	characters(page, font, data.treasurer.tin, tinCells(351.3, 517.9), 697.5, 6.2)
+	text(page, font, data.president.title, 93.5, 81.5, 697.5, 5.2)
+	characters(
+		page,
+		font,
+		editableTinDigits(data.president.tin),
+		equalCells(195.5, 275.2, 9),
+		697.5,
+		5.8
+	)
+	text(page, font, data.treasurer.title, 351.3, 78.5, 697.5, 5.2)
+	characters(
+		page,
+		font,
+		editableTinDigits(data.treasurer.tin),
+		equalCells(453.5, 517.9, 9),
+		697.5,
+		5.4
+	)
 
 	const paymentBottoms = [743.3, 762.7, 782, 812.9]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
@@ -289,7 +307,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	const computed = calculateBir1702Ex(data)
-	characters(page, font, data.taxpayerTin, equalCells(23.4, 224.9, 14), 186.1)
+	characters(page, font, editableTinDigits(data.taxpayerTin), equalCells(23.4, 224.9, 14), 186.1)
 	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [186.1])
 
 	const values = [
@@ -331,7 +349,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 
 function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	const computed = calculateBir1702Ex(data)
-	characters(page, font, data.taxpayerTin, equalCells(23.4, 224.9, 14), 129.9)
+	characters(page, font, editableTinDigits(data.taxpayerTin), equalCells(23.4, 224.9, 14), 129.9)
 	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [129.9])
 
 	const ordinaryBottoms = [

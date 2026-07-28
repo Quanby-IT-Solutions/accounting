@@ -2,7 +2,7 @@ import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { amountValue, calculateBir2550Q, formatMoney, type Bir2550QFormData } from "./2550q-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import { drawPdfCharacterRows, editableTinDigits } from "./pdf-character-cells"
 
 export const BIR_2550Q_TEMPLATE_URL = "/bir-forms/2550Q-April-2024-ENCS-Final.pdf"
 const BIR_2550Q_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
@@ -248,11 +248,11 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	check(page, font, data.shortPeriodReturn === "yes", 475.8, 489.5, 151.1)
 	check(page, font, data.shortPeriodReturn === "no", 533.3, 546.9, 151.5)
 
-	characters(page, font, data.taxpayerTin, PAGE_ONE_TIN_CELLS, 186.03)
+	characters(page, font, editableTinDigits(data.taxpayerTin), PAGE_ONE_TIN_CELLS, 186.03)
 	characters(page, font, data.rdoCode, equalCells(546.85, 592.25, 3), 186.03)
 	characterGrid(page, font, data.taxpayerName, 22.9, 591.6, 40, [214.62])
 	characterGrid(page, font, data.registeredAddress, 22.9, 591.6, 40, [243.23, 261.52])
-	characters(page, font, data.zipCode, equalCells(475.58, 532.35, 4), 261.52)
+	characters(page, font, data.zipCode, equalCells(532.9, 589.42, 4), 261.52)
 	characterGrid(page, font, data.contactNumber, 22.9, 204.43, 12, [284.33])
 	characterGrid(page, font, data.emailAddress, 204.73, 591.6, 27, [284.33])
 
@@ -317,7 +317,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	text(page, font, dateText(data.accreditationDateIssued), 348.05, 84.63, 701.58, 5.5, "center")
 	text(page, font, dateText(data.accreditationDateExpiry), 506, 85.5, 701.58, 5.5, "center")
 
-	const paymentBottoms = [738.28, 755.37, 772.48, 817.58]
+	const paymentBottoms = [755.37, 772.48, 789.58, 817.58]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
 		if (index === 3) {
@@ -359,7 +359,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	const computed = calculateBir2550Q(data)
 
-	characters(page, font, data.taxpayerTin, PAGE_TWO_TIN_CELLS, 106.7)
+	characters(page, font, editableTinDigits(data.taxpayerTin), PAGE_TWO_TIN_CELLS, 106.7)
 	characterGrid(page, font, data.taxpayerName, 262.35, 589.85, 23, [106.7])
 
 	const salesRows = [
@@ -449,8 +449,8 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	money(page, font, computed.ratableExemptInputTax, 449.27, 141.18, 811.37, 5.2)
 	money(page, font, computed.exemptInputTax, 449.27, 141.18, 821.08, 5.2)
 
-	const withholdingBottoms = [842.37, 851.58, 860.67]
-	data.withholdingRows.slice(0, 3).forEach((row, index) => {
+	const withholdingBottoms = [851.58, 860.67]
+	data.withholdingRows.slice(0, 2).forEach((row, index) => {
 		const bottom = withholdingBottoms[index]!
 		text(page, font, row.periodCovered, 22.05, 85.03, bottom, 4.3, "center")
 		text(page, font, row.agentName, 107.08, 283.44, bottom, 4.8)
@@ -459,8 +459,8 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	})
 	money(page, font, computed.creditableVatWithheld, 503.15, 87.3, 870.37, 4.8)
 
-	const advanceBottoms = [891.08, 899.58, 908.17]
-	data.advanceVatRows.slice(0, 3).forEach((row, index) => {
+	const advanceBottoms = [899.58, 908.17]
+	data.advanceVatRows.slice(0, 2).forEach((row, index) => {
 		const bottom = advanceBottoms[index]!
 		text(page, font, row.periodCovered, 22.05, 85.03, bottom, 4.1, "center")
 		text(page, font, row.millerName, 107.08, 148.42, bottom, 4.4)

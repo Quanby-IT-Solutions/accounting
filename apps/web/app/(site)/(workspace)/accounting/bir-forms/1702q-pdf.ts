@@ -6,7 +6,7 @@ import {
 	type Bir1702QFormData,
 	type DeclarationScheduleInput,
 } from "./1702q-model"
-import { drawPdfWholeAmountCells } from "./pdf-character-cells"
+import { drawPdfWholeAmountCells, editableTinDigits } from "./pdf-character-cells"
 
 export const BIR_1702Q_TEMPLATE_URL = "/bir-forms/1702Q-2018ENCS-final2.pdf"
 
@@ -184,7 +184,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	text(page, font, atcCode, 355.2, 35.5, 155.3, 6.4, "center")
 	text(page, font, atcDescription, 404.6, 146.4, 155.3, 5.2)
 
-	characters(page, font, data.taxpayerTin, pageOneTinCells(), 195.4)
+	characters(page, font, editableTinDigits(data.taxpayerTin), pageOneTinCells(), 195.4)
 	characters(page, font, data.rdoCode, equalCells(533.7, 578.7, 3), 195.4)
 	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [244])
 	characterGrid(page, font, data.registeredAddress, 23.4, 471.4, 28, [274, 292.4])
@@ -263,7 +263,7 @@ function drawDeclarationColumns(
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	const computed = calculateBir1702Q(data)
-	characters(page, font, data.taxpayerTin, equalCells(23.4, 224.9, 14), 102.1)
+	characters(page, font, editableTinDigits(data.taxpayerTin), equalCells(23.4, 224.9, 14), 102.1)
 	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [102.1])
 
 	drawDeclarationColumns(page, font, data.schedule1Exempt, computed.exempt, 230.8, 180.9)
