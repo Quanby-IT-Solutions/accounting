@@ -77,6 +77,12 @@ export const paymentMethodEnum = pgEnum("payment_method", [
 ])
 export const paymentPostingStatusEnum = pgEnum("payment_posting_status", ["posted", "refund"])
 export const journalStatusEnum = pgEnum("journal_status", ["draft", "posted", "reversed"])
+export const looseleafDocumentTypeEnum = pgEnum("looseleaf_document_type", ["sale", "purchase"])
+export const looseleafTaxTreatmentEnum = pgEnum("looseleaf_tax_treatment", [
+	"vatable",
+	"tax_exempt",
+	"zero_rated",
+])
 export const salesReturnConditionEnum = pgEnum("sales_return_condition", [
 	"good",
 	"damaged",
@@ -2380,6 +2386,39 @@ export const taskManagerAuditEvents = createTable(
 // ============================================================================
 // ACCOUNTING ENGINE AND BOOKS
 // ============================================================================
+
+export const looseleafSourceDocuments = createTable(
+	"looseleaf_source_documents",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		documentType: looseleafDocumentTypeEnum("document_type").notNull(),
+		documentDate: t.timestamp("document_date", { mode: "date" }).notNull(),
+		partyTin: t.text("party_tin"),
+		partyName: t.text("party_name").notNull(),
+		partyAddress: t.text("party_address"),
+		invoiceNo: t.text("invoice_no"),
+		referenceNo: t.text("reference_no").notNull(),
+		description: t.text("description").notNull(),
+		taxTreatment: looseleafTaxTreatmentEnum("tax_treatment").notNull().default("vatable"),
+		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull(),
+		vatRate: t.numeric("vat_rate", { precision: 8, scale: 6 }).notNull().default("0.12"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("looseleaf_source_documents_company_reference_idx").on(
+			t.companyId,
+			t.referenceNo
+		),
+		index("looseleaf_source_documents_company_date_idx").on(t.companyId, t.documentDate),
+		index("looseleaf_source_documents_type_date_idx").on(t.documentType, t.documentDate),
+	]
+)
 
 export const journalEntries = createTable(
 	"journal_entries",

@@ -10,6 +10,7 @@ import { FinancialStatementsModule } from "./financial-statements/financial-stat
 import { GamStateModule } from "./gam-state/gam-state.module"
 import { GeneralLedgerModule } from "./general-ledger/general-ledger.module"
 import { HealthModule } from "./health/health.module"
+import { LooseleafBooksModule } from "./looseleaf-books/looseleaf-books.module"
 import { NotificationsModule } from "./notifications/notifications.module"
 import { PaymentsModule } from "./payments/payments.module"
 import { ReconciliationModule } from "./reconciliation/reconciliation.module"
@@ -35,6 +36,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		BiAnalyticsModule,
 		BillingCollectionsModule,
 		GeneralLedgerModule,
+		LooseleafBooksModule,
 		GamStateModule,
 		NotificationsModule,
 		PaymentsModule,

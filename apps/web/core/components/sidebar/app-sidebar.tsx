@@ -104,6 +104,11 @@ function getQuanbySections(
 	}
 
 	const sourceDocuments = [
+		routeItem(
+			"Source Documents",
+			"/accounting/source-documents",
+			"Maintain the sales and purchase records feeding the looseleaf books."
+		),
 		takeModule("sales-invoice", "Invoices"),
 		takeModule("payments", "Receipts"),
 		routeItem("Bank Statements", "/accounting/treasury", "Review and import bank statements.") ??
@@ -116,8 +121,28 @@ function getQuanbySections(
 	].filter(item => item !== null)
 
 	const books = [
-		takeModule("general-journal", "Journals"),
-		takeModule("general-ledger", "Ledgers"),
+		routeItem(
+			"Sales Book Journal",
+			"/accounting/sales-book-journal",
+			"Review vatable, tax-exempt, and zero-rated sales."
+		),
+		routeItem(
+			"Cash Receipts Journal",
+			"/accounting/cash-receipts-journal",
+			"Review VAT-exclusive receipts and output VAT."
+		),
+		routeItem(
+			"Purchases Book Journal",
+			"/accounting/purchases-book-journal",
+			"Review vatable and VAT-exempt purchases."
+		),
+		routeItem(
+			"Cash Disbursements Journal",
+			"/accounting/cash-disbursements-journal",
+			"Review VAT-exclusive disbursements and input VAT."
+		),
+		takeModule("general-journal", "General Journal"),
+		takeModule("general-ledger", "General Ledger"),
 	].filter(item => item !== null)
 
 	const financialReports = [

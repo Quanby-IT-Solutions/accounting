@@ -57,6 +57,7 @@ import { inventoryBatchesContract } from "./inventory-batches/inventory-batches.
 import { itemsContract } from "./items/items.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
 import { financeFmsContract } from "./finance-fms/finance-fms.contract.js"
+import { looseleafBooksContract } from "./looseleaf-books/looseleaf-books.contract.js"
 import { notificationsContract } from "./notifications/notifications.contract.js"
 import { paymentsContract } from "./payments/payments.contract.js"
 import { obligationRequestsContract } from "./obligation-requests/obligation-requests.contract.js"
@@ -160,6 +161,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		glCurrencies: glCurrenciesContract,
 		glAccountBalances: glAccountBalancesContract,
 		glLedger: glLedgerContract,
+		looseleafBooks: looseleafBooksContract,
 		trialBalance: trialBalanceContract,
 		financialStatements: financialStatementsContract,
 		taxManagement: taxManagementContract,

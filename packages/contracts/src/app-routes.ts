@@ -23,6 +23,27 @@ export const VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/z-reading", label: "Z Reading", category: "Sales" },
 	{ path: "/accounting/treasury", label: "Bank Statements", category: "SOURCE DOCUMENTS" },
 	{ path: "/accounting/time-sheets", label: "Time Sheets", category: "SOURCE DOCUMENTS" },
+	{ path: "/accounting/source-documents", label: "Source Documents", category: "SOURCE DOCUMENTS" },
+	{
+		path: "/accounting/sales-book-journal",
+		label: "Sales Book Journal",
+		category: "Books of Accounts",
+	},
+	{
+		path: "/accounting/cash-receipts-journal",
+		label: "Cash Receipts Journal",
+		category: "Books of Accounts",
+	},
+	{
+		path: "/accounting/purchases-book-journal",
+		label: "Purchases Book Journal",
+		category: "Books of Accounts",
+	},
+	{
+		path: "/accounting/cash-disbursements-journal",
+		label: "Cash Disbursements Journal",
+		category: "Books of Accounts",
+	},
 	{ path: "/accounting/general-journal", label: "General Journal", category: "Books of Accounts" },
 	{ path: "/accounting/general-ledger", label: "General Ledger", category: "Books of Accounts" },
 	{
