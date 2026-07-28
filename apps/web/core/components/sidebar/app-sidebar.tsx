@@ -103,6 +103,15 @@ function getQuanbySections(
 		return { title, url, icon: Award, description } satisfies NavMainItem
 	}
 
+	const setup = [
+		takeModule("company-profile", "Company Profile"),
+		takeModule("chart-of-accounts", "Chart of Accounts"),
+		takeModule("tax-configuration", "Tax Configuration"),
+		takeModule("receipt-template", `${primaryInvoiceTitle} Template`),
+		takeModule("opening-trial-balance", "Opening Trial Balance"),
+		takeModule("user-management", "User Management"),
+	].filter(item => item !== null)
+
 	const sourceDocuments = [
 		routeItem(
 			"Source Documents",
@@ -202,6 +211,7 @@ function getQuanbySections(
 		{
 			label: "Workspace",
 			items: [
+				group("Setup", setup, Settings02Icon),
 				group("SOURCE DOCUMENTS", sourceDocuments, ClipboardList),
 				group("Books", books, BookOpen),
 				group("Financial Reports", financialReports, NoteIcon),

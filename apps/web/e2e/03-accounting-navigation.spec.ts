@@ -30,7 +30,7 @@ async function loginAsSuperAdministrator(page: Page) {
 	for (let attempt = 0; attempt < 4; attempt++) {
 		try {
 			await page.goto("/login")
-			await page.getByRole("button", { name: /Super Administrator/ }).click()
+			await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
 			await page.waitForURL(
 				url => /\/dashboard$|\/accounting\/company-profile$/.test(url.pathname),
 				{ timeout: 15_000 },
@@ -105,6 +105,28 @@ test("sidebar is visible after login and contains accounting links", async ({ pa
 		await expect(sidebar).toBeVisible({ timeout: 10_000 })
 	}
 	await expectNoRuntimeFailure(page)
+})
+
+test("Setup is the first main sidebar item and exposes every setup sub-item", async ({ page }) => {
+	await page.goto("/accounting/company-profile", { waitUntil: "domcontentloaded" })
+
+	const sidebar = page.locator('[data-slot="sidebar"]').first()
+	const mainItems = sidebar.locator(
+		'[data-slot="sidebar-group-content"] > [data-slot="sidebar-menu"] > [data-slot="sidebar-menu-item"]'
+	)
+
+	await expect(mainItems.first().getByText("Setup", { exact: true })).toBeVisible()
+
+	for (const [title, path] of [
+		["Company Profile", "/accounting/company-profile"],
+		["Chart of Accounts", "/accounting/chart-of-accounts"],
+		["Tax Configuration", "/accounting/tax-configuration"],
+		["Opening Trial Balance", "/accounting/opening-trial-balance"],
+		["User Management", "/accounting/user-management"],
+		["Invoice Template", "/accounting/receipt-template"],
+	] as const) {
+		await expect(sidebar.locator(`a[href="${path}"]`).filter({ hasText: title })).toBeVisible()
+	}
 })
 
 test("sidebar active state updates when navigating between pages", async ({ page }) => {
