@@ -6,6 +6,7 @@ import Link from "next/link"
 import {
 	Award,
 	BookOpen,
+	ClipboardCheck,
 	ClipboardList,
 	LayoutDashboard,
 	NoteIcon,
@@ -182,19 +183,30 @@ function getQuanbySections(
 		),
 	].filter(item => item !== null)
 
+	const birCompliance = [
+		takeModule("pos-terminals", "POS Terminals"),
+		takeModule("discounts", "Discounts"),
+		takeModule("void-transactions", "Void Transactions"),
+		takeModule("refund-transactions", "Refund Transactions"),
+		takeModule("sales-return", "Sales Return"),
+		takeModule("x-reading", "X Reading"),
+		takeModule("z-reading", "Z Reading"),
+		takeModule("task-manager", "Task Manager"),
+		takeModule("audit-trail", "Audit Trail"),
+		takeModule("backup-disaster-recovery", "Backup and Disaster Recovery"),
+		canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&
+		biAnalyticsItem.url &&
+		canAccessRouteForUser(role, biAnalyticsItem.url, allowedRoutes)
+			? biAnalyticsItem
+			: null,
+	].filter(item => item !== null)
+
 	const undecidedItems: NavMainItem[] = []
 	if (dashboardItem.url && canAccessRouteForUser(role, dashboardItem.url, allowedRoutes)) {
 		undecidedItems.push(dashboardItem)
 	}
 	for (const { module, item } of visibleModules) {
 		if (!usedModuleSlugs.has(module.slug)) undecidedItems.push(item)
-	}
-	if (
-		canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&
-		biAnalyticsItem.url &&
-		canAccessRouteForUser(role, biAnalyticsItem.url, allowedRoutes)
-	) {
-		undecidedItems.push(biAnalyticsItem)
 	}
 
 	const group = (title: string, items: NavMainItem[], icon: IconSvgElement): NavMainItem => ({
@@ -216,6 +228,7 @@ function getQuanbySections(
 				group("Books", books, BookOpen),
 				group("Financial Reports", financialReports, NoteIcon),
 				group("BIR Forms", birForms, NoteIcon),
+				group("BIR Compliance", birCompliance, ClipboardCheck),
 				group("Undecided", undecidedItems, Settings02Icon),
 			],
 		},

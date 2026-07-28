@@ -129,6 +129,44 @@ test("Setup is the first main sidebar item and exposes every setup sub-item", as
 	}
 })
 
+test("sidebar separates BIR Compliance workflows from Undecided pages", async ({ page }) => {
+	await page.goto("/accounting/company-profile", { waitUntil: "domcontentloaded" })
+
+	const sidebar = page.locator('[data-slot="sidebar"]').first()
+	const birCompliance = sidebar
+		.locator('[data-slot="sidebar-menu-item"]')
+		.filter({ has: page.getByRole("button", { name: "Toggle BIR Compliance modules" }) })
+		.first()
+	const undecided = sidebar
+		.locator('[data-slot="sidebar-menu-item"]')
+		.filter({ has: page.getByRole("button", { name: "Toggle Undecided modules" }) })
+		.first()
+
+	await expect(birCompliance).toBeVisible()
+	await expect(undecided).toBeVisible()
+
+	for (const path of [
+		"/accounting/discounts",
+		"/accounting/void-transactions",
+		"/accounting/refund-transactions",
+		"/accounting/sales-return",
+		"/accounting/x-reading",
+		"/accounting/z-reading",
+		"/accounting/task-manager",
+		"/accounting/audit-trail",
+		"/accounting/backup-disaster-recovery",
+		"/accounting/bi-analytics",
+	]) {
+		await expect(birCompliance.locator(`a[href="${path}"]`)).toHaveCount(1)
+		await expect(undecided.locator(`a[href="${path}"]`)).toHaveCount(0)
+	}
+
+	for (const path of ["/dashboard", "/accounting/products-services", "/accounting/customers"]) {
+		await expect(undecided.locator(`a[href="${path}"]`)).toHaveCount(1)
+		await expect(birCompliance.locator(`a[href="${path}"]`)).toHaveCount(0)
+	}
+})
+
 test("sidebar active state updates when navigating between pages", async ({ page }) => {
 	// Navigate to a second setup page and confirm we reached it (no loop / blank)
 	await page.goto("/accounting/chart-of-accounts", { waitUntil: "domcontentloaded" })
