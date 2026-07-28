@@ -285,7 +285,7 @@ export function HeaderSearchCompactTrigger() {
 					<button
 						type="button"
 						onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
-						className="border-border/70 bg-card text-muted-foreground inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:border-[#cc0880]/50 hover:text-[#cc0880]"
+						className="border-border/70 bg-card text-muted-foreground inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:border-[#d72f35]/50 hover:text-[#d72f35]"
 						aria-label="Open sidebar search"
 					/>
 				}
@@ -419,9 +419,9 @@ export function HeaderSearch() {
 				<button
 					type="button"
 					onClick={() => setOpen(true)}
-					className="group border-border/70 bg-card/90 text-muted-foreground hover:bg-card hover:text-foreground flex h-10 w-full max-w-xl items-center gap-3 rounded-full border px-3.5 text-sm shadow-sm transition-all duration-200 hover:border-[#cc0880]/40 hover:shadow-md"
+					className="group border-border/70 bg-card/90 text-muted-foreground hover:bg-card hover:text-foreground flex h-10 w-full max-w-xl items-center gap-3 rounded-full border px-3.5 text-sm shadow-sm transition-all duration-200 hover:border-[#d72f35]/40 hover:shadow-md"
 				>
-					<span className="inline-flex size-7 items-center justify-center rounded-full bg-[#cc0880]/10 text-[#cc0880] transition-colors group-hover:bg-[#cc0880] group-hover:text-white">
+					<span className="inline-flex size-7 items-center justify-center rounded-full bg-[#ff4040]/10 text-[#d72f35] transition-colors group-hover:bg-[#d72f35] group-hover:text-white">
 						<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4 shrink-0" />
 					</span>
 					<span className="truncate">Search pages and data...</span>
@@ -434,7 +434,7 @@ export function HeaderSearch() {
 			<button
 				type="button"
 				onClick={() => setOpen(true)}
-				className="border-border/70 bg-card/85 text-muted-foreground inline-flex h-9 w-9 items-center justify-center rounded-full border hover:border-[#cc0880]/50 hover:text-[#cc0880] md:hidden"
+				className="border-border/70 bg-card/85 text-muted-foreground inline-flex h-9 w-9 items-center justify-center rounded-full border hover:border-[#d72f35]/50 hover:text-[#d72f35] md:hidden"
 				aria-label="Open sidebar search"
 			>
 				<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4" />
@@ -471,13 +471,13 @@ export function HeaderSearch() {
 									<CommandItem
 										key={item.id}
 										value={`${item.title} ${item.subtitle} ${item.description ?? ""}`}
-										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm data-[selected=true]:border-[#cc0880]/40 data-[selected=true]:bg-[#cc0880]/10"
+										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm data-[selected=true]:border-[#d72f35]/40 data-[selected=true]:bg-[#ff4040]/10"
 										onSelect={() => {
 											router.push(item.href as Route)
 											setOpen(false)
 										}}
 									>
-										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#00167a]/10 text-[11px] font-bold text-[#00167a]">
+										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#204888]/10 text-[11px] font-bold text-[#204888]">
 											{item.badge}
 										</span>
 										<div className="flex min-w-0 flex-1 flex-col">
@@ -507,13 +507,13 @@ export function HeaderSearch() {
 									<CommandItem
 										key={item.id}
 										value={`${item.title} ${item.subtitle} ${item.description ?? ""}`}
-										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm data-[selected=true]:border-[#cc0880]/40 data-[selected=true]:bg-[#cc0880]/10"
+										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm data-[selected=true]:border-[#d72f35]/40 data-[selected=true]:bg-[#ff4040]/10"
 										onSelect={() => {
 											router.push(item.href as Route)
 											setOpen(false)
 										}}
 									>
-										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#cc0880]/10 text-[11px] font-bold text-[#cc0880]">
+										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#ff4040]/10 text-[11px] font-bold text-[#d72f35]">
 											{item.badge}
 										</span>
 										<div className="flex min-w-0 flex-1 flex-col">

@@ -149,11 +149,11 @@ function QuanbyDashboard({
 	const dashboardChartConfig = {
 		sales: {
 			label: "Sales",
-			color: "#cc0880",
+			color: "#ff4040",
 		},
 		collections: {
 			label: "Collections",
-			color: "#00167a",
+			color: "#204888",
 		},
 	} satisfies ChartConfig
 	const dashboardChartData = [
@@ -212,7 +212,7 @@ function QuanbyDashboard({
 					{analyticsCards.map((card, index) => (
 						<div
 							key={card.label}
-							className="dashboard-login-card border-border/80 bg-card rounded-xl border bg-gradient-to-br from-white via-white to-slate-50/80 p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+							className="dashboard-login-card border-border/80 bg-card dark:from-card dark:via-card dark:to-muted/30 rounded-xl border bg-gradient-to-br from-white via-white to-slate-50/80 p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 							style={{ animationDelay: `${index * 70}ms` }}
 						>
 							<div className="flex min-h-32 flex-col justify-between gap-5">
@@ -237,7 +237,7 @@ function QuanbyDashboard({
 				</div>
 
 				<div className="grid items-stretch gap-4 xl:grid-cols-3">
-					<div className="border-border/80 bg-card flex min-h-[520px] flex-col rounded-xl border bg-gradient-to-br from-white via-white to-slate-50/80 p-6 shadow-sm xl:col-span-2">
+					<div className="border-border/80 bg-card dark:from-card dark:via-card dark:to-muted/30 flex min-h-[520px] flex-col rounded-xl border bg-gradient-to-br from-white via-white to-slate-50/80 p-6 shadow-sm xl:col-span-2">
 						<div className="flex flex-wrap items-start justify-between gap-3">
 							<div>
 								<div className="text-lg font-semibold">Sales Analytics</div>
@@ -258,12 +258,12 @@ function QuanbyDashboard({
 								<ChartTooltip cursor={false} content={<ChartTooltipContent indicator="dot" />} />
 								<defs>
 									<linearGradient id="salesGradient" x1="0" y1="0" x2="0" y2="1">
-										<stop offset="5%" stopColor="#cc0880" stopOpacity={0.34} />
-										<stop offset="95%" stopColor="#cc0880" stopOpacity={0.04} />
+										<stop offset="5%" stopColor="#ff4040" stopOpacity={0.34} />
+										<stop offset="95%" stopColor="#ff4040" stopOpacity={0.04} />
 									</linearGradient>
 									<linearGradient id="collectionsGradient" x1="0" y1="0" x2="0" y2="1">
-										<stop offset="5%" stopColor="#00167a" stopOpacity={0.34} />
-										<stop offset="95%" stopColor="#00167a" stopOpacity={0.05} />
+										<stop offset="5%" stopColor="#204888" stopOpacity={0.34} />
+										<stop offset="95%" stopColor="#204888" stopOpacity={0.05} />
 									</linearGradient>
 								</defs>
 								<Area

@@ -262,11 +262,11 @@ export function AppSidebar({
 						>
 							<div className="flex aspect-square items-center justify-center p-1">
 								<Image
-									src="/qaccounting.png"
-									alt="QAcctg"
+									src="/QAS.jpeg"
+									alt="QAS accounting logo"
 									width={42}
 									height={42}
-									className="rounded-md object-contain"
+									className="rounded-xl bg-white object-contain shadow-sm ring-1 ring-[#204888]/15"
 								/>
 							</div>
 							<div className="grid flex-1 text-left leading-tight">

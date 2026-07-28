@@ -263,7 +263,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			title={definition.title}
 			description={definition.description}
 			headerChildren={
-				<Button onClick={openCreate} className="bg-[#00167a] text-white hover:bg-[#00167a]/90">
+				<Button onClick={openCreate} className="bg-[#204888] text-white hover:bg-[#204888]/90">
 					<HugeiconsIcon icon={PlusSignIcon} className="mr-2 size-4" />
 					New Source Document
 				</Button>
@@ -277,15 +277,15 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 					</Alert>
 				) : null}
 
-				<section className="overflow-hidden rounded-xl border border-[#00167a]/15 bg-white shadow-[0_18px_50px_rgba(0,22,122,0.08)]">
-					<div className="h-1.5 bg-gradient-to-r from-[#00167a] via-[#00167a] to-[#cc0880]" />
+				<section className="overflow-hidden rounded-xl border border-[#204888]/15 bg-white shadow-[0_18px_50px_rgba(32,72,136,0.08)]">
+					<div className="h-1.5 bg-gradient-to-r from-[#204888] via-[#204888] to-[#ff4040]" />
 					<div className="grid gap-4 px-5 py-5 text-center md:grid-cols-[1fr_auto_1fr] md:items-center">
 						<div className="hidden md:block" />
 						<div>
-							<p className="text-xs font-semibold tracking-[0.22em] text-[#cc0880] uppercase">
+							<p className="text-xs font-semibold tracking-[0.22em] text-[#d72f35] uppercase">
 								Registered Book of Accounts
 							</p>
-							<h2 className="mt-2 text-xl font-bold tracking-tight text-[#00167a]">
+							<h2 className="mt-2 text-xl font-bold tracking-tight text-[#204888]">
 								{payload?.company.legalName ?? "Company"}
 							</h2>
 							<p className="mt-1 text-sm font-semibold text-slate-700">
@@ -296,7 +296,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 							</p>
 						</div>
 						<div className="flex justify-center md:justify-end">
-							<Badge className="bg-[#00167a]/10 text-[#00167a]">{definition.shortTitle}</Badge>
+							<Badge className="bg-[#204888]/10 text-[#204888]">{definition.shortTitle}</Badge>
 						</div>
 					</div>
 				</section>
@@ -324,11 +324,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 					/>
 				</div>
 
-				<section className="overflow-hidden rounded-xl border border-[#00167a]/10 bg-white shadow-[0_12px_36px_rgba(0,22,122,0.06)]">
-					<div className="border-b border-[#00167a]/10 bg-gradient-to-r from-[#00167a]/8 via-white to-[#cc0880]/8 px-4 py-4">
+				<section className="overflow-hidden rounded-xl border border-[#204888]/10 bg-white shadow-[0_12px_36px_rgba(32,72,136,0.06)]">
+					<div className="border-b border-[#204888]/10 bg-gradient-to-r from-[#204888]/8 via-white to-[#ff4040]/8 px-4 py-4">
 						<div className="flex flex-wrap items-center justify-between gap-3">
 							<div>
-								<h2 className="font-semibold text-[#00167a]">{definition.title} Register</h2>
+								<h2 className="font-semibold text-[#204888]">{definition.title} Register</h2>
 								<p className="mt-1 text-xs text-slate-500">
 									Columns follow the supplied looseleaf workbook.
 								</p>
@@ -393,14 +393,14 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 									{definition.columns.map(column => (
 										<TableHead
 											key={column.key}
-											className={`font-semibold whitespace-nowrap text-[#00167a] ${
+											className={`font-semibold whitespace-nowrap text-[#204888] ${
 												column.format === "currency" ? "text-right" : ""
 											}`}
 										>
 											{column.label}
 										</TableHead>
 									))}
-									<TableHead className="w-[132px] text-right font-semibold text-[#00167a]">
+									<TableHead className="w-[132px] text-right font-semibold text-[#204888]">
 										Actions
 									</TableHead>
 								</TableRow>
@@ -417,7 +417,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 									</TableRow>
 								) : (
 									records.map(record => (
-										<TableRow key={record.id} className="hover:bg-[#00167a]/[0.025]">
+										<TableRow key={record.id} className="hover:bg-[#204888]/[0.025]">
 											{definition.columns.map(column => (
 												<TableCell
 													key={column.key}
@@ -609,7 +609,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 						<Button
 							onClick={save}
 							disabled={createMutation.isPending || updateMutation.isPending}
-							className="bg-[#00167a] text-white hover:bg-[#00167a]/90"
+							className="bg-[#204888] text-white hover:bg-[#204888]/90"
 						>
 							{editing ? "Save Changes" : "Add Source Document"}
 						</Button>

@@ -10,8 +10,12 @@ import "@/core/styles/globals.css"
 import "@/services/orpc/orpc-server"
 
 export const metadata: Metadata = {
-  title: "Quanby",
-  description: "Quanby POS + Accounting",
+	title: "Quanby",
+	description: "Quanby POS + Accounting",
+	icons: {
+		icon: "/QAS.jpeg",
+		apple: "/QAS.jpeg",
+	},
 }
 
 export const revalidate = 60
@@ -37,5 +41,5 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 				</AuthProvider>
 			</body>
 		</html>
-	);
+	)
 }

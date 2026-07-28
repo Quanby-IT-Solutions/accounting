@@ -169,7 +169,7 @@ export function SetupOnboardingShell({
 	)
 
 	return (
-		<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#ffffff_0%,#f7f8fb_52%,#cc0880_180%)] px-4 py-5 md:px-8 md:py-8">
+		<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#ffffff_0%,#f5f8fc_52%,#ff4040_180%)] px-4 py-5 md:px-8 md:py-8">
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 				<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 					<div className="flex items-center gap-3">
@@ -191,7 +191,7 @@ export function SetupOnboardingShell({
 							size="sm"
 							onClick={() => signOutMutation.mutate()}
 							disabled={signOutMutation.isPending}
-							className="border-[#00167a]/15 bg-white text-[#00167a] shadow-sm hover:border-[#cc0880]/30 hover:bg-[#cc0880]/10 hover:text-[#cc0880]"
+							className="border-[#204888]/15 bg-white text-[#204888] shadow-sm hover:border-[#d72f35]/30 hover:bg-[#ff4040]/10 hover:text-[#d72f35]"
 						>
 							<HugeiconsIcon icon={LogoutIcon} className="size-4" />
 							{signOutMutation.isPending ? "Logging out..." : "Log out"}
@@ -210,19 +210,19 @@ export function SetupOnboardingShell({
 									href={step.href}
 									className={`rounded-xl border px-3 py-3 text-left transition ${
 										isActive
-											? "border-[#cc0880] bg-[#cc0880] text-white shadow-sm shadow-[#cc0880]/20"
+											? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm shadow-[#ff4040]/20"
 											: isDone
-												? "border-[#00167a]/20 bg-[#00167a]/10 text-[#00167a]"
-												: "bg-background border-slate-200 text-slate-700 hover:bg-[#00167a]/5"
+												? "border-[#204888]/20 bg-[#204888]/10 text-[#204888]"
+												: "bg-background border-slate-200 text-slate-700 hover:bg-[#204888]/5"
 									}`}
 								>
 									<div className="flex items-center gap-2">
 										<span
 											className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
 												isActive
-													? "bg-white text-[#cc0880]"
+													? "bg-white text-[#d72f35]"
 													: isDone
-														? "bg-[#00167a] text-white"
+														? "bg-[#204888] text-white"
 														: "bg-slate-100 text-slate-500"
 											}`}
 										>
@@ -253,7 +253,7 @@ export function SetupOnboardingShell({
 					<div className="border-b px-5 py-5 md:px-7">
 						<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 							<div>
-								<Badge className="bg-[#00167a] text-white hover:bg-[#00167a]">Required setup</Badge>
+								<Badge className="bg-[#204888] text-white hover:bg-[#204888]">Required setup</Badge>
 								<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 									{title}
 								</h1>
@@ -807,7 +807,7 @@ export function SetupModulePage({
 
 	if (isOnboarding) {
 		return (
-			<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#ffffff_0%,#f7f8fb_52%,#cc0880_180%)] px-4 py-5 md:px-8 md:py-8">
+			<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#ffffff_0%,#f5f8fc_52%,#ff4040_180%)] px-4 py-5 md:px-8 md:py-8">
 				<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 					<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 						<div className="flex items-center gap-3">
@@ -832,7 +832,7 @@ export function SetupModulePage({
 								size="sm"
 								onClick={() => signOutMutation.mutate()}
 								disabled={signOutMutation.isPending}
-								className="border-[#00167a]/15 bg-white text-[#00167a] shadow-sm hover:border-[#cc0880]/30 hover:bg-[#cc0880]/10 hover:text-[#cc0880]"
+								className="border-[#204888]/15 bg-white text-[#204888] shadow-sm hover:border-[#d72f35]/30 hover:bg-[#ff4040]/10 hover:text-[#d72f35]"
 							>
 								<HugeiconsIcon icon={LogoutIcon} className="size-4" />
 								{signOutMutation.isPending ? "Logging out..." : "Log out"}
@@ -851,19 +851,19 @@ export function SetupModulePage({
 										href={step.href}
 										className={`rounded-xl border px-3 py-3 text-left transition ${
 											isActive
-												? "border-[#cc0880] bg-[#cc0880] text-white shadow-sm shadow-[#cc0880]/20"
+												? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm shadow-[#ff4040]/20"
 												: isDone
-													? "border-[#00167a]/20 bg-[#00167a]/10 text-[#00167a]"
-													: "bg-background border-slate-200 text-slate-700 hover:bg-[#00167a]/5"
+													? "border-[#204888]/20 bg-[#204888]/10 text-[#204888]"
+													: "bg-background border-slate-200 text-slate-700 hover:bg-[#204888]/5"
 										}`}
 									>
 										<div className="flex items-center gap-2">
 											<span
 												className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
 													isActive
-														? "bg-white text-[#cc0880]"
+														? "bg-white text-[#d72f35]"
 														: isDone
-															? "bg-[#00167a] text-white"
+															? "bg-[#204888] text-white"
 															: "bg-slate-100 text-slate-500"
 												}`}
 											>
@@ -892,7 +892,7 @@ export function SetupModulePage({
 						<div className="border-b px-5 py-5 md:px-7">
 							<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 								<div>
-									<Badge className="bg-[#00167a] text-white hover:bg-[#00167a]">
+									<Badge className="bg-[#204888] text-white hover:bg-[#204888]">
 										Required setup
 									</Badge>
 									<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
@@ -1071,7 +1071,7 @@ export function SetupModulePage({
 								Previous
 							</Button>
 							{savedStepAt ? (
-								<div className="text-sm font-medium text-[#00167a]">Saved {savedStepAt}</div>
+								<div className="text-sm font-medium text-[#204888]">Saved {savedStepAt}</div>
 							) : null}
 							<Button
 								type="button"

@@ -70,9 +70,9 @@ function formatSourceModule(value: string | null | undefined) {
 function getStatusBadgeClass(status: string) {
 	switch (status) {
 		case "Posted":
-			return "bg-[#00167a]/10 text-[#00167a]"
+			return "bg-[#204888]/10 text-[#204888]"
 		case "For Review":
-			return "bg-[#cc0880]/10 text-[#cc0880]"
+			return "bg-[#ff4040]/10 text-[#d72f35]"
 		case "Draft":
 			return "bg-slate-100 text-slate-600"
 		case "Reversed":
@@ -298,7 +298,7 @@ export default function GeneralJournalPage() {
 			description={description}
 			headerChildren={
 				isSuperAdmin ? (
-					<Button onClick={openCreate} className="bg-[#00167a] text-white hover:bg-[#00167a]/90">
+					<Button onClick={openCreate} className="bg-[#204888] text-white hover:bg-[#204888]/90">
 						New Journal
 					</Button>
 				) : (
@@ -332,16 +332,16 @@ export default function GeneralJournalPage() {
 					/>
 				</div>
 
-				<div className="overflow-hidden rounded-lg border border-[#00167a]/10 bg-white shadow-[0_18px_50px_rgba(0,22,122,0.08)]">
-					<div className="border-b border-[#00167a]/10 bg-gradient-to-r from-[#00167a]/10 via-white to-[#cc0880]/10 px-4 py-4">
+				<div className="overflow-hidden rounded-lg border border-[#204888]/10 bg-white shadow-[0_18px_50px_rgba(32,72,136,0.08)]">
+					<div className="border-b border-[#204888]/10 bg-gradient-to-r from-[#204888]/10 via-white to-[#ff4040]/10 px-4 py-4">
 						<div className="flex flex-wrap items-center justify-between gap-3">
 							<div>
-								<h2 className="text-base font-semibold text-[#00167a]">Journal Register</h2>
+								<h2 className="text-base font-semibold text-[#204888]">Journal Register</h2>
 								<p className="text-muted-foreground mt-1 text-xs">
 									Posted accounting entries from the Quanby sales workflow.
 								</p>
 							</div>
-							<div className="rounded-full bg-[#cc0880]/10 px-3 py-1 text-xs font-semibold text-[#cc0880]">
+							<div className="rounded-full bg-[#ff4040]/10 px-3 py-1 text-xs font-semibold text-[#d72f35]">
 								{visibleEntries.length} visible
 							</div>
 						</div>
@@ -355,8 +355,8 @@ export default function GeneralJournalPage() {
 									onClick={() => setStatusFilter(status)}
 									className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
 										statusFilter === status
-											? "border-[#cc0880] bg-[#cc0880] text-white shadow-sm"
-											: "bg-background hover:bg-[#cc0880]/5 border-slate-200 text-slate-600"
+											? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm"
+											: "bg-background border-slate-200 text-slate-600 hover:bg-[#ff4040]/5"
 									}`}
 								>
 									{status} ({statusCount(status)})
@@ -367,8 +367,8 @@ export default function GeneralJournalPage() {
 								onClick={() => setGeneratedOnly(v => !v)}
 								className={`ml-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
 									generatedOnly
-										? "border-[#00167a] bg-[#00167a] text-white shadow-sm"
-										: "bg-background hover:bg-[#00167a]/5 border-slate-200 text-slate-600"
+										? "border-[#204888] bg-[#204888] text-white shadow-sm"
+										: "bg-background border-slate-200 text-slate-600 hover:bg-[#204888]/5"
 								}`}
 							>
 								Generated (engine)
@@ -378,77 +378,77 @@ export default function GeneralJournalPage() {
 							value={search}
 							onChange={e => setSearch(e.target.value)}
 							placeholder="Search by reference, period, description, or source…"
-							className="mb-3 border-[#00167a]/15 bg-slate-50/70 focus-visible:ring-[#cc0880]/30"
+							className="mb-3 border-[#204888]/15 bg-slate-50/70 focus-visible:ring-[#204888]/30"
 						/>
 
-					<div className="overflow-x-auto rounded-lg border border-[#00167a]/10">
-						<table className="min-w-full text-xs">
-							<thead>
-								<tr className="border-b bg-[#00167a] text-white">
-									<th className="px-3 py-2 text-left font-semibold">Reference No.</th>
-									<th className="px-3 py-2 text-left font-semibold">Date</th>
-									<th className="px-3 py-2 text-left font-semibold">Period</th>
-									<th className="px-3 py-2 text-left font-semibold">Source</th>
-									<th className="px-3 py-2 text-right font-semibold">Debit</th>
-									<th className="px-3 py-2 text-right font-semibold">Credit</th>
-									<th className="px-3 py-2 text-left font-semibold">Status</th>
-									<th className="px-3 py-2 text-right font-semibold">Actions</th>
-								</tr>
-							</thead>
-							<tbody>
-								{visibleEntries.length === 0 ? (
-									<tr>
-										<td colSpan={8} className="text-muted-foreground px-3 py-6 text-center">
-											No journal entries found.
-										</td>
+						<div className="overflow-x-auto rounded-lg border border-[#204888]/10">
+							<table className="min-w-full text-xs">
+								<thead>
+									<tr className="border-b bg-[#204888] text-white">
+										<th className="px-3 py-2 text-left font-semibold">Reference No.</th>
+										<th className="px-3 py-2 text-left font-semibold">Date</th>
+										<th className="px-3 py-2 text-left font-semibold">Period</th>
+										<th className="px-3 py-2 text-left font-semibold">Source</th>
+										<th className="px-3 py-2 text-right font-semibold">Debit</th>
+										<th className="px-3 py-2 text-right font-semibold">Credit</th>
+										<th className="px-3 py-2 text-left font-semibold">Status</th>
+										<th className="px-3 py-2 text-right font-semibold">Actions</th>
 									</tr>
-								) : (
-									visibleEntries.map(entry => (
-										<tr
-											key={entry.id}
-											className="border-b transition-colors last:border-0 hover:bg-[#cc0880]/5"
-										>
-											<td className="px-3 py-2 font-mono font-medium">
-												{entry.referenceNo}
-												<span
-													className={`ml-1 rounded px-1 text-[10px] ${entry.isManual ? "bg-slate-100 text-slate-500" : "bg-sky-100 text-sky-700"}`}
-												>
-													{entry.isManual ? "manual" : "generated"}
-												</span>
-											</td>
-											<td className="px-3 py-2 text-slate-600">{formatDate(entry.entryDate)}</td>
-											<td className="px-3 py-2">{entry.period}</td>
-											<td className="px-3 py-2 text-slate-600">
-												{formatSourceModule(entry.source.sourceModule)}
-											</td>
-											<td className="px-3 py-2 text-right font-mono">
-												{formatCurrency(entry.totalDebit)}
-											</td>
-											<td className="px-3 py-2 text-right font-mono">
-												{formatCurrency(entry.totalCredit)}
-											</td>
-											<td className="px-3 py-2">
-												<span
-													className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${getStatusBadgeClass(entry.status)}`}
-												>
-													{entry.status}
-												</span>
-											</td>
-											<td className="px-3 py-2 text-right">
-												<DataTableRowActions
-													row={entry}
-													onView={row => {
-														setSelectedId(row.id)
-														setReverseReason("")
-													}}
-												/>
+								</thead>
+								<tbody>
+									{visibleEntries.length === 0 ? (
+										<tr>
+											<td colSpan={8} className="text-muted-foreground px-3 py-6 text-center">
+												No journal entries found.
 											</td>
 										</tr>
-									))
-								)}
-							</tbody>
-						</table>
-					</div>
+									) : (
+										visibleEntries.map(entry => (
+											<tr
+												key={entry.id}
+												className="border-b transition-colors last:border-0 hover:bg-[#ff4040]/5"
+											>
+												<td className="px-3 py-2 font-mono font-medium">
+													{entry.referenceNo}
+													<span
+														className={`ml-1 rounded px-1 text-[10px] ${entry.isManual ? "bg-slate-100 text-slate-500" : "bg-sky-100 text-sky-700"}`}
+													>
+														{entry.isManual ? "manual" : "generated"}
+													</span>
+												</td>
+												<td className="px-3 py-2 text-slate-600">{formatDate(entry.entryDate)}</td>
+												<td className="px-3 py-2">{entry.period}</td>
+												<td className="px-3 py-2 text-slate-600">
+													{formatSourceModule(entry.source.sourceModule)}
+												</td>
+												<td className="px-3 py-2 text-right font-mono">
+													{formatCurrency(entry.totalDebit)}
+												</td>
+												<td className="px-3 py-2 text-right font-mono">
+													{formatCurrency(entry.totalCredit)}
+												</td>
+												<td className="px-3 py-2">
+													<span
+														className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${getStatusBadgeClass(entry.status)}`}
+													>
+														{entry.status}
+													</span>
+												</td>
+												<td className="px-3 py-2 text-right">
+													<DataTableRowActions
+														row={entry}
+														onView={row => {
+															setSelectedId(row.id)
+															setReverseReason("")
+														}}
+													/>
+												</td>
+											</tr>
+										))
+									)}
+								</tbody>
+							</table>
+						</div>
 					</div>
 				</div>
 			</div>

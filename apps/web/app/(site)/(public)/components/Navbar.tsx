@@ -36,7 +36,13 @@ export function Navbar() {
 							transition={{ type: "spring", stiffness: 300, damping: 20 }}
 							className="relative h-8 w-8 shrink-0"
 						>
-							<Image src="/qaccounting.png" alt="QAcctg Logo" fill className="object-contain" priority />
+							<Image
+								src="/QAS.jpeg"
+								alt="QAS accounting logo"
+								fill
+								className="rounded-lg bg-white object-contain ring-1 ring-[#204888]/15"
+								priority
+							/>
 						</motion.div>
 						<div className="flex flex-col leading-tight">
 							<span className="text-foreground text-sm font-bold tracking-tight">QAcctg</span>

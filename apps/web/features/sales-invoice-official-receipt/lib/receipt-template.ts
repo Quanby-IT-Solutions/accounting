@@ -68,7 +68,7 @@ export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateSettings = {
 	sellerTin: "000-000-000-000",
 	sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 	documentTitle: "Invoice",
-	accentColor: "#cc0880",
+	accentColor: "#ff4040",
 	footerHtml: "",
 	showVatBreakdown: true,
 	showDraftBadge: true,
