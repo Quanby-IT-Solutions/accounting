@@ -59,6 +59,8 @@ import {
 	useUsersQuery,
 } from "@/features/users/api/users.hooks"
 
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
+
 type UserContractRecord = V1Outputs["users"]["list"][number]
 type UserRecord = Omit<
 	UserContractRecord,
@@ -200,6 +202,10 @@ export default function UserManagementPage() {
 			return matchesStatus && (needle.length === 0 || haystack.includes(needle))
 		})
 	}, [search, statusFilter, users])
+	const userPagination = useRecordPagination(
+		filteredUsers,
+		`${search}|${statusFilter}|${users.length}`
+	)
 
 	const metrics = useMemo(
 		() => ({
@@ -311,9 +317,9 @@ export default function UserManagementPage() {
 			</div>
 
 			<Card>
-				<CardHeader className="gap-3 md:flex-row md:items-center md:justify-between">
+				<CardHeader className="gap-4 md:flex-row md:items-end md:justify-between">
 					<CardTitle>User Accounts</CardTitle>
-					<div className="grid gap-2 md:grid-cols-[260px_160px]">
+					<div className="grid gap-3 md:grid-cols-[260px_160px]">
 						<Input
 							value={search}
 							onChange={event => setSearch(event.target.value)}
@@ -334,77 +340,80 @@ export default function UserManagementPage() {
 						</Select>
 					</div>
 				</CardHeader>
-				<CardContent>
-					<Table>
-						<TableHeader>
-							<TableRow>
-								<TableHead>User</TableHead>
-								<TableHead>Role</TableHead>
-								<TableHead>Status</TableHead>
-								<TableHead>Allowed Pages</TableHead>
-								<TableHead>Last Login</TableHead>
-								<TableHead className="text-right">Actions</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{usersQuery.isLoading ? (
+				<CardContent className="space-y-5">
+					<div className="overflow-x-auto rounded-lg border">
+						<Table>
+							<TableHeader>
 								<TableRow>
-									<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
-										Loading user accounts...
-									</TableCell>
+									<TableHead>User</TableHead>
+									<TableHead>Role</TableHead>
+									<TableHead>Status</TableHead>
+									<TableHead>Allowed Pages</TableHead>
+									<TableHead>Last Login</TableHead>
+									<TableHead className="text-right">Actions</TableHead>
 								</TableRow>
-							) : filteredUsers.length === 0 ? (
-								<TableRow>
-									<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
-										No user accounts match the current filters.
-									</TableCell>
-								</TableRow>
-							) : (
-								filteredUsers.map(user => (
-									<TableRow key={user.id}>
-										<TableCell>
-											<div className="font-medium">{user.fullname || user.name}</div>
-											<div className="text-muted-foreground text-xs">{user.email}</div>
-										</TableCell>
-										<TableCell>
-											<div>{getAppRoleLabel(user.role)}</div>
-											<div className="text-muted-foreground text-xs">
-												{user.position || getAppRoleDefaultPosition(user.role)}
-											</div>
-										</TableCell>
-										<TableCell>
-											<Badge variant={user.isSuspended ? "outline" : "default"}>
-												{user.isSuspended ? "Inactive" : "Active"}
-											</Badge>
-										</TableCell>
-										<TableCell>
-											<div>{user.allowedRoutes.length} pages</div>
-											<div className="text-muted-foreground text-xs">
-												{user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
-													? "Can manage users"
-													: "Limited user admin"}
-											</div>
-										</TableCell>
-										<TableCell>{formatDateTime(user.lastLoginAt)}</TableCell>
-										<TableCell>
-											<div className="flex justify-end gap-2">
-												<Button variant="outline" size="sm" onClick={() => openEditDialog(user)}>
-													Edit
-												</Button>
-												<Button
-													variant="destructive"
-													size="sm"
-													onClick={() => setDeleteTarget(user)}
-												>
-													Delete
-												</Button>
-											</div>
+							</TableHeader>
+							<TableBody>
+								{usersQuery.isLoading ? (
+									<TableRow>
+										<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
+											Loading user accounts...
 										</TableCell>
 									</TableRow>
-								))
-							)}
-						</TableBody>
-					</Table>
+								) : filteredUsers.length === 0 ? (
+									<TableRow>
+										<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
+											No user accounts match the current filters.
+										</TableCell>
+									</TableRow>
+								) : (
+									userPagination.pageItems.map(user => (
+										<TableRow key={user.id}>
+											<TableCell>
+												<div className="font-medium">{user.fullname || user.name}</div>
+												<div className="text-muted-foreground text-xs">{user.email}</div>
+											</TableCell>
+											<TableCell>
+												<div>{getAppRoleLabel(user.role)}</div>
+												<div className="text-muted-foreground text-xs">
+													{user.position || getAppRoleDefaultPosition(user.role)}
+												</div>
+											</TableCell>
+											<TableCell>
+												<Badge variant={user.isSuspended ? "outline" : "default"}>
+													{user.isSuspended ? "Inactive" : "Active"}
+												</Badge>
+											</TableCell>
+											<TableCell>
+												<div>{user.allowedRoutes.length} pages</div>
+												<div className="text-muted-foreground text-xs">
+													{user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
+														? "Can manage users"
+														: "Limited user admin"}
+												</div>
+											</TableCell>
+											<TableCell>{formatDateTime(user.lastLoginAt)}</TableCell>
+											<TableCell>
+												<div className="flex justify-end gap-2">
+													<Button variant="outline" size="sm" onClick={() => openEditDialog(user)}>
+														Edit
+													</Button>
+													<Button
+														variant="destructive"
+														size="sm"
+														onClick={() => setDeleteTarget(user)}
+													>
+														Delete
+													</Button>
+												</div>
+											</TableCell>
+										</TableRow>
+									))
+								)}
+							</TableBody>
+						</Table>
+					</div>
+					<RecordPagination {...userPagination} itemLabel="users" />
 				</CardContent>
 			</Card>
 

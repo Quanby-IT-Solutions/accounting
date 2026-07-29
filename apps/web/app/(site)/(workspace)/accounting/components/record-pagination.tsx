@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react"
 
 import { Button } from "@/core/components/ui/button"
-import { Input } from "@/core/components/ui/input"
 
 const DEFAULT_PAGE_SIZE = 10
 
@@ -72,20 +71,28 @@ export function RecordPagination({
 	}
 
 	return (
-		<div className="flex flex-col gap-3 border-t px-4 py-3 text-sm md:flex-row md:items-center md:justify-between">
+		<div
+			aria-label="Table pagination"
+			className="mt-5 flex flex-col gap-3 border-t px-1 pt-4 text-sm md:flex-row md:items-center md:justify-between"
+		>
 			<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
 				<div className="text-muted-foreground">
 					Showing {firstItem}-{lastItem} of {totalItems} {itemLabel}
 				</div>
 				<label className="text-muted-foreground flex items-center gap-2">
 					<span>Rows per page</span>
-					<Input
-						type="number"
-						min={1}
+					<select
 						value={pageSize}
 						onChange={event => handlePageSizeChange(event.target.value)}
-						className="h-8 w-20"
-					/>
+						aria-label="Rows per page"
+						className="bg-background border-input focus-visible:ring-ring/50 h-9 rounded-md border px-2.5 text-sm shadow-xs outline-none focus-visible:ring-2"
+					>
+						{[10, 20, 50, 100].map(option => (
+							<option key={option} value={option}>
+								{option}
+							</option>
+						))}
+					</select>
 				</label>
 			</div>
 			<div className="flex flex-wrap items-center gap-1">

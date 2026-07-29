@@ -14,6 +14,7 @@ import {
 	generalLedgerPostings,
 	journalEntries,
 	journalEntryLines,
+	looseleafSourceDocuments,
 	salesInvoices,
 	salesPayments,
 } from "@repo/db/schema"
@@ -249,6 +250,12 @@ export class PaymentsService {
 				amountApplied,
 				paymentMethod,
 				memo: `Apply ${paymentCode(created.id)}`,
+			})
+			await this.createCashReceiptRecord(tx, {
+				invoice,
+				paymentId: created.id,
+				amountApplied,
+				createdById: created.receivedById,
 			})
 			await this.writeAudit(tx, {
 				companyId: invoice.companyId,
@@ -570,6 +577,48 @@ export class PaymentsService {
 			})
 			lineNo += 1
 		}
+	}
+
+	private async createCashReceiptRecord(
+		tx: any,
+		input: {
+			invoice: typeof salesInvoices.$inferSelect
+			paymentId: number
+			amountApplied: number
+			createdById: string | null
+		}
+	) {
+		const [customer] = input.invoice.customerId
+			? await tx
+					.select({ name: customers.name, tin: customers.tin, address: customers.address })
+					.from(customers)
+					.where(eq(customers.id, input.invoice.customerId))
+					.limit(1)
+			: []
+		const invoiceReference =
+			input.invoice.invoiceNo ?? input.invoice.receiptNo ?? input.invoice.transactionNo
+
+		await tx.insert(looseleafSourceDocuments).values({
+			companyId: input.invoice.companyId,
+			documentType: "sale",
+			journalKind: "cash_receipts",
+			documentDate: new Date(),
+			partyTin: customer?.tin ?? null,
+			partyName: customer?.name ?? "Walk-in Customer",
+			partyAddress: customer?.address ?? null,
+			invoiceNo: invoiceReference,
+			referenceNo: `${invoiceReference} / ${paymentCode(input.paymentId)}`,
+			description: `Cash received for sales invoice ${invoiceReference}`,
+			taxTreatment:
+				toNumber(input.invoice.vatableAmount) > 0
+					? "vatable"
+					: toNumber(input.invoice.zeroRatedAmount) > 0
+						? "zero_rated"
+						: "tax_exempt",
+			grossAmount: toMoney(input.amountApplied),
+			vatRate: "0.120000",
+			createdById: input.createdById,
+		})
 	}
 
 	private async getPostingAccountId(

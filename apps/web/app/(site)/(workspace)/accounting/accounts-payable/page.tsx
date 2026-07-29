@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
@@ -16,12 +17,18 @@ import {
 	useCreateApVoucherMutation,
 } from "@/features/accounts-payable/api/use-accounts-payable-ap"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import {
+	SourceDocumentOcrDialog,
+	type SourceDocumentOcrResult,
+} from "@/features/source-document-ocr/components/source-document-ocr-dialog"
+
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 
 const tabs = ["purchase-orders", "invoices", "vouchers"] as const
 type Tab = (typeof tabs)[number]
 const TAB_LABEL: Record<Tab, string> = {
 	"purchase-orders": "Purchase Orders",
-	"invoices": "Supplier Invoices",
+	"invoices": "Purchase Invoices",
 	"vouchers": "Vouchers",
 }
 
@@ -58,6 +65,7 @@ type InvForm = {
 	quantity: string
 	unitCost: string
 	taxAmount: string
+	notes: string
 }
 type VoucherForm = { supplierInvoiceId: string; amount: string; paymentReference: string }
 
@@ -77,14 +85,18 @@ const EMPTY_INV: InvForm = {
 	quantity: "10",
 	unitCost: "1000",
 	taxAmount: "1200",
+	notes: "",
 }
 const EMPTY_VOUCHER: VoucherForm = { supplierInvoiceId: "1", amount: "1000", paymentReference: "" }
 
 export default function AccountsPayablePage() {
 	const { isPending } = authClient.useSession()
+	const router = useRouter()
+	const searchParams = useSearchParams()
 	const [activeTab, setActiveTab] = useState<Tab>("purchase-orders")
 	const [search, setSearch] = useState("")
 	const [isFormOpen, setIsFormOpen] = useState(false)
+	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [poForm, setPoForm] = useState<PoForm>(EMPTY_PO)
 	const [invForm, setInvForm] = useState<InvForm>(EMPTY_INV)
@@ -98,6 +110,20 @@ export default function AccountsPayablePage() {
 	const createInvoice = useCreateApSupplierInvoiceMutation()
 	const createVoucher = useCreateApVoucherMutation()
 
+	useEffect(() => {
+		const requestedTab = searchParams.get("tab")
+		if (requestedTab !== "invoices") return
+		setActiveTab("invoices")
+		if (searchParams.get("ocr") === "1") {
+			setIsOcrOpen(true)
+		} else if (searchParams.get("create") === "1") {
+			setIsFormOpen(true)
+		}
+		if (searchParams.get("ocr") === "1" || searchParams.get("create") === "1") {
+			router.replace("/accounting/accounts-payable?tab=invoices", { scroll: false })
+		}
+	}, [router, searchParams])
+
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
 		{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -108,6 +134,9 @@ export default function AccountsPayablePage() {
 	const pos = posQuery.data ?? []
 	const invoices = invoicesQuery.data ?? []
 	const vouchers = vouchersQuery.data ?? []
+	const poPagination = useRecordPagination(pos, `${activeTab}|${search}|purchase-orders`)
+	const invoicePagination = useRecordPagination(invoices, `${activeTab}|${search}|invoices`)
+	const voucherPagination = useRecordPagination(vouchers, `${activeTab}|${search}|vouchers`)
 
 	const metrics = useMemo(() => {
 		const payable = invoices.reduce((sum, inv) => sum + parseNumeric(inv.balanceDue), 0)
@@ -171,12 +200,37 @@ export default function AccountsPayablePage() {
 						taxAmount: parseNumeric(invForm.taxAmount),
 					},
 				],
+				notes: invForm.notes.trim() || undefined,
 			})
 			setIsFormOpen(false)
 			setInvForm(EMPTY_INV)
 		} catch (error) {
-			setFormError(error instanceof Error ? error.message : "Failed to create supplier invoice.")
+			setFormError(error instanceof Error ? error.message : "Failed to create purchase invoice.")
 		}
+	}
+
+	function applyOcrResult(result: SourceDocumentOcrResult) {
+		const value = (key: string) => result.fields[key]?.value?.trim() ?? ""
+		const total = (value("subtotal") || value("total_amount")).replace(/[^\d.-]/g, "")
+		setInvForm(prev => ({
+			...prev,
+			invoiceNo: value("invoice_number") || prev.invoiceNo,
+			description: value("description") || prev.description,
+			quantity: "1",
+			unitCost: total || prev.unitCost,
+			taxAmount: value("vat_amount").replace(/[^\d.-]/g, "") || prev.taxAmount,
+			notes: [
+				value("vendor_name") ? `OCR vendor: ${value("vendor_name")}` : "",
+				value("vendor_tin") ? `TIN: ${value("vendor_tin")}` : "",
+				value("vendor_address") ? `Address: ${value("vendor_address")}` : "",
+				value("document_date") ? `Invoice date: ${value("document_date")}` : "",
+			]
+				.filter(Boolean)
+				.join(" | "),
+		}))
+		setActiveTab("invoices")
+		setFormError(null)
+		setIsFormOpen(true)
 	}
 
 	async function handleCreateVoucher() {
@@ -211,7 +265,7 @@ export default function AccountsPayablePage() {
 		activeTab === "purchase-orders"
 			? "Add Purchase Order"
 			: activeTab === "invoices"
-				? "Add Supplier Invoice"
+				? "Add Purchase Invoice"
 				: "Add Voucher"
 
 	return (
@@ -233,7 +287,7 @@ export default function AccountsPayablePage() {
 						<div className="mt-1 text-lg font-semibold">{metrics.pos}</div>
 					</div>
 					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Supplier Invoices</div>
+						<div className="text-muted-foreground text-xs">Purchase Invoices</div>
 						<div className="mt-1 text-lg font-semibold">{metrics.invoices}</div>
 					</div>
 					<div className="bg-background rounded-lg border p-4">
@@ -247,7 +301,7 @@ export default function AccountsPayablePage() {
 				</div>
 
 				<div className="bg-background rounded-lg border p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+					<div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
 						<div className="flex flex-wrap gap-2">
 							{tabs.map(tab => (
 								<Button
@@ -265,164 +319,181 @@ export default function AccountsPayablePage() {
 								</Button>
 							))}
 						</div>
-						<div className="flex w-full gap-2 md:max-w-xl">
-							<Input
-								value={search}
-								onChange={e => setSearch(e.target.value)}
-								placeholder="Search accounts payable records"
-							/>
-							<Button type="button" onClick={openForm}>
-								{addLabel}
-							</Button>
+						<div className="w-full space-y-2 md:max-w-xl">
+							<label className="text-muted-foreground text-xs font-medium" htmlFor="ap-search">
+								Search accounts payable records
+							</label>
+							<div className="flex gap-2">
+								<Input
+									id="ap-search"
+									value={search}
+									onChange={e => setSearch(e.target.value)}
+									placeholder="Search accounts payable records"
+								/>
+								<Button type="button" onClick={openForm}>
+									{addLabel}
+								</Button>
+							</div>
 						</div>
 					</div>
 
 					<div className="mt-4 overflow-x-auto">
 						{activeTab === "purchase-orders" ? (
-							<table className="w-full min-w-5xl text-sm">
-								<thead>
-									<tr className="bg-muted/60 border-b text-left">
-										<th className="px-3 py-2 font-semibold">PO No.</th>
-										<th className="px-3 py-2 font-semibold">Supplier</th>
-										<th className="px-3 py-2 font-semibold">Lines</th>
-										<th className="px-3 py-2 font-semibold">Gross / Tax</th>
-										<th className="px-3 py-2 font-semibold">Total</th>
-										<th className="px-3 py-2 font-semibold">Status</th>
-									</tr>
-								</thead>
-								<tbody>
-									{pos.map(po => (
-										<tr key={po.id} className="border-b last:border-0">
-											<td className="px-3 py-3 align-top">
-												<div className="font-medium">{po.poNo}</div>
-												<div className="text-muted-foreground text-xs">#{po.id}</div>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div>{po.supplierName ?? "-"}</div>
-												<div className="text-muted-foreground text-xs">{po.supplierTin ?? ""}</div>
-											</td>
-											<td className="px-3 py-3 align-top">{po.lineCount}</td>
-											<td className="px-3 py-3 align-top">
-												{formatCurrency(po.grossAmount)} / {formatCurrency(po.taxAmount)}
-											</td>
-											<td className="px-3 py-3 align-top">{formatCurrency(po.totalAmount)}</td>
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(po.status)}`}
-												>
-													{po.status}
-												</span>
-											</td>
+							<div className="space-y-5">
+								<table className="w-full min-w-5xl text-sm">
+									<thead>
+										<tr className="bg-muted/60 border-b text-left">
+											<th className="px-3 py-2 font-semibold">PO No.</th>
+											<th className="px-3 py-2 font-semibold">Supplier</th>
+											<th className="px-3 py-2 font-semibold">Lines</th>
+											<th className="px-3 py-2 font-semibold">Gross / Tax</th>
+											<th className="px-3 py-2 font-semibold">Total</th>
+											<th className="px-3 py-2 font-semibold">Status</th>
 										</tr>
-									))}
-									{pos.length === 0 ? (
-										<tr>
-											<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
-												No purchase orders yet.
-											</td>
-										</tr>
-									) : null}
-								</tbody>
-							</table>
+									</thead>
+									<tbody>
+										{poPagination.pageItems.map(po => (
+											<tr key={po.id} className="border-b last:border-0">
+												<td className="px-3 py-3 align-top">
+													<div className="font-medium">{po.poNo}</div>
+													<div className="text-muted-foreground text-xs">#{po.id}</div>
+												</td>
+												<td className="px-3 py-3 align-top">
+													<div>{po.supplierName ?? "-"}</div>
+													<div className="text-muted-foreground text-xs">
+														{po.supplierTin ?? ""}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">{po.lineCount}</td>
+												<td className="px-3 py-3 align-top">
+													{formatCurrency(po.grossAmount)} / {formatCurrency(po.taxAmount)}
+												</td>
+												<td className="px-3 py-3 align-top">{formatCurrency(po.totalAmount)}</td>
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(po.status)}`}
+													>
+														{po.status}
+													</span>
+												</td>
+											</tr>
+										))}
+										{pos.length === 0 ? (
+											<tr>
+												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+													No purchase orders yet.
+												</td>
+											</tr>
+										) : null}
+									</tbody>
+								</table>
+								<RecordPagination {...poPagination} itemLabel="purchase orders" />
+							</div>
 						) : null}
 
 						{activeTab === "invoices" ? (
-							<table className="w-full min-w-6xl text-sm">
-								<thead>
-									<tr className="bg-muted/60 border-b text-left">
-										<th className="px-3 py-2 font-semibold">Invoice No.</th>
-										<th className="px-3 py-2 font-semibold">Supplier</th>
-										<th className="px-3 py-2 font-semibold">Matched PO</th>
-										<th className="px-3 py-2 font-semibold">Total / Balance</th>
-										<th className="px-3 py-2 font-semibold">Discrepancy</th>
-										<th className="px-3 py-2 font-semibold">Approval</th>
-										<th className="px-3 py-2 font-semibold">Posting</th>
-									</tr>
-								</thead>
-								<tbody>
-									{invoices.map(inv => (
-										<tr key={inv.id} className="border-b last:border-0">
-											<td className="px-3 py-3 align-top">
-												<div className="font-medium">{inv.invoiceNo}</div>
-												<div className="text-muted-foreground text-xs">#{inv.id}</div>
-											</td>
-											<td className="px-3 py-3 align-top">{inv.supplierName ?? "-"}</td>
-											<td className="px-3 py-3 align-top">{inv.purchaseOrderNo ?? "-"}</td>
-											<td className="px-3 py-3 align-top">
-												{formatCurrency(inv.totalAmount)} / {formatCurrency(inv.balanceDue)}
-											</td>
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.discrepancyStatus)}`}
-												>
-													{inv.discrepancyStatus}
-												</span>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.approvalStatus)}`}
-												>
-													{inv.approvalStatus}
-												</span>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.postingStatus)}`}
-												>
-													{inv.postingStatus}
-												</span>
-											</td>
+							<div className="space-y-5">
+								<table className="w-full min-w-6xl text-sm">
+									<thead>
+										<tr className="bg-muted/60 border-b text-left">
+											<th className="px-3 py-2 font-semibold">Invoice No.</th>
+											<th className="px-3 py-2 font-semibold">Supplier</th>
+											<th className="px-3 py-2 font-semibold">Matched PO</th>
+											<th className="px-3 py-2 font-semibold">Total / Balance</th>
+											<th className="px-3 py-2 font-semibold">Discrepancy</th>
+											<th className="px-3 py-2 font-semibold">Approval</th>
+											<th className="px-3 py-2 font-semibold">Posting</th>
 										</tr>
-									))}
-									{invoices.length === 0 ? (
-										<tr>
-											<td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>
-												No supplier invoices yet.
-											</td>
-										</tr>
-									) : null}
-								</tbody>
-							</table>
+									</thead>
+									<tbody>
+										{invoicePagination.pageItems.map(inv => (
+											<tr key={inv.id} className="border-b last:border-0">
+												<td className="px-3 py-3 align-top">
+													<div className="font-medium">{inv.invoiceNo}</div>
+													<div className="text-muted-foreground text-xs">#{inv.id}</div>
+												</td>
+												<td className="px-3 py-3 align-top">{inv.supplierName ?? "-"}</td>
+												<td className="px-3 py-3 align-top">{inv.purchaseOrderNo ?? "-"}</td>
+												<td className="px-3 py-3 align-top">
+													{formatCurrency(inv.totalAmount)} / {formatCurrency(inv.balanceDue)}
+												</td>
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.discrepancyStatus)}`}
+													>
+														{inv.discrepancyStatus}
+													</span>
+												</td>
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.approvalStatus)}`}
+													>
+														{inv.approvalStatus}
+													</span>
+												</td>
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(inv.postingStatus)}`}
+													>
+														{inv.postingStatus}
+													</span>
+												</td>
+											</tr>
+										))}
+										{invoices.length === 0 ? (
+											<tr>
+												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>
+													No purchase invoices yet.
+												</td>
+											</tr>
+										) : null}
+									</tbody>
+								</table>
+								<RecordPagination {...invoicePagination} itemLabel="purchase invoices" />
+							</div>
 						) : null}
 
 						{activeTab === "vouchers" ? (
-							<table className="w-full min-w-5xl text-sm">
-								<thead>
-									<tr className="bg-muted/60 border-b text-left">
-										<th className="px-3 py-2 font-semibold">Voucher No.</th>
-										<th className="px-3 py-2 font-semibold">Invoice</th>
-										<th className="px-3 py-2 font-semibold">Supplier</th>
-										<th className="px-3 py-2 font-semibold">Amount</th>
-										<th className="px-3 py-2 font-semibold">Payment Journal</th>
-										<th className="px-3 py-2 font-semibold">Status</th>
-									</tr>
-								</thead>
-								<tbody>
-									{vouchers.map(v => (
-										<tr key={v.id} className="border-b last:border-0">
-											<td className="px-3 py-3 align-top">{v.voucherNo}</td>
-											<td className="px-3 py-3 align-top">{v.supplierInvoiceNo}</td>
-											<td className="px-3 py-3 align-top">{v.supplierName ?? "-"}</td>
-											<td className="px-3 py-3 align-top">{formatCurrency(v.amount)}</td>
-											<td className="px-3 py-3 align-top">{v.paymentJournalRef ?? "-"}</td>
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(v.status)}`}
-												>
-													{v.status}
-												</span>
-											</td>
+							<div className="space-y-5">
+								<table className="w-full min-w-5xl text-sm">
+									<thead>
+										<tr className="bg-muted/60 border-b text-left">
+											<th className="px-3 py-2 font-semibold">Voucher No.</th>
+											<th className="px-3 py-2 font-semibold">Invoice</th>
+											<th className="px-3 py-2 font-semibold">Supplier</th>
+											<th className="px-3 py-2 font-semibold">Amount</th>
+											<th className="px-3 py-2 font-semibold">Payment Journal</th>
+											<th className="px-3 py-2 font-semibold">Status</th>
 										</tr>
-									))}
-									{vouchers.length === 0 ? (
-										<tr>
-											<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
-												No vouchers yet.
-											</td>
-										</tr>
-									) : null}
-								</tbody>
-							</table>
+									</thead>
+									<tbody>
+										{voucherPagination.pageItems.map(v => (
+											<tr key={v.id} className="border-b last:border-0">
+												<td className="px-3 py-3 align-top">{v.voucherNo}</td>
+												<td className="px-3 py-3 align-top">{v.supplierInvoiceNo}</td>
+												<td className="px-3 py-3 align-top">{v.supplierName ?? "-"}</td>
+												<td className="px-3 py-3 align-top">{formatCurrency(v.amount)}</td>
+												<td className="px-3 py-3 align-top">{v.paymentJournalRef ?? "-"}</td>
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(v.status)}`}
+													>
+														{v.status}
+													</span>
+												</td>
+											</tr>
+										))}
+										{vouchers.length === 0 ? (
+											<tr>
+												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+													No vouchers yet.
+												</td>
+											</tr>
+										) : null}
+									</tbody>
+								</table>
+								<RecordPagination {...voucherPagination} itemLabel="vouchers" />
+							</div>
 						) : null}
 					</div>
 				</div>
@@ -473,7 +544,7 @@ export default function AccountsPayablePage() {
 
 				{isFormOpen && activeTab === "invoices" ? (
 					<div className="bg-background rounded-lg border p-4">
-						<h3 className="text-sm font-semibold">Create Supplier Invoice</h3>
+						<h3 className="text-sm font-semibold">Create Purchase Invoice</h3>
 						<div className="mt-3 grid gap-3 md:grid-cols-3">
 							<Input
 								value={invForm.supplierId}
@@ -483,7 +554,7 @@ export default function AccountsPayablePage() {
 							<Input
 								value={invForm.invoiceNo}
 								onChange={e => setInvForm(p => ({ ...p, invoiceNo: e.target.value }))}
-								placeholder="Supplier Invoice No"
+								placeholder="Purchase Invoice No"
 							/>
 							<Input
 								value={invForm.purchaseOrderId}
@@ -510,6 +581,11 @@ export default function AccountsPayablePage() {
 								onChange={e => setInvForm(p => ({ ...p, taxAmount: e.target.value }))}
 								placeholder="Tax Amount"
 							/>
+							<Input
+								value={invForm.notes}
+								onChange={e => setInvForm(p => ({ ...p, notes: e.target.value }))}
+								placeholder="Notes"
+							/>
 						</div>
 						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
 						<div className="mt-3 flex flex-wrap gap-2">
@@ -518,7 +594,7 @@ export default function AccountsPayablePage() {
 								onClick={() => handleCreateInvoice({ autoPost: false, approveDiscrepancy: false })}
 								disabled={createInvoice.isPending}
 							>
-								Create Supplier Invoice
+								Create Purchase Invoice
 							</Button>
 							<Button
 								type="button"
@@ -577,6 +653,13 @@ export default function AccountsPayablePage() {
 					</div>
 				) : null}
 			</div>
+
+			<SourceDocumentOcrDialog
+				type="purchase-invoices"
+				open={isOcrOpen}
+				onOpenChange={setIsOcrOpen}
+				onApply={applyOcrResult}
+			/>
 		</PsmsModulePage>
 	)
 }

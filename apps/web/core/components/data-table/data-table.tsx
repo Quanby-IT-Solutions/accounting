@@ -62,8 +62,8 @@ export function DataTable<TData, TValue>({
 	}
 
 	return (
-		<div className="space-y-4">
-			<div className="rounded-md border">
+		<div className="space-y-5">
+			<div className="bg-card overflow-hidden rounded-lg border">
 				<Table>
 					<TableHeader>
 						{table.getHeaderGroups().map(headerGroup => (

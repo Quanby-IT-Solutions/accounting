@@ -34,6 +34,7 @@ import {
 	type Bir2551QFormData,
 } from "./2551q-model"
 import {
+	BIR_2551Q_OVERLAY_REVISION,
 	BIR_2551Q_TEMPLATE_URL,
 	buildFilledBir2551Q,
 	pdf2551QBlobFromBytes,
@@ -105,7 +106,7 @@ export function Bir2551QWorkspace() {
 			active = false
 			window.clearTimeout(timer)
 		}
-	}, [form, open, template])
+	}, [form, open, template, BIR_2551Q_OVERLAY_REVISION])
 
 	function createForm() {
 		setForm(createBlankBir2551QForm())

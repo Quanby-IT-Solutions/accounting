@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { Route } from "next"
 import Link from "next/link"
 import {
@@ -23,7 +23,7 @@ import {
 	type AccountingColumnFormat,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 
 const moduleSlug = "trial-balance"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -82,6 +82,8 @@ export default function TrialBalancePage() {
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState("All")
+	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(10)
 
 	const visibleRows = useMemo(() => {
 		if (!accountingModule) return []
@@ -93,6 +95,19 @@ export default function TrialBalancePage() {
 			return matchesSearch && matchesStatus
 		})
 	}, [search, statusFilter])
+	const totalPages = Math.max(1, Math.ceil(visibleRows.length / pageSize))
+	const pageRows = useMemo(() => {
+		const start = (page - 1) * pageSize
+		return visibleRows.slice(start, start + pageSize)
+	}, [page, pageSize, visibleRows])
+
+	useEffect(() => {
+		setPage(1)
+	}, [search, statusFilter])
+
+	useEffect(() => {
+		setPage(current => Math.min(current, totalPages))
+	}, [totalPages])
 
 	const metricValues = useMemo(() => {
 		if (!accountingModule) return []
@@ -196,8 +211,8 @@ export default function TrialBalancePage() {
 				</div>
 
 				<div className="bg-background rounded-lg border p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex flex-wrap gap-2">
+					<div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+						<div className="flex flex-wrap gap-2" aria-label="Trial balance status filters">
 							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
 								<Button
 									key={status}
@@ -210,21 +225,30 @@ export default function TrialBalancePage() {
 								</Button>
 							))}
 						</div>
-						<div className="relative w-full md:max-w-sm">
-							<HugeiconsIcon
-								icon={Search01Icon}
-								className="text-muted-foreground absolute top-2.5 left-3 size-4"
-							/>
-							<Input
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-								className="pl-9"
-							/>
+						<div className="w-full space-y-2 md:max-w-sm">
+							<label
+								htmlFor="trial-balance-search"
+								className="text-muted-foreground text-xs font-medium"
+							>
+								Search records
+							</label>
+							<div className="relative">
+								<HugeiconsIcon
+									icon={Search01Icon}
+									className="text-muted-foreground absolute top-2.5 left-3 size-4"
+								/>
+								<Input
+									id="trial-balance-search"
+									value={search}
+									onChange={event => setSearch(event.target.value)}
+									placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
+									className="pl-9"
+								/>
+							</div>
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<div className="mt-5 overflow-x-auto rounded-lg border">
 						<table className="w-full min-w-[880px] text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
@@ -237,7 +261,7 @@ export default function TrialBalancePage() {
 								</tr>
 							</thead>
 							<tbody>
-								{visibleRows.map(row => (
+								{pageRows.map(row => (
 									<tr key={row.id} className="border-b last:border-0">
 										{accountingModule.columns.map(column => (
 											<td key={column.key} className="px-3 py-3 align-top">
@@ -273,6 +297,17 @@ export default function TrialBalancePage() {
 							</tbody>
 						</table>
 					</div>
+					<ModulePagination
+						page={Math.min(page, totalPages)}
+						totalPages={totalPages}
+						totalItems={visibleRows.length}
+						onPageChange={setPage}
+						pageSize={pageSize}
+						onPageSizeChange={size => {
+							setPageSize(size)
+							setPage(1)
+						}}
+					/>
 				</div>
 
 				{accountingModule.linkedPages.length > 0 ? (

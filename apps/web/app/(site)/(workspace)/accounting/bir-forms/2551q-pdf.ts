@@ -1,25 +1,17 @@
-import fontkit from "@pdf-lib/fontkit"
-import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { amountValue, calculateBir2551Q, formatMoney, type Bir2551QFormData } from "./2551q-model"
 import { drawPdfCharacterRows, editableTinDigits } from "./pdf-character-cells"
 
 export const BIR_2551Q_TEMPLATE_URL = "/bir-forms/2551Q-Jan-2018-ENCS-final-rev-3.pdf"
-const BIR_2551Q_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
+export const BIR_2551Q_OVERLAY_REVISION = "year-ended-lower-row-v1"
 const PAGE_HEIGHT = 936
-const BOTTOM_GAP = 2.25
+// Keep local text, checkmarks, and amount cells on the same measured baseline
+// as the shared character-row renderer and the validated 0605 overlay.
+const BOTTOM_GAP = 2.5
+const YEAR_ENDED_BOTTOM_GAP = 0.8
 
 type Cell = readonly [number, number]
-
-let fontBytesPromise: Promise<ArrayBuffer> | null = null
-
-function loadOverlayFont() {
-	fontBytesPromise ??= fetch(BIR_2551Q_FONT_URL).then(response => {
-		if (!response.ok) throw new Error("The embedded PDF overlay font could not be loaded.")
-		return response.arrayBuffer()
-	})
-	return fontBytesPromise
-}
 
 function equalCells(left: number, right: number, count: number): Cell[] {
 	const width = (right - left) / count
@@ -51,9 +43,9 @@ function fit(font: PDFFont, value: string, width: number, preferred: number) {
 	return { text: `${shortened}...`, size }
 }
 
-function baseline(font: PDFFont, size: number, fieldBottom: number) {
+function baseline(font: PDFFont, size: number, fieldBottom: number, bottomGap = BOTTOM_GAP) {
 	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
-	return PAGE_HEIGHT - fieldBottom + BOTTOM_GAP + descender
+	return PAGE_HEIGHT - fieldBottom + bottomGap + descender
 }
 
 function text(
@@ -91,10 +83,11 @@ function characters(
 	cells: readonly Cell[],
 	fieldBottom: number,
 	size = 7.2,
-	digits = true
+	digits = true,
+	bottomGap = BOTTOM_GAP
 ) {
 	const normalized = (digits ? value.replace(/\D/g, "") : clean(value)).slice(0, cells.length)
-	const y = baseline(font, size, fieldBottom)
+	const y = baseline(font, size, fieldBottom, bottomGap)
 	for (const [index, character] of [...normalized].entries()) {
 		if (character === " ") continue
 		const [left, right] = cells[index]!
@@ -203,6 +196,18 @@ const PAGE_ONE_TIN_CELLS: Cell[] = [
 	...equalCells(390.91, 462.46, 5),
 ]
 
+// These cells are the lower Year Ended input row in the supplied 2551Q
+// template. The hairline separators make the columns slightly uneven, so an
+// equal-width calculation leaves the digits visibly off-center at higher zoom.
+const PAGE_ONE_YEAR_ENDED_CELLS: Cell[] = [
+	[136.578125, 150.378906],
+	[150.621094, 164.421875],
+	[165.019531, 178.820312],
+	[178.941406, 192.980469],
+	[193.21875, 207.164062],
+	[207.410156, 221.210938],
+]
+
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	const computed = calculateBir2551Q(data)
 
@@ -212,8 +217,11 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 		page,
 		font,
 		`${data.yearEndedMonth}${data.yearEndedYear}`,
-		equalCells(136.58, 221.21, 6),
-		137.18
+		PAGE_ONE_YEAR_ENDED_CELLS,
+		144.621094,
+		8,
+		true,
+		YEAR_ENDED_BOTTOM_GAP
 	)
 	const quarterBoxes: Record<Bir2551QFormData["quarter"], Cell> = {
 		first: [244.44, 257.76],
@@ -368,7 +376,6 @@ export async function buildFilledBir2551Q(data: Bir2551QFormData, templateBytes?
 	}
 	const source = await PDFDocument.load(sourceBytes)
 	const output = await PDFDocument.create()
-	output.registerFontkit(fontkit)
 	const embeddedPages = await output.embedPdf(sourceBytes, source.getPageIndices())
 	for (const embeddedPage of embeddedPages) {
 		const page = output.addPage([embeddedPage.width, embeddedPage.height])
@@ -377,7 +384,9 @@ export async function buildFilledBir2551Q(data: Bir2551QFormData, templateBytes?
 	if (output.getPageCount() !== 2) {
 		throw new Error("The BIR Form 2551Q template must have two pages.")
 	}
-	const font = await output.embedFont(await loadOverlayFont(), { subset: true })
+	// Match the validated 0605 form: its clean, print-style Helvetica overlay
+	// remains crisp inside the narrow boxes of the 2551Q template.
+	const font = await output.embedFont(StandardFonts.Helvetica)
 	drawPageOne(output.getPage(0), font, data)
 	drawPageTwo(output.getPage(1), font, data)
 	output.setTitle("BIR Form No. 2551Q - Quarterly Percentage Tax Return")

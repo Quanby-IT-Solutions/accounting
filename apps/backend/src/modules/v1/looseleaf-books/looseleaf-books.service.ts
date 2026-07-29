@@ -56,6 +56,7 @@ export class LooseleafBooksService {
 			input.documentType
 				? eq(looseleafSourceDocuments.documentType, input.documentType)
 				: undefined,
+			input.journalKind ? eq(looseleafSourceDocuments.journalKind, input.journalKind) : undefined,
 			input.taxTreatment
 				? eq(looseleafSourceDocuments.taxTreatment, input.taxTreatment)
 				: undefined,
@@ -95,6 +96,8 @@ export class LooseleafBooksService {
 	async create(input: CreateInput, actorId?: string): Promise<DocumentOutput> {
 		const company = await this.resolveCompany(input.companyId)
 		const vatRate = input.vatRate ?? "0.12"
+		const journalKind =
+			input.journalKind ?? (input.documentType === "sale" ? "sales_book" : "purchases_book")
 		this.validateBusinessRules({ ...input, vatRate })
 
 		try {
@@ -103,6 +106,7 @@ export class LooseleafBooksService {
 				.values({
 					companyId: company.id,
 					documentType: input.documentType,
+					journalKind,
 					documentDate: dateAtStartOfDay(input.documentDate),
 					partyTin: cleanOptional(input.partyTin),
 					partyName: input.partyName.trim(),
@@ -129,6 +133,7 @@ export class LooseleafBooksService {
 		const current = await this.getRow(input.id)
 		const next = {
 			documentType: input.documentType ?? current.documentType,
+			journalKind: input.journalKind ?? current.journalKind,
 			documentDate: input.documentDate ?? formatDateInManila(current.documentDate),
 			partyName: input.partyName ?? current.partyName,
 			invoiceNo: input.invoiceNo === undefined ? current.invoiceNo : input.invoiceNo,
@@ -145,6 +150,7 @@ export class LooseleafBooksService {
 				.update(looseleafSourceDocuments)
 				.set({
 					documentType: input.documentType,
+					journalKind: input.journalKind,
 					documentDate: input.documentDate ? dateAtStartOfDay(input.documentDate) : undefined,
 					partyTin: input.partyTin === undefined ? undefined : cleanOptional(input.partyTin),
 					partyName: input.partyName?.trim(),

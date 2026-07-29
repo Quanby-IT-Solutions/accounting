@@ -95,9 +95,181 @@ test("updates the preview and downloads a populated two-page static 2551Q PDF", 
 	const compact = stdout.replace(/\s+/g, "")
 	expect(compact).toContain("FINALLIVEPREVIEWPERCENTAGETAXPAYER")
 	expect(compact).toContain("PERCENTAGE-TAX@QUANBY.COM")
-	expect(compact).toContain("QUARTERLYPERCENTAGETAX")
+	expect(compact).toContain("QUARTERLYPERCENTAGE")
 	expect(compact).toContain("CREDIT2500.00")
 	for (const expected of ["PT 010", "PT 040", "51Q001"]) {
 		expect(compact).toContain(expected.replaceAll(" ", ""))
+	}
+})
+
+test("uses the same Helvetica overlay face as the validated 0605 form", async ({ page }) => {
+	const dialog = await openModal(page)
+	const downloadPromise = page.waitForEvent("download")
+	await dialog.getByRole("button", { name: "Fill & Download PDF" }).click()
+	const download = await downloadPromise
+	const filePath = await download.path()
+	expect(filePath).toBeTruthy()
+
+	const { stdout } = await execFileAsync("pdffonts", [filePath!])
+	expect(stdout).toMatch(/\bHelvetica\b/)
+	expect(stdout).not.toMatch(/NotoSans/)
+})
+
+test("keeps local 2551Q overlays on their intended bottom baselines", async ({ page }) => {
+	const dialog = await openModal(page)
+	const downloadPromise = page.waitForEvent("download")
+	await dialog.getByRole("button", { name: "Fill & Download PDF" }).click()
+	const download = await downloadPromise
+	const filePath = await download.path()
+	expect(filePath).toBeTruthy()
+
+	const { stdout } = await execFileAsync("pdftotext", ["-bbox", filePath!, "-"])
+	const words = [
+		...stdout.matchAll(
+			/<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([^<]+)<\/word>/g
+		),
+	].map(match => ({
+		xMin: Number(match[1]),
+		yMin: Number(match[2]),
+		xMax: Number(match[3]),
+		yMax: Number(match[4]),
+		text: match[5],
+	}))
+
+	for (const target of [
+		{ label: "TIN", text: "1", xMin: 225, xMax: 226, fieldBottom: 177.86 },
+		{ label: "Tax relief detail", text: "CREATE", xMin: 364, xMax: 366, fieldBottom: 303.05 },
+		{ label: "Total tax credit", text: "2", xMin: 481, xMax: 482, fieldBottom: 464.35 },
+	] as const) {
+		const word = words.find(
+			item => item.text === target.text && item.xMin >= target.xMin && item.xMin <= target.xMax
+		)
+		expect(word, `${target.label} overlay should be present`).toBeTruthy()
+		expect(
+			Math.abs(target.fieldBottom - word!.yMax - 2.5),
+			`${target.label} overlay should share the 0605 bottom baseline`
+		).toBeLessThan(0.1)
+	}
+
+	const yearEndedCells = [
+		[136.578125, 150.378906],
+		[150.621094, 164.421875],
+		[165.019531, 178.820312],
+		[178.941406, 192.980469],
+		[193.21875, 207.164062],
+		[207.410156, 221.210938],
+	] as const
+	for (const [index, [left, right]] of yearEndedCells.entries()) {
+		const character = "122027"[index]!
+		const word = words.find(
+			item =>
+				item.text === character &&
+				item.xMin >= left &&
+				item.xMax <= right &&
+				item.yMax > 137 &&
+				item.yMax < 144.62
+		)
+		expect(word, `Year Ended digit ${index + 1} should be inside its measured cell`).toBeTruthy()
+		expect(
+			Math.abs((word!.xMin + word!.xMax) / 2 - (left + right) / 2),
+			`Year Ended digit ${index + 1} should be centered in its measured cell`
+		).toBeLessThan(0.05)
+		expect(
+			word!.yMax - word!.yMin,
+			`Year Ended digit ${index + 1} should match 0605's readable character height`
+		).toBeGreaterThan(7.2)
+	}
+
+	for (const target of [
+		{
+			label: "Year Ended month",
+			text: "1",
+			left: 136.578125,
+			right: 150.378906,
+			fieldBottom: 144.621094,
+			bottomGap: 0.8,
+		},
+		{
+			label: "Number of sheets",
+			text: "0",
+			left: 505.3,
+			right: 519.34,
+			fieldBottom: 144.62,
+			bottomGap: 2.5,
+		},
+		{
+			label: "TIN",
+			text: "1",
+			left: 220.61,
+			right: 234.93,
+			fieldBottom: 177.86,
+			bottomGap: 2.5,
+		},
+		{
+			label: "RDO code",
+			text: "0",
+			left: 547.18,
+			right: 561.26,
+			fieldBottom: 177.86,
+			bottomGap: 2.5,
+		},
+		{
+			label: "Taxpayer name",
+			text: "Q",
+			left: 23.18,
+			right: 37.35,
+			fieldBottom: 207.5,
+			bottomGap: 2.5,
+		},
+		{
+			label: "Registered address",
+			text: "1",
+			left: 23.18,
+			right: 37.35,
+			fieldBottom: 236.2,
+			bottomGap: 2.5,
+		},
+		{
+			label: "ZIP code",
+			text: "1",
+			left: 532.9,
+			right: 547.03,
+			fieldBottom: 254.42,
+			bottomGap: 2.5,
+		},
+		{
+			label: "Contact number",
+			text: "0",
+			left: 23.76,
+			right: 37.79,
+			fieldBottom: 284.21,
+			bottomGap: 2.5,
+		},
+		{
+			label: "Email address",
+			text: "P",
+			left: 192.62,
+			right: 206.79,
+			fieldBottom: 284.21,
+			bottomGap: 2.5,
+		},
+	] as const) {
+		const word = words.find(
+			item =>
+				item.text === target.text &&
+				item.xMin >= target.left &&
+				item.xMax <= target.right &&
+				item.yMax > target.fieldBottom - 12 &&
+				item.yMax < target.fieldBottom
+		)
+		expect(word, `${target.label} overlay should be present in its printed cell`).toBeTruthy()
+		expect(
+			Math.abs((word!.xMin + word!.xMax) / 2 - (target.left + target.right) / 2),
+			`${target.label} overlay should be centered in its printed cell`
+		).toBeLessThan(0.1)
+		expect(
+			Math.abs(target.fieldBottom - word!.yMax - target.bottomGap),
+			`${target.label} overlay should use its intended bottom gap`
+		).toBeLessThan(0.1)
 	}
 })

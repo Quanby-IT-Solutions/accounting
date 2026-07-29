@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
 	Cancel01Icon,
 	Edit,
@@ -77,6 +77,10 @@ import {
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
+import {
+	SourceDocumentOcrDialog,
+	type SourceDocumentOcrResult,
+} from "@/features/source-document-ocr/components/source-document-ocr-dialog"
 import { useRequestVoidTransactionMutation } from "@/features/void-transactions/api/use-void-transactions"
 
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
@@ -488,6 +492,7 @@ function toPositiveNumber(value: string, label: string) {
 export default function SalesInvoicePage() {
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
+	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
@@ -497,6 +502,7 @@ export default function SalesInvoicePage() {
 	const [editingId, setEditingId] = useState<number | null>(null)
 	const [detailId, setDetailId] = useState<number | null>(null)
 	const [isFormOpen, setIsFormOpen] = useState(false)
+	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formState, setFormState] = useState<InvoiceFormState>(EMPTY_FORM)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
@@ -512,6 +518,51 @@ export default function SalesInvoicePage() {
 	const [documentTitle, setDocumentTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
 	)
+
+	useEffect(() => {
+		if (searchParams.get("ocr") === "1") {
+			setIsOcrOpen(true)
+			router.replace("/accounting/sales-invoice", { scroll: false })
+			return
+		}
+		if (searchParams.get("create") === "1") {
+			setFormMode("create")
+			setEditingId(null)
+			setFormError(null)
+			setIsFormOpen(true)
+			router.replace("/accounting/sales-invoice", { scroll: false })
+		}
+	}, [router, searchParams])
+
+	function applyOcrResult(result: SourceDocumentOcrResult) {
+		const value = (key: string) => result.fields[key]?.value?.trim() ?? ""
+		const amount = value("subtotal") || value("total_amount").replace(/[^\d.-]/g, "")
+		const firstCustomer = setupOptions.customers[0]
+		const firstItem = setupOptions.items.find(item => isQlegalItem(item)) ?? setupOptions.items[0]
+		setFormMode("create")
+		setEditingId(null)
+		setFormError(null)
+		setFormState(prev => ({
+			...prev,
+			customerId: prev.customerId || firstCustomer?.id || "",
+			customerName: value("customer_name") || prev.customerName,
+			customerTin: value("customer_tin") || prev.customerTin,
+			customerAddress: value("customer_address") || prev.customerAddress,
+			transactionDate: value("document_date") || prev.transactionDate,
+			productServiceId: prev.productServiceId || firstItem?.id || "",
+			productServiceName: value("description") || firstItem?.name || prev.productServiceName,
+			description: value("description") || prev.description,
+			quantity: "1",
+			unitPrice: amount || prev.unitPrice,
+			notes: [
+				value("invoice_number") ? `OCR invoice no.: ${value("invoice_number")}` : "",
+				value("vat_amount") ? `OCR VAT: ${value("vat_amount")}` : "",
+			]
+				.filter(Boolean)
+				.join(" | "),
+		}))
+		setIsFormOpen(true)
+	}
 
 	const listInput = useMemo<InvoiceListInput>(
 		() => ({
@@ -1406,20 +1457,14 @@ export default function SalesInvoicePage() {
 																disabled={!canRefund || requestRefundMutation.isPending}
 																onClick={() => void requestRefund(invoice)}
 															>
-																<HugeiconsIcon
-																	icon={ReceiptDollarIcon}
-																	className="mr-2 h-4 w-4"
-																/>
+																<HugeiconsIcon icon={ReceiptDollarIcon} className="mr-2 h-4 w-4" />
 																Refund
 															</DropdownMenuItem>
 															<DropdownMenuItem
 																disabled={!canReturn}
 																onClick={() => openSalesReturn(invoice)}
 															>
-																<HugeiconsIcon
-																	icon={ReturnRequestIcon}
-																	className="mr-2 h-4 w-4"
-																/>
+																<HugeiconsIcon icon={ReturnRequestIcon} className="mr-2 h-4 w-4" />
 																Return
 															</DropdownMenuItem>
 														</DropdownMenuContent>
@@ -1746,6 +1791,13 @@ export default function SalesInvoicePage() {
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
+
+				<SourceDocumentOcrDialog
+					type="invoices"
+					open={isOcrOpen}
+					onOpenChange={setIsOcrOpen}
+					onApply={applyOcrResult}
+				/>
 			</div>
 		</PsmsModulePage>
 	)

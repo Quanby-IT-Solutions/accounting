@@ -21,6 +21,8 @@ import {
 } from "@/features/accounts-receivable/api/use-accounts-receivable"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
+
 const STATUSES: Array<"All" | ArInvoiceStatus> = [
 	"All",
 	"Draft",
@@ -143,6 +145,12 @@ export default function AccountsReceivablePage() {
 		)
 		return rows.sort((a, b) => b.payment.createdAt.localeCompare(a.payment.createdAt))
 	}, [invoices])
+	const invoicePagination = useRecordPagination(invoices, `${search}|${activeStatus}|invoices`)
+	const paymentPagination = useRecordPagination(paymentRows, `${search}|${activeStatus}|payments`)
+	const creditMemoPagination = useRecordPagination(
+		creditMemos,
+		`${search}|${activeStatus}|credit-memos`
+	)
 
 	const metrics = useMemo(() => {
 		return {
@@ -545,7 +553,7 @@ export default function AccountsReceivablePage() {
 							</tr>
 						</thead>
 						<tbody>
-							{invoices.map(invoice => (
+							{invoicePagination.pageItems.map(invoice => (
 								<tr key={invoice.id} className="border-b last:border-0">
 									<td className="px-3 py-3 align-top">
 										<div className="font-medium">{invoice.invoiceNo}</div>
@@ -602,6 +610,7 @@ export default function AccountsReceivablePage() {
 							) : null}
 						</tbody>
 					</table>
+					<RecordPagination {...invoicePagination} itemLabel="invoices" />
 				</div>
 
 				<div className="grid gap-4 lg:grid-cols-2">
@@ -619,7 +628,7 @@ export default function AccountsReceivablePage() {
 								</tr>
 							</thead>
 							<tbody>
-								{paymentRows.map(row => (
+								{paymentPagination.pageItems.map(row => (
 									<tr key={row.payment.id} className="border-b last:border-0">
 										<td className="px-3 py-3">{row.payment.receiptNo ?? "-"}</td>
 										<td className="px-3 py-3">{row.invoiceNo}</td>
@@ -638,6 +647,7 @@ export default function AccountsReceivablePage() {
 								) : null}
 							</tbody>
 						</table>
+						<RecordPagination {...paymentPagination} itemLabel="collections" />
 					</div>
 
 					<div className="bg-background overflow-x-auto rounded-lg border p-4">
@@ -654,7 +664,7 @@ export default function AccountsReceivablePage() {
 								</tr>
 							</thead>
 							<tbody>
-								{creditMemos.map(memo => (
+								{creditMemoPagination.pageItems.map(memo => (
 									<tr key={memo.id} className="border-b last:border-0">
 										<td className="px-3 py-3">{memo.memoNo}</td>
 										<td className="px-3 py-3">{memo.invoiceId}</td>
@@ -675,6 +685,7 @@ export default function AccountsReceivablePage() {
 								) : null}
 							</tbody>
 						</table>
+						<RecordPagination {...creditMemoPagination} itemLabel="credit memos" />
 					</div>
 				</div>
 

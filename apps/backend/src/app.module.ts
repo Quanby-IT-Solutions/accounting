@@ -10,6 +10,7 @@ import { getAuth } from "@repo/auth"
 import { HttpExceptionFilter } from "@/common/filters/http-exception.filter"
 import { CollectionRealtimeInterceptor } from "@/common/interceptors/collection-realtime.interceptor"
 import { RealtimeModule } from "@/common/realtime/realtime.module"
+import { OcrModule } from "@/modules/ocr/ocr.module"
 import { S3Module } from "@/modules/s3/s3.module"
 import { UploadModule } from "@/modules/upload/upload.module"
 import { V1Module } from "@/modules/v1/v1.module"
@@ -37,6 +38,7 @@ import { env } from "./config/env.config"
 		// S3 and File Upload
 		S3Module,
 		UploadModule,
+		OcrModule,
 	],
 	providers: [
 		// Global providers

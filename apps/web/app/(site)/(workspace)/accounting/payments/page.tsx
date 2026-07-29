@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { File01Icon, ReceiptDollarIcon, ReturnRequestIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -51,6 +51,10 @@ import {
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
+import {
+	SourceDocumentOcrDialog,
+	type SourceDocumentOcrResult,
+} from "@/features/source-document-ocr/components/source-document-ocr-dialog"
 
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
@@ -250,12 +254,14 @@ function getStatusChipClass(status: string) {
 export default function PaymentsPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
+	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
 	const [invoiceFileId, setInvoiceFileId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
+	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
@@ -288,6 +294,12 @@ export default function PaymentsPage() {
 	const detailQuery = usePaymentQuery(selectedId, typeof selectedId === "number")
 	const createMutation = useCreatePaymentMutation()
 	const reverseMutation = useReversePaymentMutation()
+
+	useEffect(() => {
+		if (searchParams.get("ocr") !== "1") return
+		setIsOcrOpen(true)
+		router.replace("/accounting/payments", { scroll: false })
+	}, [router, searchParams])
 
 	useEffect(() => {
 		if (isPending) return
@@ -418,6 +430,34 @@ export default function PaymentsPage() {
 			referenceNo: firstInvoice ? paymentReferenceFor(firstInvoice, tenderType) : "",
 			bankName: bankNameForTender(tenderType),
 		})
+		setIsCreateOpen(true)
+	}
+
+	function applyOcrResult(result: SourceDocumentOcrResult) {
+		const value = (key: string) => result.fields[key]?.value?.trim() ?? ""
+		const amount = (value("amount") || value("total_amount")).replace(/[^\d.-]/g, "")
+		const receiptNo = value("receipt_number")
+		const invoiceMatch = (salesInvoicesQuery.data ?? []).find(invoice => {
+			const candidate = invoice as SalesInvoice & { invoiceNo?: string; primaryDocumentNo?: string }
+			return [candidate.invoiceNo, candidate.primaryDocumentNo].some(
+				item => item && item === receiptNo
+			)
+		})
+		setFormError(null)
+		setFormState(prev => ({
+			...prev,
+			salesInvoiceId: invoiceMatch ? String(invoiceMatch.id) : prev.salesInvoiceId,
+			amountTendered: amount || prev.amountTendered,
+			amountApplied: amount || prev.amountApplied,
+			referenceNo: value("reference_number") || receiptNo || prev.referenceNo,
+			notes: [
+				value("customer_name") ? `OCR customer: ${value("customer_name")}` : "",
+				value("customer_tin") ? `TIN: ${value("customer_tin")}` : "",
+				value("document_date") ? `OCR date: ${value("document_date")}` : "",
+			]
+				.filter(Boolean)
+				.join(" | "),
+		}))
 		setIsCreateOpen(true)
 	}
 
@@ -601,88 +641,90 @@ export default function PaymentsPage() {
 
 										return (
 											<tr key={payment.id} className="border-b last:border-0">
-											<td className="px-3 py-3 align-top">
-												<div className="font-medium">{payment.paymentCode}</div>
-												<div className="text-muted-foreground text-xs">
-													{formatDateTime(payment.createdAt)}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div className="font-medium">{payment.primaryDocumentNo}</div>
-												<div className="text-muted-foreground text-xs">{payment.saleReference}</div>
-												<div className="text-muted-foreground text-xs">{payment.receiptNo}</div>
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div>{payment.customerName ?? "-"}</div>
-											</td>
-											<td className="px-3 py-3 align-top capitalize">
-												{modeOfPaymentLabel(payment.tenderType)}
-											</td>
-											<td className="px-3 py-3 align-top">
-												{formatCurrency(payment.amountTendered)}
-											</td>
-											<td className="px-3 py-3 align-top">
-												{formatCurrency(payment.amountApplied)}
-											</td>
-											<td className="px-3 py-3 align-top">
-												{formatCurrency(payment.changeAmount)}
-											</td>
-											<td className="px-3 py-3 align-top">
-												{formatCurrency(payment.balanceDueAfter)}
-											</td>
-											<td className="px-3 py-3 align-top">
-												<div>{payment.bankName ?? "-"}</div>
-												<div className="text-muted-foreground text-xs">
-													{payment.referenceNo ?? "-"}
-												</div>
-											</td>
-											<td className="px-3 py-3 align-top">{payment.reconciliationStatus}</td>
-											<td className="px-3 py-3 align-top">
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
-												>
-													{payment.status}
-												</span>
-											</td>
-											<td className="px-3 py-3 text-right align-top">
-												<DataTableRowActions
-													row={payment}
-													onView={row => setSelectedId(row.id)}
-													customActions={[
-														{
-															label: "File",
-															icon: <HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />,
-															onClick: row => setInvoiceFileId(row.salesInvoiceId),
-														},
-														...(canRefundOrReturn
-															? [
-																	{
-																		label: "Refund",
-																		icon: (
-																			<HugeiconsIcon
-																				icon={ReceiptDollarIcon}
-																				className="mr-2 h-4 w-4"
-																			/>
-																		),
-																		onClick: (row: typeof payment) => handleRefund(row.id),
-																	},
-																	{
-																		label: "Return",
-																		icon: (
-																			<HugeiconsIcon
-																				icon={ReturnRequestIcon}
-																				className="mr-2 h-4 w-4"
-																			/>
-																		),
-																		onClick: (row: typeof payment) =>
-																			openSalesReturn(row.salesInvoiceId),
-																	},
-																]
-															: []),
-													]}
-												/>
-											</td>
-										</tr>
+												<td className="px-3 py-3 align-top">
+													<div className="font-medium">{payment.paymentCode}</div>
+													<div className="text-muted-foreground text-xs">
+														{formatDateTime(payment.createdAt)}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">
+													<div className="font-medium">{payment.primaryDocumentNo}</div>
+													<div className="text-muted-foreground text-xs">
+														{payment.saleReference}
+													</div>
+													<div className="text-muted-foreground text-xs">{payment.receiptNo}</div>
+												</td>
+												<td className="px-3 py-3 align-top">
+													<div>{payment.customerName ?? "-"}</div>
+												</td>
+												<td className="px-3 py-3 align-top capitalize">
+													{modeOfPaymentLabel(payment.tenderType)}
+												</td>
+												<td className="px-3 py-3 align-top">
+													{formatCurrency(payment.amountTendered)}
+												</td>
+												<td className="px-3 py-3 align-top">
+													{formatCurrency(payment.amountApplied)}
+												</td>
+												<td className="px-3 py-3 align-top">
+													{formatCurrency(payment.changeAmount)}
+												</td>
+												<td className="px-3 py-3 align-top">
+													{formatCurrency(payment.balanceDueAfter)}
+												</td>
+												<td className="px-3 py-3 align-top">
+													<div>{payment.bankName ?? "-"}</div>
+													<div className="text-muted-foreground text-xs">
+														{payment.referenceNo ?? "-"}
+													</div>
+												</td>
+												<td className="px-3 py-3 align-top">{payment.reconciliationStatus}</td>
+												<td className="px-3 py-3 align-top">
+													<span
+														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
+													>
+														{payment.status}
+													</span>
+												</td>
+												<td className="px-3 py-3 text-right align-top">
+													<DataTableRowActions
+														row={payment}
+														onView={row => setSelectedId(row.id)}
+														customActions={[
+															{
+																label: "File",
+																icon: <HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />,
+																onClick: row => setInvoiceFileId(row.salesInvoiceId),
+															},
+															...(canRefundOrReturn
+																? [
+																		{
+																			label: "Refund",
+																			icon: (
+																				<HugeiconsIcon
+																					icon={ReceiptDollarIcon}
+																					className="mr-2 h-4 w-4"
+																				/>
+																			),
+																			onClick: (row: typeof payment) => handleRefund(row.id),
+																		},
+																		{
+																			label: "Return",
+																			icon: (
+																				<HugeiconsIcon
+																					icon={ReturnRequestIcon}
+																					className="mr-2 h-4 w-4"
+																				/>
+																			),
+																			onClick: (row: typeof payment) =>
+																				openSalesReturn(row.salesInvoiceId),
+																		},
+																	]
+																: []),
+														]}
+													/>
+												</td>
+											</tr>
 										)
 									})
 								)}
@@ -985,6 +1027,13 @@ export default function PaymentsPage() {
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
+
+				<SourceDocumentOcrDialog
+					type="receipts"
+					open={isOcrOpen}
+					onOpenChange={setIsOcrOpen}
+					onApply={applyOcrResult}
+				/>
 			</div>
 		</PsmsModulePage>
 	)

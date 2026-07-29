@@ -20,7 +20,7 @@ export function ModuleSearchFilterRow({
 	children: ReactNode
 	className?: string
 }) {
-	return <div className={cn("grid gap-2.5 md:grid-cols-4", className)}>{children}</div>
+	return <div className={cn("grid gap-4 md:grid-cols-4", className)}>{children}</div>
 }
 
 export function ModuleTableShell({
@@ -30,7 +30,11 @@ export function ModuleTableShell({
 	children: ReactNode
 	className?: string
 }) {
-	return <div className={cn("mt-4 max-w-full min-w-0 overflow-x-auto", className)}>{children}</div>
+	return (
+		<div className={cn("mt-5 max-w-full min-w-0 overflow-x-auto rounded-lg border", className)}>
+			{children}
+		</div>
+	)
 }
 
 export function ModuleActionRow({
@@ -50,6 +54,7 @@ export function ModulePagination({
 	pageSize = 10,
 	onPageSizeChange,
 	pageSizeOptions = [10, 20, 50, 100],
+	totalItems,
 	className,
 }: {
 	page: number
@@ -58,21 +63,38 @@ export function ModulePagination({
 	pageSize?: number
 	onPageSizeChange?: (size: number) => void
 	pageSizeOptions?: number[]
+	totalItems?: number
 	className?: string
 }) {
+	const resolvedTotalItems = totalItems ?? totalPages * pageSize
+	const firstItem = resolvedTotalItems === 0 ? 0 : (page - 1) * pageSize + 1
+	const lastItem = Math.min(page * pageSize, resolvedTotalItems)
+
 	return (
-		<div className={cn("mt-4 flex flex-wrap items-center justify-between gap-3", className)}>
-			<p className="text-muted-foreground text-sm font-medium">
-				Page {totalPages === 0 ? 0 : page} of {totalPages}
-			</p>
-			<div className="flex flex-wrap items-center gap-2">
-				<div className="flex items-center gap-1.5">
-					<label className="text-muted-foreground text-xs font-medium">Rows</label>
+		<div
+			aria-label="Table pagination"
+			className={cn(
+				"mt-5 flex flex-col gap-3 border-t pt-4 text-sm md:flex-row md:items-center md:justify-between",
+				className
+			)}
+		>
+			<div className="text-muted-foreground flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
+				<span>
+					Showing {firstItem}-{lastItem} of {resolvedTotalItems} records
+				</span>
+				<span className="font-medium">
+					Page {totalPages === 0 ? 0 : page} of {totalPages}
+				</span>
+			</div>
+			<div className="flex flex-wrap items-center gap-2.5">
+				<label className="text-muted-foreground flex items-center gap-2 text-xs font-medium">
+					<span>Rows per page</span>
 					<select
 						value={pageSize}
 						onChange={event => onPageSizeChange?.(Number(event.target.value))}
 						disabled={!onPageSizeChange}
-						className="bg-card rounded-md border px-2 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+						aria-label="Rows per page"
+						className="bg-background border-input focus-visible:ring-ring/50 h-9 rounded-md border px-2.5 text-sm shadow-xs transition outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-60"
 					>
 						{pageSizeOptions.map(option => (
 							<option key={option} value={option}>
@@ -80,12 +102,12 @@ export function ModulePagination({
 							</option>
 						))}
 					</select>
-				</div>
+				</label>
 				<button
 					type="button"
 					onClick={() => onPageChange(Math.max(1, page - 1))}
 					disabled={page <= 1}
-					className="rounded-md border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+					className="border-input bg-background hover:bg-muted h-9 rounded-md border px-3 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50"
 				>
 					Previous
 				</button>
@@ -93,7 +115,7 @@ export function ModulePagination({
 					type="button"
 					onClick={() => onPageChange(Math.min(totalPages || 1, page + 1))}
 					disabled={page >= totalPages}
-					className="rounded-md border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+					className="border-input bg-background hover:bg-muted h-9 rounded-md border px-3 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50"
 				>
 					Next
 				</button>

@@ -1,8 +1,9 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { Route } from "next"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
 	CheckmarkCircle02Icon,
 	File01Icon,
@@ -46,6 +47,10 @@ import {
 	type AccountingModuleRecord,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import {
+	SourceDocumentOcrDialog,
+	type SourceDocumentOcrResult,
+} from "@/features/source-document-ocr/components/source-document-ocr-dialog"
 
 import { RecordPagination, useRecordPagination } from "./record-pagination"
 
@@ -193,11 +198,15 @@ export function StaticAccountingRecordPage({
 	module,
 	hideCreate = false,
 	professionalForm = false,
+	ocrDocumentType,
 }: {
 	module: AccountingModuleDefinition
 	hideCreate?: boolean
 	professionalForm?: boolean
+	ocrDocumentType?: "time-sheets"
 }) {
+	const router = useRouter()
+	const searchParams = useSearchParams()
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [rows, setRows] = useState<AccountingModuleRecord[]>(() =>
@@ -213,6 +222,13 @@ export function StaticAccountingRecordPage({
 	const [form, setForm] = useState<FormState>(() => buildInitialForm(module))
 	const [formStatus, setFormStatus] = useState(module.statusOptions[0] ?? "Draft")
 	const [formError, setFormError] = useState<string | null>(null)
+	const [isOcrOpen, setIsOcrOpen] = useState(false)
+
+	useEffect(() => {
+		if (!ocrDocumentType || searchParams.get("ocr") !== "1") return
+		setIsOcrOpen(true)
+		router.replace(`/accounting/${module.slug}` as Route, { scroll: false })
+	}, [module.slug, ocrDocumentType, router, searchParams])
 
 	const visibleRows = useMemo(() => {
 		const query = search.trim().toLowerCase()
@@ -287,6 +303,23 @@ export function StaticAccountingRecordPage({
 
 	function updateFormField(key: string, value: string) {
 		setForm(current => ({ ...current, [key]: value }))
+	}
+
+	function applyOcrResult(result: SourceDocumentOcrResult) {
+		const value = (key: string) => result.fields[key]?.value?.trim() ?? ""
+		setFormMode("create")
+		setEditingRecord(null)
+		setForm({
+			...buildInitialForm(module),
+			employee: value("employee_name"),
+			period: value("pay_period") || value("date"),
+			regularHours: value("regular_hours").replace(/[^\d.-]/g, "") || "0",
+			overtimeHours: value("overtime_hours").replace(/[^\d.-]/g, "") || "0",
+			notes: `OCR source: ${result.sourceFile.name}`,
+		})
+		setFormStatus(module.statusOptions[0] ?? "Draft")
+		setFormError(null)
+		setIsFormOpen(true)
 	}
 
 	function saveForm() {
@@ -776,6 +809,15 @@ export function StaticAccountingRecordPage({
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+
+			{ocrDocumentType ? (
+				<SourceDocumentOcrDialog
+					type={ocrDocumentType}
+					open={isOcrOpen}
+					onOpenChange={setIsOcrOpen}
+					onApply={applyOcrResult}
+				/>
+			) : null}
 		</PsmsModulePage>
 	)
 }

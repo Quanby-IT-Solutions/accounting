@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { Route } from "next"
 import Link from "next/link"
 import { CheckmarkCircle02Icon, File01Icon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
@@ -21,7 +21,7 @@ import { Input } from "@/core/components/ui/input"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import {
 	useCreateGlJournalEntryMutation,
 	useGlChartAccountsQuery,
@@ -96,6 +96,8 @@ export default function GeneralJournalPage() {
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("All")
 	const [search, setSearch] = useState("")
 	const [generatedOnly, setGeneratedOnly] = useState(false)
+	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(10)
 	const [selectedId, setSelectedId] = useState<number | null>(null)
 	const [reverseReason, setReverseReason] = useState("")
 
@@ -142,6 +144,19 @@ export default function GeneralJournalPage() {
 			return matchesStatus && matchesGenerated && matchesSearch
 		})
 	}, [entries, search, statusFilter, generatedOnly])
+	const totalPages = Math.max(1, Math.ceil(visibleEntries.length / pageSize))
+	const pageEntries = useMemo(() => {
+		const start = (page - 1) * pageSize
+		return visibleEntries.slice(start, start + pageSize)
+	}, [page, pageSize, visibleEntries])
+
+	useEffect(() => {
+		setPage(1)
+	}, [search, statusFilter, generatedOnly])
+
+	useEffect(() => {
+		setPage(current => Math.min(current, totalPages))
+	}, [totalPages])
 
 	const metrics = useMemo(() => {
 		const posted = entries.filter(e => e.status === "Posted").length
@@ -347,7 +362,7 @@ export default function GeneralJournalPage() {
 						</div>
 					</div>
 					<div className="p-4">
-						<div className="mb-3 flex flex-wrap items-center gap-2">
+						<div className="mb-4 flex flex-wrap items-center gap-2">
 							{STATUS_FILTERS.map(status => (
 								<button
 									key={status}
@@ -374,23 +389,34 @@ export default function GeneralJournalPage() {
 								Generated (engine)
 							</button>
 						</div>
-						<Input
-							value={search}
-							onChange={e => setSearch(e.target.value)}
-							placeholder="Search by reference, period, description, or source…"
-							className="mb-3 border-[#204888]/15 bg-slate-50/70 focus-visible:ring-[#204888]/30"
-						/>
+						<div className="mb-4 space-y-2">
+							<label
+								htmlFor="general-journal-search"
+								className="text-muted-foreground text-xs font-medium"
+							>
+								Search journal entries
+							</label>
+							<Input
+								id="general-journal-search"
+								value={search}
+								onChange={e => setSearch(e.target.value)}
+								placeholder="Search by reference, period, description, or source…"
+								className="border-[#204888]/15 bg-slate-50/70 focus-visible:ring-[#204888]/30"
+							/>
+						</div>
 
 						<div className="overflow-x-auto rounded-lg border border-[#204888]/10">
-							<table className="min-w-full text-xs">
+							<table className="min-w-[1120px] text-xs">
 								<thead>
 									<tr className="border-b bg-[#204888] text-white">
-										<th className="px-3 py-2 text-left font-semibold">Reference No.</th>
-										<th className="px-3 py-2 text-left font-semibold">Date</th>
-										<th className="px-3 py-2 text-left font-semibold">Period</th>
-										<th className="px-3 py-2 text-left font-semibold">Source</th>
-										<th className="px-3 py-2 text-right font-semibold">Debit</th>
-										<th className="px-3 py-2 text-right font-semibold">Credit</th>
+										<th className="px-3 py-2 text-left font-semibold">GL DATE</th>
+										<th className="min-w-64 px-3 py-2 text-left font-semibold">
+											BRIEF DESCRIPTION / EXPLANATION
+										</th>
+										<th className="px-3 py-2 text-left font-semibold">REFERENCE</th>
+										<th className="min-w-64 px-3 py-2 text-left font-semibold">ACCOUNT TITLE</th>
+										<th className="px-3 py-2 text-right font-semibold">DEBIT</th>
+										<th className="px-3 py-2 text-right font-semibold">CREDIT</th>
 										<th className="px-3 py-2 text-left font-semibold">Status</th>
 										<th className="px-3 py-2 text-right font-semibold">Actions</th>
 									</tr>
@@ -403,12 +429,21 @@ export default function GeneralJournalPage() {
 											</td>
 										</tr>
 									) : (
-										visibleEntries.map(entry => (
+										pageEntries.map(entry => (
 											<tr
 												key={entry.id}
 												className="border-b transition-colors last:border-0 hover:bg-[#ff4040]/5"
 											>
-												<td className="px-3 py-2 font-mono font-medium">
+												<td className="px-3 py-2 align-top text-slate-600">
+													{formatDate(entry.entryDate)}
+												</td>
+												<td className="max-w-sm px-3 py-2 align-top">
+													<div className="font-medium text-slate-700">{entry.description}</div>
+													<div className="mt-1 text-[10px] text-slate-400">
+														{entry.period} · {formatSourceModule(entry.source.sourceModule)}
+													</div>
+												</td>
+												<td className="px-3 py-2 align-top font-mono font-medium">
 													{entry.referenceNo}
 													<span
 														className={`ml-1 rounded px-1 text-[10px] ${entry.isManual ? "bg-slate-100 text-slate-500" : "bg-sky-100 text-sky-700"}`}
@@ -416,10 +451,14 @@ export default function GeneralJournalPage() {
 														{entry.isManual ? "manual" : "generated"}
 													</span>
 												</td>
-												<td className="px-3 py-2 text-slate-600">{formatDate(entry.entryDate)}</td>
-												<td className="px-3 py-2">{entry.period}</td>
-												<td className="px-3 py-2 text-slate-600">
-													{formatSourceModule(entry.source.sourceModule)}
+												<td className="px-3 py-2 align-top">
+													<div className="space-y-1">
+														{entry.lines.map(line => (
+															<div key={line.id} className="font-medium text-slate-700">
+																{line.accountCode} · {line.accountTitle}
+															</div>
+														))}
+													</div>
 												</td>
 												<td className="px-3 py-2 text-right font-mono">
 													{formatCurrency(entry.totalDebit)}
@@ -449,6 +488,17 @@ export default function GeneralJournalPage() {
 								</tbody>
 							</table>
 						</div>
+						<ModulePagination
+							page={Math.min(page, totalPages)}
+							totalPages={totalPages}
+							totalItems={visibleEntries.length}
+							onPageChange={setPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setPage(1)
+							}}
+						/>
 					</div>
 				</div>
 			</div>
@@ -623,7 +673,7 @@ export default function GeneralJournalPage() {
 					<div className="space-y-3 text-sm">
 						<div className="grid gap-3 md:grid-cols-2">
 							<div className="space-y-1.5">
-								<label className="text-sm font-medium">Journal Date</label>
+								<label className="text-sm font-medium">GL Date</label>
 								<input
 									type="date"
 									value={createDate}
@@ -648,7 +698,7 @@ export default function GeneralJournalPage() {
 							</div>
 						</div>
 						<div className="space-y-1.5">
-							<label className="text-sm font-medium">Description</label>
+							<label className="text-sm font-medium">Brief Description / Explanation</label>
 							<Input
 								value={createDescription}
 								onChange={e => setCreateDescription(e.target.value)}
@@ -666,7 +716,7 @@ export default function GeneralJournalPage() {
 
 						<div className="space-y-2">
 							<div className="flex items-center justify-between">
-								<label className="text-sm font-medium">Lines</label>
+								<label className="text-sm font-medium">Journal Lines</label>
 								<Button
 									size="sm"
 									variant="outline"
@@ -674,6 +724,11 @@ export default function GeneralJournalPage() {
 								>
 									Add Line
 								</Button>
+							</div>
+							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold text-slate-500 uppercase">
+								<span className="col-span-5">Account Title</span>
+								<span className="col-span-3">Debit</span>
+								<span className="col-span-3">Credit</span>
 							</div>
 							{createLines.map((line, index) => (
 								<div key={index} className="grid grid-cols-12 items-center gap-1.5">

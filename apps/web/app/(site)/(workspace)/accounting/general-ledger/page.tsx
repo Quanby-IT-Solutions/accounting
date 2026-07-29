@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
 import {
 	Alert02Icon,
 	CheckmarkCircle02Icon,
@@ -40,7 +40,7 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import {
 	useCreateGlJournalEntryMutation,
 	useExportGlLedgerMutation,
@@ -109,6 +109,8 @@ export default function GeneralLedgerPage() {
 	const [dateFrom, setDateFrom] = useState("")
 	const [dateTo, setDateTo] = useState("")
 	const [sourceModule, setSourceModule] = useState<string>("all")
+	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(10)
 	const [submittedFilters, setSubmittedFilters] = useState<LedgerFilters>({
 		accountCode: ALL_ACCOUNTS_VALUE,
 		periodId: null,
@@ -171,10 +173,10 @@ export default function GeneralLedgerPage() {
 						normalBalance: "debit",
 					}
 				: submittedFilters
-				? (ledgerAccounts.find(account => account.accountCode === submittedFilters.accountCode) ??
-					accounts.find(account => account.accountCode === submittedFilters.accountCode) ??
-					null)
-				: null,
+					? (ledgerAccounts.find(account => account.accountCode === submittedFilters.accountCode) ??
+						accounts.find(account => account.accountCode === submittedFilters.accountCode) ??
+						null)
+					: null,
 		[accounts, ledgerAccounts, submittedFilters]
 	)
 	const periods = periodsQuery.data ?? []
@@ -203,6 +205,19 @@ export default function GeneralLedgerPage() {
 	const exportMutation = useExportGlLedgerMutation()
 
 	const ledger = ledgerQuery.data
+	const totalPages = Math.max(1, Math.ceil((ledger?.lines.length ?? 0) / pageSize))
+	const pageLines = useMemo(() => {
+		const start = (page - 1) * pageSize
+		return (ledger?.lines ?? []).slice(start, start + pageSize)
+	}, [ledger?.lines, page, pageSize])
+
+	useEffect(() => {
+		setPage(1)
+	}, [submittedFilters])
+
+	useEffect(() => {
+		setPage(current => Math.min(current, totalPages))
+	}, [totalPages])
 
 	const metrics = useMemo(
 		() => [
@@ -615,80 +630,94 @@ export default function GeneralLedgerPage() {
 							Failed to load the ledger for this account.
 						</div>
 					) : ledger && ledger.lines.length > 0 ? (
-						<div className="overflow-x-auto">
-							<Table className="min-w-[960px]">
-								<TableHeader>
-									<TableRow>
-										<TableHead>Date</TableHead>
-										<TableHead>Reference</TableHead>
-										<TableHead>Description</TableHead>
-										<TableHead>Source</TableHead>
-										<TableHead className="text-right">Debit</TableHead>
-										<TableHead className="text-right">Credit</TableHead>
-										<TableHead className="text-right">Running balance</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									<TableRow className="bg-muted/40">
-										<TableCell colSpan={6} className="font-medium">
-											Beginning balance
-										</TableCell>
-										<TableCell className="text-right font-medium">
-											{formatCurrency(ledger.beginningBalance)}
-										</TableCell>
-									</TableRow>
-									{ledger.lines.map(line => {
-										const sourceLabel = line.source.sourceModule
-											? [line.source.sourceModule, line.source.sourceDocumentId]
-													.filter(Boolean)
-													.join(" #")
-											: "—"
-										return (
-											<TableRow key={line.lineId}>
-												<TableCell className="whitespace-nowrap">{line.entryDate}</TableCell>
-												<TableCell className="font-medium whitespace-nowrap">
-													{line.referenceNo}
-												</TableCell>
-												<TableCell>
-													<div>{line.description}</div>
-													{line.remarks ? (
-														<div className="text-muted-foreground text-xs">{line.remarks}</div>
-													) : null}
-												</TableCell>
-												<TableCell className="text-muted-foreground text-xs">
-													<div>{sourceLabel}</div>
-													{line.source.branchName ? <div>{line.source.branchName}</div> : null}
-													{line.source.customerName ? <div>{line.source.customerName}</div> : null}
-													{line.source.supplierName ? <div>{line.source.supplierName}</div> : null}
-												</TableCell>
-												<TableCell className="text-right">
-													{Number(line.debit) > 0 ? formatCurrency(line.debit) : "—"}
-												</TableCell>
-												<TableCell className="text-right">
-													{Number(line.credit) > 0 ? formatCurrency(line.credit) : "—"}
-												</TableCell>
-												<TableCell className="text-right font-medium">
-													{formatCurrency(line.runningBalance)}
-												</TableCell>
-											</TableRow>
-										)
-									})}
-									<TableRow className="bg-muted/40">
-										<TableCell colSpan={4} className="font-semibold">
-											Ending balance
-										</TableCell>
-										<TableCell className="text-right font-semibold">
-											{formatCurrency(ledger.totalDebit)}
-										</TableCell>
-										<TableCell className="text-right font-semibold">
-											{formatCurrency(ledger.totalCredit)}
-										</TableCell>
-										<TableCell className="text-right font-semibold">
-											{formatCurrency(ledger.endingBalance)}
-										</TableCell>
-									</TableRow>
-								</TableBody>
-							</Table>
+						<div className="space-y-5">
+							<div className="overflow-x-auto rounded-lg border">
+								<Table className="min-w-[1120px]">
+									<TableHeader>
+										<TableRow>
+											<TableHead>GL DATE</TableHead>
+											<TableHead className="min-w-64">BRIEF DESCRIPTION / EXPLANATION</TableHead>
+											<TableHead>REFERENCE</TableHead>
+											<TableHead className="min-w-64">ACCOUNT TITLE</TableHead>
+											<TableHead className="text-right">DEBIT</TableHead>
+											<TableHead className="text-right">CREDIT</TableHead>
+											<TableHead className="text-right">BALANCE</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody>
+										<TableRow className="bg-muted/40">
+											<TableCell colSpan={6} className="font-medium">
+												Beginning balance
+											</TableCell>
+											<TableCell className="text-right font-medium">
+												{formatCurrency(ledger.beginningBalance)}
+											</TableCell>
+										</TableRow>
+										{pageLines.map(line => {
+											return (
+												<TableRow key={line.lineId}>
+													<TableCell className="align-top whitespace-nowrap">
+														{line.entryDate}
+													</TableCell>
+													<TableCell className="align-top">
+														<div>{line.description}</div>
+														{line.remarks ? (
+															<div className="text-muted-foreground text-xs">{line.remarks}</div>
+														) : null}
+														{line.source.sourceModule ? (
+															<div className="text-muted-foreground text-xs">
+																Source: {line.source.sourceModule}
+															</div>
+														) : null}
+													</TableCell>
+													<TableCell className="align-top font-medium whitespace-nowrap">
+														{line.referenceNo}
+													</TableCell>
+													<TableCell className="align-top">
+														<div className="font-medium">
+															{line.accountCode} · {line.accountTitle}
+														</div>
+													</TableCell>
+													<TableCell className="text-right align-top">
+														{Number(line.debit) > 0 ? formatCurrency(line.debit) : "—"}
+													</TableCell>
+													<TableCell className="text-right align-top">
+														{Number(line.credit) > 0 ? formatCurrency(line.credit) : "—"}
+													</TableCell>
+													<TableCell className="text-right align-top font-medium">
+														{formatCurrency(line.runningBalance)}
+													</TableCell>
+												</TableRow>
+											)
+										})}
+										<TableRow className="bg-muted/40">
+											<TableCell colSpan={4} className="font-semibold">
+												Ending balance
+											</TableCell>
+											<TableCell className="text-right font-semibold">
+												{formatCurrency(ledger.totalDebit)}
+											</TableCell>
+											<TableCell className="text-right font-semibold">
+												{formatCurrency(ledger.totalCredit)}
+											</TableCell>
+											<TableCell className="text-right font-semibold">
+												{formatCurrency(ledger.endingBalance)}
+											</TableCell>
+										</TableRow>
+									</TableBody>
+								</Table>
+							</div>
+							<ModulePagination
+								page={Math.min(page, totalPages)}
+								totalPages={totalPages}
+								totalItems={ledger.lines.length}
+								onPageChange={setPage}
+								pageSize={pageSize}
+								onPageSizeChange={size => {
+									setPageSize(size)
+									setPage(1)
+								}}
+							/>
 						</div>
 					) : (
 						<div className="text-muted-foreground py-12 text-center text-sm">
@@ -708,7 +737,7 @@ export default function GeneralLedgerPage() {
 						<div className="grid gap-3 md:grid-cols-2">
 							<div>
 								<label className="text-muted-foreground mb-1 block text-xs font-medium">
-									Entry date
+									GL Date
 								</label>
 								<Input
 									type="date"
@@ -744,7 +773,7 @@ export default function GeneralLedgerPage() {
 						</div>
 						<div>
 							<label className="text-muted-foreground mb-1 block text-xs font-medium">
-								Description
+								Brief Description / Explanation
 							</label>
 							<Input
 								value={entryDescription}

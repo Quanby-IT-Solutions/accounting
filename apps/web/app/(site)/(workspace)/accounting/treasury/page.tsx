@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -29,6 +30,10 @@ import {
 	useGlChartAccountsQuery,
 	useGlCurrenciesQuery,
 } from "@/features/general-ledger/api/use-general-ledger"
+import {
+	SourceDocumentOcrDialog,
+	type SourceDocumentOcrResult,
+} from "@/features/source-document-ocr/components/source-document-ocr-dialog"
 import {
 	useCreateTreasuryBankAccountMutation,
 	useCreateTreasuryBankTransactionMutation,
@@ -655,6 +660,8 @@ function StatementImportPanel({
 
 export default function TreasuryPage() {
 	const { data: session, isPending: isSessionPending } = authClient.useSession()
+	const router = useRouter()
+	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const canAccess = canAccessAnyCapability(currentRole, [TREASURY_CAPABILITY])
 
@@ -663,6 +670,7 @@ export default function TreasuryPage() {
 	const [transactionModalOpen, setTransactionModalOpen] = useState(false)
 	const [transferModalOpen, setTransferModalOpen] = useState(false)
 	const [importModalOpen, setImportModalOpen] = useState(false)
+	const [ocrModalOpen, setOcrModalOpen] = useState(false)
 	const [editingAccount, setEditingAccount] = useState<TreasuryBankAccount | null>(null)
 	const [accountError, setAccountError] = useState<string | null>(null)
 	const [transactionError, setTransactionError] = useState<string | null>(null)
@@ -671,6 +679,12 @@ export default function TreasuryPage() {
 	const [lastImportResult, setLastImportResult] = useState<TreasuryStatementImportResult | null>(
 		null
 	)
+
+	useEffect(() => {
+		if (searchParams.get("ocr") !== "1") return
+		setOcrModalOpen(true)
+		router.replace("/accounting/treasury", { scroll: false })
+	}, [router, searchParams])
 
 	const [accountSearch, setAccountSearch] = useState("")
 	const [accountStatusFilter, setAccountStatusFilter] = useState(ALL_FILTER_VALUE)
@@ -967,6 +981,22 @@ export default function TreasuryPage() {
 		setImportModalOpen(true)
 	}
 
+	function applyOcrResult(result: SourceDocumentOcrResult) {
+		const escapeCsv = (value: string) => `"${value.replace(/"/g, '""')}"`
+		const csvContent = result.tables
+			.flatMap(table => [table.headers, ...table.rows])
+			.filter(row => row.some(Boolean))
+			.map(row => row.map(escapeCsv).join(","))
+			.join("\n")
+		setImportError(null)
+		setImportForm({
+			...buildEmptyImportForm(bankAccounts[0]?.id),
+			fileName: `${result.sourceFile.name.replace(/\.[^.]+$/, "")}-ocr.csv`,
+			csvContent,
+		})
+		setImportModalOpen(true)
+	}
+
 	async function handleSaveAccount() {
 		if (
 			!accountForm.accountName.trim() ||
@@ -1251,9 +1281,9 @@ export default function TreasuryPage() {
 									</p>
 								</div>
 								<ModuleTableShell className="mt-0">
-									<table className="w-full min-w-160 border-collapse text-sm">
+									<table className="min-w-160 w-full border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 												<th className="px-4 py-3">Bank</th>
 												<th className="px-4 py-3">Account</th>
 												<th className="px-4 py-3">Balance</th>
@@ -1288,9 +1318,9 @@ export default function TreasuryPage() {
 									</p>
 								</div>
 								<ModuleTableShell className="mt-0">
-									<table className="w-full min-w-160 border-collapse text-sm">
+									<table className="min-w-160 w-full border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 												<th className="px-4 py-3">Release Ref</th>
 												<th className="px-4 py-3">Fund Source</th>
 												<th className="px-4 py-3">Released</th>
@@ -1331,9 +1361,9 @@ export default function TreasuryPage() {
 								</p>
 							</div>
 							<ModuleTableShell className="mt-0">
-								<table className="w-full min-w-190 border-collapse text-sm">
+								<table className="min-w-190 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Date</th>
 											<th className="px-4 py-3">Account</th>
 											<th className="px-4 py-3">Description</th>
@@ -1411,9 +1441,9 @@ export default function TreasuryPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="w-full min-w-215 border-collapse text-sm">
+								<table className="min-w-215 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Bank</th>
 											<th className="px-4 py-3">Account</th>
 											<th className="px-4 py-3">Account No.</th>
@@ -1553,9 +1583,9 @@ export default function TreasuryPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="w-full min-w-270 border-collapse text-sm">
+								<table className="min-w-270 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Date</th>
 											<th className="px-4 py-3">Bank Account</th>
 											<th className="px-4 py-3">Type</th>
@@ -1711,9 +1741,9 @@ export default function TreasuryPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="w-full min-w-280 border-collapse text-sm">
+								<table className="min-w-280 w-full border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
 											<th className="px-4 py-3">Fund Release</th>
 											<th className="px-4 py-3">Department</th>
 											<th className="px-4 py-3">Fund Source</th>
@@ -1849,6 +1879,13 @@ export default function TreasuryPage() {
 				}
 				onSave={handleImportStatement}
 				error={importError}
+			/>
+
+			<SourceDocumentOcrDialog
+				type="bank-statements"
+				open={ocrModalOpen}
+				onOpenChange={setOcrModalOpen}
+				onApply={applyOcrResult}
 			/>
 		</PsmsModulePage>
 	)

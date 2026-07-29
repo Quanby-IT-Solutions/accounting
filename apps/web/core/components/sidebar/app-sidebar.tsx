@@ -8,15 +8,26 @@ import {
 	BookOpen,
 	ClipboardCheck,
 	ClipboardList,
+	File01Icon,
+	Invoice01Icon,
 	LayoutDashboard,
 	NoteIcon,
+	PlusSignIcon,
 	Settings02Icon,
 } from "@hugeicons/core-free-icons"
-import type { IconSvgElement } from "@hugeicons/react"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import type { AuthSession } from "@repo/auth"
 import type { AppRole } from "@repo/contracts"
 
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import {
 	Sidebar,
 	SidebarContent,
@@ -26,6 +37,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarRail,
+	useSidebar,
 } from "@/core/components/ui/sidebar"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
@@ -114,20 +126,12 @@ function getQuanbySections(
 	].filter(item => item !== null)
 
 	const sourceDocuments = [
+		takeModule("sales-invoice", "Sales Invoice"),
 		routeItem(
-			"Source Documents",
-			"/accounting/source-documents",
-			"Maintain the sales and purchase records feeding the looseleaf books."
+			"Purchase Invoice",
+			"/accounting/accounts-payable",
+			"Create and manage supplier purchase invoices."
 		),
-		takeModule("sales-invoice", "Invoices"),
-		takeModule("payments", "Receipts"),
-		routeItem("Bank Statements", "/accounting/treasury", "Review and import bank statements.") ??
-			placeholderItem("Bank Statements"),
-		routeItem(
-			"Time Sheets",
-			"/accounting/time-sheets",
-			"Track employee hours for payroll preparation."
-		) ?? placeholderItem("Time Sheets"),
 	].filter(item => item !== null)
 
 	const books = [
@@ -235,6 +239,102 @@ function getQuanbySections(
 	]
 }
 
+function QuickSourceDocumentAction() {
+	const { isMobile, state } = useSidebar()
+	const isCollapsed = state === "collapsed" && !isMobile
+	const [open, setOpen] = useState(false)
+	const sourceDocumentActions = [
+		{
+			title: "Sales Invoice",
+			description: "Create customer invoices that feed the Sales Book Journal.",
+			manualHref: "/accounting/sales-invoice?create=1",
+			scanHref: "/accounting/sales-invoice?ocr=1&source=invoices",
+			icon: Invoice01Icon,
+			iconClassName: "bg-emerald-100 text-emerald-700",
+		},
+		{
+			title: "Purchase Invoice",
+			description: "Create supplier invoices that feed the Purchases Book Journal.",
+			manualHref: "/accounting/accounts-payable?tab=invoices&create=1",
+			scanHref: "/accounting/accounts-payable?tab=invoices&ocr=1&source=purchase-invoices",
+			icon: File01Icon,
+			iconClassName: "bg-amber-100 text-amber-700",
+		},
+	] as const
+
+	return (
+		<>
+			<SidebarMenu className="border-sidebar-border/70 mt-3 border-t pt-3">
+				<SidebarMenuItem>
+					<SidebarMenuButton
+						type="button"
+						onClick={() => setOpen(true)}
+						aria-label="Add source document"
+						tooltip={isCollapsed ? { children: "Add source document" } : undefined}
+						className="bg-primary text-primary-foreground hover:bg-primary/90 h-10 w-full rounded-xl px-3 shadow-sm transition-colors"
+					>
+						<HugeiconsIcon icon={PlusSignIcon} className="size-4 shrink-0" strokeWidth={2.3} />
+						{!isCollapsed ? (
+							<span className="truncate text-[13px] font-semibold">Add Source Document</span>
+						) : null}
+					</SidebarMenuButton>
+				</SidebarMenuItem>
+			</SidebarMenu>
+
+			<Dialog open={open} onOpenChange={setOpen}>
+				<DialogContent className="sm:max-w-2xl">
+					<DialogHeader>
+						<DialogTitle>Add Source Document</DialogTitle>
+						<DialogDescription>
+							Choose the source document type you want to add or review.
+						</DialogDescription>
+					</DialogHeader>
+					<div className="grid gap-3 pt-2 sm:grid-cols-2">
+						{sourceDocumentActions.map(action => (
+							<div key={action.title} className="rounded-xl border p-4">
+								<div className="flex items-start gap-3">
+									<span
+										className={`grid size-10 shrink-0 place-items-center rounded-lg ${action.iconClassName}`}
+									>
+										<HugeiconsIcon icon={action.icon} className="size-5" />
+									</span>
+									<span className="min-w-0 flex-1">
+										<span className="font-semibold">{action.title}</span>
+										<span className="text-muted-foreground mt-1 block text-xs leading-relaxed">
+											{action.description}
+										</span>
+									</span>
+								</div>
+								<div className="mt-4 grid gap-2 sm:grid-cols-2">
+									<Button
+										size="sm"
+										nativeButton={false}
+										className="w-full"
+										render={<Link href={action.scanHref} />}
+										onClick={() => setOpen(false)}
+									>
+										Scan with OCR
+									</Button>
+									<Button
+										size="sm"
+										variant="outline"
+										nativeButton={false}
+										className="w-full"
+										render={<Link href={action.manualHref} />}
+										onClick={() => setOpen(false)}
+									>
+										Manual entry
+									</Button>
+								</div>
+							</div>
+						))}
+					</div>
+				</DialogContent>
+			</Dialog>
+		</>
+	)
+}
+
 export function AppSidebar({
 	session,
 	allowedRoutes,
@@ -289,6 +389,9 @@ export function AppSidebar({
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>
+				{canAccessRouteForUser(userRole, "/accounting/source-documents", allowedRoutes) ? (
+					<QuickSourceDocumentAction />
+				) : null}
 			</SidebarHeader>
 			<SidebarContent>
 				{sections.map(section => (

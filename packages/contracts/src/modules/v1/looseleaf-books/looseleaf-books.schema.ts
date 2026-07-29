@@ -1,6 +1,12 @@
 import { z } from "zod"
 
 export const LooseleafDocumentTypeSchema = z.enum(["sale", "purchase"])
+export const LooseleafJournalKindSchema = z.enum([
+	"sales_book",
+	"cash_receipts",
+	"purchases_book",
+	"cash_disbursements",
+])
 export const LooseleafTaxTreatmentSchema = z.enum(["vatable", "tax_exempt", "zero_rated"])
 
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -25,6 +31,7 @@ export const LooseleafSourceDocumentSchema = z.object({
 	id: z.number().int().positive(),
 	companyId: z.string(),
 	documentType: LooseleafDocumentTypeSchema,
+	journalKind: LooseleafJournalKindSchema,
 	documentDate: DateStringSchema,
 	partyTin: z.string().nullable(),
 	partyName: z.string(),
@@ -53,6 +60,7 @@ export const LooseleafBookPayloadSchema = z.object({
 export const ListLooseleafSourceDocumentsSchema = z.object({
 	companyId: z.string().optional(),
 	documentType: LooseleafDocumentTypeSchema.optional(),
+	journalKind: LooseleafJournalKindSchema.optional(),
 	taxTreatment: LooseleafTaxTreatmentSchema.optional(),
 	search: z.string().optional(),
 	dateFrom: DateStringSchema.optional(),
@@ -66,6 +74,7 @@ export const LooseleafSourceDocumentIdSchema = z.object({
 const LooseleafSourceDocumentInputSchema = z.object({
 	companyId: z.string().optional(),
 	documentType: LooseleafDocumentTypeSchema,
+	journalKind: LooseleafJournalKindSchema.optional(),
 	documentDate: DateStringSchema,
 	partyTin: z.string().optional(),
 	partyName: z.string().trim().min(1),
@@ -99,6 +108,7 @@ export const UpdateLooseleafSourceDocumentSchema = LooseleafSourceDocumentInputS
 	.extend({ id: z.number().int().positive() })
 
 export type LooseleafSourceDocument = z.infer<typeof LooseleafSourceDocumentSchema>
+export type LooseleafJournalKind = z.infer<typeof LooseleafJournalKindSchema>
 export type LooseleafBookPayload = z.infer<typeof LooseleafBookPayloadSchema>
 export type ListLooseleafSourceDocumentsInput = z.infer<typeof ListLooseleafSourceDocumentsSchema>
 export type CreateLooseleafSourceDocumentInput = z.infer<typeof CreateLooseleafSourceDocumentSchema>

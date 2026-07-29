@@ -14,6 +14,11 @@ export const VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/users-roles", label: "Users and Roles", category: "Setup" },
 	{ path: "/accounting/receipt-template", label: "Invoice Template", category: "Sales" },
 	{ path: "/accounting/sales-invoice", label: "Sales Invoice", category: "Sales" },
+	{
+		path: "/accounting/accounts-payable",
+		label: "Purchase Invoice",
+		category: "SOURCE DOCUMENTS",
+	},
 	{ path: "/accounting/payments", label: "Payments", category: "Sales" },
 	{ path: "/accounting/discounts", label: "Discounts", category: "Sales" },
 	{ path: "/accounting/void-transactions", label: "Void Transactions", category: "Sales" },

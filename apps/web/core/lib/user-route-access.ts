@@ -63,9 +63,11 @@ export async function loadUserRouteAccess(
 			.filter((route): route is AppRoutePath => APP_ROUTE_PATHS.includes(route as AppRoutePath))
 
 		const allowedRoutes =
-			storedRoutes.length > 0
-				? normalizeAllowedRoutes(storedRoutes)
-				: normalizeAllowedRoutes([DASHBOARD_ROUTE])
+			user.role === "super_administrator"
+				? normalizeAllowedRoutes(APP_ROUTE_PATHS)
+				: storedRoutes.length > 0
+					? normalizeAllowedRoutes(storedRoutes)
+					: normalizeAllowedRoutes([DASHBOARD_ROUTE])
 
 		return {
 			allowedRoutes,

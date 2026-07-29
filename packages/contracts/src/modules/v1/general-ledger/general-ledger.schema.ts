@@ -296,6 +296,8 @@ export const GlLedgerLineSchema = z.object({
 	entryDate: DateStringSchema,
 	referenceNo: z.string(),
 	description: z.string(),
+	accountCode: z.string(),
+	accountTitle: z.string(),
 	debit: MoneyStringSchema,
 	credit: MoneyStringSchema,
 	runningBalance: MoneyStringSchema,

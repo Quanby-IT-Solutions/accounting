@@ -11,7 +11,7 @@ import { cn } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import { getReadableErrorMessage } from "@/services/tanstack-query/mutation-toast"
 import { PasswordInput } from "@/features/auth/components/password-input"
-import { AppleIcon, GoogleIcon } from "@/features/auth/components/social-icons"
+import { GoogleIcon } from "@/features/auth/components/social-icons"
 
 import { useLoginMutation } from "../api/login.hooks"
 import { LoginSchema } from "../api/login.schema"
@@ -19,11 +19,11 @@ import { ForgotPasswordModal } from "./forgot-password-modal"
 
 const DEMO_ACCOUNTS = [
 	{
-		label: "complete demo",
+		label: "Complete demo",
 		email: "admin@quanby.com",
 	},
 	{
-		label: "setup demo",
+		label: "Setup demo",
 		email: "setup@quanbyit.com",
 	},
 	{
@@ -78,161 +78,181 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 	})
 
 	return (
-		<div className={cn("flex flex-col", className)} {...props}>
+		<div className={cn("flex flex-col text-[var(--auth-foreground)]", className)} {...props}>
 			{isCheckingProfile ? <CheckingProfileOverlay /> : null}
 			<form
-				className="mx-auto w-full max-w-[310px]"
+				className="mx-auto w-full"
 				onSubmit={e => {
 					e.preventDefault()
 					form.handleSubmit()
 				}}
-				onKeyDown={e => {
+				onKeyDownCapture={e => {
 					if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
 						e.preventDefault()
-						form.handleSubmit()
+						window.requestAnimationFrame(() => void form.handleSubmit())
 					}
 				}}
 			>
-				<FieldGroup className="w-full space-y-3">
-					<div className="mb-5 text-center">
-						<h1 className="text-[1.55rem] leading-tight font-black tracking-normal text-[#204888]">
-							Welcome back, Accountant!
-						</h1>
-						<p className="text-muted-foreground mt-2 text-[11px] font-medium">
-							Good to see you again. Sign in to continue.
-						</p>
+				<div className="mb-7">
+					<div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[var(--auth-badge-border)] bg-[var(--auth-badge-background)] px-3 py-1.5 text-[10px] font-bold tracking-[0.18em] text-[var(--auth-badge-foreground)] uppercase">
+						<span className="size-1.5 rounded-full bg-[var(--auth-badge-dot)] shadow-[var(--auth-badge-dot-shadow)]" />
+						Welcome back
 					</div>
+					<h1 className="text-3xl leading-tight font-semibold tracking-[-0.04em] text-[var(--auth-foreground)]">
+						Sign in to <span className="text-[var(--auth-title-accent)]">QAcctg</span>
+					</h1>
+					<p className="mt-3 text-sm leading-6 text-[var(--auth-muted)]">
+						Access your journals, reports, and accounting workspace.
+					</p>
+				</div>
 
-					<div className="grid gap-2">
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => void handleGoogleClick()}
-							disabled={isPending}
-							className="h-9 rounded-lg border border-[#204888]/10 bg-[#204888]/5 text-[12px] font-semibold text-[#204888] shadow-none hover:border-[#d72f35]/20 hover:bg-[#ff4040]/10"
-						>
-							<GoogleIcon />
-							Log in with Google
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => toast.info("Apple sign in is not configured yet.")}
-							disabled={isPending}
-							className="h-9 rounded-lg border border-[#204888]/10 bg-[#204888]/5 text-[12px] font-semibold text-[#204888] shadow-none hover:border-[#d72f35]/20 hover:bg-[#ff4040]/10"
-						>
-							<AppleIcon />
-							Log in with Apple
-						</Button>
-					</div>
-
-					<div className="flex items-center gap-3 py-1">
-						<div className="h-px flex-1 bg-[#204888]/10" />
-						<span className="text-[10px] font-semibold tracking-wide text-[#d72f35] uppercase">
-							or
+				<div className="rounded-2xl border border-[var(--auth-border)] bg-[var(--auth-surface)] p-5 shadow-[var(--auth-card-shadow)] sm:p-6">
+					<div className="mb-6 grid grid-cols-2 rounded-xl border border-[var(--auth-tab-border)] bg-[var(--auth-surface-muted)] p-1 text-sm font-medium text-[var(--auth-soft)]">
+						<span className="rounded-lg bg-[var(--auth-background)] px-4 py-2.5 text-center text-[var(--auth-foreground)] shadow-[var(--auth-tab-shadow)]">
+							Sign in
 						</span>
-						<div className="h-px flex-1 bg-[#204888]/10" />
+						<span className="px-4 py-2.5 text-center">Sign up</span>
 					</div>
 
-					{isError && (
-						<div className="border-destructive/30 bg-destructive/10 text-destructive rounded-lg border p-3 text-xs">
-							{error instanceof Error ? error.message : "An unexpected error occurred"}
-						</div>
-					)}
+					<FieldGroup className="w-full space-y-5">
+						{isError && (
+							<div className="rounded-xl border border-[var(--auth-error-border)]/40 bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]">
+								{error instanceof Error ? error.message : "An unexpected error occurred"}
+							</div>
+						)}
 
-					<form.Field
-						name="email"
-						children={field => {
-							const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
-							return (
-								<Field data-invalid={isInvalid}>
-									<FieldLabel className="sr-only" htmlFor={field.name}>
-										Email Address
-									</FieldLabel>
-									<Input
-										id={field.name}
-										name={field.name}
-										type="email"
-										value={field.state.value}
-										onBlur={field.handleBlur}
-										onChange={e => field.handleChange(e.target.value)}
-										aria-invalid={isInvalid}
-										placeholder="Email"
-										autoComplete="email"
-										required
-										disabled={isPending}
-										className="placeholder:text-muted-foreground/60 h-10 rounded-lg border-[#204888]/15 bg-white px-4 text-[12px] shadow-none focus-visible:border-[#204888] focus-visible:ring-[#204888]/20"
-									/>
-									{isInvalid && <FieldError errors={field.state.meta.errors} />}
-								</Field>
-							)
-						}}
-					/>
+						<form.Field
+							name="email"
+							children={field => {
+								const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
+								return (
+									<Field data-invalid={isInvalid}>
+										<FieldLabel
+											className="mb-2 text-xs font-medium text-[var(--auth-label)]"
+											htmlFor={field.name}
+										>
+											Email Address
+										</FieldLabel>
+										<Input
+											id={field.name}
+											name={field.name}
+											type="email"
+											value={field.state.value}
+											onBlur={field.handleBlur}
+											onChange={e => field.handleChange(e.target.value)}
+											aria-invalid={isInvalid}
+											placeholder="you@company.com"
+											autoComplete="email"
+											required
+											disabled={isPending}
+											className="h-12 rounded-xl border-[var(--auth-border)] bg-[var(--auth-surface-muted)] px-4 text-sm text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] focus-visible:ring-[var(--auth-focus)]/20"
+										/>
+										{isInvalid && <FieldError errors={field.state.meta.errors} />}
+									</Field>
+								)
+							}}
+						/>
 
-					<form.Field
-						name="password"
-						children={field => {
-							const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
-							return (
-								<Field data-invalid={isInvalid}>
-									<FieldLabel className="sr-only" htmlFor={field.name}>
-										Password
-									</FieldLabel>
-									<PasswordInput
-										id={field.name}
-										name={field.name}
-										value={field.state.value}
-										onBlur={field.handleBlur}
-										onChange={e => field.handleChange(e.target.value)}
-										aria-invalid={isInvalid}
-										required
-										autoComplete="current-password"
-										disabled={isPending}
-										placeholder="Password"
-										className="placeholder:text-muted-foreground/60 h-10 rounded-lg border-[#204888]/15 bg-white px-4 text-[12px] shadow-none focus-visible:border-[#204888] focus-visible:ring-[#204888]/20"
-									/>
-									{isInvalid && <FieldError errors={field.state.meta.errors} />}
-								</Field>
-							)
-						}}
-					/>
+						<form.Field
+							name="password"
+							children={field => {
+								const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
+								return (
+									<Field data-invalid={isInvalid}>
+										<div className="mb-2 flex items-center justify-between">
+											<FieldLabel
+												className="text-xs font-medium text-[var(--auth-label)]"
+												htmlFor={field.name}
+											>
+												Password
+											</FieldLabel>
+											<Button
+												type="button"
+												variant="link"
+												onClick={() => setForgotPasswordOpen(true)}
+												className="h-auto p-0 text-xs font-medium text-[var(--auth-primary-soft)] normal-case hover:text-[var(--auth-foreground)]"
+											>
+												Forgot password?
+											</Button>
+										</div>
+										<PasswordInput
+											id={field.name}
+											name={field.name}
+											value={field.state.value}
+											onBlur={field.handleBlur}
+											onChange={e => field.handleChange(e.target.value)}
+											aria-invalid={isInvalid}
+											required
+											autoComplete="current-password"
+											disabled={isPending}
+											placeholder="Enter your password"
+											className="h-12 rounded-xl border-[var(--auth-border)] bg-[var(--auth-surface-muted)] px-4 text-sm text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] focus-visible:ring-[var(--auth-focus)]/20"
+										/>
+										{isInvalid && <FieldError errors={field.state.meta.errors} />}
+									</Field>
+								)
+							}}
+						/>
 
-					<Field>
-						<Button
-							type="submit"
-							disabled={isPending}
-							size="lg"
-							className="h-10 w-full rounded-lg bg-[#204888] text-[12px] font-semibold text-white shadow-[0_14px_32px_rgba(32,72,136,0.22)] hover:cursor-pointer hover:bg-[#d72f35]"
-						>
-							{isPending ? "Signing in..." : "Login"}
-						</Button>
-						<div className="text-muted-foreground mt-3 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-[11px]">
+						<Field>
+							<Button
+								type="submit"
+								disabled={isPending || isCheckingProfile}
+								aria-busy={isPending || isCheckingProfile}
+								size="lg"
+								className="text-primary-foreground h-12 w-full rounded-xl bg-[var(--auth-primary)] text-sm font-bold shadow-[var(--auth-primary-shadow)] hover:cursor-pointer hover:bg-[var(--auth-primary-hover)]"
+							>
+								{isPending ? "Signing in..." : "Sign in with email"}
+							</Button>
+
+							<div className="flex items-center gap-3 py-1">
+								<div className="h-px flex-1 bg-[var(--auth-border)]" />
+								<span className="text-[10px] font-bold tracking-[0.18em] text-[var(--auth-soft)] uppercase">
+									or
+								</span>
+								<div className="h-px flex-1 bg-[var(--auth-border)]" />
+							</div>
+
 							<Button
 								type="button"
-								variant="link"
-								onClick={() => setForgotPasswordOpen(true)}
-								className="text-muted-foreground hover:text-foreground h-auto p-0 text-[11px] font-medium"
+								variant="outline"
+								onClick={() => void handleGoogleClick()}
+								disabled={isPending}
+								className="h-11 w-full rounded-xl border-[var(--auth-border)] bg-[var(--auth-surface-muted)] text-sm font-medium text-[var(--auth-google-foreground)] shadow-none hover:border-[var(--auth-hover-border)] hover:bg-[var(--auth-hover-surface)]"
 							>
-								Forgot password?
+								<GoogleIcon />
+								Continue with Google
 							</Button>
-							<span>or</span>
-							{DEMO_ACCOUNTS.map((account, index) => (
-								<span key={account.email} className="inline-flex items-center gap-1">
-									<Button
-										type="button"
-										variant="link"
-										disabled={isPending}
-										onClick={() => void quickLogin(account.email)}
-										className="h-auto p-0 text-[11px] font-medium text-[#204888] hover:text-[#d72f35]"
-									>
-										{account.label}
-									</Button>
-									{index < DEMO_ACCOUNTS.length - 1 ? <span>/</span> : null}
-								</span>
-							))}
-						</div>
-					</Field>
-				</FieldGroup>
+
+							<details className="group rounded-xl border border-[var(--auth-border-subtle)] bg-[var(--auth-surface-subtle)] px-3.5 py-3 text-xs text-[var(--auth-demo-foreground)]">
+								<summary className="cursor-pointer list-none font-medium text-[var(--auth-demo-title)] transition-colors outline-none group-open:mb-3 hover:text-[var(--auth-foreground)] focus-visible:ring-2 focus-visible:ring-[var(--auth-badge-dot)]">
+									Demo access
+								</summary>
+								<div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+									<span className="mr-1">Use a prepared workspace:</span>
+									{DEMO_ACCOUNTS.map((account, index) => (
+										<span key={account.email} className="inline-flex items-center gap-1">
+											<Button
+												type="button"
+												disabled={isPending}
+												onClick={() => void quickLogin(account.email)}
+												aria-label={
+													index === 0 ? "Super Administrator demo" : `${account.label} demo`
+												}
+												className="h-auto p-0 text-xs font-semibold text-[var(--auth-demo-link)] hover:text-[var(--auth-foreground)]"
+											>
+												{account.label}
+											</Button>
+											{index < DEMO_ACCOUNTS.length - 1 ? (
+												<span className="text-[var(--auth-demo-separator)]">·</span>
+											) : null}
+										</span>
+									))}
+								</div>
+							</details>
+						</Field>
+					</FieldGroup>
+				</div>
 			</form>
 			<ForgotPasswordModal
 				open={forgotPasswordOpen}
@@ -245,26 +265,26 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 
 function CheckingProfileOverlay() {
 	return (
-		<div className="fixed inset-0 z-50 grid place-items-center bg-white/92 px-6 backdrop-blur-md">
+		<div className="fixed inset-0 z-50 grid place-items-center bg-[var(--auth-overlay)] px-6 text-[var(--auth-foreground)] backdrop-blur-md">
 			<div className="flex w-full max-w-[320px] flex-col items-center text-center">
 				<div className="relative grid size-24 place-items-center">
-					<div className="absolute inset-0 rounded-full border-2 border-[#204888]/10" />
-					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-t-[#204888] border-r-[#ff4040]" />
-					<div className="absolute inset-5 animate-pulse rounded-full bg-[#204888]/8" />
-					<div className="size-9 rounded-full bg-[#204888] shadow-[0_12px_34px_rgba(32,72,136,0.28)]" />
+					<div className="absolute inset-0 rounded-full border-2 border-[var(--auth-primary)]/20" />
+					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-t-[var(--auth-primary-hover)] border-r-[var(--auth-success)]" />
+					<div className="absolute inset-5 animate-pulse rounded-full bg-[var(--auth-primary)]/15" />
+					<div className="size-9 rounded-full bg-[var(--auth-primary)] shadow-[var(--auth-spinner-shadow)]" />
 				</div>
 				<div className="mt-5 space-y-2">
-					<h2 className="text-lg font-black tracking-normal text-[#204888]">
+					<h2 className="text-lg font-black tracking-normal text-[var(--auth-foreground)]">
 						Checking your profile
 					</h2>
-					<p className="text-muted-foreground text-sm">
+					<p className="text-sm text-[var(--auth-muted)]">
 						Preparing your workspace and setup status.
 					</p>
 				</div>
 				<div className="mt-6 flex gap-1.5" aria-hidden="true">
-					<span className="size-2 animate-bounce rounded-full bg-[#204888] [animation-delay:-180ms]" />
-					<span className="size-2 animate-bounce rounded-full bg-[#ff4040] [animation-delay:-90ms]" />
-					<span className="size-2 animate-bounce rounded-full bg-[#ffc038]" />
+					<span className="size-2 animate-bounce rounded-full bg-[var(--auth-primary)] [animation-delay:-180ms]" />
+					<span className="size-2 animate-bounce rounded-full bg-[var(--auth-success)] [animation-delay:-90ms]" />
+					<span className="size-2 animate-bounce rounded-full bg-[var(--auth-primary-hover)]" />
 				</div>
 			</div>
 		</div>

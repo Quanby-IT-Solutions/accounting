@@ -8,6 +8,11 @@ export const looseleafBookKinds = [
 
 export type LooseleafBookKind = (typeof looseleafBookKinds)[number]
 export type LooseleafDocumentType = "sale" | "purchase"
+export type LooseleafJournalKind =
+	| "sales_book"
+	| "cash_receipts"
+	| "purchases_book"
+	| "cash_disbursements"
 export type LooseleafTaxTreatment = "vatable" | "tax_exempt" | "zero_rated"
 
 export type LooseleafProjectionInput = {
@@ -37,6 +42,7 @@ export type LooseleafBookDefinition = {
 	shortTitle: string
 	description: string
 	documentType?: LooseleafDocumentType
+	journalKind?: LooseleafJournalKind
 	columns: readonly LooseleafBookColumn[]
 }
 
@@ -91,16 +97,17 @@ export const LOOSELEAF_BOOK_DEFINITIONS: Record<LooseleafBookKind, LooseleafBook
 		shortTitle: "Sales Book",
 		description: "Review sales by BIR tax treatment using the supplied looseleaf format.",
 		documentType: "sale",
+		journalKind: "sales_book",
 		columns: [
-			{ key: "documentDate", label: "Date", format: "date" },
+			{ key: "documentDate", label: "DATE", format: "date" },
 			{ key: "partyTin", label: "TIN" },
-			{ key: "partyName", label: "Customer Name" },
-			{ key: "partyAddress", label: "Customer Address" },
-			{ key: "invoiceNo", label: "Invoice No." },
-			{ key: "referenceNo", label: "Reference No." },
-			{ key: "vatableAmount", label: "Vatable Sales", format: "currency" },
-			{ key: "taxExemptAmount", label: "Tax Exempt Sales", format: "currency" },
-			{ key: "zeroRatedAmount", label: "Zero Rated Sales", format: "currency" },
+			{ key: "partyName", label: "CUSTOMER NAME" },
+			{ key: "partyAddress", label: "CUSTOMER ADDRESS" },
+			{ key: "invoiceNo", label: "INVOICE NO." },
+			{ key: "referenceNo", label: "REFERENCE NO" },
+			{ key: "vatableAmount", label: "VATABLE SALES", format: "currency" },
+			{ key: "taxExemptAmount", label: "TAX EXEMPT SALES", format: "currency" },
+			{ key: "zeroRatedAmount", label: "ZERO RATED SALES", format: "currency" },
 		],
 	},
 	"cash-receipts-journal": {
@@ -109,17 +116,18 @@ export const LOOSELEAF_BOOK_DEFINITIONS: Record<LooseleafBookKind, LooseleafBook
 		shortTitle: "Cash Receipts",
 		description: "Track gross receipts, VAT-exclusive sales, and output VAT.",
 		documentType: "sale",
+		journalKind: "cash_receipts",
 		columns: [
-			{ key: "documentDate", label: "Date", format: "date" },
+			{ key: "documentDate", label: "DATE", format: "date" },
 			{ key: "partyTin", label: "TIN" },
-			{ key: "partyName", label: "Customer Name" },
-			{ key: "partyAddress", label: "Customer Address" },
-			{ key: "invoiceNo", label: "Invoice No." },
-			{ key: "referenceNo", label: "Reference No." },
-			{ key: "description", label: "Description" },
-			{ key: "vatExclusiveAmount", label: "VAT Exclusive Sales", format: "currency" },
-			{ key: "vatAmount", label: "VAT Amount (Output VAT)", format: "currency" },
-			{ key: "vatableAmount", label: "Vatable Sales", format: "currency" },
+			{ key: "partyName", label: "CUSTOMER NAME" },
+			{ key: "partyAddress", label: "CUSTOMER ADDRESS" },
+			{ key: "invoiceNo", label: "INVOICE NO." },
+			{ key: "referenceNo", label: "REFERENCE NO." },
+			{ key: "description", label: "DESCRIPTION" },
+			{ key: "vatExclusiveAmount", label: "VAT EXCLUSIVE SALES", format: "currency" },
+			{ key: "vatAmount", label: "VAT AMOUNT (OUTPUT VAT)", format: "currency" },
+			{ key: "vatableAmount", label: "VATABLE SALES", format: "currency" },
 		],
 	},
 	"purchases-book-journal": {
@@ -128,15 +136,16 @@ export const LOOSELEAF_BOOK_DEFINITIONS: Record<LooseleafBookKind, LooseleafBook
 		shortTitle: "Purchases Book",
 		description: "Review purchases by BIR tax treatment using the supplied looseleaf format.",
 		documentType: "purchase",
+		journalKind: "purchases_book",
 		columns: [
-			{ key: "documentDate", label: "Date", format: "date" },
+			{ key: "documentDate", label: "DATE", format: "date" },
 			{ key: "partyTin", label: "TIN" },
-			{ key: "partyName", label: "Vendor Name" },
-			{ key: "partyAddress", label: "Vendor Address" },
-			{ key: "referenceNo", label: "Reference No." },
-			{ key: "description", label: "Description" },
-			{ key: "vatableAmount", label: "Vatable Purchases", format: "currency" },
-			{ key: "taxExemptAmount", label: "VAT Exempt Purchases", format: "currency" },
+			{ key: "partyName", label: "VENDOR NAME" },
+			{ key: "partyAddress", label: "VENDOR ADDRESS" },
+			{ key: "referenceNo", label: "REFERENCE NO." },
+			{ key: "description", label: "DESCRIPTION" },
+			{ key: "vatableAmount", label: "VATABLE PURCHASES", format: "currency" },
+			{ key: "taxExemptAmount", label: "VAT EXEMPT PURCHASES", format: "currency" },
 		],
 	},
 	"cash-disbursements-journal": {
@@ -145,16 +154,17 @@ export const LOOSELEAF_BOOK_DEFINITIONS: Record<LooseleafBookKind, LooseleafBook
 		shortTitle: "Cash Disbursements",
 		description: "Track gross purchases, VAT-exclusive purchases, and input VAT.",
 		documentType: "purchase",
+		journalKind: "cash_disbursements",
 		columns: [
-			{ key: "documentDate", label: "Date", format: "date" },
+			{ key: "documentDate", label: "DATE", format: "date" },
 			{ key: "partyTin", label: "TIN" },
-			{ key: "partyName", label: "Vendor Name" },
-			{ key: "partyAddress", label: "Vendor Address" },
-			{ key: "referenceNo", label: "Reference No." },
-			{ key: "description", label: "Description" },
-			{ key: "vatExclusiveAmount", label: "VAT Exclusive Purchase", format: "currency" },
-			{ key: "vatAmount", label: "VAT Amount (Input VAT)", format: "currency" },
-			{ key: "grossAmount", label: "Gross Purchases", format: "currency" },
+			{ key: "partyName", label: "VENDOR NAME" },
+			{ key: "partyAddress", label: "VENDOR ADDRESS" },
+			{ key: "referenceNo", label: "REFERENCE NO." },
+			{ key: "description", label: "DESCRIPTION" },
+			{ key: "vatExclusiveAmount", label: "VAT EXCLUSIVE PURCHASE", format: "currency" },
+			{ key: "vatAmount", label: "VAT AMOUNT (INPUT VAT)", format: "currency" },
+			{ key: "grossAmount", label: "GROSS PURCHASES", format: "currency" },
 		],
 	},
 }

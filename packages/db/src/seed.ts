@@ -108,6 +108,7 @@ const SEEDED_ADMIN_ROUTES = [
 	"/accounting/users-roles",
 	"/accounting/receipt-template",
 	"/accounting/sales-invoice",
+	"/accounting/accounts-payable",
 	"/accounting/payments",
 	"/accounting/discounts",
 	"/accounting/void-transactions",
@@ -1031,6 +1032,7 @@ async function bootstrap() {
 		{
 			companyId: company.id,
 			documentType: "sale",
+			journalKind: "sales_book",
 			documentDate: new Date("2026-07-31T00:00:00+08:00"),
 			partyTin: "123-456-789-000",
 			partyName: "Customer 1",
@@ -1048,6 +1050,7 @@ async function bootstrap() {
 		{
 			companyId: company.id,
 			documentType: "sale",
+			journalKind: "sales_book",
 			documentDate: new Date("2026-07-31T00:00:00+08:00"),
 			partyTin: "987-654-321-000",
 			partyName: "Customer 2",
@@ -1065,6 +1068,7 @@ async function bootstrap() {
 		{
 			companyId: company.id,
 			documentType: "purchase",
+			journalKind: "purchases_book",
 			documentDate: new Date("2026-07-31T00:00:00+08:00"),
 			partyTin: "111-222-333-000",
 			partyName: "Supplier 1",
@@ -1082,6 +1086,7 @@ async function bootstrap() {
 		{
 			companyId: company.id,
 			documentType: "purchase",
+			journalKind: "purchases_book",
 			documentDate: new Date("2026-07-31T00:00:00+08:00"),
 			partyTin: "444-555-666-000",
 			partyName: "Supplier 2",
@@ -1097,6 +1102,58 @@ async function bootstrap() {
 			updatedAt: now,
 		},
 	])
+
+	const extraLooseleafSales = Array.from({ length: 8 }, (_, index) => {
+		const sequence = String(index + 3).padStart(4, "0")
+		const customerNumber = index + 3
+		const taxTreatment: "tax_exempt" | "zero_rated" | "vatable" =
+			index % 3 === 0 ? "tax_exempt" : index % 3 === 1 ? "zero_rated" : "vatable"
+		return {
+			companyId: company.id,
+			documentType: "sale" as const,
+			journalKind: "sales_book" as const,
+			documentDate: new Date(`2026-07-${String(23 + index).padStart(2, "0")}T00:00:00+08:00`),
+			partyTin: `555-666-${String(customerNumber).padStart(3, "0")}-000`,
+			partyName: `Customer ${customerNumber}`,
+			partyAddress: `${customerNumber}th Avenue, Taguig City, Metro Manila`,
+			invoiceNo: `SI-LOOSE-${sequence}`,
+			referenceNo: `SJ1-${String(customerNumber).padStart(3, "0")}`,
+			description: `Cash received from Customer ${customerNumber}`,
+			taxTreatment,
+			grossAmount: `${(1200 + index * 125).toFixed(2)}`,
+			vatRate: "0.120000",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		}
+	})
+
+	const extraLooseleafPurchases = Array.from({ length: 8 }, (_, index) => {
+		const sequence = String(index + 3).padStart(4, "0")
+		const supplierNumber = index + 3
+		return {
+			companyId: company.id,
+			documentType: "purchase" as const,
+			journalKind: "purchases_book" as const,
+			documentDate: new Date(`2026-07-${String(23 + index).padStart(2, "0")}T00:00:00+08:00`),
+			partyTin: `777-888-${String(supplierNumber).padStart(3, "0")}-000`,
+			partyName: `Supplier ${supplierNumber}`,
+			partyAddress: `${supplierNumber}th Street, Makati City, Metro Manila`,
+			invoiceNo: `PI-LOOSE-${sequence}`,
+			referenceNo: `PJ1-${String(supplierNumber).padStart(3, "0")}`,
+			description: `Cash paid to Supplier ${supplierNumber}`,
+			taxTreatment: index % 2 === 0 ? ("vatable" as const) : ("tax_exempt" as const),
+			grossAmount: `${(650 + index * 90).toFixed(2)}`,
+			vatRate: "0.120000",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		}
+	})
+
+	await db
+		.insert(looseleafSourceDocuments)
+		.values([...extraLooseleafSales, ...extraLooseleafPurchases])
 
 	const branchRows = await db
 		.insert(branches)
@@ -1958,6 +2015,63 @@ async function bootstrap() {
 			receivedById: superAdminId,
 			receivedAt: new Date("2026-05-18T15:47:00+08:00"),
 			createdAt: now,
+		},
+	])
+
+	await db.insert(looseleafSourceDocuments).values([
+		{
+			companyId: company.id,
+			documentType: "sale",
+			journalKind: "cash_receipts",
+			documentDate: new Date("2026-05-15T09:12:00+08:00"),
+			partyTin: "000-000-000-000",
+			partyName: "Quanby Solutions Inc.",
+			partyAddress: "Metro Manila, Philippines",
+			invoiceNo: "SI-HO-2026-000001",
+			referenceNo: "SI-HO-2026-000001 / CASH-HO-000001",
+			description: "Cash received for sales invoice SI-HO-2026-000001",
+			taxTreatment: "vatable",
+			grossAmount: "100.00",
+			vatRate: "0.120000",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			companyId: company.id,
+			documentType: "sale",
+			journalKind: "cash_receipts",
+			documentDate: new Date("2026-05-17T11:45:00+08:00"),
+			partyTin: "000-000-000-000",
+			partyName: "Quanby Solutions Inc.",
+			partyAddress: "Metro Manila, Philippines",
+			invoiceNo: "SI-HO-2026-000003",
+			referenceNo: "SI-HO-2026-000003 / BT-QUANBY-2026-000003",
+			description: "Cash received for sales invoice SI-HO-2026-000003",
+			taxTreatment: "vatable",
+			grossAmount: "200.00",
+			vatRate: "0.120000",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		},
+		{
+			companyId: company.id,
+			documentType: "sale",
+			journalKind: "cash_receipts",
+			documentDate: new Date("2026-05-18T15:47:00+08:00"),
+			partyTin: "000-000-000-000",
+			partyName: "Quanby Solutions Inc.",
+			partyAddress: "Metro Manila, Philippines",
+			invoiceNo: "SI-HO-2026-000004",
+			referenceNo: "SI-HO-2026-000004 / CARD-APP-7781",
+			description: "Cash received for sales invoice SI-HO-2026-000004",
+			taxTreatment: "vatable",
+			grossAmount: "75.00",
+			vatRate: "0.120000",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
 		},
 	])
 
@@ -4386,6 +4500,24 @@ async function bootstrap() {
 			approvedById: superAdminId,
 			paidAt: new Date("2026-05-18T09:00:00+08:00"),
 			notes: "Cleared via bank transfer.",
+			createdAt: now,
+			updatedAt: now,
+		})
+		await db.insert(looseleafSourceDocuments).values({
+			companyId: company.id,
+			documentType: "purchase",
+			journalKind: "cash_disbursements",
+			documentDate: new Date("2026-05-18T09:00:00+08:00"),
+			partyTin: "123-456-789-000",
+			partyName: "Quanby Office Supplies Partner",
+			partyAddress: null,
+			invoiceNo: "APX-2026-0990",
+			referenceNo: "APX-2026-0990 / BT-APX-0990",
+			description: "Cash paid for purchase invoice APX-2026-0990",
+			taxTreatment: "vatable",
+			grossAmount: "3360.00",
+			vatRate: "0.120000",
+			createdById: superAdminId,
 			createdAt: now,
 			updatedAt: now,
 		})

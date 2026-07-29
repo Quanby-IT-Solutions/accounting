@@ -27,54 +27,54 @@ test("maps every looseleaf journal to the exact workbook column order", () => {
 	expect(
 		LOOSELEAF_BOOK_DEFINITIONS["sales-book-journal"].columns.map(column => column.label)
 	).toEqual([
-		"Date",
+		"DATE",
 		"TIN",
-		"Customer Name",
-		"Customer Address",
-		"Invoice No.",
-		"Reference No.",
-		"Vatable Sales",
-		"Tax Exempt Sales",
-		"Zero Rated Sales",
+		"CUSTOMER NAME",
+		"CUSTOMER ADDRESS",
+		"INVOICE NO.",
+		"REFERENCE NO",
+		"VATABLE SALES",
+		"TAX EXEMPT SALES",
+		"ZERO RATED SALES",
 	])
 	expect(
 		LOOSELEAF_BOOK_DEFINITIONS["cash-receipts-journal"].columns.map(column => column.label)
 	).toEqual([
-		"Date",
+		"DATE",
 		"TIN",
-		"Customer Name",
-		"Customer Address",
-		"Invoice No.",
-		"Reference No.",
-		"Description",
-		"VAT Exclusive Sales",
-		"VAT Amount (Output VAT)",
-		"Vatable Sales",
+		"CUSTOMER NAME",
+		"CUSTOMER ADDRESS",
+		"INVOICE NO.",
+		"REFERENCE NO.",
+		"DESCRIPTION",
+		"VAT EXCLUSIVE SALES",
+		"VAT AMOUNT (OUTPUT VAT)",
+		"VATABLE SALES",
 	])
 	expect(
 		LOOSELEAF_BOOK_DEFINITIONS["purchases-book-journal"].columns.map(column => column.label)
 	).toEqual([
-		"Date",
+		"DATE",
 		"TIN",
-		"Vendor Name",
-		"Vendor Address",
-		"Reference No.",
-		"Description",
-		"Vatable Purchases",
-		"VAT Exempt Purchases",
+		"VENDOR NAME",
+		"VENDOR ADDRESS",
+		"REFERENCE NO.",
+		"DESCRIPTION",
+		"VATABLE PURCHASES",
+		"VAT EXEMPT PURCHASES",
 	])
 	expect(
 		LOOSELEAF_BOOK_DEFINITIONS["cash-disbursements-journal"].columns.map(column => column.label)
 	).toEqual([
-		"Date",
+		"DATE",
 		"TIN",
-		"Vendor Name",
-		"Vendor Address",
-		"Reference No.",
-		"Description",
-		"VAT Exclusive Purchase",
-		"VAT Amount (Input VAT)",
-		"Gross Purchases",
+		"VENDOR NAME",
+		"VENDOR ADDRESS",
+		"REFERENCE NO.",
+		"DESCRIPTION",
+		"VAT EXCLUSIVE PURCHASE",
+		"VAT AMOUNT (INPUT VAT)",
+		"GROSS PURCHASES",
 	])
 })
 

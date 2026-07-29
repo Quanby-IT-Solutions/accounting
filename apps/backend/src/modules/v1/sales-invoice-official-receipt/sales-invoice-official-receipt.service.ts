@@ -17,6 +17,7 @@ import {
 	generalLedgerPostings,
 	journalEntries,
 	journalEntryLines,
+	looseleafSourceDocuments,
 	posTerminals,
 	productsServices,
 	receiptTemplates,
@@ -495,6 +496,7 @@ export class SalesInvoiceOfficialReceiptService {
 		const company = await this.getCompany(invoice.companyId)
 		const documentType = resolveInvoiceDocumentType(company.issuingScope)
 		const documentLabel = documentLabelForType(documentType)
+		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId) : null
 		const now = new Date()
 		await this.db.transaction(async tx => {
 			const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
@@ -554,6 +556,32 @@ export class SalesInvoiceOfficialReceiptService {
 					updatedAt: now,
 				})
 				.where(eq(salesInvoices.id, invoice.id))
+
+			await tx.insert(looseleafSourceDocuments).values({
+				companyId: invoice.companyId,
+				documentType: "sale",
+				journalKind: "sales_book",
+				documentDate: invoice.transactionDate ?? now,
+				partyTin: customer?.tin ?? null,
+				partyName: customer?.name ?? "Walk-in Customer",
+				partyAddress: customer?.address ?? null,
+				invoiceNo,
+				referenceNo: invoice.transactionNo,
+				description:
+					lineRows
+						.map(line => line.description)
+						.filter(Boolean)
+						.join("; ") || `Posted ${documentLabel}`,
+				taxTreatment:
+					Number(totals.vatableAmount) > 0
+						? "vatable"
+						: Number(totals.zeroRatedAmount) > 0
+							? "zero_rated"
+							: "tax_exempt",
+				grossAmount: totals.netAmount,
+				vatRate: "0.120000",
+				createdById: invoice.cashierId ?? null,
+			})
 
 			const accountAggregates = await this.buildPostingAggregates(invoice.companyId, totals)
 			const totalDebit = accountAggregates.reduce((sum, line) => sum + line.debit, 0)
@@ -641,15 +669,18 @@ export class SalesInvoiceOfficialReceiptService {
 			toNumber(nextBalanceDue) <= 0.009 ? "paid" : "partially_paid"
 
 		await this.db.transaction(async tx => {
-			await tx.insert(salesPayments).values({
-				salesInvoiceId: invoice.id,
-				paymentMethod: input.paymentMethod,
-				amount: amount.toFixed(2),
-				referenceNo: input.referenceNo?.trim() || null,
-				receivedById: input.receivedById?.trim() || null,
-				receivedAt: now,
-				createdAt: now,
-			})
+			const [payment] = await tx
+				.insert(salesPayments)
+				.values({
+					salesInvoiceId: invoice.id,
+					paymentMethod: input.paymentMethod,
+					amount: amount.toFixed(2),
+					referenceNo: input.referenceNo?.trim() || null,
+					receivedById: input.receivedById?.trim() || null,
+					receivedAt: now,
+					createdAt: now,
+				})
+				.returning({ id: salesPayments.id })
 
 			await tx
 				.update(salesInvoices)
@@ -668,6 +699,38 @@ export class SalesInvoiceOfficialReceiptService {
 				paymentMethod: input.paymentMethod,
 				memo: `Payment for ${invoice.invoiceNo ?? invoice.transactionNo}`,
 			})
+
+			if (payment) {
+				const [paymentCustomer] = invoice.customerId
+					? await tx
+							.select({ name: customers.name, tin: customers.tin, address: customers.address })
+							.from(customers)
+							.where(eq(customers.id, invoice.customerId))
+							.limit(1)
+					: []
+				const invoiceReference = invoice.invoiceNo ?? invoice.transactionNo
+				await tx.insert(looseleafSourceDocuments).values({
+					companyId: invoice.companyId,
+					documentType: "sale",
+					journalKind: "cash_receipts",
+					documentDate: now,
+					partyTin: paymentCustomer?.tin ?? null,
+					partyName: paymentCustomer?.name ?? "Walk-in Customer",
+					partyAddress: paymentCustomer?.address ?? null,
+					invoiceNo: invoiceReference,
+					referenceNo: `${invoiceReference} / PAY-${payment.id}`,
+					description: `Cash received for sales invoice ${invoiceReference}`,
+					taxTreatment:
+						toNumber(invoice.vatableAmount) > 0
+							? "vatable"
+							: toNumber(invoice.zeroRatedAmount) > 0
+								? "zero_rated"
+								: "tax_exempt",
+					grossAmount: amount.toFixed(2),
+					vatRate: "0.120000",
+					createdById: input.receivedById?.trim() || null,
+				})
+			}
 		})
 
 		return this.get(invoice.id)

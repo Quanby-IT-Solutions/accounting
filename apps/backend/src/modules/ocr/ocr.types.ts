@@ -1,0 +1,34 @@
+export type SourceDocumentOcrType =
+	| "invoices"
+	| "purchase-invoices"
+	| "receipts"
+	| "bank-statements"
+	| "time-sheets"
+
+export type OcrFieldSource = "query" | "form" | "table" | "text"
+
+export interface OcrField {
+	value: string | null
+	confidence: number | null
+	source: OcrFieldSource
+}
+
+export interface OcrTable {
+	headers: string[]
+	rows: string[][]
+}
+
+export interface SourceDocumentOcrResult {
+	documentType: SourceDocumentOcrType
+	sourceFile: {
+		name: string
+		contentType: string
+		size: number
+		key: string
+	}
+	fields: Record<string, OcrField>
+	tables: OcrTable[]
+	extractedText: string
+	overallConfidence: number
+	warnings: string[]
+}

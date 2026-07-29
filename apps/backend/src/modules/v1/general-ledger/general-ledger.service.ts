@@ -1005,6 +1005,8 @@ export class GeneralLedgerService {
 				entryDate: glJournalEntries.entryDate,
 				referenceNo: glJournalEntries.referenceNo,
 				description: glJournalEntries.description,
+				accountCode: financeChartAccounts.accountCode,
+				accountTitle: financeChartAccounts.title,
 				debit: glJournalEntryLines.debitAmount,
 				credit: glJournalEntryLines.creditAmount,
 				remarks: glJournalEntryLines.remarks,
@@ -1018,6 +1020,7 @@ export class GeneralLedgerService {
 			})
 			.from(glJournalEntryLines)
 			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
+			.innerJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
 			.where(and(...windowConditions))
 			.orderBy(
 				asc(glJournalEntries.entryDate),
@@ -1049,6 +1052,8 @@ export class GeneralLedgerService {
 				entryDate: this.formatDate(row.entryDate),
 				referenceNo: row.referenceNo,
 				description: row.description,
+				accountCode: row.accountCode,
+				accountTitle: row.accountTitle,
 				debit: debit.toFixed(2),
 				credit: credit.toFixed(2),
 				runningBalance: runningBalance.toFixed(2),
@@ -1142,13 +1147,14 @@ export class GeneralLedgerService {
 			totalDebit += debit
 			totalCredit += credit
 			runningBalance += debit - credit
-			const accountLabel = [row.accountCode, row.accountTitle].filter(Boolean).join(" · ")
 			return {
 				lineId: row.lineId,
 				entryId: row.entryId,
 				entryDate: this.formatDate(row.entryDate),
 				referenceNo: row.referenceNo,
-				description: accountLabel ? `${accountLabel} — ${row.description}` : row.description,
+				description: row.description,
+				accountCode: row.accountCode ?? "",
+				accountTitle: row.accountTitle ?? "Unknown account",
 				debit: debit.toFixed(2),
 				credit: credit.toFixed(2),
 				runningBalance: runningBalance.toFixed(2),

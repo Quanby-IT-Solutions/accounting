@@ -6,7 +6,10 @@ import { cn } from "@/core/lib/utils"
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
 	return (
-		<div data-slot="table-container" className="relative w-full overflow-x-auto">
+		<div
+			data-slot="table-container"
+			className="bg-card relative w-full overflow-x-auto rounded-lg border shadow-sm"
+		>
 			<table
 				data-slot="table"
 				className={cn("w-full caption-bottom text-sm", className)}

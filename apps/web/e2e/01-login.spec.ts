@@ -32,47 +32,54 @@ async function gotoLogin(page: Page) {
 
 test.beforeEach(async ({ page }) => {
 	await gotoLogin(page)
-	await expect(page.getByRole("button", { name: /login/i })).toBeVisible({ timeout: 10_000 })
+	await expect(page.getByRole("button", { name: /sign in|log in|login/i })).toBeVisible({
+		timeout: 10_000,
+	})
 })
 
 test("login page shows form fields, version text, and quick-login card", async ({ page }) => {
 	await expect(page.getByLabel(/email/i)).toBeVisible()
 	await expect(page.getByLabel(/password/i).first()).toBeVisible()
-	await expect(page.getByRole("button", { name: /login/i })).toBeVisible()
+	await expect(page.getByRole("button", { name: /sign in|log in|login/i })).toBeVisible()
+	await page.locator("summary").filter({ hasText: "Demo access" }).first().click()
 	await expect(page.getByRole("button", { name: /Super Administrator/i })).toBeVisible()
 	// Single centered form – no split panel or carousel
 	await expect(page.getByText("carousel", { exact: false })).toHaveCount(0)
 })
 
 test("quick login as Super Administrator redirects to setup or dashboard", async ({ page }) => {
+	await page.locator("summary").filter({ hasText: "Demo access" }).first().click()
 	await page.getByRole("button", { name: /Super Administrator/i }).click()
-	await page.waitForURL(
-		url => /\/dashboard$|\/accounting\/company-profile$/.test(url.pathname),
-		{ timeout: 15_000 },
-	)
+	await page.waitForURL(url => /\/dashboard$|\/accounting\/company-profile$/.test(url.pathname), {
+		timeout: 15_000,
+	})
 	await expect(page.getByText("You do not have access", { exact: false })).toHaveCount(0)
 })
 
 test("manual login with valid credentials redirects away from login", async ({ page }) => {
 	await page.getByLabel(/email/i).fill("admin@quanby.com")
-	await page.getByLabel(/password/i).first().fill("password")
-	await page.getByRole("button", { name: /login/i }).click()
+	await page
+		.getByLabel(/password/i)
+		.first()
+		.fill("password123")
+	await page.getByRole("button", { name: /sign in|log in|login/i }).click()
 	await page.waitForURL(
 		url =>
-			/\/dashboard$|\/accounting\/company-profile$|\/force-password-change$/.test(
-				url.pathname,
-			),
-		{ timeout: 15_000 },
+			/\/dashboard$|\/accounting\/company-profile$|\/force-password-change$/.test(url.pathname),
+		{ timeout: 15_000 }
 	)
 })
 
 test("invalid credentials show a generic error without revealing the cause", async ({ page }) => {
 	await page.getByLabel(/email/i).fill("notexist@quanby.com")
-	await page.getByLabel(/password/i).first().fill("wrongpassword99")
-	await page.getByRole("button", { name: /login/i }).click()
-	await expect(
-		page.getByText(/invalid|incorrect|credentials|failed|error/i).first(),
-	).toBeVisible({ timeout: 10_000 })
+	await page
+		.getByLabel(/password/i)
+		.first()
+		.fill("wrongpassword99")
+	await page.getByRole("button", { name: /sign in|log in|login/i }).click()
+	await expect(page.getByText(/invalid|incorrect|credentials|failed|error/i).first()).toBeVisible({
+		timeout: 10_000,
+	})
 	// Must remain on the login page
 	await expect(page).toHaveURL(/\/login$/)
 	// Must NOT expose whether email or password was the problem
@@ -82,32 +89,37 @@ test("invalid credentials show a generic error without revealing the cause", asy
 
 test("login button shows pending state and ignores duplicate clicks", async ({ page }) => {
 	await page.getByLabel(/email/i).fill("admin@quanby.com")
-	await page.getByLabel(/password/i).first().fill("password")
-	const loginBtn = page.getByRole("button", { name: /login/i })
+	await page
+		.getByLabel(/password/i)
+		.first()
+		.fill("password123")
+	const loginBtn = page.getByRole("button", { name: /sign in|log in|login/i })
 	await loginBtn.click()
 	// During the async login the button must be disabled or carry aria-busy
 	const disabledOrBusy = await Promise.race([
 		loginBtn.getAttribute("disabled").then(v => v !== null),
 		loginBtn.getAttribute("aria-busy").then(v => v === "true"),
-		page
-			.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 5_000 })
-			.then(() => true),
+		page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 5_000 }).then(() => true),
 	]).catch(() => true)
 	expect(disabledOrBusy).toBe(true)
 })
 
 test("Ctrl+Enter shortcut submits the login form", async ({ page }) => {
-	await page.getByLabel(/email/i).fill("notexist@quanby.com")
-	await page.getByLabel(/password/i).first().fill("wrongpassword99")
-	await page.keyboard.press("Control+Enter")
-	await expect(
-		page.getByText(/invalid|incorrect|credentials|failed|error/i).first(),
-	).toBeVisible({ timeout: 10_000 })
+	const emailField = page.getByLabel(/email/i)
+	const passwordField = page.getByLabel(/password/i).first()
+	await emailField.fill("notexist@quanby.com")
+	await passwordField.fill("wrongpassword99")
+	await expect(emailField).toHaveValue("notexist@quanby.com")
+	await expect(passwordField).toHaveValue("wrongpassword99")
+	await passwordField.press("Control+Enter")
+	await expect(page.getByText(/invalid|incorrect|credentials|failed|error/i).first()).toBeVisible({
+		timeout: 10_000,
+	})
 	// Also test Cmd+Enter for macOS
-	await page.keyboard.press("Meta+Enter")
-	await expect(
-		page.getByText(/invalid|incorrect|credentials|failed|error/i).first(),
-	).toBeVisible({ timeout: 10_000 })
+	await passwordField.press("Meta+Enter")
+	await expect(page.getByText(/invalid|incorrect|credentials|failed|error/i).first()).toBeVisible({
+		timeout: 10_000,
+	})
 })
 
 test("password visibility toggle switches input type", async ({ page }) => {

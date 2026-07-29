@@ -78,6 +78,12 @@ export const paymentMethodEnum = pgEnum("payment_method", [
 export const paymentPostingStatusEnum = pgEnum("payment_posting_status", ["posted", "refund"])
 export const journalStatusEnum = pgEnum("journal_status", ["draft", "posted", "reversed"])
 export const looseleafDocumentTypeEnum = pgEnum("looseleaf_document_type", ["sale", "purchase"])
+export const looseleafJournalKindEnum = pgEnum("looseleaf_journal_kind", [
+	"sales_book",
+	"cash_receipts",
+	"purchases_book",
+	"cash_disbursements",
+])
 export const looseleafTaxTreatmentEnum = pgEnum("looseleaf_tax_treatment", [
 	"vatable",
 	"tax_exempt",
@@ -2396,6 +2402,7 @@ export const looseleafSourceDocuments = createTable(
 			.notNull()
 			.references(() => companies.id, { onDelete: "cascade" }),
 		documentType: looseleafDocumentTypeEnum("document_type").notNull(),
+		journalKind: looseleafJournalKindEnum("journal_kind").notNull().default("sales_book"),
 		documentDate: t.timestamp("document_date", { mode: "date" }).notNull(),
 		partyTin: t.text("party_tin"),
 		partyName: t.text("party_name").notNull(),
@@ -2411,11 +2418,17 @@ export const looseleafSourceDocuments = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
-		uniqueIndex("looseleaf_source_documents_company_reference_idx").on(
+		uniqueIndex("looseleaf_source_documents_company_journal_reference_idx").on(
 			t.companyId,
+			t.journalKind,
 			t.referenceNo
 		),
 		index("looseleaf_source_documents_company_date_idx").on(t.companyId, t.documentDate),
+		index("looseleaf_source_documents_company_journal_date_idx").on(
+			t.companyId,
+			t.journalKind,
+			t.documentDate
+		),
 		index("looseleaf_source_documents_type_date_idx").on(t.documentType, t.documentDate),
 	]
 )

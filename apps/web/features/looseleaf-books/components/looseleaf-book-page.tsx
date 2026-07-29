@@ -1,6 +1,8 @@
 "use client"
 
-import { useDeferredValue, useMemo, useState } from "react"
+import { useDeferredValue, useEffect, useMemo, useState } from "react"
+import type { Route } from "next"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import {
 	BookOpen01Icon,
 	Calendar03Icon,
@@ -47,7 +49,7 @@ import {
 } from "@/core/components/ui/table"
 import { Textarea } from "@/core/components/ui/textarea"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 
 import {
 	useCreateLooseleafSourceDocumentMutation,
@@ -158,11 +160,16 @@ function displayValue(
 
 export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const definition = LOOSELEAF_BOOK_DEFINITIONS[kind]
+	const pathname = usePathname()
+	const router = useRouter()
+	const searchParams = useSearchParams()
 	const [search, setSearch] = useState("")
 	const deferredSearch = useDeferredValue(search)
 	const [taxTreatment, setTaxTreatment] = useState("all")
 	const [dateFrom, setDateFrom] = useState("")
 	const [dateTo, setDateTo] = useState("")
+	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(10)
 	const [selected, setSelected] = useState<LooseleafSourceDocument | null>(null)
 	const [editing, setEditing] = useState<LooseleafSourceDocument | null>(null)
 	const [deleting, setDeleting] = useState<LooseleafSourceDocument | null>(null)
@@ -172,6 +179,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	const query = useLooseleafBooksQuery({
 		documentType: definition.documentType,
+		journalKind: definition.journalKind,
 		taxTreatment:
 			taxTreatment === "all"
 				? undefined
@@ -186,6 +194,19 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	const payload = query.data
 	const records = useMemo(() => payload?.records ?? [], [payload?.records])
+	const totalPages = Math.max(1, Math.ceil(records.length / pageSize))
+	const pageRecords = useMemo(() => {
+		const start = (page - 1) * pageSize
+		return records.slice(start, start + pageSize)
+	}, [page, pageSize, records])
+
+	useEffect(() => {
+		setPage(1)
+	}, [deferredSearch, taxTreatment, dateFrom, dateTo])
+
+	useEffect(() => {
+		setPage(current => Math.min(current, totalPages))
+	}, [totalPages])
 	const metrics = useMemo(() => {
 		const gross = records.reduce((total, record) => total + Number(record.grossAmount), 0)
 		const vat = records.reduce((total, record) => total + Number(record.vatAmount), 0)
@@ -199,6 +220,19 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 		setFormError(null)
 		setIsFormOpen(true)
 	}
+
+	useEffect(() => {
+		if (searchParams.get("create") !== "1") return
+
+		const requestedType = searchParams.get("documentType")
+		const documentType =
+			definition.documentType ?? (requestedType === "purchase" ? "purchase" : "sale")
+		setEditing(null)
+		setForm(emptyForm(documentType))
+		setFormError(null)
+		setIsFormOpen(true)
+		router.replace(pathname as Route, { scroll: false })
+	}, [definition.documentType, pathname, router, searchParams])
 
 	function openEdit(record: LooseleafSourceDocument) {
 		setEditing(record)
@@ -229,7 +263,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 				await updateMutation.mutateAsync({ id: editing.id, ...form })
 				toast.success("Source document updated.")
 			} else {
-				await createMutation.mutateAsync(form)
+				await createMutation.mutateAsync({ ...form, journalKind: definition.journalKind })
 				toast.success("Source document added to the looseleaf books.")
 			}
 			setIsFormOpen(false)
@@ -263,10 +297,14 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			title={definition.title}
 			description={definition.description}
 			headerChildren={
-				<Button onClick={openCreate} className="bg-[#204888] text-white hover:bg-[#204888]/90">
-					<HugeiconsIcon icon={PlusSignIcon} className="mr-2 size-4" />
-					New Source Document
-				</Button>
+				<div className="flex flex-wrap items-center gap-2">
+					<Badge variant="default">{definition.shortTitle}</Badge>
+					<Badge variant="outline">{records.length} records</Badge>
+					<Button onClick={openCreate}>
+						<HugeiconsIcon icon={PlusSignIcon} className="mr-2 size-4" />
+						New Source Document
+					</Button>
+				</div>
 			}
 		>
 			<div className="space-y-4">
@@ -276,30 +314,6 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 						<AlertDescription>{getErrorMessage(query.error)}</AlertDescription>
 					</Alert>
 				) : null}
-
-				<section className="overflow-hidden rounded-xl border border-[#204888]/15 bg-white shadow-[0_18px_50px_rgba(32,72,136,0.08)]">
-					<div className="h-1.5 bg-gradient-to-r from-[#204888] via-[#204888] to-[#ff4040]" />
-					<div className="grid gap-4 px-5 py-5 text-center md:grid-cols-[1fr_auto_1fr] md:items-center">
-						<div className="hidden md:block" />
-						<div>
-							<p className="text-xs font-semibold tracking-[0.22em] text-[#d72f35] uppercase">
-								Registered Book of Accounts
-							</p>
-							<h2 className="mt-2 text-xl font-bold tracking-tight text-[#204888]">
-								{payload?.company.legalName ?? "Company"}
-							</h2>
-							<p className="mt-1 text-sm font-semibold text-slate-700">
-								TIN {payload?.company.tin ?? "—"}
-							</p>
-							<p className="mt-1 text-xs text-slate-500">
-								{payload?.company.businessAddress ?? "Business address unavailable"}
-							</p>
-						</div>
-						<div className="flex justify-center md:justify-end">
-							<Badge className="bg-[#204888]/10 text-[#204888]">{definition.shortTitle}</Badge>
-						</div>
-					</div>
-				</section>
 
 				<div className="grid gap-3 md:grid-cols-4">
 					<ModuleMetricCard
@@ -324,20 +338,8 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 					/>
 				</div>
 
-				<section className="overflow-hidden rounded-xl border border-[#204888]/10 bg-white shadow-[0_12px_36px_rgba(32,72,136,0.06)]">
-					<div className="border-b border-[#204888]/10 bg-gradient-to-r from-[#204888]/8 via-white to-[#ff4040]/8 px-4 py-4">
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<div>
-								<h2 className="font-semibold text-[#204888]">{definition.title} Register</h2>
-								<p className="mt-1 text-xs text-slate-500">
-									Columns follow the supplied looseleaf workbook.
-								</p>
-							</div>
-							<Badge variant="outline">{records.length} visible</Badge>
-						</div>
-					</div>
-
-					<div className="grid gap-3 border-b border-slate-100 p-4 md:grid-cols-4">
+				<div className="bg-background rounded-lg border p-4">
+					<div className="grid gap-3 md:grid-cols-4">
 						<div className="md:col-span-1">
 							<Label htmlFor={`${kind}-search`}>Search</Label>
 							<Input
@@ -386,21 +388,21 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 						</div>
 					</div>
 
-					<div className="overflow-x-auto">
-						<Table className="min-w-[1180px]">
+					<div className="mt-4 overflow-x-auto">
+						<Table className="w-full min-w-[1180px] text-sm">
 							<TableHeader>
-								<TableRow className="bg-slate-50/90">
+								<TableRow className="bg-muted/60 border-b text-left">
 									{definition.columns.map(column => (
 										<TableHead
 											key={column.key}
-											className={`font-semibold whitespace-nowrap text-[#204888] ${
+											className={`px-3 py-2 font-semibold ${
 												column.format === "currency" ? "text-right" : ""
 											}`}
 										>
 											{column.label}
 										</TableHead>
 									))}
-									<TableHead className="w-[132px] text-right font-semibold text-[#204888]">
+									<TableHead className="w-[132px] px-3 py-2 text-right font-semibold">
 										Actions
 									</TableHead>
 								</TableRow>
@@ -416,12 +418,12 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 										</TableCell>
 									</TableRow>
 								) : (
-									records.map(record => (
+									pageRecords.map(record => (
 										<TableRow key={record.id} className="hover:bg-[#204888]/[0.025]">
 											{definition.columns.map(column => (
 												<TableCell
 													key={column.key}
-													className={`max-w-[260px] ${
+													className={`max-w-[260px] px-3 py-3 align-top ${
 														column.format === "currency"
 															? "text-right font-medium tabular-nums"
 															: ""
@@ -464,7 +466,18 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 							</TableBody>
 						</Table>
 					</div>
-				</section>
+					<ModulePagination
+						page={Math.min(page, totalPages)}
+						totalPages={totalPages}
+						totalItems={records.length}
+						onPageChange={setPage}
+						pageSize={pageSize}
+						onPageSizeChange={size => {
+							setPageSize(size)
+							setPage(1)
+						}}
+					/>
+				</div>
 			</div>
 
 			<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
@@ -638,7 +651,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 								["Description", selected.description],
 							].map(([label, value]) => (
 								<div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-									<p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+									<p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
 										{label}
 									</p>
 									<p className="mt-1 text-sm text-slate-900">{value}</p>

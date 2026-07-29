@@ -34,6 +34,7 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 		capabilities: ["sales.invoice_receipt"],
 	},
 	"/accounting/payments": { capabilities: ["sales.payments"] },
+	"/accounting/accounts-payable": { capabilities: ["module.accounting.accounts-payable"] },
 	"/accounting/discounts": { capabilities: ["sales.discounts"] },
 	"/accounting/void-transactions": { capabilities: ["sales.voids"] },
 	"/accounting/refund-transactions": { capabilities: ["sales.refunds"] },

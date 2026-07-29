@@ -39,6 +39,8 @@ import {
 } from "@/features/discounts/api/use-discounts"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
+import { RecordPagination, useRecordPagination } from "../components/record-pagination"
+
 const moduleSlug = "discounts"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 const statusTabs = ["all", "pending_approval", "applied", "reversed"] as const
@@ -145,6 +147,10 @@ export default function DiscountsPage() {
 	const reverseMutation = useReverseDiscountMutation()
 
 	const discounts = discountsQuery.data ?? []
+	const discountPagination = useRecordPagination(
+		discounts,
+		`${search}|${statusFilter}|${discounts.length}`
+	)
 	const selectedDiscount =
 		selectedId !== null ? discounts.find(discount => discount.id === selectedId) : null
 	const detail = detailQuery.data ?? selectedDiscount
@@ -384,7 +390,7 @@ export default function DiscountsPage() {
 								</tr>
 							</thead>
 							<tbody>
-								{discounts.map(discount => (
+								{discountPagination.pageItems.map(discount => (
 									<tr key={discount.id} className="border-b last:border-0">
 										<td className="px-3 py-3 align-top">
 											<div className="font-medium">{discount.discountCode}</div>
@@ -460,6 +466,7 @@ export default function DiscountsPage() {
 							</tbody>
 						</table>
 					</div>
+					<RecordPagination {...discountPagination} itemLabel="discounts" />
 				</div>
 
 				<Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>

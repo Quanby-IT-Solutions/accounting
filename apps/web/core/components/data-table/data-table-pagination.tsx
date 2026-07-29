@@ -20,7 +20,7 @@ export function DataTablePagination<TData>({ table }: DataTablePaginationProps<T
 	}
 
 	return (
-		<div className="flex items-center justify-between px-2">
+		<div className="mt-5 flex flex-col gap-3 border-t pt-4 md:flex-row md:items-center md:justify-between">
 			<div className="text-muted-foreground flex-1 text-sm">
 				{table.getFilteredSelectedRowModel().rows.length > 0 && (
 					<span>
@@ -29,8 +29,8 @@ export function DataTablePagination<TData>({ table }: DataTablePaginationProps<T
 					</span>
 				)}
 			</div>
-			<div className="flex items-center space-x-6 lg:space-x-8">
-				<div className="flex items-center space-x-2">
+			<div className="flex flex-wrap items-center gap-3 lg:gap-6">
+				<div className="flex items-center gap-2">
 					<p className="text-sm font-medium">Rows per page</p>
 					<Input
 						type="number"
@@ -40,10 +40,10 @@ export function DataTablePagination<TData>({ table }: DataTablePaginationProps<T
 						className="h-8 w-20"
 					/>
 				</div>
-				<div className="flex w-25 items-center justify-center text-sm font-medium">
+				<div className="flex min-w-25 items-center justify-center text-sm font-medium">
 					Page {table.getState().pagination.pageIndex + 1} of {table.getPageCount()}
 				</div>
-				<div className="flex items-center space-x-2">
+				<div className="flex items-center gap-2" aria-label="Table pagination">
 					<Button
 						variant="outline"
 						className="hidden h-8 w-8 p-0 lg:flex"

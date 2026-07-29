@@ -9,9 +9,9 @@ async function loginAsSuperAdministrator(page: Page) {
 	for (let attempt = 0; attempt < 4; attempt++) {
 		try {
 			await page.goto("/login")
-			await page.getByRole("button", { name: /Super Administrator/ }).click()
+			await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
 			await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
-			await page.waitForLoadState("networkidle").catch(() => undefined)
+			await page.waitForLoadState("domcontentloaded").catch(() => undefined)
 			return
 		} catch (error) {
 			lastError = error
@@ -31,7 +31,9 @@ async function gotoGeneralJournal(page: Page) {
 			await page.waitForTimeout(500)
 		}
 	}
-	await expect(page.getByRole("heading", { name: "General Journal" })).toBeVisible({ timeout: 45_000 })
+	await expect(page.getByRole("heading", { name: "General Journal" })).toBeVisible({
+		timeout: 45_000,
+	})
 }
 
 function unwrap<T>(body: unknown): T {
@@ -96,6 +98,20 @@ test("direct route load shows the journal workspace and seeded entries", async (
 	await expect(page.getByText(/JE-\d{4}-\d{4}/).first()).toBeVisible({ timeout: 20_000 })
 })
 
+test("journal register exposes the workbook-aligned fields", async ({ page }) => {
+	await gotoGeneralJournal(page)
+	for (const heading of [
+		"GL DATE",
+		"BRIEF DESCRIPTION / EXPLANATION",
+		"REFERENCE",
+		"ACCOUNT TITLE",
+		"DEBIT",
+		"CREDIT",
+	]) {
+		await expect(page.locator("thead th").filter({ hasText: heading })).toHaveCount(1)
+	}
+})
+
 test("generated filter and manual/generated tagging are present", async ({ page }) => {
 	await gotoGeneralJournal(page)
 	await expect(page.getByRole("button", { name: "Generated (engine)" })).toBeVisible()
@@ -108,8 +124,10 @@ test("new-journal dialog exposes date, period, and balanced lines", async ({ pag
 	await page.getByRole("button", { name: "New Journal" }).click()
 	const dialog = page.getByRole("dialog")
 	await expect(dialog).toBeVisible()
-	await expect(dialog.getByText("Journal Date")).toBeVisible()
+	await expect(dialog.getByText("GL Date")).toBeVisible()
+	await expect(dialog.getByText("Brief Description / Explanation")).toBeVisible()
 	await expect(dialog.getByText("Period", { exact: true })).toBeVisible()
+	await expect(dialog.getByText("Account Title", { exact: true })).toBeVisible()
 	await expect(dialog.getByRole("button", { name: "Add Line" })).toBeVisible()
 	await expect(dialog.getByRole("button", { name: "Create Journal" })).toBeVisible()
 })
@@ -139,10 +157,10 @@ test("a balanced draft can be posted", async ({ page }) => {
 	const entry = unwrap<{ id: number; status: string }>(await created.json())
 	expect(entry.status).toBe("Draft")
 
-	const posted = await page.request.post(
-		`${API}/general-ledger/journal-entries/${entry.id}/post`,
-		{ data: { id: entry.id }, failOnStatusCode: false }
-	)
+	const posted = await page.request.post(`${API}/general-ledger/journal-entries/${entry.id}/post`, {
+		data: { id: entry.id },
+		failOnStatusCode: false,
+	})
 	expect(posted.ok()).toBeTruthy()
 	expect(unwrap<{ status: string }>(await posted.json()).status).toBe("Posted")
 })
@@ -214,10 +232,10 @@ test("posting in a closed period is blocked", async ({ page }) => {
 	const created = await createEntry(page, closedPeriodId!, balancedLines(a1, a2))
 	expect(created.ok()).toBeTruthy()
 	const entry = unwrap<{ id: number }>(await created.json())
-	const posted = await page.request.post(
-		`${API}/general-ledger/journal-entries/${entry.id}/post`,
-		{ data: { id: entry.id }, failOnStatusCode: false }
-	)
+	const posted = await page.request.post(`${API}/general-ledger/journal-entries/${entry.id}/post`, {
+		data: { id: entry.id },
+		failOnStatusCode: false,
+	})
 	expect(posted.ok()).toBe(false)
 })
 
@@ -237,20 +255,17 @@ test("a draft can be edited and carries entry-level notes", async ({ page }) => 
 	const entry = unwrap<{ id: number; notes: string | null }>(await created.json())
 	expect(entry.notes).toBe("original note")
 
-	const edited = await page.request.patch(
-		`${API}/general-ledger/journal-entries/${entry.id}`,
-		{
-			data: {
-				id: entry.id,
-				entryDate: "2026-05-16",
-				description: "E2E edited description",
-				periodId: openPeriodId,
-				notes: "updated note",
-				lines: balancedLines(a1, a2),
-			},
-			failOnStatusCode: false,
-		}
-	)
+	const edited = await page.request.patch(`${API}/general-ledger/journal-entries/${entry.id}`, {
+		data: {
+			id: entry.id,
+			entryDate: "2026-05-16",
+			description: "E2E edited description",
+			periodId: openPeriodId,
+			notes: "updated note",
+			lines: balancedLines(a1, a2),
+		},
+		failOnStatusCode: false,
+	})
 	expect(edited.ok()).toBeTruthy()
 	const after = unwrap<{ description: string; notes: string | null }>(await edited.json())
 	expect(after.description).toBe("E2E edited description")
@@ -258,11 +273,15 @@ test("a draft can be edited and carries entry-level notes", async ({ page }) => 
 })
 
 test("editing a draft opens a prefilled edit form", async ({ page }) => {
+	const { openPeriodId, a1, a2 } = await ids(page)
+	const created = await createEntry(page, openPeriodId, balancedLines(a1, a2))
+	expect(created.ok()).toBeTruthy()
 	await gotoGeneralJournal(page)
 	await page.getByRole("button", { name: /^Draft \(/ }).click()
 	const row = page.locator("tbody tr").first()
 	await expect(row).toBeVisible({ timeout: 20_000 })
-	await row.getByRole("button", { name: "View" }).click()
+	await row.getByRole("button", { name: "Open menu" }).click()
+	await page.getByRole("menuitem", { name: "View", exact: true }).click()
 	const detail = page.getByRole("dialog")
 	await expect(detail).toBeVisible()
 	const editBtn = detail.getByRole("button", { name: "Edit", exact: true })
