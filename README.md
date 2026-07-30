@@ -115,6 +115,15 @@ This template includes Docker and AWS ECS configurations:
 - **CI/CD**: GitHub Actions workflows for staging and production
 - **AWS**: ECS task definitions in `aws/ecs/`
 
+On memory-constrained hosts, build and start the production containers with:
+
+```bash
+pnpm docker:build:production
+```
+
+This builds the backend and web images sequentially so their compilation memory
+does not overlap.
+
 See `aws/setup-guide.md` for deployment instructions.
 
 ## Links

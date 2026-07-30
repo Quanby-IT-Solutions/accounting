@@ -23,6 +23,7 @@ services:
         - NEXT_PUBLIC_APP_URL
         - NEXT_PUBLIC_API_BASE_URL
         - NEXT_PUBLIC_API_VERSION
+        - WEB_BUILD_MAX_OLD_SPACE_SIZE=${WEB_BUILD_MAX_OLD_SPACE_SIZE:-1536}
     container_name: turbo-template-web
     ports:
       - "3001:3001"

@@ -44,7 +44,9 @@ const config: NextConfig = {
 	],
 
 	typescript: { ignoreBuildErrors: true },
-	reactCompiler: true,
+	experimental: {
+		webpackMemoryOptimizations: true,
+	},
 
 	// devIndicators: {
 	// 	position: "bottom-right",
