@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
 	Award,
 	BookOpen,
@@ -16,6 +17,7 @@ import {
 	Settings02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import { flushSync } from "react-dom"
 
 import type { AuthSession } from "@repo/auth"
 import type { AppRole } from "@repo/contracts"
@@ -241,6 +243,7 @@ function getQuanbySections(
 
 function QuickSourceDocumentAction() {
 	const { isMobile, state } = useSidebar()
+	const router = useRouter()
 	const isCollapsed = state === "collapsed" && !isMobile
 	const [open, setOpen] = useState(false)
 	const sourceDocumentActions = [
@@ -316,12 +319,15 @@ function QuickSourceDocumentAction() {
 										Scan with OCR
 									</Button>
 									<Button
+										type="button"
 										size="sm"
 										variant="outline"
-										nativeButton={false}
+										aria-label={`Manual entry for ${action.title}`}
 										className="w-full"
-										render={<Link href={action.manualHref} />}
-										onClick={() => setOpen(false)}
+										onClick={() => {
+											flushSync(() => setOpen(false))
+											router.push(action.manualHref)
+										}}
 									>
 										Manual entry
 									</Button>

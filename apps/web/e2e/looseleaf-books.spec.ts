@@ -139,15 +139,31 @@ test("sidebar quick action lists every source document type", async ({ page }) =
 	await expect(dialog.getByText("Bank Statements", { exact: true })).toHaveCount(0)
 	await expect(dialog.getByText("Time Sheets", { exact: true })).toHaveCount(0)
 	await expect(dialog.getByRole("button", { name: "Scan with OCR" })).toHaveCount(2)
-	await expect(dialog.getByRole("button", { name: "Manual entry" })).toHaveCount(2)
+	await expect(
+		dialog.getByRole("button", { name: "Manual entry for Sales Invoice", exact: true })
+	).toBeVisible()
+	await expect(
+		dialog.getByRole("button", { name: "Manual entry for Purchase Invoice", exact: true })
+	).toBeVisible()
 
-	await dialog.getByRole("button", { name: "Manual entry" }).first().click()
+	await dialog.getByRole("button", { name: "Manual entry for Sales Invoice", exact: true }).click()
 	await expect(page).toHaveURL(/\/accounting\/sales-invoice$/)
+	await expect(page.getByRole("heading", { name: "Create Invoice", exact: true })).toBeVisible()
+
+	await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click()
+	await page.getByRole("button", { name: "Add source document", exact: true }).click()
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "Manual entry for Sales Invoice", exact: true })
+		.click()
 	await expect(page.getByRole("heading", { name: "Create Invoice", exact: true })).toBeVisible()
 
 	await page.goto("/accounting/source-documents")
 	await page.getByRole("button", { name: "Add source document", exact: true }).click()
-	await page.getByRole("dialog").getByRole("button", { name: "Manual entry" }).nth(1).click()
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "Manual entry for Purchase Invoice", exact: true })
+		.click()
 	await expect(page).toHaveURL(/\/accounting\/accounts-payable\?tab=invoices$/)
 	await expect(
 		page.getByRole("heading", { name: "Create Purchase Invoice", exact: true })
@@ -159,7 +175,10 @@ test("sales invoice source document exposes the complete printed invoice editor"
 }) => {
 	await page.goto("/accounting/source-documents")
 	await page.getByRole("button", { name: "Add source document", exact: true }).click()
-	await page.getByRole("dialog").getByRole("button", { name: "Manual entry" }).first().click()
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "Manual entry for Sales Invoice", exact: true })
+		.click()
 
 	const dialog = page.getByRole("dialog")
 	await expect(dialog.getByRole("heading", { name: "Create Invoice", exact: true })).toBeVisible({
