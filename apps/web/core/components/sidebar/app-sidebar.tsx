@@ -251,7 +251,6 @@ function QuickSourceDocumentAction() {
 			title: "Sales Invoice",
 			description: "Create customer invoices that feed the Sales Book Journal.",
 			manualHref: "/accounting/sales-invoice?create=1",
-			scanHref: "/accounting/sales-invoice?ocr=1&source=invoices",
 			icon: Invoice01Icon,
 			iconClassName: "bg-emerald-100 text-emerald-700",
 		},
@@ -259,7 +258,6 @@ function QuickSourceDocumentAction() {
 			title: "Purchase Invoice",
 			description: "Create supplier invoices that feed the Purchases Book Journal.",
 			manualHref: "/accounting/accounts-payable?tab=invoices&create=1",
-			scanHref: "/accounting/accounts-payable?tab=invoices&ocr=1&source=purchase-invoices",
 			icon: File01Icon,
 			iconClassName: "bg-amber-100 text-amber-700",
 		},
@@ -308,16 +306,7 @@ function QuickSourceDocumentAction() {
 										</span>
 									</span>
 								</div>
-								<div className="mt-4 grid gap-2 sm:grid-cols-2">
-									<Button
-										size="sm"
-										nativeButton={false}
-										className="w-full"
-										render={<Link href={action.scanHref} />}
-										onClick={() => setOpen(false)}
-									>
-										Scan with OCR
-									</Button>
+								<div className="mt-4">
 									<Button
 										type="button"
 										size="sm"

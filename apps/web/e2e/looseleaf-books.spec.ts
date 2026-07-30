@@ -138,7 +138,7 @@ test("sidebar quick action lists every source document type", async ({ page }) =
 	}
 	await expect(dialog.getByText("Bank Statements", { exact: true })).toHaveCount(0)
 	await expect(dialog.getByText("Time Sheets", { exact: true })).toHaveCount(0)
-	await expect(dialog.getByRole("button", { name: "Scan with OCR" })).toHaveCount(2)
+	await expect(dialog.getByRole("button", { name: "Scan with OCR" })).toHaveCount(0)
 	await expect(
 		dialog.getByRole("button", { name: "Manual entry for Sales Invoice", exact: true })
 	).toBeVisible()
