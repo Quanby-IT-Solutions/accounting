@@ -804,6 +804,10 @@ export const salesInvoices = createTable(
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).defaultNow().notNull(),
 		dueDate: t.timestamp("due_date", { mode: "date" }),
 		salesType: salesTypeEnum("sales_type").notNull().default("cash"),
+		businessStyle: t.text("business_style"),
+		terms: t.text("terms"),
+		oscaPwdIdNo: t.text("osca_pwd_id_no"),
+		cardholderSignature: t.text("cardholder_signature"),
 		status: transactionStatusEnum("status").notNull().default("draft"),
 		notes: t.text("notes"),
 		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -825,6 +829,12 @@ export const salesInvoices = createTable(
 			.notNull()
 			.default("0"),
 		netAmount: t.numeric("net_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		scPwdDiscount: t.numeric("sc_pwd_discount", { precision: 16, scale: 2 }).notNull().default("0"),
+		withholdingTax: t
+			.numeric("withholding_tax", { precision: 16, scale: 2 })
+			.notNull()
+			.default("0"),
+		additionalVat: t.numeric("additional_vat", { precision: 16, scale: 2 }).notNull().default("0"),
 		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
 		balanceDue: t.numeric("balance_due", { precision: 16, scale: 2 }).notNull().default("0"),
 		offlineId: t.text("offline_id"),
@@ -855,6 +865,7 @@ export const salesInvoiceLines = createTable(
 		productServiceId: t
 			.integer("product_service_id")
 			.references(() => productsServices.id, { onDelete: "set null" }),
+		unit: t.text("unit").notNull().default("unit"),
 		description: t.text("description").notNull(),
 		quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("1"),
 		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),

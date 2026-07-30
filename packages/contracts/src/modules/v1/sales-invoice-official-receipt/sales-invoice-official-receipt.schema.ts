@@ -3,6 +3,10 @@ import { z } from "zod"
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)
+const NonNegativeMoneyStringSchema = MoneyStringSchema.refine(
+	value => Number.isFinite(Number(value)) && Number(value) >= 0,
+	"Amount must be zero or greater."
+)
 
 export const salesInvoiceStatuses = [
 	"draft",
@@ -48,6 +52,7 @@ export const SalesInvoiceLineSchema = z.object({
 	id: z.number().int().positive(),
 	lineNo: z.number().int().positive(),
 	productServiceId: z.number().int().positive().nullable(),
+	unit: z.string(),
 	description: z.string(),
 	quantity: MoneyStringSchema,
 	unitPrice: MoneyStringSchema,
@@ -60,6 +65,7 @@ export const SalesInvoiceLineSchema = z.object({
 
 export const CreateSalesInvoiceLineSchema = z.object({
 	productServiceId: z.number().int().positive().optional(),
+	unit: z.string().trim().max(40).optional(),
 	description: z.string().optional(),
 	quantity: MoneyStringSchema,
 	unitPrice: MoneyStringSchema,
@@ -91,6 +97,10 @@ export const SalesInvoiceSchema = z.object({
 	transactionDate: DateStringSchema.nullable(),
 	dueDate: DateStringSchema.nullable(),
 	salesType: SalesTypeSchema,
+	businessStyle: z.string().nullable(),
+	terms: z.string().nullable(),
+	oscaPwdIdNo: z.string().nullable(),
+	cardholderSignature: z.string().nullable(),
 	status: SalesInvoiceStatusSchema,
 	paymentStatus: PaymentStatusSchema,
 	postingStatus: PostingStatusSchema,
@@ -102,6 +112,10 @@ export const SalesInvoiceSchema = z.object({
 	zeroRatedAmount: MoneyStringSchema,
 	outputVatAmount: MoneyStringSchema,
 	netAmount: MoneyStringSchema,
+	scPwdDiscount: MoneyStringSchema,
+	withholdingTax: MoneyStringSchema,
+	additionalVat: MoneyStringSchema,
+	totalAmountDue: MoneyStringSchema,
 	amountPaid: MoneyStringSchema,
 	balanceDue: MoneyStringSchema,
 	postedAt: DateTimeStringSchema.nullable(),
@@ -133,6 +147,13 @@ export const CreateSalesInvoiceSchema = z.object({
 	transactionDate: DateStringSchema,
 	dueDate: DateStringSchema.optional(),
 	salesType: SalesTypeSchema.default("cash"),
+	businessStyle: z.string().trim().max(160).optional(),
+	terms: z.string().trim().max(120).optional(),
+	oscaPwdIdNo: z.string().trim().max(120).optional(),
+	cardholderSignature: z.string().trim().max(200).optional(),
+	scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
+	withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
+	additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
 	notes: z.string().optional(),
 	lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
 })
@@ -147,6 +168,13 @@ export const UpdateSalesInvoiceSchema = z.object({
 	transactionDate: DateStringSchema,
 	dueDate: DateStringSchema.optional(),
 	salesType: SalesTypeSchema.default("cash"),
+	businessStyle: z.string().trim().max(160).optional(),
+	terms: z.string().trim().max(120).optional(),
+	oscaPwdIdNo: z.string().trim().max(120).optional(),
+	cardholderSignature: z.string().trim().max(200).optional(),
+	scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
+	withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
+	additionalVat: NonNegativeMoneyStringSchema.default("0.00"),
 	notes: z.string().optional(),
 	lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
 })
@@ -270,8 +298,13 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	customerName: z.string().nullable(),
 	customerTin: z.string().nullable(),
 	customerAddress: z.string().nullable(),
+	businessStyle: z.string().nullable(),
+	terms: z.string().nullable(),
+	oscaPwdIdNo: z.string().nullable(),
+	cardholderSignature: z.string().nullable(),
 	lineItems: z.array(
 		z.object({
+			unit: z.string(),
 			description: z.string(),
 			quantity: MoneyStringSchema,
 			unitPrice: MoneyStringSchema,
@@ -288,6 +321,10 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 		zeroRatedSales: MoneyStringSchema,
 		outputVat: MoneyStringSchema,
 		grandTotal: MoneyStringSchema,
+		scPwdDiscount: MoneyStringSchema,
+		withholdingTax: MoneyStringSchema,
+		additionalVat: MoneyStringSchema,
+		totalAmountDue: MoneyStringSchema,
 		tenderedAmount: MoneyStringSchema,
 		changeAmount: MoneyStringSchema,
 		balanceDue: MoneyStringSchema,

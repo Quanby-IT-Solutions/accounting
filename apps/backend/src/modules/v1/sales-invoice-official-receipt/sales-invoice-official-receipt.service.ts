@@ -50,6 +50,7 @@ type CompanyRow = typeof companies.$inferSelect
 type ComputedLine = {
 	lineNo: number
 	productServiceId: number | null
+	unit: string
 	description: string
 	quantity: string
 	unitPrice: string
@@ -164,6 +165,25 @@ function documentLabelForType(documentType: string) {
 
 function computeBalanceDue(total: string | number, amountPaid: string | number) {
 	return Math.max(toNumber(total) - toNumber(amountPaid), 0).toFixed(2)
+}
+
+function computeTotalAmountDue(input: {
+	netAmount: string | number
+	outputVatAmount: string | number
+	scPwdDiscount: string | number
+	withholdingTax: string | number
+	additionalVat: string | number
+}) {
+	const enteredAdditionalVat = toNumber(input.additionalVat)
+	const effectiveAdditionalVat =
+		enteredAdditionalVat > 0 ? enteredAdditionalVat : toNumber(input.outputVatAmount)
+	return Math.max(
+		toNumber(input.netAmount) -
+			toNumber(input.scPwdDiscount) -
+			toNumber(input.withholdingTax) +
+			effectiveAdditionalVat,
+		0
+	).toFixed(2)
 }
 
 function derivePaymentStatus(amountPaid: string | number, total: string | number) {
@@ -360,6 +380,10 @@ export class SalesInvoiceOfficialReceiptService {
 					transactionDate: toDateInput(input.transactionDate) ?? now,
 					dueDate: toDateInput(input.dueDate) ?? null,
 					salesType: input.salesType,
+					businessStyle: input.businessStyle?.trim() || null,
+					terms: input.terms?.trim() || null,
+					oscaPwdIdNo: input.oscaPwdIdNo?.trim() || null,
+					cardholderSignature: input.cardholderSignature?.trim() || null,
 					status: "draft",
 					notes: input.notes?.trim() || null,
 					grossAmount: totals.grossAmount,
@@ -369,6 +393,9 @@ export class SalesInvoiceOfficialReceiptService {
 					zeroRatedAmount: totals.zeroRatedAmount,
 					outputVatAmount: totals.outputVatAmount,
 					netAmount: totals.netAmount,
+					scPwdDiscount: Number(input.scPwdDiscount ?? 0).toFixed(2),
+					withholdingTax: Number(input.withholdingTax ?? 0).toFixed(2),
+					additionalVat: Number(input.additionalVat ?? 0).toFixed(2),
 					amountPaid: "0.00",
 					balanceDue: totals.netAmount,
 					createdAt: now,
@@ -383,6 +410,7 @@ export class SalesInvoiceOfficialReceiptService {
 					salesInvoiceId: invoice.id,
 					lineNo: line.lineNo,
 					productServiceId: line.productServiceId,
+					unit: line.unit,
 					description: line.description,
 					quantity: line.quantity,
 					unitPrice: line.unitPrice,
@@ -424,6 +452,10 @@ export class SalesInvoiceOfficialReceiptService {
 					transactionDate: toDateInput(input.transactionDate) ?? undefined,
 					dueDate: toDateInput(input.dueDate) ?? null,
 					salesType: input.salesType,
+					businessStyle: input.businessStyle?.trim() || null,
+					terms: input.terms?.trim() || null,
+					oscaPwdIdNo: input.oscaPwdIdNo?.trim() || null,
+					cardholderSignature: input.cardholderSignature?.trim() || null,
 					notes: input.notes?.trim() || null,
 					grossAmount: totals.grossAmount,
 					discountAmount: totals.discountAmount,
@@ -432,6 +464,9 @@ export class SalesInvoiceOfficialReceiptService {
 					zeroRatedAmount: totals.zeroRatedAmount,
 					outputVatAmount: totals.outputVatAmount,
 					netAmount: totals.netAmount,
+					scPwdDiscount: Number(input.scPwdDiscount ?? 0).toFixed(2),
+					withholdingTax: Number(input.withholdingTax ?? 0).toFixed(2),
+					additionalVat: Number(input.additionalVat ?? 0).toFixed(2),
 					balanceDue: computeBalanceDue(totals.netAmount, existing.amountPaid),
 					updatedAt: now,
 				})
@@ -446,6 +481,7 @@ export class SalesInvoiceOfficialReceiptService {
 					salesInvoiceId: input.id,
 					lineNo: line.lineNo,
 					productServiceId: line.productServiceId,
+					unit: line.unit,
 					description: line.description,
 					quantity: line.quantity,
 					unitPrice: line.unitPrice,
@@ -484,6 +520,7 @@ export class SalesInvoiceOfficialReceiptService {
 		const totals = await this.computeTotals(
 			lineRows.map(line => ({
 				productServiceId: line.productServiceId ?? undefined,
+				unit: line.unit,
 				description: line.description,
 				quantity: toNumericString(line.quantity),
 				unitPrice: toNumericString(line.unitPrice),
@@ -914,7 +951,12 @@ export class SalesInvoiceOfficialReceiptService {
 			customerName: customer?.name ?? null,
 			customerTin: customer?.tin ?? null,
 			customerAddress: customer?.address ?? null,
+			businessStyle: invoice.businessStyle,
+			terms: invoice.terms,
+			oscaPwdIdNo: invoice.oscaPwdIdNo,
+			cardholderSignature: invoice.cardholderSignature,
 			lineItems: invoice.lineItems.map(line => ({
+				unit: line.unit,
 				description: line.description,
 				quantity: line.quantity,
 				unitPrice: line.unitPrice,
@@ -930,6 +972,10 @@ export class SalesInvoiceOfficialReceiptService {
 				zeroRatedSales: invoice.zeroRatedAmount,
 				outputVat: invoice.outputVatAmount,
 				grandTotal: invoice.netAmount,
+				scPwdDiscount: invoice.scPwdDiscount,
+				withholdingTax: invoice.withholdingTax,
+				additionalVat: invoice.additionalVat,
+				totalAmountDue: invoice.totalAmountDue,
 				tenderedAmount: tenderedAmount.toFixed(2),
 				changeAmount: changeAmount.toFixed(2),
 				balanceDue: invoice.balanceDue,
@@ -1262,6 +1308,7 @@ export class SalesInvoiceOfficialReceiptService {
 	private async computeTotals(
 		inputLines: Array<{
 			productServiceId?: number
+			unit?: string
 			description?: string
 			quantity: string
 			unitPrice: string
@@ -1443,6 +1490,7 @@ export class SalesInvoiceOfficialReceiptService {
 			return {
 				lineNo: index + 1,
 				productServiceId: product?.id ?? line.productServiceId ?? null,
+				unit: line.unit?.trim() || "unit",
 				description: lineDescription,
 				quantity: quantity.toFixed(4),
 				unitPrice: unitPrice.toFixed(2),
@@ -1666,6 +1714,9 @@ export class SalesInvoiceOfficialReceiptService {
 			const payments = paymentMap.get(row.id) ?? []
 			const company = companyMap.get(row.companyId)
 			const documentLabel = documentLabelForType(resolveInvoiceDocumentType(company?.issuingScope))
+			const enteredAdditionalVat = toNumber(row.additionalVat)
+			const effectiveAdditionalVat =
+				enteredAdditionalVat > 0 ? enteredAdditionalVat : toNumber(row.outputVatAmount)
 			return {
 				id: row.id,
 				companyId: row.companyId,
@@ -1681,6 +1732,10 @@ export class SalesInvoiceOfficialReceiptService {
 				transactionDate: toDateOnly(row.transactionDate),
 				dueDate: toDateOnly(row.dueDate),
 				salesType: row.salesType,
+				businessStyle: row.businessStyle,
+				terms: row.terms,
+				oscaPwdIdNo: row.oscaPwdIdNo,
+				cardholderSignature: row.cardholderSignature,
 				status: row.status,
 				paymentStatus: derivePaymentStatus(row.amountPaid, row.netAmount),
 				postingStatus: derivePostingStatus(row.status),
@@ -1692,6 +1747,16 @@ export class SalesInvoiceOfficialReceiptService {
 				zeroRatedAmount: toNumericString(row.zeroRatedAmount),
 				outputVatAmount: toNumericString(row.outputVatAmount),
 				netAmount: toNumericString(row.netAmount),
+				scPwdDiscount: toNumericString(row.scPwdDiscount),
+				withholdingTax: toNumericString(row.withholdingTax),
+				additionalVat: effectiveAdditionalVat.toFixed(2),
+				totalAmountDue: computeTotalAmountDue({
+					netAmount: row.netAmount,
+					outputVatAmount: row.outputVatAmount,
+					scPwdDiscount: row.scPwdDiscount,
+					withholdingTax: row.withholdingTax,
+					additionalVat: effectiveAdditionalVat,
+				}),
 				amountPaid: toNumericString(row.amountPaid),
 				balanceDue: toNumericString(row.balanceDue),
 				postedAt: row.postedAt ? toTimestamp(row.postedAt) : null,
@@ -1702,6 +1767,7 @@ export class SalesInvoiceOfficialReceiptService {
 					id: line.id,
 					lineNo: line.lineNo,
 					productServiceId: line.productServiceId,
+					unit: line.unit,
 					description: line.description,
 					quantity: toNumericString(line.quantity),
 					unitPrice: toNumericString(line.unitPrice),

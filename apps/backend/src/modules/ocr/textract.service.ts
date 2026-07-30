@@ -20,17 +20,60 @@ import type {
 const MAX_DOCUMENT_SIZE = 5 * 1024 * 1024
 const SUPPORTED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/tiff", "application/pdf"])
 
-const QUERY_ALIASES: Record<SourceDocumentOcrType, Array<{ alias: string; text: string }>> = {
+type OcrQueryAlias = {
+	alias: string
+	text: string
+	formLabels?: string[]
+}
+
+const QUERY_ALIASES: Record<SourceDocumentOcrType, OcrQueryAlias[]> = {
 	"invoices": [
 		{ alias: "invoice_number", text: "What is the invoice number?" },
 		{ alias: "document_date", text: "What is the invoice date?" },
-		{ alias: "customer_name", text: "What is the customer or buyer name?" },
-		{ alias: "customer_tin", text: "What is the customer TIN?" },
-		{ alias: "customer_address", text: "What is the customer address?" },
+		{
+			alias: "customer_name",
+			text: "What is the name in the Sold To field?",
+			formLabels: ["Sold to"],
+		},
+		{ alias: "customer_tin", text: "What is the customer TIN?", formLabels: ["TIN"] },
+		{
+			alias: "customer_address",
+			text: "What is the customer address?",
+			formLabels: ["Address"],
+		},
+		{ alias: "business_style", text: "What is the business style?" },
+		{ alias: "terms", text: "What are the invoice terms?" },
+		{ alias: "osca_pwd_id_no", text: "What is the OSCA or PWD ID number?" },
+		{
+			alias: "cardholder_signature",
+			text: "What is the cardholder signature or name?",
+			formLabels: ["Cardholder's Signature"],
+		},
 		{ alias: "description", text: "What is the description of the invoice?" },
 		{ alias: "subtotal", text: "What is the subtotal or VAT exclusive amount?" },
+		{ alias: "vatable_sales", text: "What is the VATable sales amount?" },
+		{ alias: "vat_exempt_sales", text: "What is the VAT-exempt sales amount?" },
+		{ alias: "vat_zero_rated_sales", text: "What is the VAT zero-rated sales amount?" },
 		{ alias: "vat_amount", text: "What is the VAT amount?" },
 		{ alias: "total_amount", text: "What is the total amount?" },
+		{
+			alias: "total_sales_vat_inclusive",
+			text: "What is the total sales VAT-inclusive amount?",
+		},
+		{ alias: "less_vat", text: "What is the amount shown as Less VAT?" },
+		{ alias: "amount_net_of_vat", text: "What is the amount net of VAT?" },
+		{
+			alias: "sc_pwd_discount",
+			text: "What is the senior citizen or PWD discount amount?",
+		},
+		{ alias: "withholding_tax", text: "What is the withholding tax amount?" },
+		{ alias: "amount_due", text: "What is the amount due before added VAT?" },
+		{
+			alias: "additional_vat",
+			text: "What is the amount shown as Add VAT?",
+			formLabels: ["Add VAT"],
+		},
+		{ alias: "total_amount_due", text: "What is the total amount due?" },
 	],
 	"purchase-invoices": [
 		{ alias: "invoice_number", text: "What is the supplier invoice number?" },
@@ -173,10 +216,13 @@ function mergeFormAliases(fields: Map<string, OcrField>, documentType: SourceDoc
 	const result = new Map(fields)
 	for (const alias of aliases) {
 		if (result.has(alias.alias)) continue
-		const normalizedAlias = normalizeText(alias.alias)
+		const normalizedAliases = [alias.alias, ...(alias.formLabels ?? [])].map(normalizeText)
 		const match = [...fields.entries()].find(([key]) => {
 			const normalizedKey = normalizeText(key)
-			return normalizedKey === normalizedAlias || normalizedKey.includes(normalizedAlias)
+			return normalizedAliases.some(
+				normalizedAlias =>
+					normalizedKey === normalizedAlias || normalizedKey.includes(normalizedAlias)
+			)
 		})
 		if (match) result.set(alias.alias, { ...match[1], source: "form" })
 	}

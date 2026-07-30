@@ -44,16 +44,33 @@ export type ReceiptPreviewData = {
 	customerName: string
 	customerTin?: string
 	customerAddress?: string
+	businessStyle?: string
+	terms?: string
+	oscaPwdIdNo?: string
+	cardholderSignature?: string
 	transactionDate: string
 	salesType: "cash" | "credit"
+	lineItems?: Array<{
+		unit?: string
+		description: string
+		quantity: number
+		unitPrice: number
+		amount: number
+	}>
 	description: string
 	quantity: number
 	unitPrice: number
 	grossAmount: number
 	discountAmount: number
 	vatableSales: number
+	vatExemptSales?: number
+	vatZeroRatedSales?: number
 	outputVat: number
 	netAmount: number
+	scPwdDiscount?: number
+	withholdingTax?: number
+	additionalVat?: number
+	totalAmountDue?: number
 }
 
 export const RECEIPT_TEMPLATE_STORAGE_KEY = "quanby:v1:receipt-template"
@@ -177,10 +194,24 @@ export function buildReceiptDocumentMarkup(
 	const isDraft = /^draft/i.test(receipt.documentNo)
 	const documentTitle = receipt.documentLabel || settings.documentTitle
 	const safeDocumentTitle = escapeReceiptHtml(documentTitle)
+	const previewLines = receipt.lineItems?.length
+		? receipt.lineItems
+		: [
+				{
+					description: receipt.description,
+					quantity: receipt.quantity,
+					unitPrice: receipt.unitPrice,
+					amount: receipt.netAmount,
+				},
+			]
 	const lineNetAmount = Math.max(receipt.netAmount, 0)
 	const amountNetOfVat = Math.max(receipt.netAmount - receipt.outputVat, 0)
-	const withholdingTax = 0
-	const totalAmountDue = Math.max(receipt.netAmount - withholdingTax, 0)
+	const scPwdDiscount = Math.max(receipt.scPwdDiscount ?? receipt.discountAmount, 0)
+	const withholdingTax = Math.max(receipt.withholdingTax ?? 0, 0)
+	const additionalVat = Math.max(receipt.additionalVat ?? receipt.outputVat, 0)
+	const totalAmountDue =
+		receipt.totalAmountDue ??
+		Math.max(amountNetOfVat - scPwdDiscount - withholdingTax + additionalVat, 0)
 	const pageCode = isPaymentReceipt
 		? "B6"
 		: isMixedNonVat
@@ -215,10 +246,24 @@ export function buildReceiptDocumentMarkup(
 	const showSampleBox = !isMixedNonVat && !isPaymentReceipt
 	const transactionDate = escapeReceiptHtml(formatReceiptDate(receipt.transactionDate))
 	const dateIssued = escapeReceiptHtml(formatReceiptDate(receipt.dateIssued || ""))
+	const lineRows = previewLines
+		.map(
+			line => `
+						<tr>
+							<td class="qb-receipt-center">${line.quantity.toLocaleString("en-PH")}</td>
+							<td class="qb-receipt-center">${escapeReceiptHtml(line.unit || "unit")}</td>
+							<td>${escapeReceiptHtml(line.description || "Product / Service")}</td>
+							<td class="qb-receipt-right">${formatReceiptCurrency(line.unitPrice)}</td>
+							<td class="qb-receipt-right">${formatReceiptCurrency(line.amount)}</td>
+						</tr>
+			`
+		)
+		.join("")
 	const blankRows = Array.from(
-		{ length: 4 },
+		{ length: Math.max(4 - previewLines.length, 0) },
 		() => `
 			<tr aria-hidden="true">
+				<td>&nbsp;</td>
 				<td>&nbsp;</td>
 				<td>&nbsp;</td>
 				<td>&nbsp;</td>
@@ -356,8 +401,8 @@ export function buildReceiptDocumentMarkup(
 							<tbody>
 								<tr><th>VATable Sales</th><td>${settings.showVatBreakdown ? formatReceiptCurrency(receipt.vatableSales) : ""}</td></tr>
 								<tr><th>VAT</th><td>${settings.showVatBreakdown ? formatReceiptCurrency(receipt.outputVat) : ""}</td></tr>
-								<tr><th>Zero-Rated Sales</th><td>${formatReceiptCurrency(0)}</td></tr>
-								<tr><th>VAT-Exempt Sales</th><td>${formatReceiptCurrency(0)}</td></tr>
+								<tr><th>Zero-Rated Sales</th><td>${formatReceiptCurrency(receipt.vatZeroRatedSales ?? 0)}</td></tr>
+								<tr><th>VAT-Exempt Sales</th><td>${formatReceiptCurrency(receipt.vatExemptSales ?? 0)}</td></tr>
 							</tbody>
 						</table>
 						<div class="qb-receipt-received">
@@ -368,7 +413,8 @@ export function buildReceiptDocumentMarkup(
 	const totalsMarkup = usesSimplifiedVatTotals
 		? `
 								<tr><th>${isZeroRated ? "Total Zero-rated Sales" : isVatExempt ? "Total VAT-Exempt Sales" : "Total Sales"}</th><td>${formatReceiptCurrency(receipt.grossAmount)}</td></tr>
-								<tr><th>Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>${formatReceiptCurrency(receipt.discountAmount)}</td></tr>
+								<tr><th>Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>${formatReceiptCurrency(scPwdDiscount)}</td></tr>
+								<tr><th>Add: VAT</th><td>${formatReceiptCurrency(additionalVat)}</td></tr>
 								<tr><th>Less: Withholding Tax</th><td>${formatReceiptCurrency(withholdingTax)}</td></tr>
 								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${formatReceiptCurrency(totalAmountDue)}</td></tr>
 					`
@@ -376,8 +422,8 @@ export function buildReceiptDocumentMarkup(
 								<tr><th>Total Sales<br /><small>(VAT Inclusive)</small></th><td>${formatReceiptCurrency(receipt.grossAmount)}</td></tr>
 								<tr><th>Less: VAT</th><td>${formatReceiptCurrency(receipt.outputVat)}</td></tr>
 								<tr><th>Amount : Net of VAT</th><td>${formatReceiptCurrency(amountNetOfVat)}</td></tr>
-								<tr><th>Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>${formatReceiptCurrency(receipt.discountAmount)}</td></tr>
-								<tr><th>Add: VAT</th><td>${formatReceiptCurrency(receipt.outputVat)}</td></tr>
+								<tr><th>Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>${formatReceiptCurrency(scPwdDiscount)}</td></tr>
+								<tr><th>Add: VAT</th><td>${formatReceiptCurrency(additionalVat)}</td></tr>
 								<tr><th>Less: Withholding Tax</th><td>${formatReceiptCurrency(withholdingTax)}</td></tr>
 								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${formatReceiptCurrency(totalAmountDue)}</td></tr>
 					`
@@ -424,24 +470,22 @@ export function buildReceiptDocumentMarkup(
 					<div class="qb-receipt-buyer-row"><span>Registered Name</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerName || "Walk-in Customer")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>TIN</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerTin || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>Business Address</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAddress || "-")}</em></div>
+					<div class="qb-receipt-buyer-row"><span>Business Style</span><strong>:</strong><em>${escapeReceiptHtml(receipt.businessStyle || "-")}</em></div>
+					<div class="qb-receipt-buyer-row"><span>Terms</span><strong>:</strong><em>${escapeReceiptHtml(receipt.terms || "-")}</em></div>
 				</section>
 
 				<table class="qb-receipt-lines">
 					<thead>
 						<tr>
-							<th>Item Description/<br />Nature of Service</th>
-							<th>Quantity</th>
+							<th>Qty</th>
+							<th>Unit</th>
+							<th>Articles</th>
 							<th>Unit Cost/<br />Price</th>
 							<th>Amount</th>
 						</tr>
 					</thead>
 					<tbody>
-						<tr>
-							<td>${escapeReceiptHtml(receipt.description || "Product / Service")}</td>
-							<td class="qb-receipt-center">${receipt.quantity.toLocaleString("en-PH")}</td>
-							<td class="qb-receipt-right">${formatReceiptCurrency(receipt.unitPrice)}</td>
-							<td class="qb-receipt-right">${formatReceiptCurrency(lineNetAmount)}</td>
-						</tr>
+						${lineRows}
 						${blankRows}
 					</tbody>
 				</table>
@@ -458,8 +502,8 @@ export function buildReceiptDocumentMarkup(
 							</tbody>
 						</table>
 						<div class="qb-receipt-signature-grid">
-							<div>SC/PWD/NAAC/MOV/<br />Solo Parent ID No.:<br />SC/PWD/NAAC/MOV/<br />Signature:</div>
-							<div class="qb-receipt-signature-boxes"><span></span><span></span></div>
+							<div>OSCA/PWD ID No.:<br />Cardholder&apos;s Signature:</div>
+							<div class="qb-receipt-signature-boxes"><span>${escapeReceiptHtml(receipt.oscaPwdIdNo || "")}</span><span>${escapeReceiptHtml(receipt.cardholderSignature || "")}</span></div>
 						</div>
 					</div>
 				</section>
@@ -735,19 +779,23 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-lines th:nth-child(1),
 	.qb-receipt-lines td:nth-child(1) {
-		width: 195px;
+		width: 42px;
 	}
 	.qb-receipt-lines th:nth-child(2),
 	.qb-receipt-lines td:nth-child(2) {
-		width: 60px;
+		width: 58px;
 	}
 	.qb-receipt-lines th:nth-child(3),
 	.qb-receipt-lines td:nth-child(3) {
-		width: 75px;
+		width: 160px;
 	}
 	.qb-receipt-lines th:nth-child(4),
 	.qb-receipt-lines td:nth-child(4) {
-		width: 90px;
+		width: 80px;
+	}
+	.qb-receipt-lines th:nth-child(5),
+	.qb-receipt-lines td:nth-child(5) {
+		width: 80px;
 	}
 	.qb-receipt-center {
 		text-align: center !important;
@@ -761,6 +809,20 @@ export const RECEIPT_DOCUMENT_CSS = `
 		grid-template-columns: 180px 225px;
 		margin: 14px auto 12px;
 		width: 420px;
+	}
+	.qb-receipt-preview-fit .qb-receipt-document {
+		padding-left: 12px;
+		padding-right: 12px;
+	}
+	.qb-receipt-preview-fit .qb-receipt-form {
+		width: 100%;
+	}
+	.qb-receipt-preview-fit .qb-receipt-lines,
+	.qb-receipt-preview-fit .qb-receipt-lower-grid {
+		width: calc(100% - 40px);
+	}
+	.qb-receipt-preview-fit .qb-receipt-lower-grid {
+		grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
 	}
 	.qb-receipt-small-table {
 		border-collapse: collapse;

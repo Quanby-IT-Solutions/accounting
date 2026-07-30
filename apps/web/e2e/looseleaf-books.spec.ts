@@ -73,8 +73,13 @@ const SIDEBAR_BOOKS = BOOKS.filter(book => book.path !== "/accounting/source-doc
 async function loginAsSuperAdministrator(page: Page) {
 	await page.goto("/login")
 	await page.locator("summary").filter({ hasText: "Demo access" }).first().click()
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
+	await Promise.all([
+		page.waitForURL(url => !url.pathname.endsWith("/login"), {
+			timeout: 30_000,
+			waitUntil: "domcontentloaded",
+		}),
+		page.getByRole("button", { name: /complete demo|Super Administrator/i }).click(),
+	])
 }
 
 test.beforeEach(async ({ page }) => {
@@ -149,6 +154,55 @@ test("sidebar quick action lists every source document type", async ({ page }) =
 	).toBeVisible()
 })
 
+test("sales invoice source document exposes the complete printed invoice editor", async ({
+	page,
+}) => {
+	await page.goto("/accounting/source-documents")
+	await page.getByRole("button", { name: "Add source document", exact: true }).click()
+	await page.getByRole("dialog").getByRole("button", { name: "Manual entry" }).first().click()
+
+	const dialog = page.getByRole("dialog")
+	await expect(dialog.getByRole("heading", { name: "Create Invoice", exact: true })).toBeVisible({
+		timeout: 30_000,
+	})
+	for (const label of [
+		"Sold To",
+		"TIN",
+		"Address",
+		"Business Style",
+		"Date",
+		"Terms",
+		"OSCA/PWD ID No.",
+		"Cardholder's Signature",
+	]) {
+		await expect(dialog.getByLabel(label, { exact: true })).toBeVisible()
+	}
+	const lineTable = dialog.getByTestId("sales-invoice-editor-table")
+	for (const heading of ["Qty", "Unit", "Articles", "Unit Price", "Amount"]) {
+		await expect(lineTable.getByRole("columnheader", { name: heading, exact: true })).toBeVisible()
+	}
+	const totals = dialog.getByTestId("sales-invoice-totals")
+	for (const total of [
+		"VATable Sales",
+		"VAT-Exempt Sales",
+		"VAT Zero Rated Sales",
+		"VAT Amount",
+		"Total Sales (VAT Inclusive)",
+		"Less: VAT",
+		"Amount: Net of VAT",
+		"Less: SC/PWD-Discount",
+		"Less: Withholding Tax",
+		"Amount Due",
+		"Add: VAT",
+		"Total Amount Due",
+	]) {
+		await expect(totals.getByText(total, { exact: true })).toBeVisible()
+	}
+
+	await dialog.getByRole("button", { name: "Add line item" }).click()
+	await expect(dialog.locator('[data-testid="sales-invoice-line"]')).toHaveCount(2)
+})
+
 test("invoice OCR reviews and applies extracted values", async ({ page }) => {
 	await page.route("**/api/ocr/source-document**", async route => {
 		await route.fulfill({
@@ -166,9 +220,38 @@ test("invoice OCR reviews and applies extracted values", async ({ page }) => {
 					invoice_number: { value: "INV-1001", confidence: 98, source: "query" },
 					document_date: { value: "2026-07-28", confidence: 97, source: "query" },
 					customer_name: { value: "OCR Customer", confidence: 96, source: "query" },
+					customer_tin: { value: "123-456-789-000", confidence: 96, source: "query" },
+					customer_address: {
+						value: "123 OCR Street, Legazpi City",
+						confidence: 96,
+						source: "query",
+					},
+					business_style: {
+						value: "Software Services",
+						confidence: 96,
+						source: "query",
+					},
+					terms: { value: "30 days", confidence: 96, source: "query" },
+					osca_pwd_id_no: { value: "PWD-12345", confidence: 94, source: "query" },
+					cardholder_signature: {
+						value: "Juan Dela Cruz",
+						confidence: 92,
+						source: "query",
+					},
 					subtotal: { value: "1250.00", confidence: 95, source: "query" },
+					sc_pwd_discount: { value: "100.00", confidence: 95, source: "query" },
+					withholding_tax: { value: "50.00", confidence: 95, source: "query" },
+					additional_vat: { value: "25.00", confidence: 95, source: "query" },
 				},
-				tables: [],
+				tables: [
+					{
+						headers: ["Qty", "Unit", "Articles", "Unit Price", "Amount"],
+						rows: [
+							["2", "unit", "Computer monitor", "500.00", "1000.00"],
+							["1", "box", "HDMI cable", "250.00", "250.00"],
+						],
+					},
+				],
 				extractedText: "INV-1001 OCR Customer 1250.00",
 				overallConfidence: 96.5,
 				warnings: [],
@@ -188,7 +271,16 @@ test("invoice OCR reviews and applies extracted values", async ({ page }) => {
 	await expect(ocrDialog).toContainText("OCR Customer")
 	await ocrDialog.getByRole("button", { name: "Use extracted data" }).click()
 	await expect(page.locator("#invoice-customer-name")).toHaveValue("OCR Customer")
-	await expect(page.locator("#invoice-unit-price")).toHaveValue("1250.00")
+	await expect(page.locator("#invoice-business-style")).toHaveValue("Software Services")
+	await expect(page.locator("#invoice-terms")).toHaveValue("30 days")
+	await expect(page.locator("#invoice-osca-pwd-id")).toHaveValue("PWD-12345")
+	await expect(page.locator("#invoice-cardholder-signature")).toHaveValue("Juan Dela Cruz")
+	await expect(page.locator('[data-testid="sales-invoice-line"]')).toHaveCount(2)
+	await expect(page.locator("#invoice-line-0-unit-price")).toHaveValue("500.00")
+	await expect(page.locator("#invoice-line-1-unit-price")).toHaveValue("250.00")
+	await expect(page.locator("#invoice-sc-pwd-discount")).toHaveValue("100.00")
+	await expect(page.locator("#invoice-withholding-tax")).toHaveValue("50.00")
+	await expect(page.locator("#invoice-additional-vat")).toHaveValue("25.00")
 })
 
 test("each source document destination opens its OCR uploader", async ({ page }) => {
