@@ -1,11 +1,15 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common"
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	Injectable,
+	NotFoundException,
+} from "@nestjs/common"
 import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
 	financeChartAccounts,
-	glJournalEntries,
-	glJournalEntryLines,
 	journalBatchAuditEvents,
 	journalBatches,
 	journalBatchLines,
@@ -13,6 +17,8 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+
+import { CanonicalPostingService } from "./canonical-posting.service"
 
 type BatchOutput = V1Outputs["accountingEngine"]["list"][number]
 type BatchDetailOutput = V1Outputs["accountingEngine"]["get"]
@@ -41,7 +47,13 @@ const INCOMPLETE_SOURCE_STATUSES = new Set([
 ])
 
 type LineValidation = {
-	normalized: Array<{ accountId: number | null; accountCode: string; debit: string; credit: string; memo: string | null }>
+	normalized: Array<{
+		accountId: number | null
+		accountCode: string
+		debit: string
+		credit: string
+		memo: string | null
+	}>
 	exceptionType: ExceptionType
 	exceptionReason: string | null
 	totalDebit: string
@@ -52,8 +64,12 @@ type LineValidation = {
 export class AccountingEngineService {
 	private readonly db = createDBClient()
 
-	async listBatches(input: ListInput): Promise<BatchOutput[]> {
+	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+
+	async listBatches(input: ListInput, actorId: string): Promise<BatchOutput[]> {
+		const companyId = await this.resolveCompanyId(undefined, actorId)
 		const conditions = [
+			eq(journalBatches.companyId, companyId),
 			input.status ? eq(journalBatches.status, input.status) : undefined,
 			input.sourceModule ? eq(journalBatches.sourceModule, input.sourceModule) : undefined,
 			input.search?.trim()
@@ -77,17 +93,30 @@ export class AccountingEngineService {
 		return rows.map(row => this.mapBatch(row.batch, row.generatedByName))
 	}
 
-	async getBatch(id: number): Promise<BatchDetailOutput> {
-		const batch = await this.getBatchRow(id)
+	async getBatch(id: number, actorId: string): Promise<BatchDetailOutput> {
+		const batch = await this.getBatchRowForActor(id, actorId)
 		return this.hydrateBatch(batch)
 	}
 
 	async generateBatch(
 		input: GenerateInput,
-		generatedById?: string | null
+		generatedById?: string | null,
+		actorRole?: string
 	): Promise<BatchDetailOutput> {
+		if (input.sourceModule === "manual" && actorRole !== "super_administrator") {
+			throw new ForbiddenException(
+				"Only a Super Administrator can generate a manual accounting batch."
+			)
+		}
+		const companyId = await this.resolveCompanyId(input.companyId, generatedById)
+		const sourceDocumentType = input.sourceDocumentType?.trim() || input.sourceModule
 		// Block duplicate generation for an already-posted source.
-		await this.ensureNoPostedDuplicate(input.sourceModule, input.sourceRecordId)
+		await this.ensureNoPostedDuplicate(
+			companyId,
+			input.sourceModule,
+			sourceDocumentType,
+			input.sourceRecordId
+		)
 
 		const validation = await this.validateGeneration(input.sourceStatus, input.lines)
 		const status = validation.exceptionType ? "exception" : "queued"
@@ -97,10 +126,15 @@ export class AccountingEngineService {
 			const [created] = await tx
 				.insert(journalBatches)
 				.values({
-					batchNo: "PENDING",
+					companyId,
+					branchId: input.branchId ?? null,
+					batchNo: `PENDING-${Date.now()}-${Math.floor(Math.random() * 10_000)}`,
 					sourceModule: input.sourceModule,
+					sourceDocumentType,
 					sourceRecordId: input.sourceRecordId,
 					sourceReference: input.sourceReference?.trim() || null,
+					entryDate: input.entryDate ? new Date(input.entryDate) : now,
+					description: input.description.trim(),
 					status,
 					totalDebit: validation.totalDebit,
 					totalCredit: validation.totalCredit,
@@ -151,8 +185,8 @@ export class AccountingEngineService {
 		return this.hydrateBatch(batch)
 	}
 
-	async postBatch(input: PostInput, actorId?: string | null): Promise<BatchDetailOutput> {
-		const batch = await this.getBatchRow(input.id)
+	async postBatch(input: PostInput, actorId: string): Promise<BatchDetailOutput> {
+		const batch = await this.getBatchRowForActor(input.id, actorId)
 
 		if (batch.status === "posted" || batch.status === "closed" || batch.journalEntryId) {
 			throw new ConflictException(`Batch ${batch.batchNo} is already posted.`)
@@ -176,64 +210,35 @@ export class AccountingEngineService {
 			throw new BadRequestException("A postable batch must have at least two lines.")
 		}
 
-		const period = this.resolvePeriod(input.period)
-		const now = new Date()
-
-		const posted = await this.db.transaction(async tx => {
-			const [entry] = await tx
-				.insert(glJournalEntries)
-				.values({
-					entryDate: now,
-					description: `Posted from ${batch.batchNo} (${batch.sourceModule})`,
-					referenceNo: `JE-${batch.batchNo}`,
-					period: period.period,
-					fiscalYear: period.fiscalYear,
-					status: "Posted",
-					sourceModule: batch.sourceModule,
-					sourceDocumentType: batch.sourceModule,
-					sourceDocumentId: batch.sourceRecordId,
-					sourceReference: batch.sourceReference,
-					isManual: false,
-					postedAt: now,
-				})
-				.returning()
-
-			if (!entry) {
-				throw new ConflictException("Failed to create journal entry.")
-			}
-
-			await tx.insert(glJournalEntryLines).values(
-				lines.map(line => ({
-					entryId: entry.id,
-					lineNo: line.lineNo,
-					accountId: line.accountId,
-					debitAmount: line.debit,
-					creditAmount: line.credit,
-					remarks: line.memo,
-				}))
-			)
-
-			const [updated] = await tx
-				.update(journalBatches)
-				.set({ status: "posted", journalEntryId: entry.id, postedAt: now, updatedAt: now })
-				.where(eq(journalBatches.id, batch.id))
-				.returning()
-
-			await tx.insert(journalBatchAuditEvents).values({
-				batchId: batch.id,
-				action: "post",
-				detail: `Posted to journal entry ${entry.referenceNo} (#${entry.id}).`,
-				actorId: actorId ?? null,
-			})
-
-			return updated ?? batch
+		const companyId = batch.companyId ?? (await this.resolveCompanyId(undefined, actorId))
+		let entryDate = batch.entryDate ?? new Date()
+		if (input.period && /^\d{4}-\d{2}$/.test(input.period)) {
+			entryDate = new Date(`${input.period}-01T00:00:00.000Z`)
+		}
+		await this.canonicalPosting.post({
+			companyId,
+			branchId: batch.branchId,
+			entryDate,
+			sourceModule: batch.sourceModule,
+			sourceDocumentType: batch.sourceDocumentType,
+			sourceDocumentId: batch.sourceRecordId,
+			sourceReference: batch.sourceReference,
+			description:
+				batch.description?.trim() || `Posted from ${batch.batchNo} (${batch.sourceModule})`,
+			postedById: actorId ?? null,
+			lines: lines.map(line => ({
+				accountCode: line.accountCode ?? "",
+				debit: line.debit,
+				credit: line.credit,
+				memo: line.memo,
+			})),
 		})
 
-		return this.hydrateBatch(posted)
+		return this.getBatch(batch.id, actorId)
 	}
 
-	async retryBatch(input: RetryInput, actorId?: string | null): Promise<BatchDetailOutput> {
-		const batch = await this.getBatchRow(input.id)
+	async retryBatch(input: RetryInput, actorId: string): Promise<BatchDetailOutput> {
+		const batch = await this.getBatchRowForActor(input.id, actorId)
 
 		if (batch.status === "posted" || batch.status === "closed") {
 			throw new ConflictException(`Batch ${batch.batchNo} is already posted and cannot be retried.`)
@@ -303,8 +308,8 @@ export class AccountingEngineService {
 		return this.hydrateBatch(retried)
 	}
 
-	async setBatchStatus(input: SetStatusInput, actorId?: string | null): Promise<BatchDetailOutput> {
-		const batch = await this.getBatchRow(input.id)
+	async setBatchStatus(input: SetStatusInput, actorId: string): Promise<BatchDetailOutput> {
+		const batch = await this.getBatchRowForActor(input.id, actorId)
 
 		if (input.status === "reviewed" && batch.status !== "queued") {
 			throw new BadRequestException("Only a queued batch can be marked reviewed.")
@@ -333,11 +338,8 @@ export class AccountingEngineService {
 		return this.hydrateBatch(updated)
 	}
 
-	async traceSource(
-		input: { id: number },
-		actorId?: string | null
-	): Promise<BatchDetailOutput> {
-		const batch = await this.getBatchRow(input.id)
+	async traceSource(input: { id: number }, actorId: string): Promise<BatchDetailOutput> {
+		const batch = await this.getBatchRowForActor(input.id, actorId)
 
 		await this.db.insert(journalBatchAuditEvents).values({
 			batchId: batch.id,
@@ -434,13 +436,20 @@ export class AccountingEngineService {
 		return { normalized, ...totals, exceptionType: null, exceptionReason: null }
 	}
 
-	private async ensureNoPostedDuplicate(sourceModule: string, sourceRecordId: string) {
+	private async ensureNoPostedDuplicate(
+		companyId: string,
+		sourceModule: string,
+		sourceDocumentType: string,
+		sourceRecordId: string
+	) {
 		const [existing] = await this.db
 			.select({ id: journalBatches.id, batchNo: journalBatches.batchNo })
 			.from(journalBatches)
 			.where(
 				and(
+					eq(journalBatches.companyId, companyId),
 					eq(journalBatches.sourceModule, sourceModule),
+					eq(journalBatches.sourceDocumentType, sourceDocumentType),
 					eq(journalBatches.sourceRecordId, sourceRecordId),
 					inArray(journalBatches.status, ["posted", "closed"])
 				)
@@ -452,6 +461,24 @@ export class AccountingEngineService {
 				`Source ${sourceModule}:${sourceRecordId} already has a posted batch (${existing.batchNo}).`
 			)
 		}
+	}
+
+	private async resolveCompanyId(preferredCompanyId?: string, actorId?: string | null) {
+		if (actorId) {
+			const [actor] = await this.db
+				.select({ companyId: users.companyId })
+				.from(users)
+				.where(eq(users.id, actorId))
+				.limit(1)
+			if (actor?.companyId) {
+				if (preferredCompanyId && preferredCompanyId !== actor.companyId) {
+					throw new BadRequestException("The requested company is outside the active workspace.")
+				}
+				return actor.companyId
+			}
+		}
+		if (preferredCompanyId?.trim()) return preferredCompanyId.trim()
+		throw new BadRequestException("The active user is not assigned to a company workspace.")
 	}
 
 	// ── Mapping / hydration ───────────────────────────────────────────────
@@ -476,8 +503,8 @@ export class AccountingEngineService {
 		// Resolve display names for the generator and every audit actor in one query.
 		const userIds = Array.from(
 			new Set(
-				[batch.generatedById, ...auditRows.map(row => row.actorId)].filter(
-					(id): id is string => Boolean(id)
+				[batch.generatedById, ...auditRows.map(row => row.actorId)].filter((id): id is string =>
+					Boolean(id)
 				)
 			)
 		)
@@ -490,7 +517,10 @@ export class AccountingEngineService {
 		const nameById = new Map(userRows.map(row => [row.id, row.name]))
 
 		return {
-			...this.mapBatch(batch, batch.generatedById ? (nameById.get(batch.generatedById) ?? null) : null),
+			...this.mapBatch(
+				batch,
+				batch.generatedById ? (nameById.get(batch.generatedById) ?? null) : null
+			),
 			lines: lineRows.map(line => this.mapLine(line, titleByCode)),
 			auditTrail: auditRows.map(row =>
 				this.mapAudit(row, row.actorId ? (nameById.get(row.actorId) ?? null) : null)
@@ -549,8 +579,13 @@ export class AccountingEngineService {
 		}
 	}
 
-	private async getBatchRow(id: number) {
-		const [row] = await this.db.select().from(journalBatches).where(eq(journalBatches.id, id)).limit(1)
+	private async getBatchRowForActor(id: number, actorId: string) {
+		const companyId = await this.resolveCompanyId(undefined, actorId)
+		const [row] = await this.db
+			.select()
+			.from(journalBatches)
+			.where(and(eq(journalBatches.id, id), eq(journalBatches.companyId, companyId)))
+			.limit(1)
 		if (!row) {
 			throw new NotFoundException(`Journal batch #${id} not found.`)
 		}

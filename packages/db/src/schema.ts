@@ -134,6 +134,8 @@ export const apVoucherStatusEnum = pgEnum("ap_voucher_status", [
 export const reportStatusEnum = pgEnum("report_status", [
 	"draft",
 	"generated",
+	"reviewed",
+	"finalized",
 	"submitted",
 	"voided",
 ])
@@ -837,6 +839,7 @@ export const salesInvoices = createTable(
 		additionalVat: t.numeric("additional_vat", { precision: 16, scale: 2 }).notNull().default("0"),
 		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
 		balanceDue: t.numeric("balance_due", { precision: 16, scale: 2 }).notNull().default("0"),
+		canonicalJournalEntryId: t.integer("canonical_journal_entry_id"),
 		offlineId: t.text("offline_id"),
 		postedAt: t.timestamp("posted_at", { mode: "date" }),
 		printedAt: t.timestamp("printed_at", { mode: "date" }),
@@ -928,6 +931,8 @@ export const salesPayments = createTable(
 		bankName: t.text("bank_name"),
 		ewalletProvider: t.text("ewallet_provider"),
 		status: paymentPostingStatusEnum("status").notNull().default("posted"),
+		canonicalJournalEntryId: t.integer("canonical_journal_entry_id"),
+		reversalJournalEntryId: t.integer("reversal_journal_entry_id"),
 		receivedById: t.text("received_by_id").references(() => users.id, { onDelete: "set null" }),
 		receivedAt: t.timestamp("received_at", { mode: "date" }).defaultNow().notNull(),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
@@ -1151,6 +1156,7 @@ export const glPeriods = createTable(
 	"gl_periods",
 	t => ({
 		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "cascade" }),
 		fiscalYear: t.text("fiscal_year").notNull(),
 		periodNo: t.integer("period_no").notNull(),
 		label: t.text("label").notNull(),
@@ -1161,6 +1167,7 @@ export const glPeriods = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
+		uniqueIndex("gl_periods_company_fiscal_period_idx").on(t.companyId, t.fiscalYear, t.periodNo),
 		index("gl_periods_fiscal_period_idx").on(t.fiscalYear, t.periodNo),
 		index("gl_periods_status_idx").on(t.status),
 	]
@@ -1206,6 +1213,7 @@ export const glJournalEntries = createTable(
 	"gl_journal_entries",
 	t => ({
 		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "cascade" }),
 		entryDate: t.timestamp("entry_date", { mode: "date" }).notNull(),
 		description: t.text("description").notNull(),
 		referenceNo: t.text("reference_no").notNull().unique(),
@@ -1242,6 +1250,13 @@ export const glJournalEntries = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
+		uniqueIndex("gl_journal_entries_company_source_idx").on(
+			t.companyId,
+			t.sourceModule,
+			t.sourceDocumentType,
+			t.sourceDocumentId
+		),
+		index("gl_journal_entries_company_date_idx").on(t.companyId, t.entryDate),
 		index("gl_journal_entries_status_idx").on(t.status),
 		index("gl_journal_entries_period_idx").on(t.period),
 		index("gl_journal_entries_fiscal_year_idx").on(t.fiscalYear),
@@ -1367,6 +1382,7 @@ export const apPurchaseOrders = createTable(
 	t => ({
 		id: t.serial("id").primaryKey(),
 		companyId: t.text("company_id").references(() => companies.id, { onDelete: "set null" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
 		poNo: t.text("po_no").notNull().unique(),
 		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
 		poDate: t.timestamp("po_date", { mode: "date" }).defaultNow().notNull(),
@@ -1380,7 +1396,11 @@ export const apPurchaseOrders = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("ap_po_supplier_idx").on(t.supplierId), index("ap_po_status_idx").on(t.status)]
+	t => [
+		index("ap_po_supplier_idx").on(t.supplierId),
+		index("ap_po_status_idx").on(t.status),
+		index("ap_po_company_branch_idx").on(t.companyId, t.branchId),
+	]
 )
 
 export const apPurchaseOrderLines = createTable(
@@ -1407,6 +1427,7 @@ export const apSupplierInvoices = createTable(
 	t => ({
 		id: t.serial("id").primaryKey(),
 		companyId: t.text("company_id").references(() => companies.id, { onDelete: "set null" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
 		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
 		invoiceNo: t.text("invoice_no").notNull(),
 		invoiceDate: t.timestamp("invoice_date", { mode: "date" }).defaultNow().notNull(),
@@ -1436,6 +1457,7 @@ export const apSupplierInvoices = createTable(
 		index("ap_si_supplier_idx").on(t.supplierId),
 		index("ap_si_approval_idx").on(t.approvalStatus),
 		index("ap_si_supplier_invoiceno_idx").on(t.supplierId, t.invoiceNo),
+		index("ap_si_company_branch_idx").on(t.companyId, t.branchId),
 	]
 )
 
@@ -1464,6 +1486,7 @@ export const apVouchers = createTable(
 	t => ({
 		id: t.serial("id").primaryKey(),
 		companyId: t.text("company_id").references(() => companies.id, { onDelete: "set null" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
 		voucherNo: t.text("voucher_no").notNull().unique(),
 		supplierInvoiceId: t
 			.integer("supplier_invoice_id")
@@ -1475,6 +1498,7 @@ export const apVouchers = createTable(
 		paymentReference: t.text("payment_reference"),
 		voucherJournalEntryId: t.integer("voucher_journal_entry_id"),
 		paymentJournalEntryId: t.integer("payment_journal_entry_id"),
+		reversalJournalEntryId: t.integer("reversal_journal_entry_id"),
 		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
 		paidAt: t.timestamp("paid_at", { mode: "date" }),
 		notes: t.text("notes"),
@@ -1484,6 +1508,7 @@ export const apVouchers = createTable(
 	t => [
 		index("ap_vouchers_invoice_idx").on(t.supplierInvoiceId),
 		index("ap_vouchers_status_idx").on(t.status),
+		index("ap_vouchers_company_branch_idx").on(t.companyId, t.branchId),
 	]
 )
 
@@ -1705,10 +1730,15 @@ export const journalBatches = createTable(
 	"journal_batches",
 	t => ({
 		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "cascade" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
 		batchNo: t.text("batch_no").notNull().unique(),
 		sourceModule: t.text("source_module").notNull(),
+		sourceDocumentType: t.text("source_document_type").notNull().default("transaction"),
 		sourceRecordId: t.text("source_record_id").notNull(),
 		sourceReference: t.text("source_reference"),
+		entryDate: t.timestamp("entry_date", { mode: "date" }),
+		description: t.text("description"),
 		// queued | posted | reviewed | exception | closed
 		status: t.text("status").notNull().default("queued"),
 		totalDebit: t.numeric("total_debit", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -1728,6 +1758,12 @@ export const journalBatches = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
+		uniqueIndex("journal_batches_company_source_unique_idx").on(
+			t.companyId,
+			t.sourceModule,
+			t.sourceDocumentType,
+			t.sourceRecordId
+		),
 		index("journal_batches_status_idx").on(t.status),
 		index("journal_batches_source_idx").on(t.sourceModule, t.sourceRecordId),
 	]
@@ -1772,6 +1808,24 @@ export const journalBatchAuditEvents = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [index("journal_batch_audit_events_batch_idx").on(t.batchId)]
+)
+
+export const accountingMigrationExceptions = createTable(
+	"accounting_migration_exceptions",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "cascade" }),
+		legacyJournalEntryId: t.integer("legacy_journal_entry_id"),
+		exceptionType: t.text("exception_type").notNull(),
+		reason: t.text("reason").notNull(),
+		payload: t.jsonb("payload").$type<Record<string, unknown> | null>(),
+		resolvedAt: t.timestamp("resolved_at", { mode: "date" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("accounting_migration_exceptions_legacy_idx").on(t.legacyJournalEntryId),
+		index("accounting_migration_exceptions_company_idx").on(t.companyId),
+	]
 )
 
 export const treasuryBankAccounts = createTable(
@@ -2152,6 +2206,12 @@ export const birReportRuns = createTable(
 			.$type<Record<string, unknown>>()
 			.notNull()
 			.default(sql`'{}'::jsonb`),
+		summary: t
+			.jsonb("summary")
+			.$type<Record<string, unknown>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+		sourceHash: t.text("source_hash"),
 		outputPath: t.text("output_path"),
 		generatedById: t.text("generated_by_id").references(() => users.id, { onDelete: "set null" }),
 		generatedAt: t.timestamp("generated_at", { mode: "date" }).defaultNow().notNull(),
@@ -2171,6 +2231,9 @@ export const birFormRecords = createTable(
 			.notNull()
 			.references(() => companies.id, { onDelete: "cascade" }),
 		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
+		reportRunId: t
+			.integer("report_run_id")
+			.references(() => birReportRuns.id, { onDelete: "set null" }),
 		formType: t.text("form_type").notNull(),
 		formVersion: t.text("form_version").notNull(),
 		formNumber: t.text("form_number").notNull(),
@@ -2197,6 +2260,31 @@ export const birFormRecords = createTable(
 		uniqueIndex("bir_form_records_company_number_idx").on(t.companyId, t.formNumber),
 		index("bir_form_records_company_type_year_idx").on(t.companyId, t.formType, t.filingYear),
 		index("bir_form_records_status_idx").on(t.status),
+	]
+)
+
+export const birReportLines = createTable(
+	"bir_report_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		reportRunId: t
+			.integer("report_run_id")
+			.notNull()
+			.references(() => birReportRuns.id, { onDelete: "cascade" }),
+		lineNo: t.integer("line_no").notNull(),
+		sourceBookRecordId: t.integer("source_book_record_id"),
+		category: t.text("category").notNull(),
+		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		snapshot: t
+			.jsonb("snapshot")
+			.$type<Record<string, unknown>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("bir_report_lines_run_line_idx").on(t.reportRunId, t.lineNo),
+		index("bir_report_lines_source_idx").on(t.sourceBookRecordId),
 	]
 )
 
@@ -2412,6 +2500,7 @@ export const looseleafSourceDocuments = createTable(
 			.text("company_id")
 			.notNull()
 			.references(() => companies.id, { onDelete: "cascade" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
 		documentType: looseleafDocumentTypeEnum("document_type").notNull(),
 		journalKind: looseleafJournalKindEnum("journal_kind").notNull().default("sales_book"),
 		documentDate: t.timestamp("document_date", { mode: "date" }).notNull(),
@@ -2420,6 +2509,13 @@ export const looseleafSourceDocuments = createTable(
 		partyAddress: t.text("party_address"),
 		invoiceNo: t.text("invoice_no"),
 		referenceNo: t.text("reference_no").notNull(),
+		sourceModule: t.text("source_module"),
+		sourceRecordId: t.text("source_record_id"),
+		postingStatus: t.text("posting_status").notNull().default("posted"),
+		canonicalJournalEntryId: t
+			.integer("canonical_journal_entry_id")
+			.references(() => glJournalEntries.id, { onDelete: "set null" }),
+		reversalOfId: t.integer("reversal_of_id"),
 		description: t.text("description").notNull(),
 		taxTreatment: looseleafTaxTreatmentEnum("tax_treatment").notNull().default("vatable"),
 		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull(),
@@ -2429,6 +2525,12 @@ export const looseleafSourceDocuments = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
+		uniqueIndex("looseleaf_source_documents_company_source_idx").on(
+			t.companyId,
+			t.journalKind,
+			t.sourceModule,
+			t.sourceRecordId
+		),
 		uniqueIndex("looseleaf_source_documents_company_journal_reference_idx").on(
 			t.companyId,
 			t.journalKind,

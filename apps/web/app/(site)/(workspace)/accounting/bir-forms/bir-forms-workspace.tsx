@@ -26,6 +26,7 @@ import {
 	getBirFormCatalogEntry,
 	type BirFormSlug,
 } from "@/features/accounting-fmis/bir-form-catalog"
+import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 
 import { Bir0605FormModal } from "./0605-form-modal"
 import {
@@ -377,6 +378,18 @@ type SharedBirFormSlug = Exclude<
 
 export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug }) {
 	const formMeta = getBirFormCatalogEntry(formSlug)
+	const { persistDraft, persistedRecords } = useBirFormWorkspace(formMeta.formNo)
+	function persistCurrentDraft(
+		formNumber: string,
+		formData: Record<string, unknown>,
+		templatePath: string
+	) {
+		const rawYear =
+			formData.yearEndedYear ?? formData.year ?? formData.taxableYear ?? formData.monthOf
+		const filingYear =
+			Number(String(rawYear ?? new Date().getFullYear()).slice(0, 4)) || new Date().getFullYear()
+		void persistDraft({ formNumber, filingYear, formData, templatePath })
+	}
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<"all" | "Draft" | "Ready for Filing">("all")
 	const [form, setForm] = useState<Bir0605FormData>(() => createBlankBir0605Form())
@@ -1727,6 +1740,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editingRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records.find(record => record.id === editingRecordId)?.formNo ??
+					editingRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_0605_TEMPLATE_URL
+			)
 			toast.success("BIR Form 0605 draft updated.")
 		} else {
 			const formNo = `BIR-0605-${new Date().getFullYear()}-${String(records.length + 1).padStart(4, "0")}`
@@ -1739,6 +1758,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				},
 				...current,
 			])
+			persistCurrentDraft(formNo, data as unknown as Record<string, unknown>, BIR_0605_TEMPLATE_URL)
 			toast.success("BIR Form 0605 draft saved.")
 		}
 		setIsFormOpen(false)
@@ -1784,6 +1804,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing0619ERecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records0619E.find(record => record.id === editing0619ERecordId)?.formNo ??
+					editing0619ERecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_0619_E_TEMPLATE_URL
+			)
 			toast.success("BIR Form 0619-E draft updated.")
 		} else {
 			const formNo = `BIR-0619-E-${new Date().getFullYear()}-${String(
@@ -1798,6 +1824,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				},
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_0619_E_TEMPLATE_URL
+			)
 			toast.success("BIR Form 0619-E draft saved.")
 		}
 		setIs0619EOpen(false)
@@ -1843,6 +1874,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing0619FRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records0619F.find(record => record.id === editing0619FRecordId)?.formNo ??
+					editing0619FRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_0619_F_TEMPLATE_URL
+			)
 			toast.success("BIR Form 0619-F draft updated.")
 		} else {
 			const formNo = `BIR-0619-F-${new Date().getFullYear()}-${String(
@@ -1857,6 +1894,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				},
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_0619_F_TEMPLATE_URL
+			)
 			toast.success("BIR Form 0619-F draft saved.")
 		}
 		setIs0619FOpen(false)
@@ -1902,6 +1944,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1601FQRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1601FQ.find(record => record.id === editing1601FQRecordId)?.formNo ??
+					editing1601FQRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1601_FQ_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1601-FQ draft updated.")
 		} else {
 			const formNo = `BIR-1601-FQ-${new Date().getFullYear()}-${String(
@@ -1916,6 +1964,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				},
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1601_FQ_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1601-FQ draft saved.")
 		}
 		setIs1601FQOpen(false)
@@ -1961,6 +2014,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1601CRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1601C.find(record => record.id === editing1601CRecordId)?.formNo ??
+					editing1601CRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1601_C_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1601-C draft updated.")
 		} else {
 			const formNo = `BIR-1601-C-${new Date().getFullYear()}-${String(
@@ -1970,6 +2029,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1601_C_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1601-C draft saved.")
 		}
 		setIs1601COpen(false)
@@ -2015,6 +2079,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1601EQRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1601EQ.find(record => record.id === editing1601EQRecordId)?.formNo ??
+					editing1601EQRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1601_EQ_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1601-EQ draft updated.")
 		} else {
 			const formNo = `BIR-1601-EQ-${new Date().getFullYear()}-${String(
@@ -2024,6 +2094,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1601_EQ_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1601-EQ draft saved.")
 		}
 		setIs1601EQOpen(false)
@@ -2069,6 +2144,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1604CRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1604C.find(record => record.id === editing1604CRecordId)?.formNo ??
+					editing1604CRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1604_C_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1604-C draft updated.")
 		} else {
 			const formNo = `BIR-1604-C-${new Date().getFullYear()}-${String(
@@ -2078,6 +2159,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1604_C_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1604-C draft saved.")
 		}
 		setIs1604COpen(false)
@@ -2123,6 +2209,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1604ERecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1604E.find(record => record.id === editing1604ERecordId)?.formNo ??
+					editing1604ERecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1604_E_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1604-E draft updated.")
 		} else {
 			const formNo = `BIR-1604-E-${new Date().getFullYear()}-${String(
@@ -2132,6 +2224,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1604_E_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1604-E draft saved.")
 		}
 		setIs1604EOpen(false)
@@ -2177,6 +2274,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1604FRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1604F.find(record => record.id === editing1604FRecordId)?.formNo ??
+					editing1604FRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1604_F_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1604-F draft updated.")
 		} else {
 			const formNo = `BIR-1604-F-${new Date().getFullYear()}-${String(
@@ -2186,6 +2289,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1604_F_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1604-F draft saved.")
 		}
 		setIs1604FOpen(false)
@@ -2231,6 +2339,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1700RecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1700.find(record => record.id === editing1700RecordId)?.formNo ??
+					editing1700RecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1700_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1700 draft updated.")
 		} else {
 			const formNo = `BIR-1700-${form1700.year}-${String(records1700.length + 1).padStart(4, "0")}`
@@ -2238,6 +2352,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(formNo, data as unknown as Record<string, unknown>, BIR_1700_TEMPLATE_URL)
 			toast.success("BIR Form 1700 draft saved.")
 		}
 		setIs1700Open(false)
@@ -2283,6 +2398,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1701RecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1701.find(record => record.id === editing1701RecordId)?.formNo ??
+					editing1701RecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1701_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1701 draft updated.")
 		} else {
 			const formNo = `BIR-1701-${form1701.year}-${String(records1701.length + 1).padStart(4, "0")}`
@@ -2290,6 +2411,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(formNo, data as unknown as Record<string, unknown>, BIR_1701_TEMPLATE_URL)
 			toast.success("BIR Form 1701 draft saved.")
 		}
 		setIs1701Open(false)
@@ -2335,6 +2457,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1701MsRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1701Ms.find(record => record.id === editing1701MsRecordId)?.formNo ??
+					editing1701MsRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1701_MS_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1701-MS draft updated.")
 		} else {
 			const formNo = `BIR-1701-MS-${form1701Ms.year}-${String(records1701Ms.length + 1).padStart(4, "0")}`
@@ -2342,6 +2470,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1701_MS_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1701-MS draft saved.")
 		}
 		setIs1701MsOpen(false)
@@ -2387,6 +2520,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1701ARecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1701A.find(record => record.id === editing1701ARecordId)?.formNo ??
+					editing1701ARecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1701A_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1701A draft updated.")
 		} else {
 			const formNo = `BIR-1701A-${form1701A.year}-${String(records1701A.length + 1).padStart(4, "0")}`
@@ -2394,6 +2533,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1701A_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1701A draft saved.")
 		}
 		setIs1701AOpen(false)
@@ -2439,6 +2583,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1701QRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1701Q.find(record => record.id === editing1701QRecordId)?.formNo ??
+					editing1701QRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1701Q_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1701Q draft updated.")
 		} else {
 			const quarter =
@@ -2448,6 +2598,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1701Q_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1701Q draft saved.")
 		}
 		setIs1701QOpen(false)
@@ -2493,6 +2648,12 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					record.id === editing1702QRecordId ? { ...record, data, status: "Draft" } : record
 				)
 			)
+			persistCurrentDraft(
+				records1702Q.find(record => record.id === editing1702QRecordId)?.formNo ??
+					editing1702QRecordId.toUpperCase(),
+				data as unknown as Record<string, unknown>,
+				BIR_1702Q_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1702Q draft updated.")
 		} else {
 			const quarter =
@@ -2502,6 +2663,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 				...current,
 			])
+			persistCurrentDraft(
+				formNo,
+				data as unknown as Record<string, unknown>,
+				BIR_1702Q_TEMPLATE_URL
+			)
 			toast.success("BIR Form 1702Q draft saved.")
 		}
 		setIs1702QOpen(false)
@@ -2622,6 +2788,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge variant="default">PDF template</Badge>
 					<Badge variant="outline">{activeRecords.length} records</Badge>
+					<Badge variant="outline">{persistedRecords.length} persisted</Badge>
 					<Button type="button" onClick={createActions[formSlug]}>
 						Create BIR Form {formMeta.formNo}
 					</Button>

@@ -1,6 +1,7 @@
 import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { v1 } from "@/config/api-versions.config"
 
@@ -11,79 +12,107 @@ export class AccountsPayableApController {
 	constructor(private readonly service: AccountsPayableService) {}
 
 	@Implement(v1.accountsPayable.listPurchaseOrders)
-	async listPurchaseOrders() {
+	async listPurchaseOrders(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.listPurchaseOrders).handler(async ({ input }) =>
-			this.service.listPurchaseOrders(input ?? {})
+			this.service.listPurchaseOrders(input ?? {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.accountsPayable.getPurchaseOrder)
-	async getPurchaseOrder() {
-		return implement(v1.accountsPayable.getPurchaseOrder).handler(async ({ input }) => this.service.getPurchaseOrder(input.id))
+	async getPurchaseOrder(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.getPurchaseOrder).handler(async ({ input }) =>
+			this.service.getPurchaseOrder(input.id, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.createPurchaseOrder)
-	async createPurchaseOrder() {
-		return implement(v1.accountsPayable.createPurchaseOrder).handler(async ({ input }) => this.service.createPurchaseOrder(input))
+	async createPurchaseOrder(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.createPurchaseOrder).handler(async ({ input }) =>
+			this.service.createPurchaseOrder({ ...input, createdById: session.user.id }, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.approvePurchaseOrder)
-	async approvePurchaseOrder() {
-		return implement(v1.accountsPayable.approvePurchaseOrder).handler(async ({ input }) => this.service.approvePurchaseOrder(input))
+	async approvePurchaseOrder(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.approvePurchaseOrder).handler(async ({ input }) =>
+			this.service.approvePurchaseOrder({ ...input, actorById: session.user.id }, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.listInvoices)
-	async listInvoices() {
-		return implement(v1.accountsPayable.listInvoices).handler(async ({ input }) => this.service.listInvoices(input ?? {}))
+	async listInvoices(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.listInvoices).handler(async ({ input }) =>
+			this.service.listInvoices(input ?? {}, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.getInvoice)
-	async getInvoice() {
-		return implement(v1.accountsPayable.getInvoice).handler(async ({ input }) => this.service.getInvoice(input.id))
+	async getInvoice(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.getInvoice).handler(async ({ input }) =>
+			this.service.getInvoice(input.id, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.createInvoice)
-	async createInvoice() {
-		return implement(v1.accountsPayable.createInvoice).handler(async ({ input }) => this.service.createInvoice(input))
+	async createInvoice(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.createInvoice).handler(async ({ input }) =>
+			this.service.createInvoice(input, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.approveInvoice)
-	async approveInvoice() {
-		return implement(v1.accountsPayable.approveInvoice).handler(async ({ input }) => this.service.approveInvoice(input))
+	async approveInvoice(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.approveInvoice).handler(async ({ input }) =>
+			this.service.approveInvoice({ ...input, actorById: session.user.id }, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.disputeInvoice)
-	async disputeInvoice() {
-		return implement(v1.accountsPayable.disputeInvoice).handler(async ({ input }) => this.service.disputeInvoice(input))
+	async disputeInvoice(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.disputeInvoice).handler(async ({ input }) =>
+			this.service.disputeInvoice({ ...input, actorById: session.user.id }, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.postInvoice)
-	async postInvoice() {
-		return implement(v1.accountsPayable.postInvoice).handler(async ({ input }) => this.service.postInvoice(input))
+	async postInvoice(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.postInvoice).handler(async ({ input }) =>
+			this.service.postInvoice({ ...input, actorById: session.user.id }, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.cancelInvoice)
-	async cancelInvoice() {
-		return implement(v1.accountsPayable.cancelInvoice).handler(async ({ input }) => this.service.cancelInvoice(input))
+	async cancelInvoice(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.cancelInvoice).handler(async ({ input }) =>
+			this.service.cancelInvoice({ ...input, actorById: session.user.id }, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.listVouchers)
-	async listVouchers() {
-		return implement(v1.accountsPayable.listVouchers).handler(async ({ input }) => this.service.listVouchers(input ?? {}))
+	async listVouchers(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.listVouchers).handler(async ({ input }) =>
+			this.service.listVouchers(input ?? {}, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.createVoucher)
-	async createVoucher() {
-		return implement(v1.accountsPayable.createVoucher).handler(async ({ input }) => this.service.createVoucher(input))
+	async createVoucher(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.createVoucher).handler(async ({ input }) =>
+			this.service.createVoucher({ ...input, actorById: session.user.id }, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.payVoucher)
-	async payVoucher() {
-		return implement(v1.accountsPayable.payVoucher).handler(async ({ input }) => this.service.payVoucher(input))
+	async payVoucher(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.payVoucher).handler(async ({ input }) =>
+			this.service.payVoucher({ ...input, actorById: session.user.id }, session.user.id)
+		)
 	}
 
 	@Implement(v1.accountsPayable.reverseVoucher)
-	async reverseVoucher() {
-		return implement(v1.accountsPayable.reverseVoucher).handler(async ({ input }) => this.service.reverseVoucher(input))
+	async reverseVoucher(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.reverseVoucher).handler(async ({ input }) =>
+			this.service.reverseVoucher({ ...input, actorById: session.user.id }, session.user.id)
+		)
 	}
 }

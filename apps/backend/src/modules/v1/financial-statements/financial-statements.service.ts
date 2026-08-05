@@ -5,7 +5,6 @@ import PDFDocument from "pdfkit"
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
-	companies,
 	financeChartAccounts,
 	financialStatementAnnotations,
 	financialStatementLines,
@@ -166,11 +165,17 @@ function csvValue(value: string | number | null | undefined) {
 export class FinancialStatementsService {
 	private readonly db = createDBClient()
 
-	async list(input: ListInput): Promise<FinancialStatementRunSummary[]> {
+	async list(input: ListInput, actorId: string): Promise<FinancialStatementRunSummary[]> {
+		const actorCompanyId = await this.resolveActorCompanyId(actorId)
+		if (input.companyId && input.companyId !== actorCompanyId) {
+			throw new BadRequestException("The requested company is outside the authenticated workspace.")
+		}
 		const search = input.search?.trim()
 		const conditions = [
-			input.companyId ? eq(financialStatementRuns.companyId, input.companyId) : undefined,
-			input.statementType ? eq(financialStatementRuns.statementType, input.statementType) : undefined,
+			eq(financialStatementRuns.companyId, actorCompanyId),
+			input.statementType
+				? eq(financialStatementRuns.statementType, input.statementType)
+				: undefined,
 			input.periodId ? eq(financialStatementRuns.periodId, input.periodId) : undefined,
 			input.fiscalYear ? eq(financialStatementRuns.fiscalYear, input.fiscalYear) : undefined,
 			input.status ? eq(financialStatementRuns.status, input.status) : undefined,
@@ -189,17 +194,23 @@ export class FinancialStatementsService {
 				? await query
 						.where(and(...conditions))
 						.orderBy(desc(financialStatementRuns.generatedAt), desc(financialStatementRuns.id))
-				: await query.orderBy(desc(financialStatementRuns.generatedAt), desc(financialStatementRuns.id))
+				: await query.orderBy(
+						desc(financialStatementRuns.generatedAt),
+						desc(financialStatementRuns.id)
+					)
 
 		return rows.map(row => this.mapRun(row))
 	}
 
-	async get(id: number): Promise<FinancialStatementRunDetail> {
-		const run = await this.getRunRow(id)
+	async get(id: number, actorId?: string): Promise<FinancialStatementRunDetail> {
+		const run = await this.getRunRow(id, actorId)
 		return this.hydrateRun(run)
 	}
 
-	async generate(input: GenerateInput, defaultGeneratedById?: string): Promise<FinancialStatementRunDetail> {
+	async generate(
+		input: GenerateInput,
+		defaultGeneratedById?: string
+	): Promise<FinancialStatementRunDetail> {
 		const statementType = input.statementType
 		const period = await this.getPeriodRow(input.periodId)
 
@@ -208,8 +219,21 @@ export class FinancialStatementsService {
 			comparativePeriod = await this.getPeriodRow(input.comparativePeriodId)
 		}
 
-		const companyId = await this.resolveCompanyId(input.companyId)
-		const generatedById = await this.resolveUserId(input.generatedById ?? defaultGeneratedById)
+		const companyId = await this.resolveActorCompanyId(defaultGeneratedById)
+		if (input.companyId && input.companyId !== companyId) {
+			throw new BadRequestException("The requested company is outside the authenticated workspace.")
+		}
+		if (period.companyId && period.companyId !== companyId) {
+			throw new BadRequestException(
+				"The selected period is outside the authenticated company workspace."
+			)
+		}
+		if (comparativePeriod?.companyId && comparativePeriod.companyId !== companyId) {
+			throw new BadRequestException(
+				"The comparative period is outside the authenticated company workspace."
+			)
+		}
+		const generatedById = await this.resolveUserId(defaultGeneratedById ?? input.generatedById)
 
 		const currentBalances = await this.computeBalances(period)
 		if (currentBalances.accounts.length === 0) {
@@ -223,7 +247,9 @@ export class FinancialStatementsService {
 			)
 		}
 
-		const comparativeBalances = comparativePeriod ? await this.computeBalances(comparativePeriod) : null
+		const comparativeBalances = comparativePeriod
+			? await this.computeBalances(comparativePeriod)
+			: null
 		const build = this.buildStatement(statementType, currentBalances, comparativeBalances)
 
 		const isBalanced = Math.abs(currentBalances.variance) <= BALANCE_TOLERANCE
@@ -289,7 +315,7 @@ export class FinancialStatementsService {
 			return created.id
 		})
 
-		const detail = await this.get(createdId)
+		const detail = await this.get(createdId, defaultGeneratedById)
 		await this.writeAudit({
 			companyId,
 			userId: generatedById,
@@ -306,14 +332,17 @@ export class FinancialStatementsService {
 		return detail
 	}
 
-	async review(input: ReviewInput, defaultReviewedById?: string): Promise<FinancialStatementRunDetail> {
-		const run = await this.getRunRow(input.id)
+	async review(
+		input: ReviewInput,
+		defaultReviewedById?: string
+	): Promise<FinancialStatementRunDetail> {
+		const run = await this.getRunRow(input.id, defaultReviewedById)
 		this.assertActive(run)
 		if (run.status === "approved" || run.status === "exported") {
 			throw new BadRequestException("Approved statements cannot be reviewed again; reopen first.")
 		}
 
-		const reviewedById = await this.resolveUserId(input.reviewedById ?? defaultReviewedById)
+		const reviewedById = await this.resolveUserId(defaultReviewedById ?? input.reviewedById)
 		await this.db
 			.update(financialStatementRuns)
 			.set({ status: "reviewed", reviewedById, reviewedAt: new Date(), updatedAt: new Date() })
@@ -335,17 +364,20 @@ export class FinancialStatementsService {
 			newValues: { status: "reviewed" },
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, defaultReviewedById)
 	}
 
-	async approve(input: ApproveInput, defaultApprovedById?: string): Promise<FinancialStatementRunDetail> {
-		const run = await this.getRunRow(input.id)
+	async approve(
+		input: ApproveInput,
+		defaultApprovedById?: string
+	): Promise<FinancialStatementRunDetail> {
+		const run = await this.getRunRow(input.id, defaultApprovedById)
 		this.assertActive(run)
 
 		if (!run.isTrialBalanceBalanced) {
 			await this.writeAudit({
 				companyId: run.companyId,
-				userId: await this.resolveUserId(input.approvedById ?? defaultApprovedById),
+				userId: await this.resolveUserId(defaultApprovedById ?? input.approvedById),
 				action: "update",
 				entityId: String(run.id),
 				activity: `Blocked approval of ${run.runNo ?? this.fallbackRunNo(run)} — source trial balance is out of balance`,
@@ -359,7 +391,7 @@ export class FinancialStatementsService {
 			throw new BadRequestException("Exported statements are already approved.")
 		}
 
-		const approvedById = await this.resolveUserId(input.approvedById ?? defaultApprovedById)
+		const approvedById = await this.resolveUserId(defaultApprovedById ?? input.approvedById)
 		await this.db
 			.update(financialStatementRuns)
 			.set({ status: "approved", approvedById, approvedAt: new Date(), updatedAt: new Date() })
@@ -381,18 +413,19 @@ export class FinancialStatementsService {
 			newValues: { status: "approved" },
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, defaultApprovedById)
 	}
 
 	async reopen(input: ReopenInput, defaultUserId?: string): Promise<FinancialStatementRunDetail> {
-		const run = await this.getRunRow(input.id)
+		const run = await this.getRunRow(input.id, defaultUserId)
 		if (run.status === "archived") {
 			throw new BadRequestException("Archived statements cannot be reopened.")
 		}
 		const reason = input.reason.trim()
-		if (!reason) throw new BadRequestException("A reason is required to reopen or amend a statement.")
+		if (!reason)
+			throw new BadRequestException("A reason is required to reopen or amend a statement.")
 
-		const userId = await this.resolveUserId(input.userId ?? defaultUserId)
+		const userId = await this.resolveUserId(defaultUserId ?? input.userId)
 		const mode = input.mode ?? "reopen"
 		await this.db
 			.update(financialStatementRuns)
@@ -420,17 +453,22 @@ export class FinancialStatementsService {
 			newValues: { mode, reason },
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, defaultUserId)
 	}
 
 	async archive(input: ArchiveInput, defaultUserId?: string): Promise<FinancialStatementRunDetail> {
-		const run = await this.getRunRow(input.id)
+		const run = await this.getRunRow(input.id, defaultUserId)
 		if (run.status === "archived") return this.hydrateRun(run)
 
-		const userId = await this.resolveUserId(input.userId ?? defaultUserId)
+		const userId = await this.resolveUserId(defaultUserId ?? input.userId)
 		await this.db
 			.update(financialStatementRuns)
-			.set({ status: "archived", archivedById: userId, archivedAt: new Date(), updatedAt: new Date() })
+			.set({
+				status: "archived",
+				archivedById: userId,
+				archivedAt: new Date(),
+				updatedAt: new Date(),
+			})
 			.where(eq(financialStatementRuns.id, input.id))
 
 		await this.writeAudit({
@@ -442,15 +480,15 @@ export class FinancialStatementsService {
 			newValues: { status: "archived" },
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, defaultUserId)
 	}
 
 	async createAnnotation(
 		input: AnnotationInput,
 		defaultUserId?: string
 	): Promise<FinancialStatementAnnotationOutput> {
-		const run = await this.getRunRow(input.id)
-		const userId = await this.resolveUserId(input.userId ?? defaultUserId)
+		const run = await this.getRunRow(input.id, defaultUserId)
+		const userId = await this.resolveUserId(defaultUserId ?? input.userId)
 		const comment = input.comment.trim()
 		if (!comment) throw new BadRequestException("Annotation comment is required.")
 
@@ -480,19 +518,26 @@ export class FinancialStatementsService {
 		return this.mapAnnotation(created)
 	}
 
-	async exportRun(input: ExportInput, defaultExportedById?: string): Promise<FinancialStatementExportOutput> {
-		const run = await this.getRunRow(input.id)
+	async exportRun(
+		input: ExportInput,
+		defaultExportedById?: string
+	): Promise<FinancialStatementExportOutput> {
+		const run = await this.getRunRow(input.id, defaultExportedById)
 		if (run.status !== "approved" && run.status !== "exported") {
 			throw new BadRequestException("Only approved financial statements can be exported.")
 		}
 		const detail = await this.hydrateRun(run)
-		const exportedById = await this.resolveUserId(input.exportedById ?? defaultExportedById)
+		const exportedById = await this.resolveUserId(defaultExportedById ?? input.exportedById)
 		const fileName = this.exportFileName(detail, input.format)
 		const generatedAt = new Date()
 		const exportContent =
 			input.format === "csv"
 				? { content: this.toCsv(detail), mimeType: "text/csv", encoding: "utf8" as const }
-				: { content: await this.toPdfBase64(detail), mimeType: "application/pdf", encoding: "base64" as const }
+				: {
+						content: await this.toPdfBase64(detail),
+						mimeType: "application/pdf",
+						encoding: "base64" as const,
+					}
 
 		await this.db
 			.update(financialStatementRuns)
@@ -506,7 +551,7 @@ export class FinancialStatementsService {
 			})
 			.where(eq(financialStatementRuns.id, input.id))
 
-		const updatedRun = await this.getRunRow(input.id)
+		const updatedRun = await this.getRunRow(input.id, defaultExportedById)
 		await this.writeAudit({
 			companyId: run.companyId,
 			userId: exportedById,
@@ -533,7 +578,12 @@ export class FinancialStatementsService {
 		const periodRows = await this.db
 			.select()
 			.from(glPeriods)
-			.where(eq(glPeriods.fiscalYear, period.fiscalYear))
+			.where(
+				and(
+					eq(glPeriods.fiscalYear, period.fiscalYear),
+					period.companyId ? eq(glPeriods.companyId, period.companyId) : undefined
+				)
+			)
 			.orderBy(asc(glPeriods.periodNo))
 		const periodNoByLabel = new Map(periodRows.map(row => [row.label, row.periodNo] as const))
 
@@ -552,7 +602,13 @@ export class FinancialStatementsService {
 			.from(glJournalEntryLines)
 			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
 			.leftJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
-			.where(and(eq(glJournalEntries.status, "Posted"), eq(glJournalEntries.fiscalYear, period.fiscalYear)))
+			.where(
+				and(
+					eq(glJournalEntries.status, "Posted"),
+					eq(glJournalEntries.fiscalYear, period.fiscalYear),
+					period.companyId ? eq(glJournalEntries.companyId, period.companyId) : undefined
+				)
+			)
 			.orderBy(asc(financeChartAccounts.accountCode), asc(glJournalEntryLines.lineNo))
 
 		const accountMap = new Map<string, AccountBalance>()
@@ -606,7 +662,9 @@ export class FinancialStatementsService {
 					account.periodCredit > BALANCE_TOLERANCE ||
 					Math.abs(account.endingNet) > BALANCE_TOLERANCE
 			)
-			.sort((left, right) => left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true }))
+			.sort((left, right) =>
+				left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
+			)
 
 		const totals = accounts.reduce(
 			(sum, account) => {
@@ -683,7 +741,9 @@ export class FinancialStatementsService {
 	): StatementBuild {
 		const lines: LineSnapshot[] = []
 		const revenue = current.accounts.filter(a => classificationGroup(a.classification) === "income")
-		const expenses = current.accounts.filter(a => classificationGroup(a.classification) === "expense")
+		const expenses = current.accounts.filter(
+			a => classificationGroup(a.classification) === "expense"
+		)
 
 		let revenueTotal = 0
 		let revenueComparativeTotal = 0
@@ -694,7 +754,9 @@ export class FinancialStatementsService {
 			revenueComparativeTotal += compare
 			lines.push(this.accountLine("Revenue", account, amount, compare))
 		}
-		lines.push(this.totalLine("Revenue", "Total Revenue", revenueTotal, revenueComparativeTotal, true))
+		lines.push(
+			this.totalLine("Revenue", "Total Revenue", revenueTotal, revenueComparativeTotal, true)
+		)
 
 		let expenseTotal = 0
 		let expenseComparativeTotal = 0
@@ -705,7 +767,9 @@ export class FinancialStatementsService {
 			expenseComparativeTotal += compare
 			lines.push(this.accountLine("Expenses", account, amount, compare))
 		}
-		lines.push(this.totalLine("Expenses", "Total Expenses", expenseTotal, expenseComparativeTotal, true))
+		lines.push(
+			this.totalLine("Expenses", "Total Expenses", expenseTotal, expenseComparativeTotal, true)
+		)
 
 		const net = round2(revenueTotal - expenseTotal)
 		const comparativeNet = round2(revenueComparativeTotal - expenseComparativeTotal)
@@ -721,7 +785,9 @@ export class FinancialStatementsService {
 	): StatementBuild {
 		const lines: LineSnapshot[] = []
 		const assets = current.accounts.filter(a => classificationGroup(a.classification) === "asset")
-		const liabilities = current.accounts.filter(a => classificationGroup(a.classification) === "liability")
+		const liabilities = current.accounts.filter(
+			a => classificationGroup(a.classification) === "liability"
+		)
 		const equity = current.accounts.filter(a => classificationGroup(a.classification) === "equity")
 
 		const assetAmount = (a: AccountBalance) => round2(a.endingNet)
@@ -736,7 +802,9 @@ export class FinancialStatementsService {
 			assetComparativeTotal += compare
 			lines.push(this.accountLine("Assets", account, amount, compare))
 		}
-		lines.push(this.totalLine("Assets", "Total Assets", assetTotal, assetComparativeTotal, false, true))
+		lines.push(
+			this.totalLine("Assets", "Total Assets", assetTotal, assetComparativeTotal, false, true)
+		)
 
 		let liabilityTotal = 0
 		let liabilityComparativeTotal = 0
@@ -748,7 +816,13 @@ export class FinancialStatementsService {
 			lines.push(this.accountLine("Liabilities", account, amount, compare))
 		}
 		lines.push(
-			this.totalLine("Liabilities", "Total Liabilities", liabilityTotal, liabilityComparativeTotal, true)
+			this.totalLine(
+				"Liabilities",
+				"Total Liabilities",
+				liabilityTotal,
+				liabilityComparativeTotal,
+				true
+			)
 		)
 
 		let equityTotal = 0
@@ -765,7 +839,9 @@ export class FinancialStatementsService {
 		const comparativeNetIncome = comparative ? this.netIncome(comparative) : 0
 		equityTotal += netIncome
 		equityComparativeTotal += comparativeNetIncome
-		lines.push(this.totalLine("Equity", "Net Income (current period)", netIncome, comparativeNetIncome))
+		lines.push(
+			this.totalLine("Equity", "Net Income (current period)", netIncome, comparativeNetIncome)
+		)
 		lines.push(this.totalLine("Equity", "Total Equity", equityTotal, equityComparativeTotal, true))
 
 		lines.push(
@@ -814,7 +890,9 @@ export class FinancialStatementsService {
 		cashEndingTotal = round2(cashEndingTotal)
 		cashBeginningTotal = round2(cashBeginningTotal)
 
-		lines.push(this.totalLine("Operating Activities", "Net Income", netIncome, comparativeNetIncome))
+		lines.push(
+			this.totalLine("Operating Activities", "Net Income", netIncome, comparativeNetIncome)
+		)
 		const workingCapital = round2(cashChangeTotal - netIncome)
 		lines.push(
 			this.totalLine(
@@ -833,13 +911,20 @@ export class FinancialStatementsService {
 				true
 			)
 		)
-		lines.push(this.totalLine("Cash Balances", "Cash at Beginning of Period", cashBeginningTotal, 0))
-		lines.push(this.totalLine("Cash Balances", "Cash at End of Period", cashEndingTotal, 0, false, true))
+		lines.push(
+			this.totalLine("Cash Balances", "Cash at Beginning of Period", cashBeginningTotal, 0)
+		)
+		lines.push(
+			this.totalLine("Cash Balances", "Cash at End of Period", cashEndingTotal, 0, false, true)
+		)
 
 		return { lines, netAmount: cashChangeTotal, comparativeNetAmount: cashChangeComparativeTotal }
 	}
 
-	private buildRetainedEarnings(current: BalanceResult, comparative: BalanceResult | null): StatementBuild {
+	private buildRetainedEarnings(
+		current: BalanceResult,
+		comparative: BalanceResult | null
+	): StatementBuild {
 		const lines: LineSnapshot[] = []
 		const beginningEquity = round2(
 			current.accounts
@@ -859,10 +944,31 @@ export class FinancialStatementsService {
 			: 0
 		const comparativeEnding = round2(comparativeBeginning + comparativeNetIncome)
 
-		lines.push(this.totalLine("Retained Earnings", "Equity, Beginning of Period", beginningEquity, comparativeBeginning))
-		lines.push(this.totalLine("Retained Earnings", "Net Income for the Period", netIncome, comparativeNetIncome))
 		lines.push(
-			this.totalLine("Retained Earnings", "Equity, End of Period", ending, comparativeEnding, false, true)
+			this.totalLine(
+				"Retained Earnings",
+				"Equity, Beginning of Period",
+				beginningEquity,
+				comparativeBeginning
+			)
+		)
+		lines.push(
+			this.totalLine(
+				"Retained Earnings",
+				"Net Income for the Period",
+				netIncome,
+				comparativeNetIncome
+			)
+		)
+		lines.push(
+			this.totalLine(
+				"Retained Earnings",
+				"Equity, End of Period",
+				ending,
+				comparativeEnding,
+				false,
+				true
+			)
 		)
 
 		return { lines, netAmount: ending, comparativeNetAmount: comparativeEnding }
@@ -923,7 +1029,10 @@ export class FinancialStatementsService {
 				.select()
 				.from(financialStatementAnnotations)
 				.where(eq(financialStatementAnnotations.financialStatementRunId, row.id))
-				.orderBy(desc(financialStatementAnnotations.createdAt), desc(financialStatementAnnotations.id)),
+				.orderBy(
+					desc(financialStatementAnnotations.createdAt),
+					desc(financialStatementAnnotations.id)
+				),
 		])
 
 		return {
@@ -1009,15 +1118,23 @@ export class FinancialStatementsService {
 
 	private assertActive(run: RunRow) {
 		if (run.status === "archived") {
-			throw new BadRequestException("Archived statements cannot be modified; reopen is not allowed.")
+			throw new BadRequestException(
+				"Archived statements cannot be modified; reopen is not allowed."
+			)
 		}
 	}
 
-	private async getRunRow(id: number) {
+	private async getRunRow(id: number, actorId?: string) {
+		const actorCompanyId = actorId ? await this.resolveActorCompanyId(actorId) : null
 		const [row] = await this.db
 			.select()
 			.from(financialStatementRuns)
-			.where(eq(financialStatementRuns.id, id))
+			.where(
+				and(
+					eq(financialStatementRuns.id, id),
+					actorCompanyId ? eq(financialStatementRuns.companyId, actorCompanyId) : undefined
+				)
+			)
 			.limit(1)
 		if (!row) throw new NotFoundException(`Financial statement run #${id} not found.`)
 		return row
@@ -1033,26 +1150,26 @@ export class FinancialStatementsService {
 		const [row] = await this.db
 			.select({ id: trialBalanceRuns.id })
 			.from(trialBalanceRuns)
-			.where(and(eq(trialBalanceRuns.companyId, companyId), eq(trialBalanceRuns.periodId, periodId)))
+			.where(
+				and(eq(trialBalanceRuns.companyId, companyId), eq(trialBalanceRuns.periodId, periodId))
+			)
 			.orderBy(desc(trialBalanceRuns.generatedAt), desc(trialBalanceRuns.id))
 			.limit(1)
 		return row ?? null
 	}
 
-	private async resolveCompanyId(preferredId?: string) {
-		if (preferredId?.trim()) {
-			const [existing] = await this.db
-				.select({ id: companies.id })
-				.from(companies)
-				.where(eq(companies.id, preferredId.trim()))
-				.limit(1)
-			if (existing) return existing.id
-			throw new NotFoundException(`Company ${preferredId.trim()} not found.`)
-		}
-
-		const [company] = await this.db.select({ id: companies.id }).from(companies).limit(1)
-		if (!company) throw new BadRequestException("A company is required to generate financial statements.")
-		return company.id
+	private async resolveActorCompanyId(actorId?: string) {
+		if (!actorId) throw new BadRequestException("An authenticated company workspace is required.")
+		const [actor] = await this.db
+			.select({ companyId: users.companyId })
+			.from(users)
+			.where(eq(users.id, actorId))
+			.limit(1)
+		if (!actor?.companyId)
+			throw new BadRequestException(
+				"The authenticated user is not assigned to a company workspace."
+			)
+		return actor.companyId
 	}
 
 	private async resolveUserId(preferredId?: string) {

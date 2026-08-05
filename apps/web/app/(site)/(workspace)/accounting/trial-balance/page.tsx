@@ -1,155 +1,192 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import type { Route } from "next"
-import Link from "next/link"
 import {
 	CheckmarkCircle02Icon,
+	Download04Icon,
 	File01Icon,
 	Search01Icon,
-	TimeQuarterPassIcon,
+	ViewIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/core/components/ui/table"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
-	type AccountingColumnFormat,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
+import { useGlPeriodsQuery } from "@/features/general-ledger/api/use-general-ledger"
+import {
+	useExportTrialBalanceMutation,
+	useGenerateTrialBalanceMutation,
+	useReviewTrialBalanceMutation,
+	useTrialBalanceRunQuery,
+	useTrialBalanceRunsQuery,
+} from "@/features/trial-balance/api/use-trial-balance"
 
-const moduleSlug = "trial-balance"
-const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
+const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === "trial-balance")!
+const statusOptions = ["all", "generated", "variance", "reviewed", "final"] as const
 
-function parseNumeric(value: string | undefined) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
-}
-
-function formatCurrency(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return `PHP ${amount.toLocaleString("en-PH", {
+function money(value: string | number) {
+	return new Intl.NumberFormat("en-PH", {
+		style: "currency",
+		currency: "PHP",
 		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	})}`
+	}).format(Number(value || 0))
 }
 
-function formatNumber(value: string | number | undefined) {
-	const amount = typeof value === "number" ? value : parseNumeric(value)
-	return amount.toLocaleString("en-PH")
+function statusClass(status: string) {
+	if (status === "final" || status === "reviewed") return "bg-emerald-100 text-emerald-700"
+	if (status === "variance") return "bg-rose-100 text-rose-700"
+	return "bg-amber-100 text-amber-700"
 }
 
-function formatCellValue(value: string | undefined, format: AccountingColumnFormat = "text") {
-	if (!value) return "-"
-	if (format === "currency") return formatCurrency(value)
-	if (format === "number") return formatNumber(value)
-	return value
-}
-
-function getStatusChipClass(status: string) {
-	const normalized = status.trim().toLowerCase()
-
-	if (["active", "paid", "posted", "generated", "completed"].includes(normalized)) {
-		return "bg-primary/10 text-primary"
-	}
-	if (["reviewed", "filed", "exported", "closed"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
-	}
-	if (["voided", "refunded", "failed", "archived"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
-	}
-
-	return "bg-slate-100 text-slate-700"
-}
-
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
+function downloadExport(result: {
+	fileName: string
+	mimeType: string
+	encoding: "utf8" | "base64"
+	content: string
+}) {
+	const bytes =
+		result.encoding === "base64"
+			? Uint8Array.from(atob(result.content), character => character.charCodeAt(0))
+			: result.content
+	const blob = new Blob([bytes], { type: result.mimeType })
+	const url = URL.createObjectURL(blob)
+	const anchor = document.createElement("a")
+	anchor.href = url
+	anchor.download = result.fileName
+	anchor.click()
+	URL.revokeObjectURL(url)
 }
 
 export default function TrialBalancePage() {
-	const { data: session, isPending } = authClient.useSession()
-	const currentRole = extractAppRoleOrDefault(session?.user)
+	const { data: session, isPending: isSessionPending } = authClient.useSession()
+	const role = extractAppRoleOrDefault(session?.user)
+	const canAccess = canAccessAnyCapability(role, [accountingModule.accessCapability])
+	const fiscalYear = String(new Date().getFullYear())
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState("All")
-	const [page, setPage] = useState(1)
-	const [pageSize, setPageSize] = useState(10)
+	const [status, setStatus] = useState<(typeof statusOptions)[number]>("all")
+	const [periodId, setPeriodId] = useState("")
+	const [selectedRunId, setSelectedRunId] = useState<number | null>(null)
+	const [actionError, setActionError] = useState<string | null>(null)
 
-	const visibleRows = useMemo(() => {
-		if (!accountingModule) return []
-		const query = search.trim().toLowerCase()
-		return accountingModule.defaultRows.filter(row => {
-			const matchesSearch =
-				query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			const matchesStatus = statusFilter === "All" || row.status === statusFilter
-			return matchesSearch && matchesStatus
-		})
-	}, [search, statusFilter])
-	const totalPages = Math.max(1, Math.ceil(visibleRows.length / pageSize))
-	const pageRows = useMemo(() => {
-		const start = (page - 1) * pageSize
-		return visibleRows.slice(start, start + pageSize)
-	}, [page, pageSize, visibleRows])
+	const periodsQuery = useGlPeriodsQuery({ fiscalYear }, canAccess)
+	const runsQuery = useTrialBalanceRunsQuery(
+		{
+			search: search.trim() || undefined,
+			fiscalYear,
+			status: status === "all" ? undefined : status,
+		},
+		canAccess
+	)
+	const detailQuery = useTrialBalanceRunQuery(selectedRunId)
+	const generateMutation = useGenerateTrialBalanceMutation()
+	const reviewMutation = useReviewTrialBalanceMutation()
+	const exportMutation = useExportTrialBalanceMutation()
 
+	const periods = periodsQuery.data ?? []
+	const runs = runsQuery.data ?? []
 	useEffect(() => {
-		setPage(1)
-	}, [search, statusFilter])
+		if (!periodId && periods.length > 0) {
+			setPeriodId(
+				String(periods.find(period => period.status === "Open")?.id ?? periods[0]?.id ?? "")
+			)
+		}
+	}, [periodId, periods])
 
-	useEffect(() => {
-		setPage(current => Math.min(current, totalPages))
-	}, [totalPages])
+	const metrics = useMemo(() => {
+		const latest = runs[0]
+		return [
+			{ label: "Generated Runs", value: String(runs.length), icon: File01Icon },
+			{
+				label: "Balanced Runs",
+				value: String(runs.filter(run => run.isBalanced).length),
+				icon: CheckmarkCircle02Icon,
+			},
+			{ label: "Latest Debit", value: money(latest?.totalDebit ?? 0), icon: File01Icon },
+			{
+				label: "Variance Runs",
+				value: String(runs.filter(run => !run.isBalanced).length),
+				icon: CheckmarkCircle02Icon,
+			},
+		]
+	}, [runs])
 
-	const metricValues = useMemo(() => {
-		if (!accountingModule) return []
-		return accountingModule.metrics.slice(0, 4).map(metric => {
-			if (metric.kind === "sum" && metric.field) {
-				const field = metric.field
-				const value = accountingModule.defaultRows.reduce(
-					(total, row) => total + parseNumeric(row[field]),
-					0
-				)
-				return { ...metric, value }
-			}
-
-			if (metric.kind === "status" && metric.statuses) {
-				const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-				const value = accountingModule.defaultRows.filter(row =>
-					allowed.has(row.status.toLowerCase())
-				).length
-				return { ...metric, value }
-			}
-
-			return { ...metric, value: accountingModule.defaultRows.length }
-		})
-	}, [])
-
-	const breadcrumbs = accountingModule
-		? [
-				{ label: "Dashboard", href: "/dashboard" },
-				{ label: "Quanby POS + Accounting", href: "/accounting" },
-				{
-					label: accountingModule.category,
-					href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
-				},
-				{ label: accountingModule.shortTitle },
-			]
-		: []
-
-	if (!accountingModule) {
-		return null
+	async function generateRun() {
+		setActionError(null)
+		try {
+			if (!periodId) throw new Error("Select an accounting period.")
+			const result = await generateMutation.mutateAsync({
+				periodId: Number(periodId),
+				mode: "draft",
+			})
+			setSelectedRunId(result.id)
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to generate trial balance.")
+		}
 	}
 
-	if (isPending) {
+	async function reviewRun(id: number) {
+		setActionError(null)
+		try {
+			await reviewMutation.mutateAsync({ id, annotation: "Reviewed from Trial Balance workspace." })
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to review trial balance.")
+		}
+	}
+
+	async function exportRun(id: number, format: "csv" | "pdf") {
+		setActionError(null)
+		try {
+			const result = await exportMutation.mutateAsync({ id, format, final: false })
+			downloadExport(result)
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to export trial balance.")
+		}
+	}
+
+	const breadcrumbs = [
+		{ label: "Dashboard", href: "/dashboard" },
+		{ label: "Quanby POS + Accounting", href: "/accounting" },
+		{
+			label: accountingModule.category,
+			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
+		},
+		{ label: accountingModule.shortTitle },
+	]
+
+	if (isSessionPending) {
 		return (
 			<PsmsModulePage
 				title={accountingModule.title}
@@ -161,7 +198,7 @@ export default function TrialBalancePage() {
 		)
 	}
 
-	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+	if (!canAccess) {
 		return (
 			<PsmsModulePage
 				title={accountingModule.title}
@@ -178,158 +215,201 @@ export default function TrialBalancePage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description={accountingModule.description}
+			description="Generate a live trial balance from posted General Journal entries."
 			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{accountingModule.category}</Badge>
-					<Badge variant="outline">{accountingModule.defaultRows.length} sample records</Badge>
-				</div>
-			}
+			headerChildren={<Badge variant="default">Live General Ledger Data</Badge>}
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map((metric, index) => (
+					{metrics.map(metric => (
 						<ModuleMetricCard
 							key={metric.label}
 							label={metric.label}
-							value={formatMetricValue(metric.value, metric.format)}
-							icon={
-								<HugeiconsIcon
-									icon={
-										index === 0
-											? File01Icon
-											: index === 1
-												? CheckmarkCircle02Icon
-												: TimeQuarterPassIcon
-									}
-									className="size-5"
-								/>
-							}
+							value={metric.value}
+							icon={<HugeiconsIcon icon={metric.icon} className="size-5" />}
 						/>
 					))}
 				</div>
 
 				<div className="bg-background rounded-lg border p-4">
-					<div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-						<div className="flex flex-wrap gap-2" aria-label="Trial balance status filters">
-							{["All", ...accountingModule.statusTabs.map(tab => tab.value)].map(status => (
-								<Button
-									key={status}
-									type="button"
-									variant={statusFilter === status ? "default" : "outline"}
-									size="sm"
-									onClick={() => setStatusFilter(status)}
-								>
-									{status}
-								</Button>
-							))}
+					<div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+						<div className="flex flex-wrap gap-2">
+							<Select value={periodId} onValueChange={value => setPeriodId(value ?? "")}>
+								<SelectTrigger className="w-60" aria-label="Accounting period">
+									<SelectValue placeholder="Select accounting period" />
+								</SelectTrigger>
+								<SelectContent>
+									{periods.map(period => (
+										<SelectItem key={period.id} value={String(period.id)}>
+											{period.label} · {period.status}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<Button onClick={generateRun} disabled={!periodId || generateMutation.isPending}>
+								Generate Trial Balance
+							</Button>
 						</div>
-						<div className="w-full space-y-2 md:max-w-sm">
-							<label
-								htmlFor="trial-balance-search"
-								className="text-muted-foreground text-xs font-medium"
-							>
-								Search records
-							</label>
+						<div className="flex flex-wrap gap-2">
+							<Select value={status} onValueChange={value => setStatus(value as typeof status)}>
+								<SelectTrigger className="w-40" aria-label="Status filter">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{statusOptions.map(option => (
+										<SelectItem key={option} value={option}>
+											{option === "all" ? "All statuses" : option}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 							<div className="relative">
 								<HugeiconsIcon
 									icon={Search01Icon}
-									className="text-muted-foreground absolute top-2.5 left-3 size-4"
+									className="text-muted-foreground absolute left-3 top-2.5 size-4"
 								/>
 								<Input
-									id="trial-balance-search"
 									value={search}
 									onChange={event => setSearch(event.target.value)}
-									placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
-									className="pl-9"
+									placeholder="Search runs"
+									className="w-60 pl-9"
 								/>
 							</div>
 						</div>
 					</div>
 
-					<div className="mt-5 overflow-x-auto rounded-lg border">
-						<table className="w-full min-w-[880px] text-sm">
-							<thead>
-								<tr className="bg-muted/60 border-b text-left">
-									{accountingModule.columns.map(column => (
-										<th key={column.key} className="px-3 py-2 font-semibold">
-											{column.label}
-										</th>
-									))}
-									<th className="px-3 py-2 font-semibold">Status</th>
-								</tr>
-							</thead>
-							<tbody>
-								{pageRows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										{accountingModule.columns.map(column => (
-											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">
-													{formatCellValue(row[column.key], column.format)}
-												</div>
-												{column.subKey ? (
-													<div className="text-muted-foreground text-xs">
-														{formatCellValue(row[column.subKey])}
-													</div>
-												) : null}
-											</td>
-										))}
-										<td className="px-3 py-3 align-top">
+					{actionError ? <p className="text-destructive mt-3 text-sm">{actionError}</p> : null}
+					<div className="mt-4 overflow-x-auto rounded-lg border">
+						<Table>
+							<TableHeader>
+								<TableRow>
+									<TableHead>Run</TableHead>
+									<TableHead>Period</TableHead>
+									<TableHead className="text-right">Debit</TableHead>
+									<TableHead className="text-right">Credit</TableHead>
+									<TableHead className="text-right">Variance</TableHead>
+									<TableHead>Status</TableHead>
+									<TableHead className="text-right">Actions</TableHead>
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{runs.map(run => (
+									<TableRow key={run.id}>
+										<TableCell>
+											<div className="font-medium">{run.runNo}</div>
+											<div className="text-muted-foreground text-xs">
+												{run.sourceEntryCount} journal entries
+											</div>
+										</TableCell>
+										<TableCell>{run.periodLabel}</TableCell>
+										<TableCell className="text-right tabular-nums">
+											{money(run.totalDebit)}
+										</TableCell>
+										<TableCell className="text-right tabular-nums">
+											{money(run.totalCredit)}
+										</TableCell>
+										<TableCell className="text-right tabular-nums">{money(run.variance)}</TableCell>
+										<TableCell>
 											<span
-												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
+												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${statusClass(run.status)}`}
 											>
-												{row.status}
+												{run.status}
 											</span>
-										</td>
-									</tr>
+										</TableCell>
+										<TableCell>
+											<div className="flex justify-end gap-1">
+												<Button
+													size="icon"
+													variant="ghost"
+													aria-label={`View ${run.runNo}`}
+													onClick={() => setSelectedRunId(run.id)}
+												>
+													<HugeiconsIcon icon={ViewIcon} className="size-4" />
+												</Button>
+												{run.status === "generated" && run.isBalanced ? (
+													<Button size="sm" variant="outline" onClick={() => reviewRun(run.id)}>
+														Review
+													</Button>
+												) : null}
+												<Button
+													size="icon"
+													variant="ghost"
+													aria-label={`Export ${run.runNo} CSV`}
+													onClick={() => exportRun(run.id, "csv")}
+												>
+													<HugeiconsIcon icon={Download04Icon} className="size-4" />
+												</Button>
+											</div>
+										</TableCell>
+									</TableRow>
 								))}
-								{visibleRows.length === 0 ? (
-									<tr>
-										<td
-											className="text-muted-foreground px-3 py-8 text-center"
-											colSpan={accountingModule.columns.length + 1}
-										>
-											No records match the current filters.
-										</td>
-									</tr>
+								{!runsQuery.isLoading && runs.length === 0 ? (
+									<TableRow>
+										<TableCell colSpan={7} className="text-muted-foreground py-10 text-center">
+											No trial balance runs yet. Select a period and generate one.
+										</TableCell>
+									</TableRow>
 								) : null}
-							</tbody>
-						</table>
+							</TableBody>
+						</Table>
 					</div>
-					<ModulePagination
-						page={Math.min(page, totalPages)}
-						totalPages={totalPages}
-						totalItems={visibleRows.length}
-						onPageChange={setPage}
-						pageSize={pageSize}
-						onPageSizeChange={size => {
-							setPageSize(size)
-							setPage(1)
-						}}
-					/>
 				</div>
-
-				{accountingModule.linkedPages.length > 0 ? (
-					<div className="bg-background rounded-lg border p-4">
-						<h3 className="text-sm font-semibold">Linked Pages</h3>
-						<div className="mt-3 grid gap-2 md:grid-cols-2">
-							{accountingModule.linkedPages.map(link => (
-								<Link
-									key={link.href}
-									href={link.href as Route}
-									className="hover:bg-muted/60 rounded-md border p-3 text-sm transition"
-								>
-									<div className="font-medium">{link.label}</div>
-									{link.note ? (
-										<div className="text-muted-foreground mt-1 text-xs">{link.note}</div>
-									) : null}
-								</Link>
-							))}
-						</div>
-					</div>
-				) : null}
 			</div>
+
+			<Dialog open={selectedRunId !== null} onOpenChange={open => !open && setSelectedRunId(null)}>
+				<DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-5xl">
+					<DialogHeader>
+						<DialogTitle>{detailQuery.data?.runNo ?? "Trial Balance"}</DialogTitle>
+						<DialogDescription>
+							Posted account balances and source counts for the selected period.
+						</DialogDescription>
+					</DialogHeader>
+					<div className="max-h-[65vh] overflow-auto rounded-lg border">
+						<Table>
+							<TableHeader>
+								<TableRow>
+									<TableHead>Account</TableHead>
+									<TableHead className="text-right">Beginning</TableHead>
+									<TableHead className="text-right">Period Debit</TableHead>
+									<TableHead className="text-right">Period Credit</TableHead>
+									<TableHead className="text-right">Ending Debit</TableHead>
+									<TableHead className="text-right">Ending Credit</TableHead>
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{detailQuery.data?.lines.map(line => (
+									<TableRow key={line.id}>
+										<TableCell>
+											<div className="font-medium">{line.accountCode}</div>
+											<div className="text-muted-foreground text-xs">{line.accountName}</div>
+										</TableCell>
+										<TableCell className="text-right">{money(line.beginningBalance)}</TableCell>
+										<TableCell className="text-right">{money(line.periodDebit)}</TableCell>
+										<TableCell className="text-right">{money(line.periodCredit)}</TableCell>
+										<TableCell className="text-right">{money(line.endingDebit)}</TableCell>
+										<TableCell className="text-right">{money(line.endingCredit)}</TableCell>
+									</TableRow>
+								))}
+							</TableBody>
+						</Table>
+					</div>
+					<DialogFooter>
+						<Button
+							variant="outline"
+							onClick={() => selectedRunId && exportRun(selectedRunId, "csv")}
+						>
+							Export CSV
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() => selectedRunId && exportRun(selectedRunId, "pdf")}
+						>
+							Export PDF
+						</Button>
+						<Button onClick={() => setSelectedRunId(null)}>Close</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</PsmsModulePage>
 	)
 }

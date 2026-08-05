@@ -1,10 +1,12 @@
 import { Module } from "@nestjs/common"
 
+import { AccountingAuditModule } from "./accounting-audit/accounting-audit.module"
 import { AccountingEngineModule } from "./accounting-engine/accounting-engine.module"
 import { AccountsPayableApModule } from "./accounts-payable-ap/accounts-payable-ap.module"
 import { AccountsReceivableModule } from "./accounts-receivable/accounts-receivable.module"
 import { BiAnalyticsModule } from "./bi-analytics/bi-analytics.module"
 import { BillingCollectionsModule } from "./billing-collections/billing-collections.module"
+import { BirComplianceModule } from "./bir-compliance/bir-compliance.module"
 import { DiscountsModule } from "./discounts/discounts.module"
 import { FinancialStatementsModule } from "./financial-statements/financial-statements.module"
 import { GamStateModule } from "./gam-state/gam-state.module"
@@ -31,9 +33,11 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 @Module({
 	imports: [
 		HealthModule,
+		AccountingAuditModule,
 		AccountingEngineModule,
 		AccountsReceivableModule,
 		BiAnalyticsModule,
+		BirComplianceModule,
 		BillingCollectionsModule,
 		GeneralLedgerModule,
 		LooseleafBooksModule,

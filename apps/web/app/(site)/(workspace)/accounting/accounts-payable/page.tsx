@@ -9,12 +9,16 @@ import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
+	useApproveApSupplierInvoiceMutation,
 	useApPurchaseOrdersQuery,
 	useApSupplierInvoicesQuery,
 	useApVouchersQuery,
+	useCancelApSupplierInvoiceMutation,
 	useCreateApPurchaseOrderMutation,
 	useCreateApSupplierInvoiceMutation,
 	useCreateApVoucherMutation,
+	usePostApSupplierInvoiceMutation,
+	useReverseApVoucherMutation,
 } from "@/features/accounts-payable/api/use-accounts-payable-ap"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
@@ -109,6 +113,10 @@ export default function AccountsPayablePage() {
 	const createPo = useCreateApPurchaseOrderMutation()
 	const createInvoice = useCreateApSupplierInvoiceMutation()
 	const createVoucher = useCreateApVoucherMutation()
+	const approveInvoice = useApproveApSupplierInvoiceMutation()
+	const postInvoice = usePostApSupplierInvoiceMutation()
+	const cancelInvoice = useCancelApSupplierInvoiceMutation()
+	const reverseVoucher = useReverseApVoucherMutation()
 
 	useEffect(() => {
 		const requestedTab = searchParams.get("tab")
@@ -177,7 +185,7 @@ export default function AccountsPayablePage() {
 		}
 	}
 
-	async function handleCreateInvoice(options: { autoPost: boolean; approveDiscrepancy: boolean }) {
+	async function handleCreateInvoice(options: { approveDiscrepancy: boolean }) {
 		setFormError(null)
 		if (!invForm.invoiceNo.trim()) {
 			setFormError("Supplier invoice number is required.")
@@ -190,7 +198,6 @@ export default function AccountsPayablePage() {
 				purchaseOrderId: invForm.purchaseOrderId.trim()
 					? Number(invForm.purchaseOrderId)
 					: undefined,
-				autoPost: options.autoPost,
 				approveDiscrepancy: options.approveDiscrepancy,
 				lines: [
 					{
@@ -246,6 +253,27 @@ export default function AccountsPayablePage() {
 			setVoucherForm(EMPTY_VOUCHER)
 		} catch (error) {
 			setFormError(error instanceof Error ? error.message : "Failed to create voucher.")
+		}
+	}
+
+	async function handleInvoiceAction(action: "approve" | "post" | "reverse", id: number) {
+		setFormError(null)
+		try {
+			if (action === "approve") await approveInvoice.mutateAsync({ id })
+			else if (action === "post") await postInvoice.mutateAsync({ id })
+			else
+				await cancelInvoice.mutateAsync({ id, reason: "Controlled reversal from Accounts Payable" })
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Purchase invoice action failed.")
+		}
+	}
+
+	async function handleReverseVoucher(id: number) {
+		setFormError(null)
+		try {
+			await reverseVoucher.mutateAsync({ id, reason: "Controlled voucher reversal" })
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Voucher reversal failed.")
 		}
 	}
 
@@ -340,7 +368,7 @@ export default function AccountsPayablePage() {
 					<div className="mt-4 overflow-x-auto">
 						{activeTab === "purchase-orders" ? (
 							<div className="space-y-5">
-								<table className="w-full min-w-5xl text-sm">
+								<table className="min-w-5xl w-full text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">PO No.</th>
@@ -393,7 +421,7 @@ export default function AccountsPayablePage() {
 
 						{activeTab === "invoices" ? (
 							<div className="space-y-5">
-								<table className="w-full min-w-6xl text-sm">
+								<table className="min-w-6xl w-full text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Invoice No.</th>
@@ -403,6 +431,7 @@ export default function AccountsPayablePage() {
 											<th className="px-3 py-2 font-semibold">Discrepancy</th>
 											<th className="px-3 py-2 font-semibold">Approval</th>
 											<th className="px-3 py-2 font-semibold">Posting</th>
+											<th className="px-3 py-2 font-semibold">Actions</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -438,11 +467,45 @@ export default function AccountsPayablePage() {
 														{inv.postingStatus}
 													</span>
 												</td>
+												<td className="px-3 py-3 align-top">
+													<div className="flex flex-wrap gap-1">
+														{inv.approvalStatus === "pending" ? (
+															<Button
+																type="button"
+																size="sm"
+																variant="outline"
+																onClick={() => handleInvoiceAction("approve", inv.id)}
+															>
+																Approve
+															</Button>
+														) : null}
+														{inv.approvalStatus === "approved" &&
+														inv.postingStatus === "unposted" ? (
+															<Button
+																type="button"
+																size="sm"
+																onClick={() => handleInvoiceAction("post", inv.id)}
+															>
+																Post
+															</Button>
+														) : null}
+														{inv.postingStatus === "posted" && Number(inv.amountPaid) === 0 ? (
+															<Button
+																type="button"
+																size="sm"
+																variant="destructive"
+																onClick={() => handleInvoiceAction("reverse", inv.id)}
+															>
+																Reverse
+															</Button>
+														) : null}
+													</div>
+												</td>
 											</tr>
 										))}
 										{invoices.length === 0 ? (
 											<tr>
-												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>
+												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={8}>
 													No purchase invoices yet.
 												</td>
 											</tr>
@@ -455,7 +518,7 @@ export default function AccountsPayablePage() {
 
 						{activeTab === "vouchers" ? (
 							<div className="space-y-5">
-								<table className="w-full min-w-5xl text-sm">
+								<table className="min-w-5xl w-full text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Voucher No.</th>
@@ -464,6 +527,7 @@ export default function AccountsPayablePage() {
 											<th className="px-3 py-2 font-semibold">Amount</th>
 											<th className="px-3 py-2 font-semibold">Payment Journal</th>
 											<th className="px-3 py-2 font-semibold">Status</th>
+											<th className="px-3 py-2 font-semibold">Actions</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -481,11 +545,23 @@ export default function AccountsPayablePage() {
 														{v.status}
 													</span>
 												</td>
+												<td className="px-3 py-3 align-top">
+													{v.status === "paid" ? (
+														<Button
+															type="button"
+															size="sm"
+															variant="destructive"
+															onClick={() => handleReverseVoucher(v.id)}
+														>
+															Reverse
+														</Button>
+													) : null}
+												</td>
 											</tr>
 										))}
 										{vouchers.length === 0 ? (
 											<tr>
-												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>
 													No vouchers yet.
 												</td>
 											</tr>
@@ -591,7 +667,7 @@ export default function AccountsPayablePage() {
 						<div className="mt-3 flex flex-wrap gap-2">
 							<Button
 								type="button"
-								onClick={() => handleCreateInvoice({ autoPost: false, approveDiscrepancy: false })}
+								onClick={() => handleCreateInvoice({ approveDiscrepancy: false })}
 								disabled={createInvoice.isPending}
 							>
 								Create Purchase Invoice
@@ -599,15 +675,7 @@ export default function AccountsPayablePage() {
 							<Button
 								type="button"
 								variant="outline"
-								onClick={() => handleCreateInvoice({ autoPost: true, approveDiscrepancy: false })}
-								disabled={createInvoice.isPending}
-							>
-								Create &amp; Post Invoice
-							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => handleCreateInvoice({ autoPost: false, approveDiscrepancy: true })}
+								onClick={() => handleCreateInvoice({ approveDiscrepancy: true })}
 								disabled={createInvoice.isPending}
 							>
 								Create With Discrepancy Override

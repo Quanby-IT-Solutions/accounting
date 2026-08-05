@@ -8,7 +8,6 @@ import {
 	ApPurchaseOrderSchema,
 	ApSupplierInvoiceIdSchema,
 	ApSupplierInvoiceSchema,
-	ApVoucherIdSchema,
 	ApVoucherSchema,
 	CancelSupplierInvoiceSchema,
 	CreateApPurchaseOrderSchema,
@@ -28,33 +27,63 @@ const AP_TAG = "Accounts Payable"
 export const accountsPayableContract = {
 	// Purchase orders
 	listPurchaseOrders: oc
-		.route({ method: "GET", path: "/ap/purchase-orders", summary: "List AP purchase orders", tags: [AP_TAG] })
+		.route({
+			method: "GET",
+			path: "/ap/purchase-orders",
+			summary: "List AP purchase orders",
+			tags: [AP_TAG],
+		})
 		.input(ListApPurchaseOrdersSchema.optional())
 		.output(z.array(ApPurchaseOrderSchema)),
 
 	getPurchaseOrder: oc
-		.route({ method: "GET", path: "/ap/purchase-orders/{id}", summary: "Get AP purchase order", tags: [AP_TAG] })
+		.route({
+			method: "GET",
+			path: "/ap/purchase-orders/{id}",
+			summary: "Get AP purchase order",
+			tags: [AP_TAG],
+		})
 		.input(ApPurchaseOrderIdSchema)
 		.output(ApPurchaseOrderSchema),
 
 	createPurchaseOrder: oc
-		.route({ method: "POST", path: "/ap/purchase-orders", summary: "Create a purchase order", tags: [AP_TAG] })
+		.route({
+			method: "POST",
+			path: "/ap/purchase-orders",
+			summary: "Create a purchase order",
+			tags: [AP_TAG],
+		})
 		.input(CreateApPurchaseOrderSchema)
 		.output(ApPurchaseOrderSchema),
 
 	approvePurchaseOrder: oc
-		.route({ method: "POST", path: "/ap/purchase-orders/{id}/approve", summary: "Approve a purchase order", tags: [AP_TAG] })
+		.route({
+			method: "POST",
+			path: "/ap/purchase-orders/{id}/approve",
+			summary: "Approve a purchase order",
+			tags: [AP_TAG],
+		})
 		.input(ApprovePurchaseOrderSchema)
 		.output(ApPurchaseOrderSchema),
 
 	// Supplier invoices
 	listInvoices: oc
-		.route({ method: "GET", path: "/ap/supplier-invoices", summary: "List supplier invoices", tags: [AP_TAG] })
+		.route({
+			method: "GET",
+			path: "/ap/supplier-invoices",
+			summary: "List supplier invoices",
+			tags: [AP_TAG],
+		})
 		.input(ListApSupplierInvoicesSchema.optional())
 		.output(z.array(ApSupplierInvoiceSchema)),
 
 	getInvoice: oc
-		.route({ method: "GET", path: "/ap/supplier-invoices/{id}", summary: "Get supplier invoice", tags: [AP_TAG] })
+		.route({
+			method: "GET",
+			path: "/ap/supplier-invoices/{id}",
+			summary: "Get supplier invoice",
+			tags: [AP_TAG],
+		})
 		.input(ApSupplierInvoiceIdSchema)
 		.output(ApSupplierInvoiceSchema),
 
@@ -69,12 +98,22 @@ export const accountsPayableContract = {
 		.output(ApSupplierInvoiceSchema),
 
 	approveInvoice: oc
-		.route({ method: "POST", path: "/ap/supplier-invoices/{id}/approve", summary: "Approve a supplier invoice", tags: [AP_TAG] })
+		.route({
+			method: "POST",
+			path: "/ap/supplier-invoices/{id}/approve",
+			summary: "Approve a supplier invoice",
+			tags: [AP_TAG],
+		})
 		.input(ApproveSupplierInvoiceSchema)
 		.output(ApSupplierInvoiceSchema),
 
 	disputeInvoice: oc
-		.route({ method: "POST", path: "/ap/supplier-invoices/{id}/dispute", summary: "Dispute a supplier invoice", tags: [AP_TAG] })
+		.route({
+			method: "POST",
+			path: "/ap/supplier-invoices/{id}/dispute",
+			summary: "Dispute a supplier invoice",
+			tags: [AP_TAG],
+		})
 		.input(DisputeSupplierInvoiceSchema)
 		.output(ApSupplierInvoiceSchema),
 
@@ -100,7 +139,12 @@ export const accountsPayableContract = {
 
 	// Vouchers / payments
 	listVouchers: oc
-		.route({ method: "GET", path: "/ap/vouchers", summary: "List disbursement vouchers", tags: [AP_TAG] })
+		.route({
+			method: "GET",
+			path: "/ap/vouchers",
+			summary: "List disbursement vouchers",
+			tags: [AP_TAG],
+		})
 		.input(ListApVouchersSchema.optional())
 		.output(z.array(ApVoucherSchema)),
 
@@ -108,7 +152,8 @@ export const accountsPayableContract = {
 		.route({
 			method: "POST",
 			path: "/ap/vouchers",
-			summary: "Create a disbursement voucher from an approved invoice (optional immediate payment)",
+			summary:
+				"Create a disbursement voucher from an approved invoice (optional immediate payment)",
 			tags: [AP_TAG],
 		})
 		.input(CreateApVoucherSchema)
@@ -125,7 +170,12 @@ export const accountsPayableContract = {
 		.output(ApVoucherSchema),
 
 	reverseVoucher: oc
-		.route({ method: "POST", path: "/ap/vouchers/{id}/reverse", summary: "Reverse a voucher payment", tags: [AP_TAG] })
+		.route({
+			method: "POST",
+			path: "/ap/vouchers/{id}/reverse",
+			summary: "Reverse a voucher payment",
+			tags: [AP_TAG],
+		})
 		.input(ReverseApVoucherSchema)
 		.output(ApVoucherSchema),
 } as const

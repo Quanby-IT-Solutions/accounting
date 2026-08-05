@@ -12,16 +12,16 @@ export class FinancialStatementsController {
 	constructor(private readonly service: FinancialStatementsService) {}
 
 	@Implement(v1.financialStatements.list)
-	async list() {
+	async list(@Session() session: UserSession) {
 		return implement(v1.financialStatements.list).handler(async ({ input }) =>
-			this.service.list(input ?? {})
+			this.service.list(input ?? {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.financialStatements.get)
-	async get() {
+	async get(@Session() session: UserSession) {
 		return implement(v1.financialStatements.get).handler(async ({ input }) =>
-			this.service.get(input.id)
+			this.service.get(input.id, session.user.id)
 		)
 	}
 

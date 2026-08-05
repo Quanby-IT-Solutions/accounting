@@ -37,19 +37,30 @@ test.beforeEach(async ({ page }) => {
 	})
 })
 
-test("login page shows form fields, version text, and quick-login card", async ({ page }) => {
+test("login page opens the demo account chooser from the quick-access control", async ({
+	page,
+}) => {
 	await expect(page.getByLabel(/email/i)).toBeVisible()
 	await expect(page.getByLabel(/password/i).first()).toBeVisible()
 	await expect(page.getByRole("button", { name: /sign in|log in|login/i })).toBeVisible()
-	await page.locator("summary").filter({ hasText: "Demo access" }).first().click()
-	await expect(page.getByRole("button", { name: /Super Administrator/i })).toBeVisible()
-	// Single centered form – no split panel or carousel
-	await expect(page.getByText("carousel", { exact: false })).toHaveCount(0)
+	await page.getByRole("button", { name: "Open demo accounts" }).click()
+
+	const dialog = page.getByRole("dialog", { name: "Choose a demo workspace" })
+	await expect(dialog).toBeVisible()
+	await expect(dialog.getByRole("button", { name: /Complete demo/i })).toBeVisible()
+	await expect(dialog.getByRole("button", { name: /Setup demo/i })).toBeVisible()
+	await expect(dialog.getByRole("button", { name: /Chrisma setup/i })).toBeVisible()
+
+	await page.keyboard.press("Escape")
+	await expect(dialog).toBeHidden()
 })
 
 test("quick login as Super Administrator redirects to setup or dashboard", async ({ page }) => {
-	await page.locator("summary").filter({ hasText: "Demo access" }).first().click()
-	await page.getByRole("button", { name: /Super Administrator/i }).click()
+	await page.getByRole("button", { name: "Open demo accounts" }).click()
+	await page
+		.getByRole("dialog", { name: "Choose a demo workspace" })
+		.getByRole("button", { name: /Complete demo/i })
+		.click()
 	await page.waitForURL(url => /\/dashboard$|\/accounting\/company-profile$/.test(url.pathname), {
 		timeout: 15_000,
 	})

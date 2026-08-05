@@ -23,6 +23,7 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
+import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 
 import { Bir1702RtFormModal } from "./1702-rt-form-modal"
 import {
@@ -49,6 +50,7 @@ type Record = {
 
 export function Bir1702RtWorkspace() {
 	const meta = getBirFormCatalogEntry("1702-rt")
+	const { persistDraft } = useBirFormWorkspace("1702-RT")
 	const [form, setForm] = useState(() => createBlankBir1702RtForm())
 	const [records, setRecords] = useState<Record[]>([
 		{
@@ -127,6 +129,9 @@ export function Bir1702RtWorkspace() {
 			return
 		}
 		const data = structuredClone(form)
+		const formNo = editingId
+			? (records.find(record => record.id === editingId)?.formNo ?? editingId.toUpperCase())
+			: `BIR-1702-RT-${form.yearEndedYear}-${String(records.length + 1).padStart(4, "0")}`
 		if (editingId) {
 			setRecords(current =>
 				current.map(record =>
@@ -135,13 +140,18 @@ export function Bir1702RtWorkspace() {
 			)
 			toast.success("BIR Form 1702-RT draft updated.")
 		} else {
-			const formNo = `BIR-1702-RT-${form.yearEndedYear}-${String(records.length + 1).padStart(4, "0")}`
 			setRecords(current => [
 				...current,
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 			])
 			toast.success("BIR Form 1702-RT draft saved.")
 		}
+		void persistDraft({
+			formNumber: formNo,
+			filingYear: Number(form.yearEndedYear),
+			formData: data as unknown as { [key: string]: unknown },
+			templatePath: BIR_1702_RT_TEMPLATE_URL,
+		})
 		setOpen(false)
 	}
 

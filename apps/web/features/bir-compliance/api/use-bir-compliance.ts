@@ -1,0 +1,90 @@
+"use client"
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { orpc } from "@/services/orpc/client"
+import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+
+export type BirReport = V1Outputs["birReports"]["list"][number]
+export type BirReportDetail = V1Outputs["birReports"]["get"]
+export type BirFormRecord = V1Outputs["birForms"]["list"][number]
+
+export function useBirReportsQuery(input?: V1Inputs["birReports"]["list"], enabled = true) {
+	return useQuery(
+		orpc.birReports.list.queryOptions({ input: input ?? {}, enabled, staleTime: 30_000 })
+	)
+}
+
+export function useBirReportQuery(id: number | null) {
+	return useQuery(
+		orpc.birReports.get.queryOptions({ input: { id: id ?? 0 }, enabled: Boolean(id) })
+	)
+}
+
+export function useGenerateBirReportMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.birReports.generate.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birReports.key() }),
+		})
+	)
+}
+
+export function useSetBirReportStatusMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.birReports.setStatus.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birReports.key() }),
+		})
+	)
+}
+
+export function useReviewBirReportMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.birReports.review.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birReports.key() }),
+		})
+	)
+}
+
+export function useFinalizeBirReportMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.birReports.finalize.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birReports.key() }),
+		})
+	)
+}
+
+export function useExportBirReportMutation() {
+	return useMutation(orpc.birReports.export.mutationOptions())
+}
+
+export function useBirFormsQuery(input?: V1Inputs["birForms"]["list"], enabled = true) {
+	return useQuery(
+		orpc.birForms.list.queryOptions({ input: input ?? {}, enabled, staleTime: 30_000 })
+	)
+}
+
+export function useSaveBirFormMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.birForms.save.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birForms.key() }),
+		})
+	)
+}
+
+export function usePrefillBirFormMutation() {
+	return useMutation(orpc.birForms.prefill.mutationOptions())
+}
+
+export function useSetBirFormStatusMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.birForms.setStatus.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birForms.key() }),
+		})
+	)
+}

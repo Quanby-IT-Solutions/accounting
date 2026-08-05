@@ -12,37 +12,37 @@ export class GeneralLedgerController {
 	constructor(private readonly service: GeneralLedgerService) {}
 
 	@Implement(v1.glChartAccounts.list)
-	async listChartAccounts() {
+	async listChartAccounts(@Session() session: UserSession) {
 		return implement(v1.glChartAccounts.list).handler(async ({ input }) =>
-			this.service.listChartAccounts(input ?? {})
+			this.service.listChartAccounts(input ?? {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.glChartAccounts.create)
-	async createChartAccount() {
+	async createChartAccount(@Session() session: UserSession) {
 		return implement(v1.glChartAccounts.create).handler(async ({ input }) =>
-			this.service.createChartAccount(input)
+			this.service.createChartAccount(input, (session.user as { role?: string }).role)
 		)
 	}
 
 	@Implement(v1.glChartAccounts.update)
-	async updateChartAccount() {
+	async updateChartAccount(@Session() session: UserSession) {
 		return implement(v1.glChartAccounts.update).handler(async ({ input }) =>
-			this.service.updateChartAccount(input)
+			this.service.updateChartAccount(input, (session.user as { role?: string }).role)
 		)
 	}
 
 	@Implement(v1.glChartAccounts.deactivate)
-	async deactivateChartAccount() {
+	async deactivateChartAccount(@Session() session: UserSession) {
 		return implement(v1.glChartAccounts.deactivate).handler(async ({ input }) =>
-			this.service.deactivateChartAccount(input.id)
+			this.service.deactivateChartAccount(input.id, (session.user as { role?: string }).role)
 		)
 	}
 
 	@Implement(v1.glJournalEntries.list)
-	async listJournalEntries() {
+	async listJournalEntries(@Session() session: UserSession) {
 		return implement(v1.glJournalEntries.list).handler(async ({ input }) =>
-			this.service.listJournalEntries(input ?? {})
+			this.service.listJournalEntries(input ?? {}, session.user.id)
 		)
 	}
 
@@ -53,70 +53,70 @@ export class GeneralLedgerController {
 	) {
 		const actorRole = (session.user as { role?: string }).role
 		return implement(v1.glJournalEntries.create).handler(async ({ input }) =>
-			this.service.createJournalEntry({ ...input, createdById: input.createdById ?? session.user.id }, actorRole)
+			this.service.createJournalEntry({ ...input, createdById: session.user.id }, actorRole)
 		)
 	}
 
 	@Implement(v1.glJournalEntries.update)
-	async updateJournalEntry() {
+	async updateJournalEntry(@Session() session: UserSession) {
 		return implement(v1.glJournalEntries.update).handler(async ({ input }) =>
-			this.service.updateJournalEntry(input)
+			this.service.updateJournalEntry({ ...input, updatedById: session.user.id }, session.user.id)
 		)
 	}
 
 	@Implement(v1.glJournalEntries.post)
-	async postJournalEntry() {
+	async postJournalEntry(@Session() session: UserSession) {
 		return implement(v1.glJournalEntries.post).handler(async ({ input }) =>
-			this.service.postJournalEntry(input.id, input.updatedById)
+			this.service.postJournalEntry(input.id, session.user.id)
 		)
 	}
 
 	@Implement(v1.glJournalEntries.reverse)
-	async reverseJournalEntry() {
+	async reverseJournalEntry(@Session() session: UserSession) {
 		return implement(v1.glJournalEntries.reverse).handler(async ({ input }) =>
-			this.service.reverseJournalEntry(input.id, input.reason, input.reversedById)
+			this.service.reverseJournalEntry(input.id, input.reason, session.user.id)
 		)
 	}
 
 	@Implement(v1.glJournalEntries.review)
-	async reviewJournalEntry() {
+	async reviewJournalEntry(@Session() session: UserSession) {
 		return implement(v1.glJournalEntries.review).handler(async ({ input }) =>
-			this.service.reviewJournalEntry(input.id, input.reviewedById)
+			this.service.reviewJournalEntry(input.id, session.user.id)
 		)
 	}
 
 	@Implement(v1.glJournalEntries.delete)
-	async deleteJournalEntry() {
+	async deleteJournalEntry(@Session() session: UserSession) {
 		return implement(v1.glJournalEntries.delete).handler(async ({ input }) =>
-			this.service.deleteJournalEntry(input.id)
+			this.service.deleteJournalEntry(input.id, session.user.id)
 		)
 	}
 
 	@Implement(v1.glPeriods.list)
-	async listPeriods() {
+	async listPeriods(@Session() session: UserSession) {
 		return implement(v1.glPeriods.list).handler(async ({ input }) =>
-			this.service.listPeriods(input ?? {})
+			this.service.listPeriods(input ?? {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.glPeriods.create)
-	async createPeriod() {
+	async createPeriod(@Session() session: UserSession) {
 		return implement(v1.glPeriods.create).handler(async ({ input }) =>
-			this.service.createPeriod(input)
+			this.service.createPeriod(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.glPeriods.open)
-	async openPeriod() {
+	async openPeriod(@Session() session: UserSession) {
 		return implement(v1.glPeriods.open).handler(async ({ input }) =>
-			this.service.openPeriod(input.id)
+			this.service.openPeriod(input.id, session.user.id)
 		)
 	}
 
 	@Implement(v1.glPeriods.close)
-	async closePeriod() {
+	async closePeriod(@Session() session: UserSession) {
 		return implement(v1.glPeriods.close).handler(async ({ input }) =>
-			this.service.closePeriod(input.id, input.updatedById)
+			this.service.closePeriod(input.id, session.user.id)
 		)
 	}
 
@@ -128,44 +128,44 @@ export class GeneralLedgerController {
 	}
 
 	@Implement(v1.glCurrencies.create)
-	async createCurrency() {
+	async createCurrency(@Session() session: UserSession) {
 		return implement(v1.glCurrencies.create).handler(async ({ input }) =>
-			this.service.createCurrency(input)
+			this.service.createCurrency(input, (session.user as { role?: string }).role)
 		)
 	}
 
 	@Implement(v1.glCurrencies.update)
-	async updateCurrency() {
+	async updateCurrency(@Session() session: UserSession) {
 		return implement(v1.glCurrencies.update).handler(async ({ input }) =>
-			this.service.updateCurrency(input)
+			this.service.updateCurrency(input, (session.user as { role?: string }).role)
 		)
 	}
 
 	@Implement(v1.glCurrencies.delete)
-	async deleteCurrency() {
+	async deleteCurrency(@Session() session: UserSession) {
 		return implement(v1.glCurrencies.delete).handler(async ({ input }) =>
-			this.service.deleteCurrency(input.currencyCode)
+			this.service.deleteCurrency(input.currencyCode, (session.user as { role?: string }).role)
 		)
 	}
 
 	@Implement(v1.glAccountBalances.trend)
-	async listAccountBalanceTrend() {
+	async listAccountBalanceTrend(@Session() session: UserSession) {
 		return implement(v1.glAccountBalances.trend).handler(async ({ input }) =>
-			this.service.getAccountBalanceTrend(input ?? {})
+			this.service.getAccountBalanceTrend(input ?? {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.glAccountBalances.ledger)
-	async getAccountLedger() {
+	async getAccountLedger(@Session() session: UserSession) {
 		return implement(v1.glAccountBalances.ledger).handler(async ({ input }) =>
-			this.service.getAccountLedger(input)
+			this.service.getAccountLedger(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.glLedger.export)
-	async exportLedger() {
+	async exportLedger(@Session() session: UserSession) {
 		return implement(v1.glLedger.export).handler(async ({ input }) =>
-			this.service.exportLedger(input)
+			this.service.exportLedger(input, session.user.id)
 		)
 	}
 }

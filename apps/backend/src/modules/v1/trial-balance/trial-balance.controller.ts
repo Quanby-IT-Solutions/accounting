@@ -12,16 +12,16 @@ export class TrialBalanceController {
 	constructor(private readonly service: TrialBalanceService) {}
 
 	@Implement(v1.trialBalance.list)
-	async list() {
+	async list(@Session() session: UserSession) {
 		return implement(v1.trialBalance.list).handler(async ({ input }) =>
-			this.service.list(input ?? {})
+			this.service.list(input ?? {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.trialBalance.get)
-	async get() {
+	async get(@Session() session: UserSession) {
 		return implement(v1.trialBalance.get).handler(async ({ input }) =>
-			this.service.get(input.id)
+			this.service.get(input.id, session.user.id)
 		)
 	}
 

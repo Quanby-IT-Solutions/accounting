@@ -72,13 +72,16 @@ const SIDEBAR_BOOKS = BOOKS.filter(book => book.path !== "/accounting/source-doc
 
 async function loginAsSuperAdministrator(page: Page) {
 	await page.goto("/login")
-	await page.locator("summary").filter({ hasText: "Demo access" }).first().click()
+	await page.getByRole("button", { name: "Open demo accounts" }).click()
 	await Promise.all([
 		page.waitForURL(url => !url.pathname.endsWith("/login"), {
 			timeout: 30_000,
 			waitUntil: "domcontentloaded",
 		}),
-		page.getByRole("button", { name: /complete demo|Super Administrator/i }).click(),
+		page
+			.getByRole("dialog", { name: "Choose a demo workspace" })
+			.getByRole("button", { name: /complete demo/i })
+			.click(),
 	])
 }
 

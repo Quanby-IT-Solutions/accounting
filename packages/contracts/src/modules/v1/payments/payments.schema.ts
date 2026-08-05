@@ -41,6 +41,9 @@ export const PaymentSchema = z.object({
 	branchId: z.number().int().positive(),
 	reconciliationStatus: ReconciliationStatusSchema,
 	status: PaymentPostingStatusSchema,
+	canonicalJournalEntryId: z.number().int().positive().nullable(),
+	batchNo: z.string().nullable(),
+	bookRecordIds: z.array(z.number().int().positive()),
 	notes: z.string().nullable(),
 	createdAt: DateTimeStringSchema,
 })

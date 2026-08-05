@@ -9,7 +9,14 @@ export const ApPurchaseOrderStatusSchema = z.enum(apPurchaseOrderStatuses)
 export const apInvoiceApprovals = ["pending", "approved", "disputed", "cancelled"] as const
 export const ApInvoiceApprovalSchema = z.enum(apInvoiceApprovals)
 
-export const apInvoiceDiscrepancies = ["none", "quantity", "price", "tax", "missing_receipt", "duplicate"] as const
+export const apInvoiceDiscrepancies = [
+	"none",
+	"quantity",
+	"price",
+	"tax",
+	"missing_receipt",
+	"duplicate",
+] as const
 export const ApInvoiceDiscrepancySchema = z.enum(apInvoiceDiscrepancies)
 
 export const apPostingStatuses = ["unposted", "posted", "reversed"] as const
@@ -32,6 +39,7 @@ export const ApLineSchema = z.object({
 
 export const ApPurchaseOrderSchema = z.object({
 	id: z.number().int().positive(),
+	branchId: z.number().int().positive().nullable(),
 	poNo: z.string(),
 	supplierId: z.number().int().positive().nullable(),
 	supplierName: z.string().nullable(),
@@ -81,6 +89,7 @@ export const ListApPurchaseOrdersSchema = z.object({
 
 export const ApSupplierInvoiceSchema = z.object({
 	id: z.number().int().positive(),
+	branchId: z.number().int().positive().nullable(),
 	invoiceNo: z.string(),
 	supplierId: z.number().int().positive().nullable(),
 	supplierName: z.string().nullable(),
@@ -101,6 +110,9 @@ export const ApSupplierInvoiceSchema = z.object({
 	postingStatus: ApPostingStatusSchema,
 	journalEntryId: z.number().int().positive().nullable(),
 	journalEntryRef: z.string().nullable(),
+	canonicalJournalEntryId: z.number().int().positive().nullable(),
+	batchNo: z.string().nullable(),
+	bookRecordIds: z.array(z.number().int().positive()),
 	notes: z.string().nullable(),
 	lineCount: z.number().int(),
 	lines: z.array(ApLineSchema),
@@ -159,6 +171,7 @@ export const ListApSupplierInvoicesSchema = z.object({
 
 export const ApVoucherSchema = z.object({
 	id: z.number().int().positive(),
+	branchId: z.number().int().positive().nullable(),
 	voucherNo: z.string(),
 	supplierInvoiceId: z.number().int().positive(),
 	supplierInvoiceNo: z.string(),
@@ -169,6 +182,9 @@ export const ApVoucherSchema = z.object({
 	paymentReference: z.string().nullable(),
 	voucherJournalRef: z.string().nullable(),
 	paymentJournalRef: z.string().nullable(),
+	canonicalJournalEntryId: z.number().int().positive().nullable(),
+	batchNo: z.string().nullable(),
+	bookRecordIds: z.array(z.number().int().positive()),
 	paidAt: DateTimeStringSchema.nullable(),
 	notes: z.string().nullable(),
 	createdAt: DateTimeStringSchema,

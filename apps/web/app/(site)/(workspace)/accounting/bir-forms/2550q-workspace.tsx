@@ -23,6 +23,7 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
+import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 
 import { Bir2550QFormModal } from "./2550q-form-modal"
 import {
@@ -49,6 +50,7 @@ type Record = {
 
 export function Bir2550QWorkspace() {
 	const meta = getBirFormCatalogEntry("2550q")
+	const { persistDraft, prefillMutation, persistedRecords } = useBirFormWorkspace("2550Q")
 	const [form, setForm] = useState(() => createBlankBir2550QForm())
 	const [records, setRecords] = useState<Record[]>([
 		{
@@ -108,10 +110,17 @@ export function Bir2550QWorkspace() {
 	}, [form, open, template])
 
 	function createForm() {
-		setForm(createBlankBir2550QForm())
+		const blank = createBlankBir2550QForm()
+		setForm(blank)
 		setEditingId(null)
 		setPreview(BIR_2550Q_TEMPLATE_URL)
 		setOpen(true)
+		void prefillMutation
+			.mutateAsync({ formType: "2550Q", periodStart: blank.periodFrom, periodEnd: blank.periodTo })
+			.then(result => {
+				if (result.supported) setForm(current => ({ ...current, ...result.formData }))
+			})
+			.catch(() => undefined)
 	}
 
 	function editForm(record: Record) {
@@ -127,6 +136,10 @@ export function Bir2550QWorkspace() {
 			return
 		}
 		const data = structuredClone(form)
+		const quarter = ["first", "second", "third", "fourth"].indexOf(form.quarter) + 1
+		const formNo = editingId
+			? (records.find(record => record.id === editingId)?.formNo ?? editingId.toUpperCase())
+			: `BIR-2550Q-${form.yearEndedYear}-Q${quarter}-${String(records.length + 1).padStart(4, "0")}`
 		if (editingId) {
 			setRecords(current =>
 				current.map(record =>
@@ -135,14 +148,20 @@ export function Bir2550QWorkspace() {
 			)
 			toast.success("BIR Form 2550Q draft updated.")
 		} else {
-			const quarter = ["first", "second", "third", "fourth"].indexOf(form.quarter) + 1
-			const formNo = `BIR-2550Q-${form.yearEndedYear}-Q${quarter}-${String(records.length + 1).padStart(4, "0")}`
 			setRecords(current => [
 				...current,
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 			])
 			toast.success("BIR Form 2550Q draft saved.")
 		}
+		void persistDraft({
+			formNumber: formNo,
+			filingYear: Number(form.yearEndedYear),
+			periodStart: form.periodFrom,
+			periodEnd: form.periodTo,
+			formData: data as unknown as { [key: string]: unknown },
+			templatePath: BIR_2550Q_TEMPLATE_URL,
+		})
 		setOpen(false)
 	}
 
@@ -193,6 +212,7 @@ export function Bir2550QWorkspace() {
 				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge>2-page PDF template</Badge>
 					<Badge variant="outline">{records.length} records</Badge>
+					<Badge variant="outline">{persistedRecords.length} persisted</Badge>
 					<Button type="button" onClick={createForm}>
 						Create BIR Form 2550Q
 					</Button>

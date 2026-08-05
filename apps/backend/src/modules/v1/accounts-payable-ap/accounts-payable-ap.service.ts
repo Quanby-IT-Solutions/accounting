@@ -10,16 +10,15 @@ import {
 	apVouchers,
 	auditLogs,
 	chartOfAccounts,
-	companies,
-	generalLedgerPostings,
-	journalEntries,
-	journalEntryLines,
+	glJournalEntries,
+	journalBatches,
 	looseleafSourceDocuments,
 	suppliers,
 	users,
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 
 type PoOutput = V1Outputs["accountsPayable"]["listPurchaseOrders"][number]
 type InvoiceOutput = V1Outputs["accountsPayable"]["listInvoices"][number]
@@ -69,12 +68,18 @@ export class AccountsPayableService {
 	private readonly db = createDBClient()
 	private readonly poTolerance = Number(process.env.AP_PO_TOLERANCE ?? DEFAULT_PO_TOLERANCE)
 
+	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+
 	// ── Purchase orders ────────────────────────────────────────────────────────
 
 	async listPurchaseOrders(
-		input: NonNullable<V1Inputs["accountsPayable"]["listPurchaseOrders"]>
+		input: NonNullable<V1Inputs["accountsPayable"]["listPurchaseOrders"]>,
+		actorId: string
 	): Promise<PoOutput[]> {
+		const workspace = await this.resolveUserWorkspace(actorId)
 		const filters = [
+			eq(apPurchaseOrders.companyId, workspace.companyId),
+			workspace.branchId ? eq(apPurchaseOrders.branchId, workspace.branchId) : undefined,
 			input.status ? eq(apPurchaseOrders.status, input.status) : undefined,
 			input.supplierId ? eq(apPurchaseOrders.supplierId, input.supplierId) : undefined,
 		].filter(Boolean)
@@ -98,34 +103,36 @@ export class AccountsPayableService {
 		)
 	}
 
-	async getPurchaseOrder(id: number): Promise<PoOutput> {
+	async getPurchaseOrder(id: number, actorId: string): Promise<PoOutput> {
 		const [row] = await this.db
 			.select()
 			.from(apPurchaseOrders)
 			.where(eq(apPurchaseOrders.id, id))
 			.limit(1)
 		if (!row) throw new NotFoundException(`Purchase order #${id} not found.`)
+		await this.assertCompany(row.companyId, actorId, row.branchId)
 		const [hydrated] = await this.hydratePos([row])
 		if (!hydrated) throw new NotFoundException(`Purchase order #${id} not found.`)
 		return hydrated
 	}
 
-	async createPurchaseOrder(input: CreatePoInput): Promise<PoOutput> {
-		const supplier = await this.getSupplier(input.supplierId)
+	async createPurchaseOrder(input: CreatePoInput, actorId: string): Promise<PoOutput> {
+		const workspace = await this.resolveUserWorkspace(actorId)
+		const companyId = workspace.companyId
+		const supplier = await this.getSupplier(input.supplierId, companyId)
 		if (!input.lines?.length)
 			throw new BadRequestException("At least one purchase order line is required.")
 		this.assertLines(input.lines)
 
 		const totals = this.lineTotals(input.lines)
-		const companyId = await this.getDefaultCompanyId()
-		if (!companyId) throw new BadRequestException("No company is configured.")
-		const createdById = input.createdById?.trim() || (await this.getDefaultUserId())
+		const createdById = actorId
 
 		const created = await this.db.transaction(async tx => {
 			const [po] = await tx
 				.insert(apPurchaseOrders)
 				.values({
 					companyId,
+					branchId: workspace.branchId,
 					poNo: `PO-NEW-${Date.now()}`,
 					supplierId: supplier.id,
 					poDate: parseDate(input.poDate) ?? new Date(),
@@ -158,11 +165,12 @@ export class AccountsPayableService {
 			activity: `Created purchase order ${poNo(created.id)} for ${supplier.name}`,
 			note: input.notes,
 		})
-		return this.getPurchaseOrder(created.id)
+		return this.getPurchaseOrder(created.id, actorId)
 	}
 
 	async approvePurchaseOrder(
-		input: V1Inputs["accountsPayable"]["approvePurchaseOrder"]
+		input: V1Inputs["accountsPayable"]["approvePurchaseOrder"],
+		actorId: string
 	): Promise<PoOutput> {
 		const [row] = await this.db
 			.select()
@@ -170,6 +178,7 @@ export class AccountsPayableService {
 			.where(eq(apPurchaseOrders.id, input.id))
 			.limit(1)
 		if (!row) throw new NotFoundException(`Purchase order #${input.id} not found.`)
+		await this.assertCompany(row.companyId, actorId, row.branchId)
 		if (row.status === "cancelled")
 			throw new BadRequestException("Cancelled purchase orders cannot be approved.")
 		await this.db
@@ -178,21 +187,25 @@ export class AccountsPayableService {
 			.where(eq(apPurchaseOrders.id, input.id))
 		await this.writeAudit({
 			companyId: row.companyId,
-			userId: input.actorById?.trim() || null,
+			userId: actorId,
 			action: "update",
 			entityName: "ap_purchase_order",
 			entityId: String(input.id),
 			activity: `Approved purchase order ${row.poNo}`,
 		})
-		return this.getPurchaseOrder(input.id)
+		return this.getPurchaseOrder(input.id, actorId)
 	}
 
 	// ── Supplier invoices ──────────────────────────────────────────────────────
 
 	async listInvoices(
-		input: NonNullable<V1Inputs["accountsPayable"]["listInvoices"]>
+		input: NonNullable<V1Inputs["accountsPayable"]["listInvoices"]>,
+		actorId: string
 	): Promise<InvoiceOutput[]> {
+		const workspace = await this.resolveUserWorkspace(actorId)
 		const filters = [
+			eq(apSupplierInvoices.companyId, workspace.companyId),
+			workspace.branchId ? eq(apSupplierInvoices.branchId, workspace.branchId) : undefined,
 			input.approvalStatus
 				? eq(apSupplierInvoices.approvalStatus, input.approvalStatus)
 				: undefined,
@@ -222,15 +235,18 @@ export class AccountsPayableService {
 		)
 	}
 
-	async getInvoice(id: number): Promise<InvoiceOutput> {
+	async getInvoice(id: number, actorId?: string): Promise<InvoiceOutput> {
 		const row = await this.getInvoiceRow(id)
+		if (actorId) await this.assertCompany(row.companyId, actorId, row.branchId)
 		const [hydrated] = await this.hydrateInvoices([row])
 		if (!hydrated) throw new NotFoundException(`Supplier invoice #${id} not found.`)
 		return hydrated
 	}
 
-	async createInvoice(input: CreateInvoiceInput): Promise<InvoiceOutput> {
-		const supplier = await this.getSupplier(input.supplierId)
+	async createInvoice(input: CreateInvoiceInput, actorId: string): Promise<InvoiceOutput> {
+		const workspace = await this.resolveUserWorkspace(actorId)
+		const companyId = workspace.companyId
+		const supplier = await this.getSupplier(input.supplierId, companyId)
 		if (!input.invoiceNo.trim())
 			throw new BadRequestException("Supplier invoice number is required.")
 		if (!input.lines?.length)
@@ -250,7 +266,14 @@ export class AccountsPayableService {
 		let matchedPoLineIds: Array<number | null> = input.lines.map(() => null)
 
 		if (input.purchaseOrderId) {
-			const match = await this.matchPurchaseOrder(input.purchaseOrderId, totals, input.lines)
+			const match = await this.matchPurchaseOrder(
+				input.purchaseOrderId,
+				companyId,
+				workspace.branchId,
+				supplier.id,
+				totals,
+				input.lines
+			)
 			matchedPoLineIds = match.matchedPoLineIds
 			// Validate matched invoice does not exceed PO tolerance without approval.
 			if (match.exceedsTolerance && !input.approveDiscrepancy) {
@@ -267,16 +290,14 @@ export class AccountsPayableService {
 			}
 		}
 
-		const companyId = await this.getDefaultCompanyId()
-		if (!companyId)
-			throw new BadRequestException("No company is configured for the supplier invoice.")
-		const createdById = input.createdById?.trim() || (await this.getDefaultUserId())
+		const createdById = actorId
 
 		const created = await this.db.transaction(async tx => {
 			const [inv] = await tx
 				.insert(apSupplierInvoices)
 				.values({
 					companyId,
+					branchId: workspace.branchId,
 					supplierId: supplier.id,
 					invoiceNo: input.invoiceNo.trim(),
 					invoiceDate: parseDate(input.invoiceDate) ?? new Date(),
@@ -307,25 +328,6 @@ export class AccountsPayableService {
 				input.lines,
 				matchedPoLineIds
 			)
-			await tx.insert(looseleafSourceDocuments).values({
-				companyId,
-				documentType: "purchase",
-				journalKind: "purchases_book",
-				documentDate: parseDate(input.invoiceDate) ?? new Date(),
-				partyTin: supplier.tin || "",
-				partyName: supplier.name,
-				partyAddress: supplier.address || "",
-				invoiceNo: input.invoiceNo.trim(),
-				referenceNo: `AP-${inv.id}`,
-				description: input.lines
-					.map(line => line.description)
-					.filter(Boolean)
-					.join("; "),
-				taxTreatment: totals.tax > 0 ? "vatable" : "tax_exempt",
-				grossAmount: toMoney(totals.total),
-				vatRate: "0.120000",
-				createdById: createdById ?? "",
-			})
 			return inv
 		})
 
@@ -350,19 +352,15 @@ export class AccountsPayableService {
 			})
 		}
 
-		// Optionally approve + post in the same call when the invoice is clean.
-		if (input.autoPost && discrepancy.status === "none") {
-			await this.approveInvoice({ id: created.id, actorById: createdById ?? undefined })
-			await this.postInvoice({ id: created.id, actorById: createdById ?? undefined })
-		}
-
-		return this.getInvoice(created.id)
+		return this.getInvoice(created.id, actorId)
 	}
 
 	async approveInvoice(
-		input: V1Inputs["accountsPayable"]["approveInvoice"]
+		input: V1Inputs["accountsPayable"]["approveInvoice"],
+		actorId: string
 	): Promise<InvoiceOutput> {
 		const inv = await this.getInvoiceRow(input.id)
+		await this.assertCompany(inv.companyId, actorId, inv.branchId)
 		if (inv.approvalStatus === "cancelled")
 			throw new BadRequestException("Cancelled invoices cannot be approved.")
 		if (inv.approvalStatus === "disputed")
@@ -373,25 +371,27 @@ export class AccountsPayableService {
 			.update(apSupplierInvoices)
 			.set({
 				approvalStatus: "approved",
-				approvedById: input.actorById?.trim() || (await this.getDefaultUserId()),
+				approvedById: actorId,
 				updatedAt: new Date(),
 			})
 			.where(eq(apSupplierInvoices.id, input.id))
 		await this.writeAudit({
 			companyId: inv.companyId,
-			userId: input.actorById?.trim() || null,
+			userId: actorId,
 			action: "update",
 			entityName: "ap_supplier_invoice",
 			entityId: String(input.id),
 			activity: `Approved supplier invoice ${inv.invoiceNo}`,
 		})
-		return this.getInvoice(input.id)
+		return this.getInvoice(input.id, actorId)
 	}
 
 	async disputeInvoice(
-		input: V1Inputs["accountsPayable"]["disputeInvoice"]
+		input: V1Inputs["accountsPayable"]["disputeInvoice"],
+		actorId: string
 	): Promise<InvoiceOutput> {
 		const inv = await this.getInvoiceRow(input.id)
+		await this.assertCompany(inv.companyId, actorId, inv.branchId)
 		if (inv.postingStatus === "posted")
 			throw new BadRequestException("Posted invoices cannot be disputed; reverse instead.")
 		await this.db
@@ -404,18 +404,22 @@ export class AccountsPayableService {
 			.where(eq(apSupplierInvoices.id, input.id))
 		await this.writeAudit({
 			companyId: inv.companyId,
-			userId: input.actorById?.trim() || null,
+			userId: actorId,
 			action: "update",
 			entityName: "ap_supplier_invoice",
 			entityId: String(input.id),
 			activity: `Disputed supplier invoice ${inv.invoiceNo}`,
 			note: input.reason,
 		})
-		return this.getInvoice(input.id)
+		return this.getInvoice(input.id, actorId)
 	}
 
-	async postInvoice(input: V1Inputs["accountsPayable"]["postInvoice"]): Promise<InvoiceOutput> {
+	async postInvoice(
+		input: V1Inputs["accountsPayable"]["postInvoice"],
+		actorId: string
+	): Promise<InvoiceOutput> {
 		const inv = await this.getInvoiceRow(input.id)
+		await this.assertCompany(inv.companyId, actorId, inv.branchId)
 		if (inv.approvalStatus !== "approved")
 			throw new BadRequestException("Only approved invoices can be posted.")
 		if (inv.postingStatus === "posted") throw new BadRequestException("Invoice is already posted.")
@@ -427,15 +431,55 @@ export class AccountsPayableService {
 			const total = round2(gross + tax)
 			const id = await this.postJournal(tx, {
 				companyId: inv.companyId,
+				branchId: inv.branchId,
+				supplierId: inv.supplierId,
+				entryDate: inv.invoiceDate,
 				sourceDocumentType: "ap_supplier_invoice",
 				sourceDocumentId: String(inv.id),
+				sourceReference: inv.invoiceNo,
 				description: `AP invoice ${inv.invoiceNo} posting`,
-				postedById: input.actorById?.trim() || null,
+				postedById: actorId,
 				lines: [
 					{ accountId: accounts.expense, debit: gross, credit: 0, memo: "Inventory / expense" },
 					{ accountId: accounts.inputTax, debit: tax, credit: 0, memo: "Input tax" },
 					{ accountId: accounts.apControl, debit: 0, credit: total, memo: "AP control" },
 				],
+			})
+			const [supplier] = inv.supplierId
+				? await tx
+						.select({ name: suppliers.name, tin: suppliers.tin, address: suppliers.address })
+						.from(suppliers)
+						.where(eq(suppliers.id, inv.supplierId))
+						.limit(1)
+				: []
+			const invoiceLines = await tx
+				.select({ description: apSupplierInvoiceLines.description })
+				.from(apSupplierInvoiceLines)
+				.where(eq(apSupplierInvoiceLines.supplierInvoiceId, inv.id))
+			await tx.insert(looseleafSourceDocuments).values({
+				companyId: inv.companyId ?? "",
+				branchId: inv.branchId,
+				documentType: "purchase",
+				journalKind: "purchases_book",
+				documentDate: inv.invoiceDate,
+				partyTin: supplier?.tin ?? null,
+				partyName: supplier?.name ?? "Supplier",
+				partyAddress: supplier?.address ?? null,
+				invoiceNo: inv.invoiceNo,
+				referenceNo: `AP-${inv.id}`,
+				sourceModule: "accounts-payable",
+				sourceRecordId: String(inv.id),
+				postingStatus: "posted",
+				canonicalJournalEntryId: id,
+				description:
+					invoiceLines
+						.map((line: { description: string }) => line.description)
+						.filter(Boolean)
+						.join("; ") || `Purchase invoice ${inv.invoiceNo}`,
+				taxTreatment: tax > 0 ? "vatable" : "tax_exempt",
+				grossAmount: toMoney(total),
+				vatRate: tax > 0 && gross > 0 ? (tax / gross).toFixed(6) : "0.000000",
+				createdById: actorId,
 			})
 			await tx
 				.update(apSupplierInvoices)
@@ -451,18 +495,22 @@ export class AccountsPayableService {
 
 		await this.writeAudit({
 			companyId: inv.companyId,
-			userId: input.actorById?.trim() || null,
+			userId: actorId,
 			action: "post",
 			entityName: "ap_supplier_invoice",
 			entityId: String(input.id),
 			activity: `Posted AP invoice ${inv.invoiceNo} to inventory/expense, input tax, and AP control`,
 		})
 		if (!entryId) throw new BadRequestException("Failed to post the AP invoice.")
-		return this.getInvoice(input.id)
+		return this.getInvoice(input.id, actorId)
 	}
 
-	async cancelInvoice(input: V1Inputs["accountsPayable"]["cancelInvoice"]): Promise<InvoiceOutput> {
+	async cancelInvoice(
+		input: V1Inputs["accountsPayable"]["cancelInvoice"],
+		actorId: string
+	): Promise<InvoiceOutput> {
 		const inv = await this.getInvoiceRow(input.id)
+		await this.assertCompany(inv.companyId, actorId, inv.branchId)
 		if (toNumber(inv.amountPaid) > 0)
 			throw new BadRequestException("Paid invoices cannot be cancelled; reverse the voucher first.")
 
@@ -475,10 +523,15 @@ export class AccountsPayableService {
 				const total = round2(gross + tax)
 				reversalId = await this.postJournal(tx, {
 					companyId: inv.companyId,
+					branchId: inv.branchId,
+					supplierId: inv.supplierId,
+					entryDate: new Date(),
 					sourceDocumentType: "ap_supplier_invoice_reversal",
 					sourceDocumentId: String(inv.id),
+					sourceReference: inv.invoiceNo,
 					description: `AP invoice ${inv.invoiceNo} reversal`,
-					postedById: input.actorById?.trim() || null,
+					postedById: actorId,
+					reversesJournalEntryId: inv.journalEntryId,
 					lines: [
 						{ accountId: accounts.apControl, debit: total, credit: 0, memo: "Reverse AP control" },
 						{ accountId: accounts.inputTax, debit: 0, credit: tax, memo: "Reverse input tax" },
@@ -490,6 +543,42 @@ export class AccountsPayableService {
 						},
 					],
 				})
+				const [originalBook] = await tx
+					.select()
+					.from(looseleafSourceDocuments)
+					.where(
+						and(
+							eq(looseleafSourceDocuments.companyId, inv.companyId ?? ""),
+							eq(looseleafSourceDocuments.journalKind, "purchases_book"),
+							eq(looseleafSourceDocuments.sourceModule, "accounts-payable"),
+							eq(looseleafSourceDocuments.sourceRecordId, String(inv.id))
+						)
+					)
+					.limit(1)
+				if (originalBook) {
+					await tx.insert(looseleafSourceDocuments).values({
+						companyId: originalBook.companyId,
+						branchId: originalBook.branchId,
+						documentType: "purchase",
+						journalKind: "purchases_book",
+						documentDate: new Date(),
+						partyTin: originalBook.partyTin,
+						partyName: originalBook.partyName,
+						partyAddress: originalBook.partyAddress,
+						invoiceNo: originalBook.invoiceNo,
+						referenceNo: `${originalBook.referenceNo}-REV`,
+						sourceModule: "accounts-payable-reversal",
+						sourceRecordId: String(inv.id),
+						postingStatus: "posted",
+						canonicalJournalEntryId: reversalId,
+						reversalOfId: originalBook.id,
+						description: `Reversal of ${originalBook.description}`,
+						taxTreatment: originalBook.taxTreatment,
+						grossAmount: toMoney(-Math.abs(toNumber(originalBook.grossAmount))),
+						vatRate: originalBook.vatRate,
+						createdById: actorId,
+					})
+				}
 			}
 			await tx
 				.update(apSupplierInvoices)
@@ -505,22 +594,26 @@ export class AccountsPayableService {
 
 		await this.writeAudit({
 			companyId: inv.companyId,
-			userId: input.actorById?.trim() || null,
+			userId: actorId,
 			action: "void",
 			entityName: "ap_supplier_invoice",
 			entityId: String(input.id),
 			activity: `Cancelled/reversed AP invoice ${inv.invoiceNo}`,
 			note: input.reason,
 		})
-		return this.getInvoice(input.id)
+		return this.getInvoice(input.id, actorId)
 	}
 
 	// ── Vouchers / payments ────────────────────────────────────────────────────
 
 	async listVouchers(
-		input: NonNullable<V1Inputs["accountsPayable"]["listVouchers"]>
+		input: NonNullable<V1Inputs["accountsPayable"]["listVouchers"]>,
+		actorId: string
 	): Promise<VoucherOutput[]> {
+		const workspace = await this.resolveUserWorkspace(actorId)
 		const filters = [
+			eq(apVouchers.companyId, workspace.companyId),
+			workspace.branchId ? eq(apVouchers.branchId, workspace.branchId) : undefined,
 			input.status ? eq(apVouchers.status, input.status) : undefined,
 			input.supplierInvoiceId
 				? eq(apVouchers.supplierInvoiceId, input.supplierInvoiceId)
@@ -546,8 +639,9 @@ export class AccountsPayableService {
 		)
 	}
 
-	async createVoucher(input: CreateVoucherInput): Promise<VoucherOutput> {
+	async createVoucher(input: CreateVoucherInput, actorId: string): Promise<VoucherOutput> {
 		const inv = await this.getInvoiceRow(input.supplierInvoiceId)
+		await this.assertCompany(inv.companyId, actorId, inv.branchId)
 		// Prevent paying unapproved, disputed, cancelled, or already-paid invoices.
 		if (inv.approvalStatus === "disputed")
 			throw new BadRequestException("Disputed invoices cannot be paid.")
@@ -561,18 +655,22 @@ export class AccountsPayableService {
 		if (balance <= 0.009) throw new BadRequestException("Invoice is already fully paid.")
 
 		const amount = input.amount !== undefined ? round2(input.amount) : round2(balance)
+		if (amount <= 0.009) {
+			throw new BadRequestException("Voucher payment amount must be greater than zero.")
+		}
 		// Validate payment amount does not exceed approved payable balance.
 		if (amount > balance + 0.009)
 			throw new BadRequestException("Payment amount exceeds the approved payable balance.")
 
 		const companyId = inv.companyId
-		const actorById = input.actorById?.trim() || (await this.getDefaultUserId())
+		const actorById = actorId
 
 		const created = await this.db.transaction(async tx => {
 			const [voucher] = await tx
 				.insert(apVouchers)
 				.values({
 					companyId,
+					branchId: inv.branchId,
 					voucherNo: `DV-NEW-${Date.now()}`,
 					supplierInvoiceId: inv.id,
 					amount: toMoney(amount),
@@ -606,11 +704,15 @@ export class AccountsPayableService {
 			activity: `Created disbursement voucher ${voucherNo(created.id)} for invoice ${inv.invoiceNo}`,
 			note: input.notes,
 		})
-		return this.getVoucher(created.id)
+		return this.getVoucher(created.id, actorId)
 	}
 
-	async payVoucher(input: V1Inputs["accountsPayable"]["payVoucher"]): Promise<VoucherOutput> {
+	async payVoucher(
+		input: V1Inputs["accountsPayable"]["payVoucher"],
+		actorId: string
+	): Promise<VoucherOutput> {
 		const voucher = await this.getVoucherRow(input.id)
+		await this.assertCompany(voucher.companyId, actorId, voucher.branchId)
 		if (voucher.status === "paid") throw new BadRequestException("Voucher is already paid.")
 		if (voucher.status === "cancelled" || voucher.status === "reversed") {
 			throw new BadRequestException("Cancelled/reversed vouchers cannot be paid.")
@@ -623,6 +725,9 @@ export class AccountsPayableService {
 			input.amount !== undefined
 				? round2(input.amount)
 				: round2(toNumber(voucher.amount) || balance)
+		if (amount <= 0.009) {
+			throw new BadRequestException("Voucher payment amount must be greater than zero.")
+		}
 		if (amount > balance + 0.009)
 			throw new BadRequestException("Payment amount exceeds the approved payable balance.")
 
@@ -635,24 +740,26 @@ export class AccountsPayableService {
 					paymentReference: input.paymentReference?.trim() || voucher.paymentReference,
 				})
 				.where(eq(apVouchers.id, voucher.id))
-			await this.applyPayment(tx, voucher.id, inv, amount, input.actorById?.trim() || null)
+			await this.applyPayment(tx, voucher.id, inv, amount, actorId)
 		})
 
 		await this.writeAudit({
 			companyId: voucher.companyId,
-			userId: input.actorById?.trim() || null,
+			userId: actorId,
 			action: "update",
 			entityName: "ap_voucher",
 			entityId: String(input.id),
 			activity: `Posted payment for voucher ${voucher.voucherNo}`,
 		})
-		return this.getVoucher(input.id)
+		return this.getVoucher(input.id, actorId)
 	}
 
 	async reverseVoucher(
-		input: V1Inputs["accountsPayable"]["reverseVoucher"]
+		input: V1Inputs["accountsPayable"]["reverseVoucher"],
+		actorId: string
 	): Promise<VoucherOutput> {
 		const voucher = await this.getVoucherRow(input.id)
+		await this.assertCompany(voucher.companyId, actorId, voucher.branchId)
 		if (voucher.status !== "paid")
 			throw new BadRequestException("Only paid vouchers can be reversed.")
 		const inv = await this.getInvoiceRow(voucher.supplierInvoiceId)
@@ -662,10 +769,15 @@ export class AccountsPayableService {
 			const accounts = await this.accountMap(tx, voucher.companyId)
 			const reversalId = await this.postJournal(tx, {
 				companyId: voucher.companyId,
+				branchId: voucher.branchId,
+				supplierId: inv.supplierId,
+				entryDate: new Date(),
 				sourceDocumentType: "ap_voucher_reversal",
 				sourceDocumentId: String(voucher.id),
+				sourceReference: voucher.voucherNo,
 				description: `Voucher ${voucher.voucherNo} payment reversal`,
-				postedById: input.actorById?.trim() || null,
+				postedById: actorId,
+				reversesJournalEntryId: voucher.paymentJournalEntryId,
 				lines: [
 					{ accountId: accounts.cash, debit: amount, credit: 0, memo: "Reverse cash/bank" },
 					{ accountId: accounts.apControl, debit: 0, credit: amount, memo: "Restore AP control" },
@@ -673,8 +785,28 @@ export class AccountsPayableService {
 			})
 			await tx
 				.update(apVouchers)
-				.set({ status: "reversed", paymentJournalEntryId: reversalId, updatedAt: new Date() })
+				.set({ status: "reversed", reversalJournalEntryId: reversalId, updatedAt: new Date() })
 				.where(eq(apVouchers.id, voucher.id))
+			const [originalBook] = await tx
+				.select({ id: looseleafSourceDocuments.id })
+				.from(looseleafSourceDocuments)
+				.where(
+					and(
+						eq(looseleafSourceDocuments.companyId, voucher.companyId ?? ""),
+						eq(looseleafSourceDocuments.journalKind, "cash_disbursements"),
+						eq(looseleafSourceDocuments.sourceModule, "accounts-payable"),
+						eq(looseleafSourceDocuments.sourceRecordId, String(voucher.id))
+					)
+				)
+				.limit(1)
+			await this.createCashDisbursementRecord(tx, {
+				invoice: inv,
+				voucherId: voucher.id,
+				amount,
+				createdById: actorId,
+				canonicalJournalEntryId: reversalId,
+				reversalOfId: originalBook?.id ?? null,
+			})
 			const newPaid = Math.max(toNumber(inv.amountPaid) - amount, 0)
 			await tx
 				.update(apSupplierInvoices)
@@ -688,14 +820,14 @@ export class AccountsPayableService {
 
 		await this.writeAudit({
 			companyId: voucher.companyId,
-			userId: input.actorById?.trim() || null,
+			userId: actorId,
 			action: "void",
 			entityName: "ap_voucher",
 			entityId: String(input.id),
 			activity: `Reversed payment for voucher ${voucher.voucherNo}`,
 			note: input.reason,
 		})
-		return this.getVoucher(input.id)
+		return this.getVoucher(input.id, actorId)
 	}
 
 	// ── Internal helpers ───────────────────────────────────────────────────────
@@ -710,8 +842,12 @@ export class AccountsPayableService {
 		const accounts = await this.accountMap(tx, inv.companyId)
 		const paymentEntryId = await this.postJournal(tx, {
 			companyId: inv.companyId,
+			branchId: inv.branchId,
+			supplierId: inv.supplierId,
+			entryDate: new Date(),
 			sourceDocumentType: "ap_voucher_payment",
 			sourceDocumentId: String(voucherId),
+			sourceReference: voucherNo(voucherId),
 			description: `Voucher payment for invoice ${inv.invoiceNo}`,
 			postedById: actorById,
 			lines: [
@@ -739,6 +875,7 @@ export class AccountsPayableService {
 			voucherId,
 			amount,
 			createdById: actorById,
+			canonicalJournalEntryId: paymentEntryId,
 		})
 	}
 
@@ -749,6 +886,8 @@ export class AccountsPayableService {
 			voucherId: number
 			amount: number
 			createdById: string | null
+			canonicalJournalEntryId: number
+			reversalOfId?: number | null
 		}
 	) {
 		const [supplier] = input.invoice.supplierId
@@ -761,6 +900,7 @@ export class AccountsPayableService {
 
 		await tx.insert(looseleafSourceDocuments).values({
 			companyId: input.invoice.companyId ?? "",
+			branchId: input.invoice.branchId,
 			documentType: "purchase",
 			journalKind: "cash_disbursements",
 			documentDate: new Date(),
@@ -768,10 +908,17 @@ export class AccountsPayableService {
 			partyName: supplier?.name ?? "Supplier",
 			partyAddress: supplier?.address ?? null,
 			invoiceNo: input.invoice.invoiceNo,
-			referenceNo: `${input.invoice.invoiceNo} / ${voucherNo(input.voucherId)}`,
-			description: `Cash paid for purchase invoice ${input.invoice.invoiceNo}`,
+			referenceNo: `${input.invoice.invoiceNo} / ${voucherNo(input.voucherId)}${input.reversalOfId ? "-REV" : ""}`,
+			sourceModule: input.reversalOfId ? "accounts-payable-reversal" : "accounts-payable",
+			sourceRecordId: String(input.voucherId),
+			postingStatus: "posted",
+			canonicalJournalEntryId: input.canonicalJournalEntryId,
+			reversalOfId: input.reversalOfId ?? null,
+			description: input.reversalOfId
+				? `Reversal of cash disbursement for purchase invoice ${input.invoice.invoiceNo}`
+				: `Cash paid for purchase invoice ${input.invoice.invoiceNo}`,
 			taxTreatment: toNumber(input.invoice.taxAmount) > 0 ? "vatable" : "tax_exempt",
-			grossAmount: toMoney(input.amount),
+			grossAmount: toMoney(input.reversalOfId ? -Math.abs(input.amount) : input.amount),
 			vatRate: "0.120000",
 			createdById: input.createdById,
 		})
@@ -779,16 +926,28 @@ export class AccountsPayableService {
 
 	private async matchPurchaseOrder(
 		purchaseOrderId: number,
+		companyId: string,
+		branchId: number | null,
+		supplierId: number,
 		totals: { gross: number; tax: number; total: number },
 		lines: LineInput[]
 	) {
 		const [po] = await this.db
 			.select()
 			.from(apPurchaseOrders)
-			.where(eq(apPurchaseOrders.id, purchaseOrderId))
+			.where(
+				and(
+					eq(apPurchaseOrders.id, purchaseOrderId),
+					eq(apPurchaseOrders.companyId, companyId),
+					branchId ? eq(apPurchaseOrders.branchId, branchId) : undefined
+				)
+			)
 			.limit(1)
 		if (!po)
 			throw new NotFoundException(`Purchase order #${purchaseOrderId} not found for matching.`)
+		if (po.supplierId !== supplierId) {
+			throw new BadRequestException("The matched purchase order belongs to a different supplier.")
+		}
 		const poLines = await this.db
 			.select()
 			.from(apPurchaseOrderLines)
@@ -911,28 +1070,28 @@ export class AccountsPayableService {
 	}
 
 	private async accountMap(tx: any, companyId: string | null) {
-		const rows = companyId
-			? await tx
-					.select({ id: chartOfAccounts.id, accountType: chartOfAccounts.accountType })
-					.from(chartOfAccounts)
-					.where(and(eq(chartOfAccounts.companyId, companyId), eq(chartOfAccounts.isActive, true)))
-					.orderBy(chartOfAccounts.id)
-			: await tx
-					.select({ id: chartOfAccounts.id, accountType: chartOfAccounts.accountType })
-					.from(chartOfAccounts)
-					.orderBy(chartOfAccounts.id)
-		const byType = new Map<string, number>()
-		for (const r of rows as Array<{ id: number; accountType: string }>) {
-			if (!byType.has(r.accountType)) byType.set(r.accountType, r.id)
+		if (!companyId) throw new BadRequestException("A company is required for AP account mapping.")
+		const rows = await tx
+			.select({ id: chartOfAccounts.id, accountCode: chartOfAccounts.accountCode })
+			.from(chartOfAccounts)
+			.where(and(eq(chartOfAccounts.companyId, companyId), eq(chartOfAccounts.isActive, true)))
+		const byCode = new Map<string, number>(
+			(rows as Array<{ id: number; accountCode: string }>).map(row => [row.accountCode, row.id])
+		)
+		const requireAccount = (code: string, purpose: string) => {
+			const id = byCode.get(code)
+			if (!id) {
+				throw new BadRequestException(
+					`AP posting blocked: active account ${code} is required for ${purpose}.`
+				)
+			}
+			return id
 		}
-		const fallback = (rows as Array<{ id: number }>)[0]?.id
-		if (!fallback)
-			throw new BadRequestException("No chart of accounts is configured for AP posting.")
 		return {
-			expense: byType.get("expense") ?? fallback,
-			inputTax: byType.get("asset") ?? fallback,
-			apControl: byType.get("liability") ?? fallback,
-			cash: byType.get("asset") ?? fallback,
+			expense: requireAccount("5020", "inventory or expense"),
+			inputTax: requireAccount("1310", "input VAT"),
+			apControl: requireAccount("2110", "accounts payable control"),
+			cash: requireAccount("1020", "cash or bank settlement"),
 		}
 	}
 
@@ -940,86 +1099,43 @@ export class AccountsPayableService {
 		tx: any,
 		input: {
 			companyId: string | null
+			branchId?: number | null
+			supplierId?: number | null
+			entryDate?: Date
 			sourceDocumentType: string
 			sourceDocumentId: string
+			sourceReference?: string | null
 			description: string
 			postedById: string | null
+			reversesJournalEntryId?: number | null
 			lines: Array<{ accountId: number; debit: number; credit: number; memo: string }>
 		}
 	) {
 		if (!input.companyId)
 			throw new BadRequestException("A company is required to post AP journals.")
-		const entryNo = await this.generateJournalEntryNo(tx, input.companyId)
-		const [entry] = await tx
-			.insert(journalEntries)
-			.values({
-				companyId: input.companyId,
-				entryNo,
-				entryDate: new Date(),
-				sourceModule: "accounts-payable",
-				sourceDocumentType: input.sourceDocumentType,
-				sourceDocumentId: input.sourceDocumentId,
-				description: input.description,
-				status: "posted",
-				postedById: input.postedById,
-				postedAt: new Date(),
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			})
-			.returning({ id: journalEntries.id })
-		if (!entry) return null
-
 		const drafts = input.lines.filter(
 			l => Math.abs(l.debit) > 0.0001 || Math.abs(l.credit) > 0.0001
 		)
-		let totalDebit = 0
-		let totalCredit = 0
-		for (const [index, draft] of drafts.entries()) {
-			const [line] = await tx
-				.insert(journalEntryLines)
-				.values({
-					journalEntryId: entry.id,
-					lineNo: index + 1,
-					accountId: draft.accountId,
-					debit: toMoney(draft.debit),
-					credit: toMoney(draft.credit),
-					memo: draft.memo,
-					createdAt: new Date(),
-				})
-				.returning({ id: journalEntryLines.id })
-			if (!line) continue
-			await tx.insert(generalLedgerPostings).values({
-				companyId: input.companyId,
-				journalEntryLineId: line.id,
-				accountId: draft.accountId,
-				postingDate: new Date(),
-				debit: toMoney(draft.debit),
-				credit: toMoney(draft.credit),
-				runningBalance: toMoney(draft.debit - draft.credit),
-				createdAt: new Date(),
-			})
-			totalDebit += draft.debit
-			totalCredit += draft.credit
-		}
-		if (Math.abs(totalDebit - totalCredit) > 0.01) {
-			throw new BadRequestException("AP journal entry is unbalanced.")
-		}
-		return entry.id
-	}
-
-	private async generateJournalEntryNo(tx: any, companyId: string) {
-		const year = new Date().getFullYear()
-		const prefix = `JE-${year}-`
-		const rows = await tx
-			.select({ entryNo: journalEntries.entryNo })
-			.from(journalEntries)
-			.where(eq(journalEntries.companyId, companyId))
-		const max = rows.reduce((current: number, row: { entryNo: string }) => {
-			if (!row.entryNo.startsWith(prefix)) return current
-			const value = Number(row.entryNo.slice(prefix.length))
-			return Number.isFinite(value) && value > current ? value : current
-		}, 0)
-		return `${prefix}${String(max + 1).padStart(6, "0")}`
+		const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
+			companyId: input.companyId,
+			branchId: input.branchId ?? null,
+			supplierId: input.supplierId ?? null,
+			entryDate: input.entryDate ?? new Date(),
+			sourceModule: "accounts-payable",
+			sourceDocumentType: input.sourceDocumentType,
+			sourceDocumentId: input.sourceDocumentId,
+			sourceReference: input.sourceReference ?? null,
+			description: input.description,
+			postedById: input.postedById,
+			reversesJournalEntryId: input.reversesJournalEntryId ?? null,
+			lines: drafts.map(draft => ({
+				primaryAccountId: draft.accountId,
+				debit: draft.debit,
+				credit: draft.credit,
+				memo: draft.memo,
+			})),
+		})
+		return canonical.journalEntryId
 	}
 
 	private async hydratePos(rows: PoRow[]): Promise<PoOutput[]> {
@@ -1054,6 +1170,7 @@ export class AccountsPayableService {
 			}))
 			return {
 				id: row.id,
+				branchId: row.branchId,
 				poNo: row.poNo,
 				supplierId: row.supplierId,
 				supplierName: supplier?.name ?? null,
@@ -1088,13 +1205,41 @@ export class AccountsPayableService {
 		const entryIds = rows
 			.map(r => r.journalEntryId)
 			.filter((id): id is number => typeof id === "number")
-		const entryRows = entryIds.length
-			? await this.db
-					.select({ id: journalEntries.id, entryNo: journalEntries.entryNo })
-					.from(journalEntries)
-					.where(inArray(journalEntries.id, entryIds))
-			: []
-		const entryMap = new Map(entryRows.map(e => [e.id, e.entryNo]))
+		const [entryRows, batchRows, bookRows] = entryIds.length
+			? await Promise.all([
+					this.db
+						.select({ id: glJournalEntries.id, referenceNo: glJournalEntries.referenceNo })
+						.from(glJournalEntries)
+						.where(inArray(glJournalEntries.id, entryIds)),
+					this.db
+						.select({
+							journalEntryId: journalBatches.journalEntryId,
+							batchNo: journalBatches.batchNo,
+						})
+						.from(journalBatches)
+						.where(inArray(journalBatches.journalEntryId, entryIds)),
+					this.db
+						.select({
+							id: looseleafSourceDocuments.id,
+							canonicalJournalEntryId: looseleafSourceDocuments.canonicalJournalEntryId,
+						})
+						.from(looseleafSourceDocuments)
+						.where(inArray(looseleafSourceDocuments.canonicalJournalEntryId, entryIds)),
+				])
+			: [[], [], []]
+		const entryMap = new Map(entryRows.map(e => [e.id, e.referenceNo]))
+		const batchMap = new Map(
+			batchRows
+				.filter(row => typeof row.journalEntryId === "number")
+				.map(row => [row.journalEntryId as number, row.batchNo])
+		)
+		const bookMap = new Map<number, number[]>()
+		for (const book of bookRows) {
+			if (typeof book.canonicalJournalEntryId !== "number") continue
+			const ids = bookMap.get(book.canonicalJournalEntryId) ?? []
+			ids.push(book.id)
+			bookMap.set(book.canonicalJournalEntryId, ids)
+		}
 		const lineRows = await this.db
 			.select()
 			.from(apSupplierInvoiceLines)
@@ -1125,6 +1270,7 @@ export class AccountsPayableService {
 			}))
 			return {
 				id: row.id,
+				branchId: row.branchId,
 				invoiceNo: row.invoiceNo,
 				supplierId: row.supplierId,
 				supplierName: supplier?.name ?? null,
@@ -1145,6 +1291,9 @@ export class AccountsPayableService {
 				postingStatus: row.postingStatus,
 				journalEntryId: row.journalEntryId,
 				journalEntryRef: row.journalEntryId ? (entryMap.get(row.journalEntryId) ?? null) : null,
+				canonicalJournalEntryId: row.journalEntryId,
+				batchNo: row.journalEntryId ? (batchMap.get(row.journalEntryId) ?? null) : null,
+				bookRecordIds: row.journalEntryId ? (bookMap.get(row.journalEntryId) ?? []) : [],
 				notes: row.notes,
 				lineCount: lines.length,
 				lines,
@@ -1173,19 +1322,48 @@ export class AccountsPayableService {
 		const entryIds = rows
 			.flatMap(r => [r.voucherJournalEntryId, r.paymentJournalEntryId])
 			.filter((id): id is number => typeof id === "number")
-		const entryRows = entryIds.length
-			? await this.db
-					.select({ id: journalEntries.id, entryNo: journalEntries.entryNo })
-					.from(journalEntries)
-					.where(inArray(journalEntries.id, entryIds))
-			: []
-		const entryMap = new Map(entryRows.map(e => [e.id, e.entryNo]))
+		const [entryRows, batchRows, bookRows] = entryIds.length
+			? await Promise.all([
+					this.db
+						.select({ id: glJournalEntries.id, referenceNo: glJournalEntries.referenceNo })
+						.from(glJournalEntries)
+						.where(inArray(glJournalEntries.id, entryIds)),
+					this.db
+						.select({
+							journalEntryId: journalBatches.journalEntryId,
+							batchNo: journalBatches.batchNo,
+						})
+						.from(journalBatches)
+						.where(inArray(journalBatches.journalEntryId, entryIds)),
+					this.db
+						.select({
+							id: looseleafSourceDocuments.id,
+							canonicalJournalEntryId: looseleafSourceDocuments.canonicalJournalEntryId,
+						})
+						.from(looseleafSourceDocuments)
+						.where(inArray(looseleafSourceDocuments.canonicalJournalEntryId, entryIds)),
+				])
+			: [[], [], []]
+		const entryMap = new Map(entryRows.map(e => [e.id, e.referenceNo]))
+		const batchMap = new Map(
+			batchRows
+				.filter(row => typeof row.journalEntryId === "number")
+				.map(row => [row.journalEntryId as number, row.batchNo])
+		)
+		const bookMap = new Map<number, number[]>()
+		for (const book of bookRows) {
+			if (typeof book.canonicalJournalEntryId !== "number") continue
+			const ids = bookMap.get(book.canonicalJournalEntryId) ?? []
+			ids.push(book.id)
+			bookMap.set(book.canonicalJournalEntryId, ids)
+		}
 
 		return rows.map(row => {
 			const inv = invMap.get(row.supplierInvoiceId)
 			const supplier = inv?.supplierId ? supplierMap.get(inv.supplierId) : undefined
 			return {
 				id: row.id,
+				branchId: row.branchId,
 				voucherNo: row.voucherNo,
 				supplierInvoiceId: row.supplierInvoiceId,
 				supplierInvoiceNo: inv?.invoiceNo ?? `INV-${row.supplierInvoiceId}`,
@@ -1200,6 +1378,13 @@ export class AccountsPayableService {
 				paymentJournalRef: row.paymentJournalEntryId
 					? (entryMap.get(row.paymentJournalEntryId) ?? null)
 					: null,
+				canonicalJournalEntryId: row.paymentJournalEntryId,
+				batchNo: row.paymentJournalEntryId
+					? (batchMap.get(row.paymentJournalEntryId) ?? null)
+					: null,
+				bookRecordIds: row.paymentJournalEntryId
+					? (bookMap.get(row.paymentJournalEntryId) ?? [])
+					: [],
 				paidAt: toTimestamp(row.paidAt),
 				notes: row.notes,
 				createdAt: toTimestamp(row.createdAt) ?? new Date(0).toISOString(),
@@ -1220,14 +1405,15 @@ export class AccountsPayableService {
 		return new Map(rows.map(s => [s.id, s]))
 	}
 
-	private async getVoucher(id: number): Promise<VoucherOutput> {
+	private async getVoucher(id: number, actorId?: string): Promise<VoucherOutput> {
 		const row = await this.getVoucherRow(id)
+		if (actorId) await this.assertCompany(row.companyId, actorId, row.branchId)
 		const [hydrated] = await this.hydrateVouchers([row])
 		if (!hydrated) throw new NotFoundException(`Voucher #${id} not found.`)
 		return hydrated
 	}
 
-	private async getSupplier(id: number) {
+	private async getSupplier(id: number, _companyId: string) {
 		const [supplier] = await this.db.select().from(suppliers).where(eq(suppliers.id, id)).limit(1)
 		if (!supplier) throw new NotFoundException(`Supplier #${id} not found.`)
 		return supplier
@@ -1249,14 +1435,29 @@ export class AccountsPayableService {
 		return row
 	}
 
-	private async getDefaultCompanyId() {
-		const [company] = await this.db.select({ id: companies.id }).from(companies).limit(1)
-		return company?.id ?? null
+	private async resolveUserWorkspace(actorId: string) {
+		const [actor] = await this.db
+			.select({ companyId: users.companyId, branchId: users.branchId })
+			.from(users)
+			.where(eq(users.id, actorId))
+			.limit(1)
+		if (!actor?.companyId)
+			throw new BadRequestException(
+				"The authenticated user is not assigned to a company workspace."
+			)
+		return { companyId: actor.companyId, branchId: actor.branchId ?? null }
 	}
 
-	private async getDefaultUserId() {
-		const [user] = await this.db.select({ id: users.id }).from(users).limit(1)
-		return user?.id ?? null
+	private async assertCompany(companyId: string | null, actorId: string, branchId?: number | null) {
+		const workspace = await this.resolveUserWorkspace(actorId)
+		if (
+			!companyId ||
+			companyId !== workspace.companyId ||
+			(workspace.branchId !== null && branchId !== workspace.branchId)
+		)
+			throw new NotFoundException(
+				"The requested Accounts Payable record was not found in this company and branch workspace."
+			)
 	}
 
 	private async writeAudit(input: {
@@ -1267,9 +1468,20 @@ export class AccountsPayableService {
 		entityId: string
 		activity: string
 		note?: string
+		branchId?: number | null
 	}) {
+		let branchId = input.branchId ?? null
+		if (branchId === null && input.userId) {
+			const [actor] = await this.db
+				.select({ branchId: users.branchId })
+				.from(users)
+				.where(eq(users.id, input.userId))
+				.limit(1)
+			branchId = actor?.branchId ?? null
+		}
 		await this.db.insert(auditLogs).values({
 			companyId: input.companyId,
+			branchId,
 			userId: input.userId,
 			action: input.action,
 			module: "accounts-payable",

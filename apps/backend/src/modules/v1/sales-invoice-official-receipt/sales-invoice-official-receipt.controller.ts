@@ -1,6 +1,7 @@
 import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { v1 } from "@/config/api-versions.config"
 
@@ -11,35 +12,37 @@ export class SalesInvoiceOfficialReceiptController {
 	constructor(private readonly service: SalesInvoiceOfficialReceiptService) {}
 
 	@Implement(v1.salesInvoices.list)
-	async list() {
+	async list(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.list).handler(async ({ input }) =>
-			this.service.list(input ?? {})
+			this.service.list(input ?? {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.salesInvoices.get)
-	async get() {
-		return implement(v1.salesInvoices.get).handler(async ({ input }) => this.service.get(input.id))
+	async get(@Session() session: UserSession) {
+		return implement(v1.salesInvoices.get).handler(async ({ input }) =>
+			this.service.get(input.id, session.user.id)
+		)
 	}
 
 	@Implement(v1.salesInvoices.create)
-	async create() {
+	async create(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.create).handler(async ({ input }) =>
-			this.service.create(input)
+			this.service.create({ ...input, cashierId: session.user.id }, {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.salesInvoices.update)
-	async update() {
+	async update(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.update).handler(async ({ input }) =>
-			this.service.update(input)
+			this.service.update({ ...input, cashierId: session.user.id }, session.user.id)
 		)
 	}
 
 	@Implement(v1.salesInvoices.post)
-	async post() {
+	async post(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.post).handler(async ({ input }) =>
-			this.service.post(input.id)
+			this.service.post(input.id, session.user.id)
 		)
 	}
 
@@ -65,9 +68,9 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.preview)
-	async preview() {
+	async preview(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.preview).handler(async ({ input }) =>
-			this.service.preview(input.id)
+			this.service.preview(input.id, session.user.id)
 		)
 	}
 

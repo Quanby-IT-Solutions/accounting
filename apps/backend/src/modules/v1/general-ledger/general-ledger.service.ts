@@ -20,6 +20,7 @@ import {
 	glPeriods,
 	posTerminals,
 	suppliers,
+	users,
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -106,8 +107,12 @@ type SourceTraceRow = DimensionRefs & {
 export class GeneralLedgerService {
 	private readonly db = createDBClient()
 
-	async listChartAccounts(input: ChartAccountListInput): Promise<ChartAccountOutput[]> {
-		await this.syncFinanceChartAccountsFromPrimaryChart()
+	async listChartAccounts(
+		input: ChartAccountListInput,
+		actorId: string
+	): Promise<ChartAccountOutput[]> {
+		const companyId = await this.resolveUserCompanyId(actorId)
+		await this.syncFinanceChartAccountsFromPrimaryChart(companyId)
 
 		const conditions = [
 			input.search?.trim()
@@ -119,6 +124,7 @@ export class GeneralLedgerService {
 				: undefined,
 			input.isActive === undefined ? undefined : eq(chartOfAccounts.isActive, input.isActive),
 			eq(chartOfAccounts.isPostingAccount, true),
+			eq(chartOfAccounts.companyId, companyId),
 		].filter(Boolean)
 
 		const query = this.db
@@ -160,7 +166,11 @@ export class GeneralLedgerService {
 			)
 	}
 
-	async createChartAccount(input: ChartAccountCreateInput): Promise<ChartAccountOutput> {
+	async createChartAccount(
+		input: ChartAccountCreateInput,
+		actorRole?: string
+	): Promise<ChartAccountOutput> {
+		this.assertSuperAdministrator(actorRole)
 		const accountCode = input.accountCode.trim().toUpperCase()
 		const [existing] = await this.db
 			.select({ id: financeChartAccounts.id })
@@ -189,7 +199,11 @@ export class GeneralLedgerService {
 		return this.mapChartAccount(created)
 	}
 
-	async updateChartAccount(input: ChartAccountUpdateInput): Promise<ChartAccountOutput> {
+	async updateChartAccount(
+		input: ChartAccountUpdateInput,
+		actorRole?: string
+	): Promise<ChartAccountOutput> {
+		this.assertSuperAdministrator(actorRole)
 		const existing = await this.getChartAccountRow(input.id)
 		const nextAccountCode = input.accountCode?.trim().toUpperCase() ?? existing.accountCode
 
@@ -222,7 +236,8 @@ export class GeneralLedgerService {
 		return this.mapChartAccount(updated)
 	}
 
-	async deactivateChartAccount(id: number): Promise<ChartAccountOutput> {
+	async deactivateChartAccount(id: number, actorRole?: string): Promise<ChartAccountOutput> {
+		this.assertSuperAdministrator(actorRole)
 		const existing = await this.getChartAccountRow(id)
 		if (!existing.isActive) return this.mapChartAccount(existing)
 
@@ -236,9 +251,18 @@ export class GeneralLedgerService {
 		return this.mapChartAccount(updated)
 	}
 
-	async listJournalEntries(input: JournalEntryListInput): Promise<JournalEntryOutput[]> {
+	async listJournalEntries(
+		input: JournalEntryListInput,
+		actorId: string
+	): Promise<JournalEntryOutput[]> {
+		const companyId = await this.resolveUserCompanyId(actorId)
 		const periodFilter = input.periodId ? await this.getPeriodRow(input.periodId) : null
+		if (periodFilter?.companyId && periodFilter.companyId !== companyId)
+			throw new BadRequestException(
+				"The selected period is outside the authenticated company workspace."
+			)
 		const conditions = [
+			eq(glJournalEntries.companyId, companyId),
 			input.status ? eq(glJournalEntries.status, input.status) : undefined,
 			input.fiscalYear ? eq(glJournalEntries.fiscalYear, input.fiscalYear) : undefined,
 			periodFilter ? eq(glJournalEntries.period, periodFilter.label) : undefined,
@@ -307,6 +331,10 @@ export class GeneralLedgerService {
 		}
 
 		const period = await this.getPeriodRow(input.periodId)
+		const companyId = await this.resolveUserCompanyId(input.createdById)
+		if (period.companyId && period.companyId !== companyId) {
+			throw new BadRequestException("The selected period is outside the active company workspace.")
+		}
 		const currency = await this.getCurrencyRow(input.currencyCode)
 		const normalizedLines = await this.normalizeJournalLines(
 			input.lines,
@@ -321,6 +349,7 @@ export class GeneralLedgerService {
 			const [created] = await tx
 				.insert(glJournalEntries)
 				.values({
+					companyId,
 					entryDate: this.parseDate(input.entryDate),
 					description: input.description.trim(),
 					referenceNo,
@@ -377,8 +406,12 @@ export class GeneralLedgerService {
 		return this.getJournalEntry(createdId)
 	}
 
-	async updateJournalEntry(input: JournalEntryUpdateInput): Promise<JournalEntryOutput> {
+	async updateJournalEntry(
+		input: JournalEntryUpdateInput,
+		actorId: string
+	): Promise<JournalEntryOutput> {
 		const existing = await this.getJournalEntryRow(input.id)
+		const companyId = await this.assertJournalCompany(existing, actorId)
 		if (existing.status === "Posted" || existing.status === "Reversed") {
 			// Editing a posted/reversed entry would amount to reopening a closed book.
 			await this.auditJournal(
@@ -391,6 +424,9 @@ export class GeneralLedgerService {
 		}
 
 		const period = await this.getPeriodRow(input.periodId)
+		if (period.companyId !== companyId) {
+			throw new BadRequestException("The selected period is outside the active company workspace.")
+		}
 		if (period.status === "Closed") {
 			await this.auditJournal(
 				"update",
@@ -457,8 +493,9 @@ export class GeneralLedgerService {
 		return this.getJournalEntry(input.id)
 	}
 
-	async postJournalEntry(id: number, updatedById?: string): Promise<JournalEntryOutput> {
+	async postJournalEntry(id: number, updatedById: string): Promise<JournalEntryOutput> {
 		const entry = await this.getJournalEntryRow(id)
+		const companyId = await this.assertJournalCompany(entry, updatedById)
 		if (entry.status === "Posted") {
 			throw new BadRequestException("Journal entry is already posted.")
 		}
@@ -466,7 +503,7 @@ export class GeneralLedgerService {
 			throw new BadRequestException("Reversed journal entries cannot be posted.")
 		}
 
-		const period = await this.getPeriodByLabel(entry.fiscalYear, entry.period)
+		const period = await this.getPeriodByLabel(entry.fiscalYear, entry.period, companyId)
 		if (period.status === "Closed") {
 			await this.auditJournal(
 				"update",
@@ -508,8 +545,9 @@ export class GeneralLedgerService {
 		return this.getJournalEntry(id)
 	}
 
-	async reviewJournalEntry(id: number, reviewedById?: string): Promise<JournalEntryOutput> {
+	async reviewJournalEntry(id: number, reviewedById: string): Promise<JournalEntryOutput> {
 		const entry = await this.getJournalEntryRow(id)
+		await this.assertJournalCompany(entry, reviewedById)
 		if (entry.status !== "Draft") {
 			throw new BadRequestException("Only a draft journal entry can be submitted for review.")
 		}
@@ -531,15 +569,16 @@ export class GeneralLedgerService {
 
 	async reverseJournalEntry(
 		id: number,
-		reason?: string,
-		reversedById?: string
+		reason: string | undefined,
+		reversedById: string
 	): Promise<JournalEntryOutput> {
 		const original = await this.getJournalEntryRow(id)
+		const companyId = await this.assertJournalCompany(original, reversedById)
 		if (original.status !== "Posted") {
 			throw new BadRequestException("Only a posted journal entry can be reversed.")
 		}
 
-		const period = await this.getPeriodByLabel(original.fiscalYear, original.period)
+		const period = await this.getPeriodByLabel(original.fiscalYear, original.period, companyId)
 		if (period.status === "Closed") {
 			await this.auditJournal(
 				"update",
@@ -562,6 +601,7 @@ export class GeneralLedgerService {
 			const [created] = await tx
 				.insert(glJournalEntries)
 				.values({
+					companyId,
 					entryDate: now,
 					description: `Reversal of ${original.referenceNo}${reason ? ` — ${reason.trim()}` : ""}`,
 					referenceNo,
@@ -630,7 +670,13 @@ export class GeneralLedgerService {
 		userId?: string | null
 	) {
 		try {
+			const [entry] = await this.db
+				.select({ companyId: glJournalEntries.companyId })
+				.from(glJournalEntries)
+				.where(eq(glJournalEntries.id, entryId))
+				.limit(1)
 			await this.db.insert(auditLogs).values({
+				companyId: entry?.companyId ?? null,
 				userId: userId ?? null,
 				action,
 				module: "general-ledger",
@@ -644,8 +690,9 @@ export class GeneralLedgerService {
 		}
 	}
 
-	async deleteJournalEntry(id: number) {
+	async deleteJournalEntry(id: number, actorId: string) {
 		const entry = await this.getJournalEntryRow(id)
+		await this.assertJournalCompany(entry, actorId)
 		if (entry.status === "Posted") {
 			throw new BadRequestException("Posted journal entries cannot be deleted.")
 		}
@@ -656,27 +703,33 @@ export class GeneralLedgerService {
 		await this.db.delete(glJournalEntries).where(eq(glJournalEntries.id, id))
 	}
 
-	async listPeriods(input: PeriodListInput): Promise<PeriodOutput[]> {
+	async listPeriods(input: PeriodListInput, actorId: string): Promise<PeriodOutput[]> {
+		const companyId = await this.resolveUserCompanyId(actorId)
 		const rows = input.fiscalYear
 			? await this.db
 					.select()
 					.from(glPeriods)
-					.where(eq(glPeriods.fiscalYear, input.fiscalYear))
+					.where(
+						and(eq(glPeriods.companyId, companyId), eq(glPeriods.fiscalYear, input.fiscalYear))
+					)
 					.orderBy(desc(glPeriods.fiscalYear), asc(glPeriods.periodNo))
 			: await this.db
 					.select()
 					.from(glPeriods)
+					.where(eq(glPeriods.companyId, companyId))
 					.orderBy(desc(glPeriods.fiscalYear), asc(glPeriods.periodNo))
 
 		return rows.map(row => this.mapPeriod(row))
 	}
 
-	async createPeriod(input: PeriodCreateInput): Promise<PeriodOutput> {
+	async createPeriod(input: PeriodCreateInput, actorId: string): Promise<PeriodOutput> {
+		const companyId = await this.resolveUserCompanyId(actorId)
 		const [existing] = await this.db
 			.select({ id: glPeriods.id })
 			.from(glPeriods)
 			.where(
 				and(
+					eq(glPeriods.companyId, companyId),
 					eq(glPeriods.fiscalYear, input.fiscalYear.trim()),
 					eq(glPeriods.periodNo, input.periodNo)
 				)
@@ -692,6 +745,7 @@ export class GeneralLedgerService {
 		const [created] = await this.db
 			.insert(glPeriods)
 			.values({
+				companyId,
 				fiscalYear: input.fiscalYear.trim(),
 				periodNo: input.periodNo,
 				label: input.label.trim(),
@@ -705,8 +759,10 @@ export class GeneralLedgerService {
 		return this.mapPeriod(created)
 	}
 
-	async openPeriod(id: number): Promise<PeriodOutput> {
-		await this.getPeriodRow(id)
+	async openPeriod(id: number, actorId: string): Promise<PeriodOutput> {
+		const period = await this.getPeriodRow(id)
+		if (period.companyId !== (await this.resolveUserCompanyId(actorId)))
+			throw new NotFoundException(`GL period #${id} not found.`)
 		const [updated] = await this.db
 			.update(glPeriods)
 			.set({ status: "Open", closedAt: null, closedById: null, updatedAt: new Date() })
@@ -717,8 +773,10 @@ export class GeneralLedgerService {
 		return this.mapPeriod(updated)
 	}
 
-	async closePeriod(id: number, updatedById?: string): Promise<PeriodOutput> {
-		await this.getPeriodRow(id)
+	async closePeriod(id: number, updatedById: string): Promise<PeriodOutput> {
+		const period = await this.getPeriodRow(id)
+		if (period.companyId !== (await this.resolveUserCompanyId(updatedById)))
+			throw new NotFoundException(`GL period #${id} not found.`)
 		const now = new Date()
 		const [updated] = await this.db
 			.update(glPeriods)
@@ -752,7 +810,8 @@ export class GeneralLedgerService {
 		return rows.map(row => this.mapCurrency(row))
 	}
 
-	async createCurrency(input: CurrencyCreateInput): Promise<CurrencyOutput> {
+	async createCurrency(input: CurrencyCreateInput, actorRole?: string): Promise<CurrencyOutput> {
+		this.assertSuperAdministrator(actorRole)
 		const currencyCode = input.currencyCode.trim().toUpperCase()
 		const [existing] = await this.db
 			.select({ currencyCode: glCurrencies.currencyCode })
@@ -792,7 +851,8 @@ export class GeneralLedgerService {
 		return this.mapCurrency(created)
 	}
 
-	async updateCurrency(input: CurrencyUpdateInput): Promise<CurrencyOutput> {
+	async updateCurrency(input: CurrencyUpdateInput, actorRole?: string): Promise<CurrencyOutput> {
+		this.assertSuperAdministrator(actorRole)
 		const existing = await this.getCurrencyEntityRow(input.currencyCode)
 
 		const updated = await this.db.transaction(async tx => {
@@ -822,7 +882,8 @@ export class GeneralLedgerService {
 		return this.mapCurrency(updated)
 	}
 
-	async deleteCurrency(currencyCode: string) {
+	async deleteCurrency(currencyCode: string, actorRole?: string) {
+		this.assertSuperAdministrator(actorRole)
 		const existing = await this.getCurrencyEntityRow(currencyCode)
 		if (existing.isBase) {
 			throw new BadRequestException("The base currency cannot be deleted.")
@@ -844,10 +905,13 @@ export class GeneralLedgerService {
 	}
 
 	async getAccountBalanceTrend(
-		input: AccountBalanceTrendInput
+		input: AccountBalanceTrendInput,
+		actorId: string
 	): Promise<AccountBalanceTrendOutput[]> {
+		const companyId = await this.resolveUserCompanyId(actorId)
 		const conditions = [
 			eq(glJournalEntries.status, "Posted"),
+			eq(glJournalEntries.companyId, companyId),
 			input.startDate
 				? gte(glJournalEntries.entryDate, this.parseDate(input.startDate))
 				: undefined,
@@ -945,9 +1009,10 @@ export class GeneralLedgerService {
 			)
 	}
 
-	async getAccountLedger(input: AccountLedgerInput): Promise<AccountLedgerOutput> {
+	async getAccountLedger(input: AccountLedgerInput, actorId: string): Promise<AccountLedgerOutput> {
+		const companyId = await this.resolveUserCompanyId(actorId)
 		if (!input.accountId && !input.accountCode) {
-			return this.getAllAccountsLedger(input)
+			return this.getAllAccountsLedger(input, companyId)
 		}
 
 		const account = await this.getChartAccountRowForLedger(input)
@@ -957,6 +1022,7 @@ export class GeneralLedgerService {
 
 		const period = input.periodId ? await this.getPeriodRow(input.periodId) : null
 		const dimensionConditions = [
+			eq(glJournalEntries.companyId, companyId),
 			input.sourceModule ? eq(glJournalEntries.sourceModule, input.sourceModule) : undefined,
 			input.branchId ? eq(glJournalEntries.branchId, input.branchId) : undefined,
 			input.terminalId ? eq(glJournalEntries.terminalId, input.terminalId) : undefined,
@@ -1083,11 +1149,15 @@ export class GeneralLedgerService {
 		}
 	}
 
-	private async getAllAccountsLedger(input: AccountLedgerInput): Promise<AccountLedgerOutput> {
-		await this.syncFinanceChartAccountsFromPrimaryChart()
+	private async getAllAccountsLedger(
+		input: AccountLedgerInput,
+		companyId: string
+	): Promise<AccountLedgerOutput> {
+		await this.syncFinanceChartAccountsFromPrimaryChart(companyId)
 		const period = input.periodId ? await this.getPeriodRow(input.periodId) : null
 		const conditions = [
 			eq(glJournalEntries.status, "Posted"),
+			eq(glJournalEntries.companyId, companyId),
 			input.dateFrom ? gte(glJournalEntries.entryDate, this.parseDate(input.dateFrom)) : undefined,
 			input.dateTo ? lte(glJournalEntries.entryDate, this.parseDate(input.dateTo)) : undefined,
 			input.sourceModule ? eq(glJournalEntries.sourceModule, input.sourceModule) : undefined,
@@ -1178,24 +1248,27 @@ export class GeneralLedgerService {
 		}
 	}
 
-	async exportLedger(input: LedgerExportInput): Promise<LedgerExportOutput> {
+	async exportLedger(input: LedgerExportInput, actorId: string): Promise<LedgerExportOutput> {
 		const account =
 			input.accountId || input.accountCode ? await this.getChartAccountRowForLedger(input) : null
 		const accountId = account?.id
 		// Always restrict exports to posted activity for the selected filters.
-		const entries = await this.listJournalEntries({
-			status: "Posted",
-			accountId,
-			periodId: input.periodId,
-			fiscalYear: input.fiscalYear,
-			dateFrom: input.dateFrom,
-			dateTo: input.dateTo,
-			sourceModule: input.sourceModule,
-			branchId: input.branchId,
-			terminalId: input.terminalId,
-			customerId: input.customerId,
-			supplierId: input.supplierId,
-		})
+		const entries = await this.listJournalEntries(
+			{
+				status: "Posted",
+				accountId,
+				periodId: input.periodId,
+				fiscalYear: input.fiscalYear,
+				dateFrom: input.dateFrom,
+				dateTo: input.dateTo,
+				sourceModule: input.sourceModule,
+				branchId: input.branchId,
+				terminalId: input.terminalId,
+				customerId: input.customerId,
+				supplierId: input.supplierId,
+			},
+			actorId
+		)
 
 		const header = [
 			"Reference No",
@@ -1300,7 +1373,7 @@ export class GeneralLedgerService {
 		}
 	}
 
-	private async syncFinanceChartAccountsFromPrimaryChart() {
+	private async syncFinanceChartAccountsFromPrimaryChart(companyId?: string) {
 		const primaryRows = await this.db
 			.select({
 				accountCode: chartOfAccounts.accountCode,
@@ -1310,7 +1383,13 @@ export class GeneralLedgerService {
 				isActive: chartOfAccounts.isActive,
 			})
 			.from(chartOfAccounts)
-			.where(and(eq(chartOfAccounts.isActive, true), eq(chartOfAccounts.isPostingAccount, true)))
+			.where(
+				and(
+					eq(chartOfAccounts.isActive, true),
+					eq(chartOfAccounts.isPostingAccount, true),
+					companyId ? eq(chartOfAccounts.companyId, companyId) : undefined
+				)
+			)
 			.orderBy(asc(chartOfAccounts.accountCode))
 
 		if (primaryRows.length === 0) return
@@ -1455,11 +1534,23 @@ export class GeneralLedgerService {
 		const lineRows = await this.getJournalLineRows(entryIds)
 
 		const fiscalYears = Array.from(new Set(rows.map(row => row.fiscalYear)))
-		const periodRows = fiscalYears.length
-			? await this.db.select().from(glPeriods).where(inArray(glPeriods.fiscalYear, fiscalYears))
-			: []
+		const companyIds = Array.from(
+			new Set(rows.map(row => row.companyId).filter((value): value is string => Boolean(value)))
+		)
+		const periodRows =
+			fiscalYears.length && companyIds.length
+				? await this.db
+						.select()
+						.from(glPeriods)
+						.where(
+							and(
+								inArray(glPeriods.fiscalYear, fiscalYears),
+								inArray(glPeriods.companyId, companyIds)
+							)
+						)
+				: []
 		const periodByKey = new Map(
-			periodRows.map(row => [`${row.fiscalYear}:${row.label}`, row] as const)
+			periodRows.map(row => [`${row.companyId}:${row.fiscalYear}:${row.label}`, row] as const)
 		)
 
 		const currencyCodes = Array.from(
@@ -1504,7 +1595,7 @@ export class GeneralLedgerService {
 				{ debit: 0, credit: 0 }
 			)
 
-			const period = periodByKey.get(`${row.fiscalYear}:${row.period}`)
+			const period = periodByKey.get(`${row.companyId}:${row.fiscalYear}:${row.period}`)
 			const currency = row.currencyCode ? currencyByCode.get(row.currencyCode) : null
 
 			return {
@@ -1623,17 +1714,52 @@ export class GeneralLedgerService {
 		return row
 	}
 
-	private async getPeriodByLabel(fiscalYear: string, label: string) {
+	private async getPeriodByLabel(fiscalYear: string, label: string, companyId: string) {
 		const [row] = await this.db
 			.select()
 			.from(glPeriods)
-			.where(and(eq(glPeriods.fiscalYear, fiscalYear), eq(glPeriods.label, label)))
+			.where(
+				and(
+					eq(glPeriods.fiscalYear, fiscalYear),
+					eq(glPeriods.label, label),
+					eq(glPeriods.companyId, companyId)
+				)
+			)
 			.limit(1)
 
 		if (!row) {
 			throw new NotFoundException(`GL period ${label} for fiscal year ${fiscalYear} was not found.`)
 		}
 		return row
+	}
+
+	private async assertJournalCompany(entry: JournalEntryRow, actorId?: string | null) {
+		const companyId = await this.resolveUserCompanyId(actorId)
+		if (!entry.companyId || entry.companyId !== companyId) {
+			throw new NotFoundException(`Journal entry #${entry.id} not found.`)
+		}
+		return companyId
+	}
+
+	private async resolveUserCompanyId(userId?: string | null) {
+		if (!userId) {
+			throw new BadRequestException("An authenticated company workspace is required.")
+		}
+		const [user] = await this.db
+			.select({ companyId: users.companyId })
+			.from(users)
+			.where(eq(users.id, userId))
+			.limit(1)
+		if (!user?.companyId) {
+			throw new BadRequestException("The active user is not assigned to a company workspace.")
+		}
+		return user.companyId
+	}
+
+	private assertSuperAdministrator(actorRole?: string) {
+		if (actorRole !== "super_administrator") {
+			throw new ForbiddenException("Only a Super Administrator can maintain ledger settings.")
+		}
 	}
 
 	private async getCurrencyRow(currencyCode?: string) {

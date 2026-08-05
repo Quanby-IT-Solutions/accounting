@@ -133,10 +133,11 @@ function csvValue(value: string | number | null | undefined) {
 export class TrialBalanceService {
 	private readonly db = createDBClient()
 
-	async list(input: TrialBalanceListInput): Promise<TrialBalanceRunSummary[]> {
+	async list(input: TrialBalanceListInput, actorId?: string): Promise<TrialBalanceRunSummary[]> {
 		const search = input.search?.trim()
+		const companyId = await this.resolveCompanyId(input.companyId, actorId)
 		const conditions = [
-			input.companyId ? eq(trialBalanceRuns.companyId, input.companyId) : undefined,
+			eq(trialBalanceRuns.companyId, companyId),
 			input.periodId ? eq(trialBalanceRuns.periodId, input.periodId) : undefined,
 			input.fiscalYear ? eq(trialBalanceRuns.fiscalYear, input.fiscalYear) : undefined,
 			input.status ? eq(trialBalanceRuns.status, input.status) : undefined,
@@ -160,8 +161,12 @@ export class TrialBalanceService {
 		return rows.map(row => this.mapRun(row))
 	}
 
-	async get(id: number): Promise<TrialBalanceRunDetail> {
+	async get(id: number, actorId?: string): Promise<TrialBalanceRunDetail> {
 		const run = await this.getRunRow(id)
+		const companyId = await this.resolveCompanyId(undefined, actorId)
+		if (run.companyId !== companyId) {
+			throw new NotFoundException(`Trial balance run #${id} not found.`)
+		}
 		return this.hydrateRun(run)
 	}
 
@@ -175,10 +180,13 @@ export class TrialBalanceService {
 			throw new BadRequestException("Official trial balance runs require a closed GL period.")
 		}
 
-		const companyId = await this.resolveCompanyId(input.companyId)
-		const generatedById = await this.resolveUserId(input.generatedById ?? defaultGeneratedById)
+		const companyId = await this.resolveCompanyId(input.companyId, defaultGeneratedById)
+		if (period.companyId && period.companyId !== companyId) {
+			throw new BadRequestException("The selected period is outside the active company workspace.")
+		}
+		const generatedById = await this.resolveUserId(defaultGeneratedById ?? input.generatedById)
 		const periodRange = this.periodDateRange(period)
-		const calculation = await this.calculateTrialBalance(period)
+		const calculation = await this.calculateTrialBalance(period, companyId)
 		const runNo = await this.generateRunNo(period)
 		const now = new Date()
 
@@ -234,7 +242,7 @@ export class TrialBalanceService {
 			return created.id
 		})
 
-		const detail = await this.get(createdId)
+		const detail = await this.hydrateRun(await this.getRunRow(createdId))
 		await this.writeAudit({
 			companyId,
 			userId: generatedById,
@@ -276,7 +284,7 @@ export class TrialBalanceService {
 			throw new BadRequestException("Final trial balance runs cannot be reviewed again.")
 		}
 
-		const reviewedById = await this.resolveUserId(input.reviewedById ?? defaultReviewedById)
+		const reviewedById = await this.resolveUserId(defaultReviewedById ?? input.reviewedById)
 		await this.db
 			.update(trialBalanceRuns)
 			.set({
@@ -306,7 +314,7 @@ export class TrialBalanceService {
 			newValues: { status: "reviewed", annotation: input.annotation?.trim() ?? null },
 		})
 
-		return this.get(input.id)
+		return this.hydrateRun(await this.getRunRow(input.id))
 	}
 
 	async createAnnotation(
@@ -314,7 +322,7 @@ export class TrialBalanceService {
 		defaultUserId?: string
 	): Promise<TrialBalanceAnnotationOutput> {
 		const run = await this.getRunRow(input.id)
-		const userId = await this.resolveUserId(input.userId ?? defaultUserId)
+		const userId = await this.resolveUserId(defaultUserId ?? input.userId)
 		const comment = input.comment.trim()
 		if (!comment) throw new BadRequestException("Annotation comment is required.")
 
@@ -353,7 +361,9 @@ export class TrialBalanceService {
 
 		if (input.final) {
 			if (!detail.isBalanced) {
-				throw new BadRequestException("Final trial balance export is blocked while variance exists.")
+				throw new BadRequestException(
+					"Final trial balance export is blocked while variance exists."
+				)
 			}
 			if (!detail.periodId) {
 				throw new BadRequestException("Final trial balance export requires a linked GL period.")
@@ -364,7 +374,7 @@ export class TrialBalanceService {
 			}
 		}
 
-		const exportedById = await this.resolveUserId(input.exportedById ?? defaultExportedById)
+		const exportedById = await this.resolveUserId(defaultExportedById ?? input.exportedById)
 		const fileName = this.exportFileName(detail, input.format)
 		const generatedAt = new Date()
 		const exportContent =
@@ -414,11 +424,14 @@ export class TrialBalanceService {
 		}
 	}
 
-	private async calculateTrialBalance(period: PeriodRow): Promise<TrialBalanceCalculation> {
+	private async calculateTrialBalance(
+		period: PeriodRow,
+		companyId: string
+	): Promise<TrialBalanceCalculation> {
 		const periodRows = await this.db
 			.select()
 			.from(glPeriods)
-			.where(eq(glPeriods.fiscalYear, period.fiscalYear))
+			.where(and(eq(glPeriods.companyId, companyId), eq(glPeriods.fiscalYear, period.fiscalYear)))
 			.orderBy(asc(glPeriods.periodNo))
 		const periodNoByLabel = new Map(periodRows.map(row => [row.label, row.periodNo] as const))
 
@@ -437,7 +450,13 @@ export class TrialBalanceService {
 			.from(glJournalEntryLines)
 			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
 			.leftJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
-			.where(and(eq(glJournalEntries.status, "Posted"), eq(glJournalEntries.fiscalYear, period.fiscalYear)))
+			.where(
+				and(
+					eq(glJournalEntries.companyId, companyId),
+					eq(glJournalEntries.status, "Posted"),
+					eq(glJournalEntries.fiscalYear, period.fiscalYear)
+				)
+			)
 			.orderBy(asc(financeChartAccounts.accountCode), asc(glJournalEntryLines.lineNo))
 
 		const accountMap = new Map<string, AccountAccumulator>()
@@ -448,7 +467,9 @@ export class TrialBalanceService {
 			const rowPeriodNo = periodNoByLabel.get(row.period)
 			if (!rowPeriodNo || rowPeriodNo > period.periodNo) continue
 
-			const key = row.accountId ? `account:${row.accountId}` : `entry:${row.entryId}:${row.accountCode ?? "unknown"}`
+			const key = row.accountId
+				? `account:${row.accountId}`
+				: `entry:${row.entryId}:${row.accountCode ?? "unknown"}`
 			const current = accountMap.get(key) ?? {
 				accountId: row.accountId,
 				accountCode: row.accountCode ?? "UNKNOWN",
@@ -478,9 +499,7 @@ export class TrialBalanceService {
 		const lines = Array.from(accountMap.values())
 			.map(account => {
 				const beginningNet = round2(account.beginningNet)
-				const endingNet = round2(
-					account.beginningNet + account.periodDebit - account.periodCredit
-				)
+				const endingNet = round2(account.beginningNet + account.periodDebit - account.periodCredit)
 				const endingDebit = endingNet > BALANCE_TOLERANCE ? endingNet : 0
 				const endingCredit = endingNet < -BALANCE_TOLERANCE ? Math.abs(endingNet) : 0
 
@@ -641,7 +660,20 @@ export class TrialBalanceService {
 		return row
 	}
 
-	private async resolveCompanyId(preferredId?: string) {
+	private async resolveCompanyId(preferredId?: string, actorId?: string) {
+		if (actorId) {
+			const [actor] = await this.db
+				.select({ companyId: users.companyId })
+				.from(users)
+				.where(eq(users.id, actorId))
+				.limit(1)
+			if (actor?.companyId) {
+				if (preferredId?.trim() && preferredId.trim() !== actor.companyId) {
+					throw new BadRequestException("The requested company is outside the active workspace.")
+				}
+				return actor.companyId
+			}
+		}
 		if (preferredId?.trim()) {
 			const [existing] = await this.db
 				.select({ id: companies.id })
@@ -652,9 +684,7 @@ export class TrialBalanceService {
 			throw new NotFoundException(`Company ${preferredId.trim()} not found.`)
 		}
 
-		const [company] = await this.db.select({ id: companies.id }).from(companies).limit(1)
-		if (!company) throw new BadRequestException("A company is required to generate trial balance runs.")
-		return company.id
+		throw new BadRequestException("The active user is not assigned to a company workspace.")
 	}
 
 	private async resolveUserId(preferredId?: string) {

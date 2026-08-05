@@ -12,6 +12,34 @@ jest.mock("@thallesp/nestjs-better-auth", () => ({
 	Session: () => () => ({ user: { id: "template-user-id" } }),
 }))
 
+// @orpc/nest is ESM-only. The controller tests exercise Nest wiring and service
+// behavior, so a no-op decorator keeps Jest from evaluating the ESM package in
+// this CommonJS test environment.
+jest.mock("@orpc/nest", () => ({
+	Implement: () => () => undefined,
+}))
+
+jest.mock("@orpc/server", () => ({
+	implement: () => ({ handler: (handler: unknown) => handler }),
+}))
+
+jest.mock("@/config/api-versions.config", () => ({
+	v1: {
+		example: {
+			todo: { list: {}, get: {}, create: {}, update: {}, delete: {} },
+		},
+	},
+}))
+
+jest.mock("@repo/db/schema", () => ({
+	todos: { id: "id", completed: "completed", updatedAt: "updatedAt" },
+}))
+
+jest.mock("drizzle-orm", () => ({
+	desc: (value: unknown) => value,
+	eq: () => ({}),
+}))
+
 jest.mock("@/common/database/database.client", () => ({
 	db: {
 		select: jest.fn(),
@@ -50,10 +78,14 @@ describe("TodosController (v1)", () => {
 	const setupSelectMock = (returnData: Todo | Todo[]) => {
 		const data = Array.isArray(returnData) ? returnData : [returnData]
 		mockDb.select.mockReturnValueOnce({
-			from: jest.fn(() => ({
-				where: jest.fn(() => Promise.resolve(data)),
-				then: (resolve: (value: Todo[]) => void) => resolve(data),
-			})),
+			from: jest.fn(() => {
+				const query = {
+					where: jest.fn(() => Promise.resolve(data)),
+					orderBy: jest.fn(() => Promise.resolve(data)),
+					then: (resolve: (value: Todo[]) => void) => resolve(data),
+				}
+				return query
+			}),
 		})
 	}
 

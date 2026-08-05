@@ -11,15 +11,15 @@ import {
 	auditLogs,
 	chartOfAccounts,
 	customers,
-	generalLedgerPostings,
-	journalEntries,
-	journalEntryLines,
+	journalBatches,
 	looseleafSourceDocuments,
 	salesInvoices,
 	salesPayments,
+	users,
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 
 type PaymentOutput = V1Outputs["payments"]["list"][number]
 type ListPaymentsInput = NonNullable<V1Inputs["payments"]["list"]>
@@ -123,8 +123,18 @@ function decodeMeta(value: string | null): {
 export class PaymentsService {
 	private readonly db = createDBClient()
 
-	async list(input: ListPaymentsInput): Promise<PaymentOutput[]> {
+	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+
+	async list(input: ListPaymentsInput, actorId: string): Promise<PaymentOutput[]> {
+		const companyId = await this.resolveUserCompanyId(actorId)
+		const invoiceRows = await this.db
+			.select({ id: salesInvoices.id })
+			.from(salesInvoices)
+			.where(eq(salesInvoices.companyId, companyId))
+		const invoiceIds = invoiceRows.map(row => row.id)
+		if (!invoiceIds.length) return []
 		const filters = [
+			inArray(salesPayments.salesInvoiceId, invoiceIds),
 			input.salesInvoiceId ? eq(salesPayments.salesInvoiceId, input.salesInvoiceId) : undefined,
 		].filter(Boolean)
 		const rows =
@@ -164,15 +174,17 @@ export class PaymentsService {
 		})
 	}
 
-	async get(id: number): Promise<PaymentOutput> {
+	async get(id: number, actorId?: string): Promise<PaymentOutput> {
 		const payment = await this.getPaymentRow(id)
+		if (actorId) await this.assertInvoiceCompany(payment.salesInvoiceId, actorId)
 		const [result] = await this.hydrate([payment])
 		if (!result) throw new NotFoundException(`Payment #${id} not found.`)
 		return result
 	}
 
-	async create(input: CreatePaymentInput): Promise<PaymentOutput> {
+	async create(input: CreatePaymentInput, actorId: string): Promise<PaymentOutput> {
 		const invoice = await this.getInvoice(input.salesInvoiceId)
+		await this.assertCompany(invoice.companyId, actorId)
 		if (["voided", "refunded", "cancelled", "draft"].includes(invoice.status)) {
 			throw new BadRequestException(
 				"Payment is blocked for voided, refunded, or locked source documents."
@@ -220,55 +232,66 @@ export class PaymentsService {
 			notes: input.notes,
 		})
 
-		const [created] = await this.db
-			.insert(salesPayments)
-			.values({
-				salesInvoiceId: invoice.id,
-				paymentMethod,
-				amount: toMoney(amountApplied),
-				referenceNo: input.referenceNo?.trim() || null,
-				bankName: input.bankName?.trim() || null,
-				cardType: tenderType === "card" ? "card" : null,
-				ewalletProvider: metadata,
-				status: "posted",
-				receivedById: input.receivedById?.trim() || null,
-				receivedAt: new Date(),
-				createdAt: new Date(),
-			})
-			.returning()
+		const created = await this.db.transaction(async tx => {
+			const now = new Date()
+			const [payment] = await tx
+				.insert(salesPayments)
+				.values({
+					salesInvoiceId: invoice.id,
+					paymentMethod,
+					amount: toMoney(amountApplied),
+					referenceNo: input.referenceNo?.trim() || null,
+					bankName: input.bankName?.trim() || null,
+					cardType: tenderType === "card" ? "card" : null,
+					ewalletProvider: metadata,
+					status: "posted",
+					receivedById: input.receivedById?.trim() || null,
+					receivedAt: now,
+					createdAt: now,
+				})
+				.returning()
+			if (!payment) throw new BadRequestException("Failed to create payment record.")
 
-		if (!created) throw new BadRequestException("Failed to create payment record.")
-
-		await this.withTransaction(async tx => {
 			await this.applyPaymentToInvoice(tx, {
 				invoiceId: invoice.id,
 				amountDelta: amountApplied,
 			})
-			await this.createPaymentJournal(tx, {
+			const canonical = await this.createPaymentJournal(tx, {
 				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				customerId: invoice.customerId,
 				invoiceId: invoice.id,
+				paymentId: payment.id,
 				amountApplied,
 				paymentMethod,
-				memo: `Apply ${paymentCode(created.id)}`,
+				memo: `Apply ${paymentCode(payment.id)} to ${invoice.invoiceNo ?? invoice.transactionNo}`,
+				entryDate: now,
+				postedById: payment.receivedById,
 			})
+			await tx
+				.update(salesPayments)
+				.set({ canonicalJournalEntryId: canonical.journalEntryId })
+				.where(eq(salesPayments.id, payment.id))
 			await this.createCashReceiptRecord(tx, {
 				invoice,
-				paymentId: created.id,
+				paymentId: payment.id,
 				amountApplied,
-				createdById: created.receivedById,
+				createdById: payment.receivedById,
+				canonicalJournalEntryId: canonical.journalEntryId,
 			})
 			await this.writeAudit(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
-				userId: created.receivedById,
+				userId: payment.receivedById,
 				action: "create",
-				entityId: String(created.id),
-				activity: `Created payment ${paymentCode(created.id)} on ${invoice.transactionNo}`,
+				entityId: String(payment.id),
+				activity: `Created payment ${paymentCode(payment.id)} on ${invoice.transactionNo}`,
 				note: input.notes,
 			})
+			return payment
 		})
 
-		const result = await this.get(created.id)
+		const result = await this.get(created.id, actorId)
 		return {
 			...result,
 			amountTendered: toMoney(amountTendered),
@@ -277,7 +300,7 @@ export class PaymentsService {
 		}
 	}
 
-	async recordQlegalPayment(input: QlegalPaymentInput): Promise<PaymentOutput> {
+	async recordQlegalPayment(input: QlegalPaymentInput, actorId: string): Promise<PaymentOutput> {
 		const salesInvoiceId = await this.resolveQlegalSalesInvoiceId(input)
 		const referenceNo =
 			input.referenceNo?.trim() || buildQlegalPaymentReferenceNo(input.externalPaymentId)
@@ -292,30 +315,34 @@ export class PaymentsService {
 					`QLegal payment ${referenceNo} already exists for ${existingAmount.toFixed(2)}, not ${amountApplied.toFixed(2)}.`
 				)
 			}
-			return this.get(existing.id)
+			return this.get(existing.id, actorId)
 		}
 
-		return this.create({
-			salesInvoiceId,
-			tenderType: input.tenderType,
-			amountTendered: input.amountTendered,
-			amountApplied: input.amountApplied,
-			referenceNo,
-			bankName: input.bankName,
-			notes: input.notes
-				? `Imported from QLegal payment ${input.externalPaymentId.trim()}.\n${input.notes.trim()}`
-				: `Imported from QLegal payment ${input.externalPaymentId.trim()}.`,
-			receivedById: input.receivedById,
-		})
+		return this.create(
+			{
+				salesInvoiceId,
+				tenderType: input.tenderType,
+				amountTendered: input.amountTendered,
+				amountApplied: input.amountApplied,
+				referenceNo,
+				bankName: input.bankName,
+				notes: input.notes
+					? `Imported from QLegal payment ${input.externalPaymentId.trim()}.\n${input.notes.trim()}`
+					: `Imported from QLegal payment ${input.externalPaymentId.trim()}.`,
+				receivedById: input.receivedById,
+			},
+			actorId
+		)
 	}
 
-	async reverse(input: ReversePaymentInput): Promise<PaymentOutput> {
+	async reverse(input: ReversePaymentInput, actorId: string): Promise<PaymentOutput> {
 		const original = await this.getPaymentRow(input.id)
 		if (original.status === "refund" || toNumber(original.amount) < 0) {
 			throw new BadRequestException("Payment is already a refund entry.")
 		}
 
 		const invoice = await this.getInvoice(original.salesInvoiceId)
+		await this.assertCompany(invoice.companyId, actorId)
 		if (
 			invoice.status === "voided" ||
 			invoice.status === "refunded" ||
@@ -329,53 +356,88 @@ export class PaymentsService {
 		const amount = Math.abs(toNumber(original.amount))
 		const metadata = decodeMeta(original.ewalletProvider)
 
-		const [created] = await this.db
-			.insert(salesPayments)
-			.values({
-				salesInvoiceId: original.salesInvoiceId,
-				paymentMethod: original.paymentMethod,
-				amount: toMoney(-amount),
-				referenceNo: `RF-${input.id}`,
-				bankName: original.bankName,
-				cardType: original.cardType,
-				ewalletProvider: encodeMeta({
-					tenderType: metadata.tenderType ?? paymentMethodToTenderType(original.paymentMethod),
-					amountTendered: toMoney(-(toNumber(metadata.amountTendered) || amount)),
-					notes: input.reason,
-				}),
-				status: "refund",
-				receivedById: input.reversedById?.trim() || null,
-				receivedAt: new Date(),
-				createdAt: new Date(),
-			})
-			.returning()
+		const created = await this.db.transaction(async tx => {
+			const now = new Date()
+			const [refund] = await tx
+				.insert(salesPayments)
+				.values({
+					salesInvoiceId: original.salesInvoiceId,
+					paymentMethod: original.paymentMethod,
+					amount: toMoney(-amount),
+					referenceNo: `RF-${input.id}`,
+					bankName: original.bankName,
+					cardType: original.cardType,
+					ewalletProvider: encodeMeta({
+						tenderType: metadata.tenderType ?? paymentMethodToTenderType(original.paymentMethod),
+						amountTendered: toMoney(-(toNumber(metadata.amountTendered) || amount)),
+						notes: input.reason,
+					}),
+					status: "refund",
+					receivedById: input.reversedById?.trim() || null,
+					receivedAt: now,
+					createdAt: now,
+				})
+				.returning()
+			if (!refund) throw new BadRequestException("Failed to create refund payment record.")
 
-		if (!created) throw new BadRequestException("Failed to create refund payment record.")
-
-		await this.withTransaction(async tx => {
 			await this.applyPaymentToInvoice(tx, {
 				invoiceId: invoice.id,
 				amountDelta: -amount,
 			})
-			await this.createPaymentJournal(tx, {
+			const canonical = await this.createPaymentJournal(tx, {
 				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				customerId: invoice.customerId,
 				invoiceId: invoice.id,
+				paymentId: refund.id,
 				amountApplied: -amount,
 				paymentMethod: original.paymentMethod,
 				memo: `Refund ${paymentCode(input.id)}`,
+				entryDate: now,
+				postedById: refund.receivedById,
+				reversesJournalEntryId: original.canonicalJournalEntryId,
+			})
+			await tx
+				.update(salesPayments)
+				.set({
+					canonicalJournalEntryId: canonical.journalEntryId,
+					reversalJournalEntryId: original.canonicalJournalEntryId,
+				})
+				.where(eq(salesPayments.id, refund.id))
+
+			const [originalBook] = await tx
+				.select({ id: looseleafSourceDocuments.id })
+				.from(looseleafSourceDocuments)
+				.where(
+					and(
+						eq(looseleafSourceDocuments.companyId, invoice.companyId),
+						eq(looseleafSourceDocuments.journalKind, "cash_receipts"),
+						eq(looseleafSourceDocuments.sourceModule, "payments"),
+						eq(looseleafSourceDocuments.sourceRecordId, String(original.id))
+					)
+				)
+				.limit(1)
+			await this.createCashReceiptRecord(tx, {
+				invoice,
+				paymentId: refund.id,
+				amountApplied: -amount,
+				createdById: refund.receivedById,
+				canonicalJournalEntryId: canonical.journalEntryId,
+				reversalOfId: originalBook?.id ?? null,
 			})
 			await this.writeAudit(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
 				userId: input.reversedById?.trim() || null,
 				action: "void",
-				entityId: String(created.id),
-				activity: `Refunded payment ${paymentCode(input.id)} -> ${paymentCode(created.id)}`,
+				entityId: String(refund.id),
+				activity: `Refunded payment ${paymentCode(input.id)} -> ${paymentCode(refund.id)}`,
 				note: input.reason,
 			})
+			return refund
 		})
 
-		return this.get(created.id)
+		return this.get(created.id, actorId)
 	}
 
 	private async hydrate(rows: PaymentRow[]): Promise<PaymentOutput[]> {
@@ -397,6 +459,39 @@ export class PaymentsService {
 			.from(salesInvoices)
 			.where(inArray(salesInvoices.id, invoiceIds))
 		const invoiceMap = new Map(invoices.map(invoice => [invoice.id, invoice]))
+		const canonicalEntryIds = rows
+			.map(row => row.canonicalJournalEntryId)
+			.filter((id): id is number => typeof id === "number")
+		const [batchRows, bookRows] = canonicalEntryIds.length
+			? await Promise.all([
+					this.db
+						.select({
+							journalEntryId: journalBatches.journalEntryId,
+							batchNo: journalBatches.batchNo,
+						})
+						.from(journalBatches)
+						.where(inArray(journalBatches.journalEntryId, canonicalEntryIds)),
+					this.db
+						.select({
+							id: looseleafSourceDocuments.id,
+							canonicalJournalEntryId: looseleafSourceDocuments.canonicalJournalEntryId,
+						})
+						.from(looseleafSourceDocuments)
+						.where(inArray(looseleafSourceDocuments.canonicalJournalEntryId, canonicalEntryIds)),
+				])
+			: [[], []]
+		const batchMap = new Map(
+			batchRows
+				.filter(row => typeof row.journalEntryId === "number")
+				.map(row => [row.journalEntryId as number, row.batchNo])
+		)
+		const bookMap = new Map<number, number[]>()
+		for (const book of bookRows) {
+			if (typeof book.canonicalJournalEntryId !== "number") continue
+			const ids = bookMap.get(book.canonicalJournalEntryId) ?? []
+			ids.push(book.id)
+			bookMap.set(book.canonicalJournalEntryId, ids)
+		}
 
 		const customerIds = Array.from(
 			new Set(
@@ -455,6 +550,13 @@ export class PaymentsService {
 				branchId: invoice.branchId,
 				reconciliationStatus,
 				status,
+				canonicalJournalEntryId: row.canonicalJournalEntryId,
+				batchNo: row.canonicalJournalEntryId
+					? (batchMap.get(row.canonicalJournalEntryId) ?? null)
+					: null,
+				bookRecordIds: row.canonicalJournalEntryId
+					? (bookMap.get(row.canonicalJournalEntryId) ?? [])
+					: [],
 				notes: meta.notes ?? null,
 				createdAt: toTimestamp(row.receivedAt ?? row.createdAt),
 			}
@@ -495,13 +597,21 @@ export class PaymentsService {
 		tx: any,
 		input: {
 			companyId: string
+			branchId: number
+			customerId: number | null
 			invoiceId: number
+			paymentId: number
 			amountApplied: number
 			paymentMethod: string
 			memo: string
+			entryDate: Date
+			postedById: string | null
+			reversesJournalEntryId?: number | null
 		}
 	) {
-		if (Math.abs(input.amountApplied) <= 0.009) return
+		if (Math.abs(input.amountApplied) <= 0.009) {
+			throw new BadRequestException("Payment amount must be greater than zero.")
+		}
 
 		const cashAccountCode =
 			input.paymentMethod === "cash" || input.paymentMethod === "credit" ? "1010" : "1020"
@@ -518,25 +628,6 @@ export class PaymentsService {
 			"accounts receivable"
 		)
 
-		const entryNo = await this.generateJournalEntryNo(tx, input.companyId)
-		const [entry] = await tx
-			.insert(journalEntries)
-			.values({
-				companyId: input.companyId,
-				entryNo,
-				entryDate: new Date(),
-				sourceModule: "payments",
-				sourceDocumentType: "sales_payment",
-				sourceDocumentId: String(input.invoiceId),
-				description: input.memo,
-				status: "posted",
-				postedAt: new Date(),
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			})
-			.returning({ id: journalEntries.id })
-		if (!entry) return
-
 		const amount = Math.abs(input.amountApplied)
 		const lines =
 			input.amountApplied >= 0
@@ -549,34 +640,25 @@ export class PaymentsService {
 						{ accountId: cashAccountId, debit: 0, credit: amount, memo: "Cash/Bank reversal" },
 					]
 
-		let lineNo = 1
-		for (const line of lines) {
-			const [entryLine] = await tx
-				.insert(journalEntryLines)
-				.values({
-					journalEntryId: entry.id,
-					lineNo,
-					accountId: line.accountId,
-					debit: toMoney(line.debit),
-					credit: toMoney(line.credit),
-					memo: line.memo,
-					createdAt: new Date(),
-				})
-				.returning({ id: journalEntryLines.id })
-			if (!entryLine) continue
-
-			await tx.insert(generalLedgerPostings).values({
-				companyId: input.companyId,
-				journalEntryLineId: entryLine.id,
-				accountId: line.accountId,
-				postingDate: new Date(),
-				debit: toMoney(line.debit),
-				credit: toMoney(line.credit),
-				runningBalance: toMoney(line.debit - line.credit),
-				createdAt: new Date(),
-			})
-			lineNo += 1
-		}
+		return this.canonicalPosting.postWithinTransaction(tx, {
+			companyId: input.companyId,
+			branchId: input.branchId,
+			customerId: input.customerId,
+			entryDate: input.entryDate,
+			sourceModule: "payments",
+			sourceDocumentType: input.amountApplied >= 0 ? "sales_payment" : "sales_payment_refund",
+			sourceDocumentId: String(input.paymentId),
+			sourceReference: paymentCode(input.paymentId),
+			description: input.memo,
+			postedById: input.postedById,
+			reversesJournalEntryId: input.reversesJournalEntryId ?? null,
+			lines: lines.map(line => ({
+				primaryAccountId: line.accountId,
+				debit: line.debit,
+				credit: line.credit,
+				memo: line.memo,
+			})),
+		})
 	}
 
 	private async createCashReceiptRecord(
@@ -586,6 +668,8 @@ export class PaymentsService {
 			paymentId: number
 			amountApplied: number
 			createdById: string | null
+			canonicalJournalEntryId: number
+			reversalOfId?: number | null
 		}
 	) {
 		const [customer] = input.invoice.customerId
@@ -600,6 +684,7 @@ export class PaymentsService {
 
 		await tx.insert(looseleafSourceDocuments).values({
 			companyId: input.invoice.companyId,
+			branchId: input.invoice.branchId,
 			documentType: "sale",
 			journalKind: "cash_receipts",
 			documentDate: new Date(),
@@ -608,7 +693,15 @@ export class PaymentsService {
 			partyAddress: customer?.address ?? null,
 			invoiceNo: invoiceReference,
 			referenceNo: `${invoiceReference} / ${paymentCode(input.paymentId)}`,
-			description: `Cash received for sales invoice ${invoiceReference}`,
+			sourceModule: "payments",
+			sourceRecordId: String(input.paymentId),
+			postingStatus: "posted",
+			canonicalJournalEntryId: input.canonicalJournalEntryId,
+			reversalOfId: input.reversalOfId ?? null,
+			description:
+				input.amountApplied >= 0
+					? `Cash received for sales invoice ${invoiceReference}`
+					: `Reversal of cash receipt for sales invoice ${invoiceReference}`,
 			taxTreatment:
 				toNumber(input.invoice.vatableAmount) > 0
 					? "vatable"
@@ -672,23 +765,6 @@ export class PaymentsService {
 		})
 	}
 
-	private async generateJournalEntryNo(tx: any, companyId: string) {
-		const year = new Date().getFullYear()
-		const prefix = `JE-${year}-`
-		const rows = await tx
-			.select({ entryNo: journalEntries.entryNo })
-			.from(journalEntries)
-			.where(eq(journalEntries.companyId, companyId))
-
-		const max = rows.reduce((currentMax: number, row: { entryNo: string }) => {
-			if (!row.entryNo.startsWith(prefix)) return currentMax
-			const value = Number(row.entryNo.slice(prefix.length))
-			return Number.isFinite(value) && value > currentMax ? value : currentMax
-		}, 0)
-
-		return `${prefix}${String(max + 1).padStart(6, "0")}`
-	}
-
 	private async getInvoice(id: number) {
 		const [invoice] = await this.db
 			.select()
@@ -742,6 +818,29 @@ export class PaymentsService {
 			.limit(1)
 		if (!payment) throw new NotFoundException(`Payment #${id} not found.`)
 		return payment
+	}
+
+	private async resolveUserCompanyId(actorId: string) {
+		const [actor] = await this.db
+			.select({ companyId: users.companyId })
+			.from(users)
+			.where(eq(users.id, actorId))
+			.limit(1)
+		if (!actor?.companyId)
+			throw new BadRequestException(
+				"The authenticated user is not assigned to a company workspace."
+			)
+		return actor.companyId
+	}
+
+	private async assertCompany(companyId: string, actorId: string) {
+		if (companyId !== (await this.resolveUserCompanyId(actorId)))
+			throw new NotFoundException("Payment record not found in this company workspace.")
+	}
+
+	private async assertInvoiceCompany(invoiceId: number, actorId: string) {
+		const invoice = await this.getInvoice(invoiceId)
+		await this.assertCompany(invoice.companyId, actorId)
 	}
 
 	private async withTransaction(work: (tx: any) => Promise<void>) {

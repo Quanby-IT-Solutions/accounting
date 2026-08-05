@@ -145,7 +145,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
+			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
 			{children}
 		</div>
 	)
@@ -958,7 +958,7 @@ export function Bir1701MsFormModal({
 							</CardHeader>
 							<CardContent
 								ref={setScrollAreaRef}
-								className="h-full overflow-y-auto px-4 pt-5 pb-32"
+								className="h-full overflow-y-auto px-4 pb-32 pt-5"
 							>
 								{fieldContent}
 							</CardContent>

@@ -1,12 +1,14 @@
 import { oc } from "@orpc/contract"
 
+import { accountingAuditContract } from "./accounting-audit/accounting-audit.contract.js"
+import { accountingEngineContract } from "./accounting-engine/accounting-engine.contract.js"
 import {
 	accountsMaintenanceChartAccountsContract,
 	accountsMaintenanceCostCentersContract,
 	accountsMaintenanceFiscalYearsContract,
 	accountsMaintenanceFundSourcesContract,
 } from "./accounts-maintenance/accounts-maintenance.contract.js"
-import { accountingEngineContract } from "./accounting-engine/accounting-engine.contract.js"
+import { accountsPayableContract } from "./accounts-payable-ap/accounts-payable-ap.contract.js"
 import { apInvoicesContract } from "./accounts-payable/accounts-payable.contract.js"
 import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
@@ -27,6 +29,7 @@ import {
 	billingCollectionsContract,
 	billingRecordsContract,
 } from "./billing-collections/billing-collections.contract.js"
+import { birFormsContract, birReportsContract } from "./bir-compliance/bir-compliance.contract.js"
 import { budgetAllocationsContract } from "./budget-allocations/budget-allocations.contract.js"
 import { budgetProposalsContract } from "./budget-proposals/budget-proposals.contract.js"
 import { dashboardContract } from "./dashboard/dashboard.contract.js"
@@ -36,6 +39,7 @@ import { discountsContract } from "./discounts/discounts.contract.js"
 import { documentApprovalsContract } from "./document-approvals/document-approvals.contract.js"
 import { v1Example } from "./examples/v1.example.js"
 import { expenditureReportsContract } from "./expenditure-reports/expenditure-reports.contract.js"
+import { financeFmsContract } from "./finance-fms/finance-fms.contract.js"
 import { financialStatementsContract } from "./financial-statements/financial-statements.contract.js"
 import { fundReleasesContract } from "./fund-releases/fund-releases.contract.js"
 import {
@@ -56,20 +60,19 @@ import {
 import { inventoryBatchesContract } from "./inventory-batches/inventory-batches.contract.js"
 import { itemsContract } from "./items/items.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
-import { financeFmsContract } from "./finance-fms/finance-fms.contract.js"
 import { looseleafBooksContract } from "./looseleaf-books/looseleaf-books.contract.js"
 import { notificationsContract } from "./notifications/notifications.contract.js"
-import { paymentsContract } from "./payments/payments.contract.js"
 import { obligationRequestsContract } from "./obligation-requests/obligation-requests.contract.js"
+import { paymentsContract } from "./payments/payments.contract.js"
 import { ppelcReportsContract } from "./ppelc-reports/ppelc-reports.contract.js"
 import { propertyCardsContract } from "./property-cards/property-cards.contract.js"
 import { propertyTransferReportsContract } from "./property-transfer-reports/property-transfer-reports.contract.js"
 import { purchaseRequestsContract } from "./purchase-requests/purchase-requests.contract.js"
-import { refundTransactionsContract } from "./refund-transactions/refund-transactions.contract.js"
 import {
 	reconciliationItemsContract,
 	reconciliationSessionsContract,
 } from "./reconciliation/reconciliation.contract.js"
+import { refundTransactionsContract } from "./refund-transactions/refund-transactions.contract.js"
 import { regSpiReportsContract } from "./reg-spi-reports/reg-spi-reports.contract.js"
 import { revenueCollectionsContract } from "./revenue-collections/revenue-collections.contract.js"
 import { rlsddspReportsContract } from "./rlsddsp-reports/rlsddsp-reports.contract.js"
@@ -78,9 +81,9 @@ import { rpcppeReportsContract } from "./rpcppe-reports/rpcppe-reports.contract.
 import { rpcspReportsContract } from "./rpcsp-reports/rpcsp-reports.contract.js"
 import { rrspReportsContract } from "./rrsp-reports/rrsp-reports.contract.js"
 import { rspiReportsContract } from "./rspi-reports/rspi-reports.contract.js"
+import { salesInvoicesContract } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.contract.js"
 import { salesReturnsContract } from "./sales-returns/sales-returns.contract.js"
 import { securityEventsContract } from "./security-events/security-events.contract.js"
-import { salesInvoicesContract } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.contract.js"
 import { splcReportsContract } from "./splc-reports/splc-reports.contract.js"
 import { suppliersContract } from "./suppliers/suppliers.contract.js"
 import { supplyPurchaseOrdersContract } from "./supply-purchase-orders/supply-purchase-orders.contract.js"
@@ -88,13 +91,13 @@ import {
 	referenceTableEntriesContract,
 	systemConfigEntriesContract,
 } from "./system-configurability/system-configurability.contract.js"
-import { taxManagementContract } from "./tax-management/tax-management.contract.js"
 import {
 	taskManagerAuditEventsContract,
 	taskManagerCommentsContract,
 	taskManagerTasksContract,
 	taskManagerTemplatesContract,
 } from "./task-manager/task-manager.contract.js"
+import { taxManagementContract } from "./tax-management/tax-management.contract.js"
 import {
 	treasuryBankAccountsContract,
 	treasuryBankTransactionsContract,
@@ -106,7 +109,6 @@ import { usersContract } from "./users/users.contract.js"
 import { voidTransactionsContract } from "./void-transactions/void-transactions.contract.js"
 import { xReadingsContract } from "./x-readings/x-readings.contract.js"
 import { zReadingsContract } from "./z-readings/z-readings.contract.js"
-import { accountsPayableContract } from "./accounts-payable-ap/accounts-payable-ap.contract.js"
 
 /**
  * V1 contract router (versioned paths: /v1/todos, /v1/health, /v1/users)
@@ -170,6 +172,9 @@ export const v1Contract = oc.prefix("/v1").router(
 		taskManagerComments: taskManagerCommentsContract,
 		taskManagerAuditEvents: taskManagerAuditEventsContract,
 		accountingEngine: accountingEngineContract,
+		accountingAudit: accountingAuditContract,
+		birReports: birReportsContract,
+		birForms: birFormsContract,
 		reconciliationSessions: reconciliationSessionsContract,
 		reconciliationItems: reconciliationItemsContract,
 		treasuryBankAccounts: treasuryBankAccountsContract,

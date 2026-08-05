@@ -14,9 +14,7 @@ import {
 	companies,
 	customers,
 	documentSeries,
-	generalLedgerPostings,
-	journalEntries,
-	journalEntryLines,
+	journalBatches,
 	looseleafSourceDocuments,
 	posTerminals,
 	productsServices,
@@ -26,9 +24,11 @@ import {
 	salesPayments,
 	setupChecklist,
 	taxConfigurations,
+	users,
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
@@ -315,8 +315,12 @@ function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 export class SalesInvoiceOfficialReceiptService {
 	private readonly db = createDBClient()
 
-	async list(input: SalesInvoiceListInput): Promise<SalesInvoiceOutput[]> {
+	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+
+	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
+		const companyId = await this.resolveUserCompanyId(actorId)
 		const filters = [
+			eq(salesInvoices.companyId, companyId),
 			input.status ? eq(salesInvoices.status, input.status) : undefined,
 			input.branchId ? eq(salesInvoices.branchId, input.branchId) : undefined,
 			input.terminalId ? eq(salesInvoices.terminalId, input.terminalId) : undefined,
@@ -349,8 +353,9 @@ export class SalesInvoiceOfficialReceiptService {
 		)
 	}
 
-	async get(id: number): Promise<SalesInvoiceOutput> {
+	async get(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
 		const row = await this.getInvoiceRow(id)
+		if (actorId) await this.assertCompany(row.companyId, actorId)
 		const [invoice] = await this.hydrateInvoices([row])
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
 		return invoice
@@ -358,8 +363,10 @@ export class SalesInvoiceOfficialReceiptService {
 
 	async create(
 		input: SalesInvoiceCreateInput,
-		options: CreateInvoiceOptions = {}
+		options: CreateInvoiceOptions = {},
+		actorId?: string
 	): Promise<SalesInvoiceOutput> {
+		if (actorId) await this.assertCompany(input.companyId, actorId)
 		await this.assertCreateUpdatePreconditions(input)
 		const totals = await this.computeTotals(input.lineItems, input.companyId)
 		const now = new Date()
@@ -427,11 +434,15 @@ export class SalesInvoiceOfficialReceiptService {
 			return invoice
 		})
 
-		return this.get(created.id)
+		return this.get(created.id, actorId)
 	}
 
-	async update(input: SalesInvoiceUpdateInput): Promise<SalesInvoiceOutput> {
+	async update(input: SalesInvoiceUpdateInput, actorId?: string): Promise<SalesInvoiceOutput> {
 		const existing = await this.getInvoiceRow(input.id)
+		if (actorId) {
+			await this.assertCompany(existing.companyId, actorId)
+			await this.assertCompany(input.companyId, actorId)
+		}
 		if (existing.status !== "draft") {
 			throw new BadRequestException("Only draft invoices can be edited directly.")
 		}
@@ -496,11 +507,12 @@ export class SalesInvoiceOfficialReceiptService {
 			)
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async post(id: number): Promise<SalesInvoiceOutput> {
+	async post(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
 		const invoice = await this.getInvoiceRow(id)
+		if (actorId) await this.assertCompany(invoice.companyId, actorId)
 		if (invoice.status !== "draft") {
 			throw new BadRequestException("Only draft invoices can be posted.")
 		}
@@ -594,8 +606,35 @@ export class SalesInvoiceOfficialReceiptService {
 				})
 				.where(eq(salesInvoices.id, invoice.id))
 
+			const accountAggregates = await this.buildPostingAggregates(invoice.companyId, totals)
+			const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
+				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				terminalId: invoice.terminalId,
+				customerId: invoice.customerId,
+				entryDate: invoice.transactionDate ?? now,
+				sourceModule: "sales-invoice",
+				sourceDocumentType: "sales_invoice",
+				sourceDocumentId: String(invoice.id),
+				sourceReference: invoiceNo,
+				description: `Posted ${documentLabel} ${invoiceNo}`,
+				postedById: invoice.cashierId,
+				lines: accountAggregates.map(aggregate => ({
+					primaryAccountId: aggregate.accountId,
+					debit: aggregate.debit,
+					credit: aggregate.credit,
+					memo: `Posting from ${documentLabel} ${invoiceNo}`,
+				})),
+			})
+
+			await tx
+				.update(salesInvoices)
+				.set({ canonicalJournalEntryId: canonical.journalEntryId, updatedAt: now })
+				.where(eq(salesInvoices.id, invoice.id))
+
 			await tx.insert(looseleafSourceDocuments).values({
 				companyId: invoice.companyId,
+				branchId: invoice.branchId,
 				documentType: "sale",
 				journalKind: "sales_book",
 				documentDate: invoice.transactionDate ?? now,
@@ -604,6 +643,10 @@ export class SalesInvoiceOfficialReceiptService {
 				partyAddress: customer?.address ?? null,
 				invoiceNo,
 				referenceNo: invoice.transactionNo,
+				sourceModule: "sales-invoice",
+				sourceRecordId: String(invoice.id),
+				postingStatus: "posted",
+				canonicalJournalEntryId: canonical.journalEntryId,
 				description:
 					lineRows
 						.map(line => line.description)
@@ -619,71 +662,20 @@ export class SalesInvoiceOfficialReceiptService {
 				vatRate: "0.120000",
 				createdById: invoice.cashierId ?? null,
 			})
-
-			const accountAggregates = await this.buildPostingAggregates(invoice.companyId, totals)
-			const totalDebit = accountAggregates.reduce((sum, line) => sum + line.debit, 0)
-			const totalCredit = accountAggregates.reduce((sum, line) => sum + line.credit, 0)
-			if (Math.abs(totalDebit - totalCredit) > 0.01) {
-				throw new BadRequestException("Posting blocked: accounting entries are unbalanced.")
-			}
-
-			const entryNo = await this.generateJournalEntryNo(invoice.companyId)
-			const [entry] = await tx
-				.insert(journalEntries)
-				.values({
-					companyId: invoice.companyId,
-					entryNo,
-					entryDate: invoice.transactionDate ?? now,
-					sourceModule: "sales-invoice-official-receipt",
-					sourceDocumentType: documentType,
-					sourceDocumentId: String(invoice.id),
-					description: `Posted ${documentLabel} ${invoiceNo}`,
-					status: "posted",
-					postedById: invoice.cashierId,
-					postedAt: now,
-					createdAt: now,
-					updatedAt: now,
-				})
-				.returning({ id: journalEntries.id })
-
-			if (!entry) throw new BadRequestException("Failed to create journal entry.")
-
-			let lineNo = 1
-			for (const aggregate of accountAggregates) {
-				if (aggregate.debit <= 0 && aggregate.credit <= 0) continue
-				const [entryLine] = await tx
-					.insert(journalEntryLines)
-					.values({
-						journalEntryId: entry.id,
-						lineNo,
-						accountId: aggregate.accountId,
-						debit: aggregate.debit.toFixed(2),
-						credit: aggregate.credit.toFixed(2),
-						memo: `Posting from ${documentLabel} ${invoiceNo}`,
-						createdAt: now,
-					})
-					.returning({ id: journalEntryLines.id })
-
-				if (!entryLine) throw new BadRequestException("Failed to create journal entry line.")
-
-				await tx.insert(generalLedgerPostings).values({
-					companyId: invoice.companyId,
-					journalEntryLineId: entryLine.id,
-					accountId: aggregate.accountId,
-					postingDate: invoice.transactionDate ?? now,
-					debit: aggregate.debit.toFixed(2),
-					credit: aggregate.credit.toFixed(2),
-					runningBalance: (aggregate.debit - aggregate.credit).toFixed(2),
-					createdAt: now,
-				})
-				lineNo += 1
-			}
 		})
 
-		return this.get(id)
+		return this.get(id, actorId)
 	}
 
-	async recordPayment(input: SalesPaymentInput): Promise<SalesInvoiceOutput> {
+	async recordPayment(_input: SalesPaymentInput): Promise<SalesInvoiceOutput> {
+		throw new BadRequestException(
+			"Record customer collections through the Payments module at /accounting/payments."
+		)
+	}
+
+	private async recordIntegratedQlegalPayment(
+		input: SalesPaymentInput
+	): Promise<SalesInvoiceOutput> {
 		const invoice = await this.getInvoiceRow(input.id)
 		if (!["posted", "partially_paid"].includes(invoice.status)) {
 			throw new BadRequestException("Only posted invoices can receive payments.")
@@ -729,15 +721,53 @@ export class SalesInvoiceOfficialReceiptService {
 				})
 				.where(eq(salesInvoices.id, invoice.id))
 
-			await this.createPaymentJournal(tx, {
-				companyId: invoice.companyId,
-				invoiceId: invoice.id,
-				amountApplied: amount,
-				paymentMethod: input.paymentMethod,
-				memo: `Payment for ${invoice.invoiceNo ?? invoice.transactionNo}`,
-			})
-
 			if (payment) {
+				const cashAccountCode =
+					input.paymentMethod === "cash" || input.paymentMethod === "credit" ? "1010" : "1020"
+				const cashAccountId = await this.getPostingAccountId(
+					tx,
+					invoice.companyId,
+					cashAccountCode,
+					"cash/bank settlement"
+				)
+				const receivableAccountId = await this.getPostingAccountId(
+					tx,
+					invoice.companyId,
+					"1100",
+					"accounts receivable"
+				)
+				const postedById = input.receivedById?.trim() || invoice.cashierId
+				const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
+					companyId: invoice.companyId,
+					branchId: invoice.branchId,
+					terminalId: invoice.terminalId,
+					customerId: invoice.customerId,
+					entryDate: now,
+					sourceModule: "payments",
+					sourceDocumentType: "sales_payment",
+					sourceDocumentId: String(payment.id),
+					sourceReference: `PAY-${payment.id}`,
+					description: `Payment for ${invoice.invoiceNo ?? invoice.transactionNo}`,
+					postedById,
+					lines: [
+						{
+							primaryAccountId: cashAccountId,
+							debit: amount,
+							credit: 0,
+							memo: "Cash/Bank received",
+						},
+						{
+							primaryAccountId: receivableAccountId,
+							debit: 0,
+							credit: amount,
+							memo: "AR settlement",
+						},
+					],
+				})
+				await tx
+					.update(salesPayments)
+					.set({ canonicalJournalEntryId: canonical.journalEntryId })
+					.where(eq(salesPayments.id, payment.id))
 				const [paymentCustomer] = invoice.customerId
 					? await tx
 							.select({ name: customers.name, tin: customers.tin, address: customers.address })
@@ -748,6 +778,7 @@ export class SalesInvoiceOfficialReceiptService {
 				const invoiceReference = invoice.invoiceNo ?? invoice.transactionNo
 				await tx.insert(looseleafSourceDocuments).values({
 					companyId: invoice.companyId,
+					branchId: invoice.branchId,
 					documentType: "sale",
 					journalKind: "cash_receipts",
 					documentDate: now,
@@ -756,6 +787,10 @@ export class SalesInvoiceOfficialReceiptService {
 					partyAddress: paymentCustomer?.address ?? null,
 					invoiceNo: invoiceReference,
 					referenceNo: `${invoiceReference} / PAY-${payment.id}`,
+					sourceModule: "payments",
+					sourceRecordId: String(payment.id),
+					postingStatus: "posted",
+					canonicalJournalEntryId: canonical.journalEntryId,
 					description: `Cash received for sales invoice ${invoiceReference}`,
 					taxTreatment:
 						toNumber(invoice.vatableAmount) > 0
@@ -893,8 +928,8 @@ export class SalesInvoiceOfficialReceiptService {
 		return this.get(created.id)
 	}
 
-	async preview(id: number) {
-		const invoice = await this.get(id)
+	async preview(id: number, actorId?: string) {
+		const invoice = await this.get(id, actorId)
 		const [company, customer] = await Promise.all([
 			this.getCompany(invoice.companyId),
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
@@ -1221,7 +1256,7 @@ export class SalesInvoiceOfficialReceiptService {
 					`Quanby transaction ${current.transactionNo} cannot receive payment from status ${current.status}.`
 				)
 			}
-			await this.recordPayment({
+			await this.recordIntegratedQlegalPayment({
 				id: current.id,
 				paymentMethod: input.paymentMethod ?? "ewallet",
 				amount: balanceDue.toFixed(2),
@@ -1529,6 +1564,12 @@ export class SalesInvoiceOfficialReceiptService {
 			"1100",
 			"accounts receivable"
 		)
+		const defaultRevenueAccountId = await this.getPostingAccountId(
+			this.db,
+			companyId,
+			"4010",
+			"service revenue for manually entered invoice lines"
+		)
 
 		const aggregates = new Map<number, AccountAggregate>()
 		const addDebit = (accountId: number, amount: number) => {
@@ -1549,7 +1590,7 @@ export class SalesInvoiceOfficialReceiptService {
 			const vat = toNumber(line.outputVatAmount)
 			const cogs = toNumber(line.cogsAmount)
 			const inventory = toNumber(line.inventoryReduction)
-			if (line.salesAccountId && revenue > 0.009) addCredit(line.salesAccountId, revenue)
+			if (revenue > 0.009) addCredit(line.salesAccountId ?? defaultRevenueAccountId, revenue)
 			if (line.taxConfigId && vat > 0.009) {
 				const tax = await this.db
 					.select({ outputVatAccountId: taxConfigurations.outputVatAccountId })
@@ -1568,87 +1609,6 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 
 		return Array.from(aggregates.values())
-	}
-
-	private async createPaymentJournal(
-		tx: any,
-		input: {
-			companyId: string
-			invoiceId: number
-			amountApplied: number
-			paymentMethod: string
-			memo: string
-		}
-	) {
-		if (Math.abs(input.amountApplied) <= 0.009) return
-
-		const cashAccountCode =
-			input.paymentMethod === "cash" || input.paymentMethod === "credit" ? "1010" : "1020"
-		const cashAccountId = await this.getPostingAccountId(
-			tx,
-			input.companyId,
-			cashAccountCode,
-			"cash/bank settlement"
-		)
-		const receivableAccountId = await this.getPostingAccountId(
-			tx,
-			input.companyId,
-			"1100",
-			"accounts receivable"
-		)
-		const entryNo = await this.generateJournalEntryNo(input.companyId)
-		const [entry] = await tx
-			.insert(journalEntries)
-			.values({
-				companyId: input.companyId,
-				entryNo,
-				entryDate: new Date(),
-				sourceModule: "payments",
-				sourceDocumentType: "sales_payment",
-				sourceDocumentId: String(input.invoiceId),
-				description: input.memo,
-				status: "posted",
-				postedAt: new Date(),
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			})
-			.returning({ id: journalEntries.id })
-		if (!entry) return
-
-		const amount = Math.abs(input.amountApplied)
-		const lines = [
-			{ accountId: cashAccountId, debit: amount, credit: 0, memo: "Cash/Bank received" },
-			{ accountId: receivableAccountId, debit: 0, credit: amount, memo: "AR settlement" },
-		]
-
-		let lineNo = 1
-		for (const line of lines) {
-			const [entryLine] = await tx
-				.insert(journalEntryLines)
-				.values({
-					journalEntryId: entry.id,
-					lineNo,
-					accountId: line.accountId,
-					debit: line.debit.toFixed(2),
-					credit: line.credit.toFixed(2),
-					memo: line.memo,
-					createdAt: new Date(),
-				})
-				.returning({ id: journalEntryLines.id })
-			if (!entryLine) continue
-
-			await tx.insert(generalLedgerPostings).values({
-				companyId: input.companyId,
-				journalEntryLineId: entryLine.id,
-				accountId: line.accountId,
-				postingDate: new Date(),
-				debit: line.debit.toFixed(2),
-				credit: line.credit.toFixed(2),
-				runningBalance: (line.debit - line.credit).toFixed(2),
-				createdAt: new Date(),
-			})
-			lineNo += 1
-		}
 	}
 
 	private async getPostingAccountId(
@@ -1681,7 +1641,10 @@ export class SalesInvoiceOfficialReceiptService {
 
 		const invoiceIds = rows.map(row => row.id)
 		const companyIds = Array.from(new Set(rows.map(row => row.companyId)))
-		const [lineRows, paymentRows, companyRows] = await Promise.all([
+		const canonicalEntryIds = rows
+			.map(row => row.canonicalJournalEntryId)
+			.filter((id): id is number => typeof id === "number")
+		const [lineRows, paymentRows, companyRows, batchRows, bookRows] = await Promise.all([
 			this.db
 				.select()
 				.from(salesInvoiceLines)
@@ -1693,6 +1656,24 @@ export class SalesInvoiceOfficialReceiptService {
 				.where(inArray(salesPayments.salesInvoiceId, invoiceIds))
 				.orderBy(desc(salesPayments.receivedAt), desc(salesPayments.id)),
 			this.db.select().from(companies).where(inArray(companies.id, companyIds)),
+			canonicalEntryIds.length
+				? this.db
+						.select({
+							journalEntryId: journalBatches.journalEntryId,
+							batchNo: journalBatches.batchNo,
+						})
+						.from(journalBatches)
+						.where(inArray(journalBatches.journalEntryId, canonicalEntryIds))
+				: Promise.resolve([]),
+			canonicalEntryIds.length
+				? this.db
+						.select({
+							id: looseleafSourceDocuments.id,
+							canonicalJournalEntryId: looseleafSourceDocuments.canonicalJournalEntryId,
+						})
+						.from(looseleafSourceDocuments)
+						.where(inArray(looseleafSourceDocuments.canonicalJournalEntryId, canonicalEntryIds))
+				: Promise.resolve([]),
 		])
 
 		const lineMap = new Map<number, SalesInvoiceLineRow[]>()
@@ -1709,6 +1690,18 @@ export class SalesInvoiceOfficialReceiptService {
 			paymentMap.set(payment.salesInvoiceId, payments)
 		}
 		const companyMap = new Map(companyRows.map(company => [company.id, company]))
+		const batchMap = new Map(
+			batchRows
+				.filter(row => typeof row.journalEntryId === "number")
+				.map(row => [row.journalEntryId as number, row.batchNo])
+		)
+		const bookMap = new Map<number, number[]>()
+		for (const book of bookRows) {
+			if (typeof book.canonicalJournalEntryId !== "number") continue
+			const ids = bookMap.get(book.canonicalJournalEntryId) ?? []
+			ids.push(book.id)
+			bookMap.set(book.canonicalJournalEntryId, ids)
+		}
 
 		return rows.map(row => {
 			const payments = paymentMap.get(row.id) ?? []
@@ -1759,6 +1752,13 @@ export class SalesInvoiceOfficialReceiptService {
 				}),
 				amountPaid: toNumericString(row.amountPaid),
 				balanceDue: toNumericString(row.balanceDue),
+				canonicalJournalEntryId: row.canonicalJournalEntryId,
+				batchNo: row.canonicalJournalEntryId
+					? (batchMap.get(row.canonicalJournalEntryId) ?? null)
+					: null,
+				bookRecordIds: row.canonicalJournalEntryId
+					? (bookMap.get(row.canonicalJournalEntryId) ?? [])
+					: [],
 				postedAt: row.postedAt ? toTimestamp(row.postedAt) : null,
 				printedAt: row.printedAt ? toTimestamp(row.printedAt) : null,
 				createdAt: toTimestamp(row.createdAt),
@@ -1797,6 +1797,24 @@ export class SalesInvoiceOfficialReceiptService {
 			.limit(1)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
 		return invoice
+	}
+
+	private async resolveUserCompanyId(actorId: string) {
+		const [actor] = await this.db
+			.select({ companyId: users.companyId })
+			.from(users)
+			.where(eq(users.id, actorId))
+			.limit(1)
+		if (!actor?.companyId)
+			throw new BadRequestException(
+				"The authenticated user is not assigned to a company workspace."
+			)
+		return actor.companyId
+	}
+
+	private async assertCompany(companyId: string, actorId: string) {
+		if (companyId !== (await this.resolveUserCompanyId(actorId)))
+			throw new NotFoundException("Sales invoice not found in this company workspace.")
 	}
 
 	private async findInvoiceByTransactionNo(transactionNo: string) {
@@ -1944,22 +1962,5 @@ export class SalesInvoiceOfficialReceiptService {
 			.limit(1)
 		if (!customer) throw new NotFoundException(`Customer ${customerId} not found.`)
 		return customer
-	}
-
-	private async generateJournalEntryNo(companyId: string) {
-		const year = new Date().getFullYear()
-		const prefix = `JE-${year}-`
-		const rows = await this.db
-			.select({ entryNo: journalEntries.entryNo })
-			.from(journalEntries)
-			.where(eq(journalEntries.companyId, companyId))
-
-		const max = rows.reduce((currentMax, row) => {
-			if (!row.entryNo.startsWith(prefix)) return currentMax
-			const value = Number(row.entryNo.slice(prefix.length))
-			return Number.isFinite(value) && value > currentMax ? value : currentMax
-		}, 0)
-
-		return `${prefix}${String(max + 1).padStart(6, "0")}`
 	}
 }

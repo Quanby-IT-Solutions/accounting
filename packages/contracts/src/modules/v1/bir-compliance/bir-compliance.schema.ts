@@ -1,0 +1,154 @@
+import { z } from "zod"
+
+const DateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const DateTimeSchema = z.string()
+const JsonObjectSchema = z.record(z.string(), z.unknown())
+
+export const BirRecordStatusSchema = z.enum([
+	"draft",
+	"generated",
+	"reviewed",
+	"finalized",
+	"submitted",
+	"voided",
+])
+export const SupportedBirReportTypeSchema = z.enum(["2550Q", "2551Q", "0605"])
+
+export const BirReportLineSchema = z.object({
+	id: z.number().int().positive(),
+	lineNo: z.number().int().positive(),
+	sourceBookRecordId: z.number().int().positive().nullable(),
+	category: z.string(),
+	amount: z.string(),
+	snapshot: JsonObjectSchema,
+	createdAt: DateTimeSchema,
+})
+
+export const BirReportRunSchema = z.object({
+	id: z.number().int().positive(),
+	companyId: z.string(),
+	branchId: z.number().int().positive().nullable(),
+	reportType: z.string(),
+	periodStart: DateSchema,
+	periodEnd: DateSchema,
+	status: BirRecordStatusSchema,
+	filters: JsonObjectSchema,
+	summary: JsonObjectSchema,
+	sourceHash: z.string().nullable(),
+	outputPath: z.string().nullable(),
+	generatedById: z.string().nullable(),
+	generatedAt: DateTimeSchema,
+})
+
+export const BirReportRunDetailSchema = BirReportRunSchema.extend({
+	lines: z.array(BirReportLineSchema),
+})
+
+export const ListBirReportsSchema = z.object({
+	reportType: SupportedBirReportTypeSchema.optional(),
+	status: BirRecordStatusSchema.optional(),
+	periodStart: DateSchema.optional(),
+	periodEnd: DateSchema.optional(),
+})
+
+export const GenerateBirReportSchema = z.object({
+	reportType: SupportedBirReportTypeSchema,
+	periodStart: DateSchema,
+	periodEnd: DateSchema,
+	branchId: z.number().int().positive().optional(),
+	liabilityAmount: z
+		.string()
+		.regex(/^\d+(\.\d{1,2})?$/)
+		.optional(),
+	liabilityReference: z.string().trim().max(120).optional(),
+})
+
+export const BirReportIdSchema = z.object({ id: z.coerce.number().int().positive() })
+export const SetBirReportStatusSchema = z.object({
+	id: z.number().int().positive(),
+	status: z.enum(["reviewed", "finalized", "submitted", "voided"]),
+})
+
+export const ExportBirReportSchema = z.object({
+	id: z.number().int().positive(),
+	format: z.enum(["csv", "json"]),
+})
+
+export const BirFormRecordSchema = z.object({
+	id: z.number().int().positive(),
+	companyId: z.string(),
+	branchId: z.number().int().positive().nullable(),
+	reportRunId: z.number().int().positive().nullable(),
+	formType: z.string(),
+	formVersion: z.string(),
+	formNumber: z.string(),
+	filingYear: z.number().int(),
+	periodStart: DateSchema.nullable(),
+	periodEnd: DateSchema.nullable(),
+	taxpayerTin: z.string().nullable(),
+	taxpayerName: z.string().nullable(),
+	status: BirRecordStatusSchema,
+	formData: JsonObjectSchema,
+	templatePath: z.string(),
+	outputPath: z.string().nullable(),
+	createdById: z.string().nullable(),
+	updatedById: z.string().nullable(),
+	filedAt: DateTimeSchema.nullable(),
+	createdAt: DateTimeSchema,
+	updatedAt: DateTimeSchema,
+})
+
+export const ListBirFormsSchema = z.object({
+	formType: z.string().optional(),
+	filingYear: z.number().int().optional(),
+	status: BirRecordStatusSchema.optional(),
+})
+
+export const SaveBirFormSchema = z.object({
+	id: z.number().int().positive().optional(),
+	reportRunId: z.number().int().positive().optional(),
+	branchId: z.number().int().positive().optional(),
+	formType: z.string().min(1),
+	formVersion: z.string().min(1).default("current"),
+	formNumber: z.string().optional(),
+	filingYear: z.number().int(),
+	periodStart: DateSchema.optional(),
+	periodEnd: DateSchema.optional(),
+	status: BirRecordStatusSchema.default("draft"),
+	formData: JsonObjectSchema,
+	templatePath: z.string().min(1),
+	outputPath: z.string().optional(),
+})
+
+export const BirFormIdSchema = z.object({ id: z.coerce.number().int().positive() })
+export const SetBirFormStatusSchema = z.object({
+	id: z.number().int().positive(),
+	status: BirRecordStatusSchema,
+})
+export const ExportBirFormSchema = z.object({
+	id: z.number().int().positive(),
+	format: z.literal("json"),
+})
+
+export const BirComplianceExportSchema = z.object({
+	fileName: z.string(),
+	mimeType: z.string(),
+	encoding: z.literal("utf8"),
+	content: z.string(),
+	generatedAt: DateTimeSchema,
+})
+export const PrefillBirFormSchema = z.object({
+	formType: z.string().min(1),
+	periodStart: DateSchema,
+	periodEnd: DateSchema,
+	branchId: z.number().int().positive().optional(),
+	reportRunId: z.number().int().positive().optional(),
+})
+export const BirFormPrefillSchema = z.object({
+	supported: z.boolean(),
+	reason: z.string().nullable(),
+	reportRun: BirReportRunSchema.nullable(),
+	formData: JsonObjectSchema,
+})
+
+export type SupportedBirReportType = z.infer<typeof SupportedBirReportTypeSchema>

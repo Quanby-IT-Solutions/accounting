@@ -23,6 +23,7 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
+import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 
 import { Bir2000DstFormModal } from "./2000-dst-form-modal"
 import {
@@ -49,6 +50,7 @@ type Record = {
 
 export function Bir2000DstWorkspace() {
 	const meta = getBirFormCatalogEntry("2000-dst")
+	const { persistDraft } = useBirFormWorkspace("2000-DST")
 	const [form, setForm] = useState(() => createBlankBir2000DstForm())
 	const [records, setRecords] = useState<Record[]>([
 		{
@@ -127,6 +129,10 @@ export function Bir2000DstWorkspace() {
 			return
 		}
 		const data = structuredClone(form)
+		const month = form.monthOf.slice(0, 7)
+		const formNo = editingId
+			? (records.find(record => record.id === editingId)?.formNo ?? editingId.toUpperCase())
+			: `BIR-2000-DST-${month}-${String(records.length + 1).padStart(4, "0")}`
 		if (editingId) {
 			setRecords(current =>
 				current.map(record =>
@@ -135,14 +141,18 @@ export function Bir2000DstWorkspace() {
 			)
 			toast.success("BIR Form 2000-DST draft updated.")
 		} else {
-			const month = form.monthOf.slice(0, 7)
-			const formNo = `BIR-2000-DST-${month}-${String(records.length + 1).padStart(4, "0")}`
 			setRecords(current => [
 				...current,
 				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
 			])
 			toast.success("BIR Form 2000-DST draft saved.")
 		}
+		void persistDraft({
+			formNumber: formNo,
+			filingYear: Number(month.slice(0, 4)),
+			formData: data as unknown as { [key: string]: unknown },
+			templatePath: BIR_2000_DST_TEMPLATE_URL,
+		})
 		setOpen(false)
 	}
 

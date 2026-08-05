@@ -67,6 +67,13 @@ function formatSourceModule(value: string | null | undefined) {
 	return value
 }
 
+function sourceModuleHref(value: string | null | undefined): Route | null {
+	if (value === "sales-invoice") return "/accounting/sales-invoice" as Route
+	if (value === "payments") return "/accounting/payments" as Route
+	if (value === "accounts-payable") return "/accounting/accounts-payable" as Route
+	return null
+}
+
 function getStatusBadgeClass(status: string) {
 	switch (status) {
 		case "Posted":
@@ -440,7 +447,17 @@ export default function GeneralJournalPage() {
 												<td className="max-w-sm px-3 py-2 align-top">
 													<div className="font-medium text-slate-700">{entry.description}</div>
 													<div className="mt-1 text-[10px] text-slate-400">
-														{entry.period} · {formatSourceModule(entry.source.sourceModule)}
+														{entry.period} ·{" "}
+														{sourceModuleHref(entry.source.sourceModule) ? (
+															<Link
+																className="text-primary hover:underline"
+																href={sourceModuleHref(entry.source.sourceModule)!}
+															>
+																{formatSourceModule(entry.source.sourceModule)}
+															</Link>
+														) : (
+															formatSourceModule(entry.source.sourceModule)
+														)}
 													</div>
 												</td>
 												<td className="px-3 py-2 align-top font-mono font-medium">
@@ -544,6 +561,14 @@ export default function GeneralJournalPage() {
 									{detail.source.sourceDocumentId ? ` · ${detail.source.sourceDocumentId}` : ""}
 								</p>
 								<div className="mt-2 flex flex-wrap gap-2">
+									{sourceModuleHref(detail.source.sourceModule) ? (
+										<Link
+											href={sourceModuleHref(detail.source.sourceModule)!}
+											className="text-primary underline"
+										>
+											Open source module
+										</Link>
+									) : null}
 									<Link
 										href={"/accounting/general-ledger" as Route}
 										className="text-primary underline"
@@ -725,7 +750,7 @@ export default function GeneralJournalPage() {
 									Add Line
 								</Button>
 							</div>
-							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold text-slate-500 uppercase">
+							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold uppercase text-slate-500">
 								<span className="col-span-5">Account Title</span>
 								<span className="col-span-3">Debit</span>
 								<span className="col-span-3">Credit</span>

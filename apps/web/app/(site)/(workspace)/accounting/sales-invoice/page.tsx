@@ -1297,8 +1297,7 @@ export default function SalesInvoicePage() {
 				if (!editingId) throw new Error("Select an invoice to edit.")
 				await updateMutation.mutateAsync({ id: editingId, ...payload })
 			} else {
-				const invoice = await createMutation.mutateAsync(payload)
-				await postMutation.mutateAsync({ id: invoice.id })
+				await createMutation.mutateAsync(payload)
 			}
 			setIsFormOpen(false)
 		} catch (error) {
@@ -1742,7 +1741,7 @@ export default function SalesInvoicePage() {
 							</DialogDescription>
 						</DialogHeader>
 
-						<div className="max-h-[calc(92vh-10rem)] overflow-x-hidden overflow-y-auto px-6 py-4">
+						<div className="max-h-[calc(92vh-10rem)] overflow-y-auto overflow-x-hidden px-6 py-4">
 							<div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(420px,2fr)]">
 								<div className="min-w-0 space-y-5">
 									<section className="space-y-4 rounded-md border p-4">
@@ -2131,7 +2130,7 @@ export default function SalesInvoicePage() {
 							{formError ? <div className="text-destructive mt-4 text-sm">{formError}</div> : null}
 						</div>
 
-						<DialogFooter className="border-t px-6 pt-4 pb-7">
+						<DialogFooter className="border-t px-6 pb-7 pt-4">
 							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
 								Cancel
 							</Button>
@@ -2142,7 +2141,7 @@ export default function SalesInvoicePage() {
 									createMutation.isPending || updateMutation.isPending || postMutation.isPending
 								}
 							>
-								{formMode === "edit" ? "Save Draft" : "Create Invoice"}
+								{formMode === "edit" ? "Save Draft" : "Create Draft"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>

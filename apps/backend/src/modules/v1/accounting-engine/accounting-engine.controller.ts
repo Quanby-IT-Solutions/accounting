@@ -12,23 +12,24 @@ export class AccountingEngineController {
 	constructor(private readonly service: AccountingEngineService) {}
 
 	@Implement(v1.accountingEngine.list)
-	async list() {
+	async list(@Session() session: UserSession) {
 		return implement(v1.accountingEngine.list).handler(async ({ input }) =>
-			this.service.listBatches(input ?? {})
+			this.service.listBatches(input ?? {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.accountingEngine.get)
-	async get() {
+	async get(@Session() session: UserSession) {
 		return implement(v1.accountingEngine.get).handler(async ({ input }) =>
-			this.service.getBatch(input.id)
+			this.service.getBatch(input.id, session.user.id)
 		)
 	}
 
 	@Implement(v1.accountingEngine.generate)
 	async generate(@Session() session: UserSession) {
+		const actorRole = (session.user as { role?: string }).role
 		return implement(v1.accountingEngine.generate).handler(async ({ input }) =>
-			this.service.generateBatch(input, session.user.id)
+			this.service.generateBatch(input, session.user.id, actorRole)
 		)
 	}
 

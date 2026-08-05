@@ -33,6 +33,8 @@ export const AccountingExceptionTypeSchema = z.enum([
 	"missing_mapping",
 	"unbalanced",
 	"duplicate",
+	"closed_period",
+	"posting_error",
 ])
 
 export const JournalBatchLineInputSchema = z.object({
@@ -101,9 +103,13 @@ export const JournalBatchIdSchema = z.object({
 })
 
 export const GenerateJournalBatchSchema = z.object({
+	companyId: z.string().min(1).optional(),
+	branchId: z.number().int().positive().optional(),
 	sourceModule: AccountingSourceModuleSchema,
+	sourceDocumentType: z.string().min(1).optional(),
 	sourceRecordId: z.string().min(1),
 	sourceReference: z.string().optional(),
+	entryDate: z.string().optional(),
 	// Status of the originating document — generation is blocked unless the
 	// source is in a complete/postable state.
 	sourceStatus: z.string().optional(),
