@@ -6,9 +6,8 @@ import {
 	auditLogs,
 	chartOfAccounts,
 	customers,
-	generalLedgerPostings,
-	journalEntries,
-	journalEntryLines,
+	glJournalEntries,
+	looseleafSourceDocuments,
 	productsServices,
 	refundTransactions,
 	salesInvoiceLines,
@@ -18,6 +17,8 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
+import { buildSalesReturnPostingLines } from "@/modules/v1/sales-controls/sales-control-posting.rules"
 
 type SalesReturnOutput = V1Outputs["salesReturns"]["list"][number]
 type SalesReturnListInput = NonNullable<V1Inputs["salesReturns"]["list"]>
@@ -73,6 +74,7 @@ function stripRejectedPrefix(reason: string) {
 @Injectable()
 export class SalesReturnsService {
 	private readonly db = createDBClient()
+	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
 
 	async list(input: SalesReturnListInput): Promise<SalesReturnOutput[]> {
 		const filters = [
@@ -253,16 +255,19 @@ export class SalesReturnsService {
 		if (isRejectedReason(existing.reason)) throw new BadRequestException("Rejected sales return cannot be approved.")
 
 		const approverId = input.approvedById?.trim() || (await this.getDefaultUserId())
+		const invoice = await this.getInvoice(existing.salesInvoiceId)
+		if (!invoice.canonicalJournalEntryId) {
+			throw new BadRequestException("The posted sales invoice has no canonical journal entry.")
+		}
 
 		await this.db
 			.update(salesReturns)
 			.set({
 				approvedById: approverId,
-				originalJournalEntryId: existing.originalJournalEntryId ?? -existing.id,
+				originalJournalEntryId: invoice.canonicalJournalEntryId,
 			})
 			.where(eq(salesReturns.id, input.id))
 
-		const invoice = await this.getInvoice(existing.salesInvoiceId)
 		await this.writeAudit({
 			companyId: invoice.companyId,
 			branchId: invoice.branchId,
@@ -317,7 +322,12 @@ export class SalesReturnsService {
 		this.assertInvoiceCanBeReturned(invoice)
 
 		const reversalEntryId = await this.db.transaction(async tx => {
-			const entryId = await this.createReturnReversalEntry(tx, invoice, existing)
+			const entryId = await this.createReturnReversalEntry(
+				tx,
+				invoice,
+				existing,
+				input.postedById?.trim() || existing.processedById
+			)
 
 			await tx
 				.update(salesReturns)
@@ -430,9 +440,9 @@ export class SalesReturnsService {
 			.filter((id): id is number => typeof id === "number")
 		const reversalEntries = reversalEntryIds.length
 			? await this.db
-					.select({ id: journalEntries.id, entryNo: journalEntries.entryNo })
-					.from(journalEntries)
-					.where(inArray(journalEntries.id, reversalEntryIds))
+					.select({ id: glJournalEntries.id, entryNo: glJournalEntries.referenceNo })
+					.from(glJournalEntries)
+					.where(inArray(glJournalEntries.id, reversalEntryIds))
 			: []
 		const reversalMap = new Map(reversalEntries.map(entry => [entry.id, entry.entryNo]))
 
@@ -495,99 +505,83 @@ export class SalesReturnsService {
 	private async createReturnReversalEntry(
 		tx: any,
 		invoice: typeof salesInvoices.$inferSelect,
-		returnRow: SalesReturnRow
+		returnRow: SalesReturnRow,
+		postedById: string | null
 	) {
-		const entryNo = await this.generateJournalEntryNo(tx, invoice.companyId)
-		const [entry] = await tx
-			.insert(journalEntries)
-			.values({
-				companyId: invoice.companyId,
-				entryNo,
-				entryDate: new Date(),
-				sourceModule: "sales-returns",
-				sourceDocumentType: "sales_return",
-				sourceDocumentId: String(returnRow.id),
-				description: `Sales return reversal for ${invoiceDocumentNo(invoice)}`,
-				status: "posted",
-				postedAt: new Date(),
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			})
-			.returning({ id: journalEntries.id })
-		if (!entry) return null
-
-		const returnAmount = Math.abs(toNumber(returnRow.returnAmount))
-		const outputVat = Math.min(Math.abs(toNumber(returnRow.outputVatAmount)), returnAmount)
-		const salesReturnAmount = Math.max(returnAmount - outputVat, 0)
-
-		// Cost of goods to restore when the returned item is restockable.
+		const now = new Date()
 		const cogsAmount = returnRow.restock ? await this.estimateReturnCost(tx, returnRow) : 0
+		const lines = buildSalesReturnPostingLines({
+			amount: returnRow.returnAmount,
+			outputVat: returnRow.outputVatAmount,
+			restockCost: cogsAmount,
+		})
+		const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			terminalId: invoice.terminalId,
+			customerId: invoice.customerId,
+			entryDate: now,
+			sourceModule: "sales-returns",
+			sourceDocumentType: "sales_return",
+			sourceDocumentId: String(returnRow.id),
+			sourceReference: returnRow.returnNo,
+			description: `Sales return reversal for ${invoiceDocumentNo(invoice)}`,
+			postedById,
+			reversesJournalEntryId: invoice.canonicalJournalEntryId,
+			lines: await Promise.all(
+				lines.map(async line => ({
+					primaryAccountId: await this.getPostingAccountId(
+						tx,
+						invoice.companyId,
+						line.accountCode,
+						line.memo
+					),
+					debit: line.debit,
+					credit: line.credit,
+					memo: line.memo,
+				}))
+			),
+		})
 
-		const accounts = await tx
-			.select({ id: chartOfAccounts.id, accountType: chartOfAccounts.accountType })
-			.from(chartOfAccounts)
-			.where(and(eq(chartOfAccounts.companyId, invoice.companyId), eq(chartOfAccounts.isActive, true)))
-			.orderBy(chartOfAccounts.id)
-
-		const byType = new Map<string, number>()
-		for (const account of accounts as Array<{ id: number; accountType: string }>) {
-			if (!byType.has(account.accountType)) byType.set(account.accountType, account.id)
+		const [originalBook] = await tx
+			.select()
+			.from(looseleafSourceDocuments)
+			.where(
+				and(
+					eq(looseleafSourceDocuments.companyId, invoice.companyId),
+					eq(looseleafSourceDocuments.journalKind, "sales_book"),
+					eq(looseleafSourceDocuments.sourceModule, "sales-invoice"),
+					eq(looseleafSourceDocuments.sourceRecordId, String(invoice.id))
+				)
+			)
+			.limit(1)
+		if (!originalBook) {
+			throw new BadRequestException("The official Sales Book record is missing for this invoice.")
 		}
-		const fallbackAccount = accounts[0]?.id
-		if (!fallbackAccount) return entry.id
+		await tx.insert(looseleafSourceDocuments).values({
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			documentType: "sale",
+			journalKind: "sales_book",
+			documentDate: now,
+			partyTin: originalBook.partyTin,
+			partyName: originalBook.partyName,
+			partyAddress: originalBook.partyAddress,
+			invoiceNo: originalBook.invoiceNo,
+			referenceNo: returnRow.returnNo,
+			sourceModule: "sales-returns",
+			sourceRecordId: String(returnRow.id),
+			postingStatus: "posted",
+			canonicalJournalEntryId: canonical.journalEntryId,
+			reversalOfId: originalBook.id,
+			description: `Sales return for ${invoiceDocumentNo(invoice)}`,
+			taxTreatment: originalBook.taxTreatment,
+			grossAmount: toMoney(-Math.abs(toNumber(returnRow.returnAmount))),
+			vatRate: originalBook.vatRate,
+			createdById: postedById,
+		})
 
-		const salesReturnsAccountId = byType.get("contra_income") ?? byType.get("expense") ?? fallbackAccount
-		const outputVatAccountId = byType.get("liability") ?? fallbackAccount
-		const cashOrArAccountId = byType.get("asset") ?? fallbackAccount
-		const inventoryAccountId = byType.get("asset") ?? fallbackAccount
-		const cogsAccountId = byType.get("expense") ?? fallbackAccount
-
-		const lineDrafts = [
-			{ accountId: salesReturnsAccountId, debit: salesReturnAmount, credit: 0, memo: "Sales return" },
-			{ accountId: outputVatAccountId, debit: outputVat, credit: 0, memo: "Output VAT reversal" },
-			{ accountId: cashOrArAccountId, debit: 0, credit: returnAmount, memo: "Refund payable / AR credit" },
-			{ accountId: inventoryAccountId, debit: cogsAmount, credit: 0, memo: "Restore inventory" },
-			{ accountId: cogsAccountId, debit: 0, credit: cogsAmount, memo: "Reverse COGS" },
-		].filter(line => Math.abs(line.debit) > 0.0001 || Math.abs(line.credit) > 0.0001)
-
-		const insertedLines = [] as Array<{ id: number; accountId: number; debit: number; credit: number }>
-		for (const [index, draft] of lineDrafts.entries()) {
-			const [inserted] = await tx
-				.insert(journalEntryLines)
-				.values({
-					journalEntryId: entry.id,
-					lineNo: index + 1,
-					accountId: draft.accountId,
-					debit: toMoney(draft.debit),
-					credit: toMoney(draft.credit),
-					memo: draft.memo,
-					createdAt: new Date(),
-				})
-				.returning({ id: journalEntryLines.id })
-			if (!inserted) continue
-			insertedLines.push({ id: inserted.id, accountId: draft.accountId, debit: draft.debit, credit: draft.credit })
-		}
-
-		for (const line of insertedLines) {
-			await tx.insert(generalLedgerPostings).values({
-				companyId: invoice.companyId,
-				journalEntryLineId: line.id,
-				accountId: line.accountId,
-				postingDate: new Date(),
-				debit: toMoney(line.debit),
-				credit: toMoney(line.credit),
-				runningBalance: toMoney(line.debit - line.credit),
-				createdAt: new Date(),
-			})
-		}
-
-		const totalDebit = insertedLines.reduce((sum, line) => sum + line.debit, 0)
-		const totalCredit = insertedLines.reduce((sum, line) => sum + line.credit, 0)
-		if (Math.abs(totalDebit - totalCredit) > 0.01) {
-			throw new BadRequestException("Sales return journal balances are invalid.")
-		}
-
-		return entry.id
+		return canonical.journalEntryId
 	}
 
 	private async estimateReturnCost(tx: any, returnRow: SalesReturnRow) {
@@ -714,20 +708,24 @@ export class SalesReturnsService {
 		})
 	}
 
-	private async generateJournalEntryNo(tx: any, companyId: string) {
-		const year = new Date().getFullYear()
-		const prefix = `JE-${year}-`
-		const rows = await tx
-			.select({ entryNo: journalEntries.entryNo })
-			.from(journalEntries)
-			.where(eq(journalEntries.companyId, companyId))
-
-		const max = rows.reduce((currentMax: number, row: { entryNo: string }) => {
-			if (!row.entryNo.startsWith(prefix)) return currentMax
-			const value = Number(row.entryNo.slice(prefix.length))
-			return Number.isFinite(value) && value > currentMax ? value : currentMax
-		}, 0)
-		return `${prefix}${String(max + 1).padStart(6, "0")}`
+	private async getPostingAccountId(tx: any, companyId: string, accountCode: string, purpose: string) {
+		const [account] = await tx
+			.select({ id: chartOfAccounts.id })
+			.from(chartOfAccounts)
+			.where(
+				and(
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.accountCode, accountCode),
+					eq(chartOfAccounts.isActive, true)
+				)
+			)
+			.limit(1)
+		if (!account) {
+			throw new BadRequestException(
+				`Sales return posting blocked: active account ${accountCode} is required for ${purpose}.`
+			)
+		}
+		return account.id
 	}
 
 	private async getInvoice(id: number) {

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, asc, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -18,6 +18,11 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import {
+	buildTenderBreakdown,
+	isPendingRefundForClose,
+	isPendingVoidForClose,
+} from "@/modules/v1/sales-controls/sales-control-posting.rules"
 
 type ZReadingOutput = V1Outputs["zReadings"]["list"][number]
 type ZReadingListInput = NonNullable<V1Inputs["zReadings"]["list"]>
@@ -408,26 +413,49 @@ export class ZReadingsService {
 			.orderBy(asc(salesInvoices.invoiceNo), asc(salesInvoices.receiptNo))
 		const invoiceIds = invoices.map(inv => inv.id)
 
-		const payments = invoiceIds.length
-			? await this.db
-					.select({ method: salesPayments.paymentMethod, amount: salesPayments.amount })
-					.from(salesPayments)
-					.where(inArray(salesPayments.salesInvoiceId, invoiceIds))
-			: []
+		const payments = await this.db
+			.select({
+				method: salesPayments.paymentMethod,
+				amount: salesPayments.amount,
+				status: salesPayments.status,
+			})
+			.from(salesPayments)
+			.innerJoin(salesInvoices, eq(salesPayments.salesInvoiceId, salesInvoices.id))
+			.where(
+				and(
+					eq(salesInvoices.terminalId, terminalId),
+					gte(salesPayments.receivedAt, periodStart),
+					lte(salesPayments.receivedAt, periodEnd)
+				)
+			)
 
-		const refundRows = invoiceIds.length
-			? await this.db
-					.select({ amount: refundTransactions.refundAmount, refundedAt: refundTransactions.refundedAt })
-					.from(refundTransactions)
-					.where(inArray(refundTransactions.salesInvoiceId, invoiceIds))
-			: []
+		const refundRows = await this.db
+			.select({
+				method: refundTransactions.refundMethod,
+				amount: refundTransactions.refundAmount,
+				refundedAt: refundTransactions.refundedAt,
+			})
+			.from(refundTransactions)
+			.innerJoin(salesInvoices, eq(refundTransactions.salesInvoiceId, salesInvoices.id))
+			.where(
+				and(
+					eq(salesInvoices.terminalId, terminalId),
+					gte(refundTransactions.refundedAt, periodStart),
+					lte(refundTransactions.refundedAt, periodEnd)
+				)
+			)
 
-		const returnRows = invoiceIds.length
-			? await this.db
-					.select({ amount: salesReturns.returnAmount, returnedAt: salesReturns.returnedAt })
-					.from(salesReturns)
-					.where(inArray(salesReturns.salesInvoiceId, invoiceIds))
-			: []
+		const returnRows = await this.db
+			.select({ amount: salesReturns.returnAmount, returnedAt: salesReturns.returnedAt })
+			.from(salesReturns)
+			.innerJoin(salesInvoices, eq(salesReturns.salesInvoiceId, salesInvoices.id))
+			.where(
+				and(
+					eq(salesInvoices.terminalId, terminalId),
+					gte(salesReturns.returnedAt, periodStart),
+					lte(salesReturns.returnedAt, periodEnd)
+				)
+			)
 
 		return { invoices, invoiceIds, payments, refundRows, returnRows, periodStart, periodEnd }
 	}
@@ -445,15 +473,18 @@ export class ZReadingsService {
 		const zeroRatedSales = active.reduce((sum, inv) => sum + toNumber(inv.zeroRatedAmount), 0)
 		const voids = voided.reduce((sum, inv) => sum + toNumber(inv.grossAmount), 0)
 
-		const tenderBreakdown: Record<string, number> = {}
-		for (const payment of period.payments) {
-			tenderBreakdown[payment.method] = round2((tenderBreakdown[payment.method] ?? 0) + toNumber(payment.amount))
-		}
-
 		const inWindow = (at: Date) =>
 			at.getTime() > 0 && at.getTime() >= period.periodStart.getTime() && at.getTime() <= period.periodEnd.getTime()
 		const refunds = period.refundRows.reduce((sum, r) => (inWindow(r.refundedAt) ? sum + toNumber(r.amount) : sum), 0)
 		const returns = period.returnRows.reduce((sum, r) => (inWindow(r.returnedAt) ? sum + toNumber(r.amount) : sum), 0)
+		const tenderBreakdown = buildTenderBreakdown(
+			period.payments,
+			period.refundRows.map(row => ({
+				method: row.method,
+				amount: row.amount,
+				posted: inWindow(row.refundedAt),
+			}))
+		)
 
 		const receiptNos = active.map(inv => inv.invoiceNo?.trim() || inv.receiptNo).filter(Boolean).sort()
 
@@ -491,19 +522,21 @@ export class ZReadingsService {
 		if (invoiceIds.length === 0) return
 
 		const pendingVoids = await this.db
-			.select({ id: voidTransactions.id })
+			.select({
+				reason: voidTransactions.reason,
+				reversalJournalEntryId: voidTransactions.reversalJournalEntryId,
+			})
 			.from(voidTransactions)
-			.where(and(inArray(voidTransactions.salesInvoiceId, invoiceIds), isNull(voidTransactions.reversalJournalEntryId)))
-			.limit(1)
-		if (pendingVoids[0]) {
+			.where(inArray(voidTransactions.salesInvoiceId, invoiceIds))
+		if (pendingVoids.some(isPendingVoidForClose)) {
 			throw new BadRequestException("A pending void exists for this day; resolve it before closing.")
 		}
 
 		const refundRows = await this.db
-			.select({ refundedAt: refundTransactions.refundedAt })
+			.select({ reason: refundTransactions.reason, refundedAt: refundTransactions.refundedAt })
 			.from(refundTransactions)
 			.where(inArray(refundTransactions.salesInvoiceId, invoiceIds))
-		if (refundRows.some(row => row.refundedAt.getTime() <= 0)) {
+		if (refundRows.some(isPendingRefundForClose)) {
 			throw new BadRequestException("A pending refund exists for this day; resolve it before closing.")
 		}
 	}

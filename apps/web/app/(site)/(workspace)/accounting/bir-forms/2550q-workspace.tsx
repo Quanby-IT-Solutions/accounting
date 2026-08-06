@@ -180,7 +180,7 @@ export function Bir2550QWorkspace() {
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 2550Q downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 2550Q.")

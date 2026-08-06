@@ -15,7 +15,6 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
-import { Label } from "@/core/components/ui/label"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -31,6 +30,13 @@ import {
 	type ZReading,
 } from "@/features/z-readings/api/use-z-readings"
 
+import {
+	ComplianceCallout,
+	ComplianceDialogContent,
+	ComplianceError,
+	ComplianceField,
+	ComplianceSection,
+} from "../components/compliance-dialog"
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
 
@@ -591,72 +597,87 @@ export default function ZReadingPage() {
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-						<DialogHeader>
-							<DialogTitle>Close Sales Period</DialogTitle>
-							<DialogDescription>
-								Close the sales period once, lock included sales, and feed reports, analytics, and
-								books.
-							</DialogDescription>
-						</DialogHeader>
-						<div className="mt-3 rounded-lg border bg-sky-50 p-3 text-sm text-sky-900">
-							Z Reading is final: it locks the included sales activity and prevents another close
-							for the same business date.
+					<ComplianceDialogContent
+						code="Z / DAY CLOSE"
+						title="Close Sales Period"
+						description="Reconcile the selected business day, lock its included sales activity, and publish the final daily reading."
+						tone="final"
+						steps={["Choose business day", "Reconcile cash", "Lock & report"]}
+						footer={
+							<>
+								<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+									Cancel
+								</Button>
+								<Button type="button" onClick={handleClose} disabled={closeMutation.isPending}>
+									Close Sales Period
+								</Button>
+							</>
+						}
+					>
+						<div className="space-y-4">
+							<ComplianceCallout tone="final">
+								Z Reading is final. It locks the included sales activity and prevents another close
+								for the same business date. Review the cash reconciliation before continuing.
+							</ComplianceCallout>
+							<ComplianceSection
+								title="Final close parameters"
+								description="Confirm the business day, declared cash, and notes retained in the audit record."
+							>
+								<div className="grid gap-4 md:grid-cols-2">
+									<ComplianceField
+										htmlFor="z-business-date"
+										label="Business Date"
+										hint="YYYY-MM-DD"
+										required
+									>
+										<Input
+											id="z-business-date"
+											value={formState.businessDate}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, businessDate: event.target.value }))
+											}
+											placeholder="YYYY-MM-DD"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="z-declared-cash" label="Declared Cash" hint="Optional">
+										<Input
+											id="z-declared-cash"
+											value={formState.declaredCash}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
+											}
+											placeholder="PHP 0.00"
+										/>
+									</ComplianceField>
+									<ComplianceField
+										htmlFor="z-variance-notes"
+										label="Variance Notes"
+										className="md:col-span-2"
+									>
+										<Textarea
+											id="z-variance-notes"
+											value={formState.varianceNotes}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
+											}
+											placeholder="Explain any difference between expected and declared cash."
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="z-notes" label="Close Notes" className="md:col-span-2">
+										<Textarea
+											id="z-notes"
+											value={formState.notes}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, notes: event.target.value }))
+											}
+											placeholder="Record the final review and close authorization."
+										/>
+									</ComplianceField>
+								</div>
+							</ComplianceSection>
+							<ComplianceError message={formError} />
 						</div>
-						<div className="mt-3 grid gap-4 md:grid-cols-2">
-							<div className="space-y-2">
-								<Label htmlFor="z-business-date">Business Date</Label>
-								<Input
-									id="z-business-date"
-									value={formState.businessDate}
-									onChange={event =>
-										setFormState(prev => ({ ...prev, businessDate: event.target.value }))
-									}
-									placeholder="Business Date (YYYY-MM-DD)"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="z-declared-cash">Declared Cash</Label>
-								<Input
-									id="z-declared-cash"
-									value={formState.declaredCash}
-									onChange={event =>
-										setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
-									}
-									placeholder="Declared Cash (optional)"
-								/>
-							</div>
-							<div className="space-y-2 md:col-span-2">
-								<Label htmlFor="z-variance-notes">Variance Notes</Label>
-								<Textarea
-									id="z-variance-notes"
-									value={formState.varianceNotes}
-									onChange={event =>
-										setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
-									}
-									placeholder="Variance Notes"
-								/>
-							</div>
-							<div className="space-y-2 md:col-span-2">
-								<Label htmlFor="z-notes">Close Notes</Label>
-								<Textarea
-									id="z-notes"
-									value={formState.notes}
-									onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
-									placeholder="Notes"
-								/>
-							</div>
-						</div>
-						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
-						<DialogFooter className="mt-3">
-							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-								Cancel
-							</Button>
-							<Button type="button" onClick={handleClose} disabled={closeMutation.isPending}>
-								Close Sales Period
-							</Button>
-						</DialogFooter>
-					</DialogContent>
+					</ComplianceDialogContent>
 				</Dialog>
 
 				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>

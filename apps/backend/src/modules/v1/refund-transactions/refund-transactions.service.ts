@@ -6,9 +6,8 @@ import {
 	auditLogs,
 	chartOfAccounts,
 	customers,
-	generalLedgerPostings,
-	journalEntries,
-	journalEntryLines,
+	glJournalEntries,
+	looseleafSourceDocuments,
 	refundTransactions,
 	salesInvoices,
 	salesReturns,
@@ -16,6 +15,8 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
+import { buildRefundPostingLines } from "@/modules/v1/sales-controls/sales-control-posting.rules"
 
 type RefundOutput = V1Outputs["refundTransactions"]["list"][number]
 type RefundListInput = NonNullable<V1Inputs["refundTransactions"]["list"]>
@@ -69,6 +70,7 @@ function stripRejectedPrefix(reason: string) {
 export class RefundTransactionsService {
 	private readonly db = createDBClient()
 	private readonly approvalThreshold = Number(process.env.REFUND_APPROVAL_THRESHOLD ?? DEFAULT_APPROVAL_THRESHOLD)
+	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
 
 	async list(input: RefundListInput): Promise<RefundOutput[]> {
 		const filters = [
@@ -283,7 +285,12 @@ export class RefundTransactionsService {
 		}
 
 		const reversalEntryId = await this.db.transaction(async tx => {
-			const entryId = await this.createRefundReversalEntry(tx, invoice, existing)
+			const entryId = await this.createRefundReversalEntry(
+				tx,
+				invoice,
+				existing,
+				input.postedById?.trim() || existing.processedById
+			)
 			const refundAmount = toNumber(existing.refundAmount)
 			const newAmountPaid = Math.max(toNumber(invoice.amountPaid) - refundAmount, 0)
 			const newBalanceDue = Math.max(toNumber(invoice.netAmount) - newAmountPaid, 0)
@@ -299,6 +306,7 @@ export class RefundTransactionsService {
 			await tx
 				.update(refundTransactions)
 				.set({
+					reversalJournalEntryId: entryId,
 					refundedAt: new Date(),
 				})
 				.where(eq(refundTransactions.id, input.id))
@@ -353,6 +361,7 @@ export class RefundTransactionsService {
 				branchId: salesInvoices.branchId,
 				customerId: salesInvoices.customerId,
 				netAmount: salesInvoices.netAmount,
+				amountPaid: salesInvoices.amountPaid,
 			})
 			.from(salesInvoices)
 			.where(inArray(salesInvoices.id, invoiceIds))
@@ -385,6 +394,17 @@ export class RefundTransactionsService {
 			if (!returnMap.has(row.salesInvoiceId)) returnMap.set(row.salesInvoiceId, row.returnNo)
 		}
 
+		const reversalIds = rows
+			.map(row => row.reversalJournalEntryId)
+			.filter((id): id is number => typeof id === "number")
+		const reversalEntries = reversalIds.length
+			? await this.db
+					.select({ id: glJournalEntries.id, referenceNo: glJournalEntries.referenceNo })
+					.from(glJournalEntries)
+					.where(inArray(glJournalEntries.id, reversalIds))
+			: []
+		const reversalMap = new Map(reversalEntries.map(entry => [entry.id, entry.referenceNo]))
+
 		return rows.map(row => {
 			const invoice = invoiceMap.get(row.salesInvoiceId)
 			if (!invoice) throw new NotFoundException(`Invoice ${row.salesInvoiceId} not found for refund ${row.id}.`)
@@ -395,7 +415,7 @@ export class RefundTransactionsService {
 			else if (isRejectedReason(row.reason)) approvalStatus = "rejected"
 
 			const postedTotal = postedTotalMap.get(row.salesInvoiceId) ?? 0
-			const refundableBalance = Math.max(toNumber(invoice.netAmount) - postedTotal, 0)
+			const refundableBalance = Math.max(toNumber(invoice.amountPaid) - postedTotal, 0)
 
 			return {
 				id: row.id,
@@ -416,8 +436,10 @@ export class RefundTransactionsService {
 				approvedById: row.approvedById,
 				approvalStatus,
 				postingStatus: approvalStatus === "posted" ? "posted" : "unposted",
-				reversalJournalEntryId: null,
-				reversalJournalRef: null,
+				reversalJournalEntryId: row.reversalJournalEntryId,
+				reversalJournalRef: row.reversalJournalEntryId
+					? reversalMap.get(row.reversalJournalEntryId) ?? null
+					: null,
 				originalNetAmount: toMoney(invoice.netAmount),
 				refundableBalance: toMoney(refundableBalance),
 				notes: approvalStatus === "rejected" ? stripRejectedPrefix(row.reason) : null,
@@ -427,91 +449,93 @@ export class RefundTransactionsService {
 		})
 	}
 
-	private async createRefundReversalEntry(tx: any, invoice: typeof salesInvoices.$inferSelect, refundRow: RefundRow) {
-		const entryNo = await this.generateJournalEntryNo(tx, invoice.companyId)
-		const [entry] = await tx
-			.insert(journalEntries)
-			.values({
-				companyId: invoice.companyId,
-				entryNo,
-				entryDate: new Date(),
-				sourceModule: "refund-transactions",
-				sourceDocumentType: "refund_transaction",
-				sourceDocumentId: String(refundRow.id),
-				description: `Refund reversal for ${invoiceDocumentNo(invoice)}`,
-				status: "posted",
-				postedAt: new Date(),
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			})
-			.returning({ id: journalEntries.id })
-		if (!entry) return null
+	private async createRefundReversalEntry(
+		tx: any,
+		invoice: typeof salesInvoices.$inferSelect,
+		refundRow: RefundRow,
+		postedById: string | null
+	) {
+		const now = new Date()
+		const lines = buildRefundPostingLines({
+			amount: refundRow.refundAmount,
+			outputVat: refundRow.outputVatAmount,
+			method: refundRow.refundMethod,
+		})
+		const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			terminalId: invoice.terminalId,
+			customerId: invoice.customerId,
+			entryDate: now,
+			sourceModule: "refund-transactions",
+			sourceDocumentType: "refund_transaction",
+			sourceDocumentId: String(refundRow.id),
+			sourceReference: refundRow.refundNo,
+			description: `Refund reversal for ${invoiceDocumentNo(invoice)}`,
+			postedById,
+			lines: await Promise.all(
+				lines.map(async line => ({
+					primaryAccountId: await this.getPostingAccountId(
+						tx,
+						invoice.companyId,
+						line.accountCode,
+						line.memo
+					),
+					debit: line.debit,
+					credit: line.credit,
+					memo: line.memo,
+				}))
+			),
+		})
 
-		const refundAmount = Math.abs(toNumber(refundRow.refundAmount))
-		const outputVat = Math.abs(toNumber(refundRow.outputVatAmount))
-		const salesReturn = Math.max(refundAmount - outputVat, 0)
+		const [customer] = invoice.customerId
+			? await tx
+					.select({ name: customers.name, tin: customers.tin, address: customers.address })
+					.from(customers)
+					.where(eq(customers.id, invoice.customerId))
+					.limit(1)
+			: []
+		const [originalReceipt] = await tx
+			.select({ id: looseleafSourceDocuments.id })
+			.from(looseleafSourceDocuments)
+			.where(
+				and(
+					eq(looseleafSourceDocuments.companyId, invoice.companyId),
+					eq(looseleafSourceDocuments.journalKind, "cash_receipts"),
+					eq(looseleafSourceDocuments.invoiceNo, invoiceDocumentNo(invoice))
+				)
+			)
+			.orderBy(desc(looseleafSourceDocuments.id))
+			.limit(1)
+		await tx.insert(looseleafSourceDocuments).values({
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			documentType: "sale",
+			journalKind: "cash_receipts",
+			documentDate: now,
+			partyTin: customer?.tin ?? null,
+			partyName: customer?.name ?? "Walk-in Customer",
+			partyAddress: customer?.address ?? null,
+			invoiceNo: invoiceDocumentNo(invoice),
+			referenceNo: refundRow.refundNo,
+			sourceModule: "refund-transactions",
+			sourceRecordId: String(refundRow.id),
+			postingStatus: "posted",
+			canonicalJournalEntryId: canonical.journalEntryId,
+			reversalOfId: originalReceipt?.id ?? null,
+			description: `Cash/tender refund for ${invoiceDocumentNo(invoice)}`,
+			taxTreatment:
+				toNumber(invoice.vatableAmount) > 0
+					? "vatable"
+					: toNumber(invoice.zeroRatedAmount) > 0
+						? "zero_rated"
+						: "tax_exempt",
+			grossAmount: toMoney(-Math.abs(toNumber(refundRow.refundAmount))),
+			vatRate: "0.120000",
+			createdById: postedById,
+		})
 
-		const accounts = await tx
-			.select({ id: chartOfAccounts.id, accountType: chartOfAccounts.accountType })
-			.from(chartOfAccounts)
-			.where(and(eq(chartOfAccounts.companyId, invoice.companyId), eq(chartOfAccounts.isActive, true)))
-			.orderBy(chartOfAccounts.id)
-
-		const byType = new Map<string, number>()
-		for (const account of accounts as Array<{ id: number; accountType: string }>) {
-			if (!byType.has(account.accountType)) byType.set(account.accountType, account.id)
-		}
-		const fallbackAccount = accounts[0]?.id
-		if (!fallbackAccount) return entry.id
-
-		const salesReturnsAccountId = byType.get("contra_income") ?? byType.get("expense") ?? fallbackAccount
-		const outputVatAccountId = byType.get("liability") ?? fallbackAccount
-		const tenderAccountId = byType.get("asset") ?? fallbackAccount
-
-		const lineDrafts = [
-			{ accountId: salesReturnsAccountId, debit: salesReturn, credit: 0, memo: "Sales return reversal" },
-			{ accountId: outputVatAccountId, debit: outputVat, credit: 0, memo: "Output VAT reversal" },
-			{ accountId: tenderAccountId, debit: 0, credit: refundAmount, memo: "Tender reversal" },
-		].filter(line => Math.abs(line.debit) > 0.0001 || Math.abs(line.credit) > 0.0001)
-
-		const insertedLines = [] as Array<{ id: number; accountId: number; debit: number; credit: number }>
-		for (const [index, draft] of lineDrafts.entries()) {
-			const [inserted] = await tx
-				.insert(journalEntryLines)
-				.values({
-					journalEntryId: entry.id,
-					lineNo: index + 1,
-					accountId: draft.accountId,
-					debit: toMoney(draft.debit),
-					credit: toMoney(draft.credit),
-					memo: draft.memo,
-					createdAt: new Date(),
-				})
-				.returning({ id: journalEntryLines.id })
-			if (!inserted) continue
-			insertedLines.push({ id: inserted.id, accountId: draft.accountId, debit: draft.debit, credit: draft.credit })
-		}
-
-		for (const line of insertedLines) {
-			await tx.insert(generalLedgerPostings).values({
-				companyId: invoice.companyId,
-				journalEntryLineId: line.id,
-				accountId: line.accountId,
-				postingDate: new Date(),
-				debit: toMoney(line.debit),
-				credit: toMoney(line.credit),
-				runningBalance: toMoney(line.debit - line.credit),
-				createdAt: new Date(),
-			})
-		}
-
-		const totalDebit = insertedLines.reduce((sum, line) => sum + line.debit, 0)
-		const totalCredit = insertedLines.reduce((sum, line) => sum + line.credit, 0)
-		if (Math.abs(totalDebit - totalCredit) > 0.01) {
-			throw new BadRequestException("Refund journal balances are invalid.")
-		}
-
-		return entry.id
+		return canonical.journalEntryId
 	}
 
 	private assertInvoiceCanBeRefunded(invoice: typeof salesInvoices.$inferSelect) {
@@ -519,8 +543,13 @@ export class RefundTransactionsService {
 		if (invoice.status === "voided") {
 			throw new BadRequestException("Voided transactions are not eligible for refund.")
 		}
-		if (!["posted", "paid", "partially_paid", "refunded"].includes(invoice.status)) {
+		if (!["paid", "partially_paid", "refunded"].includes(invoice.status)) {
 			throw new BadRequestException("Source transaction is not eligible for refund.")
+		}
+		if (toNumber(invoice.amountPaid) <= 0.009) {
+			throw new BadRequestException(
+				"A cash/tender refund requires a posted customer payment. Use Sales Return for an unpaid invoice."
+			)
 		}
 	}
 
@@ -543,7 +572,7 @@ export class RefundTransactionsService {
 			return sum + toNumber(row.refundAmount)
 		}, 0)
 
-		return Math.max(toNumber(invoice.netAmount) - consumed, 0)
+		return Math.max(toNumber(invoice.amountPaid) - consumed, 0)
 	}
 
 	private async getPostedRefundTotal(salesInvoiceId: number) {
@@ -583,20 +612,24 @@ export class RefundTransactionsService {
 		})
 	}
 
-	private async generateJournalEntryNo(tx: any, companyId: string) {
-		const year = new Date().getFullYear()
-		const prefix = `JE-${year}-`
-		const rows = await tx
-			.select({ entryNo: journalEntries.entryNo })
-			.from(journalEntries)
-			.where(eq(journalEntries.companyId, companyId))
-
-		const max = rows.reduce((currentMax: number, row: { entryNo: string }) => {
-			if (!row.entryNo.startsWith(prefix)) return currentMax
-			const value = Number(row.entryNo.slice(prefix.length))
-			return Number.isFinite(value) && value > currentMax ? value : currentMax
-		}, 0)
-		return `${prefix}${String(max + 1).padStart(6, "0")}`
+	private async getPostingAccountId(tx: any, companyId: string, accountCode: string, purpose: string) {
+		const [account] = await tx
+			.select({ id: chartOfAccounts.id })
+			.from(chartOfAccounts)
+			.where(
+				and(
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.accountCode, accountCode),
+					eq(chartOfAccounts.isActive, true)
+				)
+			)
+			.limit(1)
+		if (!account) {
+			throw new BadRequestException(
+				`Refund posting blocked: active account ${accountCode} is required for ${purpose}.`
+			)
+		}
+		return account.id
 	}
 
 	private async getInvoice(id: number) {

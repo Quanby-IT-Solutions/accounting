@@ -44,30 +44,86 @@ const setupSteps: FlowStep[] = [
 	{ label: "Opening Trial Balance", href: "/accounting/opening-trial-balance" },
 ]
 
-const salesSteps: FlowStep[] = [
-	{ label: "Create Invoice", href: "/accounting/sales-invoice" },
+const sourceDocumentSteps: FlowStep[] = [
 	{
-		label: "Record Payment",
+		label: "Sales Invoice",
+		href: "/accounting/sales-invoice",
+		note: "Create a draft, then post the official sales invoice",
+	},
+	{
+		label: "Purchase Invoice",
+		href: "/accounting/accounts-payable?tab=invoices",
+		note: "Create, approve, and post the supplier invoice",
+	},
+]
+
+const transactionSteps: FlowStep[] = [
+	{
+		label: "Payments",
 		href: "/accounting/payments",
-		note: "Payments and receivable collection",
+		note: "Collect full or partial customer payments",
 	},
 	{
-		label: "Void Transaction",
+		label: "Disbursement Vouchers",
+		href: "/accounting/accounts-payable?tab=vouchers",
+		note: "Pay full or partial supplier balances",
+	},
+]
+
+const officialBookSteps: FlowStep[] = [
+	{
+		label: "Sales Book Journal",
+		href: "/accounting/sales-book-journal",
+		note: "Posted Sales Invoices",
+	},
+	{
+		label: "Cash Receipts Journal",
+		href: "/accounting/cash-receipts-journal",
+		note: "Posted customer payments and refunds",
+	},
+	{
+		label: "Purchases Book Journal",
+		href: "/accounting/purchases-book-journal",
+		note: "Posted Purchase Invoices",
+	},
+	{
+		label: "Cash Disbursements Journal",
+		href: "/accounting/cash-disbursements-journal",
+		note: "Paid and reversed Disbursement Vouchers",
+	},
+]
+
+const complianceSteps: FlowStep[] = [
+	{
+		label: "Discounts",
+		href: "/accounting/discounts",
+		note: "SC/PWD and other approved sales discounts",
+	},
+	{
+		label: "Void Transactions",
 		href: "/accounting/void-transactions",
-		note: "If submitted invoice is unpaid",
-	},
-	{
-		label: "Refund Transaction",
-		href: "/accounting/refund-transactions",
-		note: "If paid invoice is refunded",
+		note: "Approve and reverse a posted sales invoice",
 	},
 	{
 		label: "Sales Return",
 		href: "/accounting/sales-return",
-		note: "If paid invoice has returned goods or services",
+		note: "Record returned goods or services",
 	},
-	{ label: "X Reading", href: "/accounting/x-reading" },
-	{ label: "Z Reading", href: "/accounting/z-reading" },
+	{
+		label: "Refund Transactions",
+		href: "/accounting/refund-transactions",
+		note: "Document the refund tender and VAT effect",
+	},
+	{
+		label: "X Reading",
+		href: "/accounting/x-reading",
+		note: "Shift reading without resetting totals",
+	},
+	{
+		label: "Z Reading",
+		href: "/accounting/z-reading",
+		note: "Finalize and reset end-of-day totals",
+	},
 ]
 
 const setupSection: FlowSection = {
@@ -76,22 +132,52 @@ const setupSection: FlowSection = {
 	steps: setupSteps,
 }
 
-const salesSection: FlowSection = {
-	title: "Sales",
-	description: "Create invoices, collect payments, handle exceptions, and close the sales period.",
-	steps: salesSteps,
+const sourceDocumentsSection: FlowSection = {
+	title: "Source Documents",
+	description: "Sales Invoice and Purchase Invoice are the only accounting source documents.",
+	steps: sourceDocumentSteps,
 }
 
-const booksSection: FlowSection = {
-	title: "Books & Reports",
-	description: "Post entries, review ledgers, and produce reporting outputs.",
+const transactionSection: FlowSection = {
+	title: "Transaction Posting",
+	description: "Post collections and supplier payments against their source documents.",
+	steps: transactionSteps,
+}
+
+const officialBooksSection: FlowSection = {
+	title: "Official Books",
+	description: "Successful postings create traceable records in the applicable official book.",
+	steps: officialBookSteps,
+}
+
+const complianceSection: FlowSection = {
+	title: "BIR Compliance & Sales Controls",
+	description: "Handle discounts, corrections, refunds, and required terminal readings.",
+	steps: complianceSteps,
+}
+
+const reportingSection: FlowSection = {
+	title: "Ledger, Reports & Filing",
+	description: "Review the canonical ledger and produce financial and BIR outputs.",
 	steps: [
 		{ label: "General Journal", href: "/accounting/general-journal" },
 		{ label: "General Ledger", href: "/accounting/general-ledger" },
 		{ label: "Trial Balance", href: "/accounting/trial-balance" },
 		{ label: "Financial Statements / Reports", href: "/accounting/financial-statements" },
+		{ label: "BIR Reports", href: "/accounting/bir-reports" },
+		{ label: "BIR Forms", href: "/accounting/bir-forms" },
+		{ label: "Audit Trail", href: "/accounting/audit-trail" },
 	],
 }
+
+const flowSections = [
+	setupSection,
+	sourceDocumentsSection,
+	transactionSection,
+	officialBooksSection,
+	complianceSection,
+	reportingSection,
+]
 
 function isStepActive(step: FlowStep, pathname: string, searchParams: URLSearchParams) {
 	const [path, query] = step.href.split("?")
@@ -190,21 +276,18 @@ function SectionCard({ section, children }: { section: FlowSection; children: Re
 function AccountingFlowContent({ onNavigate }: { onNavigate?: () => void }) {
 	return (
 		<div className="space-y-4">
-			<SectionCard section={setupSection}>
-				<LinearSection {...setupSection} onNavigate={onNavigate} />
-			</SectionCard>
-
-			<div className="flex justify-center">
-				<HugeiconsIcon icon={ArrowDown01Icon} className="text-muted-foreground size-4" />
-			</div>
-
-			<SectionCard section={salesSection}>
-				<LinearSection {...salesSection} onNavigate={onNavigate} />
-			</SectionCard>
-
-			<SectionCard section={booksSection}>
-				<LinearSection {...booksSection} onNavigate={onNavigate} />
-			</SectionCard>
+			{flowSections.map((section, index) => (
+				<div key={section.title} className="space-y-4">
+					<SectionCard section={section}>
+						<LinearSection {...section} onNavigate={onNavigate} />
+					</SectionCard>
+					{index === flowSections.length - 1 ? null : (
+						<div className="flex justify-center">
+							<HugeiconsIcon icon={ArrowDown01Icon} className="text-muted-foreground size-4" />
+						</div>
+					)}
+				</div>
+			))}
 		</div>
 	)
 }
@@ -234,7 +317,8 @@ export function AccountingFlowRail() {
 						Accounting Flow
 					</SheetTitle>
 					<SheetDescription>
-						Follow the correct setup, sales, books, and reports sequence.
+						Follow source documents through posting, official books, compliance controls, ledger
+						reporting, BIR filing, and audit.
 					</SheetDescription>
 				</SheetHeader>
 				<div className="bg-muted/60 min-h-0 flex-1 overflow-y-auto px-4 py-4">

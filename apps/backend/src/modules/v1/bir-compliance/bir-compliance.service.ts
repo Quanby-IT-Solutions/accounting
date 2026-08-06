@@ -69,6 +69,14 @@ function quarterFromMonth(month: number) {
 	]!
 }
 
+function birTinWithBranch(company: typeof companies.$inferSelect) {
+	const tinDigits = company.tin.replace(/\D/g, "")
+	if (tinDigits.length === 14) return tinDigits
+	const baseTin = tinDigits.slice(0, 9).padEnd(9, "0")
+	const branchCode = company.branchCode.replace(/\D/g, "").padStart(5, "0").slice(-5)
+	return `${baseTin}${branchCode}`
+}
+
 function csvValue(value: unknown) {
 	const text = String(value ?? "")
 	return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
@@ -571,7 +579,7 @@ export class BirComplianceService {
 		if (input.formType === "2550Q") {
 			formData = {
 				...common,
-				taxpayerTin: company.tin.replace(/\D/g, ""),
+				taxpayerTin: birTinWithBranch(company),
 				taxpayerName: company.legalName,
 				registeredAddress: company.businessAddress,
 				contactNumber: company.registeredPhone,
@@ -594,7 +602,7 @@ export class BirComplianceService {
 		} else if (input.formType === "2551Q") {
 			formData = {
 				...common,
-				taxpayerTin: company.tin.replace(/\D/g, ""),
+				taxpayerTin: birTinWithBranch(company),
 				taxpayerName: company.legalName,
 				registeredAddress: company.businessAddress,
 				contactNumber: company.registeredPhone,
@@ -679,7 +687,7 @@ export class BirComplianceService {
 
 	private companyPrefill(company: typeof companies.$inferSelect) {
 		return {
-			taxpayerTin: company.tin.replace(/\D/g, ""),
+			taxpayerTin: birTinWithBranch(company),
 			taxpayerName: company.legalName,
 			registeredAddress: company.businessAddress,
 			contactNumber: company.registeredPhone,

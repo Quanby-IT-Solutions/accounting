@@ -15,9 +15,7 @@ import {
 	chartOfAccounts,
 	customers,
 	discountConfigurations,
-	generalLedgerPostings,
-	journalEntries,
-	journalEntryLines,
+	looseleafSourceDocuments,
 	salesDiscounts,
 	salesInvoiceLines,
 	salesInvoices,
@@ -26,6 +24,8 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Outputs } from "@/config/contract-types"
+import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
+import { buildDiscountPostingLines } from "@/modules/v1/sales-controls/sales-control-posting.rules"
 
 type DiscountOutput = V1Outputs["discounts"]["list"][number]
 type ListDiscountInput = NonNullable<ListDiscountsInput>
@@ -69,6 +69,7 @@ function approvalRef(id: number) {
 @Injectable()
 export class DiscountsService {
 	private readonly db = createDBClient()
+	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
 
 	async list(input: ListDiscountInput): Promise<DiscountOutput[]> {
 		const filters = [
@@ -166,10 +167,13 @@ export class DiscountsService {
 				if (["posted", "paid", "partially_paid"].includes(invoice.status)) {
 					await this.createDiscountJournalAdjustment(tx, {
 						companyId: invoice.companyId,
+						branchId: invoice.branchId,
+						customerId: invoice.customerId,
+						discountId: created.id,
 						invoiceId: invoice.id,
 						discountAmount: computed.amount,
 						vatImpactAmount,
-						discountConfigId: created.discountConfigId,
+						postedById: approvedById,
 						memo: `Apply ${discountCode(created.id)}`,
 					})
 				}
@@ -264,10 +268,13 @@ export class DiscountsService {
 			if (["posted", "paid", "partially_paid"].includes(invoice.status)) {
 				await this.createDiscountJournalAdjustment(tx, {
 					companyId: invoice.companyId,
+					branchId: invoice.branchId,
+					customerId: invoice.customerId,
+					discountId: discount.id,
 					invoiceId: invoice.id,
 					discountAmount: toNumber(discount.amount),
 					vatImpactAmount: toNumber(discount.vatImpactAmount),
-					discountConfigId: discount.discountConfigId,
+					postedById: approverId,
 					memo: input.approvalReference?.trim() || `Approve ${discountCode(input.id)}`,
 				})
 			}
@@ -331,6 +338,7 @@ export class DiscountsService {
 				rate: (-Math.abs(toNumber(original.rate))).toFixed(4),
 				amount: (-Math.abs(toNumber(original.amount))).toFixed(2),
 				vatImpactAmount: (-Math.abs(toNumber(original.vatImpactAmount))).toFixed(2),
+				reversalOfId: original.id,
 				approvedById: reversedBy,
 				createdAt: new Date(),
 			})
@@ -343,10 +351,15 @@ export class DiscountsService {
 			if (["posted", "paid", "partially_paid"].includes(invoice.status)) {
 				await this.createDiscountJournalAdjustment(tx, {
 					companyId: invoice.companyId,
+					branchId: invoice.branchId,
+					customerId: invoice.customerId,
+					discountId: reversal.id,
 					invoiceId: invoice.id,
 					discountAmount: toNumber(reversal.amount),
 					vatImpactAmount: toNumber(reversal.vatImpactAmount),
-					discountConfigId: reversal.discountConfigId,
+					postedById: reversedBy,
+					reversesJournalEntryId: original.canonicalJournalEntryId,
+					reversalOfDiscountId: original.id,
 					memo: `Reverse ${discountCode(input.id)}`,
 				})
 			}
@@ -610,162 +623,116 @@ export class DiscountsService {
 		tx: any,
 		input: {
 			companyId: string
+			branchId: number
+			customerId: number | null
+			discountId: number
 			invoiceId: number
 			discountAmount: number
 			vatImpactAmount: number
-			discountConfigId: number | null
+			postedById: string | null
+			reversesJournalEntryId?: number | null
+			reversalOfDiscountId?: number | null
 			memo: string
 		}
 	) {
 		if (Math.abs(input.discountAmount) <= 0.009 && Math.abs(input.vatImpactAmount) <= 0.009) {
-			return
+			throw new BadRequestException("Discount posting amount must be greater than zero.")
 		}
 
-		const [settlementAccount] = await tx
-			.select({ id: chartOfAccounts.id })
-			.from(chartOfAccounts)
-			.where(
-				and(
-					eq(chartOfAccounts.companyId, input.companyId),
-					eq(chartOfAccounts.accountType, "asset"),
-					eq(chartOfAccounts.isActive, true)
-				)
-			)
-			.orderBy(chartOfAccounts.id)
-			.limit(1)
-
-		if (!settlementAccount) return
-
-		let discountAccountId: number | null = null
-		if (input.discountConfigId) {
-			const [config] = await tx
-				.select({ accountId: discountConfigurations.discountAccountId })
-				.from(discountConfigurations)
-				.where(eq(discountConfigurations.id, input.discountConfigId))
-				.limit(1)
-			discountAccountId = config?.accountId ?? null
-		}
-		if (!discountAccountId) {
-			const [fallback] = await tx
-				.select({ id: chartOfAccounts.id })
-				.from(chartOfAccounts)
-				.where(
-					and(
-						eq(chartOfAccounts.companyId, input.companyId),
-						eq(chartOfAccounts.accountType, "contra_income"),
-						eq(chartOfAccounts.isActive, true)
-					)
-				)
-				.orderBy(chartOfAccounts.id)
-				.limit(1)
-			discountAccountId = fallback?.id ?? null
-		}
-		if (!discountAccountId) return
-
-		const [vatAccount] = await tx
-			.select({ id: taxConfigurations.outputVatAccountId })
-			.from(taxConfigurations)
-			.where(
-				and(
-					eq(taxConfigurations.companyId, input.companyId),
-					eq(taxConfigurations.taxType, "vatable")
-				)
-			)
-			.limit(1)
-
-		const entryNo = await this.generateJournalEntryNo(tx, input.companyId)
-		const [entry] = await tx
-			.insert(journalEntries)
-			.values({
-				companyId: input.companyId,
-				entryNo,
-				entryDate: new Date(),
-				sourceModule: "discounts",
-				sourceDocumentType: "sales_discount",
-				sourceDocumentId: String(input.invoiceId),
-				description: input.memo,
-				status: "posted",
-				postedAt: new Date(),
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			})
-			.returning({ id: journalEntries.id })
-		if (!entry) return
-
-		const lines: Array<{ accountId: number; debit: number; credit: number; memo: string }> = []
-		const settlementAmount = Math.abs(input.discountAmount) + Math.abs(input.vatImpactAmount)
-		if (input.discountAmount >= 0) {
-			lines.push({
-				accountId: discountAccountId,
-				debit: Math.abs(input.discountAmount),
-				credit: 0,
-				memo: "Discount",
-			})
-			if (vatAccount?.id && Math.abs(input.vatImpactAmount) > 0.009) {
-				lines.push({
-					accountId: vatAccount.id,
-					debit: Math.abs(input.vatImpactAmount),
-					credit: 0,
-					memo: "VAT impact",
-				})
-			}
-			lines.push({
-				accountId: settlementAccount.id,
-				debit: 0,
-				credit: settlementAmount,
-				memo: "Sales settlement",
-			})
-		} else {
-			lines.push({
-				accountId: settlementAccount.id,
-				debit: settlementAmount,
-				credit: 0,
-				memo: "Sales settlement",
-			})
-			if (vatAccount?.id && Math.abs(input.vatImpactAmount) > 0.009) {
-				lines.push({
-					accountId: vatAccount.id,
-					debit: 0,
-					credit: Math.abs(input.vatImpactAmount),
-					memo: "VAT impact reversal",
-				})
-			}
-			lines.push({
-				accountId: discountAccountId,
-				debit: 0,
-				credit: Math.abs(input.discountAmount),
-				memo: "Discount reversal",
-			})
-		}
-
-		let lineNo = 1
-		for (const line of lines) {
-			const [entryLine] = await tx
-				.insert(journalEntryLines)
-				.values({
-					journalEntryId: entry.id,
-					lineNo,
-					accountId: line.accountId,
-					debit: toMoney(line.debit),
-					credit: toMoney(line.credit),
+		const now = new Date()
+		const lines = buildDiscountPostingLines({
+			amount: input.discountAmount,
+			vatImpact: input.vatImpactAmount,
+		})
+		const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
+			companyId: input.companyId,
+			branchId: input.branchId,
+			customerId: input.customerId,
+			entryDate: now,
+			sourceModule: "discounts",
+			sourceDocumentType: input.discountAmount >= 0 ? "sales_discount" : "sales_discount_reversal",
+			sourceDocumentId: String(input.discountId),
+			sourceReference: discountCode(input.discountId),
+			description: input.memo,
+			postedById: input.postedById,
+			reversesJournalEntryId: input.reversesJournalEntryId ?? null,
+			lines: await Promise.all(
+				lines.map(async line => ({
+					primaryAccountId: await this.getPostingAccountId(
+						tx,
+						input.companyId,
+						line.accountCode,
+						line.memo
+					),
+					debit: line.debit,
+					credit: line.credit,
 					memo: line.memo,
-					createdAt: new Date(),
-				})
-				.returning({ id: journalEntryLines.id })
-			if (!entryLine) continue
+				}))
+			),
+		})
 
-			await tx.insert(generalLedgerPostings).values({
-				companyId: input.companyId,
-				journalEntryLineId: entryLine.id,
-				accountId: line.accountId,
-				postingDate: new Date(),
-				debit: toMoney(line.debit),
-				credit: toMoney(line.credit),
-				runningBalance: toMoney(line.debit - line.credit),
-				createdAt: new Date(),
-			})
-			lineNo += 1
+		await tx
+			.update(salesDiscounts)
+			.set({ canonicalJournalEntryId: canonical.journalEntryId })
+			.where(eq(salesDiscounts.id, input.discountId))
+
+		const [originalBook] = await tx
+			.select()
+			.from(looseleafSourceDocuments)
+			.where(
+				and(
+					eq(looseleafSourceDocuments.companyId, input.companyId),
+					eq(looseleafSourceDocuments.journalKind, "sales_book"),
+					eq(looseleafSourceDocuments.sourceModule, "sales-invoice"),
+					eq(looseleafSourceDocuments.sourceRecordId, String(input.invoiceId))
+				)
+			)
+			.limit(1)
+		if (!originalBook) {
+			throw new BadRequestException("The official Sales Book record is missing for this invoice.")
 		}
+		const [reversedDiscountBook] = input.reversalOfDiscountId
+			? await tx
+					.select({ id: looseleafSourceDocuments.id })
+					.from(looseleafSourceDocuments)
+					.where(
+						and(
+							eq(looseleafSourceDocuments.companyId, input.companyId),
+							eq(looseleafSourceDocuments.journalKind, "sales_book"),
+							eq(looseleafSourceDocuments.sourceModule, "discounts"),
+							eq(
+								looseleafSourceDocuments.sourceRecordId,
+								String(input.reversalOfDiscountId)
+							)
+						)
+					)
+					.limit(1)
+			: []
+
+		await tx.insert(looseleafSourceDocuments).values({
+			companyId: input.companyId,
+			branchId: input.branchId,
+			documentType: "sale",
+			journalKind: "sales_book",
+			documentDate: now,
+			partyTin: originalBook.partyTin,
+			partyName: originalBook.partyName,
+			partyAddress: originalBook.partyAddress,
+			invoiceNo: originalBook.invoiceNo,
+			referenceNo: discountCode(input.discountId),
+			sourceModule: "discounts",
+			sourceRecordId: String(input.discountId),
+			postingStatus: "posted",
+			canonicalJournalEntryId: canonical.journalEntryId,
+			reversalOfId: reversedDiscountBook?.id ?? null,
+			description: input.memo,
+			taxTreatment: originalBook.taxTreatment,
+			grossAmount: toMoney(-input.discountAmount),
+			vatRate: originalBook.vatRate,
+			createdById: input.postedById,
+		})
+
+		return canonical
 	}
 
 	private async writeAudit(
@@ -844,21 +811,24 @@ export class DiscountsService {
 		return row ?? null
 	}
 
-	private async generateJournalEntryNo(tx: any, companyId: string) {
-		const year = new Date().getFullYear()
-		const prefix = `JE-${year}-`
-		const rows = await tx
-			.select({ entryNo: journalEntries.entryNo })
-			.from(journalEntries)
-			.where(eq(journalEntries.companyId, companyId))
-
-		const max = rows.reduce((currentMax: number, row: { entryNo: string }) => {
-			if (!row.entryNo.startsWith(prefix)) return currentMax
-			const value = Number(row.entryNo.slice(prefix.length))
-			return Number.isFinite(value) && value > currentMax ? value : currentMax
-		}, 0)
-
-		return `${prefix}${String(max + 1).padStart(6, "0")}`
+	private async getPostingAccountId(tx: any, companyId: string, accountCode: string, purpose: string) {
+		const [account] = await tx
+			.select({ id: chartOfAccounts.id })
+			.from(chartOfAccounts)
+			.where(
+				and(
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.accountCode, accountCode),
+					eq(chartOfAccounts.isActive, true)
+				)
+			)
+			.limit(1)
+		if (!account) {
+			throw new BadRequestException(
+				`Discount posting blocked: active account ${accountCode} is required for ${purpose}.`
+			)
+		}
+		return account.id
 	}
 
 	private async getInvoice(id: number) {

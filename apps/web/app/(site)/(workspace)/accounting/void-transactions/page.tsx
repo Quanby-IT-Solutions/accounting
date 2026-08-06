@@ -31,6 +31,13 @@ import {
 	useVoidTransactionsQuery,
 } from "@/features/void-transactions/api/use-void-transactions"
 
+import {
+	ComplianceCallout,
+	ComplianceDialogContent,
+	ComplianceError,
+	ComplianceField,
+	ComplianceSection,
+} from "../components/compliance-dialog"
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
 
@@ -345,44 +352,73 @@ export default function VoidTransactionsPage() {
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-						<DialogHeader>
-							<DialogTitle>Request Void Transaction</DialogTitle>
-							<DialogDescription>
-								Create a void request for a posted sales invoice or official receipt.
-							</DialogDescription>
-						</DialogHeader>
-						<div className="mt-3 grid gap-3 md:grid-cols-3">
-							<Input
-								value={formState.salesInvoiceId}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
-								}
-								placeholder="Sales Invoice ID"
-							/>
-							<Input
-								value={formState.voidReason}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, voidReason: event.target.value }))
-								}
-								placeholder="Void Reason"
-							/>
-							<Input
-								value={formState.notes}
-								onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
-								placeholder="Notes"
-							/>
+					<ComplianceDialogContent
+						code="VOID / REVERSAL"
+						title="Request Void Transaction"
+						description="Start a controlled reversal for a posted sales invoice. The original record remains immutable and fully traceable."
+						tone="critical"
+						steps={["Identify sale", "Approve request", "Post reversal"]}
+						footer={
+							<>
+								<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+									Cancel
+								</Button>
+								<Button type="button" onClick={handleRequest} disabled={requestMutation.isPending}>
+									Create Void Request
+								</Button>
+							</>
+						}
+					>
+						<div className="space-y-4">
+							<ComplianceCallout tone="critical">
+								Voiding never deletes the invoice. Approval creates a linked reversing journal and a
+								negative Sales Book effect.
+							</ComplianceCallout>
+							<ComplianceSection
+								title="Original transaction"
+								description="Reference the exact posted invoice that must be reversed."
+							>
+								<ComplianceField htmlFor="void-invoice-id" label="Sales Invoice ID" required>
+									<Input
+										id="void-invoice-id"
+										value={formState.salesInvoiceId}
+										onChange={event =>
+											setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
+										}
+										placeholder="e.g. 58"
+									/>
+								</ComplianceField>
+							</ComplianceSection>
+							<ComplianceSection
+								title="Reason and audit note"
+								description="Use a specific reason that an approver can validate later."
+							>
+								<div className="grid gap-4 md:grid-cols-2">
+									<ComplianceField htmlFor="void-reason" label="Void Reason" required>
+										<Input
+											id="void-reason"
+											value={formState.voidReason}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, voidReason: event.target.value }))
+											}
+											placeholder="Why this sale must be reversed"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="void-notes" label="Internal Notes">
+										<Input
+											id="void-notes"
+											value={formState.notes}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, notes: event.target.value }))
+											}
+											placeholder="Supporting context"
+										/>
+									</ComplianceField>
+								</div>
+							</ComplianceSection>
 						</div>
-						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
-						<DialogFooter className="mt-3">
-							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-								Cancel
-							</Button>
-							<Button type="button" onClick={handleRequest} disabled={requestMutation.isPending}>
-								Create Void Request
-							</Button>
-						</DialogFooter>
-					</DialogContent>
+						<ComplianceError message={formError} />
+					</ComplianceDialogContent>
 				</Dialog>
 
 				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>

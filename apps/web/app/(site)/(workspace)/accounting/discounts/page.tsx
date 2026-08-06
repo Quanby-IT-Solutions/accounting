@@ -39,6 +39,12 @@ import {
 } from "@/features/discounts/api/use-discounts"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
+import {
+	ComplianceDialogContent,
+	ComplianceError,
+	ComplianceField,
+	ComplianceSection,
+} from "../components/compliance-dialog"
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 
 const moduleSlug = "discounts"
@@ -470,98 +476,147 @@ export default function DiscountsPage() {
 				</div>
 
 				<Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-						<DialogHeader>
-							<DialogTitle>{editingId ? "Edit Discount" : "Create Discount"}</DialogTitle>
-							<DialogDescription>
-								{editingId
-									? "Update the selected discount details."
-									: "Create a discount and route it through approval when required."}
-							</DialogDescription>
-						</DialogHeader>
-						<div className="mt-3 grid gap-3 md:grid-cols-3">
-							<Input
-								value={formState.salesInvoiceId}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
-								}
-								placeholder="Sales Invoice ID"
-								disabled={Boolean(editingId)}
-							/>
-							<Select
-								value={formState.discountType}
-								onValueChange={value =>
-									setFormState(prev => ({
-										...prev,
-										discountType: normalizeDiscountType(value),
-									}))
-								}
-								disabled={Boolean(editingId)}
+					<ComplianceDialogContent
+						code="DISC / SC-PWD"
+						title={editingId ? "Edit Discount" : "Create Discount"}
+						description={
+							editingId
+								? "Update the qualified-beneficiary details before approval and posting."
+								: "Capture the statutory benefit, validate the beneficiary, and route the adjustment to approval and the canonical ledger."
+						}
+						steps={["Select invoice", "Verify benefit", "Approve & post"]}
+						footer={
+							<>
+								<Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
+									Cancel
+								</Button>
+								<Button
+									type="button"
+									onClick={handleSubmit}
+									disabled={createMutation.isPending || updateMutation.isPending}
+								>
+									{editingId ? "Update Discount" : "Create Discount"}
+								</Button>
+							</>
+						}
+					>
+						<div className="space-y-4">
+							<ComplianceSection
+								title="Source transaction"
+								description="Choose the posted sale and the statutory discount classification."
 							>
-								<SelectTrigger aria-label="Discount Type" className="h-9 w-full">
-									<SelectValue placeholder="Discount Type" />
-								</SelectTrigger>
-								<SelectContent>
-									{discountTypeOptions.map(type => (
-										<SelectItem key={type} value={type}>
-											{discountTypeLabels[type]}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							<Input
-								value={formState.rate}
-								onChange={event => setFormState(prev => ({ ...prev, rate: event.target.value }))}
-								placeholder="Rate (0.2000)"
-							/>
-							<Input
-								value={formState.amount}
-								onChange={event => setFormState(prev => ({ ...prev, amount: event.target.value }))}
-								placeholder="Amount"
-							/>
-							<Input
-								value={formState.beneficiaryName}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, beneficiaryName: event.target.value }))
-								}
-								placeholder="Beneficiary Name"
-							/>
-							<Input
-								value={formState.beneficiaryIdNo}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, beneficiaryIdNo: event.target.value }))
-								}
-								placeholder="Beneficiary ID/Reference"
-							/>
-							<Input
-								value={formState.referenceNo}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, referenceNo: event.target.value }))
-								}
-								placeholder="Approval/Reference No"
-							/>
-							<Input
-								value={formState.notes}
-								onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
-								placeholder="Notes"
-							/>
+								<div className="grid gap-4 md:grid-cols-2">
+									<ComplianceField htmlFor="discount-invoice-id" label="Sales Invoice ID" required>
+										<Input
+											id="discount-invoice-id"
+											value={formState.salesInvoiceId}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
+											}
+											placeholder="e.g. 58"
+											disabled={Boolean(editingId)}
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="discount-type" label="Discount Type" required>
+										<Select
+											value={formState.discountType}
+											onValueChange={value =>
+												setFormState(prev => ({
+													...prev,
+													discountType: normalizeDiscountType(value),
+												}))
+											}
+											disabled={Boolean(editingId)}
+										>
+											<SelectTrigger id="discount-type" className="h-9 w-full">
+												<SelectValue placeholder="Select discount type" />
+											</SelectTrigger>
+											<SelectContent>
+												{discountTypeOptions.map(type => (
+													<SelectItem key={type} value={type}>
+														{discountTypeLabels[type]}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+									</ComplianceField>
+								</div>
+							</ComplianceSection>
+
+							<ComplianceSection
+								title="Benefit and beneficiary"
+								description="Document the statutory rate, amount, and qualified person exactly as presented."
+							>
+								<div className="grid gap-4 md:grid-cols-2">
+									<ComplianceField htmlFor="discount-rate" label="Rate" hint="Decimal format">
+										<Input
+											id="discount-rate"
+											value={formState.rate}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, rate: event.target.value }))
+											}
+											placeholder="0.2000"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="discount-amount" label="Discount Amount" required>
+										<Input
+											id="discount-amount"
+											value={formState.amount}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, amount: event.target.value }))
+											}
+											placeholder="0.00"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="discount-beneficiary" label="Beneficiary Name" required>
+										<Input
+											id="discount-beneficiary"
+											value={formState.beneficiaryName}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, beneficiaryName: event.target.value }))
+											}
+											placeholder="Name on qualified ID"
+										/>
+									</ComplianceField>
+									<ComplianceField
+										htmlFor="discount-beneficiary-id"
+										label="Beneficiary ID / Reference"
+										required
+									>
+										<Input
+											id="discount-beneficiary-id"
+											value={formState.beneficiaryIdNo}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, beneficiaryIdNo: event.target.value }))
+											}
+											placeholder="SC/PWD ID number"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="discount-reference" label="Approval / Reference No.">
+										<Input
+											id="discount-reference"
+											value={formState.referenceNo}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, referenceNo: event.target.value }))
+											}
+											placeholder="Optional reference"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="discount-notes" label="Notes">
+										<Input
+											id="discount-notes"
+											value={formState.notes}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, notes: event.target.value }))
+											}
+											placeholder="Internal notes"
+										/>
+									</ComplianceField>
+								</div>
+							</ComplianceSection>
 						</div>
-
-						{formError ? <div className="mt-3 text-sm text-rose-600">{formError}</div> : null}
-
-						<DialogFooter className="mt-4">
-							<Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
-								Cancel
-							</Button>
-							<Button
-								type="button"
-								onClick={handleSubmit}
-								disabled={createMutation.isPending || updateMutation.isPending}
-							>
-								{editingId ? "Update Discount" : "Create Discount"}
-							</Button>
-						</DialogFooter>
-					</DialogContent>
+						<ComplianceError message={formError} />
+					</ComplianceDialogContent>
 				</Dialog>
 
 				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>

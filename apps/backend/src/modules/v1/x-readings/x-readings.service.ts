@@ -16,6 +16,7 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { buildTenderBreakdown } from "@/modules/v1/sales-controls/sales-control-posting.rules"
 
 type XReadingOutput = V1Outputs["xReadings"]["list"][number]
 type XReadingListInput = NonNullable<V1Inputs["xReadings"]["list"]>
@@ -306,7 +307,6 @@ export class XReadingsService {
 
 		const active = invoices.filter(inv => inv.status !== "voided" && inv.status !== "cancelled")
 		const voided = invoices.filter(inv => inv.status === "voided")
-		const invoiceIds = invoices.map(inv => inv.id)
 
 		const grossSales = active.reduce((sum, inv) => sum + toNumber(inv.grossAmount), 0)
 		const discounts = active.reduce((sum, inv) => sum + toNumber(inv.discountAmount), 0)
@@ -317,46 +317,58 @@ export class XReadingsService {
 		const zeroRatedSales = active.reduce((sum, inv) => sum + toNumber(inv.zeroRatedAmount), 0)
 		const voids = voided.reduce((sum, inv) => sum + toNumber(inv.grossAmount), 0)
 
-		// Tender breakdown from payments tied to the period's invoices.
-		const tenderBreakdown: Record<string, number> = {}
-		if (invoiceIds.length > 0) {
-			const payments = await this.db
-				.select({ method: salesPayments.paymentMethod, amount: salesPayments.amount })
-				.from(salesPayments)
-				.where(inArray(salesPayments.salesInvoiceId, invoiceIds))
-			for (const payment of payments) {
-				tenderBreakdown[payment.method] = round2((tenderBreakdown[payment.method] ?? 0) + toNumber(payment.amount))
-			}
-		}
+		const paymentRows = await this.db
+			.select({
+				method: salesPayments.paymentMethod,
+				amount: salesPayments.amount,
+				status: salesPayments.status,
+			})
+			.from(salesPayments)
+			.innerJoin(salesInvoices, eq(salesPayments.salesInvoiceId, salesInvoices.id))
+			.where(
+				and(
+					eq(salesInvoices.terminalId, terminalId),
+					gte(salesPayments.receivedAt, periodStart),
+					lte(salesPayments.receivedAt, periodEnd)
+				)
+			)
 
 		// Refunds and returns posted in the window for this terminal's invoices.
-		let refunds = 0
-		let returns = 0
-		if (invoiceIds.length > 0) {
-			const refundRows = await this.db
-				.select({ amount: refundTransactions.refundAmount, refundedAt: refundTransactions.refundedAt })
-				.from(refundTransactions)
-				.where(inArray(refundTransactions.salesInvoiceId, invoiceIds))
-			refunds = refundRows.reduce((sum, row) => {
-				if (row.refundedAt.getTime() <= 0) return sum
-				if (row.refundedAt.getTime() < periodStart.getTime() || row.refundedAt.getTime() > periodEnd.getTime()) {
-					return sum
-				}
-				return sum + toNumber(row.amount)
-			}, 0)
+		const refundRows = await this.db
+			.select({
+				method: refundTransactions.refundMethod,
+				amount: refundTransactions.refundAmount,
+				refundedAt: refundTransactions.refundedAt,
+			})
+			.from(refundTransactions)
+			.innerJoin(salesInvoices, eq(refundTransactions.salesInvoiceId, salesInvoices.id))
+			.where(
+				and(
+					eq(salesInvoices.terminalId, terminalId),
+					gte(refundTransactions.refundedAt, periodStart),
+					lte(refundTransactions.refundedAt, periodEnd)
+				)
+			)
+		const refunds = refundRows.reduce((sum, row) => sum + toNumber(row.amount), 0)
+		const refundTenderRows = refundRows.map(row => ({
+			method: row.method,
+			amount: row.amount,
+			posted: true,
+		}))
 
-			const returnRows = await this.db
-				.select({ amount: salesReturns.returnAmount, returnedAt: salesReturns.returnedAt })
-				.from(salesReturns)
-				.where(inArray(salesReturns.salesInvoiceId, invoiceIds))
-			returns = returnRows.reduce((sum, row) => {
-				if (row.returnedAt.getTime() <= 0) return sum
-				if (row.returnedAt.getTime() < periodStart.getTime() || row.returnedAt.getTime() > periodEnd.getTime()) {
-					return sum
-				}
-				return sum + toNumber(row.amount)
-			}, 0)
-		}
+		const returnRows = await this.db
+			.select({ amount: salesReturns.returnAmount, returnedAt: salesReturns.returnedAt })
+			.from(salesReturns)
+			.innerJoin(salesInvoices, eq(salesReturns.salesInvoiceId, salesInvoices.id))
+			.where(
+				and(
+					eq(salesInvoices.terminalId, terminalId),
+					gte(salesReturns.returnedAt, periodStart),
+					lte(salesReturns.returnedAt, periodEnd)
+				)
+			)
+		const returns = returnRows.reduce((sum, row) => sum + toNumber(row.amount), 0)
+		const tenderBreakdown = buildTenderBreakdown(paymentRows, refundTenderRows)
 
 		const receiptNos = active.map(inv => inv.invoiceNo?.trim() || inv.receiptNo).filter(Boolean).sort()
 

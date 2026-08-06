@@ -15,6 +15,13 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -31,6 +38,13 @@ import {
 	useRequestRefundTransactionMutation,
 } from "@/features/refund-transactions/api/use-refund-transactions"
 
+import {
+	ComplianceCallout,
+	ComplianceDialogContent,
+	ComplianceError,
+	ComplianceField,
+	ComplianceSection,
+} from "../components/compliance-dialog"
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
 
@@ -390,72 +404,132 @@ export default function RefundTransactionsPage() {
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-						<DialogHeader>
-							<DialogTitle>Request Refund Transaction</DialogTitle>
-							<DialogDescription>
-								Create a refund request and route it through approval and posting.
-							</DialogDescription>
-						</DialogHeader>
-						<div className="mt-3 grid gap-3 md:grid-cols-4">
-							<Input
-								value={formState.salesInvoiceId}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
-								}
-								placeholder="Sales Invoice ID"
-							/>
-							<Input
-								value={formState.refundReason}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, refundReason: event.target.value }))
-								}
-								placeholder="Refund Reason"
-							/>
-							<Input
-								value={formState.refundMethod}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, refundMethod: event.target.value }))
-								}
-								placeholder="Refund Method (cash, card, ewallet, bank_transfer, check, credit)"
-							/>
-							<Input
-								value={formState.refundAmount}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, refundAmount: event.target.value }))
-								}
-								placeholder="Refund Amount"
-							/>
-							<Input
-								value={formState.outputVatAmount}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, outputVatAmount: event.target.value }))
-								}
-								placeholder="VAT Refund (optional)"
-							/>
-							<Input
-								value={formState.linkedReturnRef}
-								onChange={event =>
-									setFormState(prev => ({ ...prev, linkedReturnRef: event.target.value }))
-								}
-								placeholder="Linked Return Ref (optional)"
-							/>
-							<Input
-								value={formState.notes}
-								onChange={event => setFormState(prev => ({ ...prev, notes: event.target.value }))}
-								placeholder="Notes"
-							/>
+					<ComplianceDialogContent
+						code="REF / TENDER"
+						title="Request Refund Transaction"
+						description="Document the approved cash or tender outflow and preserve its link to the original paid invoice."
+						tone="caution"
+						steps={["Select paid sale", "Verify tender", "Approve & post"]}
+						footer={
+							<>
+								<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+									Cancel
+								</Button>
+								<Button type="button" onClick={handleRequest} disabled={requestMutation.isPending}>
+									Create Refund Request
+								</Button>
+							</>
+						}
+					>
+						<div className="space-y-4">
+							<ComplianceCallout tone="caution">
+								Refunds require an existing posted customer payment. Use Sales Return when the
+								invoice is still unpaid.
+							</ComplianceCallout>
+							<ComplianceSection
+								title="Original payment"
+								description="Identify the paid sale and explain why funds are being returned."
+							>
+								<div className="grid gap-4 md:grid-cols-2">
+									<ComplianceField htmlFor="refund-invoice-id" label="Sales Invoice ID" required>
+										<Input
+											id="refund-invoice-id"
+											value={formState.salesInvoiceId}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, salesInvoiceId: event.target.value }))
+											}
+											placeholder="e.g. 58"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="refund-reason" label="Refund Reason" required>
+										<Input
+											id="refund-reason"
+											value={formState.refundReason}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, refundReason: event.target.value }))
+											}
+											placeholder="Reason visible to approver"
+										/>
+									</ComplianceField>
+								</div>
+							</ComplianceSection>
+							<ComplianceSection
+								title="Tender and tax effect"
+								description="Record the exact tender being reversed and the VAT portion included in the refund."
+							>
+								<div className="grid gap-4 md:grid-cols-2">
+									<ComplianceField htmlFor="refund-method" label="Refund Method" required>
+										<Select
+											value={formState.refundMethod}
+											onValueChange={value =>
+												setFormState(prev => ({ ...prev, refundMethod: value ?? "cash" }))
+											}
+										>
+											<SelectTrigger id="refund-method" className="h-9 w-full">
+												<SelectValue placeholder="Choose tender" />
+											</SelectTrigger>
+											<SelectContent>
+												{REFUND_METHODS.map(method => (
+													<SelectItem key={method} value={method}>
+														{method.replaceAll("_", " ")}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+									</ComplianceField>
+									<ComplianceField htmlFor="refund-amount" label="Refund Amount" required>
+										<Input
+											id="refund-amount"
+											value={formState.refundAmount}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, refundAmount: event.target.value }))
+											}
+											placeholder="0.00"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="refund-vat" label="VAT Refund" hint="Optional">
+										<Input
+											id="refund-vat"
+											value={formState.outputVatAmount}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, outputVatAmount: event.target.value }))
+											}
+											placeholder="0.00"
+										/>
+									</ComplianceField>
+									<ComplianceField
+										htmlFor="refund-return-ref"
+										label="Linked Return Reference"
+										hint="Optional"
+									>
+										<Input
+											id="refund-return-ref"
+											value={formState.linkedReturnRef}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, linkedReturnRef: event.target.value }))
+											}
+											placeholder="RET-YYYY-######"
+										/>
+									</ComplianceField>
+									<ComplianceField
+										htmlFor="refund-notes"
+										label="Internal Notes"
+										className="md:col-span-2"
+									>
+										<Input
+											id="refund-notes"
+											value={formState.notes}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, notes: event.target.value }))
+											}
+											placeholder="Supporting context"
+										/>
+									</ComplianceField>
+								</div>
+							</ComplianceSection>
 						</div>
-						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
-						<DialogFooter className="mt-3">
-							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-								Cancel
-							</Button>
-							<Button type="button" onClick={handleRequest} disabled={requestMutation.isPending}>
-								Create Refund Request
-							</Button>
-						</DialogFooter>
-					</DialogContent>
+						<ComplianceError message={formError} />
+					</ComplianceDialogContent>
 				</Dialog>
 
 				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>

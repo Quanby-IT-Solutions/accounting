@@ -15,7 +15,6 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
-import { Label } from "@/core/components/ui/label"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -31,6 +30,13 @@ import {
 	type XReading,
 } from "@/features/x-readings/api/use-x-readings"
 
+import {
+	ComplianceCallout,
+	ComplianceDialogContent,
+	ComplianceError,
+	ComplianceField,
+	ComplianceSection,
+} from "../components/compliance-dialog"
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
 
@@ -566,63 +572,79 @@ export default function XReadingPage() {
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-						<DialogHeader>
-							<DialogTitle>Generate X Reading</DialogTitle>
-							<DialogDescription>
-								Generate a sales activity reading from invoices and related sales movements without
-								closing the sales period.
-							</DialogDescription>
-						</DialogHeader>
-						<div className="mt-3 rounded-lg border bg-sky-50 p-3 text-sm text-sky-900">
-							Leave Declared Cash blank to use the system-computed expected cash and avoid a
-							variance.
+					<ComplianceDialogContent
+						code="X / SHIFT SNAPSHOT"
+						title="Generate X Reading"
+						description="Capture a sales activity snapshot for the selected business date without closing or locking the sales period."
+						steps={["Choose business date", "Review cash position", "Generate snapshot"]}
+						footer={
+							<>
+								<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+									Cancel
+								</Button>
+								<Button
+									type="button"
+									onClick={handleGenerate}
+									disabled={generateMutation.isPending}
+								>
+									Generate X Reading
+								</Button>
+							</>
+						}
+					>
+						<div className="space-y-4">
+							<ComplianceCallout>
+								Leave Declared Cash blank to use the system-computed expected cash. X Reading is
+								informational and does not lock transactions.
+							</ComplianceCallout>
+							<ComplianceSection
+								title="Reading parameters"
+								description="Set the reporting date and cash amount used to calculate any shift variance."
+							>
+								<div className="grid gap-4 md:grid-cols-2">
+									<ComplianceField
+										htmlFor="x-business-date"
+										label="Business Date"
+										hint="YYYY-MM-DD"
+									>
+										<Input
+											id="x-business-date"
+											value={formState.businessDate}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, businessDate: event.target.value }))
+											}
+											placeholder="YYYY-MM-DD"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="x-declared-cash" label="Declared Cash" hint="Optional">
+										<Input
+											id="x-declared-cash"
+											value={formState.declaredCash}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
+											}
+											placeholder="PHP 0.00"
+										/>
+									</ComplianceField>
+									<ComplianceField
+										htmlFor="x-variance-notes"
+										label="Variance Notes / Shift Notes"
+										className="md:col-span-2"
+									>
+										<Textarea
+											id="x-variance-notes"
+											value={formState.varianceNotes}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
+											}
+											placeholder="Record the shift review and explain any cash variance."
+										/>
+									</ComplianceField>
+								</div>
+							</ComplianceSection>
+							<ComplianceError message={formError} />
 						</div>
-						<div className="mt-3 grid gap-4 md:grid-cols-2">
-							<div className="space-y-2">
-								<Label htmlFor="x-business-date">Business Date</Label>
-								<Input
-									id="x-business-date"
-									value={formState.businessDate}
-									onChange={event =>
-										setFormState(prev => ({ ...prev, businessDate: event.target.value }))
-									}
-									placeholder="Business Date (YYYY-MM-DD, optional)"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="x-declared-cash">Declared Cash</Label>
-								<Input
-									id="x-declared-cash"
-									value={formState.declaredCash}
-									onChange={event =>
-										setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
-									}
-									placeholder="Declared Cash (optional)"
-								/>
-							</div>
-							<div className="space-y-2 md:col-span-2">
-								<Label htmlFor="x-variance-notes">Variance Notes / Shift Notes</Label>
-								<Textarea
-									id="x-variance-notes"
-									value={formState.varianceNotes}
-									onChange={event =>
-										setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
-									}
-									placeholder="Variance Notes"
-								/>
-							</div>
-						</div>
-						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
-						<DialogFooter className="mt-3">
-							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-								Cancel
-							</Button>
-							<Button type="button" onClick={handleGenerate} disabled={generateMutation.isPending}>
-								Generate X Reading
-							</Button>
-						</DialogFooter>
-					</DialogContent>
+					</ComplianceDialogContent>
 				</Dialog>
 
 				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>

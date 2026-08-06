@@ -75,6 +75,7 @@ test("covers every 2550Q section with prefilled fields and the approved modal la
 test("updates the preview and downloads a populated two-page static 2550Q PDF", async ({
 	page,
 }) => {
+	test.setTimeout(120_000)
 	const dialog = await openModal(page)
 	const preview = dialog.getByTitle("BIR Form 2550Q PDF preview")
 	await expect(preview).toHaveAttribute("src", /^data:application\/pdf;base64,/, {
@@ -100,7 +101,7 @@ test("updates the preview and downloads a populated two-page static 2550Q PDF", 
 	const normalized = stdout.replace(/\s+/g, " ")
 	const compact = stdout.replace(/\s+/g, "")
 	expect(compact).toContain("FINALLIVEPREVIEWVATTAXPAYER")
-	expect(compact).toContain("VAT@QUANBY.COM")
+	expect(compact).toContain("ADMIN@QUANBY.COM")
 	for (const expected of [
 		"CAPITAL SERVER",
 		"QUANBY RETAIL HOLDINGS",

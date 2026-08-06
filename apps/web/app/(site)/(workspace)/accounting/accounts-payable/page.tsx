@@ -120,15 +120,15 @@ export default function AccountsPayablePage() {
 
 	useEffect(() => {
 		const requestedTab = searchParams.get("tab")
-		if (requestedTab !== "invoices") return
-		setActiveTab("invoices")
-		if (searchParams.get("ocr") === "1") {
+		if (!tabs.includes(requestedTab as Tab)) return
+		setActiveTab(requestedTab as Tab)
+		if (requestedTab === "invoices" && searchParams.get("ocr") === "1") {
 			setIsOcrOpen(true)
 		} else if (searchParams.get("create") === "1") {
 			setIsFormOpen(true)
 		}
 		if (searchParams.get("ocr") === "1" || searchParams.get("create") === "1") {
-			router.replace("/accounting/accounts-payable?tab=invoices", { scroll: false })
+			router.replace(`/accounting/accounts-payable?tab=${requestedTab}`, { scroll: false })
 		}
 	}, [router, searchParams])
 
@@ -368,7 +368,7 @@ export default function AccountsPayablePage() {
 					<div className="mt-4 overflow-x-auto">
 						{activeTab === "purchase-orders" ? (
 							<div className="space-y-5">
-								<table className="min-w-5xl w-full text-sm">
+								<table className="w-full min-w-5xl text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">PO No.</th>
@@ -421,7 +421,7 @@ export default function AccountsPayablePage() {
 
 						{activeTab === "invoices" ? (
 							<div className="space-y-5">
-								<table className="min-w-6xl w-full text-sm">
+								<table className="w-full min-w-6xl text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Invoice No.</th>
@@ -518,7 +518,7 @@ export default function AccountsPayablePage() {
 
 						{activeTab === "vouchers" ? (
 							<div className="space-y-5">
-								<table className="min-w-5xl w-full text-sm">
+								<table className="w-full min-w-5xl text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Voucher No.</th>

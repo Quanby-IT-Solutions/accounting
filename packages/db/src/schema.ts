@@ -910,6 +910,8 @@ export const salesDiscounts = createTable(
 			.numeric("vat_impact_amount", { precision: 16, scale: 2 })
 			.notNull()
 			.default("0"),
+		canonicalJournalEntryId: t.integer("canonical_journal_entry_id"),
+		reversalOfId: t.integer("reversal_of_id"),
 		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	}),
@@ -981,6 +983,7 @@ export const refundTransactions = createTable(
 			.default("0"),
 		processedById: t.text("processed_by_id").references(() => users.id, { onDelete: "set null" }),
 		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+		reversalJournalEntryId: t.integer("reversal_journal_entry_id"),
 		refundedAt: t.timestamp("refunded_at", { mode: "date" }).defaultNow().notNull(),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	}),
