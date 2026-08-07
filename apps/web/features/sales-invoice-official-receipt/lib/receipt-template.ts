@@ -23,6 +23,7 @@ export type ReceiptTemplateSettings = {
 export type ReceiptPreviewData = {
 	documentNo: string
 	documentLabel?: string
+	isDraft?: boolean
 	companyId: string
 	sellerRegisteredName?: string
 	sellerTradeName?: string
@@ -191,7 +192,7 @@ export function buildReceiptDocumentMarkup(
 	const isMixedNonVat = settings.templateType === "non_vat_mixed_invoice"
 	const isPaymentReceipt = settings.templateType === "payment_receipt"
 	const usesSimplifiedVatTotals = isNonVat || isVatExempt || isZeroRated || isMixedNonVat
-	const isDraft = /^draft/i.test(receipt.documentNo)
+	const isDraft = receipt.isDraft ?? /^draft/i.test(receipt.documentNo)
 	const documentTitle = receipt.documentLabel || settings.documentTitle
 	const safeDocumentTitle = escapeReceiptHtml(documentTitle)
 	const previewLines = receipt.lineItems?.length
@@ -301,6 +302,7 @@ export function buildReceiptDocumentMarkup(
 						${logoMarkup}
 						<div>
 							<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
+							<div class="qb-receipt-brand-subtitle">${escapeReceiptHtml(settings.brandSubtitle)}</div>
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">REG TIN ${escapeReceiptHtml(sellerTin)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
@@ -310,7 +312,10 @@ export function buildReceiptDocumentMarkup(
 
 				<section class="qb-payment-heading-row">
 					<div class="qb-payment-heading-title">${safeDocumentTitle}</div>
-					<div class="qb-payment-number"><span>No.</span> ${escapeReceiptHtml(receipt.documentNo)}</div>
+					<div>
+						<div class="qb-payment-number"><span>No.</span> ${escapeReceiptHtml(receipt.documentNo)}</div>
+						${settings.showDraftBadge && isDraft ? '<div class="qb-receipt-badge">Draft</div>' : ""}
+					</div>
 				</section>
 
 				<section class="qb-payment-meta-row">
@@ -440,6 +445,7 @@ export function buildReceiptDocumentMarkup(
 						${logoMarkup}
 						<div>
 							<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
+							<div class="qb-receipt-brand-subtitle">${escapeReceiptHtml(settings.brandSubtitle)}</div>
 							${isNonVat || isMixedNonVat ? '<div class="qb-receipt-operated-by">Operated by</div>' : ""}
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">${isNonVat || isMixedNonVat ? "NON-VAT REG TIN" : "VAT REG TIN"} ${escapeReceiptHtml(sellerTin)}</div>
@@ -576,7 +582,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		width: 460px;
 	}
 	.qb-receipt-blue-rule {
-		background: #05215a;
+		background: var(--qb-receipt-accent, #05215a);
 		height: 12px;
 		width: 100%;
 	}
@@ -605,7 +611,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		width: 42px;
 	}
 	.qb-receipt-logo::before {
-		border: 4px solid #d90000;
+		border: 4px solid var(--qb-receipt-accent, #d90000);
 		border-radius: 999px;
 		content: "";
 		height: 24px;
@@ -615,7 +621,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		width: 24px;
 	}
 	.qb-receipt-logo span {
-		background: #d90000;
+		background: var(--qb-receipt-accent, #d90000);
 		border: 2px solid #ffffff;
 		border-radius: 999px;
 		height: 14px;
@@ -638,6 +644,13 @@ export const RECEIPT_DOCUMENT_CSS = `
 		font-size: 16px;
 		line-height: 1;
 	}
+	.qb-receipt-brand-subtitle {
+		color: var(--qb-receipt-accent, #05215a);
+		font-size: 8px;
+		font-weight: 700;
+		line-height: 1.1;
+		margin-top: 3px;
+	}
 	.qb-receipt-operated-by {
 		font-size: 7px;
 		line-height: 1;
@@ -648,7 +661,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		text-align: right;
 	}
 	.qb-receipt-title {
-		color: #05215a;
+		color: var(--qb-receipt-accent, #05215a);
 		font-size: 22px;
 		font-weight: 700;
 		line-height: 1;
@@ -661,7 +674,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		margin-top: 4px;
 	}
 	.qb-receipt-number {
-		color: #ff0000;
+		color: var(--qb-receipt-accent, #ff0000);
 		font-family: "Times New Roman", serif;
 		font-size: 15px;
 		line-height: 1.1;
@@ -679,8 +692,8 @@ export const RECEIPT_DOCUMENT_CSS = `
 		text-transform: uppercase;
 	}
 	.qb-receipt-badge {
-		border: 1px solid #000000;
-		color: #000000;
+		border: 1px solid var(--qb-receipt-accent, #000000);
+		color: var(--qb-receipt-accent, #000000);
 		display: inline-block;
 		font-size: 9px;
 		margin-top: 5px;

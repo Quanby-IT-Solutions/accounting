@@ -104,6 +104,7 @@ function sampleReceiptForTitle(
 	const suppressVat = templateType !== "vat_invoice"
 	return {
 		...sampleReceipt,
+		isDraft: true,
 		documentNo: templateType === "payment_receipt" ? "6000001" : "5000001",
 		documentLabel: documentTitle.toUpperCase(),
 		companyId,
@@ -409,16 +410,18 @@ export default function ReceiptTemplatePage() {
 							<div className="grid gap-4 sm:grid-cols-2">
 								<div className="space-y-2">
 									<Label className={fieldLabelClass} htmlFor="receipt-company">
-										Company ID
+										Company ID (workspace binding)
 									</Label>
 									<Input
 										id="receipt-company"
 										className={fieldControlClass}
 										value={companyId}
-										onChange={event => {
-											setCompanyId(event.target.value)
-										}}
+										readOnly
+										aria-describedby="receipt-company-help"
 									/>
+									<p id="receipt-company-help" className="text-muted-foreground text-xs">
+										Selects the saved company template and is not printed on the invoice.
+									</p>
 								</div>
 								<div className="space-y-2">
 									<Label className={fieldLabelClass} htmlFor="receipt-title">

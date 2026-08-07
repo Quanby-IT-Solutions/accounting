@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test"
 
 async function loginAsSuperAdministrator(page: Page) {
 	await page.goto("/login")
-	await page.getByRole("button", { name: /Super Administrator/ }).click()
+	await page.getByRole("button", { name: "Open demo accounts" }).click()
+	await page.getByRole("button", { name: /Complete demo/i }).click()
 	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
 }
 
@@ -17,21 +18,73 @@ test("invoice template preview uses invoice wording and compliance fields", asyn
 	const preview = page.locator(".qb-receipt-document").first()
 	await expect(preview.locator(".qb-receipt-title")).toHaveText("INVOICE")
 	await expect(preview.getByText("Invoice No.")).toBeVisible()
-	await expect(preview.getByText("INV-2026-000001")).toBeVisible()
-	await expect(preview.getByText("ATP No.")).toBeVisible()
-	await expect(preview.getByText("PTU No.")).toBeVisible()
-	await expect(preview.getByText("Approved Series")).toBeVisible()
+	await expect(preview.locator(".qb-receipt-number")).toContainText("5000001")
+	await expect(preview.getByText(/AUTHORITY TO PRINT/i)).toBeVisible()
+	await expect(preview.getByText(/PERMIT TO USE LOOSE LEAF/i)).toBeVisible()
+	await expect(preview.getByText(/APPROVED SERIES/i)).toBeVisible()
 	await expect(page.getByText("Official Receipt")).toHaveCount(0)
 	await expect(page.getByText("Received From")).toHaveCount(0)
 })
 
+test("every editable invoice-template field updates the live preview", async ({ page }) => {
+	await page.goto("/accounting/receipt-template")
+
+	const preview = page.locator(".qb-receipt-document").first()
+	await expect(preview).toBeVisible()
+	await expect(page.locator("#receipt-company")).not.toBeEditable()
+
+	await page.locator("#receipt-brand").fill("QA LIVE BRAND")
+	await expect(preview.locator(".qb-receipt-brand")).toHaveText("QA LIVE BRAND")
+
+	await page.locator("#receipt-subtitle").fill("LIVE BRAND SUBTITLE")
+	await expect(preview.locator(".qb-receipt-brand-subtitle")).toHaveText("LIVE BRAND SUBTITLE")
+
+	await page.locator("#receipt-registered-name").fill("QA REGISTERED COMPANY INC.")
+	await expect(preview.locator(".qb-receipt-strong")).toHaveText("QA REGISTERED COMPANY INC.")
+
+	await page.locator("#receipt-seller-tin").fill("123-456-789-000")
+	await expect(preview).toContainText("123-456-789-000")
+
+	await page.locator("#receipt-seller-address").fill("123 QA TEST STREET, MAKATI CITY")
+	await expect(preview).toContainText("123 QA TEST STREET, MAKATI CITY")
+
+	await page.locator("#receipt-logo-url").fill("/QAS.jpeg")
+	await page.locator("#receipt-logo-alt").fill("QA TEST LOGO")
+	await expect(preview.locator(".qb-receipt-logo-image")).toHaveAttribute("alt", "QA TEST LOGO")
+
+	await page.locator("#receipt-accent").fill("#123456")
+	await expect(preview).toHaveCSS("--qb-receipt-accent", "#123456")
+
+	await page.locator('[contenteditable="true"]').first().fill("QA LIVE FOOTER NOTE")
+	await expect(preview.locator(".qb-receipt-footer-note")).toContainText("QA LIVE FOOTER NOTE")
+
+	const switches = page.getByRole("switch")
+	const vatSwitch = switches.nth(0)
+	const draftSwitch = switches.nth(1)
+	const vatValue = preview
+		.locator(".qb-receipt-left-summary tr")
+		.filter({ hasText: "VATable Sales" })
+		.locator("td")
+
+	await expect(vatValue).not.toHaveText("")
+	await vatSwitch.click()
+	await expect(vatValue).toHaveText("")
+	await vatSwitch.click()
+	await expect(vatValue).not.toHaveText("")
+
+	if ((await draftSwitch.getAttribute("aria-checked")) !== "true") await draftSwitch.click()
+	await expect(preview.locator(".qb-receipt-badge")).toHaveText("Draft")
+	await draftSwitch.click()
+	await expect(preview.locator(".qb-receipt-badge")).toHaveCount(0)
+})
+
 test("sales document preview keeps receipt wording out of the primary sale", async ({ page }) => {
 	await page.goto("/accounting/sales-invoice")
-	await page.getByRole("button", { name: "Add Invoice" }).click()
+	await page.getByRole("button", { name: /Add Invoice|Create Invoice/ }).click()
 
-	const dialog = page.getByRole("dialog", { name: "Create Invoice Draft" })
+	const dialog = page.getByRole("dialog", { name: "Create Invoice" })
 	await expect(dialog).toBeVisible()
-	await expect(dialog.getByText("Invoice No. is pending until posting.")).toBeVisible()
+	await expect(dialog.getByText("Invoice No. pending")).toBeVisible()
 	await expect(page.getByText("Official Receipt")).toHaveCount(0)
 	await expect(page.getByText("Receipt Preview")).toHaveCount(0)
 })
