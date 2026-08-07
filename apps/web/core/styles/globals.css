@@ -245,7 +245,7 @@
 	}
 	input:not([type="checkbox"]):not([type="radio"]),
 	textarea,
-	select,
+	select:not([aria-hidden="true"]),
 	[data-slot="select-trigger"],
 	[data-slot="input-group"] {
 		@apply border-input bg-background;

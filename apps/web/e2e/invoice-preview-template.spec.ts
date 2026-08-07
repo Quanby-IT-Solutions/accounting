@@ -66,6 +66,7 @@ test("every editable invoice-template field updates the live preview", async ({ 
 		.filter({ hasText: "VATable Sales" })
 		.locator("td")
 
+	if ((await vatSwitch.getAttribute("aria-checked")) !== "true") await vatSwitch.click()
 	await expect(vatValue).not.toHaveText("")
 	await vatSwitch.click()
 	await expect(vatValue).toHaveText("")
@@ -87,6 +88,55 @@ test("sales document preview keeps receipt wording out of the primary sale", asy
 	await expect(dialog.getByText("Invoice No. pending")).toBeVisible()
 	await expect(page.getByText("Official Receipt")).toHaveCount(0)
 	await expect(page.getByText("Receipt Preview")).toHaveCount(0)
+})
+
+test("create invoice customer fields and dropdown stay editable and update the preview", async ({
+	page,
+}) => {
+	await page.goto("/accounting/sales-invoice")
+	await page.getByRole("button", { name: /Add Invoice|Create Invoice/ }).click()
+
+	const dialog = page.getByRole("dialog", { name: "Create Invoice" })
+	const preview = dialog.locator(".qb-receipt-document")
+	const customerInput = dialog.getByRole("combobox", { name: "Customer Record" })
+	await expect(customerInput).toBeEditable()
+	await expect(customerInput).toHaveAttribute("list", "invoice-customer-options")
+	await expect(dialog.locator("#invoice-customer-options option")).not.toHaveCount(0)
+
+	const salesType = dialog.getByRole("combobox", { name: "Sales Type" })
+	await salesType.click()
+	const dropdown = page.locator('[data-slot="select-content"]')
+	await expect(dropdown).toBeVisible()
+	await expect(dropdown).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+	await page.getByRole("option", { name: "Charge Sales" }).click()
+	await expect(salesType).toHaveText(/Charge Sales/i)
+
+	await customerInput.fill("LIVE CUSTOMER INC.")
+	await expect(dialog.getByLabel("Sold To")).toHaveValue("LIVE CUSTOMER INC.")
+	await dialog.getByLabel("TIN").fill("123-456-789-000")
+	await dialog.getByLabel("Address").fill("123 LIVE STREET, MAKATI CITY")
+	await dialog.getByLabel("Business Style").fill("LIVE RETAIL")
+	await dialog.getByLabel("Terms").fill("30 DAYS")
+	await dialog.getByLabel("Due Date").fill("2026-08-31")
+	await dialog.getByLabel("OSCA/PWD ID No.").fill("PWD-12345")
+	await dialog.getByLabel("Cardholder's Signature").fill("JUAN DELA CRUZ")
+	await dialog.getByLabel("Articles line 1").fill("LIVE PREVIEW SERVICE")
+	await dialog.getByLabel("Quantity line 1").fill("2")
+	await dialog.getByLabel("Unit line 1").fill("hours")
+	await dialog.getByLabel("Unit price line 1").fill("750")
+
+	await expect(preview).toContainText("LIVE CUSTOMER INC.")
+	await expect(preview).toContainText("123-456-789-000")
+	await expect(preview).toContainText("123 LIVE STREET, MAKATI CITY")
+	await expect(preview).toContainText("LIVE RETAIL")
+	await expect(preview).toContainText("30 DAYS")
+	await expect(preview).toContainText("08/31/2026")
+	await expect(preview).toContainText("PWD-12345")
+	await expect(preview).toContainText("JUAN DELA CRUZ")
+	await expect(preview).toContainText("LIVE PREVIEW SERVICE")
+	await expect(preview.getByRole("row", { name: /2 hours LIVE PREVIEW SERVICE/ })).toContainText(
+		"1,500.00"
+	)
 })
 
 test("payment collection page can still show payment receipt wording", async ({ page }) => {

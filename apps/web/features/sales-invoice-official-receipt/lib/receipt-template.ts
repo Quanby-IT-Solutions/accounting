@@ -50,6 +50,7 @@ export type ReceiptPreviewData = {
 	oscaPwdIdNo?: string
 	cardholderSignature?: string
 	transactionDate: string
+	dueDate?: string
 	salesType: "cash" | "credit"
 	lineItems?: Array<{
 		unit?: string
@@ -246,6 +247,7 @@ export function buildReceiptDocumentMarkup(
 		: "Either or both seller of goods, properties or services rendered, leasing of properties"
 	const showSampleBox = !isMixedNonVat && !isPaymentReceipt
 	const transactionDate = escapeReceiptHtml(formatReceiptDate(receipt.transactionDate))
+	const dueDate = escapeReceiptHtml(formatReceiptDate(receipt.dueDate || ""))
 	const dateIssued = escapeReceiptHtml(formatReceiptDate(receipt.dateIssued || ""))
 	const lineRows = previewLines
 		.map(
@@ -478,6 +480,7 @@ export function buildReceiptDocumentMarkup(
 					<div class="qb-receipt-buyer-row"><span>Business Address</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAddress || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>Business Style</span><strong>:</strong><em>${escapeReceiptHtml(receipt.businessStyle || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>Terms</span><strong>:</strong><em>${escapeReceiptHtml(receipt.terms || "-")}</em></div>
+					${receipt.dueDate ? `<div class="qb-receipt-buyer-row"><span>Due Date</span><strong>:</strong><em>${dueDate}</em></div>` : ""}
 				</section>
 
 				<table class="qb-receipt-lines">

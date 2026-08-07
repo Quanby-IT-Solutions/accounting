@@ -995,6 +995,7 @@ export default function SalesInvoicePage() {
 		oscaPwdIdNo: formState.oscaPwdIdNo,
 		cardholderSignature: formState.cardholderSignature,
 		transactionDate: formState.transactionDate,
+		dueDate: formState.dueDate,
 		salesType: formState.salesType,
 		lineItems: formState.lineItems.map(line => ({
 			unit: line.unit,
@@ -1143,6 +1144,22 @@ export default function SalesInvoicePage() {
 			}
 			return { ...prev, [key]: value }
 		})
+	}
+
+	function updateCustomerRecord(value: string) {
+		const normalizedValue = normalizeLookup(value)
+		const customer = setupOptions.customers.find(option =>
+			[option.id, option.customerNo, option.name].some(
+				candidate => normalizeLookup(candidate) === normalizedValue
+			)
+		)
+		setFormState(prev => ({
+			...prev,
+			customerId: customer?.id || "",
+			customerName: customer?.name || value,
+			customerTin: customer?.tin || prev.customerTin,
+			customerAddress: customer?.address || prev.customerAddress,
+		}))
 	}
 
 	function updateLine(lineId: string, key: keyof SalesInvoiceEditorLine, value: string) {
@@ -1741,7 +1758,7 @@ export default function SalesInvoicePage() {
 							</DialogDescription>
 						</DialogHeader>
 
-						<div className="max-h-[calc(92vh-10rem)] overflow-y-auto overflow-x-hidden px-6 py-4">
+						<div className="max-h-[calc(92vh-10rem)] overflow-x-hidden overflow-y-auto px-6 py-4">
 							<div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(420px,2fr)]">
 								<div className="min-w-0 space-y-5">
 									<section className="space-y-4 rounded-md border p-4">
@@ -1785,7 +1802,9 @@ export default function SalesInvoicePage() {
 													}
 												>
 													<SelectTrigger id="invoice-sales-type" className="h-9 w-full">
-														<SelectValue />
+														<SelectValue>
+															{value => (value === "credit" ? "Charge Sales" : "Cash Sales")}
+														</SelectValue>
 													</SelectTrigger>
 													<SelectContent>
 														<SelectItem value="cash">Cash Sales</SelectItem>
@@ -1801,28 +1820,21 @@ export default function SalesInvoicePage() {
 										<div className="grid gap-4 md:grid-cols-2">
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-customer-record">Customer Record</Label>
-												<Select
-													value={formState.customerId}
-													onValueChange={value => updateForm("customerId", value ?? "")}
-												>
-													<SelectTrigger id="invoice-customer-record" className="h-9 w-full">
-														<SelectValue placeholder="Select customer">
-															{() =>
-																selectedCustomer?.name ||
-																formState.customerName ||
-																"Select customer"
-															}
-														</SelectValue>
-													</SelectTrigger>
-													<SelectContent>
-														{setupOptions.customers.map(customer => (
-															<SelectItem key={customer.id} value={customer.id}>
-																{customer.customerNo ? `${customer.customerNo} - ` : ""}
-																{customer.name}
-															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
+												<Input
+													id="invoice-customer-record"
+													list="invoice-customer-options"
+													value={formState.customerName}
+													onChange={event => updateCustomerRecord(event.target.value)}
+													placeholder="Select or enter a customer"
+													autoComplete="off"
+												/>
+												<datalist id="invoice-customer-options">
+													{setupOptions.customers.map(customer => (
+														<option key={customer.id} value={customer.name}>
+															{customer.customerNo}
+														</option>
+													))}
+												</datalist>
 											</div>
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-customer-name">Sold To</Label>
@@ -2130,7 +2142,7 @@ export default function SalesInvoicePage() {
 							{formError ? <div className="text-destructive mt-4 text-sm">{formError}</div> : null}
 						</div>
 
-						<DialogFooter className="border-t px-6 pb-7 pt-4">
+						<DialogFooter className="border-t px-6 pt-4 pb-7">
 							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
 								Cancel
 							</Button>
