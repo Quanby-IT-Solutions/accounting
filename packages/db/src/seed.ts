@@ -4620,18 +4620,49 @@ async function bootstrap() {
 
 	const apSupplierInvoiceId = (no: string) =>
 		apSupplierInvoiceRows.find(row => row.invoiceNo === no)?.id
+	const seededApInvoiceLines = [
+		[
+			"APX-2026-1001",
+			"Bond paper, toner, and office supplies",
+			"10.0000",
+			"1000.00",
+			"1200.00",
+			"11200.00",
+		],
+		[
+			"RYS-2026-0044",
+			"Professional legal advisory services",
+			"1.0000",
+			"5000.00",
+			"600.00",
+			"5600.00",
+		],
+		["APX-2026-0990", "Office and pantry consumables", "3.0000", "1000.00", "360.00", "3360.00"],
+		[
+			"RYS-2026-0009",
+			"Duplicate professional-services billing",
+			"1.0000",
+			"2000.00",
+			"240.00",
+			"2240.00",
+		],
+	] as const
+	await db.insert(apSupplierInvoiceLines).values(
+		seededApInvoiceLines.map(
+			([invoiceNo, description, quantity, unitCost, taxAmount, lineTotal]) => ({
+				supplierInvoiceId: requireRow(apSupplierInvoiceId(invoiceNo), `AP invoice ${invoiceNo}`),
+				lineNo: 1,
+				description,
+				quantity,
+				unitCost,
+				taxAmount,
+				lineTotal,
+				createdAt: now,
+			})
+		)
+	)
 	const paidInvoiceId = apSupplierInvoiceId("APX-2026-0990")
 	if (paidInvoiceId) {
-		await db.insert(apSupplierInvoiceLines).values({
-			supplierInvoiceId: paidInvoiceId,
-			lineNo: 1,
-			description: "Consumables",
-			quantity: "3.0000",
-			unitCost: "1000.00",
-			taxAmount: "360.00",
-			lineTotal: "3360.00",
-			createdAt: now,
-		})
 		await db.insert(apVouchers).values({
 			companyId: company.id,
 			branchId: branchId("HO"),

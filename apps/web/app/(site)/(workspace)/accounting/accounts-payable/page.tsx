@@ -6,7 +6,17 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
+import { Textarea } from "@/core/components/ui/textarea"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	useApproveApSupplierInvoiceMutation,
@@ -83,7 +93,7 @@ const EMPTY_PO: PoForm = {
 }
 const EMPTY_INV: InvForm = {
 	supplierId: "1",
-	invoiceNo: "",
+	invoiceNo: "PINV-2026-0005",
 	purchaseOrderId: "",
 	description: "Office supplies",
 	quantity: "10",
@@ -97,7 +107,7 @@ export default function AccountsPayablePage() {
 	const { isPending } = authClient.useSession()
 	const router = useRouter()
 	const searchParams = useSearchParams()
-	const [activeTab, setActiveTab] = useState<Tab>("purchase-orders")
+	const [activeTab, setActiveTab] = useState<Tab>("invoices")
 	const [search, setSearch] = useState("")
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
@@ -120,15 +130,14 @@ export default function AccountsPayablePage() {
 
 	useEffect(() => {
 		const requestedTab = searchParams.get("tab")
-		if (!tabs.includes(requestedTab as Tab)) return
-		setActiveTab(requestedTab as Tab)
-		if (requestedTab === "invoices" && searchParams.get("ocr") === "1") {
+		setActiveTab("invoices")
+		if (searchParams.get("ocr") === "1") {
 			setIsOcrOpen(true)
 		} else if (searchParams.get("create") === "1") {
 			setIsFormOpen(true)
 		}
 		if (searchParams.get("ocr") === "1" || searchParams.get("create") === "1") {
-			router.replace(`/accounting/accounts-payable?tab=${requestedTab}`, { scroll: false })
+			router.replace("/accounting/accounts-payable?tab=invoices", { scroll: false })
 		}
 	}, [router, searchParams])
 
@@ -160,7 +169,7 @@ export default function AccountsPayablePage() {
 
 	function openForm() {
 		setFormError(null)
-		setIsFormOpen(prev => !prev)
+		setIsFormOpen(true)
 	}
 
 	async function handleCreatePo() {
@@ -289,31 +298,24 @@ export default function AccountsPayablePage() {
 		)
 	}
 
-	const addLabel =
-		activeTab === "purchase-orders"
-			? "Add Purchase Order"
-			: activeTab === "invoices"
-				? "Add Purchase Invoice"
-				: "Add Voucher"
+	const purchaseSubtotal = parseNumeric(invForm.quantity) * parseNumeric(invForm.unitCost)
+	const purchaseTax = parseNumeric(invForm.taxAmount)
+	const purchaseTotal = purchaseSubtotal + purchaseTax
 
 	return (
 		<PsmsModulePage
-			title="Accounts Payable"
-			description="Move from purchase order to supplier invoice to disbursement voucher to payment with ledger and audit trace."
+			title="Purchase Invoices"
+			description="Create, review, approve, and post supplier purchase invoices."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">Live API</Badge>
-					<Badge variant="outline">{TAB_LABEL[activeTab]}</Badge>
+					<Badge variant="outline">Purchase Invoices</Badge>
 				</div>
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Purchase Orders</div>
-						<div className="mt-1 text-lg font-semibold">{metrics.pos}</div>
-					</div>
+				<div className="grid gap-3 md:grid-cols-3">
 					<div className="bg-background rounded-lg border p-4">
 						<div className="text-muted-foreground text-xs">Purchase Invoices</div>
 						<div className="mt-1 text-lg font-semibold">{metrics.invoices}</div>
@@ -330,22 +332,11 @@ export default function AccountsPayablePage() {
 
 				<div className="bg-background rounded-lg border p-4">
 					<div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-						<div className="flex flex-wrap gap-2">
-							{tabs.map(tab => (
-								<Button
-									key={tab}
-									type="button"
-									variant={activeTab === tab ? "default" : "outline"}
-									size="sm"
-									onClick={() => {
-										setActiveTab(tab)
-										setIsFormOpen(false)
-										setFormError(null)
-									}}
-								>
-									{TAB_LABEL[tab]}
-								</Button>
-							))}
+						<div>
+							<div className="text-sm font-semibold">Purchase Invoice Register</div>
+							<div className="text-muted-foreground mt-1 text-xs">
+								Only posted purchase invoices flow into the Purchases Book and General Journal.
+							</div>
 						</div>
 						<div className="w-full space-y-2 md:max-w-xl">
 							<label className="text-muted-foreground text-xs font-medium" htmlFor="ap-search">
@@ -359,7 +350,7 @@ export default function AccountsPayablePage() {
 									placeholder="Search accounts payable records"
 								/>
 								<Button type="button" onClick={openForm}>
-									{addLabel}
+									Add Purchase Invoice
 								</Button>
 							</div>
 						</div>
@@ -618,72 +609,6 @@ export default function AccountsPayablePage() {
 					</div>
 				) : null}
 
-				{isFormOpen && activeTab === "invoices" ? (
-					<div className="bg-background rounded-lg border p-4">
-						<h3 className="text-sm font-semibold">Create Purchase Invoice</h3>
-						<div className="mt-3 grid gap-3 md:grid-cols-3">
-							<Input
-								value={invForm.supplierId}
-								onChange={e => setInvForm(p => ({ ...p, supplierId: e.target.value }))}
-								placeholder="Supplier ID"
-							/>
-							<Input
-								value={invForm.invoiceNo}
-								onChange={e => setInvForm(p => ({ ...p, invoiceNo: e.target.value }))}
-								placeholder="Purchase Invoice No"
-							/>
-							<Input
-								value={invForm.purchaseOrderId}
-								onChange={e => setInvForm(p => ({ ...p, purchaseOrderId: e.target.value }))}
-								placeholder="Matched PO ID (optional)"
-							/>
-							<Input
-								value={invForm.description}
-								onChange={e => setInvForm(p => ({ ...p, description: e.target.value }))}
-								placeholder="Line Description"
-							/>
-							<Input
-								value={invForm.quantity}
-								onChange={e => setInvForm(p => ({ ...p, quantity: e.target.value }))}
-								placeholder="Quantity"
-							/>
-							<Input
-								value={invForm.unitCost}
-								onChange={e => setInvForm(p => ({ ...p, unitCost: e.target.value }))}
-								placeholder="Unit Cost"
-							/>
-							<Input
-								value={invForm.taxAmount}
-								onChange={e => setInvForm(p => ({ ...p, taxAmount: e.target.value }))}
-								placeholder="Tax Amount"
-							/>
-							<Input
-								value={invForm.notes}
-								onChange={e => setInvForm(p => ({ ...p, notes: e.target.value }))}
-								placeholder="Notes"
-							/>
-						</div>
-						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
-						<div className="mt-3 flex flex-wrap gap-2">
-							<Button
-								type="button"
-								onClick={() => handleCreateInvoice({ approveDiscrepancy: false })}
-								disabled={createInvoice.isPending}
-							>
-								Create Purchase Invoice
-							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => handleCreateInvoice({ approveDiscrepancy: true })}
-								disabled={createInvoice.isPending}
-							>
-								Create With Discrepancy Override
-							</Button>
-						</div>
-					</div>
-				) : null}
-
 				{isFormOpen && activeTab === "vouchers" ? (
 					<div className="bg-background rounded-lg border p-4">
 						<h3 className="text-sm font-semibold">Create Disbursement Voucher</h3>
@@ -721,6 +646,168 @@ export default function AccountsPayablePage() {
 					</div>
 				) : null}
 			</div>
+
+			<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+				<DialogContent className="max-h-[92vh] overflow-hidden p-0 sm:max-w-5xl">
+					<DialogHeader className="border-b px-6 py-4">
+						<DialogTitle>Create Purchase Invoice</DialogTitle>
+						<DialogDescription>
+							Enter the supplier invoice details. The invoice remains unposted until it is approved
+							and posted.
+						</DialogDescription>
+					</DialogHeader>
+					<div className="grid max-h-[calc(92vh-10rem)] gap-6 overflow-y-auto px-6 py-5 lg:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]">
+						<div className="space-y-5">
+							<section className="grid gap-4 rounded-xl border p-4 md:grid-cols-2">
+								<div className="space-y-2">
+									<Label htmlFor="purchase-supplier-id">Supplier ID</Label>
+									<Input
+										id="purchase-supplier-id"
+										value={invForm.supplierId}
+										onChange={event =>
+											setInvForm(current => ({ ...current, supplierId: event.target.value }))
+										}
+									/>
+								</div>
+								<div className="space-y-2">
+									<Label htmlFor="purchase-invoice-no">Purchase Invoice No.</Label>
+									<Input
+										id="purchase-invoice-no"
+										value={invForm.invoiceNo}
+										onChange={event =>
+											setInvForm(current => ({ ...current, invoiceNo: event.target.value }))
+										}
+									/>
+								</div>
+								<div className="space-y-2 md:col-span-2">
+									<Label htmlFor="purchase-order-id">Matched Purchase Order ID (optional)</Label>
+									<Input
+										id="purchase-order-id"
+										value={invForm.purchaseOrderId}
+										onChange={event =>
+											setInvForm(current => ({ ...current, purchaseOrderId: event.target.value }))
+										}
+										placeholder="Leave blank for a direct purchase invoice"
+									/>
+								</div>
+							</section>
+
+							<section className="grid gap-4 rounded-xl border p-4 md:grid-cols-2">
+								<div className="space-y-2 md:col-span-2">
+									<Label htmlFor="purchase-description">Description</Label>
+									<Input
+										id="purchase-description"
+										value={invForm.description}
+										onChange={event =>
+											setInvForm(current => ({ ...current, description: event.target.value }))
+										}
+									/>
+								</div>
+								{(
+									[
+										["purchase-quantity", "Quantity", "quantity"],
+										["purchase-unit-cost", "Unit Cost", "unitCost"],
+										["purchase-tax", "Tax Amount", "taxAmount"],
+									] as const
+								).map(([id, label, key]) => (
+									<div key={id} className="space-y-2">
+										<Label htmlFor={id}>{label}</Label>
+										<Input
+											id={id}
+											type="number"
+											min="0"
+											step={key === "quantity" ? "0.0001" : "0.01"}
+											value={invForm[key as "quantity" | "unitCost" | "taxAmount"]}
+											onChange={event =>
+												setInvForm(current => ({ ...current, [key]: event.target.value }))
+											}
+										/>
+									</div>
+								))}
+								<div className="space-y-2 md:col-span-2">
+									<Label htmlFor="purchase-notes">Notes</Label>
+									<Textarea
+										id="purchase-notes"
+										value={invForm.notes}
+										onChange={event =>
+											setInvForm(current => ({ ...current, notes: event.target.value }))
+										}
+									/>
+								</div>
+							</section>
+						</div>
+
+						<aside className="h-fit overflow-hidden rounded-xl border bg-white shadow-sm">
+							<div className="bg-primary text-primary-foreground px-5 py-4">
+								<div className="text-xs font-semibold tracking-[0.18em] uppercase">
+									Purchase Invoice
+								</div>
+								<div className="mt-2 text-xl font-bold">
+									{invForm.invoiceNo || "Invoice No. pending"}
+								</div>
+							</div>
+							<div className="space-y-5 p-5 text-sm">
+								<div className="grid grid-cols-2 gap-3">
+									<div>
+										<div className="text-muted-foreground text-xs">Supplier ID</div>
+										<div className="font-semibold">{invForm.supplierId || "-"}</div>
+									</div>
+									<div>
+										<div className="text-muted-foreground text-xs">Matched PO</div>
+										<div className="font-semibold">
+											{invForm.purchaseOrderId || "Direct purchase"}
+										</div>
+									</div>
+								</div>
+								<div className="rounded-lg border">
+									<div className="bg-muted/60 grid grid-cols-[1fr_70px_100px] gap-2 border-b px-3 py-2 text-xs font-semibold">
+										<span>Description</span>
+										<span className="text-right">Qty</span>
+										<span className="text-right">Amount</span>
+									</div>
+									<div className="grid grid-cols-[1fr_70px_100px] gap-2 px-3 py-3">
+										<span>{invForm.description || "-"}</span>
+										<span className="text-right tabular-nums">{invForm.quantity}</span>
+										<span className="text-right tabular-nums">
+											{formatCurrency(purchaseSubtotal)}
+										</span>
+									</div>
+								</div>
+								<div className="space-y-2 border-t pt-4">
+									<div className="flex justify-between">
+										<span>Subtotal</span>
+										<strong>{formatCurrency(purchaseSubtotal)}</strong>
+									</div>
+									<div className="flex justify-between">
+										<span>Tax</span>
+										<strong>{formatCurrency(purchaseTax)}</strong>
+									</div>
+									<div className="text-primary flex justify-between border-t pt-3 text-base">
+										<span className="font-bold">Total</span>
+										<strong>{formatCurrency(purchaseTotal)}</strong>
+									</div>
+								</div>
+								{invForm.notes ? (
+									<div className="bg-muted/50 rounded-lg p-3 text-xs">{invForm.notes}</div>
+								) : null}
+							</div>
+						</aside>
+					</div>
+					{formError ? <p className="text-destructive px-6 pb-2 text-sm">{formError}</p> : null}
+					<DialogFooter className="border-t px-6 py-4">
+						<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
+							Cancel
+						</Button>
+						<Button
+							type="button"
+							onClick={() => handleCreateInvoice({ approveDiscrepancy: false })}
+							disabled={createInvoice.isPending}
+						>
+							{createInvoice.isPending ? "Creating..." : "Create Purchase Invoice"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 
 			<SourceDocumentOcrDialog
 				type="purchase-invoices"
