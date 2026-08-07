@@ -170,7 +170,7 @@ export default function ChartOfAccountsPage() {
 				"Account code must be unique within the company.",
 				"Account class and normal balance are required for all accounts.",
 				"System-required accounts cannot be archived while active mappings exist.",
-				"Required system accounts: 1010, 1020, 1100, 1300, 2000, 2100, 3100, 4000, 4020, 4030, 5000.",
+				"Required system accounts: 1010, 1020, 1100, 1300, 2000, 2100, 3100, 4000, 4010, 4020, 4030, 5000.",
 			]}
 			auditEvents={[
 				"Create, edit, activate, deactivate, archive, and restore accounts.",
@@ -179,7 +179,7 @@ export default function ChartOfAccountsPage() {
 				"Chart export for accountant review.",
 			]}
 			seedNotes={[
-				"Seed includes all 11 required system accounts: cash, bank, AR, inventory, AP, VAT, equity, sales, returns, discounts, COGS.",
+				"Setup includes all 12 required system accounts: cash, bank, AR, inventory, AP, VAT, equity, product and service revenue, returns, discounts, and COGS.",
 				"All seed accounts use active posting flags and correct normal balances.",
 				"Draft service revenue account demonstrates optional account creation.",
 				"System-required flags prevent accidental deactivation via archive.",

@@ -451,7 +451,10 @@ export function SetupModulePage({
 		if (!initialLoad) return
 		initialLoad()
 			.then(loaded => {
-				setRows(loaded)
+				// New setup workspaces do not have persisted rows yet. When a module
+				// supplies approved onboarding records, show that complete starter set
+				// immediately; Save and Continue persists the same system defaults.
+				setRows(isOnboarding && showOnboardingRecords && loaded.length === 0 ? records : loaded)
 			})
 			.catch(() => {})
 		// eslint-disable-next-line react-hooks/exhaustive-deps
