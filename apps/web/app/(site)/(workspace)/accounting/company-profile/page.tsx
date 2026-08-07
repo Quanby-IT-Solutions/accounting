@@ -8,7 +8,7 @@ import {
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
-const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/
+const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}(?:-\d{3})?$/
 const ISSUING_SCOPE_OPTIONS = ["Goods", "Service", "Goods and Services"] as const
 const INVOICE_TITLE_BY_SCOPE: Record<string, string> = {
 	goods_only: "Sales Invoice",
@@ -58,7 +58,7 @@ const DEFAULT_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 	logoUrl: "/qaccounting.png",
 	logoAlt: "New Setup Store logo",
 	profileAccentColor: "#ff4040",
-	tin: "TMP-000-001-000",
+	tin: "123-456-789-000",
 	branchCode: "00000",
 	rdoCode: "RDO 043 - Pasig",
 	birCertificateOfRegistrationNo: "BIR-2303-SETUP-2026",
@@ -148,11 +148,19 @@ function expectedInvoiceTitle(scope: string) {
 	return INVOICE_TITLE_BY_SCOPE[normalizeIssuingScope(scope)] ?? "Invoice"
 }
 
+function formatTin(value: unknown) {
+	const digits = String(value ?? "")
+		.replace(/\D/g, "")
+		.slice(0, 12)
+	return digits.match(/.{1,3}/g)?.join("-") ?? ""
+}
+
 function deriveBirDraft(draft: SetupRecord): SetupRecord {
 	const scope = normalizeIssuingScope(String(draft.issuingScope ?? "Goods and Services"))
 	const title = expectedInvoiceTitle(scope)
 	return {
 		...draft,
+		tin: formatTin(draft.tin),
 		issuingScope: issuingScopeLabel(scope),
 		invoiceStrategy: "single_mixed",
 		defaultGoodsInvoiceTitle: title,
@@ -391,18 +399,7 @@ export default function CompanyProfilePage() {
 					note: "Company-level invoice wording and preview.",
 				},
 			]}
-			defaultDraft={{
-				status: "Draft",
-				softwareName: "QAcctg POS + Accounting",
-				softwareVersion: "1.0.0",
-				logoUrl: "/qaccounting.png",
-				logoAlt: "QAcctg logo",
-				profileAccentColor: "#ff4040",
-				issuingScope: "Goods and Services",
-				invoiceStrategy: "single_mixed",
-				defaultGoodsInvoiceTitle: "Invoice",
-				defaultServicesInvoiceTitle: "Invoice",
-			}}
+			defaultDraft={onboardingDefaultDraft}
 			onboardingDefaultDraft={onboardingDefaultDraft}
 			validateDraft={(draft, rows) => {
 				const tin = String(draft.tin ?? "").trim()

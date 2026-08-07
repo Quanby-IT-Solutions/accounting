@@ -62,6 +62,7 @@ import {
 	reconciliationItems,
 	reconciliationSessions,
 	refundTransactions,
+	salesDiscounts,
 	salesInvoiceLines,
 	salesInvoices,
 	salesPayments,
@@ -1491,28 +1492,39 @@ async function bootstrap() {
 			`tax ${code}`
 		).id
 
-	await db.insert(discountConfigurations).values([
-		{
-			companyId: company.id,
-			discountType: "senior_citizen",
-			name: "Senior Citizen Discount",
-			rate: "0.2000",
-			requiresIdNumber: true,
-			requiresSignature: true,
-			isVatExempt: true,
-			discountAccountId: accountId("4030"),
-		},
-		{
-			companyId: company.id,
-			discountType: "pwd",
-			name: "PWD Discount",
-			rate: "0.2000",
-			requiresIdNumber: true,
-			requiresSignature: true,
-			isVatExempt: true,
-			discountAccountId: accountId("4030"),
-		},
-	])
+	const discountConfigurationRows = await db
+		.insert(discountConfigurations)
+		.values([
+			{
+				companyId: company.id,
+				discountType: "senior_citizen",
+				name: "Senior Citizen Discount",
+				rate: "0.2000",
+				requiresIdNumber: true,
+				requiresSignature: true,
+				isVatExempt: true,
+				discountAccountId: accountId("4030"),
+			},
+			{
+				companyId: company.id,
+				discountType: "pwd",
+				name: "PWD Discount",
+				rate: "0.2000",
+				requiresIdNumber: true,
+				requiresSignature: true,
+				isVatExempt: true,
+				discountAccountId: accountId("4030"),
+			},
+		])
+		.returning({
+			id: discountConfigurations.id,
+			discountType: discountConfigurations.discountType,
+		})
+	const discountConfigurationId = (type: "pwd" | "senior_citizen") =>
+		requireRow(
+			discountConfigurationRows.find(row => row.discountType === type),
+			`${type} discount configuration`
+		).id
 
 	const productRows = await db
 		.insert(productsServices)
@@ -1931,6 +1943,21 @@ async function bootstrap() {
 			invoiceRows.find(row => row.transactionNo === transactionNo),
 			`invoice ${transactionNo}`
 		).id
+
+	// Keep one pending statutory discount in the seed so the Discounts workspace
+	// demonstrates its approval queue without changing the posted invoice or ledger.
+	await db.insert(salesDiscounts).values({
+		salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
+		discountConfigId: discountConfigurationId("senior_citizen"),
+		discountType: "senior_citizen",
+		beneficiaryName: "Juan Quanby Dela Cruz",
+		beneficiaryIdNo: "SC-QBY-2026-0001",
+		rate: "0.2000",
+		amount: "40.00",
+		vatImpactAmount: "4.29",
+		approvedById: null,
+		createdAt: now,
+	})
 
 	await db.insert(salesInvoiceLines).values([
 		{
@@ -6207,7 +6234,7 @@ async function bootstrap() {
 			softwareVersion: "1.0.0",
 			modules:
 				"Setup, Sales, Billing and Collections, Treasury, Books of Accounts, Reports, Audit, Backup and DR",
-			seededTables: 42,
+			seededTables: 73,
 		},
 	})
 
@@ -6218,7 +6245,7 @@ async function bootstrap() {
 	console.log("First-time setup demo email: setup@quanbyit.com")
 	console.log("Chrisma setup demo email: chrisma@quanbyit.com")
 	console.log(
-		"Seed coverage: setup masters, sales, discounts, payments, void/refund/return, X/Z readings, BIR reports, journal/ledger, trial balance, statements, audit, backup, and DR."
+		"Seed coverage: setup masters, sales and purchase invoices, discounts, payments, vouchers, void/refund/return, all four books, X/Z readings, BIR reports/forms, journal/ledger, trial balance, statements, audit, backup, and DR."
 	)
 }
 
