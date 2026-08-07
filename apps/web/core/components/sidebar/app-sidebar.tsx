@@ -83,7 +83,6 @@ function getQuanbySections(
 	primaryInvoiceTitle: string,
 	allowedRoutes: readonly string[]
 ): NavSection[] {
-	const usedModuleSlugs = new Set<string>()
 	const visibleModules = getAccountingModulesByCategory().flatMap(([, modules]) =>
 		modules
 			.filter(module => canAccessAnyCapability(role, [module.accessCapability]))
@@ -109,7 +108,6 @@ function getQuanbySections(
 	function takeModule(slug: string, title: string) {
 		const item = visibleModuleItems.get(slug)
 		if (!item) return null
-		usedModuleSlugs.add(slug)
 		return { ...item, title }
 	}
 
@@ -190,6 +188,9 @@ function getQuanbySections(
 	].filter(item => item !== null)
 
 	const birCompliance = [
+		takeModule("payments", "Payments"),
+		takeModule("products-services", "Products and Services"),
+		takeModule("customers", "Customers"),
 		takeModule("pos-terminals", "POS Terminals"),
 		takeModule("discounts", "Discounts"),
 		takeModule("void-transactions", "Void Transactions"),
@@ -207,14 +208,6 @@ function getQuanbySections(
 			: null,
 	].filter(item => item !== null)
 
-	const undecidedItems: NavMainItem[] = []
-	if (dashboardItem.url && canAccessRouteForUser(role, dashboardItem.url, allowedRoutes)) {
-		undecidedItems.push(dashboardItem)
-	}
-	for (const { module, item } of visibleModules) {
-		if (!usedModuleSlugs.has(module.slug)) undecidedItems.push(item)
-	}
-
 	const group = (title: string, items: NavMainItem[], icon: IconSvgElement): NavMainItem => ({
 		title,
 		icon,
@@ -229,13 +222,15 @@ function getQuanbySections(
 		{
 			label: "Workspace",
 			items: [
+				...(dashboardItem.url && canAccessRouteForUser(role, dashboardItem.url, allowedRoutes)
+					? [dashboardItem]
+					: []),
 				group("Setup", setup, Settings02Icon),
 				group("SOURCE DOCUMENTS", sourceDocuments, ClipboardList),
 				group("Books", books, BookOpen),
 				group("Financial Reports", financialReports, NoteIcon),
 				group("BIR Forms", birForms, NoteIcon),
 				group("BIR Compliance", birCompliance, ClipboardCheck),
-				group("Undecided", undecidedItems, Settings02Icon),
 			],
 		},
 	]

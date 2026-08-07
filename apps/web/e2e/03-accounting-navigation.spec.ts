@@ -12,10 +12,7 @@ const SETUP_ROUTES = [
 	"/accounting/tax-configuration",
 ]
 
-const OPERATION_ROUTES = [
-	"/accounting/products-services",
-	"/accounting/customers",
-]
+const OPERATION_ROUTES = ["/accounting/products-services", "/accounting/customers"]
 
 async function clearQuanbyStorage(page: Page) {
 	await page.addInitScript(() => {
@@ -33,7 +30,7 @@ async function loginAsSuperAdministrator(page: Page) {
 			await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
 			await page.waitForURL(
 				url => /\/dashboard$|\/accounting\/company-profile$/.test(url.pathname),
-				{ timeout: 15_000 },
+				{ timeout: 15_000 }
 			)
 			await page.waitForLoadState("networkidle").catch(() => undefined)
 			return
@@ -69,9 +66,7 @@ test("/accounting renders a heading or redirects to company-profile", async ({ p
 	await page.goto("/accounting")
 	const isRedirected = page.url().includes("company-profile")
 	if (!isRedirected) {
-		await expect(
-			page.getByRole("heading").first(),
-		).toBeVisible({ timeout: 10_000 })
+		await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 10_000 })
 	}
 	await expectNoRuntimeFailure(page)
 })
@@ -92,10 +87,7 @@ for (const route of SETUP_ROUTES) {
 test("sidebar is visible after login and contains accounting links", async ({ page }) => {
 	await page.goto("/accounting/company-profile", { waitUntil: "domcontentloaded" })
 	// Sidebar must be present for a fully set-up session
-	const sidebar = page
-		.locator('[data-slot="sidebar"]')
-		.or(page.getByRole("navigation"))
-		.first()
+	const sidebar = page.locator('[data-slot="sidebar"]').or(page.getByRole("navigation")).first()
 
 	// In setup mode the sidebar may be hidden; check after setup is done
 	const setupBanner = page.getByText("Initial workspace setup", { exact: false })
@@ -107,7 +99,7 @@ test("sidebar is visible after login and contains accounting links", async ({ pa
 	await expectNoRuntimeFailure(page)
 })
 
-test("Setup is the first main sidebar item and exposes every setup sub-item", async ({ page }) => {
+test("Dashboard is above Setup and Setup exposes every setup sub-item", async ({ page }) => {
 	await page.goto("/accounting/company-profile", { waitUntil: "domcontentloaded" })
 
 	const sidebar = page.locator('[data-slot="sidebar"]').first()
@@ -115,7 +107,8 @@ test("Setup is the first main sidebar item and exposes every setup sub-item", as
 		'[data-slot="sidebar-group-content"] > [data-slot="sidebar-menu"] > [data-slot="sidebar-menu-item"]'
 	)
 
-	await expect(mainItems.first().getByText("Setup", { exact: true })).toBeVisible()
+	await expect(mainItems.nth(0).getByText("Dashboard", { exact: true })).toBeVisible()
+	await expect(mainItems.nth(1).getByText("Setup", { exact: true })).toBeVisible()
 
 	for (const [title, path] of [
 		["Company Profile", "/accounting/company-profile"],
@@ -129,7 +122,9 @@ test("Setup is the first main sidebar item and exposes every setup sub-item", as
 	}
 })
 
-test("sidebar separates BIR Compliance workflows from Undecided pages", async ({ page }) => {
+test("sidebar keeps operational masters in BIR Compliance and removes Undecided", async ({
+	page,
+}) => {
 	await page.goto("/accounting/company-profile", { waitUntil: "domcontentloaded" })
 
 	const sidebar = page.locator('[data-slot="sidebar"]').first()
@@ -137,13 +132,8 @@ test("sidebar separates BIR Compliance workflows from Undecided pages", async ({
 		.locator('[data-slot="sidebar-menu-item"]')
 		.filter({ has: page.getByRole("button", { name: "Toggle BIR Compliance modules" }) })
 		.first()
-	const undecided = sidebar
-		.locator('[data-slot="sidebar-menu-item"]')
-		.filter({ has: page.getByRole("button", { name: "Toggle Undecided modules" }) })
-		.first()
-
 	await expect(birCompliance).toBeVisible()
-	await expect(undecided).toBeVisible()
+	await expect(page.getByRole("button", { name: "Toggle Undecided modules" })).toHaveCount(0)
 
 	for (const path of [
 		"/accounting/discounts",
@@ -156,15 +146,14 @@ test("sidebar separates BIR Compliance workflows from Undecided pages", async ({
 		"/accounting/audit-trail",
 		"/accounting/backup-disaster-recovery",
 		"/accounting/bi-analytics",
+		"/accounting/payments",
+		"/accounting/products-services",
+		"/accounting/customers",
 	]) {
 		await expect(birCompliance.locator(`a[href="${path}"]`)).toHaveCount(1)
-		await expect(undecided.locator(`a[href="${path}"]`)).toHaveCount(0)
 	}
 
-	for (const path of ["/dashboard", "/accounting/products-services", "/accounting/customers"]) {
-		await expect(undecided.locator(`a[href="${path}"]`)).toHaveCount(1)
-		await expect(birCompliance.locator(`a[href="${path}"]`)).toHaveCount(0)
-	}
+	await expect(sidebar.locator('a[href="/dashboard"]')).toHaveCount(1)
 })
 
 test("sidebar active state updates when navigating between pages", async ({ page }) => {
