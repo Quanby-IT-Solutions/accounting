@@ -14,7 +14,12 @@ import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express"
 
 import { S3Service } from "../s3/s3.service"
 
-const allowedFolders = new Set(["profile", "signatures", "receipt-template-logos"])
+const allowedFolders = new Set([
+	"profile",
+	"signatures",
+	"receipt-template-logos",
+	"supplier-invoices",
+])
 const allowedFolderLabel = Array.from(allowedFolders).join(", ")
 
 @Controller("upload")

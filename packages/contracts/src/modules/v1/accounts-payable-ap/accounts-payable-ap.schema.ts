@@ -113,6 +113,11 @@ export const ApSupplierInvoiceSchema = z.object({
 	canonicalJournalEntryId: z.number().int().positive().nullable(),
 	batchNo: z.string().nullable(),
 	bookRecordIds: z.array(z.number().int().positive()),
+	attachmentKey: z.string().nullable(),
+	attachmentUrl: z.string().nullable(),
+	attachmentFileName: z.string().nullable(),
+	attachmentMimeType: z.string().nullable(),
+	attachmentSize: z.number().int().nonnegative().nullable(),
 	notes: z.string().nullable(),
 	lineCount: z.number().int(),
 	lines: z.array(ApLineSchema),
@@ -131,6 +136,11 @@ export const CreateApSupplierInvoiceSchema = z.object({
 	approveDiscrepancy: z.boolean().optional(),
 	// Approve and post the invoice to the ledger in the same call when clean.
 	autoPost: z.boolean().optional(),
+	attachmentKey: z.string().min(1).optional(),
+	attachmentUrl: z.string().min(1).optional(),
+	attachmentFileName: z.string().min(1).optional(),
+	attachmentMimeType: z.string().min(1).optional(),
+	attachmentSize: z.number().int().nonnegative().optional(),
 	notes: z.string().optional(),
 	createdById: z.string().optional(),
 })

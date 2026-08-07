@@ -7,6 +7,7 @@ import {
 	Download01Icon,
 	File01Icon,
 	TimeQuarterPassIcon,
+	ViewIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
@@ -450,10 +451,17 @@ export default function FinancialStatementsPage() {
 					</div>
 				</div>
 
-				<div className="grid gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
-					{/* Runs list */}
-					<div className="bg-background rounded-lg border p-4">
-						<h3 className="mb-3 text-sm font-semibold">Statement runs</h3>
+				<div className="bg-background overflow-hidden rounded-lg border">
+					<div className="flex flex-col gap-1 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+						<div>
+							<h2 className="text-sm font-semibold">Statement runs</h2>
+							<p className="text-muted-foreground text-xs">
+								Review generated reports, balances, and lifecycle status.
+							</p>
+						</div>
+						<Badge variant="outline">{runs.length} records</Badge>
+					</div>
+					<div className="overflow-x-auto">
 						{runsQuery.isLoading ? (
 							<div className="text-muted-foreground py-8 text-center text-sm">Loading runs…</div>
 						) : runs.length === 0 ? (
@@ -461,46 +469,68 @@ export default function FinancialStatementsPage() {
 								No statements yet. Generate one from a posted period.
 							</div>
 						) : (
-							<div className="space-y-2">
-								{runs.map(run => (
-									<button
-										key={run.id}
-										type="button"
-										onClick={() => setSelectedRunId(run.id)}
-										className={`hover:bg-muted/60 w-full rounded-md border p-3 text-left text-sm transition ${
-											selectedRunId === run.id ? "border-primary bg-primary/5" : ""
-										}`}
-									>
-										<div className="flex items-center justify-between gap-2">
-											<span className="font-medium">{run.runNo}</span>
-											<span
-												className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusChipClass(run.status)}`}
-											>
-												{run.status}
-											</span>
-										</div>
-										<div className="text-muted-foreground mt-1 text-xs">
-											{STATEMENT_TYPE_LABEL[run.statementType]} ·{" "}
-											{run.periodLabel ?? run.periodStart}
-										</div>
-										<div className="mt-1 flex items-center justify-between text-xs">
-											<span>{formatCurrency(run.netAmount)}</span>
-											{!run.isTrialBalanceBalanced ? (
-												<span className="text-rose-600">TB out of balance</span>
-											) : null}
-										</div>
-									</button>
-								))}
-							</div>
+							<Table className="min-w-[900px]">
+								<TableHeader>
+									<TableRow>
+										<TableHead>Run No.</TableHead>
+										<TableHead>Statement</TableHead>
+										<TableHead>Period</TableHead>
+										<TableHead className="text-right">Net Amount</TableHead>
+										<TableHead>Trial Balance</TableHead>
+										<TableHead>Status</TableHead>
+										<TableHead className="text-right">Actions</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{runs.map(run => (
+										<TableRow key={run.id}>
+											<TableCell>
+												<div className="font-medium">{run.runNo}</div>
+												<div className="text-muted-foreground text-xs">
+													{run.sourceEntryCount} source entries
+												</div>
+											</TableCell>
+											<TableCell>{STATEMENT_TYPE_LABEL[run.statementType]}</TableCell>
+											<TableCell>{run.periodLabel ?? run.periodStart}</TableCell>
+											<TableCell className="text-right font-medium tabular-nums">
+												{formatCurrency(run.netAmount)}
+											</TableCell>
+											<TableCell>
+												{run.isTrialBalanceBalanced ? (
+													<span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+														<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
+														Balanced
+													</span>
+												) : (
+													<span className="inline-flex items-center gap-1 text-xs font-medium text-rose-600">
+														<HugeiconsIcon icon={Alert02Icon} className="size-4" />
+														Out of balance
+													</span>
+												)}
+											</TableCell>
+											<TableCell>
+												<span
+													className={`rounded-full px-2 py-1 text-xs font-medium capitalize ${statusChipClass(run.status)}`}
+												>
+													{run.status}
+												</span>
+											</TableCell>
+											<TableCell className="text-right">
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													onClick={() => setSelectedRunId(run.id)}
+												>
+													<HugeiconsIcon icon={ViewIcon} className="mr-1 size-4" />
+													View
+												</Button>
+											</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
 						)}
-					</div>
-
-					{/* Detail launcher */}
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground py-16 text-center text-sm">
-							Select a statement run to open its lines, review status, and export options in a
-							modal.
-						</div>
 					</div>
 
 					<Dialog

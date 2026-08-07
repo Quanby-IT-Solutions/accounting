@@ -76,6 +76,8 @@ import {
 	taxTypes,
 	treasuryBankAccounts,
 	treasuryBankTransactions,
+	trialBalanceAnnotations,
+	trialBalanceRunLines,
 	trialBalanceRuns,
 	userPageAccess,
 	users,
@@ -3189,28 +3191,211 @@ async function bootstrap() {
 		}))
 	)
 
-	await db.insert(trialBalanceRuns).values([
-		{
-			companyId: company.id,
-			periodStart: aprilStart,
-			periodEnd: aprilEnd,
-			totalDebit: "125000.00",
-			totalCredit: "125000.00",
-			isBalanced: true,
-			generatedById: superAdminId,
-			generatedAt: new Date("2026-05-01T09:00:00+08:00"),
-		},
-		{
-			companyId: company.id,
-			periodStart: mayStart,
-			periodEnd: mayEnd,
-			totalDebit: "875.00",
-			totalCredit: "875.00",
-			isBalanced: true,
-			generatedById: superAdminId,
-			generatedAt: now,
-		},
-	])
+	const seededTrialBalanceRuns = await db
+		.insert(trialBalanceRuns)
+		.values([
+			{
+				runNo: "TB-2026-04-001",
+				companyId: company.id,
+				fiscalYear: "2026",
+				periodLabel: "April 2026",
+				periodStart: aprilStart,
+				periodEnd: aprilEnd,
+				status: "reviewed",
+				totalDebit: "125000.00",
+				totalCredit: "125000.00",
+				variance: "0.00",
+				isBalanced: true,
+				sourceEntryCount: 8,
+				sourceLineCount: 20,
+				generatedById: superAdminId,
+				generatedAt: new Date("2026-05-01T09:00:00+08:00"),
+				reviewedById: superAdminId,
+				reviewedAt: new Date("2026-05-02T10:30:00+08:00"),
+				notes: "Seeded balanced trial balance for April 2026 review and export testing.",
+			},
+			{
+				runNo: "TB-2026-05-001",
+				companyId: company.id,
+				fiscalYear: "2026",
+				periodLabel: "May 2026",
+				periodStart: mayStart,
+				periodEnd: mayEnd,
+				status: "generated",
+				totalDebit: "875.00",
+				totalCredit: "875.00",
+				variance: "0.00",
+				isBalanced: true,
+				sourceEntryCount: 6,
+				sourceLineCount: 17,
+				generatedById: superAdminId,
+				generatedAt: now,
+				notes: "Seeded balanced trial balance for May 2026 workflow testing.",
+			},
+		])
+		.returning({ id: trialBalanceRuns.id, runNo: trialBalanceRuns.runNo })
+
+	const trialBalanceRunId = (runNo: string) => {
+		const run = seededTrialBalanceRuns.find(row => row.runNo === runNo)
+		if (!run) throw new Error(`Missing seeded trial balance run ${runNo}`)
+		return run.id
+	}
+
+	const trialBalanceLine = (
+		runNo: string,
+		lineNo: number,
+		accountCode: string,
+		accountName: string,
+		classification: string,
+		normalBalance: "debit" | "credit",
+		debit: string,
+		credit: string
+	) => ({
+		trialBalanceRunId: trialBalanceRunId(runNo),
+		lineNo,
+		accountCode,
+		accountName,
+		classification,
+		normalBalance,
+		periodDebit: debit,
+		periodCredit: credit,
+		endingDebit: debit,
+		endingCredit: credit,
+	})
+
+	await db
+		.insert(trialBalanceRunLines)
+		.values([
+			trialBalanceLine(
+				"TB-2026-04-001",
+				1,
+				"1010",
+				"Cash on Hand",
+				"Asset",
+				"debit",
+				"50000.00",
+				"0.00"
+			),
+			trialBalanceLine(
+				"TB-2026-04-001",
+				2,
+				"1020",
+				"Cash in Bank",
+				"Asset",
+				"debit",
+				"30000.00",
+				"0.00"
+			),
+			trialBalanceLine(
+				"TB-2026-04-001",
+				3,
+				"1100",
+				"Accounts Receivable",
+				"Asset",
+				"debit",
+				"25000.00",
+				"0.00"
+			),
+			trialBalanceLine(
+				"TB-2026-04-001",
+				4,
+				"5020",
+				"Office Supplies Expense",
+				"Expense",
+				"debit",
+				"20000.00",
+				"0.00"
+			),
+			trialBalanceLine(
+				"TB-2026-04-001",
+				5,
+				"2100",
+				"Output VAT Payable",
+				"Liability",
+				"credit",
+				"0.00",
+				"12000.00"
+			),
+			trialBalanceLine(
+				"TB-2026-04-001",
+				6,
+				"3010",
+				"Owner's Capital",
+				"Equity",
+				"credit",
+				"0.00",
+				"30000.00"
+			),
+			trialBalanceLine(
+				"TB-2026-04-001",
+				7,
+				"4010",
+				"Sales Revenue",
+				"Income",
+				"credit",
+				"0.00",
+				"83000.00"
+			),
+			trialBalanceLine(
+				"TB-2026-05-001",
+				1,
+				"1010",
+				"Cash on Hand",
+				"Asset",
+				"debit",
+				"500.00",
+				"0.00"
+			),
+			trialBalanceLine(
+				"TB-2026-05-001",
+				2,
+				"1100",
+				"Accounts Receivable",
+				"Asset",
+				"debit",
+				"300.00",
+				"0.00"
+			),
+			trialBalanceLine(
+				"TB-2026-05-001",
+				3,
+				"4020",
+				"Sales Returns and Allowances",
+				"Income",
+				"debit",
+				"75.00",
+				"0.00"
+			),
+			trialBalanceLine(
+				"TB-2026-05-001",
+				4,
+				"2100",
+				"Output VAT Payable",
+				"Liability",
+				"credit",
+				"0.00",
+				"75.00"
+			),
+			trialBalanceLine(
+				"TB-2026-05-001",
+				5,
+				"4010",
+				"Sales Revenue",
+				"Income",
+				"credit",
+				"0.00",
+				"800.00"
+			),
+		])
+
+	await db.insert(trialBalanceAnnotations).values({
+		trialBalanceRunId: trialBalanceRunId("TB-2026-04-001"),
+		userId: superAdminId,
+		authorName: "Quanby Admin",
+		comment: "Reviewed and confirmed balanced against the April 2026 General Ledger.",
+		createdAt: new Date("2026-05-02T10:30:00+08:00"),
+		updatedAt: new Date("2026-05-02T10:30:00+08:00"),
+	})
 
 	await db.insert(financialStatementRuns).values([
 		{
@@ -4542,6 +4727,11 @@ async function bootstrap() {
 				discrepancyStatus: "none",
 				approvalStatus: "approved",
 				postingStatus: "posted",
+				attachmentKey: "seed/supplier-invoices/APX-2026-1001.svg",
+				attachmentUrl: "/sample-supplier-invoice.svg",
+				attachmentFileName: "APX-2026-1001-supplier-invoice.svg",
+				attachmentMimeType: "image/svg+xml",
+				attachmentSize: 4821,
 				notes: "Matched 3-way to PO and receiving report.",
 				createdById: superAdminId,
 				approvedById: superAdminId,
@@ -4566,6 +4756,11 @@ async function bootstrap() {
 				discrepancyNotes: "Billed rate exceeds engagement letter; pending supplier credit memo.",
 				approvalStatus: "disputed",
 				postingStatus: "unposted",
+				attachmentKey: "seed/supplier-invoices/RYS-2026-0044.svg",
+				attachmentUrl: "/sample-supplier-invoice.svg",
+				attachmentFileName: "RYS-2026-0044-supplier-invoice.svg",
+				attachmentMimeType: "image/svg+xml",
+				attachmentSize: 4821,
 				notes: "Awaiting supplier correction.",
 				createdById: superAdminId,
 				createdAt: now,
@@ -4588,6 +4783,11 @@ async function bootstrap() {
 				discrepancyStatus: "none",
 				approvalStatus: "approved",
 				postingStatus: "posted",
+				attachmentKey: "seed/supplier-invoices/APX-2026-0990.svg",
+				attachmentUrl: "/sample-supplier-invoice.svg",
+				attachmentFileName: "APX-2026-0990-supplier-invoice.svg",
+				attachmentMimeType: "image/svg+xml",
+				attachmentSize: 4821,
 				notes: "Settled via disbursement voucher.",
 				createdById: superAdminId,
 				approvedById: superAdminId,
@@ -4610,6 +4810,11 @@ async function bootstrap() {
 				discrepancyStatus: "missing_receipt",
 				approvalStatus: "cancelled",
 				postingStatus: "unposted",
+				attachmentKey: "seed/supplier-invoices/RYS-2026-0009.svg",
+				attachmentUrl: "/sample-supplier-invoice.svg",
+				attachmentFileName: "RYS-2026-0009-supplier-invoice.svg",
+				attachmentMimeType: "image/svg+xml",
+				attachmentSize: 4821,
 				notes: "Cancelled — duplicate of APX-2026-0990 scope.",
 				createdById: superAdminId,
 				createdAt: now,

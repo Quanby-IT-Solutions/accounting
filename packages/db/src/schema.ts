@@ -1,5 +1,5 @@
 import { defineRelations, sql } from "drizzle-orm"
-import { index, pgEnum, primaryKey, uniqueIndex } from "drizzle-orm/pg-core"
+import { check, index, pgEnum, primaryKey, uniqueIndex } from "drizzle-orm/pg-core"
 
 import { createTable } from "./utils/table.js"
 
@@ -1450,6 +1450,11 @@ export const apSupplierInvoices = createTable(
 		postingStatus: apPostingStatusEnum("posting_status").notNull().default("unposted"),
 		journalEntryId: t.integer("journal_entry_id"),
 		reversalJournalEntryId: t.integer("reversal_journal_entry_id"),
+		attachmentKey: t.text("attachment_key"),
+		attachmentUrl: t.text("attachment_url"),
+		attachmentFileName: t.text("attachment_file_name"),
+		attachmentMimeType: t.text("attachment_mime_type"),
+		attachmentSize: t.integer("attachment_size"),
 		notes: t.text("notes"),
 		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
 		approvedById: t.text("approved_by_id").references(() => users.id, { onDelete: "set null" }),
@@ -1461,6 +1466,10 @@ export const apSupplierInvoices = createTable(
 		index("ap_si_approval_idx").on(t.approvalStatus),
 		index("ap_si_supplier_invoiceno_idx").on(t.supplierId, t.invoiceNo),
 		index("ap_si_company_branch_idx").on(t.companyId, t.branchId),
+		check(
+			"ap_supplier_invoices_attachment_size_check",
+			sql`${t.attachmentSize} IS NULL OR ${t.attachmentSize} >= 0`
+		),
 	]
 )
 

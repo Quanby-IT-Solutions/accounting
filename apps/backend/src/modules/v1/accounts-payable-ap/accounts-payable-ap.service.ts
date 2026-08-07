@@ -258,6 +258,9 @@ export class AccountsPayableService {
 
 		const totals = this.lineTotals(input.lines)
 		const hasReceipt = input.hasReceipt ?? true
+		if (input.attachmentUrl && !input.attachmentFileName) {
+			throw new BadRequestException("The supplier invoice attachment filename is required.")
+		}
 
 		let discrepancy: { status: InvoiceRow["discrepancyStatus"]; notes: string | null } = {
 			status: "none",
@@ -313,6 +316,11 @@ export class AccountsPayableService {
 					discrepancyNotes: discrepancy.notes,
 					approvalStatus: "pending",
 					postingStatus: "unposted",
+					attachmentKey: input.attachmentKey?.trim() || null,
+					attachmentUrl: input.attachmentUrl?.trim() || null,
+					attachmentFileName: input.attachmentFileName?.trim() || null,
+					attachmentMimeType: input.attachmentMimeType?.trim() || null,
+					attachmentSize: input.attachmentSize ?? null,
 					notes: input.notes?.trim() || null,
 					createdById: createdById ?? undefined,
 					createdAt: new Date(),
@@ -1294,6 +1302,11 @@ export class AccountsPayableService {
 				canonicalJournalEntryId: row.journalEntryId,
 				batchNo: row.journalEntryId ? (batchMap.get(row.journalEntryId) ?? null) : null,
 				bookRecordIds: row.journalEntryId ? (bookMap.get(row.journalEntryId) ?? []) : [],
+				attachmentKey: row.attachmentKey,
+				attachmentUrl: row.attachmentUrl,
+				attachmentFileName: row.attachmentFileName,
+				attachmentMimeType: row.attachmentMimeType,
+				attachmentSize: row.attachmentSize,
 				notes: row.notes,
 				lineCount: lines.length,
 				lines,

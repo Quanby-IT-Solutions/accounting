@@ -168,8 +168,6 @@ function getQuanbySections(
 			"/accounting/schedules",
 			"Prepare recurring financial and compliance schedules."
 		) ?? placeholderItem("Schedules"),
-		routeItem("Payroll", "/accounting/payroll", "Prepare and review payroll runs.") ??
-			placeholderItem("Payroll"),
 	].filter(item => item !== null)
 
 	const birForms = [
