@@ -8,6 +8,7 @@ import {
 	PaymentSchema,
 	RecordQlegalPaymentSchema,
 	ReversePaymentSchema,
+	UpdateReconciliationSchema,
 } from "./payments.schema.js"
 
 const PAYMENTS_TAG = "Payments"
@@ -61,6 +62,16 @@ export const paymentsContract = {
 			tags: [PAYMENTS_TAG],
 		})
 		.input(ReversePaymentSchema)
+		.output(PaymentSchema),
+
+	updateReconciliation: oc
+		.route({
+			method: "PATCH",
+			path: "/payments/{id}/reconciliation",
+			summary: "Update payment reconciliation status",
+			tags: [PAYMENTS_TAG],
+		})
+		.input(UpdateReconciliationSchema)
 		.output(PaymentSchema),
 } as const
 

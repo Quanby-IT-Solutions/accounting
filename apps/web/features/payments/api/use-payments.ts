@@ -10,6 +10,7 @@ export type PaymentListInput = V1Inputs["payments"]["list"]
 export type CreatePaymentInput = V1Inputs["payments"]["create"]
 export type RecordQlegalPaymentInput = V1Inputs["payments"]["recordQlegalPayment"]
 export type ReversePaymentInput = V1Inputs["payments"]["reverse"]
+export type UpdateReconciliationInput = V1Inputs["payments"]["updateReconciliation"]
 
 async function invalidatePaymentQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.payments.key() })
@@ -56,6 +57,15 @@ export function useReversePaymentMutation() {
 	const queryClient = useQueryClient()
 	return useMutation(
 		orpc.payments.reverse.mutationOptions({
+			onSuccess: async () => invalidatePaymentQueries(queryClient),
+		})
+	)
+}
+
+export function useUpdateReconciliationMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.payments.updateReconciliation.mutationOptions({
 			onSuccess: async () => invalidatePaymentQueries(queryClient),
 		})
 	)

@@ -26,6 +26,7 @@ type ListPaymentsInput = NonNullable<V1Inputs["payments"]["list"]>
 type CreatePaymentInput = V1Inputs["payments"]["create"]
 type QlegalPaymentInput = V1Inputs["payments"]["recordQlegalPayment"]
 type ReversePaymentInput = V1Inputs["payments"]["reverse"]
+type UpdateReconciliationInput = V1Inputs["payments"]["updateReconciliation"]
 
 type PaymentRow = typeof salesPayments.$inferSelect
 type PaymentStatus = PaymentOutput["status"]
@@ -100,7 +101,12 @@ function tenderTypeToPaymentMethod(value: TenderType) {
 	return value
 }
 
-function encodeMeta(input: { tenderType: TenderType; amountTendered: string; notes?: string }) {
+function encodeMeta(input: {
+	tenderType?: TenderType
+	amountTendered?: string
+	notes?: string
+	reconciliationStatus?: "pending" | "reconciled"
+}) {
 	return JSON.stringify(input)
 }
 
@@ -108,12 +114,18 @@ function decodeMeta(value: string | null): {
 	tenderType?: TenderType
 	amountTendered?: string
 	notes?: string
+	reconciliationStatus?: "pending" | "reconciled"
 } {
 	if (!value) return {}
 	try {
 		const parsed = JSON.parse(value)
 		if (typeof parsed !== "object" || parsed === null) return {}
-		return parsed as { tenderType?: TenderType; amountTendered?: string; notes?: string }
+		return parsed as {
+			tenderType?: TenderType
+			amountTendered?: string
+			notes?: string
+			reconciliationStatus?: "pending" | "reconciled"
+		}
 	} catch {
 		return {}
 	}
@@ -180,6 +192,25 @@ export class PaymentsService {
 		const [result] = await this.hydrate([payment])
 		if (!result) throw new NotFoundException(`Payment #${id} not found.`)
 		return result
+	}
+
+	async updateReconciliation(
+		input: UpdateReconciliationInput,
+		actorId: string
+	): Promise<PaymentOutput> {
+		const payment = await this.getPaymentRow(input.id)
+		await this.assertInvoiceCompany(payment.salesInvoiceId, actorId)
+		const metadata = decodeMeta(payment.ewalletProvider)
+		await this.db
+			.update(salesPayments)
+			.set({
+				ewalletProvider: encodeMeta({
+					...metadata,
+					reconciliationStatus: input.reconciliationStatus,
+				}),
+			})
+			.where(eq(salesPayments.id, input.id))
+		return this.get(input.id, actorId)
 	}
 
 	async create(input: CreatePaymentInput, actorId: string): Promise<PaymentOutput> {
@@ -525,7 +556,8 @@ export class PaymentsService {
 					? toNumber(meta.amountTendered)
 					: Math.max(amountApplied, 0)
 			const changeAmount = Math.max(round2(amountTendered - Math.max(amountApplied, 0)), 0)
-			const reconciliationStatus = invoice.status === "paid" ? "reconciled" : "pending"
+			const reconciliationStatus =
+				meta.reconciliationStatus ?? (invoice.status === "paid" ? "reconciled" : "pending")
 
 			return {
 				id: row.id,

@@ -7,12 +7,20 @@ export type SalesInvoiceEditorLine = {
 	quantity: string
 	unitPrice: string
 	discountAmount: string
+	taxConfigId: string
+	vatInclusive: boolean
 }
 
 export type SalesInvoiceAdjustments = {
 	scPwdDiscount: string
 	withholdingTax: string
 	additionalVat: string
+}
+
+export type InvoiceTaxOption = {
+	id: string
+	taxType: "vatable" | "vat_exempt" | "zero_rated" | "non_vat" | "out_of_scope"
+	rate: string
 }
 
 type OcrValue = {
@@ -60,12 +68,15 @@ export function createSalesInvoiceEditorLine(
 		quantity: overrides.quantity ?? "1",
 		unitPrice: overrides.unitPrice ?? "0.00",
 		discountAmount: overrides.discountAmount ?? "0.00",
+		taxConfigId: overrides.taxConfigId ?? "",
+		vatInclusive: overrides.vatInclusive ?? true,
 	}
 }
 
 export function calculateInvoiceEditorTotals(
 	lines: SalesInvoiceEditorLine[],
-	adjustments: SalesInvoiceAdjustments
+	adjustments: SalesInvoiceAdjustments,
+	taxOptions: InvoiceTaxOption[] = []
 ) {
 	const gross = lines.reduce(
 		(total, line) =>
@@ -76,9 +87,41 @@ export function calculateInvoiceEditorTotals(
 		(total, line) => total + Math.max(numberValue(line.discountAmount), 0),
 		0
 	)
-	const totalSalesVatInclusive = Math.max(gross - lineDiscount, 0)
-	const vatAmount =
-		totalSalesVatInclusive > 0 ? totalSalesVatInclusive - totalSalesVatInclusive / 1.12 : 0
+	const lineTaxTotals = lines.reduce(
+		(total, line) => {
+			const tax = taxOptions.find(option => option.id === line.taxConfigId)
+			const taxable = Math.max(
+				numberValue(line.quantity) * numberValue(line.unitPrice) - numberValue(line.discountAmount),
+				0
+			)
+			if (tax && tax.taxType !== "vatable") {
+				if (tax?.taxType === "zero_rated") total.zeroRated += taxable
+				else total.exempt += taxable
+				return total
+			}
+			const rate = tax ? Math.max(numberValue(tax.rate), 0) : 0.12
+			if (line.vatInclusive) {
+				const net = rate > 0 ? taxable / (1 + rate) : taxable
+				total.vatable += net
+				total.vat += taxable - net
+				total.total += taxable
+			} else {
+				total.vatable += taxable
+				total.vat += taxable * rate
+				total.total += taxable + taxable * rate
+			}
+			return total
+		},
+		{ vatable: 0, exempt: 0, zeroRated: 0, vat: 0, total: 0 }
+	)
+	const totalSalesVatInclusive = taxOptions.length
+		? lineTaxTotals.total
+		: Math.max(gross - lineDiscount, 0)
+	const vatAmount = taxOptions.length
+		? lineTaxTotals.vat
+		: totalSalesVatInclusive > 0
+			? totalSalesVatInclusive - totalSalesVatInclusive / 1.12
+			: 0
 	const amountNetOfVat = Math.max(totalSalesVatInclusive - vatAmount, 0)
 	const scPwdDiscount = Math.max(numberValue(adjustments.scPwdDiscount), 0)
 	const withholdingTax = Math.max(numberValue(adjustments.withholdingTax), 0)
@@ -89,9 +132,9 @@ export function calculateInvoiceEditorTotals(
 	return {
 		grossAmount: money(gross),
 		lineDiscount: money(lineDiscount),
-		vatableSales: money(amountNetOfVat),
-		vatExemptSales: "0.00",
-		vatZeroRatedSales: "0.00",
+		vatableSales: money(taxOptions.length ? lineTaxTotals.vatable : amountNetOfVat),
+		vatExemptSales: money(taxOptions.length ? lineTaxTotals.exempt : 0),
+		vatZeroRatedSales: money(taxOptions.length ? lineTaxTotals.zeroRated : 0),
 		vatAmount: money(vatAmount),
 		totalSalesVatInclusive: money(totalSalesVatInclusive),
 		lessVat: money(vatAmount),

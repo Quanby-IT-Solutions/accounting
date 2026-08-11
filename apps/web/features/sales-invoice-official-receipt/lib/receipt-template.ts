@@ -52,6 +52,8 @@ export type ReceiptPreviewData = {
 	transactionDate: string
 	dueDate?: string
 	salesType: "cash" | "credit"
+	paymentRecorded?: boolean
+	amountPaid?: number
 	lineItems?: Array<{
 		unit?: string
 		description: string
@@ -193,9 +195,18 @@ export function buildReceiptDocumentMarkup(
 	const isMixedNonVat = settings.templateType === "non_vat_mixed_invoice"
 	const isPaymentReceipt = settings.templateType === "payment_receipt"
 	const usesSimplifiedVatTotals = isNonVat || isVatExempt || isZeroRated || isMixedNonVat
-	const isDraft = receipt.isDraft ?? /^draft/i.test(receipt.documentNo)
 	const documentTitle = receipt.documentLabel || settings.documentTitle
 	const safeDocumentTitle = escapeReceiptHtml(documentTitle)
+	const normalizedDocumentTitle = documentTitle.trim().toLowerCase()
+	const invoiceHeadingKind =
+		normalizedDocumentTitle === "service invoice"
+			? "SERVICE"
+			: normalizedDocumentTitle === "sales invoice"
+				? "SALES"
+				: null
+	const invoiceHeadingMarkup = invoiceHeadingKind
+		? `<span class="qb-receipt-title-kind">${invoiceHeadingKind}</span><span class="qb-receipt-title-main">INVOICE</span>`
+		: safeDocumentTitle
 	const previewLines = receipt.lineItems?.length
 		? receipt.lineItems
 		: [
@@ -207,6 +218,8 @@ export function buildReceiptDocumentMarkup(
 				},
 			]
 	const lineNetAmount = Math.max(receipt.netAmount, 0)
+	const paymentRecorded = receipt.paymentRecorded ?? (receipt.amountPaid ?? 0) > 0
+	const amountPaid = Math.max(receipt.amountPaid ?? 0, 0)
 	const amountNetOfVat = Math.max(receipt.netAmount - receipt.outputVat, 0)
 	const scPwdDiscount = Math.max(receipt.scPwdDiscount ?? receipt.discountAmount, 0)
 	const withholdingTax = Math.max(receipt.withholdingTax ?? 0, 0)
@@ -237,25 +250,14 @@ export function buildReceiptDocumentMarkup(
 						? "NON-VAT INVOICE"
 						: "VAT INVOICE"
 	const titleSubtitle = isZeroRated ? "ZERO-RATED SALE" : isVatExempt ? "VAT-EXEMPT SALE" : ""
-	const sampleFormat = isZeroRated
-		? "INVOICE-VAT-ZERO-RATED SALE"
-		: isVatExempt
-			? "INVOICE-VAT-EXEMPT SALE"
-			: safeDocumentTitle
-	const sampleWhoWillUse = isNonVat
-		? "Either or both seller of goods, properties or services rendered, leasing of properties whose gross annual sales do not exceed the amount of Three million pesos (P3,000,000.00) or VAT threshold."
-		: "Either or both seller of goods, properties or services rendered, leasing of properties"
-	const showSampleBox = !isMixedNonVat && !isPaymentReceipt
 	const transactionDate = escapeReceiptHtml(formatReceiptDate(receipt.transactionDate))
-	const dueDate = escapeReceiptHtml(formatReceiptDate(receipt.dueDate || ""))
 	const dateIssued = escapeReceiptHtml(formatReceiptDate(receipt.dateIssued || ""))
 	const lineRows = previewLines
 		.map(
 			line => `
 						<tr>
-							<td class="qb-receipt-center">${line.quantity.toLocaleString("en-PH")}</td>
-							<td class="qb-receipt-center">${escapeReceiptHtml(line.unit || "unit")}</td>
 							<td>${escapeReceiptHtml(line.description || "Product / Service")}</td>
+							<td class="qb-receipt-center">${line.quantity.toLocaleString("en-PH")}</td>
 							<td class="qb-receipt-right">${formatReceiptCurrency(line.unitPrice)}</td>
 							<td class="qb-receipt-right">${formatReceiptCurrency(line.amount)}</td>
 						</tr>
@@ -266,7 +268,6 @@ export function buildReceiptDocumentMarkup(
 		{ length: Math.max(4 - previewLines.length, 0) },
 		() => `
 			<tr aria-hidden="true">
-				<td>&nbsp;</td>
 				<td>&nbsp;</td>
 				<td>&nbsp;</td>
 				<td>&nbsp;</td>
@@ -313,10 +314,9 @@ export function buildReceiptDocumentMarkup(
 				</header>
 
 				<section class="qb-payment-heading-row">
-					<div class="qb-payment-heading-title">${safeDocumentTitle}</div>
+					<div class="qb-payment-heading-title">${invoiceHeadingMarkup}</div>
 					<div>
 						<div class="qb-payment-number"><span>No.</span> ${escapeReceiptHtml(receipt.documentNo)}</div>
-						${settings.showDraftBadge && isDraft ? '<div class="qb-receipt-badge">Draft</div>' : ""}
 					</div>
 				</section>
 
@@ -412,9 +412,9 @@ export function buildReceiptDocumentMarkup(
 								<tr><th>VAT-Exempt Sales</th><td>${formatReceiptCurrency(receipt.vatExemptSales ?? 0)}</td></tr>
 							</tbody>
 						</table>
-						<div class="qb-receipt-received">
-							<label><span class="qb-receipt-checkbox"></span> Received the amount of</label>
-							<div class="qb-receipt-sign-line"></div>
+						<div class="qb-receipt-received ${paymentRecorded ? "qb-receipt-payment-made" : ""}">
+							<label><span class="qb-receipt-checkbox ${paymentRecorded ? "is-checked" : ""}"></span> ${paymentRecorded ? "Payment already made" : "Received the amount of"}</label>
+							${paymentRecorded ? `<div class="qb-receipt-paid-amount">${formatReceiptCurrency(amountPaid || lineNetAmount)}</div>` : '<div class="qb-receipt-sign-line"></div>'}
 						</div>
 					`
 	const totalsMarkup = usesSimplifiedVatTotals
@@ -455,10 +455,9 @@ export function buildReceiptDocumentMarkup(
 						</div>
 					</div>
 					<div class="qb-receipt-title-block">
-						<div class="qb-receipt-title">${safeDocumentTitle}</div>
+						<div class="qb-receipt-title">${invoiceHeadingMarkup}</div>
 						${titleSubtitle ? `<div class="qb-receipt-title-subtitle">${titleSubtitle}</div>` : ""}
 						<div class="qb-receipt-number"><span>Invoice No.</span> ${escapeReceiptHtml(receipt.documentNo)}</div>
-						${settings.showDraftBadge && isDraft ? '<div class="qb-receipt-badge">Draft</div>' : ""}
 					</div>
 				</header>
 
@@ -478,18 +477,14 @@ export function buildReceiptDocumentMarkup(
 					<div class="qb-receipt-buyer-row"><span>Registered Name</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerName || "Walk-in Customer")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>TIN</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerTin || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>Business Address</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAddress || "-")}</em></div>
-					<div class="qb-receipt-buyer-row"><span>Business Style</span><strong>:</strong><em>${escapeReceiptHtml(receipt.businessStyle || "-")}</em></div>
-					<div class="qb-receipt-buyer-row"><span>Terms</span><strong>:</strong><em>${escapeReceiptHtml(receipt.terms || "-")}</em></div>
-					${receipt.dueDate ? `<div class="qb-receipt-buyer-row"><span>Due Date</span><strong>:</strong><em>${dueDate}</em></div>` : ""}
 				</section>
 
 				<table class="qb-receipt-lines">
 					<thead>
 						<tr>
-							<th>Qty</th>
-							<th>Unit</th>
-							<th>Articles</th>
-							<th>Unit Cost/<br />Price</th>
+							<th>Item Description/<br />Nature of Service</th>
+							<th>Quantity</th>
+							<th>Unit Price</th>
 							<th>Amount</th>
 						</tr>
 					</thead>
@@ -517,26 +512,10 @@ export function buildReceiptDocumentMarkup(
 					</div>
 				</section>
 
-				<section class="qb-receipt-compliance">
+				<section class="qb-receipt-compliance qb-receipt-invoice-compliance">
 					<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.ptuNo || "-")}<br />DATE ISSUED: ${dateIssued}</div>
 					<div>BIR AUTHORITY TO PRINT NO.: ${escapeReceiptHtml(receipt.atpNo || "-")}<br />DATE ISSUED: ${dateIssued}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</div>
-					<div>MIN: ${escapeReceiptHtml(receipt.min || "-")}<br />Serial No.: ${escapeReceiptHtml(receipt.serialNo || "-")}</div>
 				</section>
-			</section>
-
-			${
-				showSampleBox
-					? `<section class="qb-receipt-sample-box">
-							<div>Sample Format:</div>
-							<div>${sampleFormat}</div>
-							<div>Who will use:</div>
-							<div>${escapeReceiptHtml(sampleWhoWillUse)}</div>
-						</section>`
-					: ""
-			}
-
-			<section class="qb-receipt-reminder">
-				Reminder: Pursuant to Revenue Regulations No. 12-2013, Accredited Printers are prohibited to require minimum number of booklets for printing of principal and supplementary documents. Violation of this provision may result in the revocation of their accreditation. Should you experience or encounter any instances of non-compliance, you may report to the Revenue District Office for investigation or send an email to contact_us@bir.gov.ph, including the details and proof of claim.
 			</section>
 
 			${footerHtml}
@@ -664,10 +643,26 @@ export const RECEIPT_DOCUMENT_CSS = `
 		text-align: right;
 	}
 	.qb-receipt-title {
+		align-items: flex-end;
 		color: var(--qb-receipt-accent, #05215a);
+		display: flex;
+		flex-direction: column;
 		font-size: 22px;
 		font-weight: 700;
+		gap: 2px;
 		line-height: 1;
+	}
+	.qb-receipt-title-kind {
+		color: #111827;
+		font-size: 14px;
+		font-weight: 500;
+		letter-spacing: 0.02em;
+		line-height: 1;
+	}
+	.qb-receipt-title-main {
+		font-size: 28px;
+		font-weight: 800;
+		line-height: 0.95;
 	}
 	.qb-receipt-title-subtitle {
 		color: #b91c1c;
@@ -760,13 +755,15 @@ export const RECEIPT_DOCUMENT_CSS = `
 		border-bottom: 1px solid #000000;
 		font-size: 11px;
 		font-weight: 700;
-		padding: 2px 6px;
+		line-height: 1.2;
+		padding: 4px 6px 3px;
 	}
 	.qb-receipt-buyer-row {
 		display: grid;
 		font-size: 10px;
 		grid-template-columns: 110px 12px 1fr;
-		padding: 8px 18px 0;
+		line-height: 1.2;
+		padding: 6px 18px 0;
 	}
 	.qb-receipt-buyer-row em {
 		font-style: normal;
@@ -785,7 +782,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		color: #000000;
 		font-size: 10px;
 		font-weight: 400;
-		height: 28px;
+		height: 24px;
 		padding: 2px 5px;
 		vertical-align: middle;
 	}
@@ -795,7 +792,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-lines th:nth-child(1),
 	.qb-receipt-lines td:nth-child(1) {
-		width: 42px;
+		width: 175px;
 	}
 	.qb-receipt-lines th:nth-child(2),
 	.qb-receipt-lines td:nth-child(2) {
@@ -803,14 +800,10 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-lines th:nth-child(3),
 	.qb-receipt-lines td:nth-child(3) {
-		width: 160px;
+		width: 85px;
 	}
 	.qb-receipt-lines th:nth-child(4),
 	.qb-receipt-lines td:nth-child(4) {
-		width: 80px;
-	}
-	.qb-receipt-lines th:nth-child(5),
-	.qb-receipt-lines td:nth-child(5) {
 		width: 80px;
 	}
 	.qb-receipt-center {
@@ -886,6 +879,14 @@ export const RECEIPT_DOCUMENT_CSS = `
 		margin: 24px 0 0 18px;
 		width: 115px;
 	}
+	.qb-receipt-paid-amount {
+		border-bottom: 1px solid #7a7a7a;
+		font-size: 10px;
+		margin: 3px 0 0 18px;
+		padding-bottom: 2px;
+		text-align: center;
+		width: 115px;
+	}
 	.qb-receipt-signature-grid {
 		align-items: start;
 		display: grid;
@@ -910,6 +911,9 @@ export const RECEIPT_DOCUMENT_CSS = `
 		line-height: 1.1;
 		padding: 5px 7px 4px;
 	}
+	.qb-receipt-invoice-compliance {
+		grid-template-columns: 1fr 1.05fr;
+	}
 	.qb-payment-receipt-form {
 		margin-top: 0;
 	}
@@ -924,6 +928,9 @@ export const RECEIPT_DOCUMENT_CSS = `
 		margin: 4px 24px 6px;
 	}
 	.qb-payment-heading-title {
+		align-items: flex-start;
+		display: flex;
+		flex-direction: column;
 		font-size: 17px;
 		line-height: 1;
 		text-transform: uppercase;
@@ -1021,26 +1028,6 @@ export const RECEIPT_DOCUMENT_CSS = `
 	.qb-payment-total-table th {
 		font-weight: 700;
 	}
-	.qb-receipt-sample-box {
-		border: 1px solid #000000;
-		display: grid;
-		font-size: 14px;
-		grid-template-columns: 130px 1fr;
-		margin: 18px auto 0;
-		width: 460px;
-	}
-	.qb-receipt-sample-box div {
-		border-bottom: 1px solid #000000;
-		border-right: 1px solid #000000;
-		min-height: 20px;
-		padding: 2px 7px;
-	}
-	.qb-receipt-sample-box div:nth-child(2n) {
-		border-right: 0;
-	}
-	.qb-receipt-sample-box div:nth-last-child(-n + 2) {
-		border-bottom: 0;
-	}
 	.qb-receipt-reminder {
 		border: 1px solid #000000;
 		font-size: 12px;
@@ -1079,7 +1066,7 @@ export function buildReceiptExportHtml(
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 	<title>${escapeReceiptHtml(receipt.documentNo)}</title>
 	<style>
-		@page { size: A4; margin: 18mm; }
+		@page { size: A4 portrait; margin: 18mm; }
 		* { box-sizing: border-box; }
 		:root {
 			--background: #ffffff;

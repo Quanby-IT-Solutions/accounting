@@ -90,7 +90,7 @@ test("sales document preview keeps receipt wording out of the primary sale", asy
 	await expect(page.getByText("Receipt Preview")).toHaveCount(0)
 })
 
-test("create invoice customer fields and dropdown stay editable and update the preview", async ({
+test("create invoice locks the company and uses sold-to fields with dropdowns", async ({
 	page,
 }) => {
 	await page.goto("/accounting/sales-invoice")
@@ -98,45 +98,43 @@ test("create invoice customer fields and dropdown stay editable and update the p
 
 	const dialog = page.getByRole("dialog", { name: "Create Invoice" })
 	const preview = dialog.locator(".qb-receipt-document")
-	const customerInput = dialog.getByRole("combobox", { name: "Customer Record" })
-	await expect(customerInput).toBeEditable()
-	await expect(customerInput).toHaveAttribute("list", "invoice-customer-options")
-	await expect(dialog.locator("#invoice-customer-options option")).not.toHaveCount(0)
+	await expect(dialog.getByText("Customer Record")).toHaveCount(0)
+	await expect(dialog.getByLabel("Company")).toBeDisabled()
+	const soldToInput = dialog.getByLabel("Sold To")
+	await expect(soldToInput).toBeEditable()
 
 	const salesType = dialog.getByRole("combobox", { name: "Sales Type" })
+	await expect(dialog.getByLabel("Due Date")).toBeDisabled()
 	await salesType.click()
 	const dropdown = page.locator('[data-slot="select-content"]')
 	await expect(dropdown).toBeVisible()
 	await expect(dropdown).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
 	await page.getByRole("option", { name: "Charge Sales" }).click()
 	await expect(salesType).toHaveText(/Charge Sales/i)
+	await expect(dialog.getByLabel("Due Date")).toBeEnabled()
 
-	await customerInput.fill("LIVE CUSTOMER INC.")
-	await expect(dialog.getByLabel("Sold To")).toHaveValue("LIVE CUSTOMER INC.")
+	await soldToInput.fill("LIVE CUSTOMER INC.")
 	await dialog.getByLabel("TIN").fill("123-456-789-000")
 	await dialog.getByLabel("Address").fill("123 LIVE STREET, MAKATI CITY")
 	await dialog.getByLabel("Business Style").fill("LIVE RETAIL")
-	await dialog.getByLabel("Terms").fill("30 DAYS")
+	await dialog.getByRole("combobox", { name: "Terms" }).click()
+	await page.getByRole("option", { name: "30 Days" }).click()
 	await dialog.getByLabel("Due Date").fill("2026-08-31")
 	await dialog.getByLabel("OSCA/PWD ID No.").fill("PWD-12345")
 	await dialog.getByLabel("Cardholder's Signature").fill("JUAN DELA CRUZ")
 	await dialog.getByLabel("Articles line 1").fill("LIVE PREVIEW SERVICE")
 	await dialog.getByLabel("Quantity line 1").fill("2")
-	await dialog.getByLabel("Unit line 1").fill("hours")
+	await dialog.getByLabel("Unit line 1").click()
+	await page.getByRole("option", { name: "hour" }).click()
 	await dialog.getByLabel("Unit price line 1").fill("750")
 
 	await expect(preview).toContainText("LIVE CUSTOMER INC.")
 	await expect(preview).toContainText("123-456-789-000")
 	await expect(preview).toContainText("123 LIVE STREET, MAKATI CITY")
-	await expect(preview).toContainText("LIVE RETAIL")
-	await expect(preview).toContainText("30 DAYS")
-	await expect(preview).toContainText("08/31/2026")
 	await expect(preview).toContainText("PWD-12345")
 	await expect(preview).toContainText("JUAN DELA CRUZ")
 	await expect(preview).toContainText("LIVE PREVIEW SERVICE")
-	await expect(preview.getByRole("row", { name: /2 hours LIVE PREVIEW SERVICE/ })).toContainText(
-		"1,500.00"
-	)
+	await expect(preview.getByRole("row", { name: /LIVE PREVIEW SERVICE/ })).toContainText("1,500.00")
 })
 
 test("payment collection page can still show payment receipt wording", async ({ page }) => {

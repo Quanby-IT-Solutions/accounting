@@ -61,6 +61,11 @@ export const PaymentIdSchema = z.object({
 	id: z.number().int().positive(),
 })
 
+export const UpdateReconciliationSchema = z.object({
+	id: z.number().int().positive(),
+	reconciliationStatus: ReconciliationStatusSchema,
+})
+
 export const CreatePaymentSchema = z.object({
 	salesInvoiceId: z.number().int().positive(),
 	tenderType: PaymentTenderTypeSchema,

@@ -97,9 +97,6 @@ export async function POST(request: NextRequest) {
 			notes?: string
 		}
 
-		if (!body.prefix?.trim()) {
-			return NextResponse.json({ message: "prefix is required." }, { status: 400 })
-		}
 		if (body.endNo === undefined || body.endNo === null) {
 			return NextResponse.json({ message: "end_no is required." }, { status: 400 })
 		}
@@ -140,7 +137,7 @@ export async function POST(request: NextRequest) {
 				terminalId: null,
 				documentType: body.documentType as SeriesDocType,
 				documentTitle: body.documentTitle,
-				prefix: body.prefix.trim(),
+				prefix: body.prefix?.trim() ?? "",
 				startNo,
 				nextNo,
 				endNo,
@@ -168,8 +165,7 @@ export async function POST(request: NextRequest) {
 		) {
 			return NextResponse.json(
 				{
-					message:
-						"An active primary series already exists for this company and document type.",
+					message: "An active primary series already exists for this company and document type.",
 				},
 				{ status: 409 }
 			)
@@ -198,10 +194,7 @@ export async function PATCH(request: NextRequest) {
 			return NextResponse.json({ message: "id is required." }, { status: 400 })
 		}
 
-		const [current] = await db
-			.select()
-			.from(documentSeries)
-			.where(eq(documentSeries.id, body.id))
+		const [current] = await db.select().from(documentSeries).where(eq(documentSeries.id, body.id))
 
 		if (!current) {
 			return NextResponse.json({ message: "Series not found." }, { status: 404 })
@@ -265,10 +258,7 @@ export async function DELETE(request: NextRequest) {
 	try {
 		const db = createDBClient()
 
-		const [current] = await db
-			.select()
-			.from(documentSeries)
-			.where(eq(documentSeries.id, id))
+		const [current] = await db.select().from(documentSeries).where(eq(documentSeries.id, id))
 
 		if (!current) {
 			return NextResponse.json({ message: "Series not found." }, { status: 404 })
@@ -279,8 +269,7 @@ export async function DELETE(request: NextRequest) {
 		if (current.nextNo > current.startNo) {
 			return NextResponse.json(
 				{
-					message:
-						"Series has consumed numbers and cannot be deleted. Archive it instead.",
+					message: "Series has consumed numbers and cannot be deleted. Archive it instead.",
 				},
 				{ status: 409 }
 			)

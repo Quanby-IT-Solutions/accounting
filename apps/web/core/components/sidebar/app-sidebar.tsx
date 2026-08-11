@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -42,7 +42,6 @@ import {
 	useSidebar,
 } from "@/core/components/ui/sidebar"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
 import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
 import { BIR_FORM_CATALOG, birFormPath } from "@/features/accounting-fmis/bir-form-catalog"
@@ -126,13 +125,15 @@ function getQuanbySections(
 	].filter(item => item !== null)
 
 	const sourceDocuments = [
-		takeModule("sales-invoice", "Sales Invoice"),
+		takeModule("sales-invoice", "Invoice"),
 		routeItem(
 			"Purchase Invoice",
 			"/accounting/accounts-payable",
 			"Create and manage supplier purchase invoices."
 		),
 	].filter(item => item !== null)
+
+	const payments = [takeModule("payments", "Payments")].filter(item => item !== null)
 
 	const books = [
 		routeItem(
@@ -186,7 +187,6 @@ function getQuanbySections(
 	].filter(item => item !== null)
 
 	const birCompliance = [
-		takeModule("payments", "Payments"),
 		takeModule("products-services", "Products and Services"),
 		takeModule("customers", "Customers"),
 		takeModule("pos-terminals", "POS Terminals"),
@@ -225,6 +225,7 @@ function getQuanbySections(
 					: []),
 				group("Setup", setup, Settings02Icon),
 				group("SOURCE DOCUMENTS", sourceDocuments, ClipboardList),
+				group("Payments", payments, NoteIcon),
 				group("Books", books, BookOpen),
 				group("Financial Reports", financialReports, NoteIcon),
 				group("BIR Forms", birForms, NoteIcon),
@@ -241,7 +242,7 @@ function QuickSourceDocumentAction() {
 	const [open, setOpen] = useState(false)
 	const sourceDocumentActions = [
 		{
-			title: "Sales Invoice",
+			title: "Invoice",
 			description: "Create customer invoices that feed the Sales Book Journal.",
 			manualHref: "/accounting/sales-invoice?create=1",
 			icon: Invoice01Icon,
@@ -331,25 +332,8 @@ export function AppSidebar({
 	allowedRoutes: readonly string[]
 }) {
 	const userRole = extractAppRoleOrDefault(session?.user)
-	const [primaryInvoiceTitle, setPrimaryInvoiceTitle] = useState(
-		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
-	)
+	const primaryInvoiceTitle = "Invoice"
 	const sections = getQuanbySections(userRole, primaryInvoiceTitle, allowedRoutes)
-
-	useEffect(() => {
-		let cancelled = false
-		fetch("/api/setup/issuing-scope", { cache: "no-store" })
-			.then(response => (response.ok ? response.json() : null))
-			.then((data: { documentTitle?: string } | null) => {
-				if (!cancelled && data?.documentTitle) setPrimaryInvoiceTitle(data.documentTitle)
-			})
-			.catch(() => {
-				if (!cancelled) setPrimaryInvoiceTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
-			})
-		return () => {
-			cancelled = true
-		}
-	}, [])
 
 	return (
 		<Sidebar collapsible="icon" variant="inset" className="border-sidebar-border/70 border-r">

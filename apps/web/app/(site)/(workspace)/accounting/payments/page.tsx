@@ -38,6 +38,7 @@ import {
 	usePaymentQuery,
 	usePaymentsQuery,
 	useReversePaymentMutation,
+	useUpdateReconciliationMutation,
 } from "@/features/payments/api/use-payments"
 import {
 	useReceiptTemplateQuery,
@@ -47,7 +48,9 @@ import {
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
 import {
+	buildReceiptDocumentMarkup,
 	DEFAULT_RECEIPT_TEMPLATE,
+	RECEIPT_DOCUMENT_CSS,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
@@ -193,6 +196,8 @@ function buildInvoicePreviewFromInvoice(
 		customerAddress: customer?.address || "",
 		transactionDate: invoice.transactionDate ?? "",
 		salesType: invoice.salesType,
+		paymentRecorded: parseNumeric(invoice.amountPaid) > 0 || invoice.payments.length > 0,
+		amountPaid: parseNumeric(invoice.amountPaid),
 		description: firstLine?.description || "Product / Service",
 		quantity: parseNumeric(firstLine?.quantity ?? "1") || 1,
 		unitPrice: parseNumeric(firstLine?.unitPrice ?? "0"),
@@ -234,6 +239,11 @@ function buildInvoicePreviewFromApi(
 		customerAddress: previewData.customerAddress ?? "",
 		transactionDate: previewData.transactionDate ?? "",
 		salesType: parseNumeric(previewData.summary.balanceDue) > 0 ? "credit" : "cash",
+		paymentRecorded: previewData.payments?.length > 0,
+		amountPaid: Math.max(
+			parseNumeric(previewData.summary.grandTotal) - parseNumeric(previewData.summary.balanceDue),
+			0
+		),
 		description: previewData.lineItems[0]?.description || "Product / Service",
 		quantity: parseNumeric(previewData.lineItems[0]?.quantity ?? "1") || 1,
 		unitPrice: parseNumeric(previewData.lineItems[0]?.unitPrice ?? "0"),
@@ -268,6 +278,7 @@ export default function PaymentsPage() {
 	const [customers, setCustomers] = useState<CustomerOption[]>([])
 	const [receiptTemplate, setReceiptTemplate] =
 		useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
+	const [isExportingPdf, setIsExportingPdf] = useState(false)
 
 	const listInput = useMemo(
 		() => ({
@@ -279,9 +290,13 @@ export default function PaymentsPage() {
 
 	const paymentsQuery = usePaymentsQuery(listInput)
 	const salesInvoicesQuery = useSalesInvoicesQuery(undefined, !isPending)
+	const detailQuery = usePaymentQuery(selectedId, typeof selectedId === "number")
+	const detailPreviewInvoiceId = detailQuery.data?.salesInvoiceId ?? null
 	const previewInvoiceId =
 		invoiceFileId ??
-		(isCreateOpen && formState.salesInvoiceId ? Number(formState.salesInvoiceId) : null)
+		(isCreateOpen && formState.salesInvoiceId
+			? Number(formState.salesInvoiceId)
+			: detailPreviewInvoiceId)
 	const previewQuery = useSalesInvoicePreviewQuery(
 		previewInvoiceId,
 		typeof previewInvoiceId === "number" && previewInvoiceId > 0
@@ -291,9 +306,9 @@ export default function PaymentsPage() {
 		salesInvoicesQuery.data?.[0]?.companyId ??
 		"quanby-company-demo"
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
-	const detailQuery = usePaymentQuery(selectedId, typeof selectedId === "number")
 	const createMutation = useCreatePaymentMutation()
 	const reverseMutation = useReversePaymentMutation()
+	const updateReconciliationMutation = useUpdateReconciliationMutation()
 
 	useEffect(() => {
 		if (searchParams.get("ocr") !== "1") return
@@ -396,10 +411,14 @@ export default function PaymentsPage() {
 		0
 	)
 	const totalChange = payments.reduce((sum, payment) => sum + parseNumeric(payment.changeAmount), 0)
-	const payableInvoices = (salesInvoicesQuery.data ?? []).filter(
-		invoice =>
-			["posted", "partially_paid"].includes(invoice.status) && parseNumeric(invoice.balanceDue) > 0
-	)
+	const payableInvoices = (salesInvoicesQuery.data ?? []).filter(invoice => {
+		const closedStatus = ["draft", "voided", "cancelled", "refunded"].includes(invoice.status)
+		return !closedStatus && invoice.paymentStatus !== "paid" && parseNumeric(invoice.balanceDue) > 0
+	})
+	const invoiceReferenceOptions = (salesInvoicesQuery.data ?? []).filter(invoice => {
+		const closedStatus = ["draft", "voided", "cancelled", "refunded"].includes(invoice.status)
+		return !closedStatus
+	})
 	const selectedInvoice =
 		payableInvoices.find(invoice => String(invoice.id) === formState.salesInvoiceId) ?? null
 	const invoiceById = new Map((salesInvoicesQuery.data ?? []).map(invoice => [invoice.id, invoice]))
@@ -525,6 +544,71 @@ export default function PaymentsPage() {
 			await reverseMutation.mutateAsync({ id, reason: "UI refund flow" })
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to refund payment.")
+		}
+	}
+
+	async function updateReconciliation(id: number, value: string | null) {
+		if (value !== "pending" && value !== "reconciled") return
+		try {
+			await updateReconciliationMutation.mutateAsync({
+				id,
+				reconciliationStatus: value,
+			})
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to update reconciliation.")
+		}
+	}
+
+	async function exportInvoicePdf(preview: ReceiptPreviewData) {
+		setIsExportingPdf(true)
+		setActionError(null)
+		const canvasHost = document.createElement("div")
+		canvasHost.style.cssText =
+			"position:fixed;left:-10000px;top:0;width:620px;background:#fff;z-index:-1;"
+		canvasHost.innerHTML = `<style data-receipt-export>${RECEIPT_DOCUMENT_CSS}
+			.qb-receipt-sample-box, .qb-receipt-reminder, .qb-receipt-footer-note { display: none !important; }
+		</style>${buildReceiptDocumentMarkup(preview, receiptTemplate)}`
+		document.body.appendChild(canvasHost)
+		try {
+			const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+				import("html2canvas"),
+				import("jspdf"),
+			])
+			const documentElement = canvasHost.querySelector<HTMLElement>(".qb-receipt-document")
+			if (!documentElement) throw new Error("Invoice template could not be rendered.")
+			const canvas = await html2canvas(documentElement, {
+				backgroundColor: "#ffffff",
+				scale: 2,
+				useCORS: true,
+				logging: false,
+				onclone: clonedDocument => {
+					clonedDocument
+						.querySelectorAll("link[rel=stylesheet], style:not([data-receipt-export])")
+						.forEach(style => style.remove())
+				},
+			})
+			const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" })
+			const margin = 10
+			const pageWidth = 210 - margin * 2
+			const pageHeight = 297 - margin * 2
+			const scale = Math.min(pageWidth / canvas.width, pageHeight / canvas.height)
+			const imageWidth = canvas.width * scale
+			const imageHeight = canvas.height * scale
+			const imageData = canvas.toDataURL("image/png")
+			pdf.addImage(
+				imageData,
+				"PNG",
+				margin + (pageWidth - imageWidth) / 2,
+				margin + (pageHeight - imageHeight) / 2,
+				imageWidth,
+				imageHeight
+			)
+			pdf.save(`${preview.documentNo.replace(/[^a-z0-9-]+/gi, "-") || "invoice"}.pdf`)
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to export the invoice PDF.")
+		} finally {
+			canvasHost.remove()
+			setIsExportingPdf(false)
 		}
 	}
 
@@ -678,7 +762,23 @@ export default function PaymentsPage() {
 														{payment.referenceNo ?? "-"}
 													</div>
 												</td>
-												<td className="px-3 py-3 align-top">{payment.reconciliationStatus}</td>
+												<td className="px-3 py-3 align-top">
+													<Select
+														value={payment.reconciliationStatus}
+														onValueChange={value => void updateReconciliation(payment.id, value)}
+													>
+														<SelectTrigger
+															aria-label={`Reconciliation status for ${payment.paymentCode}`}
+															className="h-8 min-w-28"
+														>
+															<SelectValue />
+														</SelectTrigger>
+														<SelectContent>
+															<SelectItem value="pending">Pending</SelectItem>
+															<SelectItem value="reconciled">Reconciled</SelectItem>
+														</SelectContent>
+													</Select>
+												</td>
 												<td className="px-3 py-3 align-top">
 													<span
 														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
@@ -749,130 +849,164 @@ export default function PaymentsPage() {
 								Add a payment and apply it to a sales invoice or official receipt.
 							</DialogDescription>
 						</DialogHeader>
-						<div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(380px,1.1fr)]">
-							<div className="grid content-start gap-3 md:grid-cols-2">
-								<div className="space-y-2 md:col-span-2">
-									<Label htmlFor="payment-sales-invoice">Sales Invoice Reference</Label>
-									<Select value={formState.salesInvoiceId} onValueChange={selectInvoice}>
-										<SelectTrigger id="payment-sales-invoice" className="h-9 w-full">
-											<SelectValue placeholder="Select submitted sales invoice">
-												{() =>
-													selectedInvoice
-														? `${invoiceDisplayNo(selectedInvoice)} - ${formatCurrency(
-																selectedInvoice.balanceDue
-															)} due`
-														: "Select submitted sales invoice"
-												}
-											</SelectValue>
-										</SelectTrigger>
-										<SelectContent>
-											{payableInvoices.map(invoice => (
-												<SelectItem key={invoice.id} value={String(invoice.id)}>
-													{invoiceDisplayNo(invoice)} - {formatCurrency(invoice.balanceDue)} due
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-									{salesInvoicesQuery.isLoading ? (
-										<div className="text-muted-foreground text-xs">
-											Loading submitted sales invoices...
-										</div>
-									) : null}
-									{!salesInvoicesQuery.isLoading && payableInvoices.length === 0 ? (
-										<div className="text-muted-foreground text-xs">
-											No submitted sales invoices with balance due.
-										</div>
-									) : null}
+						<div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(380px,1.1fr)]">
+							<div className="bg-background min-w-0 rounded-xl border p-4 shadow-sm">
+								<div className="mb-4 border-b pb-3">
+									<div className="text-sm font-semibold">Payment details</div>
+									<div className="text-muted-foreground mt-1 text-xs">
+										Choose an outstanding invoice, then enter how the payment was received.
+									</div>
 								</div>
-								{selectedInvoice ? (
-									<div className="bg-muted/40 rounded-md border p-3 text-sm md:col-span-2">
-										<div className="grid gap-2 md:grid-cols-3">
-											<div>
-												<div className="text-muted-foreground text-xs">Invoice</div>
-												<div className="font-medium">{invoiceDisplayNo(selectedInvoice)}</div>
+								<div className="grid content-start gap-4 md:grid-cols-2">
+									<div className="space-y-2 md:col-span-2">
+										<Label htmlFor="payment-sales-invoice">Sales Invoice Reference</Label>
+										<Select value={formState.salesInvoiceId} onValueChange={selectInvoice}>
+											<SelectTrigger id="payment-sales-invoice" className="bg-muted/20 h-10 w-full">
+												<SelectValue placeholder="Select submitted sales invoice">
+													{() =>
+														selectedInvoice
+															? `${invoiceDisplayNo(selectedInvoice)} - ${formatCurrency(
+																	selectedInvoice.balanceDue
+																)} due`
+															: "Select submitted sales invoice"
+													}
+												</SelectValue>
+											</SelectTrigger>
+											<SelectContent>
+												{invoiceReferenceOptions.map(invoice => {
+													const hasBalance = parseNumeric(invoice.balanceDue) > 0
+													const isPaid = invoice.paymentStatus === "paid" || !hasBalance
+													return (
+														<SelectItem
+															key={invoice.id}
+															value={String(invoice.id)}
+															disabled={isPaid}
+														>
+															{invoiceDisplayNo(invoice)} -{" "}
+															{isPaid
+																? "Already paid"
+																: `${formatCurrency(invoice.balanceDue)} due`}
+														</SelectItem>
+													)
+												})}
+											</SelectContent>
+										</Select>
+										{salesInvoicesQuery.isLoading ? (
+											<div className="text-muted-foreground text-xs">
+												Loading submitted sales invoices...
 											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">Customer</div>
-												<div>{customerLabel(selectedInvoice, customers)}</div>
+										) : null}
+										{!salesInvoicesQuery.isLoading && invoiceReferenceOptions.length === 0 ? (
+											<div className="text-muted-foreground text-xs">
+												No submitted sales invoices are available.
 											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">Balance Due</div>
-												<div className="font-medium">
-													{formatCurrency(selectedInvoice.balanceDue)}
+										) : !salesInvoicesQuery.isLoading && payableInvoices.length === 0 ? (
+											<div className="text-muted-foreground text-xs">
+												All available invoices are already paid or have no balance due.
+											</div>
+										) : null}
+									</div>
+									{selectedInvoice ? (
+										<div className="border-primary/20 bg-primary/[0.04] rounded-lg border p-3 text-sm md:col-span-2">
+											<div className="grid gap-2 md:grid-cols-3">
+												<div>
+													<div className="text-muted-foreground text-xs">Invoice</div>
+													<div className="font-medium">{invoiceDisplayNo(selectedInvoice)}</div>
+												</div>
+												<div>
+													<div className="text-muted-foreground text-xs">Customer</div>
+													<div>{customerLabel(selectedInvoice, customers)}</div>
+												</div>
+												<div>
+													<div className="text-muted-foreground text-xs">Balance Due</div>
+													<div className="font-medium">
+														{formatCurrency(selectedInvoice.balanceDue)}
+													</div>
 												</div>
 											</div>
 										</div>
+									) : null}
+									<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+										Payment entry
 									</div>
-								) : null}
-								<div className="space-y-2">
-									<Label htmlFor="payment-tender-type">Mode of Payment</Label>
-									<Select value={formState.tenderType} onValueChange={selectTenderType}>
-										<SelectTrigger id="payment-tender-type" className="h-9 w-full">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{modeOfPaymentOptions.map(type => (
-												<SelectItem key={type} value={type}>
-													{modeOfPaymentLabel(type)}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="payment-amount-tendered">Amount Tendered</Label>
-									<Input
-										id="payment-amount-tendered"
-										value={formState.amountTendered}
-										onChange={event =>
-											setFormState(prev => ({ ...prev, amountTendered: event.target.value }))
-										}
-										placeholder="Amount Tendered"
-									/>
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="payment-amount-applied">Amount Applied</Label>
-									<Input
-										id="payment-amount-applied"
-										value={formState.amountApplied}
-										onChange={event =>
-											setFormState(prev => ({ ...prev, amountApplied: event.target.value }))
-										}
-										placeholder="Amount Applied"
-									/>
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="payment-reference">Bank/Reference Number</Label>
-									<Input
-										id="payment-reference"
-										value={formState.referenceNo}
-										onChange={event =>
-											setFormState(prev => ({ ...prev, referenceNo: event.target.value }))
-										}
-										placeholder="Bank/Reference Number"
-									/>
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="payment-bank">Bank / Provider</Label>
-									<Input
-										id="payment-bank"
-										value={formState.bankName}
-										onChange={event =>
-											setFormState(prev => ({ ...prev, bankName: event.target.value }))
-										}
-										placeholder="Bank / Provider"
-									/>
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="payment-notes">Notes</Label>
-									<Input
-										id="payment-notes"
-										value={formState.notes}
-										onChange={event =>
-											setFormState(prev => ({ ...prev, notes: event.target.value }))
-										}
-										placeholder="Notes"
-									/>
+									<div className="space-y-2">
+										<Label htmlFor="payment-tender-type">Mode of Payment</Label>
+										<Select value={formState.tenderType} onValueChange={selectTenderType}>
+											<SelectTrigger id="payment-tender-type" className="h-10 w-full">
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												{modeOfPaymentOptions.map(type => (
+													<SelectItem key={type} value={type}>
+														{modeOfPaymentLabel(type)}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="payment-amount-tendered">Amount Tendered</Label>
+										<Input
+											id="payment-amount-tendered"
+											className="h-10 font-mono tabular-nums"
+											value={formState.amountTendered}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, amountTendered: event.target.value }))
+											}
+											placeholder="Amount Tendered"
+										/>
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="payment-amount-applied">Amount Applied</Label>
+										<Input
+											id="payment-amount-applied"
+											className="h-10 font-mono tabular-nums"
+											value={formState.amountApplied}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, amountApplied: event.target.value }))
+											}
+											placeholder="Amount Applied"
+										/>
+									</div>
+									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+										Reference details
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="payment-reference">Bank/Reference Number</Label>
+										<Input
+											id="payment-reference"
+											className="h-10"
+											value={formState.referenceNo}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, referenceNo: event.target.value }))
+											}
+											placeholder="Bank/Reference Number"
+										/>
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="payment-bank">Bank / Provider</Label>
+										<Input
+											id="payment-bank"
+											className="h-10"
+											value={formState.bankName}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, bankName: event.target.value }))
+											}
+											placeholder="Bank / Provider"
+										/>
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="payment-notes">Notes</Label>
+										<Input
+											id="payment-notes"
+											className="h-10"
+											value={formState.notes}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, notes: event.target.value }))
+											}
+											placeholder="Notes"
+										/>
+									</div>
 								</div>
 							</div>
 							<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3">
@@ -914,7 +1048,7 @@ export default function PaymentsPage() {
 				</Dialog>
 
 				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
-					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-7xl">
 						<DialogHeader>
 							<DialogTitle>Payment Detail</DialogTitle>
 							<DialogDescription>View the selected payment record.</DialogDescription>
@@ -922,69 +1056,102 @@ export default function PaymentsPage() {
 						{detailQuery.isLoading && !detail ? (
 							<div className="text-muted-foreground mt-3 text-sm">Loading...</div>
 						) : null}
-						{detail ? (
-							<div className="mt-3 grid gap-3 text-sm md:grid-cols-3">
-								<div>
-									<div className="text-muted-foreground text-xs">Payment</div>
-									<div className="font-medium">{detail.paymentCode}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Invoice</div>
-									<div className="font-medium">{detail.primaryDocumentNo}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Status</div>
-									<div className="font-medium capitalize">{detail.status}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Transaction / Receipt</div>
-									<div className="font-medium">{detail.saleReference}</div>
-									<div className="text-muted-foreground text-xs">{detail.receiptNo}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Customer</div>
-									<div className="font-medium">{detail.customerName ?? "-"}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Mode of Payment</div>
-									<div className="font-medium capitalize">
-										{modeOfPaymentLabel(detail.tenderType)}
+						<div className="grid gap-5 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
+							<div className="min-w-0">
+								{detail ? (
+									<div className="[&>div]:border-border [&>div]:bg-muted/25 mt-3 grid gap-3 text-sm sm:grid-cols-2 [&>div]:rounded-lg [&>div]:border [&>div]:p-3 [&>div]:shadow-sm">
+										<div>
+											<div className="text-muted-foreground text-xs">Payment</div>
+											<div className="font-medium">{detail.paymentCode}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Invoice</div>
+											<div className="font-medium">{detail.primaryDocumentNo}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Status</div>
+											<div className="font-medium capitalize">{detail.status}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Transaction / Receipt</div>
+											<div className="font-medium">{detail.saleReference}</div>
+											<div className="text-muted-foreground text-xs">{detail.receiptNo}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Customer</div>
+											<div className="font-medium">{detail.customerName ?? "-"}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Mode of Payment</div>
+											<div className="font-medium capitalize">
+												{modeOfPaymentLabel(detail.tenderType)}
+											</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Amount Tendered</div>
+											<div className="font-medium">{formatCurrency(detail.amountTendered)}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Amount Applied</div>
+											<div className="font-medium">{formatCurrency(detail.amountApplied)}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Balance Due</div>
+											<div className="font-medium">{formatCurrency(detail.balanceDueAfter)}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Reference</div>
+											<div className="font-medium">{detail.referenceNo ?? "-"}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Bank / Provider</div>
+											<div className="font-medium">{detail.bankName ?? "-"}</div>
+										</div>
+										<div>
+											<div className="text-muted-foreground text-xs">Reconciliation</div>
+											<div className="font-medium">{detail.reconciliationStatus}</div>
+										</div>
+										<div className="[&>div]:border-border [&>div]:bg-muted/25 grid gap-3 !border-0 !bg-transparent !p-0 !shadow-none sm:col-span-2 sm:grid-cols-2 [&>div]:rounded-lg [&>div]:border [&>div]:p-3 [&>div]:shadow-sm">
+											<div>
+												<div className="text-muted-foreground text-xs">Payment Date</div>
+												<div className="font-medium">{formatDateTime(detail.createdAt)}</div>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">Notes</div>
+												<div className="font-medium">{detail.notes ?? "-"}</div>
+											</div>
+										</div>
+									</div>
+								) : null}
+							</div>
+							{detail && invoicePreview ? (
+								<div className="min-w-0 space-y-3">
+									<div className="flex items-center justify-between gap-3">
+										<div>
+											<div className="text-sm font-semibold">Invoice Template</div>
+											<div className="text-muted-foreground text-xs">
+												A4-ready invoice preview for this payment.
+											</div>
+										</div>
+										<Button
+											type="button"
+											variant="outline"
+											disabled={isExportingPdf}
+											onClick={() => exportInvoicePdf(invoicePreview)}
+										>
+											{isExportingPdf ? "Preparing PDF..." : "Export PDF"}
+										</Button>
+									</div>
+									<div className="max-h-[560px] overflow-auto rounded-md border bg-sky-50/60 p-3">
+										<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
 									</div>
 								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Amount Tendered</div>
-									<div className="font-medium">{formatCurrency(detail.amountTendered)}</div>
+							) : (
+								<div className="text-muted-foreground rounded-lg border p-6 text-sm">
+									Invoice template is not available for this payment.
 								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Amount Applied</div>
-									<div className="font-medium">{formatCurrency(detail.amountApplied)}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Balance Due</div>
-									<div className="font-medium">{formatCurrency(detail.balanceDueAfter)}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Reference</div>
-									<div className="font-medium">{detail.referenceNo ?? "-"}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Bank / Provider</div>
-									<div className="font-medium">{detail.bankName ?? "-"}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Reconciliation</div>
-									<div className="font-medium">{detail.reconciliationStatus}</div>
-								</div>
-								<div>
-									<div className="text-muted-foreground text-xs">Payment Date</div>
-									<div className="font-medium">{formatDateTime(detail.createdAt)}</div>
-								</div>
-								<div className="md:col-span-2">
-									<div className="text-muted-foreground text-xs">Notes</div>
-									<div className="font-medium">{detail.notes ?? "-"}</div>
-								</div>
-							</div>
-						) : null}
+							)}
+						</div>
 						<DialogFooter>
 							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
 								Close
@@ -1021,9 +1188,21 @@ export default function PaymentsPage() {
 							</div>
 						</div>
 						<DialogFooter>
-							<Button type="button" variant="outline" onClick={() => setInvoiceFileId(null)}>
-								Close
-							</Button>
+							<div className="flex items-center gap-2">
+								{invoicePreview ? (
+									<Button
+										type="button"
+										variant="outline"
+										disabled={isExportingPdf}
+										onClick={() => exportInvoicePdf(invoicePreview)}
+									>
+										{isExportingPdf ? "Preparing PDF..." : "Export PDF"}
+									</Button>
+								) : null}
+								<Button type="button" variant="outline" onClick={() => setInvoiceFileId(null)}>
+									Close
+								</Button>
+							</div>
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>

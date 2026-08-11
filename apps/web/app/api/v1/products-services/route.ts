@@ -1,4 +1,4 @@
-import { type NextRequest, NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -40,10 +40,10 @@ const STATUS_FROM_DB: Record<string, string> = {
 }
 
 const STATUS_TO_DB: Record<string, string> = {
-	Active: "active",
-	Draft: "draft",
+	"Active": "active",
+	"Draft": "draft",
 	"For Review": "for_review",
-	Archived: "archived",
+	"Archived": "archived",
 }
 
 function parseCode(display: string): string {
@@ -61,15 +61,16 @@ function displayType(type: ItemType) {
 }
 
 function normalizeItemType(value: unknown): ItemType | null {
-	const type = String(value ?? "Product").trim().toLowerCase()
+	const type = String(value ?? "Product")
+		.trim()
+		.toLowerCase()
 	if (type === "product" || type === "service" || type === "fee") return type
 	return null
 }
 
 export async function GET() {
 	const session = await getSession()
-	if (!session)
-		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
+	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
 		const db = createDBClient()
@@ -111,8 +112,8 @@ export async function GET() {
 				ORDER BY p.created_at ASC
 			`),
 			db.execute(sql`
-				SELECT CONCAT(code, ' - ', name) AS display
-				FROM tax_configurations
+					SELECT id, code, name, tax_type AS "taxType", rate
+					FROM tax_configurations
 				WHERE company_id = ${company.id} AND is_active = true
 				ORDER BY code ASC
 			`),
@@ -161,12 +162,26 @@ export async function GET() {
 			cogsAccount: row.cogsAccount ?? "",
 		}))
 
-		const taxCodes = rows<{ display: string }>(taxRows).map(r => r.display)
+		const taxOptions = rows<{
+			id: number
+			code: string
+			name: string
+			taxType: string
+			rate: string
+		}>(taxRows).map(row => ({
+			id: String(row.id),
+			code: String(row.code),
+			name: String(row.name),
+			taxType: String(row.taxType),
+			rate: String(row.rate),
+		}))
+		const taxCodes = taxOptions.map(option => `${option.code} - ${option.name}`)
 		const accounts = rows<{ display: string }>(accountRows).map(r => r.display)
 
 		return NextResponse.json({
 			records,
 			taxCodes,
+			taxOptions,
 			accounts,
 			issuingScope: company.issuingScope,
 			allowedItemTypes: allowedTypesForScope(company.issuingScope).map(displayType),
@@ -186,8 +201,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
 	const session = await getSession()
-	if (!session)
-		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
+	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
 		const db = createDBClient()
@@ -375,9 +389,6 @@ export async function POST(request: NextRequest) {
 				{ status: 409 }
 			)
 		}
-		return NextResponse.json(
-			{ message: msg || "Unable to save item." },
-			{ status: 500 }
-		)
+		return NextResponse.json({ message: msg || "Unable to save item." }, { status: 500 })
 	}
 }

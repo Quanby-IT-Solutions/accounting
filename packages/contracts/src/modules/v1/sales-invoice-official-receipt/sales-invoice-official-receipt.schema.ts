@@ -28,6 +28,9 @@ export const PostingStatusSchema = z.enum(postingStatuses)
 export const salesTypes = ["cash", "credit"] as const
 export const SalesTypeSchema = z.enum(salesTypes)
 
+export const invoiceDocumentTypes = ["sales_invoice", "service_invoice"] as const
+export const InvoiceDocumentTypeSchema = z.enum(invoiceDocumentTypes)
+
 export const salesPaymentMethods = [
 	"cash",
 	"card",
@@ -58,6 +61,7 @@ export const SalesInvoiceLineSchema = z.object({
 	unitPrice: MoneyStringSchema,
 	discountAmount: MoneyStringSchema,
 	taxConfigId: z.number().int().positive().nullable(),
+	vatInclusive: z.boolean(),
 	vatAmount: MoneyStringSchema,
 	netAmount: MoneyStringSchema,
 	grossAmount: MoneyStringSchema,
@@ -71,6 +75,7 @@ export const CreateSalesInvoiceLineSchema = z.object({
 	unitPrice: MoneyStringSchema,
 	discountAmount: MoneyStringSchema.optional(),
 	taxConfigId: z.number().int().positive().optional(),
+	vatInclusive: z.boolean().default(true),
 })
 
 export const SalesPaymentSchema = z.object({
@@ -92,6 +97,7 @@ export const SalesInvoiceSchema = z.object({
 	receiptNo: z.string(),
 	invoiceNo: z.string().nullable(),
 	primaryDocumentNo: z.string(),
+	documentType: InvoiceDocumentTypeSchema,
 	documentLabel: z.string(),
 	transactionNo: z.string(),
 	transactionDate: DateStringSchema.nullable(),
@@ -100,6 +106,8 @@ export const SalesInvoiceSchema = z.object({
 	businessStyle: z.string().nullable(),
 	terms: z.string().nullable(),
 	oscaPwdIdNo: z.string().nullable(),
+	discountBeneficiaryName: z.string().nullable(),
+	discountBeneficiaryAddress: z.string().nullable(),
 	cardholderSignature: z.string().nullable(),
 	status: SalesInvoiceStatusSchema,
 	paymentStatus: PaymentStatusSchema,
@@ -149,10 +157,13 @@ export const CreateSalesInvoiceSchema = z.object({
 	cashierId: z.string().optional(),
 	transactionDate: DateStringSchema,
 	dueDate: DateStringSchema.optional(),
+	documentType: InvoiceDocumentTypeSchema.default("sales_invoice"),
 	salesType: SalesTypeSchema.default("cash"),
 	businessStyle: z.string().trim().max(160).optional(),
 	terms: z.string().trim().max(120).optional(),
 	oscaPwdIdNo: z.string().trim().max(120).optional(),
+	discountBeneficiaryName: z.string().trim().max(160).optional(),
+	discountBeneficiaryAddress: z.string().trim().max(300).optional(),
 	cardholderSignature: z.string().trim().max(200).optional(),
 	scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
 	withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
@@ -170,10 +181,13 @@ export const UpdateSalesInvoiceSchema = z.object({
 	cashierId: z.string().optional(),
 	transactionDate: DateStringSchema,
 	dueDate: DateStringSchema.optional(),
+	documentType: InvoiceDocumentTypeSchema.default("sales_invoice"),
 	salesType: SalesTypeSchema.default("cash"),
 	businessStyle: z.string().trim().max(160).optional(),
 	terms: z.string().trim().max(120).optional(),
 	oscaPwdIdNo: z.string().trim().max(120).optional(),
+	discountBeneficiaryName: z.string().trim().max(160).optional(),
+	discountBeneficiaryAddress: z.string().trim().max(300).optional(),
 	cardholderSignature: z.string().trim().max(200).optional(),
 	scPwdDiscount: NonNegativeMoneyStringSchema.default("0.00"),
 	withholdingTax: NonNegativeMoneyStringSchema.default("0.00"),
@@ -304,6 +318,8 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	businessStyle: z.string().nullable(),
 	terms: z.string().nullable(),
 	oscaPwdIdNo: z.string().nullable(),
+	discountBeneficiaryName: z.string().nullable(),
+	discountBeneficiaryAddress: z.string().nullable(),
 	cardholderSignature: z.string().nullable(),
 	lineItems: z.array(
 		z.object({

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { and, desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { documentSeries } from "@repo/db/schema"
@@ -76,12 +76,16 @@ export async function GET(request: NextRequest) {
 			.where(
 				and(
 					eq(documentSeries.companyId, companyId),
-					eq(documentSeries.documentType, documentType as SeriesDocType),
+					inArray(documentSeries.documentType, [documentType as SeriesDocType, "invoice"]),
 					eq(documentSeries.isPrimary, true),
 					sql`${documentSeries.status} IN ('active', 'exhausted')`
 				)
 			)
-			.orderBy(desc(documentSeries.isActive), desc(documentSeries.createdAt))
+			.orderBy(
+				desc(documentSeries.isActive),
+				sql`CASE WHEN ${documentSeries.documentType} = ${documentType} THEN 0 ELSE 1 END`,
+				desc(documentSeries.createdAt)
+			)
 			.limit(1)
 
 		if (!series) {

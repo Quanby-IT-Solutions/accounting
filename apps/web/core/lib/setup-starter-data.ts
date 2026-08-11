@@ -40,12 +40,12 @@ export async function ensureStarterSetupData(
 		)
 		VALUES (
 			${companyId},
-			'invoice'::series_doc_type,
-			'Invoice',
-			'INV',
-			5000001,
-			5000001,
-			5000500,
+			'sales_invoice'::series_doc_type,
+			'Sales Invoice',
+			'',
+			1,
+			1,
+			5000,
 			'ATP-QACCTG-2026-0001',
 			'PTU-2026-QACCTG-0001',
 			'2026-06-01',

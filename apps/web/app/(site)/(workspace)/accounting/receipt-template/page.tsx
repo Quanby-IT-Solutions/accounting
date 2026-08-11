@@ -388,8 +388,8 @@ export default function ReceiptTemplatePage() {
 
 	const templateBody = (
 		<>
-			<div className="grid gap-5 xl:grid-cols-[420px_minmax(0,1fr)]">
-				<Card className="border-border bg-card text-card-foreground shadow-sm">
+			<div className="grid gap-5 xl:grid-cols-[minmax(0,4fr)_minmax(0,3fr)]">
+				<Card className="border-border bg-card text-card-foreground min-w-0 shadow-sm">
 					<CardHeader className="bg-muted/35 border-border border-b pb-4">
 						<div className="flex items-start justify-between gap-3">
 							<div className="space-y-1">
@@ -686,7 +686,7 @@ export default function ReceiptTemplatePage() {
 					</CardFooter>
 				</Card>
 
-				<section className="border-border bg-muted/35 rounded-lg border p-4">
+				<section className="border-border bg-muted/35 min-w-0 rounded-lg border p-4">
 					<div className="mb-3 flex items-center justify-between gap-3">
 						<div>
 							<div className="text-sm font-semibold">Live Preview</div>
@@ -697,6 +697,7 @@ export default function ReceiptTemplatePage() {
 						</div>
 					</div>
 					<ReceiptDocument
+						className="qb-receipt-preview-fit w-full"
 						receipt={sampleReceiptForTitle(activeDocumentTitle, companyId, templateType)}
 						template={{ ...template, templateType, documentTitle: activeDocumentTitle }}
 					/>

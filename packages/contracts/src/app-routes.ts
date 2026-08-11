@@ -13,7 +13,7 @@ export const VISITABLE_APP_ROUTES = [
 	{ path: USER_MANAGEMENT_ROUTE, label: "User Management", category: "Setup" },
 	{ path: "/accounting/users-roles", label: "Users and Roles", category: "Setup" },
 	{ path: "/accounting/receipt-template", label: "Invoice Template", category: "Sales" },
-	{ path: "/accounting/sales-invoice", label: "Sales Invoice", category: "Sales" },
+	{ path: "/accounting/sales-invoice", label: "Invoice", category: "Sales" },
 	{
 		path: "/accounting/accounts-payable",
 		label: "Purchase Invoice",

@@ -105,6 +105,43 @@ const statusFilters = [
 	"voided",
 	"refunded",
 ] as const
+const invoiceTermsOptions = ["Cash", "COD", "7 Days", "15 Days", "30 Days", "60 Days"]
+const invoiceUnitOptions = ["unit", "pc", "pcs", "set", "hour", "day", "month", "service"]
+const invoiceDocumentTypeOptions = [
+	{
+		value: "sales_invoice",
+		label: "Sales Invoice",
+		description: "For goods and merchandise sales.",
+	},
+	{
+		value: "service_invoice",
+		label: "Service Invoice",
+		description: "For rendered services and professional fees.",
+	},
+] as const
+type InvoiceDocumentType = (typeof invoiceDocumentTypeOptions)[number]["value"]
+
+function invoiceDocumentLabel(documentType: InvoiceDocumentType) {
+	return documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice"
+}
+
+function taxTreatmentLabel(tax: TaxOption) {
+	if (tax.taxType === "vatable") return `VATable (${Number(tax.rate) * 100}% VAT)`
+	if (tax.taxType === "vat_exempt") return "VAT-Exempt"
+	if (tax.taxType === "zero_rated") return "Zero-Rated"
+	if (tax.taxType === "non_vat") return "Non-VAT"
+	return "Out of Scope"
+}
+
+function taxConfigIdForItem(item: ProductServiceOption | null | undefined, taxes: TaxOption[]) {
+	const code = item?.taxCode.split(" - ")[0]?.trim()
+	return taxes.find(tax => tax.code === code)?.id ?? ""
+}
+
+function formatInvoiceSeriesPreview(prefix: string, serial: number) {
+	void prefix
+	return String(serial).padStart(6, "0")
+}
 
 function lookupById<T extends { id: string }>(
 	records: T[],
@@ -149,6 +186,14 @@ type InvoiceFormState = {
 	businessStyle: string
 	transactionDate: string
 	dueDate: string
+	invoiceNo: string
+	documentType: InvoiceDocumentType
+	priceBasis: "inclusive" | "exclusive"
+	taxConfigId: string
+	discountEnabled: boolean
+	discountCardName: string
+	discountCardNumber: string
+	discountCardAddress: string
 	salesType: "cash" | "credit"
 	terms: string
 	oscaPwdIdNo: string
@@ -215,11 +260,27 @@ type ProductServiceOption = {
 	taxCode: string
 }
 
+type TaxOption = {
+	id: string
+	code: string
+	name: string
+	taxType: "vatable" | "vat_exempt" | "zero_rated" | "non_vat" | "out_of_scope"
+	rate: string
+}
+
+type InvoiceSeriesPreview = {
+	prefix: string
+	nextNo: number
+	startNo: number
+	endNo: number
+}
+
 type InvoiceSetupOptions = {
 	customers: CustomerOption[]
 	branches: BranchOption[]
 	terminals: TerminalOption[]
 	items: ProductServiceOption[]
+	taxes: TaxOption[]
 }
 
 const EMPTY_FORM: InvoiceFormState = {
@@ -233,6 +294,14 @@ const EMPTY_FORM: InvoiceFormState = {
 	businessStyle: "Software Services",
 	transactionDate: new Date().toISOString().slice(0, 10),
 	dueDate: "",
+	invoiceNo: "",
+	documentType: "sales_invoice",
+	priceBasis: "inclusive",
+	taxConfigId: "",
+	discountEnabled: false,
+	discountCardName: "",
+	discountCardNumber: "",
+	discountCardAddress: "",
 	salesType: "cash",
 	terms: "Cash",
 	oscaPwdIdNo: "",
@@ -324,8 +393,15 @@ async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
 		fetchRecords<Record<string, unknown>>("/api/v1/customers"),
 		fetchRecords<Record<string, unknown>>("/api/v1/branches"),
 		fetchRecords<Record<string, unknown>>("/api/v1/pos-terminals"),
-		fetchRecords<Record<string, unknown>>("/api/v1/products-services"),
-	]).then(([customerRows, branchRows, terminalRows, itemRows]) => {
+		fetch("/api/v1/products-services", { cache: "force-cache" }).then(async response => {
+			const data = (await response.json().catch(() => null)) as {
+				records?: Record<string, unknown>[]
+				taxOptions?: TaxOption[]
+			} | null
+			return { itemRows: data?.records ?? [], taxes: data?.taxOptions ?? [] }
+		}),
+	]).then(([customerRows, branchRows, terminalRows, itemData]) => {
+		const { itemRows, taxes } = itemData
 		const options: InvoiceSetupOptions = {
 			customers: customerRows
 				.filter(row => String(row.status ?? "") !== "Archived")
@@ -405,6 +481,7 @@ async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
 					taxCode: String(row.taxCode ?? ""),
 				}))
 				.filter(item => item.id && item.name),
+			taxes,
 		}
 		setupOptionsCache = options
 		return options
@@ -432,9 +509,20 @@ function formatDate(value: string | null) {
 	return value
 }
 
+function usableInvoiceNumber(value: string | null | undefined) {
+	const normalized = value?.trim() || ""
+	if (!normalized || /^draft-/i.test(normalized)) return ""
+	const legacyNumber = normalized.match(/^(?:INV-|(?:SI|SVI)-[^-]+-\d{4}-)(\d+)$/i)
+	return legacyNumber?.[1] ?? normalized
+}
+
 function invoiceNumber(invoice: SalesInvoiceRow) {
-	if (invoice.status === "draft") return "Pending assignment"
-	return invoice.primaryDocumentNo || invoice.invoiceNo || "Pending assignment"
+	return (
+		usableInvoiceNumber(invoice.primaryDocumentNo) ||
+		usableInvoiceNumber(invoice.invoiceNo) ||
+		usableInvoiceNumber(invoice.receiptNo) ||
+		"—"
+	)
 }
 
 function isQlegalPlatformFeeInvoice(invoice: SalesInvoiceRow) {
@@ -504,6 +592,17 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		businessStyle: invoice.businessStyle ?? "",
 		transactionDate: invoice.transactionDate ?? new Date().toISOString().slice(0, 10),
 		dueDate: invoice.dueDate ?? "",
+		invoiceNo:
+			usableInvoiceNumber(invoice.invoiceNo) ||
+			usableInvoiceNumber(invoice.primaryDocumentNo) ||
+			usableInvoiceNumber(invoice.receiptNo),
+		documentType: invoice.documentType === "service_invoice" ? "service_invoice" : "sales_invoice",
+		priceBasis: invoice.lineItems[0]?.vatInclusive === false ? "exclusive" : "inclusive",
+		taxConfigId: String(firstLine?.taxConfigId ?? ""),
+		discountEnabled: Boolean(invoice.oscaPwdIdNo),
+		discountCardName: invoice.discountBeneficiaryName ?? "",
+		discountCardNumber: invoice.oscaPwdIdNo ?? "",
+		discountCardAddress: invoice.discountBeneficiaryAddress ?? "",
 		salesType: invoice.salesType,
 		terms: invoice.terms ?? "",
 		oscaPwdIdNo: invoice.oscaPwdIdNo ?? "",
@@ -562,6 +661,7 @@ export default function SalesInvoicePage() {
 		branches: [],
 		terminals: [],
 		items: [],
+		taxes: [],
 	})
 	const [setupOptionsError, setSetupOptionsError] = useState<string | null>(null)
 	const [receiptTemplate, setReceiptTemplate] =
@@ -569,6 +669,8 @@ export default function SalesInvoicePage() {
 	const [documentTitle, setDocumentTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
 	)
+	const [companyName, setCompanyName] = useState("")
+	const [invoiceSeries, setInvoiceSeries] = useState<InvoiceSeriesPreview | null>(null)
 
 	useEffect(() => {
 		if (searchParams.get("ocr") === "1") {
@@ -698,17 +800,25 @@ export default function SalesInvoicePage() {
 						unitPrice:
 							Number(prev.unitPrice) > 0 ? prev.unitPrice : itemUnitPrice(firstItem, "100.00"),
 						lineItems: prev.lineItems.map((line, index) => {
-							if (options.items.some(item => item.id === line.productServiceId)) return line
+							const lineItem = options.items.find(item => item.id === line.productServiceId)
+							if (lineItem) {
+								return {
+									...line,
+									taxConfigId: line.taxConfigId || taxConfigIdForItem(lineItem, options.taxes),
+								}
+							}
 							if (index > 0 || !firstItem) return line
 							return {
 								...line,
 								productServiceId: firstItem.id,
 								productServiceName: firstItem.name,
 								description: line.description || firstItem.description || firstItem.name,
+								taxConfigId: taxConfigIdForItem(firstItem, options.taxes),
 								unitPrice:
 									Number(line.unitPrice) > 0 ? line.unitPrice : itemUnitPrice(firstItem, "100.00"),
 							}
 						}),
+						taxConfigId: prev.taxConfigId || taxConfigIdForItem(firstItem, options.taxes),
 					}
 				})
 			})
@@ -726,6 +836,7 @@ export default function SalesInvoicePage() {
 
 	useEffect(() => {
 		if (!templateQuery.data) return
+		setCompanyName(templateQuery.data.sellerRegisteredName)
 		setReceiptTemplate({
 			templateType: templateQuery.data.templateType,
 			brandName: templateQuery.data.brandName,
@@ -747,10 +858,16 @@ export default function SalesInvoicePage() {
 		let cancelled = false
 		fetch("/api/setup/issuing-scope", { cache: "no-store" })
 			.then(response => (response.ok ? response.json() : null))
-			.then((data: { documentTitle?: string; issuingScope?: string } | null) => {
-				if (!cancelled)
-					setDocumentTitle(data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope))
-			})
+			.then(
+				(
+					data: { companyId?: string | null; documentTitle?: string; issuingScope?: string } | null
+				) => {
+					if (!cancelled) {
+						setDocumentTitle(data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope))
+						if (data?.companyId) setFormState(prev => ({ ...prev, companyId: data.companyId! }))
+					}
+				}
+			)
 			.catch(() => {
 				if (!cancelled) setDocumentTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
 			})
@@ -758,6 +875,49 @@ export default function SalesInvoicePage() {
 			cancelled = true
 		}
 	}, [])
+
+	useEffect(() => {
+		fetch("/api/setup/module-records?module=company-profile", { cache: "no-store" })
+			.then(response => (response.ok ? response.json() : null))
+			.then((data: { records?: Array<{ legalName?: string; tradeName?: string }> } | null) => {
+				const profile = data?.records?.[0]
+				const name = profile?.legalName || profile?.tradeName
+				if (name) setCompanyName(name)
+			})
+			.catch(() => undefined)
+	}, [])
+
+	useEffect(() => {
+		let cancelled = false
+		const documentType = formState.documentType
+		fetch(`/api/setup/document-series/resolve?documentType=${documentType}`, { cache: "no-store" })
+			.then(response => (response.ok ? response.json() : null))
+			.then((data: { series?: Partial<InvoiceSeriesPreview> } | null) => {
+				if (cancelled) return
+				const series = data?.series
+				if (
+					typeof series?.prefix === "string" &&
+					typeof series.nextNo === "number" &&
+					typeof series.startNo === "number" &&
+					typeof series.endNo === "number"
+				) {
+					setInvoiceSeries({
+						prefix: series.prefix,
+						nextNo: series.nextNo,
+						startNo: series.startNo,
+						endNo: series.endNo,
+					})
+				} else {
+					setInvoiceSeries(null)
+				}
+			})
+			.catch(() => {
+				if (!cancelled) setInvoiceSeries(null)
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [formState.documentType])
 
 	useEffect(() => {
 		const first = invoicesQuery.data?.[0]
@@ -850,7 +1010,7 @@ export default function SalesInvoicePage() {
 	const selectedPreview =
 		previewData && detailId
 			? ({
-					documentNo: previewData.receiptNo || previewData.invoiceNo || "Pending assignment",
+					documentNo: previewData.receiptNo || previewData.invoiceNo || "—",
 					documentLabel: previewData.documentLabel || documentTitle.toUpperCase(),
 					companyId: previewData.taxpayerName,
 					sellerRegisteredName: previewData.taxpayerName,
@@ -879,6 +1039,11 @@ export default function SalesInvoicePage() {
 					cardholderSignature: previewData.cardholderSignature ?? "",
 					transactionDate: previewData.transactionDate ?? "",
 					salesType: parseMoney(previewData.summary.balanceDue) > 0 ? "credit" : "cash",
+					paymentRecorded: previewData.payments?.length > 0,
+					amountPaid: Math.max(
+						parseMoney(previewData.summary.grandTotal) - parseMoney(previewData.summary.balanceDue),
+						0
+					),
 					lineItems: previewData.lineItems.map(line => ({
 						unit: line.unit,
 						description: line.description,
@@ -938,11 +1103,15 @@ export default function SalesInvoicePage() {
 	const branchTerminals = setupOptions.terminals.filter(
 		terminal => !formState.branchId || terminal.branchId === formState.branchId
 	)
-	const editorTotals = calculateInvoiceEditorTotals(formState.lineItems, {
-		scPwdDiscount: formState.scPwdDiscount,
-		withholdingTax: formState.withholdingTax,
-		additionalVat: formState.additionalVat,
-	})
+	const editorTotals = calculateInvoiceEditorTotals(
+		formState.lineItems,
+		{
+			scPwdDiscount: formState.scPwdDiscount,
+			withholdingTax: formState.withholdingTax,
+			additionalVat: formState.additionalVat,
+		},
+		setupOptions.taxes
+	)
 	const quantityValue = Math.max(parseMoney(firstEditorLine.quantity), 0)
 	const unitPriceValue = Math.max(parseMoney(firstEditorLine.unitPrice), 0)
 	const grossPreviewAmount = parseMoney(editorTotals.grossAmount)
@@ -950,25 +1119,29 @@ export default function SalesInvoicePage() {
 	const netPreviewAmount = parseMoney(editorTotals.totalSalesVatInclusive)
 	const outputVatPreviewAmount = parseMoney(editorTotals.vatAmount)
 	const vatablePreviewAmount = parseMoney(editorTotals.vatableSales)
+	const previewSeriesPrefix = invoiceSeries?.prefix ?? null
+	const previewSeriesNextNo = invoiceSeries?.nextNo ?? null
+	const previewSeriesStartNo = invoiceSeries?.startNo ?? null
+	const previewSeriesEndNo = invoiceSeries?.endNo ?? null
 	const invoiceSeriesPreview =
-		selectedTerminal?.seriesPrefix && selectedTerminal.seriesNextNo
-			? `${selectedTerminal.seriesPrefix}-${new Date().getFullYear()}-${String(
-					selectedTerminal.seriesNextNo
-				).padStart(6, "0")}`
-			: "Pending assignment"
+		previewSeriesPrefix !== null &&
+		previewSeriesPrefix !== undefined &&
+		previewSeriesNextNo !== null &&
+		previewSeriesNextNo !== undefined
+			? formatInvoiceSeriesPreview(previewSeriesPrefix, previewSeriesNextNo)
+			: "—"
 	const approvedSeriesPreview =
-		selectedTerminal?.seriesPrefix && selectedTerminal.seriesStartNo && selectedTerminal.seriesEndNo
-			? `${selectedTerminal.seriesPrefix}-${String(selectedTerminal.seriesStartNo).padStart(
-					6,
-					"0"
-				)} to ${selectedTerminal.seriesPrefix}-${String(selectedTerminal.seriesEndNo).padStart(
-					6,
-					"0"
-				)}`
+		previewSeriesPrefix !== null &&
+		previewSeriesPrefix !== undefined &&
+		previewSeriesStartNo !== null &&
+		previewSeriesStartNo !== undefined &&
+		previewSeriesEndNo !== null &&
+		previewSeriesEndNo !== undefined
+			? `${formatInvoiceSeriesPreview(previewSeriesPrefix, previewSeriesStartNo)} to ${formatInvoiceSeriesPreview(previewSeriesPrefix, previewSeriesEndNo)}`
 			: "-"
 	const draftReceiptPreview: ReceiptPreviewData = {
-		documentNo: formMode === "edit" ? invoiceSeriesPreview : "Draft - Pending",
-		documentLabel: documentTitle.toUpperCase(),
+		documentNo: formState.invoiceNo || invoiceSeriesPreview,
+		documentLabel: invoiceDocumentLabel(formState.documentType).toUpperCase(),
 		companyId: formState.companyId,
 		sellerRegisteredName: receiptTemplate.sellerRegisteredName,
 		sellerTradeName: receiptTemplate.brandName,
@@ -997,6 +1170,8 @@ export default function SalesInvoicePage() {
 		transactionDate: formState.transactionDate,
 		dueDate: formState.dueDate,
 		salesType: formState.salesType,
+		paymentRecorded: false,
+		amountPaid: 0,
 		lineItems: formState.lineItems.map(line => ({
 			unit: line.unit,
 			description: line.description,
@@ -1063,6 +1238,7 @@ export default function SalesInvoicePage() {
 					unitPrice: itemUnitPrice(firstItem, "100.00"),
 				}),
 			],
+			taxConfigId: taxConfigIdForItem(firstItem, setupOptions.taxes),
 			quantity: "1",
 			unitPrice: itemUnitPrice(firstItem, "100.00"),
 			discountAmount: "0.00",
@@ -1093,6 +1269,8 @@ export default function SalesInvoicePage() {
 					quantity: line.quantity,
 					unitPrice: line.unitPrice,
 					discountAmount: line.discountAmount,
+					taxConfigId: String(line.taxConfigId ?? ""),
+					vatInclusive: line.vatInclusive ?? true,
 				})
 			}),
 			customerName: customer?.name || "",
@@ -1122,6 +1300,58 @@ export default function SalesInvoicePage() {
 					branchId: terminal?.branchId ?? prev.branchId,
 				}
 			}
+			if (key === "salesType") {
+				return {
+					...prev,
+					salesType: value === "credit" ? "credit" : "cash",
+					dueDate: value === "credit" ? prev.dueDate : "",
+				}
+			}
+			if (key === "documentType") {
+				return {
+					...prev,
+					documentType: value === "service_invoice" ? "service_invoice" : "sales_invoice",
+				}
+			}
+			if (key === "priceBasis") {
+				const nextBasis = value === "exclusive" ? "exclusive" : "inclusive"
+				return {
+					...prev,
+					priceBasis: nextBasis,
+					lineItems: prev.lineItems.map(line => ({
+						...line,
+						vatInclusive: nextBasis === "inclusive",
+					})),
+				}
+			}
+			if (key === "taxConfigId") {
+				return {
+					...prev,
+					taxConfigId: value,
+					lineItems: prev.lineItems.map(line => ({ ...line, taxConfigId: value })),
+				}
+			}
+			if (key === "oscaPwdIdNo") {
+				const hasPwdId = value.trim().length > 0
+				const pwdTax = setupOptions.taxes.find(tax => tax.taxType === "vat_exempt")
+				const lineItems = prev.lineItems.map(line => {
+					const gross = Math.max(parseMoney(line.quantity) * parseMoney(line.unitPrice), 0)
+					return {
+						...line,
+						discountAmount: hasPwdId ? (gross * 0.2).toFixed(2) : "0.00",
+						taxConfigId: hasPwdId && pwdTax ? pwdTax.id : prev.taxConfigId || line.taxConfigId,
+					}
+				})
+				return {
+					...prev,
+					oscaPwdIdNo: value,
+					taxConfigId: hasPwdId ? (pwdTax?.id ?? prev.taxConfigId) : prev.taxConfigId,
+					lineItems,
+					scPwdDiscount: hasPwdId
+						? lineItems.reduce((sum, line) => sum + parseMoney(line.discountAmount), 0).toFixed(2)
+						: "0.00",
+				}
+			}
 			if (key === "productServiceId") {
 				const item = setupOptions.items.find(option => option.id === value)
 				return {
@@ -1146,38 +1376,48 @@ export default function SalesInvoicePage() {
 		})
 	}
 
-	function updateCustomerRecord(value: string) {
-		const normalizedValue = normalizeLookup(value)
-		const customer = setupOptions.customers.find(option =>
-			[option.id, option.customerNo, option.name].some(
-				candidate => normalizeLookup(candidate) === normalizedValue
-			)
-		)
-		setFormState(prev => ({
-			...prev,
-			customerId: customer?.id || "",
-			customerName: customer?.name || value,
-			customerTin: customer?.tin || prev.customerTin,
-			customerAddress: customer?.address || prev.customerAddress,
-		}))
-	}
-
-	function updateLine(lineId: string, key: keyof SalesInvoiceEditorLine, value: string) {
-		setFormState(current => ({
-			...current,
-			lineItems: current.lineItems.map(line => {
+	function updateLine(lineId: string, key: keyof SalesInvoiceEditorLine, value: string | boolean) {
+		setFormState(current => {
+			const lineItems = current.lineItems.map(line => {
 				if (line.id !== lineId) return line
-				if (key !== "productServiceId") return { ...line, [key]: value }
-				const item = setupOptions.items.find(option => option.id === value)
-				return {
-					...line,
-					productServiceId: value,
-					productServiceName: item?.name || line.productServiceName,
-					description: item?.description || item?.name || line.description,
-					unitPrice: itemUnitPrice(item, line.unitPrice),
+				if (key === "vatInclusive") {
+					return { ...line, vatInclusive: value === true || value === "true" }
 				}
-			}),
-		}))
+
+				let nextLine: SalesInvoiceEditorLine
+				if (key !== "productServiceId") {
+					nextLine = { ...line, [key]: String(value) }
+				} else {
+					const nextProductServiceId = String(value)
+					const item = setupOptions.items.find(option => option.id === nextProductServiceId)
+					nextLine = {
+						...line,
+						productServiceId: nextProductServiceId,
+						productServiceName: item?.name || line.productServiceName,
+						description: item?.description || item?.name || line.description,
+						taxConfigId: current.taxConfigId || taxConfigIdForItem(item, setupOptions.taxes),
+						unitPrice: itemUnitPrice(item, line.unitPrice),
+					}
+				}
+
+				if (
+					current.discountEnabled &&
+					(key === "quantity" || key === "unitPrice" || key === "productServiceId")
+				) {
+					const gross = Math.max(parseMoney(nextLine.quantity) * parseMoney(nextLine.unitPrice), 0)
+					nextLine.discountAmount = (gross * 0.2).toFixed(2)
+				}
+				return nextLine
+			})
+
+			return {
+				...current,
+				lineItems,
+				scPwdDiscount: current.discountEnabled
+					? lineItems.reduce((sum, line) => sum + parseMoney(line.discountAmount), 0).toFixed(2)
+					: current.scPwdDiscount,
+			}
+		})
 	}
 
 	function addLine() {
@@ -1191,6 +1431,7 @@ export default function SalesInvoicePage() {
 					productServiceName: firstItem?.name || "",
 					description: firstItem?.description || firstItem?.name || "",
 					unitPrice: itemUnitPrice(firstItem, "0.00"),
+					taxConfigId: current.taxConfigId || taxConfigIdForItem(firstItem, setupOptions.taxes),
 				}),
 			],
 		}))
@@ -1253,6 +1494,12 @@ export default function SalesInvoicePage() {
 		if (!formState.transactionDate) throw new Error("Invoice date is required.")
 		if (!formState.customerName.trim()) throw new Error("Registered name is required.")
 		if (!formState.lineItems.length) throw new Error("At least one line item is required.")
+		if (formState.discountEnabled) {
+			if (!formState.discountCardName.trim()) throw new Error("PWD cardholder name is required.")
+			if (!formState.discountCardNumber.trim()) throw new Error("PWD card number is required.")
+			if (!formState.discountCardAddress.trim())
+				throw new Error("PWD cardholder address is required.")
+		}
 		const fallbackProductId = setupOptions.items[0]?.id || formState.productServiceId
 		const lineItems = formState.lineItems.map((line, index) => {
 			const productServiceId = toPositiveNumber(
@@ -1272,6 +1519,12 @@ export default function SalesInvoicePage() {
 				quantity: line.quantity,
 				unitPrice: line.unitPrice,
 				discountAmount: line.discountAmount || "0.00",
+				taxConfigId: formState.taxConfigId
+					? Number(formState.taxConfigId)
+					: line.taxConfigId
+						? Number(line.taxConfigId)
+						: undefined,
+				vatInclusive: formState.priceBasis === "inclusive",
 			}
 		})
 		const manualNotes = [
@@ -1291,11 +1544,20 @@ export default function SalesInvoicePage() {
 			terminalId,
 			customerId,
 			transactionDate: formState.transactionDate,
-			dueDate: formState.dueDate || undefined,
+			dueDate: formState.salesType === "credit" ? formState.dueDate || undefined : undefined,
+			documentType: formState.documentType,
 			salesType: formState.salesType,
 			businessStyle: formState.businessStyle.trim() || undefined,
 			terms: formState.terms.trim() || undefined,
-			oscaPwdIdNo: formState.oscaPwdIdNo.trim() || undefined,
+			oscaPwdIdNo: formState.discountEnabled
+				? formState.discountCardNumber.trim() || undefined
+				: undefined,
+			discountBeneficiaryName: formState.discountEnabled
+				? formState.discountCardName.trim() || undefined
+				: undefined,
+			discountBeneficiaryAddress: formState.discountEnabled
+				? formState.discountCardAddress.trim() || undefined
+				: undefined,
 			cardholderSignature: formState.cardholderSignature.trim() || undefined,
 			scPwdDiscount: formState.scPwdDiscount || "0.00",
 			withholdingTax: formState.withholdingTax || "0.00",
@@ -1379,12 +1641,7 @@ export default function SalesInvoicePage() {
 		const unitPrice = parseMoney(firstLine?.unitPrice ?? invoice.netAmount)
 
 		return {
-			documentNo:
-				invoice.primaryDocumentNo ||
-				invoice.invoiceNo ||
-				invoice.receiptNo ||
-				invoice.transactionNo ||
-				"Pending assignment",
+			documentNo: invoiceNumber(invoice),
 			documentLabel: invoice.documentLabel ?? documentTitle.toUpperCase(),
 			companyId: invoice.companyId,
 			branchId: String(invoice.branchId),
@@ -1400,6 +1657,8 @@ export default function SalesInvoicePage() {
 			cardholderSignature: invoice.cardholderSignature ?? "",
 			transactionDate: invoice.transactionDate ?? "",
 			salesType: invoice.salesType,
+			paymentRecorded: parseMoney(invoice.amountPaid) > 0 || invoice.payments.length > 0,
+			amountPaid: parseMoney(invoice.amountPaid),
 			lineItems: invoice.lineItems.map(line => ({
 				unit: line.unit,
 				description: line.description,
@@ -1506,7 +1765,7 @@ export default function SalesInvoicePage() {
 				</div>
 
 				<div className="bg-card rounded-lg border">
-					<div className="border-b p-4">
+					<div className="p-4 pb-5">
 						<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
 							<div>
 								<div className="text-sm font-semibold">{documentTitle} Records</div>
@@ -1585,11 +1844,15 @@ export default function SalesInvoicePage() {
 						<div className="text-destructive border-b px-4 py-3 text-sm">{actionError}</div>
 					) : null}
 
-					<Table>
-						<TableHeader>
-							<TableRow>
+					<Table
+						containerClassName="rounded-none border-0 border-t-0 shadow-none"
+						className="min-w-[860px]"
+					>
+						<TableHeader className="bg-muted/40">
+							<TableRow className="hover:bg-transparent">
 								<TableHead>{documentTitle} No.</TableHead>
 								<TableHead>{documentTitle} Date</TableHead>
+								<TableHead>Type</TableHead>
 								<TableHead>Customer</TableHead>
 								<TableHead className="text-right">Net</TableHead>
 								<TableHead className="text-right">Balance</TableHead>
@@ -1607,6 +1870,9 @@ export default function SalesInvoicePage() {
 											</TableCell>
 											<TableCell>
 												<Skeleton className="h-4 w-24" />
+											</TableCell>
+											<TableCell>
+												<Skeleton className="h-6 w-28 rounded-full" />
 											</TableCell>
 											<TableCell>
 												<Skeleton className="h-4 w-28" />
@@ -1651,6 +1917,14 @@ export default function SalesInvoicePage() {
 													</div>
 												</TableCell>
 												<TableCell>{formatDate(invoice.transactionDate)}</TableCell>
+												<TableCell>
+													<Badge variant="outline">
+														{invoice.documentLabel ??
+															(invoice.documentType === "service_invoice"
+																? "Service Invoice"
+																: "Sales Invoice")}
+													</Badge>
+												</TableCell>
 												<TableCell>
 													{lookupById(setupOptions.customers, invoice.customerId)?.name ??
 														`Customer #${invoice.customerId ?? "-"}`}
@@ -1753,8 +2027,8 @@ export default function SalesInvoicePage() {
 							</DialogTitle>
 							<DialogDescription>
 								{formMode === "edit"
-									? `${documentTitle} number assignment happens only when the draft is posted.`
-									: `${documentTitle} will be posted immediately and assigned an official number.`}
+									? "The invoice number is assigned automatically from the configured document series."
+									: "The invoice number is assigned automatically from the configured document series."}
 							</DialogDescription>
 						</DialogHeader>
 
@@ -1764,16 +2038,70 @@ export default function SalesInvoicePage() {
 									<section className="space-y-4 rounded-md border p-4">
 										<div className="flex items-center justify-between gap-3">
 											<div className="text-sm font-semibold">Primary Invoice</div>
-											<Badge variant="outline">Invoice No. pending</Badge>
+											<div className="text-muted-foreground text-xs font-medium">
+												Automatic number
+											</div>
 										</div>
 										<div className="grid gap-4 md:grid-cols-2">
+											<div className="min-w-0 space-y-2 md:col-span-2">
+												<Label htmlFor="invoice-number">Invoice No.</Label>
+												<Input
+													id="invoice-number"
+													value={formState.invoiceNo || invoiceSeriesPreview}
+													disabled
+													aria-readonly="true"
+													className="bg-muted/50 font-medium"
+												/>
+												<p className="text-muted-foreground text-xs">
+													Generated automatically; editing is not allowed.
+												</p>
+											</div>
+											<div className="min-w-0 space-y-2 md:col-span-2">
+												<Label htmlFor="invoice-document-type">Invoice Type</Label>
+												<Select
+													value={formState.documentType}
+													onValueChange={value =>
+														updateForm("documentType", value ?? "sales_invoice")
+													}
+												>
+													<SelectTrigger id="invoice-document-type" className="h-10 w-full">
+														<SelectValue placeholder="Choose invoice type">
+															{value =>
+																invoiceDocumentTypeOptions.find(option => option.value === value)
+																	?.label ?? "Choose invoice type"
+															}
+														</SelectValue>
+													</SelectTrigger>
+													<SelectContent>
+														{invoiceDocumentTypeOptions.map(option => (
+															<SelectItem key={option.value} value={option.value}>
+																<div className="flex flex-col items-start gap-0.5">
+																	<span>{option.label}</span>
+																	<span className="text-muted-foreground text-xs">
+																		{option.description}
+																	</span>
+																</div>
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+												<p className="text-muted-foreground text-xs">
+													This prints as the prominent invoice heading and determines the document
+													series.
+												</p>
+											</div>
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-company">Company</Label>
 												<Input
 													id="invoice-company"
-													value={formState.companyId}
-													onChange={event => updateForm("companyId", event.target.value)}
+													value={companyName || "Loading company profile…"}
+													readOnly
+													disabled
+													aria-describedby="invoice-company-help"
 												/>
+												<p id="invoice-company-help" className="text-muted-foreground text-xs">
+													Locked to your company profile.
+												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-date">Date</Label>
@@ -1784,15 +2112,7 @@ export default function SalesInvoicePage() {
 													onChange={event => updateForm("transactionDate", event.target.value)}
 												/>
 											</div>
-											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-due-date">Due Date</Label>
-												<Input
-													id="invoice-due-date"
-													type="date"
-													value={formState.dueDate}
-													onChange={event => updateForm("dueDate", event.target.value)}
-												/>
-											</div>
+
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-sales-type">Sales Type</Label>
 												<Select
@@ -1812,6 +2132,80 @@ export default function SalesInvoicePage() {
 													</SelectContent>
 												</Select>
 											</div>
+											<div className="min-w-0 space-y-2">
+												<Label htmlFor="invoice-price-basis">Price Basis</Label>
+												<Select
+													value={formState.priceBasis}
+													onValueChange={value => updateForm("priceBasis", value ?? "inclusive")}
+												>
+													<SelectTrigger id="invoice-price-basis" className="h-9 w-full">
+														<SelectValue>
+															{value => (value === "exclusive" ? "VAT Exclusive" : "VAT Inclusive")}
+														</SelectValue>
+													</SelectTrigger>
+													<SelectContent>
+														<SelectItem value="inclusive">VAT Inclusive</SelectItem>
+														<SelectItem value="exclusive">VAT Exclusive</SelectItem>
+													</SelectContent>
+												</Select>
+												<p className="text-muted-foreground text-xs">
+													Applies to every line in this invoice.
+												</p>
+											</div>
+											<div className="min-w-0 space-y-2">
+												<Label htmlFor="invoice-tax-treatment">Tax Treatment</Label>
+												<Select
+													value={
+														formState.taxConfigId ||
+														firstEditorLine.taxConfigId ||
+														setupOptions.taxes[0]?.id ||
+														""
+													}
+													onValueChange={value => updateForm("taxConfigId", value ?? "")}
+												>
+													<SelectTrigger id="invoice-tax-treatment" className="h-9 w-full">
+														<SelectValue placeholder="Select tax treatment">
+															{value =>
+																taxTreatmentLabel(
+																	setupOptions.taxes.find(tax => tax.id === value) ?? {
+																		id: value,
+																		code: "",
+																		name: "Select tax treatment",
+																		taxType: "vatable",
+																		rate: "0.12",
+																	}
+																)
+															}
+														</SelectValue>
+													</SelectTrigger>
+													<SelectContent>
+														{setupOptions.taxes.map(tax => (
+															<SelectItem key={tax.id} value={tax.id}>
+																{taxTreatmentLabel(tax)}
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+												<p className="text-muted-foreground text-xs">
+													Applies consistently to every line in this invoice.
+												</p>
+											</div>
+											<div className="min-w-0 space-y-2">
+												<Label htmlFor="invoice-due-date">Due Date</Label>
+												<Input
+													id="invoice-due-date"
+													type="date"
+													value={formState.dueDate}
+													disabled={formState.salesType === "cash"}
+													aria-describedby="invoice-due-date-help"
+													onChange={event => updateForm("dueDate", event.target.value)}
+												/>
+												<p id="invoice-due-date-help" className="text-muted-foreground text-xs">
+													{formState.salesType === "cash"
+														? "Not needed for cash sales."
+														: "Required when the customer will pay later."}
+												</p>
+											</div>
 										</div>
 									</section>
 
@@ -1819,25 +2213,7 @@ export default function SalesInvoicePage() {
 										<div className="text-sm font-semibold">Customer Information</div>
 										<div className="grid gap-4 md:grid-cols-2">
 											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-customer-record">Customer Record</Label>
-												<Input
-													id="invoice-customer-record"
-													list="invoice-customer-options"
-													value={formState.customerName}
-													onChange={event => updateCustomerRecord(event.target.value)}
-													placeholder="Select or enter a customer"
-													autoComplete="off"
-												/>
-												<datalist id="invoice-customer-options">
-													{setupOptions.customers.map(customer => (
-														<option key={customer.id} value={customer.name}>
-															{customer.customerNo}
-														</option>
-													))}
-												</datalist>
-											</div>
-											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-customer-name">Sold To</Label>
+												<Label htmlFor="invoice-customer-name">Registered Name</Label>
 												<Input
 													id="invoice-customer-name"
 													value={formState.customerName}
@@ -1855,7 +2231,7 @@ export default function SalesInvoicePage() {
 												/>
 											</div>
 											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-customer-address">Address</Label>
+												<Label htmlFor="invoice-customer-address">Business Address</Label>
 												<Input
 													id="invoice-customer-address"
 													value={formState.customerAddress}
@@ -1863,65 +2239,137 @@ export default function SalesInvoicePage() {
 													placeholder="Customer business address"
 												/>
 											</div>
-											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-business-style">Business Style</Label>
-												<Input
-													id="invoice-business-style"
-													value={formState.businessStyle}
-													onChange={event => updateForm("businessStyle", event.target.value)}
-													placeholder="Business style"
-												/>
-											</div>
-											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-terms">Terms</Label>
-												<Input
-													id="invoice-terms"
-													value={formState.terms}
-													onChange={event => updateForm("terms", event.target.value)}
-													placeholder="Cash, COD, or number of days"
-												/>
-											</div>
-											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-osca-pwd-id">OSCA/PWD ID No.</Label>
-												<Input
-													id="invoice-osca-pwd-id"
-													value={formState.oscaPwdIdNo}
-													onChange={event => updateForm("oscaPwdIdNo", event.target.value)}
-													placeholder="OSCA or PWD identification number"
-												/>
-											</div>
-											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-cardholder-signature">
-													Cardholder&apos;s Signature
-												</Label>
-												<Input
-													id="invoice-cardholder-signature"
-													value={formState.cardholderSignature}
-													onChange={event => updateForm("cardholderSignature", event.target.value)}
-													placeholder="Printed cardholder name or signature reference"
-												/>
+										</div>
+									</section>
+
+									<section className="space-y-3 rounded-md border p-4">
+										<div className="flex items-start gap-3">
+											<input
+												type="checkbox"
+												id="invoice-discount-enabled"
+												checked={formState.discountEnabled}
+												aria-describedby="invoice-discount-help"
+												onChange={event => {
+													const enabled = event.target.checked
+													setFormState(prev => {
+														const pwdTax = setupOptions.taxes.find(
+															tax => tax.taxType === "vat_exempt"
+														)
+														const lineItems = prev.lineItems.map(line => {
+															const gross = Math.max(
+																parseMoney(line.quantity) * parseMoney(line.unitPrice),
+																0
+															)
+															return {
+																...line,
+																discountAmount: enabled ? (gross * 0.2).toFixed(2) : "0.00",
+																taxConfigId: enabled
+																	? (pwdTax?.id ?? line.taxConfigId)
+																	: prev.taxConfigId || line.taxConfigId,
+															}
+														})
+														return {
+															...prev,
+															discountEnabled: enabled,
+															taxConfigId: enabled
+																? (pwdTax?.id ?? prev.taxConfigId)
+																: prev.taxConfigId,
+															lineItems,
+															oscaPwdIdNo: enabled ? prev.discountCardNumber : "",
+															scPwdDiscount: enabled
+																? lineItems
+																		.reduce((sum, line) => sum + parseMoney(line.discountAmount), 0)
+																		.toFixed(2)
+																: "0.00",
+															...(enabled
+																? {}
+																: {
+																		discountCardName: "",
+																		discountCardNumber: "",
+																		discountCardAddress: "",
+																	}),
+														}
+													})
+												}}
+												className="mt-1 size-4"
+											/>
+											<div>
+												<Label htmlFor="invoice-discount-enabled">Apply PWD Discount</Label>
+												<p id="invoice-discount-help" className="text-muted-foreground text-xs">
+													Requires verified PWD card details. Applies 20% discount and VAT
+													exemption.
+												</p>
 											</div>
 										</div>
+										{formState.discountEnabled ? (
+											<div className="grid gap-4 border-t pt-3 md:grid-cols-2">
+												<div className="min-w-0 space-y-2">
+													<Label htmlFor="invoice-discount-card-name">PWD Cardholder Name</Label>
+													<Input
+														id="invoice-discount-card-name"
+														required
+														aria-required="true"
+														value={formState.discountCardName}
+														onChange={event => updateForm("discountCardName", event.target.value)}
+														placeholder="Full name on PWD card"
+													/>
+												</div>
+												<div className="min-w-0 space-y-2">
+													<Label htmlFor="invoice-discount-card-number">PWD Card Number</Label>
+													<Input
+														id="invoice-discount-card-number"
+														required
+														aria-required="true"
+														value={formState.discountCardNumber}
+														onChange={event => {
+															updateForm("discountCardNumber", event.target.value)
+															updateForm("oscaPwdIdNo", event.target.value)
+														}}
+														placeholder="PWD ID/card number"
+													/>
+												</div>
+												<div className="min-w-0 space-y-2 md:col-span-2">
+													<Label htmlFor="invoice-discount-card-address">
+														PWD Cardholder Address
+													</Label>
+													<Input
+														id="invoice-discount-card-address"
+														required
+														aria-required="true"
+														value={formState.discountCardAddress}
+														onChange={event =>
+															updateForm("discountCardAddress", event.target.value)
+														}
+														placeholder="Address on verification record"
+													/>
+												</div>
+											</div>
+										) : null}
 									</section>
 
 									<section className="space-y-4 rounded-md border p-4">
 										<div className="flex flex-wrap items-center justify-between gap-3">
-											<div className="text-sm font-semibold">Articles</div>
+											<div className="text-sm font-semibold">
+												{formState.documentType === "service_invoice"
+													? "Nature of Service"
+													: "Item Description"}
+											</div>
 											<Button type="button" variant="outline" size="sm" onClick={addLine}>
 												<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
 												Add line item
 											</Button>
 										</div>
-										<div
-											className="overflow-x-auto rounded-md border"
-											data-testid="sales-invoice-editor-table"
-										>
-											<Table className="min-w-[720px]">
-												<TableHeader>
-													<TableRow className="bg-muted/60">
+										<div className="rounded-md border" data-testid="sales-invoice-editor-table">
+											<Table className="block w-full">
+												<TableHeader className="hidden">
+													<TableRow>
 														<TableHead className="w-24">Qty</TableHead>
 														<TableHead className="w-28">Unit</TableHead>
-														<TableHead>Articles</TableHead>
+														<TableHead>
+															{formState.documentType === "service_invoice"
+																? "Nature of Service"
+																: "Item Description"}
+														</TableHead>
 														<TableHead className="w-36 text-right">Unit Price</TableHead>
 														<TableHead className="w-36 text-right">Amount</TableHead>
 														<TableHead className="w-12">
@@ -1929,16 +2377,30 @@ export default function SalesInvoicePage() {
 														</TableHead>
 													</TableRow>
 												</TableHeader>
-												<TableBody>
+												<TableBody className="block">
 													{formState.lineItems.map((line, index) => {
-														const lineAmount = Math.max(
+														const taxableLineAmount = Math.max(
 															parseMoney(line.quantity) * parseMoney(line.unitPrice) -
 																parseMoney(line.discountAmount),
 															0
 														)
+														const lineTax = setupOptions.taxes.find(
+															tax => tax.id === line.taxConfigId
+														)
+														const lineAmount =
+															formState.priceBasis === "exclusive" && lineTax?.taxType === "vatable"
+																? taxableLineAmount * (1 + parseMoney(lineTax.rate))
+																: taxableLineAmount
 														return (
-															<TableRow key={line.id} data-testid="sales-invoice-line">
-																<TableCell className="p-2 align-top">
+															<TableRow
+																key={line.id}
+																data-testid="sales-invoice-line"
+																className="grid grid-cols-2 gap-2 border-b p-2 last:border-b-0"
+															>
+																<TableCell className="block p-0 align-top">
+																	<div className="text-muted-foreground mb-1 text-xs font-medium">
+																		Quantity
+																	</div>
 																	<Input
 																		id={`invoice-line-${index}-quantity`}
 																		aria-label={`Quantity line ${index + 1}`}
@@ -1951,17 +2413,40 @@ export default function SalesInvoicePage() {
 																		}
 																	/>
 																</TableCell>
-																<TableCell className="p-2 align-top">
-																	<Input
-																		id={`invoice-line-${index}-unit`}
-																		aria-label={`Unit line ${index + 1}`}
+																<TableCell className="block p-0 align-top">
+																	<div className="text-muted-foreground mb-1 text-xs font-medium">
+																		Unit
+																	</div>
+																	<Select
 																		value={line.unit}
-																		onChange={event =>
-																			updateLine(line.id, "unit", event.target.value)
+																		onValueChange={value =>
+																			updateLine(line.id, "unit", value ?? "")
 																		}
-																	/>
+																	>
+																		<SelectTrigger
+																			id={`invoice-line-${index}-unit`}
+																			aria-label={`Unit line ${index + 1}`}
+																			className="h-9 w-full"
+																		>
+																			<SelectValue />
+																		</SelectTrigger>
+																		<SelectContent>
+																			{[...new Set([...invoiceUnitOptions, line.unit])].map(
+																				unit => (
+																					<SelectItem key={unit} value={unit}>
+																						{unit}
+																					</SelectItem>
+																				)
+																			)}
+																		</SelectContent>
+																	</Select>
 																</TableCell>
-																<TableCell className="p-2 align-top">
+																<TableCell className="col-span-2 block p-0 align-top">
+																	<div className="text-muted-foreground mb-1 text-xs font-medium">
+																		{formState.documentType === "service_invoice"
+																			? "Nature of Service"
+																			: "Item Description"}
+																	</div>
 																	<Input
 																		id={`invoice-line-${index}-articles`}
 																		aria-label={`Articles line ${index + 1}`}
@@ -1969,10 +2454,17 @@ export default function SalesInvoicePage() {
 																		onChange={event =>
 																			updateLine(line.id, "description", event.target.value)
 																		}
-																		placeholder="Article or nature of service"
+																		placeholder={
+																			formState.documentType === "service_invoice"
+																				? "Describe the nature of service"
+																				: "Describe the item"
+																		}
 																	/>
 																</TableCell>
-																<TableCell className="p-2 align-top">
+																<TableCell className="block p-0 align-top">
+																	<div className="text-muted-foreground mb-1 text-xs font-medium">
+																		Unit Price
+																	</div>
 																	<Input
 																		id={`invoice-line-${index}-unit-price`}
 																		aria-label={`Unit price line ${index + 1}`}
@@ -1986,10 +2478,13 @@ export default function SalesInvoicePage() {
 																		className="text-right tabular-nums"
 																	/>
 																</TableCell>
-																<TableCell className="p-2 text-right align-middle font-medium tabular-nums">
+																<TableCell className="block p-0 text-right align-middle font-medium tabular-nums">
+																	<div className="text-muted-foreground mb-1 text-xs font-medium">
+																		Amount
+																	</div>
 																	{formatReceiptCurrency(lineAmount)}
 																</TableCell>
-																<TableCell className="p-2 align-middle">
+																<TableCell className="col-span-2 block p-0 text-right align-middle">
 																	<Button
 																		type="button"
 																		variant="ghost"
@@ -2058,6 +2553,7 @@ export default function SalesInvoicePage() {
 														min="0"
 														step="0.01"
 														value={formState.scPwdDiscount}
+														disabled={Boolean(formState.oscaPwdIdNo.trim())}
 														onChange={event => updateForm("scPwdDiscount", event.target.value)}
 														className="text-right tabular-nums"
 													/>

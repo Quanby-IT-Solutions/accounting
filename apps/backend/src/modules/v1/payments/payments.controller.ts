@@ -25,6 +25,13 @@ export class PaymentsController {
 		)
 	}
 
+	@Implement(v1.payments.updateReconciliation)
+	async updateReconciliation(@Session() session: UserSession) {
+		return implement(v1.payments.updateReconciliation).handler(async ({ input }) =>
+			this.service.updateReconciliation(input, session.user.id)
+		)
+	}
+
 	@Implement(v1.payments.create)
 	async create(@Session() session: UserSession) {
 		return implement(v1.payments.create).handler(async ({ input }) =>

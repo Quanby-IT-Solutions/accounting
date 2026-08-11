@@ -643,6 +643,7 @@ export const productsServices = createTable(
 		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
 		cost: t.numeric("cost", { precision: 16, scale: 2 }).notNull().default("0"),
 		taxConfigId: t.integer("tax_config_id").references(() => taxConfigurations.id),
+		vatInclusive: t.boolean("vat_inclusive").notNull().default(true),
 		salesAccountId: t.integer("sales_account_id").references(() => chartOfAccounts.id),
 		inventoryAccountId: t.integer("inventory_account_id").references(() => chartOfAccounts.id),
 		cogsAccountId: t.integer("cogs_account_id").references(() => chartOfAccounts.id),
@@ -802,6 +803,7 @@ export const salesInvoices = createTable(
 		cashierId: t.text("cashier_id").references(() => users.id, { onDelete: "set null" }),
 		receiptNo: t.text("receipt_no").notNull(),
 		invoiceNo: t.text("invoice_no"),
+		documentType: seriesDocTypeEnum("document_type").notNull().default("sales_invoice"),
 		transactionNo: t.text("transaction_no").notNull().unique(),
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).defaultNow().notNull(),
 		dueDate: t.timestamp("due_date", { mode: "date" }),
@@ -809,6 +811,8 @@ export const salesInvoices = createTable(
 		businessStyle: t.text("business_style"),
 		terms: t.text("terms"),
 		oscaPwdIdNo: t.text("osca_pwd_id_no"),
+		discountBeneficiaryName: t.text("discount_beneficiary_name"),
+		discountBeneficiaryAddress: t.text("discount_beneficiary_address"),
 		cardholderSignature: t.text("cardholder_signature"),
 		status: transactionStatusEnum("status").notNull().default("draft"),
 		notes: t.text("notes"),
@@ -872,6 +876,7 @@ export const salesInvoiceLines = createTable(
 		description: t.text("description").notNull(),
 		quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("1"),
 		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
+		vatInclusive: t.boolean("vat_inclusive").notNull().default(true),
 		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		discountAmount: t
 			.numeric("discount_amount", { precision: 16, scale: 2 })

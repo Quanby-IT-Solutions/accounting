@@ -56,6 +56,7 @@ type ComputedLine = {
 	unitPrice: string
 	discountAmount: string
 	taxConfigId: number | null
+	vatInclusive: boolean
 	vatAmount: string
 	netAmount: string
 	grossAmount: string
@@ -151,16 +152,19 @@ function primaryDocumentNo(receiptNo: string, invoiceNo: string | null) {
 	return invoiceNo?.trim() || receiptNo
 }
 
-function resolveInvoiceDocumentType(issuingScope: string | null | undefined) {
-	if (issuingScope === "goods_only") return "sales_invoice"
-	if (issuingScope === "services_only") return "service_invoice"
-	return "invoice"
-}
-
 function documentLabelForType(documentType: string) {
 	if (documentType === "invoice") return "Invoice"
 	if (documentType === "service_invoice") return "Service Invoice"
 	return "Sales Invoice"
+}
+
+function normalizedInvoiceDocumentType(documentType: string | null | undefined) {
+	return documentType === "service_invoice" ? "service_invoice" : "sales_invoice"
+}
+
+function formatInvoiceSeriesNumber(prefix: string, serial: number) {
+	void prefix
+	return String(serial).padStart(6, "0")
 }
 
 function computeBalanceDue(total: string | number, amountPaid: string | number) {
@@ -175,13 +179,11 @@ function computeTotalAmountDue(input: {
 	additionalVat: string | number
 }) {
 	const enteredAdditionalVat = toNumber(input.additionalVat)
-	const effectiveAdditionalVat =
-		enteredAdditionalVat > 0 ? enteredAdditionalVat : toNumber(input.outputVatAmount)
 	return Math.max(
 		toNumber(input.netAmount) -
 			toNumber(input.scPwdDiscount) -
 			toNumber(input.withholdingTax) +
-			effectiveAdditionalVat,
+			enteredAdditionalVat,
 		0
 	).toFixed(2)
 }
@@ -367,12 +369,57 @@ export class SalesInvoiceOfficialReceiptService {
 		actorId?: string
 	): Promise<SalesInvoiceOutput> {
 		if (actorId) await this.assertCompany(input.companyId, actorId)
+		if (input.oscaPwdIdNo?.trim()) {
+			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
+				throw new BadRequestException(
+					"PWD discount verification requires cardholder name and address."
+				)
+			}
+		}
 		await this.assertCreateUpdatePreconditions(input)
-		const totals = await this.computeTotals(input.lineItems, input.companyId)
+		const totals = await this.computeTotals(
+			input.lineItems,
+			input.companyId,
+			Boolean(input.oscaPwdIdNo?.trim())
+		)
 		const now = new Date()
-		const draftNo = `DRAFT-${Date.now()}-${Math.floor(Math.random() * 10_000)}`
 
 		const created = await this.db.transaction(async tx => {
+			const documentType = normalizedInvoiceDocumentType(input.documentType)
+			const documentLabel = documentLabelForType(documentType)
+			const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
+				await tx.execute(sql`
+					SELECT
+						id,
+						document_type AS "documentType",
+						prefix,
+						start_no AS "startNo",
+						next_no AS "nextNo",
+						end_no AS "endNo",
+						is_active AS "isActive"
+					FROM document_series
+					WHERE company_id = ${input.companyId}
+						AND document_type IN (${documentType}, 'invoice')
+						AND is_primary = true
+						AND is_active = true
+						AND status = 'active'
+					ORDER BY CASE WHEN document_type = ${documentType} THEN 0 ELSE 1 END, created_at ASC
+					LIMIT 1
+					FOR UPDATE
+				`)
+			)
+			if (!invoiceSequence) {
+				throw new BadRequestException(`No active ${documentLabel} series is configured.`)
+			}
+			if (invoiceSequence.nextNo > invoiceSequence.endNo) {
+				throw new BadRequestException(`${documentLabel} series is exhausted.`)
+			}
+			const invoiceNo = formatInvoiceSeriesNumber(invoiceSequence.prefix, invoiceSequence.nextNo)
+			await tx
+				.update(documentSeries)
+				.set({ nextNo: invoiceSequence.nextNo + 1, updatedAt: now })
+				.where(eq(documentSeries.id, invoiceSequence.id))
+
 			const [invoice] = await tx
 				.insert(salesInvoices)
 				.values({
@@ -381,8 +428,9 @@ export class SalesInvoiceOfficialReceiptService {
 					terminalId: input.terminalId,
 					customerId: input.customerId,
 					cashierId: input.cashierId?.trim() || null,
-					receiptNo: draftNo,
-					invoiceNo: null,
+					receiptNo: invoiceNo,
+					invoiceNo,
+					documentType: input.documentType,
 					transactionNo: options.transactionNo ?? `TXN-${randomUUID()}`,
 					transactionDate: toDateInput(input.transactionDate) ?? now,
 					dueDate: toDateInput(input.dueDate) ?? null,
@@ -390,6 +438,8 @@ export class SalesInvoiceOfficialReceiptService {
 					businessStyle: input.businessStyle?.trim() || null,
 					terms: input.terms?.trim() || null,
 					oscaPwdIdNo: input.oscaPwdIdNo?.trim() || null,
+					discountBeneficiaryName: input.discountBeneficiaryName?.trim() || null,
+					discountBeneficiaryAddress: input.discountBeneficiaryAddress?.trim() || null,
 					cardholderSignature: input.cardholderSignature?.trim() || null,
 					status: "draft",
 					notes: input.notes?.trim() || null,
@@ -424,6 +474,7 @@ export class SalesInvoiceOfficialReceiptService {
 					grossAmount: line.grossAmount,
 					discountAmount: line.discountAmount,
 					taxConfigId: line.taxConfigId,
+					vatInclusive: line.vatInclusive,
 					outputVatAmount: line.vatAmount,
 					netAmount: line.netAmount,
 					createdAt: now,
@@ -446,9 +497,20 @@ export class SalesInvoiceOfficialReceiptService {
 		if (existing.status !== "draft") {
 			throw new BadRequestException("Only draft invoices can be edited directly.")
 		}
+		if (input.oscaPwdIdNo?.trim()) {
+			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
+				throw new BadRequestException(
+					"PWD discount verification requires cardholder name and address."
+				)
+			}
+		}
 
 		await this.assertCreateUpdatePreconditions(input)
-		const totals = await this.computeTotals(input.lineItems, input.companyId)
+		const totals = await this.computeTotals(
+			input.lineItems,
+			input.companyId,
+			Boolean(input.oscaPwdIdNo?.trim())
+		)
 		const now = new Date()
 
 		await this.db.transaction(async tx => {
@@ -460,12 +522,15 @@ export class SalesInvoiceOfficialReceiptService {
 					terminalId: input.terminalId,
 					customerId: input.customerId,
 					cashierId: input.cashierId?.trim() || null,
+					documentType: input.documentType,
 					transactionDate: toDateInput(input.transactionDate) ?? undefined,
 					dueDate: toDateInput(input.dueDate) ?? null,
 					salesType: input.salesType,
 					businessStyle: input.businessStyle?.trim() || null,
 					terms: input.terms?.trim() || null,
 					oscaPwdIdNo: input.oscaPwdIdNo?.trim() || null,
+					discountBeneficiaryName: input.discountBeneficiaryName?.trim() || null,
+					discountBeneficiaryAddress: input.discountBeneficiaryAddress?.trim() || null,
 					cardholderSignature: input.cardholderSignature?.trim() || null,
 					notes: input.notes?.trim() || null,
 					grossAmount: totals.grossAmount,
@@ -499,6 +564,7 @@ export class SalesInvoiceOfficialReceiptService {
 					grossAmount: line.grossAmount,
 					discountAmount: line.discountAmount,
 					taxConfigId: line.taxConfigId,
+					vatInclusive: line.vatInclusive,
 					outputVatAmount: line.vatAmount,
 					netAmount: line.netAmount,
 					createdAt: now,
@@ -542,14 +608,15 @@ export class SalesInvoiceOfficialReceiptService {
 			invoice.companyId
 		)
 
-		const company = await this.getCompany(invoice.companyId)
-		const documentType = resolveInvoiceDocumentType(company.issuingScope)
+		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
 		const documentLabel = documentLabelForType(documentType)
 		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId) : null
 		const now = new Date()
 		await this.db.transaction(async tx => {
-			const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
-				await tx.execute(sql`
+			let invoiceNo = invoice.invoiceNo?.trim() || ""
+			if (!invoiceNo) {
+				const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
+					await tx.execute(sql`
 					SELECT
 						id,
 						document_type AS "documentType",
@@ -567,22 +634,22 @@ export class SalesInvoiceOfficialReceiptService {
 					ORDER BY CASE WHEN document_type = ${documentType} THEN 0 ELSE 1 END, created_at ASC
 					LIMIT 1
 					FOR UPDATE
-				`)
-			)
+					`)
+				)
 
-			if (!invoiceSequence) {
-				throw new BadRequestException(`No active ${documentLabel} series is configured.`)
-			}
-			if (invoiceSequence.nextNo > invoiceSequence.endNo) {
-				throw new BadRequestException(`${documentLabel} series is exhausted.`)
-			}
-			const year = new Date(invoice.transactionDate ?? now).getFullYear()
-			const invoiceNo = `${invoiceSequence.prefix}-${year}-${String(invoiceSequence.nextNo).padStart(6, "0")}`
+				if (!invoiceSequence) {
+					throw new BadRequestException(`No active ${documentLabel} series is configured.`)
+				}
+				if (invoiceSequence.nextNo > invoiceSequence.endNo) {
+					throw new BadRequestException(`${documentLabel} series is exhausted.`)
+				}
+				invoiceNo = formatInvoiceSeriesNumber(invoiceSequence.prefix, invoiceSequence.nextNo)
 
-			await tx
-				.update(documentSeries)
-				.set({ nextNo: invoiceSequence.nextNo + 1, updatedAt: now })
-				.where(eq(documentSeries.id, invoiceSequence.id))
+				await tx
+					.update(documentSeries)
+					.set({ nextNo: invoiceSequence.nextNo + 1, updatedAt: now })
+					.where(eq(documentSeries.id, invoiceSequence.id))
+			}
 
 			const paymentStatus = derivePaymentStatus(invoice.amountPaid, totals.netAmount)
 			const nextStatus: SalesInvoiceStatus = paymentStatus === "paid" ? "paid" : "posted"
@@ -949,7 +1016,10 @@ export class SalesInvoiceOfficialReceiptService {
 					eq(documentSeries.companyId, invoice.companyId),
 					eq(documentSeries.isActive, true),
 					eq(documentSeries.isPrimary, true),
-					inArray(documentSeries.documentType, ["invoice", "sales_invoice", "service_invoice"])
+					inArray(documentSeries.documentType, [
+						normalizedInvoiceDocumentType(invoice.documentType),
+						"invoice",
+					])
 				)
 			)
 		const selectedSequence =
@@ -959,7 +1029,8 @@ export class SalesInvoiceOfficialReceiptService {
 		const approvedInclusiveSeries = selectedSequence
 			? `${selectedSequence.prefix}-${String(selectedSequence.startNo).padStart(6, "0")} to ${selectedSequence.prefix}-${String(selectedSequence.endNo).padStart(6, "0")}`
 			: "-"
-		const documentLabel = documentLabelForType(resolveInvoiceDocumentType(company.issuingScope))
+		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
+		const documentLabel = documentLabelForType(documentType)
 
 		return {
 			invoiceId: invoice.id,
@@ -989,6 +1060,8 @@ export class SalesInvoiceOfficialReceiptService {
 			businessStyle: invoice.businessStyle,
 			terms: invoice.terms,
 			oscaPwdIdNo: invoice.oscaPwdIdNo,
+			discountBeneficiaryName: invoice.discountBeneficiaryName,
+			discountBeneficiaryAddress: invoice.discountBeneficiaryAddress,
 			cardholderSignature: invoice.cardholderSignature,
 			lineItems: invoice.lineItems.map(line => ({
 				unit: line.unit,
@@ -1349,8 +1422,10 @@ export class SalesInvoiceOfficialReceiptService {
 			unitPrice: string
 			discountAmount?: string
 			taxConfigId?: number
+			vatInclusive?: boolean
 		}>,
-		companyId: string
+		companyId: string,
+		pwdEligible = false
 	): Promise<ComputedTotals> {
 		if (inputLines.length === 0) {
 			throw new BadRequestException("At least one line item is required.")
@@ -1408,10 +1483,27 @@ export class SalesInvoiceOfficialReceiptService {
 			.map(product => product.taxConfigId)
 			.filter((value): value is number => typeof value === "number" && value > 0)
 		const taxIds = Array.from(new Set([...taxIdsFromInput, ...taxIdsFromProducts]))
-		const taxes = taxIds.length
-			? await this.db.select().from(taxConfigurations).where(inArray(taxConfigurations.id, taxIds))
-			: []
-		const taxById = new Map(taxes.map(tax => [tax.id, tax]))
+		const [taxes, pwdTaxRows] = await Promise.all([
+			taxIds.length
+				? this.db.select().from(taxConfigurations).where(inArray(taxConfigurations.id, taxIds))
+				: Promise.resolve([]),
+			this.db
+				.select()
+				.from(taxConfigurations)
+				.where(
+					and(
+						eq(taxConfigurations.companyId, companyId),
+						eq(taxConfigurations.taxType, "vat_exempt"),
+						eq(taxConfigurations.isActive, true)
+					)
+				)
+				.limit(1),
+		])
+		const pwdTax = pwdTaxRows[0]
+		if (pwdEligible && !pwdTax) {
+			throw new BadRequestException("PWD invoices require an active VAT-exempt tax configuration.")
+		}
+		const taxById = new Map([...taxes, ...(pwdTax ? [pwdTax] : [])].map(tax => [tax.id, tax]))
 
 		let grossAmount = 0
 		let discountAmount = 0
@@ -1424,11 +1516,9 @@ export class SalesInvoiceOfficialReceiptService {
 		const lines: ComputedLine[] = inputLines.map((line, index) => {
 			const quantity = toNumber(line.quantity)
 			const unitPrice = toNumber(line.unitPrice)
-			const discount = toNumber(line.discountAmount ?? "0")
 
 			if (quantity <= 0.009) throw new BadRequestException("Line quantity must be positive.")
 			if (unitPrice < 0) throw new BadRequestException("Line unit price cannot be negative.")
-			if (discount < 0) throw new BadRequestException("Line discount cannot be negative.")
 
 			const product = line.productServiceId ? productById.get(line.productServiceId) : null
 			if (line.productServiceId && !product) {
@@ -1476,12 +1566,16 @@ export class SalesInvoiceOfficialReceiptService {
 			}
 
 			const gross = round2(quantity * unitPrice)
+			const discount = pwdEligible ? round2(gross * 0.2) : toNumber(line.discountAmount ?? "0")
+			if (discount < 0) throw new BadRequestException("Line discount cannot be negative.")
 			if (discount - gross > 0.009) {
 				throw new BadRequestException("Line discount cannot exceed gross amount.")
 			}
 			const taxable = round2(gross - discount)
 
-			const taxConfigId = line.taxConfigId ?? product?.taxConfigId ?? null
+			const taxConfigId = pwdEligible
+				? (pwdTax?.id ?? null)
+				: (line.taxConfigId ?? product?.taxConfigId ?? null)
 			const tax = taxConfigId ? taxById.get(taxConfigId) : null
 			if (taxConfigId && !tax) {
 				throw new BadRequestException(`Tax configuration ${taxConfigId} not found.`)
@@ -1499,9 +1593,14 @@ export class SalesInvoiceOfficialReceiptService {
 			let lineZeroRated = 0
 
 			if (tax?.taxType === "vatable") {
-				const divisor = 1 + taxRate
-				lineVatable = divisor > 0 ? round2(taxable / divisor) : taxable
-				lineVat = round2(taxable - lineVatable)
+				if (line.vatInclusive ?? true) {
+					const divisor = 1 + taxRate
+					lineVatable = divisor > 0 ? round2(taxable / divisor) : taxable
+					lineVat = round2(taxable - lineVatable)
+				} else {
+					lineVatable = taxable
+					lineVat = round2(taxable * taxRate)
+				}
 			} else if (tax?.taxType === "zero_rated") {
 				lineZeroRated = taxable
 			} else {
@@ -1514,7 +1613,7 @@ export class SalesInvoiceOfficialReceiptService {
 			vatExemptAmount += lineVatExempt
 			zeroRatedAmount += lineZeroRated
 			outputVatAmount += lineVat
-			netAmount += taxable
+			netAmount += (line.vatInclusive ?? true) ? taxable : taxable + lineVat
 
 			const lineDescription =
 				line.description?.trim() || product?.description || product?.name || `Line ${index + 1}`
@@ -1531,11 +1630,12 @@ export class SalesInvoiceOfficialReceiptService {
 				unitPrice: unitPrice.toFixed(2),
 				discountAmount: discount.toFixed(2),
 				taxConfigId: taxConfigId ?? null,
+				vatInclusive: line.vatInclusive ?? true,
 				vatAmount: lineVat.toFixed(2),
 				netAmount: taxable.toFixed(2),
 				grossAmount: gross.toFixed(2),
 				cogsAmount: cogsAmount.toFixed(2),
-				revenueAmount: round2(taxable - lineVat).toFixed(2),
+				revenueAmount: round2(taxable - ((line.vatInclusive ?? true) ? lineVat : 0)).toFixed(2),
 				outputVatAmount: lineVat.toFixed(2),
 				inventoryReduction: cogsAmount.toFixed(2),
 				salesAccountId: product?.salesAccountId ?? null,
@@ -1640,11 +1740,10 @@ export class SalesInvoiceOfficialReceiptService {
 		if (rows.length === 0) return []
 
 		const invoiceIds = rows.map(row => row.id)
-		const companyIds = Array.from(new Set(rows.map(row => row.companyId)))
 		const canonicalEntryIds = rows
 			.map(row => row.canonicalJournalEntryId)
 			.filter((id): id is number => typeof id === "number")
-		const [lineRows, paymentRows, companyRows, batchRows, bookRows] = await Promise.all([
+		const [lineRows, paymentRows, batchRows, bookRows] = await Promise.all([
 			this.db
 				.select()
 				.from(salesInvoiceLines)
@@ -1655,7 +1754,6 @@ export class SalesInvoiceOfficialReceiptService {
 				.from(salesPayments)
 				.where(inArray(salesPayments.salesInvoiceId, invoiceIds))
 				.orderBy(desc(salesPayments.receivedAt), desc(salesPayments.id)),
-			this.db.select().from(companies).where(inArray(companies.id, companyIds)),
 			canonicalEntryIds.length
 				? this.db
 						.select({
@@ -1689,7 +1787,6 @@ export class SalesInvoiceOfficialReceiptService {
 			payments.push(payment)
 			paymentMap.set(payment.salesInvoiceId, payments)
 		}
-		const companyMap = new Map(companyRows.map(company => [company.id, company]))
 		const batchMap = new Map(
 			batchRows
 				.filter(row => typeof row.journalEntryId === "number")
@@ -1705,11 +1802,9 @@ export class SalesInvoiceOfficialReceiptService {
 
 		return rows.map(row => {
 			const payments = paymentMap.get(row.id) ?? []
-			const company = companyMap.get(row.companyId)
-			const documentLabel = documentLabelForType(resolveInvoiceDocumentType(company?.issuingScope))
+			const documentType = normalizedInvoiceDocumentType(row.documentType)
+			const documentLabel = documentLabelForType(documentType)
 			const enteredAdditionalVat = toNumber(row.additionalVat)
-			const effectiveAdditionalVat =
-				enteredAdditionalVat > 0 ? enteredAdditionalVat : toNumber(row.outputVatAmount)
 			return {
 				id: row.id,
 				companyId: row.companyId,
@@ -1720,6 +1815,7 @@ export class SalesInvoiceOfficialReceiptService {
 				receiptNo: row.receiptNo,
 				invoiceNo: row.invoiceNo,
 				primaryDocumentNo: primaryDocumentNo(row.receiptNo, row.invoiceNo),
+				documentType,
 				documentLabel,
 				transactionNo: row.transactionNo,
 				transactionDate: toDateOnly(row.transactionDate),
@@ -1728,6 +1824,8 @@ export class SalesInvoiceOfficialReceiptService {
 				businessStyle: row.businessStyle,
 				terms: row.terms,
 				oscaPwdIdNo: row.oscaPwdIdNo,
+				discountBeneficiaryName: row.discountBeneficiaryName,
+				discountBeneficiaryAddress: row.discountBeneficiaryAddress,
 				cardholderSignature: row.cardholderSignature,
 				status: row.status,
 				paymentStatus: derivePaymentStatus(row.amountPaid, row.netAmount),
@@ -1742,13 +1840,13 @@ export class SalesInvoiceOfficialReceiptService {
 				netAmount: toNumericString(row.netAmount),
 				scPwdDiscount: toNumericString(row.scPwdDiscount),
 				withholdingTax: toNumericString(row.withholdingTax),
-				additionalVat: effectiveAdditionalVat.toFixed(2),
+				additionalVat: enteredAdditionalVat.toFixed(2),
 				totalAmountDue: computeTotalAmountDue({
 					netAmount: row.netAmount,
 					outputVatAmount: row.outputVatAmount,
 					scPwdDiscount: row.scPwdDiscount,
 					withholdingTax: row.withholdingTax,
-					additionalVat: effectiveAdditionalVat,
+					additionalVat: enteredAdditionalVat,
 				}),
 				amountPaid: toNumericString(row.amountPaid),
 				balanceDue: toNumericString(row.balanceDue),
@@ -1773,6 +1871,7 @@ export class SalesInvoiceOfficialReceiptService {
 					unitPrice: toNumericString(line.unitPrice),
 					discountAmount: toNumericString(line.discountAmount),
 					taxConfigId: line.taxConfigId,
+					vatInclusive: line.vatInclusive,
 					vatAmount: toNumericString(line.outputVatAmount),
 					netAmount: toNumericString(line.netAmount),
 					grossAmount: toNumericString(line.grossAmount),
