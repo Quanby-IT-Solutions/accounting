@@ -1119,8 +1119,19 @@ export default function SalesInvoicePage() {
 	const netPreviewAmount = parseMoney(editorTotals.totalSalesVatInclusive)
 	const outputVatPreviewAmount = parseMoney(editorTotals.vatAmount)
 	const vatablePreviewAmount = parseMoney(editorTotals.vatableSales)
-	const previewSeriesPrefix = invoiceSeries?.prefix ?? null
-	const previewSeriesNextNo = invoiceSeries?.nextNo ?? null
+	const recordsNextInvoiceNumber = useMemo(() => {
+		const serviceInvoice = formState.documentType === "service_invoice"
+		const minimumSerial = serviceInvoice ? 5_000_000 : 0
+		const serials = (invoicesQuery.data ?? [])
+			.filter(invoice => invoice.documentType === formState.documentType)
+			.map(invoice => Number(invoiceNumber(invoice as SalesInvoiceRow)))
+			.filter(serial => Number.isFinite(serial) && serial > minimumSerial)
+		return Math.max(minimumSerial, ...serials) + 1
+	}, [formState.documentType, invoicesQuery.data])
+	// An empty prefix is valid for the numeric-only invoice series. Keep the
+	// fallback usable when the resolver request is unavailable or still loading.
+	const previewSeriesPrefix = invoiceSeries?.prefix ?? ""
+	const previewSeriesNextNo = invoiceSeries?.nextNo ?? recordsNextInvoiceNumber
 	const previewSeriesStartNo = invoiceSeries?.startNo ?? null
 	const previewSeriesEndNo = invoiceSeries?.endNo ?? null
 	const invoiceSeriesPreview =
