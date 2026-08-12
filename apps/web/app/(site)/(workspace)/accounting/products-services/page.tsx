@@ -10,16 +10,15 @@ import {
 
 type ItemsResponse = {
 	records?: SetupRecord[]
-	taxCodes?: string[]
 	accounts?: string[]
 	issuingScope?: IssuingScope
 	allowedItemTypes?: ItemTypeLabel[]
 }
 
 type IssuingScope = "goods_only" | "services_only" | "goods_and_services"
-type ItemTypeLabel = "Product" | "Service" | "Fee"
+type ItemTypeLabel = "Product" | "Service"
 
-const ALL_ITEM_TYPES: ItemTypeLabel[] = ["Product", "Service", "Fee"]
+const ALL_ITEM_TYPES: ItemTypeLabel[] = ["Product", "Service"]
 
 function isItemType(value: string): value is ItemTypeLabel {
 	return ALL_ITEM_TYPES.includes(value as ItemTypeLabel)
@@ -27,6 +26,26 @@ function isItemType(value: string): value is ItemTypeLabel {
 
 function defaultTypeForScope(scope: IssuingScope): ItemTypeLabel {
 	return scope === "services_only" ? "Service" : "Product"
+}
+
+function isProductDraft(draft: SetupRecord) {
+	return draft.type === "Product"
+}
+
+function generateBarcode(sku: string) {
+	const normalized = sku.trim().toUpperCase()
+	if (!normalized) return ""
+
+	let hash = 0
+	for (const character of normalized) {
+		hash = (hash * 31 + character.charCodeAt(0)) % 1_000_000_000_000
+	}
+	const body = String(hash).padStart(12, "0")
+	const checksum = body
+		.split("")
+		.reduce((sum, digit, index) => sum + Number(digit) * (index % 2 === 0 ? 1 : 3), 0)
+	const checkDigit = String((10 - (checksum % 10)) % 10)
+	return `${body}${checkDigit}`
 }
 
 const STARTER_ITEMS: SetupRecord[] = [
@@ -39,10 +58,9 @@ const STARTER_ITEMS: SetupRecord[] = [
 		name: "QAcctg Platform Fee",
 		description: "Platform access and accounting service fee.",
 		type: "Service",
-		unit: "month",
+		unit: "",
 		unitPrice: "100.00",
 		cost: "0.00",
-		taxCode: "VAT12 - VAT 12%",
 		salesAccount: "4010 - Service Revenue",
 		inventoryAccount: "",
 		cogsAccount: "",
@@ -67,11 +85,12 @@ async function archiveItem(record: SetupRecord): Promise<string | null> {
 }
 
 function hasMappings(row: SetupRecord) {
-	const baseMapped = ["barcode", "description", "taxCode", "salesAccount"].every(key =>
-		row[key]?.trim()
-	)
+	const baseMapped = ["description", "salesAccount"].every(key => row[key]?.trim())
 	if (row.type !== "Product") return baseMapped
-	return baseMapped && ["inventoryAccount", "cogsAccount"].every(key => row[key]?.trim())
+	return (
+		baseMapped &&
+		["sku", "barcode", "inventoryAccount", "cogsAccount"].every(key => row[key]?.trim())
+	)
 }
 
 function isCompatibleType(row: SetupRecord, allowedItemTypes: ItemTypeLabel[]) {
@@ -92,9 +111,8 @@ function buildRequirements(
 			met: active.some(row => isCompatibleType(row, allowedItemTypes)),
 		},
 		{
-			label: "Tax and account mappings",
-			detail:
-				"Active items include tax and sales mappings; Products also include inventory and COGS.",
+			label: "Account mappings",
+			detail: "Active items include a sales account; Products also include inventory and COGS.",
 			met: active.every(hasMappings),
 		},
 		{
@@ -109,16 +127,17 @@ function buildRequirements(
 		},
 		{
 			label: "Unique SKU and barcode",
-			detail: "SKU and barcode values are unique across the catalog.",
+			detail: "Product SKU and barcode values are unique across the catalog.",
 			met:
-				new Set(rows.map(row => row.sku)).size === rows.length &&
-				new Set(rows.map(row => row.barcode)).size === rows.length,
+				new Set(rows.map(row => row.sku).filter(Boolean)).size ===
+					rows.filter(row => row.type === "Product" && row.sku).length &&
+				new Set(rows.map(row => row.barcode).filter(Boolean)).size ===
+					rows.filter(row => row.type === "Product" && row.barcode).length,
 		},
 	]
 }
 
 export default function ProductsServicesPage() {
-	const [taxCodeOptions, setTaxCodeOptions] = useState<string[]>([])
 	const [accountOptions, setAccountOptions] = useState<string[]>([])
 	const [issuingScope, setIssuingScope] = useState<IssuingScope>("goods_and_services")
 	const [allowedItemTypes, setAllowedItemTypes] = useState<ItemTypeLabel[]>(ALL_ITEM_TYPES)
@@ -127,7 +146,6 @@ export default function ProductsServicesPage() {
 		const res = await fetch("/api/v1/products-services")
 		if (!res.ok) return []
 		const data = (await res.json()) as ItemsResponse
-		setTaxCodeOptions(data.taxCodes ?? [])
 		setAccountOptions(data.accounts ?? [])
 		setIssuingScope(data.issuingScope ?? "goods_and_services")
 		setAllowedItemTypes(data.allowedItemTypes?.filter(isItemType) ?? ALL_ITEM_TYPES)
@@ -142,37 +160,71 @@ export default function ProductsServicesPage() {
 			category="Optional"
 			accessCapability="setup.products_services"
 			prefix="PS"
+			formDescription="Choose Product or Service first. Product-only fields such as SKU, barcode, inventory, and COGS appear automatically."
 			records={STARTER_ITEMS}
 			columns={[
 				{ key: "sku", label: "SKU", subKey: "barcode" },
 				{ key: "name", label: "Product / Service", subKey: "description" },
 				{ key: "type", label: "Type", subKey: "unit" },
 				{ key: "unitPrice", label: "Price", subKey: "cost", format: "currency" },
-				{ key: "taxCode", label: "Tax Code", subKey: "salesAccount" },
 			]}
+			tabs={[
+				{ value: "Product", label: "Products" },
+				{ value: "Service", label: "Services" },
+			]}
+			columnsByTab={{
+				Product: [
+					{ key: "sku", label: "SKU", subKey: "barcode" },
+					{ key: "name", label: "Product Name", subKey: "description" },
+					{ key: "unit", label: "Unit" },
+					{ key: "unitPrice", label: "Selling Price", subKey: "cost", format: "currency" },
+				],
+				Service: [
+					{ key: "sku", label: "Service Code" },
+					{ key: "name", label: "Service Name", subKey: "description" },
+					{ key: "unit", label: "Billing Unit" },
+					{ key: "unitPrice", label: "Service Fee", subKey: "discountable", format: "currency" },
+				],
+			}}
 			fields={[
-				{ key: "sku", label: "SKU", required: true },
-				{ key: "barcode", label: "Barcode", required: true },
-				{ key: "name", label: "Product / Service Name", required: true },
-				{ key: "description", label: "Description", type: "textarea", required: true },
 				{
 					key: "type",
-					label: "Type",
+					label: "Item Type",
 					type: "select",
 					options: allowedItemTypes,
 					required: true,
 				},
-				{ key: "unit", label: "Unit", required: true },
+				{ key: "name", label: "Product / Service Name", required: true },
+				{ key: "description", label: "Description", type: "textarea", required: true },
+				{
+					key: "sku",
+					label: "SKU",
+					required: true,
+					visibleWhen: isProductDraft,
+				},
+				{
+					key: "barcode",
+					label: "Barcode (auto-generated)",
+					required: true,
+					readOnly: true,
+					visibleWhen: isProductDraft,
+				},
+				{ key: "unit", label: "Billing Unit (Optional)" },
 				{ key: "unitPrice", label: "Unit Price", type: "number", required: true },
 				{ key: "cost", label: "Cost", type: "number", required: true },
-				{
-					key: "taxCode",
-					label: "Tax Code",
-					type: "select",
-				},
 				{ key: "salesAccount", label: "Sales Account", type: "select" },
-				{ key: "inventoryAccount", label: "Inventory Account", type: "select" },
-				{ key: "cogsAccount", label: "COGS Account", type: "select" },
+				{
+					key: "inventoryAccount",
+					label: "Inventory Account",
+					type: "select",
+					visibleWhen: isProductDraft,
+				},
+				{
+					key: "cogsAccount",
+					label: "COGS Account",
+					type: "select",
+					visibleWhen: isProductDraft,
+				},
 				{
 					key: "discountable",
 					label: "Discountable",
@@ -213,47 +265,29 @@ export default function ProductsServicesPage() {
 				{ title: "Pricing", fields: ["unitPrice", "cost", "discountable"] },
 				{
 					title: "Mappings",
-					fields: ["taxCode", "salesAccount", "inventoryAccount", "cogsAccount", "notes"],
+					fields: ["salesAccount", "inventoryAccount", "cogsAccount", "notes"],
 				},
 			]}
 			validationNotes={[
 				"Active items must match the company issuing scope.",
-				"Active items require tax code and sales account; Products also require inventory and COGS.",
+				"Active items require a sales account; Products also require inventory and COGS mappings.",
 				"Price and cost cannot be negative.",
 				"SKU and barcode must be unique.",
 			]}
 			auditEvents={[
 				"Create, edit, activate, archive, and restore item records.",
-				"Price, tax, and account mapping changes.",
+				"Price and account mapping changes.",
 				"Blocked archive attempts for items referenced by open transactions.",
 			]}
 			seedNotes={[
-				"Seed includes the Quanby Platform Fee as the active service invoice item.",
-				"Quanby service billing uses sales and tax mappings only; inventory and COGS are not required.",
-				"Seed item is mapped to Service Revenue and VAT 12%.",
-			]}
-			linkedActions={[
-				{
-					label: "Tax Configuration",
-					href: "/accounting/tax-configuration",
-					note: "Tax codes drive VAT treatment.",
-				},
-				{
-					label: "Chart of Accounts",
-					href: "/accounting/chart-of-accounts",
-					note: "Posting accounts are required for sale lines.",
-				},
-				{
-					label: "Sales Invoice / OR",
-					href: "/accounting/sales-invoice-official-receipt",
-					note: "Active items are selected on invoice lines.",
-				},
+				"Seed includes active product and service items ready for invoice selection.",
+				"Tax treatment is selected on each invoice and is not stored on catalog items.",
+				"Billing Unit is optional because recurring schedules depend on the client agreement.",
 			]}
 			initialLoad={loadItems}
 			onSave={saveItem}
 			onArchive={archiveItem}
 			fieldOptions={{
-				taxCode: taxCodeOptions,
 				salesAccount: accountOptions,
 				inventoryAccount: accountOptions,
 				cogsAccount: accountOptions,
@@ -261,16 +295,36 @@ export default function ProductsServicesPage() {
 			defaultDraft={{
 				status: "Draft",
 				type: defaultTypeForScope(issuingScope),
-				unit: "month",
+				unit: "",
 				unitPrice: "0.00",
 				cost: "0.00",
 				discountable: "No",
 			}}
+			deriveDraft={draft => {
+				if (draft.type !== "Product") {
+					return {
+						...draft,
+						barcode: "",
+						inventoryAccount: "",
+						cogsAccount: "",
+					}
+				}
+
+				const sku = draft.sku?.trim() ?? ""
+				return {
+					...draft,
+					barcode: sku ? generateBarcode(sku) : "",
+				}
+			}}
 			validateDraft={(draft, rows) => {
 				const duplicate = rows.some(
-					row => row.id !== draft.id && (row.sku === draft.sku || row.barcode === draft.barcode)
+					row =>
+						row.id !== draft.id &&
+						draft.type === "Product" &&
+						((draft.sku && row.sku === draft.sku) ||
+							(draft.barcode && row.barcode === draft.barcode))
 				)
-				if (duplicate) return "SKU and barcode must be unique."
+				if (duplicate) return "Product SKU and barcode must be unique."
 				if (Number(draft.unitPrice) < 0 || Number(draft.cost) < 0) {
 					return "Price and cost cannot be negative."
 				}
@@ -278,7 +332,6 @@ export default function ProductsServicesPage() {
 					if (!isCompatibleType(draft, allowedItemTypes)) {
 						return `${draft.type || "This item type"} cannot be active for the company issuing scope.`
 					}
-					if (!draft.taxCode?.trim()) return "Tax code is required before an item can be active."
 					if (!draft.salesAccount?.trim()) {
 						return "Sales account is required before an item can be active."
 					}

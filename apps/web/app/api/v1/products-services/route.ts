@@ -68,6 +68,18 @@ function normalizeItemType(value: unknown): ItemType | null {
 	return null
 }
 
+function generateBarcode(sku: string) {
+	let hash = 0
+	for (const character of sku.trim().toUpperCase()) {
+		hash = (hash * 31 + character.charCodeAt(0)) % 1_000_000_000_000
+	}
+	const body = String(hash).padStart(12, "0")
+	const weightedSum = body
+		.split("")
+		.reduce((sum, digit, index) => sum + Number(digit) * (index % 2 === 0 ? 1 : 3), 0)
+	return `${body}${(10 - (weightedSum % 10)) % 10}`
+}
+
 export async function GET() {
 	const session = await getSession()
 	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
@@ -78,13 +90,12 @@ export async function GET() {
 		if (!company)
 			return NextResponse.json({
 				records: [],
-				taxCodes: [],
 				accounts: [],
 				issuingScope: "goods_and_services",
 				allowedItemTypes: ["Product", "Service", "Fee"],
 			})
 
-		const [itemRows, taxRows, accountRows] = await Promise.all([
+		const [itemRows, accountRows] = await Promise.all([
 			db.execute(sql`
 				SELECT
 					p.id,
@@ -99,23 +110,15 @@ export async function GET() {
 					p.discountable,
 					p.notes,
 					p.status::text,
-					CONCAT(t.code, ' - ', t.name)                        AS "taxCode",
 					CONCAT(sa.account_code, ' - ', sa.account_name)      AS "salesAccount",
 					CONCAT(ia.account_code, ' - ', ia.account_name)      AS "inventoryAccount",
 					CONCAT(ca.account_code, ' - ', ca.account_name)      AS "cogsAccount"
 				FROM products_services p
-				LEFT JOIN tax_configurations t  ON t.id = p.tax_config_id
 				LEFT JOIN chart_of_accounts sa  ON sa.id = p.sales_account_id
 				LEFT JOIN chart_of_accounts ia  ON ia.id = p.inventory_account_id
 				LEFT JOIN chart_of_accounts ca  ON ca.id = p.cogs_account_id
 				WHERE p.company_id = ${company.id}
 				ORDER BY p.created_at ASC
-			`),
-			db.execute(sql`
-					SELECT id, code, name, tax_type AS "taxType", rate
-					FROM tax_configurations
-				WHERE company_id = ${company.id} AND is_active = true
-				ORDER BY code ASC
 			`),
 			db.execute(sql`
 				SELECT CONCAT(account_code, ' - ', account_name) AS display
@@ -138,7 +141,6 @@ export async function GET() {
 			discountable: boolean
 			notes: string | null
 			status: string
-			taxCode: string | null
 			salesAccount: string | null
 			inventoryAccount: string | null
 			cogsAccount: string | null
@@ -156,32 +158,15 @@ export async function GET() {
 			cost: row.cost,
 			discountable: row.discountable ? "Yes" : "No",
 			notes: row.notes ?? "",
-			taxCode: row.taxCode ?? "",
 			salesAccount: row.salesAccount ?? "",
 			inventoryAccount: row.inventoryAccount ?? "",
 			cogsAccount: row.cogsAccount ?? "",
 		}))
 
-		const taxOptions = rows<{
-			id: number
-			code: string
-			name: string
-			taxType: string
-			rate: string
-		}>(taxRows).map(row => ({
-			id: String(row.id),
-			code: String(row.code),
-			name: String(row.name),
-			taxType: String(row.taxType),
-			rate: String(row.rate),
-		}))
-		const taxCodes = taxOptions.map(option => `${option.code} - ${option.name}`)
 		const accounts = rows<{ display: string }>(accountRows).map(r => r.display)
 
 		return NextResponse.json({
 			records,
-			taxCodes,
-			taxOptions,
 			accounts,
 			issuingScope: company.issuingScope,
 			allowedItemTypes: allowedTypesForScope(company.issuingScope).map(displayType),
@@ -190,7 +175,6 @@ export async function GET() {
 		console.error("[products-services GET]", error)
 		return NextResponse.json({
 			records: [],
-			taxCodes: [],
 			accounts: [],
 			issuingScope: "goods_and_services",
 			allowedItemTypes: ["Product", "Service", "Fee"],
@@ -218,6 +202,11 @@ export async function POST(request: NextRequest) {
 		if (!itemType) {
 			return NextResponse.json({ message: "Invalid product/service type." }, { status: 400 })
 		}
+		const sku = String(body.sku ?? "").trim()
+		if (itemType === "product" && !sku) {
+			return NextResponse.json({ message: "SKU is required for Products." }, { status: 400 })
+		}
+		const barcode = itemType === "product" ? generateBarcode(sku) : ""
 		const discountable = String(body.discountable ?? "Yes") === "Yes"
 		const isActive = status === "active"
 		const allowedTypes = allowedTypesForScope(company.issuingScope)
@@ -230,29 +219,9 @@ export async function POST(request: NextRequest) {
 			)
 		}
 
-		const taxCode = parseCode(String(body.taxCode ?? ""))
 		const salesCode = parseCode(String(body.salesAccount ?? ""))
 		const inventoryCode = parseCode(String(body.inventoryAccount ?? ""))
 		const cogsCode = parseCode(String(body.cogsAccount ?? ""))
-
-		const taxConfig = taxCode
-			? rows<{ id: number }>(
-					await db.execute(sql`
-						SELECT id FROM tax_configurations
-						WHERE company_id = ${company.id} AND code = ${taxCode} AND is_active = true
-						LIMIT 1
-					`)
-				)[0]
-			: null
-		if (isActive && !taxConfig?.id)
-			return NextResponse.json(
-				{
-					message: taxCode
-						? `Active tax code "${taxCode}" not found. Set it up in Tax Configuration first.`
-						: "Tax code is required before an item can be active.",
-				},
-				{ status: 409 }
-			)
 
 		const salesAccount = salesCode
 			? rows<{ id: number }>(
@@ -320,23 +289,25 @@ export async function POST(request: NextRequest) {
 				{ status: 409 }
 			)
 
-		const taxConfigId = taxConfig?.id ?? null
+		// Tax treatment is selected on the invoice, not on the reusable catalog item.
+		const taxConfigId = null
 		const salesAccountId = salesAccount?.id ?? null
 		const inventoryAccountId = itemType === "product" ? (inventoryAccount?.id ?? null) : null
 		const cogsAccountId = itemType === "product" ? (cogsAccount?.id ?? null) : null
 		const unitPrice = String(body.unitPrice ?? "0")
 		const cost = String(body.cost ?? "0")
+		const unit = String(body.unit ?? "").trim() || "each"
 
 		if (mode === "edit" && id) {
 			await db.execute(sql`
 				UPDATE products_services
 				SET
-					sku                 = ${String(body.sku ?? "")},
-					barcode             = ${String(body.barcode ?? "")},
+					sku                 = ${sku},
+					barcode             = ${barcode},
 					name                = ${String(body.name ?? "")},
 					description         = ${String(body.description ?? "")},
 					type                = ${itemType}::product_type,
-					unit                = ${String(body.unit ?? "each")},
+					unit                = ${unit},
 					unit_price          = ${unitPrice},
 					cost                = ${cost},
 					tax_config_id       = ${taxConfigId},
@@ -359,12 +330,12 @@ export async function POST(request: NextRequest) {
 				)
 				VALUES (
 					${company.id},
-					${String(body.sku ?? "")},
-					${String(body.barcode ?? "")},
+					${sku},
+					${barcode},
 					${String(body.name ?? "")},
 					${String(body.description ?? "")},
 					${itemType}::product_type,
-					${String(body.unit ?? "each")},
+					${unit},
 					${unitPrice},
 					${cost},
 					${taxConfigId},

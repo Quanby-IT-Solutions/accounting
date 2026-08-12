@@ -29,6 +29,7 @@ import {
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
+import { PaymentsService } from "@/modules/v1/payments/payments.service"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
@@ -317,7 +318,10 @@ function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 export class SalesInvoiceOfficialReceiptService {
 	private readonly db = createDBClient()
 
-	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+	constructor(
+		private readonly canonicalPosting: CanonicalPostingService,
+		private readonly paymentsService: PaymentsService
+	) {}
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
 		const companyId = await this.resolveUserCompanyId(actorId)
@@ -484,6 +488,12 @@ export class SalesInvoiceOfficialReceiptService {
 
 			return invoice
 		})
+
+		// Cash sales are settled at the time of sale. Post the invoice and let the
+		// payment workflow create the corresponding cash collection record.
+		if (input.salesType === "cash" && actorId) {
+			return this.post(created.id, actorId)
+		}
 
 		return this.get(created.id, actorId)
 	}
@@ -730,6 +740,20 @@ export class SalesInvoiceOfficialReceiptService {
 				createdById: invoice.cashierId ?? null,
 			})
 		})
+
+		if (invoice.salesType === "cash" && actorId && toNumber(totals.netAmount) > 0.009) {
+			await this.paymentsService.create(
+				{
+					salesInvoiceId: invoice.id,
+					tenderType: "cash",
+					amountTendered: totals.netAmount,
+					amountApplied: totals.netAmount,
+					notes: "Automatically recorded for Cash Sales.",
+					receivedById: invoice.cashierId ?? actorId,
+				},
+				actorId
+			)
+		}
 
 		return this.get(id, actorId)
 	}

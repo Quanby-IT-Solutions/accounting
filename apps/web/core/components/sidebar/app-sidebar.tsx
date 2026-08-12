@@ -228,8 +228,8 @@ function getQuanbySections(
 				group("Payments", payments, NoteIcon),
 				group("Books", books, BookOpen),
 				group("Financial Reports", financialReports, NoteIcon),
-				group("BIR Forms", birForms, NoteIcon),
 				group("BIR Compliance", birCompliance, ClipboardCheck),
+				group("BIR Forms", birForms, NoteIcon),
 			],
 		},
 	]

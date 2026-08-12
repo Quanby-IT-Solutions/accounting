@@ -2660,7 +2660,11 @@ export default function SalesInvoicePage() {
 									createMutation.isPending || updateMutation.isPending || postMutation.isPending
 								}
 							>
-								{formMode === "edit" ? "Save Draft" : "Create Draft"}
+								{formMode === "edit"
+									? "Save Draft"
+									: formState.salesType === "cash"
+										? "Create Paid Invoice"
+										: "Create Draft"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>

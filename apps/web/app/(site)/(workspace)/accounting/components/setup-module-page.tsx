@@ -58,13 +58,20 @@ export type SetupColumn = {
 	format?: "text" | "currency" | "number" | "status"
 }
 
+export type SetupTab = {
+	value: string
+	label: string
+}
+
 export type SetupFormField = {
 	key: string
 	label: string
 	type?: "text" | "textarea" | "select" | "number" | "date"
 	required?: boolean
+	readOnly?: boolean
 	options?: readonly string[]
 	placeholder?: string
+	visibleWhen?: (draft: SetupRecord) => boolean
 }
 
 export type SetupRequirement = {
@@ -95,6 +102,8 @@ export type SetupModulePageProps = {
 	prefix: string
 	records: SetupRecord[]
 	columns: SetupColumn[]
+	tabs?: readonly SetupTab[]
+	columnsByTab?: Record<string, SetupColumn[]>
 	fields: SetupFormField[]
 	metrics: (records: SetupRecord[]) => SetupMetric[]
 	requirements: SetupRequirement[] | ((records: SetupRecord[]) => SetupRequirement[])
@@ -103,6 +112,7 @@ export type SetupModulePageProps = {
 	auditEvents: readonly string[]
 	seedNotes: readonly string[]
 	linkedActions?: readonly { label: string; href: string; note: string }[]
+	formDescription?: string
 	beforeContent?: ReactNode
 	profileLayout?: boolean
 	showOnboardingRecords?: boolean
@@ -352,11 +362,14 @@ export function SetupModulePage({
 	prefix,
 	records,
 	columns,
+	tabs = [],
+	columnsByTab,
 	fields,
 	metrics,
 	requirements,
 	previewSections,
 	linkedActions = [],
+	formDescription,
 	beforeContent,
 	profileLayout = false,
 	showOnboardingRecords = false,
@@ -382,6 +395,7 @@ export function SetupModulePage({
 	const [rows, setRows] = useState<SetupRecord[]>(() => (initialLoad ? [] : records))
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<(typeof DEFAULT_STATUSES)[number]>("All")
+	const [activeTab, setActiveTab] = useState(tabs[0]?.value ?? "All")
 	const [page, setPage] = useState(1)
 	const [dialogMode, setDialogMode] = useState<"create" | "edit" | "view" | null>(null)
 	const [selectedRecord, setSelectedRecord] = useState<SetupRecord | null>(null)
@@ -410,11 +424,13 @@ export function SetupModulePage({
 		const query = search.trim().toLowerCase()
 		return rows.filter(row => {
 			const matchesStatus = statusFilter === "All" || row.status === statusFilter
+			const matchesTab = activeTab === "All" || row.type === activeTab
 			const matchesSearch =
 				query.length === 0 || Object.values(row).join(" ").toLowerCase().includes(query)
-			return matchesStatus && matchesSearch
+			return matchesStatus && matchesTab && matchesSearch
 		})
-	}, [rows, search, statusFilter])
+	}, [rows, search, statusFilter, activeTab])
+	const visibleColumns = columnsByTab?.[activeTab] ?? columns
 
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))
 	const pageRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -559,7 +575,10 @@ export function SetupModulePage({
 
 	function validateRequiredFields(nextDraft: SetupRecord) {
 		const missing = fields.find(
-			field => field.required && !String(nextDraft[field.key] ?? "").trim()
+			field =>
+				field.required &&
+				(field.visibleWhen?.(nextDraft) ?? true) &&
+				!String(nextDraft[field.key] ?? "").trim()
 		)
 		if (missing) return `${missing.label} is required.`
 		return validateDraft?.(nextDraft, rows) ?? null
@@ -910,58 +929,62 @@ export function SetupModulePage({
 
 						<div className="p-5 md:p-7">
 							<div className="grid gap-4 sm:grid-cols-2">
-								{fields.map(field => (
-									<div
-										key={field.key}
-										className={field.type === "textarea" ? "sm:col-span-2" : undefined}
-									>
-										<Label
-											htmlFor={`onboarding-${shortTitle}-${field.key}`}
-											className="text-slate-800"
+								{fields
+									.filter(field => field.visibleWhen?.(draft) ?? true)
+									.map(field => (
+										<div
+											key={field.key}
+											className={field.type === "textarea" ? "sm:col-span-2" : undefined}
 										>
-											{field.label}
-											{field.required ? <span className="text-destructive"> *</span> : null}
-										</Label>
-										{field.type === "textarea" ? (
-											<Textarea
-												id={`onboarding-${shortTitle}-${field.key}`}
-												value={draft[field.key] ?? ""}
-												placeholder={field.placeholder}
-												onChange={event => updateDraftValue(field.key, event.target.value)}
-												className="bg-background! text-foreground! mt-1 min-h-20 rounded-2xl border-slate-200 placeholder:text-slate-400"
-											/>
-										) : field.type === "select" ? (
-											<select
-												id={`onboarding-${shortTitle}-${field.key}`}
-												value={draft[field.key] ?? ""}
-												onChange={event => updateDraftValue(field.key, event.target.value)}
-												className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
+											<Label
+												htmlFor={`onboarding-${shortTitle}-${field.key}`}
+												className="text-slate-800"
 											>
-												<option value="">Select {field.label}</option>
-												{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
-													<option key={option} value={option}>
-														{option}
-													</option>
-												))}
-											</select>
-										) : (
-											<Input
-												id={`onboarding-${shortTitle}-${field.key}`}
-												type={
-													field.type === "number"
-														? "number"
-														: field.type === "date"
-															? "date"
-															: "text"
-												}
-												value={draft[field.key] ?? ""}
-												placeholder={field.placeholder}
-												onChange={event => updateDraftValue(field.key, event.target.value)}
-												className="bg-background! text-foreground! mt-1 h-10 rounded-2xl border-slate-200 placeholder:text-slate-400"
-											/>
-										)}
-									</div>
-								))}
+												{field.label}
+												{field.required ? <span className="text-destructive"> *</span> : null}
+											</Label>
+											{field.type === "textarea" ? (
+												<Textarea
+													id={`onboarding-${shortTitle}-${field.key}`}
+													value={draft[field.key] ?? ""}
+													readOnly={field.readOnly}
+													disabled={field.readOnly}
+													placeholder={field.placeholder}
+													onChange={event => updateDraftValue(field.key, event.target.value)}
+													className="bg-background! text-foreground! mt-1 min-h-20 rounded-2xl border-slate-200 placeholder:text-slate-400"
+												/>
+											) : field.type === "select" ? (
+												<select
+													id={`onboarding-${shortTitle}-${field.key}`}
+													value={draft[field.key] ?? ""}
+													onChange={event => updateDraftValue(field.key, event.target.value)}
+													className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
+												>
+													<option value="">Select {field.label}</option>
+													{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
+														<option key={option} value={option}>
+															{option}
+														</option>
+													))}
+												</select>
+											) : (
+												<Input
+													id={`onboarding-${shortTitle}-${field.key}`}
+													type={
+														field.type === "number"
+															? "number"
+															: field.type === "date"
+																? "date"
+																: "text"
+													}
+													value={draft[field.key] ?? ""}
+													placeholder={field.placeholder}
+													onChange={event => updateDraftValue(field.key, event.target.value)}
+													className="bg-background! text-foreground! mt-1 h-10 rounded-2xl border-slate-200 placeholder:text-slate-400"
+												/>
+											)}
+										</div>
+									))}
 								<div>
 									<Label htmlFor={`onboarding-${shortTitle}-status`} className="text-slate-800">
 										Status
@@ -1261,27 +1284,32 @@ export function SetupModulePage({
 						</div>
 
 						<div className="bg-background rounded-lg border p-4">
-							<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-								<div className="overflow-x-auto">
-									<div className="flex min-w-max gap-2 sm:min-w-0 sm:flex-wrap">
-										{DEFAULT_STATUSES.map(status => (
-											<Button
-												key={status}
-												type="button"
-												variant={statusFilter === status ? "default" : "outline"}
-												size="sm"
-												onClick={() => {
-													setStatusFilter(status)
-													setPage(1)
-												}}
-											>
-												{status}
-											</Button>
-										))}
+							<div className="mb-4 flex flex-col gap-3 border-b pb-4 lg:flex-row lg:items-end lg:justify-between">
+								<div>
+									<div className="text-foreground text-base font-semibold">
+										{shortTitle} Records
+									</div>
+									<div className="text-muted-foreground mt-1 text-sm">
+										Search and filter the records available for invoicing.
 									</div>
 								</div>
 								<div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
-									<div className="relative w-full lg:w-80">
+									<select
+										value={statusFilter}
+										onChange={event => {
+											setStatusFilter(event.target.value as (typeof DEFAULT_STATUSES)[number])
+											setPage(1)
+										}}
+										aria-label="Filter by status"
+										className="border-input bg-background h-9 rounded-lg border px-3 text-sm"
+									>
+										{DEFAULT_STATUSES.map(status => (
+											<option key={status} value={status}>
+												{status === "All" ? "All statuses" : status}
+											</option>
+										))}
+									</select>
+									<div className="relative w-full sm:w-80">
 										<HugeiconsIcon
 											icon={Search01Icon}
 											className="text-muted-foreground absolute top-2.5 left-3 size-4"
@@ -1298,6 +1326,53 @@ export function SetupModulePage({
 									</div>
 								</div>
 							</div>
+							{tabs.length > 0 ? (
+								<div className="bg-muted/30 mb-5 flex justify-center rounded-2xl border p-3">
+									<div className="flex w-full max-w-xl items-center justify-center">
+										{tabs.map((tab, index) => {
+											const isActive = activeTab === tab.value
+											const isComplete = tabs.findIndex(item => item.value === activeTab) > index
+											return (
+												<div key={tab.value} className="flex min-w-0 flex-1 items-center">
+													<button
+														type="button"
+														onClick={() => {
+															setActiveTab(tab.value)
+															setPage(1)
+														}}
+														className="group flex min-w-0 flex-1 flex-col items-center gap-2 text-center"
+														aria-current={isActive ? "step" : undefined}
+													>
+														<span
+															className={`flex size-9 items-center justify-center rounded-full border-2 text-sm font-bold transition ${
+																isActive || isComplete
+																	? "border-primary bg-primary text-primary-foreground shadow-sm"
+																	: "border-border bg-background text-muted-foreground group-hover:border-primary/50"
+															}`}
+														>
+															{index + 1}
+														</span>
+														<span
+															className={`truncate text-sm font-semibold ${
+																isActive ? "text-primary" : "text-muted-foreground"
+															}`}
+														>
+															{tab.label}
+														</span>
+													</button>
+													{index < tabs.length - 1 ? (
+														<span
+															className={`mx-2 h-0.5 flex-1 transition ${
+																isComplete ? "bg-primary" : "bg-border"
+															}`}
+														/>
+													) : null}
+												</div>
+											)
+										})}
+									</div>
+								</div>
+							) : null}
 
 							{rowActionError ? (
 								<div className="border-destructive/40 bg-destructive/5 text-destructive mt-3 rounded-lg border p-3 text-sm">
@@ -1310,7 +1385,7 @@ export function SetupModulePage({
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Reference</th>
-											{columns.map(column => (
+											{visibleColumns.map(column => (
 												<th key={column.key} className="px-3 py-2 font-semibold">
 													{column.label}
 												</th>
@@ -1323,7 +1398,7 @@ export function SetupModulePage({
 										{pageRows.map(row => (
 											<tr key={row.id} className="border-b last:border-0">
 												<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
-												{columns.map(column => (
+												{visibleColumns.map(column => (
 													<td key={column.key} className="px-3 py-3 align-top">
 														<div className="font-medium">
 															{formatValue(row[column.key], column.format)}
@@ -1371,7 +1446,7 @@ export function SetupModulePage({
 										{pageRows.length === 0 ? (
 											<tr>
 												<td
-													colSpan={columns.length + 3}
+													colSpan={visibleColumns.length + 3}
 													className="text-muted-foreground px-3 py-8 text-center"
 												>
 													No records match the current filters.
@@ -1416,7 +1491,7 @@ export function SetupModulePage({
 						<DialogDescription>
 							{dialogMode === "view"
 								? selectedRecord?.referenceNo
-								: "Required setup fields are marked by the form labels."}
+								: (formDescription ?? "Required setup fields are marked by the form labels.")}
 						</DialogDescription>
 					</DialogHeader>
 
@@ -1426,70 +1501,82 @@ export function SetupModulePage({
 								<div key={section.title} className="rounded-lg border p-4">
 									<h3 className="font-semibold">{section.title}</h3>
 									<div className="mt-3 grid gap-3 sm:grid-cols-2">
-										{section.fields.map(fieldKey => {
-											const field = fields.find(item => item.key === fieldKey)
-											return (
-												<div key={fieldKey}>
-													<div className="text-muted-foreground text-xs font-medium">
-														{field?.label ?? fieldKey}
-													</div>
-													<div className="mt-1 text-sm font-medium">
-														{selectedRecord[fieldKey] || "-"}
-													</div>
-												</div>
+										{section.fields
+											.filter(
+												fieldKey => fieldByKey.get(fieldKey)?.visibleWhen?.(selectedRecord) ?? true
 											)
-										})}
+											.map(fieldKey => {
+												const field = fields.find(item => item.key === fieldKey)
+												return (
+													<div key={fieldKey}>
+														<div className="text-muted-foreground text-xs font-medium">
+															{field?.label ?? fieldKey}
+														</div>
+														<div className="mt-1 text-sm font-medium">
+															{selectedRecord[fieldKey] || "-"}
+														</div>
+													</div>
+												)
+											})}
 									</div>
 								</div>
 							))}
 						</div>
 					) : (
 						<div className="grid gap-4 sm:grid-cols-2">
-							{fields.map(field => (
-								<div
-									key={field.key}
-									className={field.type === "textarea" ? "sm:col-span-2" : undefined}
-								>
-									<Label htmlFor={`${shortTitle}-${field.key}`}>
-										{field.label}
-										{field.required ? <span className="text-destructive"> *</span> : null}
-									</Label>
-									{field.type === "textarea" ? (
-										<Textarea
-											id={`${shortTitle}-${field.key}`}
-											value={draft[field.key] ?? ""}
-											placeholder={field.placeholder}
-											onChange={event => updateDraftValue(field.key, event.target.value)}
-											className="mt-1"
-										/>
-									) : field.type === "select" ? (
-										<select
-											id={`${shortTitle}-${field.key}`}
-											value={draft[field.key] ?? ""}
-											onChange={event => updateDraftValue(field.key, event.target.value)}
-											className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
-										>
-											<option value="">Select {field.label}</option>
-											{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
-												<option key={option} value={option}>
-													{option}
-												</option>
-											))}
-										</select>
-									) : (
-										<Input
-											id={`${shortTitle}-${field.key}`}
-											type={
-												field.type === "number" ? "number" : field.type === "date" ? "date" : "text"
-											}
-											value={draft[field.key] ?? ""}
-											placeholder={field.placeholder}
-											onChange={event => updateDraftValue(field.key, event.target.value)}
-											className="mt-1"
-										/>
-									)}
-								</div>
-							))}
+							{fields
+								.filter(field => field.visibleWhen?.(draft) ?? true)
+								.map(field => (
+									<div
+										key={field.key}
+										className={field.type === "textarea" ? "sm:col-span-2" : undefined}
+									>
+										<Label htmlFor={`${shortTitle}-${field.key}`}>
+											{field.label}
+											{field.required ? <span className="text-destructive"> *</span> : null}
+										</Label>
+										{field.type === "textarea" ? (
+											<Textarea
+												id={`${shortTitle}-${field.key}`}
+												value={draft[field.key] ?? ""}
+												placeholder={field.placeholder}
+												onChange={event => updateDraftValue(field.key, event.target.value)}
+												className="mt-1"
+											/>
+										) : field.type === "select" ? (
+											<select
+												id={`${shortTitle}-${field.key}`}
+												value={draft[field.key] ?? ""}
+												onChange={event => updateDraftValue(field.key, event.target.value)}
+												className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
+											>
+												<option value="">Select {field.label}</option>
+												{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
+													<option key={option} value={option}>
+														{option}
+													</option>
+												))}
+											</select>
+										) : (
+											<Input
+												id={`${shortTitle}-${field.key}`}
+												type={
+													field.type === "number"
+														? "number"
+														: field.type === "date"
+															? "date"
+															: "text"
+												}
+												value={draft[field.key] ?? ""}
+												readOnly={field.readOnly}
+												disabled={field.readOnly}
+												placeholder={field.placeholder}
+												onChange={event => updateDraftValue(field.key, event.target.value)}
+												className="mt-1"
+											/>
+										)}
+									</div>
+								))}
 							<div>
 								<Label htmlFor={`${shortTitle}-status`}>Status</Label>
 								<select
