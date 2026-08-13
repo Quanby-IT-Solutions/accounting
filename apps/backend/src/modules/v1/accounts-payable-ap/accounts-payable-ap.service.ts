@@ -339,6 +339,32 @@ export class AccountsPayableService {
 				input.lines,
 				matchedPoLineIds
 			)
+			const invoiceLines = await tx
+				.select({ description: apSupplierInvoiceLines.description })
+				.from(apSupplierInvoiceLines)
+				.where(eq(apSupplierInvoiceLines.supplierInvoiceId, inv.id))
+			await tx.insert(looseleafSourceDocuments).values({
+				companyId,
+				branchId: workspace.branchId,
+				documentType: "purchase",
+				journalKind: "purchases_book",
+				documentDate: inv.invoiceDate,
+				partyTin: supplier.tin ?? null,
+				partyName: supplier.name,
+				partyAddress: supplier.address ?? null,
+				invoiceNo: inv.invoiceNo,
+				referenceNo: `AP-${inv.id}`,
+				sourceModule: "accounts-payable",
+				sourceRecordId: String(inv.id),
+				postingStatus: "unposted",
+				description:
+					invoiceLines.map(line => line.description).filter(Boolean).join("; ") ||
+					`Purchase invoice ${inv.invoiceNo}`,
+				taxTreatment: totals.tax > 0 ? "vatable" : "tax_exempt",
+				grossAmount: toMoney(totals.total),
+				vatRate: totals.tax > 0 && totals.gross > 0 ? (totals.tax / totals.gross).toFixed(6) : "0.000000",
+				createdById,
+			})
 			return inv
 		})
 
@@ -463,35 +489,25 @@ export class AccountsPayableService {
 						.where(eq(suppliers.id, inv.supplierId))
 						.limit(1)
 				: []
-			const invoiceLines = await tx
-				.select({ description: apSupplierInvoiceLines.description })
-				.from(apSupplierInvoiceLines)
-				.where(eq(apSupplierInvoiceLines.supplierInvoiceId, inv.id))
-			await tx.insert(looseleafSourceDocuments).values({
-				companyId: inv.companyId ?? "",
-				branchId: inv.branchId,
-				documentType: "purchase",
-				journalKind: "purchases_book",
-				documentDate: inv.invoiceDate,
-				partyTin: supplier?.tin ?? null,
-				partyName: supplier?.name ?? "Supplier",
-				partyAddress: supplier?.address ?? null,
-				invoiceNo: inv.invoiceNo,
-				referenceNo: `AP-${inv.id}`,
-				sourceModule: "accounts-payable",
-				sourceRecordId: String(inv.id),
-				postingStatus: "posted",
-				canonicalJournalEntryId: id,
-				description:
-					invoiceLines
-						.map((line: { description: string }) => line.description)
-						.filter(Boolean)
-						.join("; ") || `Purchase invoice ${inv.invoiceNo}`,
-				taxTreatment: tax > 0 ? "vatable" : "tax_exempt",
-				grossAmount: toMoney(total),
-				vatRate: tax > 0 && gross > 0 ? (tax / gross).toFixed(6) : "0.000000",
-				createdById: actorId,
-			})
+			await tx
+				.update(looseleafSourceDocuments)
+				.set({
+					postingStatus: "posted",
+					canonicalJournalEntryId: id,
+					partyTin: supplier?.tin ?? null,
+					partyName: supplier?.name ?? "Supplier",
+					partyAddress: supplier?.address ?? null,
+					grossAmount: toMoney(total),
+					vatRate: tax > 0 && gross > 0 ? (tax / gross).toFixed(6) : "0.000000",
+					updatedAt: new Date(),
+				})
+				.where(
+					and(
+						eq(looseleafSourceDocuments.journalKind, "purchases_book"),
+						eq(looseleafSourceDocuments.sourceModule, "accounts-payable"),
+						eq(looseleafSourceDocuments.sourceRecordId, String(inv.id))
+					)
+				)
 			await tx
 				.update(apSupplierInvoices)
 				.set({

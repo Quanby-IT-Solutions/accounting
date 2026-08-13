@@ -270,7 +270,12 @@ type ProductServiceOption = {
 
 function itemMatchesDocumentType(item: ProductServiceOption, documentType: InvoiceDocumentType) {
 	const itemType = item.type.trim().toLowerCase()
-	return documentType === "service_invoice" ? itemType === "service" : itemType === "product"
+	// Fees are invoiced like services, but they are also valid sale lines
+	// (the seeded platform fee is a common example). Keep the catalog strict
+	// while allowing that shared accounting item in either invoice flow.
+	return documentType === "service_invoice"
+		? itemType === "service" || itemType === "fee"
+		: itemType === "product" || itemType === "fee"
 }
 
 function productServiceDisplay(item: ProductServiceOption | null | undefined) {
@@ -716,7 +721,7 @@ export default function SalesInvoicePage() {
 	function applyOcrResult(result: SourceDocumentOcrResult) {
 		const extracted = normalizeSalesInvoiceOcr(result)
 		const firstCustomer = setupOptions.customers[0]
-		const firstItem = setupOptions.items.find(item => isQlegalItem(item)) ?? setupOptions.items[0]
+		const firstItem = firstItemForDocumentType(setupOptions.items, "sales_invoice")
 		const extractedLines = extracted.lines.map(line => ({
 			...line,
 			productServiceId: firstItem?.id ?? "",
@@ -808,9 +813,11 @@ export default function SalesInvoicePage() {
 						options.customers.find(customer => customer.customerNo === "QUANBY") ??
 						options.customers[0]
 					const firstItem =
-						options.items.find(item => item.id === prev.productServiceId) ??
-						options.items.find(item => isQlegalItem(item)) ??
-						options.items[0]
+						options.items.find(
+							item =>
+								item.id === prev.productServiceId &&
+								itemMatchesDocumentType(item, prev.documentType)
+						) ?? firstItemForDocumentType(options.items, prev.documentType)
 
 					return {
 						...prev,
@@ -827,7 +834,7 @@ export default function SalesInvoicePage() {
 							Number(prev.unitPrice) > 0 ? prev.unitPrice : itemUnitPrice(firstItem, "100.00"),
 						lineItems: prev.lineItems.map((line, index) => {
 							const lineItem = options.items.find(item => item.id === line.productServiceId)
-							if (lineItem) {
+							if (lineItem && itemMatchesDocumentType(lineItem, prev.documentType)) {
 								return {
 									...line,
 									taxConfigId: line.taxConfigId || taxConfigIdForItem(lineItem, options.taxes),
@@ -1246,7 +1253,7 @@ export default function SalesInvoicePage() {
 		const firstCustomer =
 			setupOptions.customers.find(customer => customer.customerNo === "QUANBY") ??
 			setupOptions.customers[0]
-		const firstItem = setupOptions.items.find(item => isQlegalItem(item)) ?? setupOptions.items[0]
+		const firstItem = firstItemForDocumentType(setupOptions.items, "sales_invoice")
 		setFormState(prev => ({
 			...prev,
 			branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
@@ -1557,17 +1564,32 @@ export default function SalesInvoicePage() {
 				throw new Error("PWD cardholder address is required.")
 		}
 		const lineItems = formState.lineItems.map((line, index) => {
-			if (!line.productServiceId) {
+			// Older modal state can contain the displayed catalog name while the
+			// internal id is empty. Resolve that state before validating/submitting
+			// so a valid visible selection is never rejected as a blank line.
+			const selectedItem =
+				setupOptions.items.find(
+					item =>
+						item.id === line.productServiceId &&
+						itemMatchesDocumentType(item, formState.documentType)
+				) ??
+				setupOptions.items.find(
+					item =>
+						itemMatchesDocumentType(item, formState.documentType) &&
+						(normalizeLookup(item.name) === normalizeLookup(line.productServiceName) ||
+							normalizeLookup(item.name) === normalizeLookup(line.description))
+				) ??
+				firstItemForDocumentType(setupOptions.items, formState.documentType)
+			if (!selectedItem) {
 				throw new Error(`Select a catalog item on line ${index + 1}.`)
 			}
-			const selectedItem = setupOptions.items.find(item => item.id === line.productServiceId)
 			if (!selectedItem || !itemMatchesDocumentType(selectedItem, formState.documentType)) {
 				throw new Error(
 					`Select a valid ${formState.documentType === "service_invoice" ? "service" : "product"} from Products & Services on line ${index + 1}.`
 				)
 			}
 			const productServiceId = toPositiveNumber(
-				line.productServiceId,
+				selectedItem.id,
 				`Product/service on line ${index + 1}`
 			)
 			const description = line.description.trim() || line.productServiceName.trim()

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres"
+import { Pool } from "pg"
 
 import { schema } from "./schema.js"
 
@@ -102,8 +103,34 @@ export function createDBClient(connectionString?: string): DBClient {
 	if (isSupabase) {
 		const sslMode = process.env.DB_SSL_MODE || process.env.DRIZZLE_SSL_MODE || "no-verify"
 		const separator = cleanedConnString.includes("?") ? "&" : "?"
-		return drizzle(`${cleanedConnString}${separator}sslmode=${sslMode}`, { schema })
+		return createPooledDBClient(`${cleanedConnString}${separator}sslmode=${sslMode}`)
 	}
 
-	return drizzle(cleanedConnString, { schema })
+	return createPooledDBClient(cleanedConnString)
+}
+
+/**
+ * Build the pool explicitly instead of letting Drizzle create an unconfigured
+ * pool from the connection string. Remote PostgreSQL servers can close idle
+ * sockets; pg emits those errors on the pool, and without a listener Node
+ * treats them as an unhandled EventEmitter error and terminates the API.
+ */
+function createPooledDBClient(connectionString: string): DBClient {
+	const pool = new Pool({
+		connectionString,
+		max: Number(process.env.DB_POOL_MAX ?? 10),
+		idleTimeoutMillis: Number(process.env.DB_POOL_IDLE_TIMEOUT_MS ?? 30_000),
+		connectionTimeoutMillis: Number(process.env.DB_POOL_CONNECTION_TIMEOUT_MS ?? 10_000),
+		keepAlive: true,
+		keepAliveInitialDelayMillis: 10_000,
+	})
+
+	pool.on("error", error => {
+		// pg removes the failed idle client from the pool. Logging the event keeps
+		// the request-serving process alive so the next query can obtain a fresh
+		// connection instead of crashing Nest with an unhandled "error" event.
+		console.error("[DB] PostgreSQL pool discarded an idle connection:", error)
+	})
+
+	return drizzle({ client: pool, schema })
 }

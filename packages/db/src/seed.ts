@@ -1031,7 +1031,9 @@ async function bootstrap() {
 		"company"
 	)
 
-	await db.insert(looseleafSourceDocuments).values([
+	await db
+		.insert(looseleafSourceDocuments)
+		.values([
 		{
 			companyId: company.id,
 			documentType: "sale",
@@ -2248,6 +2250,82 @@ async function bootstrap() {
 		},
 	])
 
+	// Keep the official Sales Book projection derived from the seeded invoices.
+	// In production this projection is created by the sales-invoice posting flow;
+	// the seed must create the same rows so the journal is populated immediately
+	// after a fresh bootstrap. The source identity makes this safe to re-run.
+	await db.execute(sql`
+		INSERT INTO looseleaf_source_documents (
+			company_id,
+			branch_id,
+			document_type,
+			journal_kind,
+			document_date,
+			party_tin,
+			party_name,
+			party_address,
+			invoice_no,
+			reference_no,
+			source_module,
+			source_record_id,
+			posting_status,
+			description,
+			tax_treatment,
+			gross_amount,
+			vat_rate,
+			created_by_id,
+			created_at,
+			updated_at
+		)
+		SELECT
+			si.company_id,
+			si.branch_id,
+			'sale',
+			'sales_book',
+			si.transaction_date,
+			c.tin,
+			COALESCE(c.name, 'Walk-in Customer'),
+			c.address,
+			si.invoice_no,
+			si.transaction_no,
+			'sales-invoice',
+			si.id::text,
+			CASE WHEN si.status = 'voided' THEN 'voided' ELSE 'posted' END,
+			COALESCE(lines.description, 'Sales invoice ' || COALESCE(si.invoice_no, si.transaction_no)),
+			CASE
+				WHEN si.vatable_amount::numeric > 0 THEN 'vatable'
+				WHEN si.zero_rated_amount::numeric > 0 THEN 'zero_rated'
+				ELSE 'tax_exempt'
+			END,
+			si.net_amount,
+			'0.120000',
+			${superAdminId},
+			si.created_at,
+			si.updated_at
+		FROM sales_invoices si
+		LEFT JOIN customers c ON c.id = si.customer_id
+		LEFT JOIN LATERAL (
+			SELECT string_agg(sil.description, '; ' ORDER BY sil.line_no) AS description
+			FROM sales_invoice_lines sil
+			WHERE sil.sales_invoice_id = si.id
+		) lines ON true
+		WHERE si.company_id = ${company.id}
+			AND si.invoice_no IS NOT NULL
+		ON CONFLICT (company_id, journal_kind, source_module, source_record_id)
+		DO UPDATE SET
+			document_date = EXCLUDED.document_date,
+			party_tin = EXCLUDED.party_tin,
+			party_name = EXCLUDED.party_name,
+			party_address = EXCLUDED.party_address,
+			invoice_no = EXCLUDED.invoice_no,
+			reference_no = EXCLUDED.reference_no,
+			posting_status = EXCLUDED.posting_status,
+			description = EXCLUDED.description,
+			tax_treatment = EXCLUDED.tax_treatment,
+			gross_amount = EXCLUDED.gross_amount,
+			updated_at = EXCLUDED.updated_at
+	`)
+
 	await db.insert(salesPayments).values([
 		{
 			salesInvoiceId: invoiceId("TXN-HO-2026-000001"),
@@ -2294,6 +2372,43 @@ async function bootstrap() {
 			createdAt: now,
 		},
 	])
+
+	// Every seeded payment is also a Cash Receipts Journal source record.
+	// Upsert by the journal reference so this remains safe when the seed is re-run
+	// against an existing development database.
+	await db.execute(sql`
+		INSERT INTO looseleaf_source_documents (
+			company_id, branch_id, document_type, journal_kind, document_date,
+			party_tin, party_name, party_address, invoice_no, reference_no,
+			source_module, source_record_id, posting_status, description,
+			tax_treatment, gross_amount, vat_rate, created_by_id, created_at, updated_at
+		)
+		SELECT
+			si.company_id, si.branch_id, 'sale', 'cash_receipts', sp.received_at,
+			c.tin, COALESCE(c.name, 'Walk-in Customer'), c.address,
+			COALESCE(si.invoice_no, si.receipt_no, si.transaction_no),
+			COALESCE(si.invoice_no, si.receipt_no, si.transaction_no) || ' / ' || sp.reference_no,
+			'payments', sp.id::text, CASE WHEN sp.status = 'posted' THEN 'posted' ELSE sp.status::text END,
+			'Cash received for sales invoice ' || COALESCE(si.invoice_no, si.transaction_no),
+			CASE WHEN si.vatable_amount::numeric > 0 THEN 'vatable'
+				 WHEN si.zero_rated_amount::numeric > 0 THEN 'zero_rated' ELSE 'tax_exempt' END,
+			sp.amount, '0.120000', ${superAdminId}, sp.created_at, sp.created_at
+		FROM sales_payments sp
+		JOIN sales_invoices si ON si.id = sp.sales_invoice_id
+		LEFT JOIN customers c ON c.id = si.customer_id
+		WHERE si.company_id = ${company.id} AND sp.status = 'posted'
+		ON CONFLICT (company_id, journal_kind, reference_no)
+		DO UPDATE SET
+			document_date = EXCLUDED.document_date,
+			party_name = EXCLUDED.party_name,
+			invoice_no = EXCLUDED.invoice_no,
+			source_module = EXCLUDED.source_module,
+			source_record_id = EXCLUDED.source_record_id,
+			posting_status = EXCLUDED.posting_status,
+			description = EXCLUDED.description,
+			gross_amount = EXCLUDED.gross_amount,
+			updated_at = EXCLUDED.updated_at
+	`)
 
 	await db.insert(looseleafSourceDocuments).values([
 		{
@@ -2350,7 +2465,14 @@ async function bootstrap() {
 			createdAt: now,
 			updatedAt: now,
 		},
-	])
+		])
+		.onConflictDoNothing({
+			target: [
+				looseleafSourceDocuments.companyId,
+				looseleafSourceDocuments.journalKind,
+				looseleafSourceDocuments.referenceNo,
+			],
+		})
 
 	await db.insert(voidTransactions).values({
 		salesInvoiceId: invoiceId("TXN-HO-2026-000002"),
@@ -5152,6 +5274,50 @@ async function bootstrap() {
 			})
 		)
 	)
+
+	// The Purchases Book is the invoice-side projection of Accounts Payable.
+	// Seed every supplier invoice into that book, including unposted records, so
+	// the journal can show the complete AP history and its current posting state.
+	await db.execute(sql`
+		INSERT INTO looseleaf_source_documents (
+			company_id, branch_id, document_type, journal_kind, document_date,
+			party_tin, party_name, party_address, invoice_no, reference_no,
+			source_module, source_record_id, posting_status, description,
+			tax_treatment, gross_amount, vat_rate, created_by_id, created_at, updated_at
+		)
+		SELECT
+			api.company_id, api.branch_id, 'purchase', 'purchases_book', api.invoice_date,
+			s.tin, COALESCE(s.name, 'Supplier'), s.address, api.invoice_no,
+			'AP-' || api.id::text, 'accounts-payable', api.id::text,
+			CASE WHEN api.posting_status = 'posted' THEN 'posted' ELSE api.posting_status::text END,
+			COALESCE(lines.description, 'Purchase invoice ' || api.invoice_no),
+			CASE WHEN api.tax_amount::numeric > 0 THEN 'vatable' ELSE 'tax_exempt' END,
+			api.total_amount, CASE WHEN api.gross_amount::numeric > 0
+				THEN (api.tax_amount::numeric / api.gross_amount::numeric)::numeric ELSE 0 END,
+			${superAdminId}, api.created_at, api.updated_at
+		FROM ap_supplier_invoices api
+		LEFT JOIN suppliers s ON s.id = api.supplier_id
+		LEFT JOIN LATERAL (
+			SELECT string_agg(asil.description, '; ' ORDER BY asil.line_no) AS description
+			FROM ap_supplier_invoice_lines asil
+			WHERE asil.supplier_invoice_id = api.id
+		) lines ON true
+		WHERE api.company_id = ${company.id}
+		ON CONFLICT (company_id, journal_kind, source_module, source_record_id)
+		DO UPDATE SET
+			document_date = EXCLUDED.document_date,
+			party_name = EXCLUDED.party_name,
+			party_tin = EXCLUDED.party_tin,
+			party_address = EXCLUDED.party_address,
+			invoice_no = EXCLUDED.invoice_no,
+			posting_status = EXCLUDED.posting_status,
+			description = EXCLUDED.description,
+			tax_treatment = EXCLUDED.tax_treatment,
+			gross_amount = EXCLUDED.gross_amount,
+			vat_rate = EXCLUDED.vat_rate,
+			updated_at = EXCLUDED.updated_at
+	`)
+
 	const paidInvoiceId = apSupplierInvoiceId("APX-2026-0990")
 	if (paidInvoiceId) {
 		await db.insert(apVouchers).values({
