@@ -188,7 +188,7 @@ export default function CustomersPage() {
 				},
 				{
 					label: "Payments",
-					href: "/accounting/payments",
+					href: "/accounting/receipts",
 					note: "Collections and tenders can be traced to customers.",
 				},
 			]}

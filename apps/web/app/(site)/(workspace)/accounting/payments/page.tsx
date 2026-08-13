@@ -42,6 +42,7 @@ import {
 } from "@/features/payments/api/use-payments"
 import {
 	useApSupplierInvoicesQuery,
+	useApVouchersQuery,
 	useCreateApVoucherMutation,
 	usePostApSupplierInvoiceMutation,
 	type ApSupplierInvoice,
@@ -269,14 +270,20 @@ function getStatusChipClass(status: string) {
 	return "bg-slate-100 text-slate-700"
 }
 
-function PurchasePaymentView() {
+export function PurchasePaymentView() {
+	const [search, setSearch] = useState("")
+	const [statusFilter, setStatusFilter] = useState("all")
 	const [isOpen, setIsOpen] = useState(false)
 	const [selectedId, setSelectedId] = useState("")
+	const [amountTendered, setAmountTendered] = useState("")
 	const [amount, setAmount] = useState("")
 	const [paymentMethod, setPaymentMethod] = useState("bank_transfer")
 	const [reference, setReference] = useState("")
+	const [bankName, setBankName] = useState("")
+	const [notes, setNotes] = useState("")
 	const [error, setError] = useState<string | null>(null)
 	const invoicesQuery = useApSupplierInvoicesQuery()
+	const vouchersQuery = useApVouchersQuery()
 	const createVoucher = useCreateApVoucherMutation()
 	const postInvoice = usePostApSupplierInvoiceMutation()
 	const invoices = invoicesQuery.data ?? []
@@ -287,13 +294,36 @@ function PurchasePaymentView() {
 			parseNumeric(invoice.balanceDue) > 0.009
 	)
 	const selected = payable.find(invoice => String(invoice.id) === selectedId) ?? null
+	const vouchers = vouchersQuery.data ?? []
+	const filteredVouchers = useMemo(() => {
+		const query = search.trim().toLowerCase()
+		return vouchers.filter(voucher => {
+			const matchesStatus = statusFilter === "all" || voucher.status === statusFilter
+			const haystack = [
+				voucher.voucherNo,
+				voucher.supplierInvoiceNo,
+				voucher.supplierName,
+				voucher.paymentMethod,
+				voucher.paymentReference,
+			].join(" ").toLowerCase()
+			return matchesStatus && (!query || haystack.includes(query))
+		})
+	}, [search, statusFilter, vouchers])
+	const voucherPagination = useRecordPagination(filteredVouchers, `${search}|${statusFilter}`)
+	const totalPaid = vouchers
+		.filter(voucher => voucher.status === "paid")
+		.reduce((sum, voucher) => sum + parseNumeric(voucher.amount), 0)
+	const totalOutstanding = payable.reduce((sum, invoice) => sum + parseNumeric(invoice.balanceDue), 0)
 
 	function openPayment() {
 		setError(null)
 		const invoice = payable[0]
-		setSelectedId(invoice ? String(invoice.id) : "")
-		setAmount(invoice ? invoice.balanceDue : "")
-		setReference("")
+	setSelectedId(invoice ? String(invoice.id) : "")
+	setAmount(invoice ? invoice.balanceDue : "")
+	setAmountTendered(invoice ? invoice.balanceDue : "")
+	setReference("")
+	setBankName("")
+	setNotes("")
 		setIsOpen(true)
 	}
 
@@ -312,10 +342,11 @@ function PurchasePaymentView() {
 				amount: parseNumeric(amount),
 				paymentMethod,
 				paymentReference: reference.trim() || undefined,
+				notes: notes.trim() || undefined,
 				payImmediately: true,
 			})
 			setIsOpen(false)
-			await invoicesQuery.refetch()
+			await Promise.all([invoicesQuery.refetch(), vouchersQuery.refetch()])
 		} catch (e) {
 			setError(e instanceof Error ? e.message : "Failed to record purchase payment.")
 		}
@@ -323,34 +354,67 @@ function PurchasePaymentView() {
 
 	return (
 		<div className="space-y-4">
-			<div className="flex items-center justify-between rounded-lg border bg-background p-4">
-				<div>
-					<h2 className="font-semibold">Purchase Payment Records</h2>
-					<p className="text-muted-foreground text-sm">Pay supplier invoices and automatically create the matching cash-disbursement, General Journal, and General Ledger entries.</p>
-				</div>
-				<Button type="button" size="sm" onClick={openPayment}>Record Purchase Payment</Button>
+			<div className="grid gap-3 md:grid-cols-4">
+				{[
+					["Total Paid", formatCurrency(totalPaid)],
+					["Outstanding", formatCurrency(totalOutstanding)],
+					["Paid Records", String(vouchers.filter(voucher => voucher.status === "paid").length)],
+					["Unpaid Invoices", String(payable.length)],
+				].map(([label, value]) => (
+					<div key={label} className="bg-background rounded-lg border p-4">
+						<div className="text-muted-foreground text-xs">{label}</div>
+						<div className="mt-1 text-lg font-semibold">{value}</div>
+					</div>
+				))}
 			</div>
-			<div className="overflow-hidden rounded-lg border bg-background">
-				<table className="w-full text-sm">
-					<thead><tr className="bg-muted/60 border-b text-left">
-						<th className="px-3 py-2">Purchase Invoice</th><th className="px-3 py-2">Supplier</th><th className="px-3 py-2">Invoice Date</th><th className="px-3 py-2">Total</th><th className="px-3 py-2">Balance Due</th><th className="px-3 py-2">Status</th>
-					</tr></thead>
-					<tbody>
-						{payable.map(invoice => <tr key={invoice.id} className="border-b last:border-0">
-							<td className="px-3 py-3 font-medium">{invoice.invoiceNo}</td><td className="px-3 py-3">{invoice.supplierName ?? "-"}</td><td className="px-3 py-3">{new Date(invoice.invoiceDate).toLocaleDateString("en-PH")}</td><td className="px-3 py-3">{formatCurrency(invoice.totalAmount)}</td><td className="px-3 py-3 font-medium">{formatCurrency(invoice.balanceDue)}</td><td className="px-3 py-3"><Badge variant="outline">Unpaid</Badge></td>
-						</tr>)}
-						{!invoicesQuery.isLoading && payable.length === 0 && <tr><td colSpan={6} className="text-muted-foreground px-3 py-10 text-center">No unpaid purchase invoices are available.</td></tr>}
-					</tbody>
-				</table>
+			<div className="bg-background overflow-hidden rounded-lg border">
+				<div className="border-b p-4">
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<h2 className="text-base font-semibold">Payment Records</h2>
+						<Button type="button" size="sm" onClick={openPayment}>Record Purchase Payment</Button>
+					</div>
+					<p className="text-muted-foreground text-sm">Search by payment, purchase invoice, supplier, mode of payment, reference, or status.</p>
+					<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
+						<div className="space-y-1.5"><Label htmlFor="purchase-payments-search">Search</Label><Input id="purchase-payments-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search payment no., invoice no., supplier, reference" /></div>
+						<div className="space-y-1.5"><Label htmlFor="purchase-payments-status">Status</Label><Select value={statusFilter} onValueChange={value => setStatusFilter(value ?? "all")}><SelectTrigger id="purchase-payments-status"><SelectValue /></SelectTrigger><SelectContent>{["all", "paid", "approved", "draft", "cancelled"].map(status => <SelectItem key={status} value={status}>{status === "all" ? "All" : status.replace(/\b\w/g, char => char.toUpperCase())}</SelectItem>)}</SelectContent></Select></div>
+					</div>
+				</div>
+				<div className="overflow-x-auto">
+					<table className="w-full min-w-[960px] text-sm">
+						<thead><tr className="bg-muted/60 border-b text-left"><th className="px-3 py-2 font-semibold">Payment</th><th className="px-3 py-2 font-semibold">Purchase Invoice</th><th className="px-3 py-2 font-semibold">Supplier</th><th className="px-3 py-2 font-semibold">Mode</th><th className="px-3 py-2 font-semibold">Amount</th><th className="px-3 py-2 font-semibold">Payment Reference</th><th className="px-3 py-2 font-semibold">Status</th><th className="px-3 py-2 font-semibold">Actions</th></tr></thead>
+						<tbody>
+							{vouchersQuery.isLoading ? <TableSkeletonRows columnCount={8} rowCount={voucherPagination.pageSize} /> : voucherPagination.pageItems.map(voucher => <tr key={voucher.id} className="border-b last:border-0">
+								<td className="px-3 py-3 align-top"><div className="font-medium">{voucher.voucherNo}</div><div className="text-muted-foreground text-xs">{formatDateTime(voucher.createdAt)}</div></td>
+								<td className="px-3 py-3 align-top font-medium">{voucher.supplierInvoiceNo}</td><td className="px-3 py-3 align-top">{voucher.supplierName ?? "-"}</td><td className="px-3 py-3 align-top">{modeOfPaymentLabel(voucher.paymentMethod ?? "-")}</td><td className="px-3 py-3 align-top font-medium">{formatCurrency(voucher.amount)}</td><td className="px-3 py-3 align-top">{voucher.paymentReference ?? "-"}</td><td className="px-3 py-3 align-top"><Badge variant={voucher.status === "paid" ? "default" : "outline"}>{voucher.status}</Badge></td><td className="px-3 py-3 align-top text-muted-foreground">—</td>
+							</tr>)}
+							{!vouchersQuery.isLoading && voucherPagination.pageItems.length === 0 && <tr><td colSpan={8} className="text-muted-foreground px-3 py-10 text-center">No purchase payment records found.</td></tr>}
+						</tbody>
+					</table>
+				</div>
+				<div className="border-t p-3"><RecordPagination {...voucherPagination} itemLabel="purchase payments" /></div>
 			</div>
 			<Dialog open={isOpen} onOpenChange={setIsOpen}>
-				<DialogContent className="sm:max-w-xl">
-					<DialogHeader><DialogTitle>Record Purchase Payment</DialogTitle><DialogDescription>Apply a payment to a posted purchase invoice.</DialogDescription></DialogHeader>
-					<div className="grid gap-4 py-2">
-						<div className="space-y-2"><Label>Purchase Invoice</Label><Select value={selectedId} onValueChange={value => { const next = value ?? ""; setSelectedId(next); setAmount(payable.find(item => String(item.id) === next)?.balanceDue ?? "") }}><SelectTrigger><SelectValue placeholder="Select purchase invoice" /></SelectTrigger><SelectContent>{payable.map(invoice => <SelectItem key={invoice.id} value={String(invoice.id)}>{invoice.invoiceNo} · {invoice.supplierName ?? "Supplier"} · {formatCurrency(invoice.balanceDue)} due</SelectItem>)}</SelectContent></Select></div>
-						<div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Payment Method</Label><Select value={paymentMethod} onValueChange={value => setPaymentMethod(value ?? "bank_transfer")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{modeOfPaymentOptions.map(method => <SelectItem key={method} value={method}>{modeOfPaymentLabel(method)}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Amount Applied</Label><Input value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" /></div></div>
-						<div className="space-y-2"><Label>Bank / Reference Number</Label><Input value={reference} onChange={event => setReference(event.target.value)} placeholder="Optional payment reference" /></div>
-						{error && <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
+				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
+					<DialogHeader><DialogTitle>Record Purchase Payment</DialogTitle><DialogDescription>Add a payment and apply it to a purchase invoice.</DialogDescription></DialogHeader>
+					<div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(380px,1.1fr)]">
+						<div className="bg-background min-w-0 rounded-xl border p-4 shadow-sm">
+							<div className="mb-4 border-b pb-3"><div className="text-sm font-semibold">Payment details</div><div className="text-muted-foreground mt-1 text-xs">Choose an outstanding purchase invoice, then enter how the payment was made.</div></div>
+							<div className="grid content-start gap-4 md:grid-cols-2">
+								<div className="space-y-2 md:col-span-2"><Label htmlFor="purchase-payment-invoice">Purchase Invoice Reference</Label><Select value={selectedId} onValueChange={value => { const next = value ?? ""; const invoice = payable.find(item => String(item.id) === next); setSelectedId(next); setAmount(invoice?.balanceDue ?? ""); setAmountTendered(invoice?.balanceDue ?? "") }}><SelectTrigger id="purchase-payment-invoice" className="h-10 w-full"><SelectValue placeholder="Select unpaid purchase invoice" /></SelectTrigger><SelectContent>{payable.map(invoice => <SelectItem key={invoice.id} value={String(invoice.id)}>{invoice.invoiceNo} - {invoice.supplierName ?? "Supplier"} - {formatCurrency(invoice.balanceDue)} due</SelectItem>)}</SelectContent></Select></div>
+								{selected ? <div className="border-primary/20 bg-primary/[0.04] rounded-lg border p-3 text-sm md:col-span-2"><div className="grid gap-2 md:grid-cols-3"><div><div className="text-muted-foreground text-xs">Invoice</div><div className="font-medium">{selected.invoiceNo}</div></div><div><div className="text-muted-foreground text-xs">Supplier</div><div>{selected.supplierName ?? "-"}</div></div><div><div className="text-muted-foreground text-xs">Balance Due</div><div className="font-medium">{formatCurrency(selected.balanceDue)}</div></div></div></div> : null}
+								<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">Payment entry</div>
+								<div className="space-y-2"><Label htmlFor="purchase-payment-method">Mode of Payment</Label><Select value={paymentMethod} onValueChange={value => setPaymentMethod(value ?? "bank_transfer")}><SelectTrigger id="purchase-payment-method" className="h-10 w-full"><SelectValue /></SelectTrigger><SelectContent>{modeOfPaymentOptions.map(method => <SelectItem key={method} value={method}>{modeOfPaymentLabel(method)}</SelectItem>)}</SelectContent></Select></div>
+								<div className="space-y-2"><Label htmlFor="purchase-payment-tendered">Amount Tendered</Label><Input id="purchase-payment-tendered" className="h-10 font-mono tabular-nums" value={amountTendered} onChange={event => { setAmountTendered(event.target.value); setAmount(event.target.value) }} placeholder="Amount Tendered" /></div>
+								<div className="space-y-2"><Label htmlFor="purchase-payment-applied">Amount Applied</Label><Input id="purchase-payment-applied" className="h-10 font-mono tabular-nums" value={amount} onChange={event => setAmount(event.target.value)} placeholder="Amount Applied" /></div>
+								<div className="bg-muted/20 rounded-lg border p-3 text-sm md:col-span-2"><div className="grid gap-3 sm:grid-cols-3"><div><div className="text-muted-foreground text-xs">Invoice balance</div><div className="font-medium tabular-nums">{formatCurrency(selected?.balanceDue)}</div></div><div><div className="text-muted-foreground text-xs">Change</div><div className="font-medium tabular-nums">{formatCurrency(Math.max(parseNumeric(amountTendered) - parseNumeric(amount), 0))}</div></div><div><div className="text-muted-foreground text-xs">Remaining balance</div><div className="font-medium tabular-nums">{formatCurrency(Math.max(parseNumeric(selected?.balanceDue) - parseNumeric(amount), 0))}</div></div></div></div>
+								<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">Reference details</div>
+								<div className="space-y-2"><Label htmlFor="purchase-payment-reference">Reference Number</Label><Input id="purchase-payment-reference" className="h-10" value={reference} onChange={event => setReference(event.target.value)} placeholder="Payment reference number" /></div>
+								<div className="space-y-2"><Label htmlFor="purchase-payment-bank">Bank / Provider</Label><Input id="purchase-payment-bank" className="h-10" value={bankName} onChange={event => setBankName(event.target.value)} placeholder="Bank / Provider" /></div>
+								<div className="space-y-2 md:col-span-2"><Label htmlFor="purchase-payment-notes">Notes</Label><Input id="purchase-payment-notes" className="h-10" value={notes} onChange={event => setNotes(event.target.value)} placeholder="Notes" /></div>
+								{error && <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 md:col-span-2">{error}</div>}
+							</div>
+						</div>
+						<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3"><div className="mb-3"><div className="text-sm font-semibold">Purchase Invoice</div><div className="text-muted-foreground text-xs">Review the selected supplier invoice before recording payment.</div></div><div className="bg-background h-full max-h-[620px] overflow-auto rounded-md p-5"><div className="mx-auto max-w-xl space-y-6 text-sm"><div className="border-b pb-4"><div className="text-muted-foreground text-xs uppercase tracking-wide">Supplier invoice</div><div className="mt-1 text-xl font-semibold">{selected?.invoiceNo ?? "Select an invoice"}</div></div>{selected ? <><div className="grid gap-4 sm:grid-cols-2"><div><div className="text-muted-foreground text-xs">Supplier</div><div className="font-medium">{selected.supplierName ?? "-"}</div></div><div><div className="text-muted-foreground text-xs">Invoice date</div><div>{new Date(selected.invoiceDate).toLocaleDateString("en-PH")}</div></div></div><div className="rounded-lg border p-4"><div className="flex justify-between gap-4"><span>Invoice total</span><span className="font-medium">{formatCurrency(selected.totalAmount)}</span></div><div className="mt-3 flex justify-between gap-4"><span>Balance due</span><span className="text-lg font-semibold">{formatCurrency(selected.balanceDue)}</span></div></div></> : <p className="text-muted-foreground">Select a purchase invoice to preview its payment details.</p>}</div></div></div>
 					</div>
 					<DialogFooter><Button type="button" variant="outline" onClick={() => setIsOpen(false)}>Cancel</Button><Button type="button" onClick={() => void submit()} disabled={createVoucher.isPending || !selected}>Record Payment</Button></DialogFooter>
 				</DialogContent>
@@ -359,7 +423,7 @@ function PurchasePaymentView() {
 	)
 }
 
-export default function PaymentsPage() {
+export function ReceiptsPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
 	const searchParams = useSearchParams()
@@ -369,7 +433,6 @@ export default function PaymentsPage() {
 	const [selectedId, setSelectedId] = useState<number | null>(null)
 	const [invoiceFileId, setInvoiceFileId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
-	const [paymentTab, setPaymentTab] = useState<PaymentTab>("sales")
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
@@ -501,17 +564,6 @@ export default function PaymentsPage() {
 				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
-			</PsmsModulePage>
-		)
-	}
-
-	if (paymentTab === "purchase") {
-		return (
-			<PsmsModulePage title="Payments" description="Manage sales and purchase payments." breadcrumbs={breadcrumbs} headerChildren={
-				<div className="flex flex-wrap items-center gap-2"><Button type="button" variant="outline" onClick={() => setPaymentTab("sales")}>Sales Payment</Button><Button type="button" onClick={() => setPaymentTab("purchase")}>Purchase Payment</Button></div>
-			}>
-				<div className="mb-4 flex justify-center gap-2"><Button type="button" variant="outline" onClick={() => setPaymentTab("sales")}>Sales Payment</Button><Button type="button" onClick={() => setPaymentTab("purchase")}>Purchase Payment</Button></div>
-				<PurchasePaymentView />
 			</PsmsModulePage>
 		)
 	}
@@ -759,13 +811,11 @@ export default function PaymentsPage() {
 
 	return (
 		<PsmsModulePage
-			title={accountingModule.title}
-			description={accountingModule.description}
+			title="Receipts"
+			description="Record and review customer receipts from sales invoices."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Button type="button" variant="outline" size="sm" onClick={() => setPaymentTab("sales")}>Sales Payment</Button>
-					<Button type="button" variant="outline" size="sm" onClick={() => setPaymentTab("purchase")}>Purchase Payment</Button>
 					<Badge variant="default">Live API</Badge>
 					<Badge variant="outline">{payments.length} records</Badge>
 					<Button type="button" size="sm" onClick={openCreateDialog}>
@@ -1385,4 +1435,22 @@ export default function PaymentsPage() {
 			</div>
 		</PsmsModulePage>
 	)
+}
+
+export default function PurchasePaymentsPage() {
+	const { data: session, isPending } = authClient.useSession()
+	const currentRole = extractAppRoleOrDefault(session?.user)
+	const breadcrumbs = [
+		{ label: "Dashboard", href: "/dashboard" },
+		{ label: "Quanby POS + Accounting", href: "/accounting" },
+		{ label: "Finance", href: "/accounting?category=finance" },
+		{ label: "Payments" },
+	]
+	if (isPending) {
+		return <PsmsModulePage title="Payments" description="Pay supplier invoices." breadcrumbs={breadcrumbs}><ModuleLoadingSkeleton /></PsmsModulePage>
+	}
+	if (!canAccessAnyCapability(currentRole, [accountingModule.accessCapability])) {
+		return <PsmsModulePage title="Payments" description="Pay supplier invoices." breadcrumbs={breadcrumbs}><div className="text-muted-foreground rounded-lg border p-8 text-sm">You do not have access to this accounting page.</div></PsmsModulePage>
+	}
+	return <PsmsModulePage title="Payments" description="Record payments for posted purchase invoices and automatically update the Cash Disbursements Journal, General Journal, and General Ledger." breadcrumbs={breadcrumbs}><PurchasePaymentView /></PsmsModulePage>
 }

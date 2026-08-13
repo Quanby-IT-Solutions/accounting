@@ -138,7 +138,14 @@ function getQuanbySections(
 		),
 	].filter(item => item !== null)
 
-	const payments = [takeModule("payments", "Payments")].filter(item => item !== null)
+	const payments = [
+		takeModule("payments", "Payments"),
+		routeItem(
+			"Receipts",
+			"/accounting/receipts",
+			"Review customer receipts recorded against sales invoices."
+		),
+	].filter(item => item !== null)
 
 	const books = [
 		routeItem(

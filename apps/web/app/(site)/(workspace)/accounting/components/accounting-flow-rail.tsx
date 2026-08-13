@@ -61,12 +61,12 @@ const transactionSteps: FlowStep[] = [
 	{
 		label: "Payments",
 		href: "/accounting/payments",
-		note: "Collect full or partial customer payments",
+		note: "Pay full or partial supplier balances",
 	},
 	{
-		label: "Disbursement Vouchers",
-		href: "/accounting/accounts-payable?tab=vouchers",
-		note: "Pay full or partial supplier balances",
+		label: "Receipts",
+		href: "/accounting/receipts",
+		note: "Collect full or partial customer payments",
 	},
 ]
 

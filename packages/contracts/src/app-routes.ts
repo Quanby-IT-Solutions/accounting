@@ -21,6 +21,7 @@ export const VISITABLE_APP_ROUTES = [
 		category: "SOURCE DOCUMENTS",
 	},
 	{ path: "/accounting/payments", label: "Payments", category: "Sales" },
+	{ path: "/accounting/receipts", label: "Receipts", category: "Sales" },
 	{ path: "/accounting/discounts", label: "Discounts", category: "Sales" },
 	{ path: "/accounting/void-transactions", label: "Void Transactions", category: "Sales" },
 	{ path: "/accounting/refund-transactions", label: "Refund Transactions", category: "Sales" },

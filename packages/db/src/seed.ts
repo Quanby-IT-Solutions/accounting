@@ -113,6 +113,7 @@ const SEEDED_ADMIN_ROUTES = [
 	"/accounting/sales-invoice",
 	"/accounting/accounts-payable",
 	"/accounting/payments",
+	"/accounting/receipts",
 	"/accounting/discounts",
 	"/accounting/void-transactions",
 	"/accounting/refund-transactions",
