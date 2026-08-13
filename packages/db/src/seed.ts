@@ -2296,7 +2296,7 @@ async function bootstrap() {
 				WHEN si.vatable_amount::numeric > 0 THEN 'vatable'
 				WHEN si.zero_rated_amount::numeric > 0 THEN 'zero_rated'
 				ELSE 'tax_exempt'
-			END,
+			END::looseleaf_tax_treatment,
 			si.net_amount,
 			'0.120000',
 			${superAdminId},
@@ -2391,7 +2391,7 @@ async function bootstrap() {
 			'payments', sp.id::text, CASE WHEN sp.status = 'posted' THEN 'posted' ELSE sp.status::text END,
 			'Cash received for sales invoice ' || COALESCE(si.invoice_no, si.transaction_no),
 			CASE WHEN si.vatable_amount::numeric > 0 THEN 'vatable'
-				 WHEN si.zero_rated_amount::numeric > 0 THEN 'zero_rated' ELSE 'tax_exempt' END,
+				 WHEN si.zero_rated_amount::numeric > 0 THEN 'zero_rated' ELSE 'tax_exempt' END::looseleaf_tax_treatment,
 			sp.amount, '0.120000', ${superAdminId}, sp.created_at, sp.created_at
 		FROM sales_payments sp
 		JOIN sales_invoices si ON si.id = sp.sales_invoice_id
@@ -5291,7 +5291,7 @@ async function bootstrap() {
 			'AP-' || api.id::text, 'accounts-payable', api.id::text,
 			CASE WHEN api.posting_status = 'posted' THEN 'posted' ELSE api.posting_status::text END,
 			COALESCE(lines.description, 'Purchase invoice ' || api.invoice_no),
-			CASE WHEN api.tax_amount::numeric > 0 THEN 'vatable' ELSE 'tax_exempt' END,
+			CASE WHEN api.tax_amount::numeric > 0 THEN 'vatable' ELSE 'tax_exempt' END::looseleaf_tax_treatment,
 			api.total_amount, CASE WHEN api.gross_amount::numeric > 0
 				THEN (api.tax_amount::numeric / api.gross_amount::numeric)::numeric ELSE 0 END,
 			${superAdminId}, api.created_at, api.updated_at
