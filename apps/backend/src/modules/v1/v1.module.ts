@@ -21,6 +21,7 @@ import { SalesInvoiceOfficialReceiptModule } from "./sales-invoice-official-rece
 import { SalesReturnsModule } from "./sales-returns/sales-returns.module"
 import { SecurityEventsModule } from "./security-events/security-events.module"
 import { SetupModule } from "./setup/setup.module"
+import { SuppliersModule } from "./suppliers/suppliers.module"
 import { TaskManagerModule } from "./task-manager/task-manager.module"
 import { TaxManagementModule } from "./tax-management/tax-management.module"
 import { TreasuryModule } from "./treasury/treasury.module"
@@ -53,6 +54,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		SecurityEventsModule,
 		SetupModule,
 		SalesInvoiceOfficialReceiptModule,
+		SuppliersModule,
 		DiscountsModule,
 		TaxManagementModule,
 		TaskManagerModule,

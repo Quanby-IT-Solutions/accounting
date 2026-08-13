@@ -22,7 +22,7 @@ const allowedFolders = new Set([
 ])
 const allowedFolderLabel = Array.from(allowedFolders).join(", ")
 
-@Controller("upload")
+@Controller({ path: "upload", version: "1" })
 export class UploadController {
 	constructor(private readonly s3Service: S3Service) {}
 
@@ -95,6 +95,13 @@ export class UploadController {
 	 */
 	@Get("presigned-download-url/:key")
 	async getPresignedDownloadUrl(@Param("key") key: string) {
+		const url = await this.s3Service.getPresignedDownloadUrl(key, 3600)
+		return { url }
+	}
+
+	@Get("presigned-download-url")
+	async getPresignedDownloadUrlByQuery(@Query("key") key?: string) {
+		if (!key) throw new BadRequestException("File key is required")
 		const url = await this.s3Service.getPresignedDownloadUrl(key, 3600)
 		return { url }
 	}

@@ -95,7 +95,7 @@ export async function GET() {
 				allowedItemTypes: ["Product", "Service", "Fee"],
 			})
 
-		const [itemRows, accountRows] = await Promise.all([
+		const [itemRows, taxRows, accountRows] = await Promise.all([
 			db.execute(sql`
 				SELECT
 					p.id,
@@ -110,15 +110,23 @@ export async function GET() {
 					p.discountable,
 					p.notes,
 					p.status::text,
+					CONCAT(t.code, ' - ', t.name)                        AS "taxCode",
 					CONCAT(sa.account_code, ' - ', sa.account_name)      AS "salesAccount",
 					CONCAT(ia.account_code, ' - ', ia.account_name)      AS "inventoryAccount",
 					CONCAT(ca.account_code, ' - ', ca.account_name)      AS "cogsAccount"
 				FROM products_services p
+				LEFT JOIN tax_configurations t ON t.id = p.tax_config_id
 				LEFT JOIN chart_of_accounts sa  ON sa.id = p.sales_account_id
 				LEFT JOIN chart_of_accounts ia  ON ia.id = p.inventory_account_id
 				LEFT JOIN chart_of_accounts ca  ON ca.id = p.cogs_account_id
 				WHERE p.company_id = ${company.id}
 				ORDER BY p.created_at ASC
+			`),
+			db.execute(sql`
+				SELECT id, code, name, tax_type AS "taxType", rate
+				FROM tax_configurations
+				WHERE company_id = ${company.id} AND is_active = true
+				ORDER BY code ASC
 			`),
 			db.execute(sql`
 				SELECT CONCAT(account_code, ' - ', account_name) AS display
@@ -141,6 +149,7 @@ export async function GET() {
 			discountable: boolean
 			notes: string | null
 			status: string
+			taxCode: string | null
 			salesAccount: string | null
 			inventoryAccount: string | null
 			cogsAccount: string | null
@@ -148,6 +157,7 @@ export async function GET() {
 			id: String(row.id),
 			referenceNo: `PS-2026-${String(index + 1).padStart(4, "0")}`,
 			status: STATUS_FROM_DB[row.status] ?? "Draft",
+			taxCode: row.taxCode ?? "",
 			sku: row.sku,
 			barcode: row.barcode,
 			name: row.name,
@@ -164,9 +174,23 @@ export async function GET() {
 		}))
 
 		const accounts = rows<{ display: string }>(accountRows).map(r => r.display)
+		const taxOptions = rows<{
+			id: number
+			code: string
+			name: string
+			taxType: string
+			rate: string
+		}>(taxRows).map(row => ({
+			id: String(row.id),
+			code: String(row.code),
+			name: String(row.name),
+			taxType: String(row.taxType),
+			rate: String(row.rate),
+		}))
 
 		return NextResponse.json({
 			records,
+			taxOptions,
 			accounts,
 			issuingScope: company.issuingScope,
 			allowedItemTypes: allowedTypesForScope(company.issuingScope).map(displayType),

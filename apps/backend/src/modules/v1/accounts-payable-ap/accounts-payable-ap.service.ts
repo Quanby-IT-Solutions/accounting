@@ -314,7 +314,10 @@ export class AccountsPayableService {
 					balanceDue: toMoney(totals.total),
 					discrepancyStatus: discrepancy.status,
 					discrepancyNotes: discrepancy.notes,
-					approvalStatus: "pending",
+					// Supplier invoices are accepted automatically after the required
+					// supplier document is uploaded; posting remains a separate action.
+					approvalStatus: "approved",
+					approvedById: createdById ?? undefined,
 					postingStatus: "unposted",
 					attachmentKey: input.attachmentKey?.trim() || null,
 					attachmentUrl: input.attachmentUrl?.trim() || null,

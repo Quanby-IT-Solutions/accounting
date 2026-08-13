@@ -1562,9 +1562,9 @@ export class SalesInvoiceOfficialReceiptService {
 						`Product/service ${product.id} is not allowed by the company issuing scope.`
 					)
 				}
-				if (!product.taxConfigId || !product.salesAccountId) {
+				if (!product.salesAccountId) {
 					throw new BadRequestException(
-						`Product/service ${product.id} does not have complete tax/sales mappings.`
+						`Product/service ${product.id} does not have a sales account mapping.`
 					)
 				}
 				if (!activeAccountById.has(product.salesAccountId)) {
@@ -1604,7 +1604,7 @@ export class SalesInvoiceOfficialReceiptService {
 			if (taxConfigId && !tax) {
 				throw new BadRequestException(`Tax configuration ${taxConfigId} not found.`)
 			}
-			if (product && (!tax || tax.companyId !== companyId || !tax.isActive)) {
+			if (product && taxConfigId && (!tax || tax.companyId !== companyId || !tax.isActive)) {
 				throw new BadRequestException(
 					`Product/service ${product.id} tax configuration is inactive or unavailable.`
 				)

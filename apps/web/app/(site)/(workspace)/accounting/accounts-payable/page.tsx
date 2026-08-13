@@ -16,10 +16,17 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { Textarea } from "@/core/components/ui/textarea"
+import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
-	useApproveApSupplierInvoiceMutation,
 	useApPurchaseOrdersQuery,
 	useApSupplierInvoicesQuery,
 	useApVouchersQuery,
@@ -32,6 +39,7 @@ import {
 	type ApSupplierInvoice,
 } from "@/features/accounts-payable/api/use-accounts-payable-ap"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { useSuppliersQuery } from "@/features/gam/suppliers/api/use-suppliers"
 import {
 	SourceDocumentOcrDialog,
 	type SourceDocumentOcrResult,
@@ -76,12 +84,9 @@ type InvForm = {
 	supplierId: string
 	invoiceNo: string
 	invoiceDate: string
-	dueDate: string
-	purchaseOrderId: string
 	description: string
 	quantity: string
 	unitCost: string
-	taxAmount: string
 	notes: string
 }
 type VoucherForm = { supplierInvoiceId: string; amount: string; paymentReference: string }
@@ -95,15 +100,12 @@ const EMPTY_PO: PoForm = {
 	notes: "",
 }
 const EMPTY_INV: InvForm = {
-	supplierId: "1",
+	supplierId: "",
 	invoiceNo: "PINV-2026-0005",
 	invoiceDate: new Date().toISOString().slice(0, 10),
-	dueDate: "",
-	purchaseOrderId: "",
 	description: "Office supplies",
 	quantity: "10",
 	unitCost: "1000",
-	taxAmount: "1200",
 	notes: "",
 }
 const EMPTY_VOUCHER: VoucherForm = { supplierInvoiceId: "1", amount: "1000", paymentReference: "" }
@@ -122,19 +124,43 @@ export default function AccountsPayablePage() {
 	const [supplierInvoiceFile, setSupplierInvoiceFile] = useState<File | null>(null)
 	const [isUploadingInvoice, setIsUploadingInvoice] = useState(false)
 	const [viewInvoice, setViewInvoice] = useState<ApSupplierInvoice | null>(null)
+	const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null)
 	const [voucherForm, setVoucherForm] = useState<VoucherForm>(EMPTY_VOUCHER)
 
 	const posQuery = useApPurchaseOrdersQuery({ search: search.trim() || undefined })
 	const invoicesQuery = useApSupplierInvoicesQuery({ search: search.trim() || undefined })
 	const vouchersQuery = useApVouchersQuery({ search: search.trim() || undefined })
+	const suppliersQuery = useSuppliersQuery()
 
 	const createPo = useCreateApPurchaseOrderMutation()
 	const createInvoice = useCreateApSupplierInvoiceMutation()
 	const createVoucher = useCreateApVoucherMutation()
-	const approveInvoice = useApproveApSupplierInvoiceMutation()
 	const postInvoice = usePostApSupplierInvoiceMutation()
 	const cancelInvoice = useCancelApSupplierInvoiceMutation()
 	const reverseVoucher = useReverseApVoucherMutation()
+
+	useEffect(() => {
+		let cancelled = false
+		setAttachmentPreviewUrl(null)
+		if (!viewInvoice?.attachmentKey) return
+		void fetch(
+			`${getApiUrl()}/upload/presigned-download-url?key=${encodeURIComponent(viewInvoice.attachmentKey)}`,
+			{ credentials: "include" }
+		)
+			.then(async response => {
+				if (!response.ok) throw new Error("Unable to load the supplier invoice document.")
+				return (await response.json()) as { url?: string }
+			})
+			.then(payload => {
+				if (!cancelled) setAttachmentPreviewUrl(payload.url ?? null)
+			})
+			.catch(() => {
+				if (!cancelled) setAttachmentPreviewUrl(null)
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [viewInvoice])
 
 	useEffect(() => {
 		const requestedTab = searchParams.get("tab")
@@ -159,6 +185,8 @@ export default function AccountsPayablePage() {
 	const pos = posQuery.data ?? []
 	const invoices = invoicesQuery.data ?? []
 	const vouchers = vouchersQuery.data ?? []
+	const suppliers = suppliersQuery.data ?? []
+	const selectedSupplier = suppliers.find(supplier => String(supplier.id) === invForm.supplierId)
 	const poPagination = useRecordPagination(pos, `${activeTab}|${search}|purchase-orders`)
 	const invoicePagination = useRecordPagination(invoices, `${activeTab}|${search}|invoices`)
 	const voucherPagination = useRecordPagination(vouchers, `${activeTab}|${search}|vouchers`)
@@ -232,6 +260,10 @@ export default function AccountsPayablePage() {
 		}
 		try {
 			setIsUploadingInvoice(true)
+			if (!invForm.supplierId.trim()) {
+				setFormError("Select a supplier before creating the purchase invoice.")
+				return
+			}
 			const uploadBody = new FormData()
 			uploadBody.append("file", supplierInvoiceFile)
 			const uploadResponse = await fetch("/upload/single?folder=supplier-invoices", {
@@ -256,10 +288,6 @@ export default function AccountsPayablePage() {
 				supplierId: Number(invForm.supplierId),
 				invoiceNo: invForm.invoiceNo.trim(),
 				invoiceDate: invForm.invoiceDate || undefined,
-				dueDate: invForm.dueDate || undefined,
-				purchaseOrderId: invForm.purchaseOrderId.trim()
-					? Number(invForm.purchaseOrderId)
-					: undefined,
 				approveDiscrepancy: options.approveDiscrepancy,
 				hasReceipt: true,
 				attachmentKey: attachment.key,
@@ -272,7 +300,7 @@ export default function AccountsPayablePage() {
 						description: invForm.description.trim(),
 						quantity: parseNumeric(invForm.quantity),
 						unitCost: parseNumeric(invForm.unitCost),
-						taxAmount: parseNumeric(invForm.taxAmount),
+						taxAmount: 0,
 					},
 				],
 				notes: invForm.notes.trim() || undefined,
@@ -296,7 +324,6 @@ export default function AccountsPayablePage() {
 			description: value("description") || prev.description,
 			quantity: "1",
 			unitCost: total || prev.unitCost,
-			taxAmount: value("vat_amount").replace(/[^\d.-]/g, "") || prev.taxAmount,
 			notes: [
 				value("vendor_name") ? `OCR vendor: ${value("vendor_name")}` : "",
 				value("vendor_tin") ? `TIN: ${value("vendor_tin")}` : "",
@@ -327,11 +354,10 @@ export default function AccountsPayablePage() {
 		}
 	}
 
-	async function handleInvoiceAction(action: "approve" | "post" | "reverse", id: number) {
+	async function handleInvoiceAction(action: "post" | "reverse", id: number) {
 		setFormError(null)
 		try {
-			if (action === "approve") await approveInvoice.mutateAsync({ id })
-			else if (action === "post") await postInvoice.mutateAsync({ id })
+			if (action === "post") await postInvoice.mutateAsync({ id })
 			else
 				await cancelInvoice.mutateAsync({ id, reason: "Controlled reversal from Accounts Payable" })
 		} catch (error) {
@@ -417,7 +443,7 @@ export default function AccountsPayablePage() {
 					<div className="mt-4 overflow-x-auto">
 						{activeTab === "purchase-orders" ? (
 							<div className="space-y-5">
-								<table className="min-w-5xl w-full text-sm">
+								<table className="w-full min-w-5xl text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">PO No.</th>
@@ -470,7 +496,7 @@ export default function AccountsPayablePage() {
 
 						{activeTab === "invoices" ? (
 							<div className="space-y-5">
-								<table className="min-w-6xl w-full text-sm">
+								<table className="w-full min-w-6xl text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Invoice No.</th>
@@ -526,16 +552,6 @@ export default function AccountsPayablePage() {
 														>
 															View
 														</Button>
-														{inv.approvalStatus === "pending" ? (
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => handleInvoiceAction("approve", inv.id)}
-															>
-																Approve
-															</Button>
-														) : null}
 														{inv.approvalStatus === "approved" &&
 														inv.postingStatus === "unposted" ? (
 															<Button
@@ -575,7 +591,7 @@ export default function AccountsPayablePage() {
 
 						{activeTab === "vouchers" ? (
 							<div className="space-y-5">
-								<table className="min-w-5xl w-full text-sm">
+								<table className="w-full min-w-5xl text-sm">
 									<thead>
 										<tr className="bg-muted/60 border-b text-left">
 											<th className="px-3 py-2 font-semibold">Voucher No.</th>
@@ -718,22 +734,42 @@ export default function AccountsPayablePage() {
 					<DialogHeader className="border-b px-6 py-4">
 						<DialogTitle>Create Purchase Invoice</DialogTitle>
 						<DialogDescription>
-							Enter the supplier invoice details. The invoice remains unposted until it is approved
-							and posted.
+											Enter the supplier invoice details. The invoice is approved automatically and remains
+											unposted until it is posted.
 						</DialogDescription>
 					</DialogHeader>
 					<div className="max-h-[calc(92vh-10rem)] overflow-y-auto px-6 py-5">
 						<div className="space-y-5">
 							<section className="grid gap-4 rounded-xl border p-4 md:grid-cols-2">
 								<div className="space-y-2">
-									<Label htmlFor="purchase-supplier-id">Supplier ID</Label>
-									<Input
-										id="purchase-supplier-id"
+									<Label htmlFor="purchase-supplier-id">Supplier</Label>
+									<Select
 										value={invForm.supplierId}
-										onChange={event =>
-											setInvForm(current => ({ ...current, supplierId: event.target.value }))
+										onValueChange={value =>
+											setInvForm(current => ({ ...current, supplierId: value ?? "" }))
 										}
-									/>
+									>
+										<SelectTrigger id="purchase-supplier-id" className="h-10 w-full">
+											<SelectValue placeholder="Select supplier">
+												{selectedSupplier?.name ?? "Select supplier"}
+											</SelectValue>
+										</SelectTrigger>
+										<SelectContent>
+											{suppliers
+												.filter(supplier => supplier.status === "Active")
+												.map(supplier => (
+													<SelectItem key={supplier.id} value={String(supplier.id)}>
+														{supplier.name}
+														{supplier.tin ? ` · TIN ${supplier.tin}` : ""}
+													</SelectItem>
+												))}
+										</SelectContent>
+									</Select>
+									{!suppliersQuery.isLoading && suppliers.length === 0 ? (
+										<div className="text-muted-foreground text-xs">
+											No suppliers found. Add one under Setup → Suppliers.
+										</div>
+									) : null}
 								</div>
 								<div className="space-y-2">
 									<Label htmlFor="purchase-invoice-no">Purchase Invoice No.</Label>
@@ -756,28 +792,6 @@ export default function AccountsPayablePage() {
 										}
 									/>
 								</div>
-								<div className="space-y-2">
-									<Label htmlFor="purchase-due-date">Due Date</Label>
-									<Input
-										id="purchase-due-date"
-										type="date"
-										value={invForm.dueDate}
-										onChange={event =>
-											setInvForm(current => ({ ...current, dueDate: event.target.value }))
-										}
-									/>
-								</div>
-								<div className="space-y-2 md:col-span-2">
-									<Label htmlFor="purchase-order-id">Matched Purchase Order ID (optional)</Label>
-									<Input
-										id="purchase-order-id"
-										value={invForm.purchaseOrderId}
-										onChange={event =>
-											setInvForm(current => ({ ...current, purchaseOrderId: event.target.value }))
-										}
-										placeholder="Leave blank for a direct purchase invoice"
-									/>
-								</div>
 							</section>
 
 							<section className="grid gap-4 rounded-xl border p-4 md:grid-cols-2">
@@ -795,7 +809,6 @@ export default function AccountsPayablePage() {
 									[
 										["purchase-quantity", "Quantity", "quantity"],
 										["purchase-unit-cost", "Unit Cost", "unitCost"],
-										["purchase-tax", "Tax Amount", "taxAmount"],
 									] as const
 								).map(([id, label, key]) => (
 									<div key={id} className="space-y-2">
@@ -805,7 +818,7 @@ export default function AccountsPayablePage() {
 											type="number"
 											min="0"
 											step={key === "quantity" ? "0.0001" : "0.01"}
-											value={invForm[key as "quantity" | "unitCost" | "taxAmount"]}
+											value={invForm[key as "quantity" | "unitCost"]}
 											onChange={event =>
 												setInvForm(current => ({ ...current, [key]: event.target.value }))
 											}
@@ -875,9 +888,23 @@ export default function AccountsPayablePage() {
 						</DialogDescription>
 					</DialogHeader>
 					{viewInvoice ? (
-						<div className="grid max-h-[calc(92vh-7rem)] gap-5 overflow-y-auto px-6 py-5 lg:grid-cols-[minmax(300px,2fr)_minmax(0,3fr)]">
-							<div className="space-y-4">
-								<div className="grid grid-cols-2 gap-3 rounded-xl border p-4 text-sm">
+						<div className="grid max-h-[calc(92vh-7rem)] gap-6 overflow-y-auto bg-slate-50/60 px-6 py-6 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
+							<div className="space-y-5">
+								<div className="rounded-2xl border bg-white p-5 text-sm shadow-sm">
+									<div className="mb-4 flex items-center justify-between border-b pb-3">
+										<div>
+											<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+												Invoice summary
+											</div>
+											<div className="mt-1 text-sm font-semibold text-slate-900">
+												{viewInvoice.supplierName || `Supplier #${viewInvoice.supplierId ?? "-"}`}
+											</div>
+										</div>
+										<span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+											Approved
+										</span>
+									</div>
+									<div className="grid grid-cols-2 gap-x-5 gap-y-4">
 									{[
 										[
 											"Supplier",
@@ -899,9 +926,10 @@ export default function AccountsPayablePage() {
 											<div className="mt-1 font-semibold">{value}</div>
 										</div>
 									))}
+									</div>
 								</div>
-								<div className="overflow-hidden rounded-xl border">
-									<div className="bg-muted/60 border-b px-4 py-3 text-sm font-semibold">
+								<div className="overflow-hidden rounded-2xl border bg-white shadow-sm">
+									<div className="border-b bg-slate-50 px-5 py-4 text-sm font-semibold text-slate-900">
 										Invoice Lines
 									</div>
 									{viewInvoice.lines.map(line => (
@@ -922,31 +950,51 @@ export default function AccountsPayablePage() {
 									))}
 								</div>
 								{viewInvoice.notes ? (
-									<div className="bg-muted/40 rounded-xl border p-4 text-sm">
+									<div className="rounded-2xl border bg-white p-4 text-sm shadow-sm">
 										{viewInvoice.notes}
 									</div>
 								) : null}
 							</div>
-							<div className="bg-muted/30 min-h-[620px] overflow-hidden rounded-xl border">
-								{viewInvoice.attachmentUrl ? (
-									viewInvoice.attachmentMimeType === "application/pdf" ? (
+							<div className="flex min-h-[620px] flex-col overflow-hidden rounded-2xl border bg-white shadow-sm">
+								<div className="flex items-center justify-between border-b bg-white px-5 py-4">
+									<div className="min-w-0">
+										<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+											Attached document
+										</div>
+										<div className="mt-1 truncate text-sm font-semibold text-slate-900" title={viewInvoice.attachmentFileName ?? undefined}>
+											{viewInvoice.attachmentFileName || "Supplier invoice document"}
+										</div>
+									</div>
+									<span className="ml-3 shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+										{viewInvoice.attachmentMimeType === "application/pdf" ? "PDF" : "Image"}
+									</span>
+								</div>
+								<div className="min-h-0 flex-1 bg-slate-100/70 p-4">
+								{attachmentPreviewUrl ? (
+									(viewInvoice.attachmentMimeType === "application/pdf" ||
+										viewInvoice.attachmentFileName?.toLowerCase().endsWith(".pdf")) ? (
 										<iframe
 											title={`Supplier invoice ${viewInvoice.invoiceNo}`}
-											src={viewInvoice.attachmentUrl}
-											className="h-[70vh] min-h-[620px] w-full bg-white"
+											src={attachmentPreviewUrl}
+											className="h-[calc(70vh-4rem)] min-h-[560px] w-full rounded-xl border bg-white"
 										/>
 									) : (
 										<img
-											src={viewInvoice.attachmentUrl}
+										src={attachmentPreviewUrl}
 											alt={`Supplier invoice ${viewInvoice.invoiceNo}`}
-											className="h-[70vh] min-h-[620px] w-full object-contain p-3"
+											className="h-[calc(70vh-4rem)] min-h-[560px] w-full rounded-xl border bg-white object-contain p-3"
 										/>
 									)
+								) : viewInvoice.attachmentKey ? (
+										<div className="text-muted-foreground flex h-full min-h-[620px] items-center justify-center p-8 text-center text-sm">
+											Loading supplier invoice document…
+										</div>
 								) : (
 									<div className="text-muted-foreground flex h-full min-h-[620px] items-center justify-center p-8 text-center text-sm">
 										No supplier invoice document was uploaded for this record.
 									</div>
-								)}
+									)}
+								</div>
 							</div>
 						</div>
 					) : null}

@@ -10,6 +10,7 @@ export const VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/tax-configuration", label: "Tax Configuration", category: "Setup" },
 	{ path: "/accounting/products-services", label: "Products and Services", category: "Setup" },
 	{ path: "/accounting/customers", label: "Customers", category: "Setup" },
+	{ path: "/shared/suppliers-directory", label: "Suppliers", category: "Setup" },
 	{ path: USER_MANAGEMENT_ROUTE, label: "User Management", category: "Setup" },
 	{ path: "/accounting/users-roles", label: "Users and Roles", category: "Setup" },
 	{ path: "/accounting/receipt-template", label: "Invoice Template", category: "Sales" },

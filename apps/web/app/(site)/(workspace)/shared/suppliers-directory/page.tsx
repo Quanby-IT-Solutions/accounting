@@ -99,7 +99,7 @@ export default function Page() {
 	const [form, setForm] = useState<SupplierFormData>(EMPTY_FORM)
 	const [formError, setFormError] = useState("")
 
-	const { data: suppliers = [], isLoading } = useSuppliersQuery()
+	const { data: suppliers = [], isLoading, isError, error, refetch } = useSuppliersQuery()
 	const createMutation = useCreateSupplierMutation()
 	const updateMutation = useUpdateSupplierMutation()
 	const deleteMutation = useDeleteSupplierMutation()
@@ -302,6 +302,17 @@ export default function Page() {
 					{isLoading ? (
 						<div className="flex items-center justify-center py-20 text-sm text-slate-400">
 							Loading suppliers…
+						</div>
+					) : isError ? (
+						<div className="flex flex-col items-center justify-center gap-3 py-20 text-center text-slate-500">
+							<HugeiconsIcon icon={Building03Icon} className="size-10 opacity-30" />
+							<p className="text-sm font-medium">Unable to load suppliers.</p>
+							<p className="max-w-md text-xs text-slate-400">
+								{error instanceof Error ? error.message : "Please try again."}
+							</p>
+							<Button variant="outline" size="sm" onClick={() => void refetch()}>
+								Retry
+							</Button>
 						</div>
 					) : filtered.length === 0 ? (
 						<div className="flex flex-col items-center justify-center gap-2 py-20 text-slate-400">

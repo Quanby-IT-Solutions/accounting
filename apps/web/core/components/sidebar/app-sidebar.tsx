@@ -120,6 +120,11 @@ function getQuanbySections(
 		takeModule("chart-of-accounts", "Chart of Accounts"),
 		takeModule("tax-configuration", "Tax Configuration"),
 		takeModule("receipt-template", `${primaryInvoiceTitle} Template`),
+		routeItem(
+			"Suppliers",
+			"/shared/suppliers-directory",
+			"Maintain the supplier directory used by purchase invoices."
+		),
 		takeModule("opening-trial-balance", "Opening Trial Balance"),
 		takeModule("user-management", "User Management"),
 	].filter(item => item !== null)

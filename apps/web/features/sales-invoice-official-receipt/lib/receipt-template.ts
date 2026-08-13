@@ -227,17 +227,6 @@ export function buildReceiptDocumentMarkup(
 	const totalAmountDue =
 		receipt.totalAmountDue ??
 		Math.max(amountNetOfVat - scPwdDiscount - withholdingTax + additionalVat, 0)
-	const pageCode = isPaymentReceipt
-		? "B6"
-		: isMixedNonVat
-			? "B5"
-			: isZeroRated
-				? "B4"
-				: isVatExempt
-					? "B3"
-					: isNonVat
-						? "B2"
-						: "B1"
 	const formTitle = isPaymentReceipt
 		? "PAYMENT RECEIPT"
 		: isZeroRated
@@ -249,6 +238,8 @@ export function buildReceiptDocumentMarkup(
 					: isNonVat
 						? "NON-VAT INVOICE"
 						: "VAT INVOICE"
+	const formTitleMarkup =
+		formTitle === "VAT INVOICE" ? "" : `<div class="qb-receipt-vat-title">${formTitle}</div>`
 	const titleSubtitle = isZeroRated ? "ZERO-RATED SALE" : isVatExempt ? "VAT-EXEMPT SALE" : ""
 	const transactionDate = escapeReceiptHtml(formatReceiptDate(receipt.transactionDate))
 	const dateIssued = escapeReceiptHtml(formatReceiptDate(receipt.dateIssued || ""))
@@ -295,8 +286,7 @@ export function buildReceiptDocumentMarkup(
 	if (isPaymentReceipt) {
 		return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
-			<div class="qb-receipt-page-code">${pageCode}</div>
-			<div class="qb-receipt-vat-title">${formTitle}</div>
+			${formTitleMarkup}
 
 			<section class="qb-receipt-form qb-payment-receipt-form">
 				<div class="qb-receipt-blue-rule"></div>
@@ -437,8 +427,7 @@ export function buildReceiptDocumentMarkup(
 
 	return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
-			<div class="qb-receipt-page-code">${pageCode}</div>
-			<div class="qb-receipt-vat-title">${formTitle}</div>
+			${formTitleMarkup}
 
 			<section class="qb-receipt-form">
 				<div class="qb-receipt-blue-rule"></div>
@@ -820,8 +809,19 @@ export const RECEIPT_DOCUMENT_CSS = `
 		width: 420px;
 	}
 	.qb-receipt-preview-fit .qb-receipt-document {
-		padding-left: 12px;
-		padding-right: 12px;
+		box-sizing: border-box;
+		max-width: none;
+		min-height: 0;
+		margin: 0;
+		padding-left: 42px;
+		padding-right: 42px;
+		zoom: 0.78;
+		width: 620px;
+	}
+	.qb-receipt-preview-fit {
+		display: flex;
+		justify-content: center;
+		overflow: hidden;
 	}
 	.qb-receipt-preview-fit .qb-receipt-form {
 		width: 100%;

@@ -19,6 +19,13 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
+	Command,
+	CommandEmpty,
+	CommandInput,
+	CommandItem,
+	CommandList,
+} from "@/core/components/ui/command"
+import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
@@ -35,6 +42,7 @@ import {
 } from "@/core/components/ui/dropdown-menu"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "@/core/components/ui/popover"
 import {
 	Select,
 	SelectContent,
@@ -260,6 +268,23 @@ type ProductServiceOption = {
 	taxCode: string
 }
 
+function itemMatchesDocumentType(item: ProductServiceOption, documentType: InvoiceDocumentType) {
+	const itemType = item.type.trim().toLowerCase()
+	return documentType === "service_invoice" ? itemType === "service" : itemType === "product"
+}
+
+function productServiceDisplay(item: ProductServiceOption | null | undefined) {
+	if (!item) return ""
+	return `${item.name} · ${item.sku || "No code"}`
+}
+
+function firstItemForDocumentType(
+	items: ProductServiceOption[],
+	documentType: InvoiceDocumentType
+) {
+	return items.find(item => itemMatchesDocumentType(item, documentType)) ?? null
+}
+
 type TaxOption = {
 	id: string
 	code: string
@@ -314,13 +339,13 @@ const EMPTY_FORM: InvoiceFormState = {
 			id: "initial-line",
 			productServiceId: "1",
 			productServiceName: "Quanby Platform Fee",
-			description: "Platform access and service fee for the Quanby platform.",
+			description: "Quanby Platform Fee",
 			unitPrice: "100.00",
 		}),
 	],
 	productServiceId: "1",
 	productServiceName: "Quanby Platform Fee",
-	description: "Platform access and service fee for the Quanby platform.",
+	description: "Quanby Platform Fee",
 	quantity: "1",
 	unitPrice: "100.00",
 	discountAmount: "0.00",
@@ -652,6 +677,7 @@ export default function SalesInvoicePage() {
 	const [editingId, setEditingId] = useState<number | null>(null)
 	const [detailId, setDetailId] = useState<number | null>(null)
 	const [isFormOpen, setIsFormOpen] = useState(false)
+	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formState, setFormState] = useState<InvoiceFormState>(EMPTY_FORM)
 	const [formError, setFormError] = useState<string | null>(null)
@@ -699,7 +725,7 @@ export default function SalesInvoicePage() {
 		const fallbackLine = createSalesInvoiceEditorLine({
 			productServiceId: firstItem?.id ?? "",
 			productServiceName: firstItem?.name ?? "",
-			description: firstItem?.description || firstItem?.name || "",
+			description: firstItem?.name || firstItem?.description || "",
 			unitPrice:
 				extracted.totalSalesVatInclusive !== "0.00"
 					? extracted.totalSalesVatInclusive
@@ -1319,9 +1345,23 @@ export default function SalesInvoicePage() {
 				}
 			}
 			if (key === "documentType") {
+				const nextDocumentType = value === "service_invoice" ? "service_invoice" : "sales_invoice"
+				const compatibleItem = firstItemForDocumentType(setupOptions.items, nextDocumentType)
 				return {
 					...prev,
-					documentType: value === "service_invoice" ? "service_invoice" : "sales_invoice",
+					documentType: nextDocumentType,
+					lineItems: prev.lineItems.map(line => {
+						const currentItem = setupOptions.items.find(item => item.id === line.productServiceId)
+						if (currentItem && itemMatchesDocumentType(currentItem, nextDocumentType)) return line
+						return {
+							...line,
+							productServiceId: compatibleItem?.id ?? "",
+							productServiceName: compatibleItem?.name ?? "",
+							unitPrice: itemUnitPrice(compatibleItem, line.unitPrice),
+							taxConfigId:
+								prev.taxConfigId || taxConfigIdForItem(compatibleItem, setupOptions.taxes),
+						}
+					}),
 				}
 			}
 			if (key === "priceBasis") {
@@ -1369,7 +1409,7 @@ export default function SalesInvoicePage() {
 					...prev,
 					productServiceId: value,
 					productServiceName: item?.name || prev.productServiceName,
-					description: item?.description || item?.name || prev.description,
+					description: item?.name || item?.description || prev.description,
 					unitPrice: itemUnitPrice(item, prev.unitPrice),
 				}
 			}
@@ -1405,7 +1445,7 @@ export default function SalesInvoicePage() {
 						...line,
 						productServiceId: nextProductServiceId,
 						productServiceName: item?.name || line.productServiceName,
-						description: item?.description || item?.name || line.description,
+						description: item?.name || item?.description || line.description,
 						taxConfigId: current.taxConfigId || taxConfigIdForItem(item, setupOptions.taxes),
 						unitPrice: itemUnitPrice(item, line.unitPrice),
 					}
@@ -1432,7 +1472,12 @@ export default function SalesInvoicePage() {
 	}
 
 	function addLine() {
-		const firstItem = setupOptions.items.find(item => isQlegalItem(item)) ?? setupOptions.items[0]
+		const usedItemIds = new Set(
+			formState.lineItems.map(line => line.productServiceId).filter(Boolean)
+		)
+		const firstItem = setupOptions.items.find(
+			item => itemMatchesDocumentType(item, formState.documentType) && !usedItemIds.has(item.id)
+		)
 		setFormState(current => ({
 			...current,
 			lineItems: [
@@ -1440,7 +1485,7 @@ export default function SalesInvoicePage() {
 				createSalesInvoiceEditorLine({
 					productServiceId: firstItem?.id || "",
 					productServiceName: firstItem?.name || "",
-					description: firstItem?.description || firstItem?.name || "",
+					description: firstItem?.name || firstItem?.description || "",
 					unitPrice: itemUnitPrice(firstItem, "0.00"),
 					taxConfigId: current.taxConfigId || taxConfigIdForItem(firstItem, setupOptions.taxes),
 				}),
@@ -1511,10 +1556,18 @@ export default function SalesInvoicePage() {
 			if (!formState.discountCardAddress.trim())
 				throw new Error("PWD cardholder address is required.")
 		}
-		const fallbackProductId = setupOptions.items[0]?.id || formState.productServiceId
 		const lineItems = formState.lineItems.map((line, index) => {
+			if (!line.productServiceId) {
+				throw new Error(`Select a catalog item on line ${index + 1}.`)
+			}
+			const selectedItem = setupOptions.items.find(item => item.id === line.productServiceId)
+			if (!selectedItem || !itemMatchesDocumentType(selectedItem, formState.documentType)) {
+				throw new Error(
+					`Select a valid ${formState.documentType === "service_invoice" ? "service" : "product"} from Products & Services on line ${index + 1}.`
+				)
+			}
 			const productServiceId = toPositiveNumber(
-				line.productServiceId || fallbackProductId,
+				line.productServiceId,
 				`Product/service on line ${index + 1}`
 			)
 			const description = line.description.trim() || line.productServiceName.trim()
@@ -2031,8 +2084,8 @@ export default function SalesInvoicePage() {
 				</div>
 
 				<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-					<DialogContent className="max-h-[92vh] overflow-hidden p-0 sm:max-w-7xl">
-						<DialogHeader className="border-b px-6 py-4">
+					<DialogContent className="flex h-[92vh] max-h-[92vh] flex-col overflow-hidden p-0 sm:max-w-7xl">
+						<DialogHeader className="shrink-0 border-b px-6 py-4">
 							<DialogTitle>
 								{formMode === "edit" ? `Edit ${documentTitle} Draft` : `Create ${documentTitle}`}
 							</DialogTitle>
@@ -2043,9 +2096,9 @@ export default function SalesInvoicePage() {
 							</DialogDescription>
 						</DialogHeader>
 
-						<div className="max-h-[calc(92vh-10rem)] overflow-x-hidden overflow-y-auto px-6 py-4">
-							<div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(420px,2fr)]">
-								<div className="min-w-0 space-y-5">
+						<div className="min-h-0 flex-1 overflow-hidden px-6 py-4">
+							<div className="grid h-full min-h-0 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(420px,2fr)]">
+								<div className="min-h-0 min-w-0 space-y-5 overflow-y-auto pr-2">
 									<section className="space-y-4 rounded-md border p-4">
 										<div className="flex items-center justify-between gap-3">
 											<div className="text-sm font-semibold">Primary Invoice</div>
@@ -2402,13 +2455,25 @@ export default function SalesInvoicePage() {
 															formState.priceBasis === "exclusive" && lineTax?.taxType === "vatable"
 																? taxableLineAmount * (1 + parseMoney(lineTax.rate))
 																: taxableLineAmount
+														const documentItems = setupOptions.items.filter(item => {
+															if (!itemMatchesDocumentType(item, formState.documentType))
+																return false
+															if (item.id === line.productServiceId) return true
+															return !formState.lineItems.some(
+																otherLine =>
+																	otherLine.id !== line.id && otherLine.productServiceId === item.id
+															)
+														})
+														const selectedItem = setupOptions.items.find(
+															item => item.id === line.productServiceId
+														)
 														return (
 															<TableRow
 																key={line.id}
 																data-testid="sales-invoice-line"
 																className="grid grid-cols-2 gap-2 border-b p-2 last:border-b-0"
 															>
-																<TableCell className="block p-0 align-top">
+																<TableCell className="order-2 block p-0 align-top">
 																	<div className="text-muted-foreground mb-1 text-xs font-medium">
 																		Quantity
 																	</div>
@@ -2424,7 +2489,7 @@ export default function SalesInvoicePage() {
 																		}
 																	/>
 																</TableCell>
-																<TableCell className="block p-0 align-top">
+																<TableCell className="order-3 block p-0 align-top">
 																	<div className="text-muted-foreground mb-1 text-xs font-medium">
 																		Unit
 																	</div>
@@ -2452,7 +2517,76 @@ export default function SalesInvoicePage() {
 																		</SelectContent>
 																	</Select>
 																</TableCell>
-																<TableCell className="col-span-2 block p-0 align-top">
+																<TableCell className="order-first col-span-2 block p-0 align-top">
+																	<div className="text-muted-foreground mb-1 text-xs font-medium">
+																		{formState.documentType === "service_invoice"
+																			? "Service"
+																			: "Product"}{" "}
+																		from Products & Services
+																	</div>
+																	<Popover
+																		open={openProductServiceLineId === line.id}
+																		onOpenChange={open =>
+																			setOpenProductServiceLineId(open ? line.id : null)
+																		}
+																	>
+																		<PopoverTrigger
+																			render={
+																				<Button
+																					type="button"
+																					variant="outline"
+																					role="combobox"
+																					aria-expanded={openProductServiceLineId === line.id}
+																					aria-label={`${formState.documentType === "service_invoice" ? "Service" : "Product"} line ${index + 1}`}
+																					className="mb-2 h-9 w-full justify-start overflow-hidden px-3 text-left font-normal"
+																				>
+																					<span className="truncate">
+																						{productServiceDisplay(selectedItem) ||
+																							`Select ${formState.documentType === "service_invoice" ? "a service" : "a product"}`}
+																					</span>
+																				</Button>
+																			}
+																		></PopoverTrigger>
+																		<PopoverContent
+																			align="start"
+																			className="w-[min(32rem,calc(100vw-4rem))] p-0"
+																		>
+																			<Command>
+																				<CommandInput
+																					placeholder={`Search ${formState.documentType === "service_invoice" ? "services" : "products"} by name or code...`}
+																				/>
+																				<CommandList>
+																					<CommandEmpty>
+																						No matching{" "}
+																						{formState.documentType === "service_invoice"
+																							? "services"
+																							: "products"}{" "}
+																						found.
+																					</CommandEmpty>
+																					{documentItems.map(item => (
+																						<CommandItem
+																							key={item.id}
+																							value={`${item.name} ${item.sku} ${item.description}`}
+																							onSelect={() => {
+																								updateLine(line.id, "productServiceId", item.id)
+																								setOpenProductServiceLineId(null)
+																							}}
+																						>
+																							<div className="min-w-0">
+																								<div className="truncate font-medium">
+																									{item.name}
+																								</div>
+																								<div className="text-muted-foreground truncate text-xs">
+																									{item.sku || "No code"}
+																									{item.description ? ` · ${item.description}` : ""}
+																								</div>
+																							</div>
+																						</CommandItem>
+																					))}
+																				</CommandList>
+																			</Command>
+																		</PopoverContent>
+																	</Popover>
 																	<div className="text-muted-foreground mb-1 text-xs font-medium">
 																		{formState.documentType === "service_invoice"
 																			? "Nature of Service"
@@ -2471,8 +2605,12 @@ export default function SalesInvoicePage() {
 																				: "Describe the item"
 																		}
 																	/>
+																	<div className="text-muted-foreground mt-1 text-xs">
+																		Choose a catalog item above; this text can be edited for the
+																		invoice wording.
+																	</div>
 																</TableCell>
-																<TableCell className="block p-0 align-top">
+																<TableCell className="order-4 block p-0 align-top">
 																	<div className="text-muted-foreground mb-1 text-xs font-medium">
 																		Unit Price
 																	</div>
@@ -2489,13 +2627,13 @@ export default function SalesInvoicePage() {
 																		className="text-right tabular-nums"
 																	/>
 																</TableCell>
-																<TableCell className="block p-0 text-right align-middle font-medium tabular-nums">
+																<TableCell className="order-5 block p-0 text-right align-middle font-medium tabular-nums">
 																	<div className="text-muted-foreground mb-1 text-xs font-medium">
 																		Amount
 																	</div>
 																	{formatReceiptCurrency(lineAmount)}
 																</TableCell>
-																<TableCell className="col-span-2 block p-0 text-right align-middle">
+																<TableCell className="order-6 col-span-2 block p-0 text-right align-middle">
 																	<Button
 																		type="button"
 																		variant="ghost"
@@ -2558,28 +2696,15 @@ export default function SalesInvoicePage() {
 												))}
 												<div className="grid grid-cols-[1fr_140px] items-center gap-4 px-4 py-2">
 													<Label htmlFor="invoice-sc-pwd-discount">Less: SC/PWD-Discount</Label>
-													<Input
-														id="invoice-sc-pwd-discount"
-														type="number"
-														min="0"
-														step="0.01"
-														value={formState.scPwdDiscount}
-														disabled={Boolean(formState.oscaPwdIdNo.trim())}
-														onChange={event => updateForm("scPwdDiscount", event.target.value)}
-														className="text-right tabular-nums"
-													/>
+													<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
+														{editorTotals.scPwdDiscount}
+													</span>
 												</div>
 												<div className="grid grid-cols-[1fr_140px] items-center gap-4 px-4 py-2">
 													<Label htmlFor="invoice-withholding-tax">Less: Withholding Tax</Label>
-													<Input
-														id="invoice-withholding-tax"
-														type="number"
-														min="0"
-														step="0.01"
-														value={formState.withholdingTax}
-														onChange={event => updateForm("withholdingTax", event.target.value)}
-														className="text-right tabular-nums"
-													/>
+													<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
+														{editorTotals.withholdingTax}
+													</span>
 												</div>
 												<div className="flex items-center justify-between gap-4 px-4 py-3">
 													<span className="text-sm font-medium">Amount Due</span>
@@ -2587,19 +2712,9 @@ export default function SalesInvoicePage() {
 												</div>
 												<div className="grid grid-cols-[1fr_140px] items-center gap-4 px-4 py-2">
 													<Label htmlFor="invoice-additional-vat">Add: VAT</Label>
-													<Input
-														id="invoice-additional-vat"
-														type="number"
-														min="0"
-														step="0.01"
-														value={
-															parseMoney(formState.additionalVat) > 0
-																? formState.additionalVat
-																: editorTotals.vatAmount
-														}
-														onChange={event => updateForm("additionalVat", event.target.value)}
-														className="text-right tabular-nums"
-													/>
+													<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
+														{editorTotals.additionalVat}
+													</span>
 												</div>
 												<div className="bg-primary/5 flex items-center justify-between gap-4 px-4 py-4">
 													<span className="text-base font-bold">Total Amount Due</span>
@@ -2622,19 +2737,15 @@ export default function SalesInvoicePage() {
 									</section>
 								</div>
 
-								<aside className="min-w-0 space-y-3">
+								<aside className="min-h-0 min-w-0 space-y-3 overflow-hidden">
 									<div className="flex items-start justify-between gap-3">
 										<div>
-											<div className="text-sm font-semibold">Receipt Template Preview</div>
-											<div className="text-muted-foreground mt-1 text-xs">
-												Uses the saved template from /accounting/receipt-template.
+											<div className="text-sm font-semibold">
+												{invoiceDocumentLabel(formState.documentType)}
 											</div>
 										</div>
-										<Badge variant="outline">
-											{templateQuery.isFetching ? "Loading template" : receiptTemplate.templateType}
-										</Badge>
 									</div>
-									<div className="bg-muted/30 overflow-x-auto rounded-md border p-3">
+									<div className="bg-muted/30 h-full overflow-hidden rounded-md border p-3">
 										<ReceiptDocument
 											receipt={draftReceiptPreview}
 											template={{ ...receiptTemplate, documentTitle }}
@@ -2649,7 +2760,7 @@ export default function SalesInvoicePage() {
 							{formError ? <div className="text-destructive mt-4 text-sm">{formError}</div> : null}
 						</div>
 
-						<DialogFooter className="border-t px-6 pt-4 pb-7">
+						<DialogFooter className="shrink-0 border-t px-6 pt-4 pb-7">
 							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
 								Cancel
 							</Button>
