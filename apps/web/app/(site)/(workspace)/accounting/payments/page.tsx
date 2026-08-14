@@ -19,6 +19,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { getApiUrl } from "@/core/lib/utils"
 import {
 	Select,
 	SelectContent,
@@ -281,6 +282,8 @@ export function PurchasePaymentView() {
 	const [reference, setReference] = useState("")
 	const [bankName, setBankName] = useState("")
 	const [notes, setNotes] = useState("")
+	const [viewInvoice, setViewInvoice] = useState<ApSupplierInvoice | null>(null)
+	const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const invoicesQuery = useApSupplierInvoicesQuery()
 	const vouchersQuery = useApVouchersQuery()
@@ -314,6 +317,20 @@ export function PurchasePaymentView() {
 		.filter(voucher => voucher.status === "paid")
 		.reduce((sum, voucher) => sum + parseNumeric(voucher.amount), 0)
 	const totalOutstanding = payable.reduce((sum, invoice) => sum + parseNumeric(invoice.balanceDue), 0)
+	useEffect(() => {
+		let cancelled = false
+		setAttachmentPreviewUrl(null)
+		const documentInvoice = viewInvoice ?? selected
+		if (!documentInvoice?.attachmentKey) return
+		void fetch(`${getApiUrl()}/upload/presigned-download-url?key=${encodeURIComponent(documentInvoice.attachmentKey)}`, { credentials: "include" })
+			.then(async response => {
+				if (!response.ok) throw new Error("Unable to load the supplier invoice document.")
+				return (await response.json()) as { url?: string }
+			})
+			.then(payload => { if (!cancelled) setAttachmentPreviewUrl(payload.url ?? null) })
+			.catch(() => { if (!cancelled) setAttachmentPreviewUrl(null) })
+		return () => { cancelled = true }
+	}, [selected, viewInvoice])
 
 	function openPayment() {
 		setError(null)
@@ -385,7 +402,8 @@ export function PurchasePaymentView() {
 						<tbody>
 							{vouchersQuery.isLoading ? <TableSkeletonRows columnCount={8} rowCount={voucherPagination.pageSize} /> : voucherPagination.pageItems.map(voucher => <tr key={voucher.id} className="border-b last:border-0">
 								<td className="px-3 py-3 align-top"><div className="font-medium">{voucher.voucherNo}</div><div className="text-muted-foreground text-xs">{formatDateTime(voucher.createdAt)}</div></td>
-								<td className="px-3 py-3 align-top font-medium">{voucher.supplierInvoiceNo}</td><td className="px-3 py-3 align-top">{voucher.supplierName ?? "-"}</td><td className="px-3 py-3 align-top">{modeOfPaymentLabel(voucher.paymentMethod ?? "-")}</td><td className="px-3 py-3 align-top font-medium">{formatCurrency(voucher.amount)}</td><td className="px-3 py-3 align-top">{voucher.paymentReference ?? "-"}</td><td className="px-3 py-3 align-top"><Badge variant={voucher.status === "paid" ? "default" : "outline"}>{voucher.status}</Badge></td><td className="px-3 py-3 align-top text-muted-foreground">—</td>
+								<td className="px-3 py-3 align-top font-medium">{voucher.supplierInvoiceNo}</td><td className="px-3 py-3 align-top">{voucher.supplierName ?? "-"}</td><td className="px-3 py-3 align-top">{modeOfPaymentLabel(voucher.paymentMethod ?? "-")}</td><td className="px-3 py-3 align-top font-medium">{formatCurrency(voucher.amount)}</td><td className="px-3 py-3 align-top">{voucher.paymentReference ?? "-"}</td><td className="px-3 py-3 align-top"><Badge variant={voucher.status === "paid" ? "default" : "outline"}>{voucher.status}</Badge></td>
+								<td className="px-3 py-3 text-right align-top"><DataTableRowActions row={voucher} customActions={[{ label: "View purchase invoice", onClick: () => { const invoice = invoices.find(item => item.id === voucher.supplierInvoiceId); if (invoice) setViewInvoice(invoice) } }]} /></td>
 							</tr>)}
 							{!vouchersQuery.isLoading && voucherPagination.pageItems.length === 0 && <tr><td colSpan={8} className="text-muted-foreground px-3 py-10 text-center">No purchase payment records found.</td></tr>}
 						</tbody>
@@ -414,7 +432,7 @@ export function PurchasePaymentView() {
 								{error && <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 md:col-span-2">{error}</div>}
 							</div>
 						</div>
-						<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3"><div className="mb-3"><div className="text-sm font-semibold">Purchase Invoice</div><div className="text-muted-foreground text-xs">Review the selected supplier invoice before recording payment.</div></div><div className="bg-background h-full max-h-[620px] overflow-auto rounded-md p-5"><div className="mx-auto max-w-xl space-y-6 text-sm"><div className="border-b pb-4"><div className="text-muted-foreground text-xs uppercase tracking-wide">Supplier invoice</div><div className="mt-1 text-xl font-semibold">{selected?.invoiceNo ?? "Select an invoice"}</div></div>{selected ? <><div className="grid gap-4 sm:grid-cols-2"><div><div className="text-muted-foreground text-xs">Supplier</div><div className="font-medium">{selected.supplierName ?? "-"}</div></div><div><div className="text-muted-foreground text-xs">Invoice date</div><div>{new Date(selected.invoiceDate).toLocaleDateString("en-PH")}</div></div></div><div className="rounded-lg border p-4"><div className="flex justify-between gap-4"><span>Invoice total</span><span className="font-medium">{formatCurrency(selected.totalAmount)}</span></div><div className="mt-3 flex justify-between gap-4"><span>Balance due</span><span className="text-lg font-semibold">{formatCurrency(selected.balanceDue)}</span></div></div></> : <p className="text-muted-foreground">Select a purchase invoice to preview its payment details.</p>}</div></div></div>
+						<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3"><div className="mb-3 flex items-center justify-between gap-3"><div><div className="text-sm font-semibold">Attached Purchase Invoice</div><div className="text-muted-foreground text-xs">{selected?.attachmentFileName ?? "No document attached"}</div></div>{selected?.attachmentMimeType ? <Badge variant="outline">{selected.attachmentMimeType === "application/pdf" ? "PDF" : "Image"}</Badge> : null}</div><div className="bg-background h-full max-h-[620px] overflow-auto rounded-md p-5"><div className="mx-auto max-w-xl space-y-6 text-sm"><div className="border-b pb-4"><div className="text-muted-foreground text-xs uppercase tracking-wide">Supplier invoice</div><div className="mt-1 text-xl font-semibold">{selected?.invoiceNo ?? "Select an invoice"}</div></div>{selected ? <><div className="grid gap-4 sm:grid-cols-2"><div><div className="text-muted-foreground text-xs">Supplier</div><div className="font-medium">{selected.supplierName ?? "-"}</div></div><div><div className="text-muted-foreground text-xs">Invoice date</div><div>{new Date(selected.invoiceDate).toLocaleDateString("en-PH")}</div></div></div><div className="rounded-lg border p-4"><div className="flex justify-between gap-4"><span>Invoice total</span><span className="font-medium">{formatCurrency(selected.totalAmount)}</span></div><div className="mt-3 flex justify-between gap-4"><span>Balance due</span><span className="text-lg font-semibold">{formatCurrency(selected.balanceDue)}</span></div></div>{attachmentPreviewUrl ? (selected.attachmentMimeType === "application/pdf" || selected.attachmentFileName?.toLowerCase().endsWith(".pdf") ? <iframe title={`Supplier invoice ${selected.invoiceNo}`} src={attachmentPreviewUrl} className="h-[360px] w-full rounded-lg border bg-white" /> : <img src={attachmentPreviewUrl} alt={`Supplier invoice ${selected.invoiceNo}`} className="max-h-[420px] w-full rounded-lg border bg-white object-contain p-2" />) : <div className="text-muted-foreground rounded-lg border border-dashed p-8 text-center">{selected.attachmentKey ? "Loading attached document…" : "No supplier invoice document was uploaded."}</div>}</> : <p className="text-muted-foreground">Select a purchase invoice to preview its payment details.</p>}</div></div></div>
 					</div>
 					<DialogFooter><Button type="button" variant="outline" onClick={() => setIsOpen(false)}>Cancel</Button><Button type="button" onClick={() => void submit()} disabled={createVoucher.isPending || !selected}>Record Payment</Button></DialogFooter>
 				</DialogContent>
