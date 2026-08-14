@@ -15,6 +15,9 @@ export type UpdateReconciliationInput = V1Inputs["payments"]["updateReconciliati
 async function invalidatePaymentQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.payments.key() })
 	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
+	// Receipts are projected into the Cash Receipts Journal by the API.
+	// Refresh the journal projection immediately after a receipt is posted.
+	await queryClient.invalidateQueries({ queryKey: orpc.looseleafBooks.key() })
 }
 
 export function usePaymentsQuery(input?: PaymentListInput, enabled = true) {

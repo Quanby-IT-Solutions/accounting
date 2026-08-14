@@ -14,6 +14,9 @@ export type CreateApVoucherInput = V1Inputs["accountsPayable"]["createVoucher"]
 
 async function invalidateAp(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.accountsPayable.key() })
+	// Purchase payments create the Cash Disbursements Journal projection.
+	// Invalidate it so the new disbursement appears without a page reload.
+	await queryClient.invalidateQueries({ queryKey: orpc.looseleafBooks.key() })
 }
 
 export function useApPurchaseOrdersQuery(
