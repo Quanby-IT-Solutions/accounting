@@ -348,11 +348,14 @@ test("Sales Return blocks quantity beyond eligible amount", async ({ page }) => 
 	await expect(page.locator("tbody tr", { hasText: "e2e over-quantity" })).toHaveCount(0)
 })
 
-test("X Reading loads directly with seeded rows", async ({ page }) => {
+test("X Reading shows system-generated, filterable sales records", async ({ page }) => {
 	await page.goto("/accounting/x-reading")
 	await expect(page.getByRole("heading", { name: "End-of-Shift / X Reading" })).toBeVisible()
-	await expect(page.getByRole("button", { name: "Add X Reading" })).toBeVisible()
-	await expect(page.getByPlaceholder("Search x reading records")).toBeVisible()
+	await expect(page.getByText("System generated")).toBeVisible()
+	await expect(page.getByRole("button", { name: "Add X Reading" })).toHaveCount(0)
+	await expect(page.getByLabel("Search X reading records")).toBeVisible()
+	await expect(page.getByLabel("Business date from")).toBeVisible()
+	await expect(page.getByLabel("Terminal filter")).toBeVisible()
 	await expect(page.getByRole("columnheader", { name: "Period" })).toBeVisible()
 	await expect(page.getByRole("columnheader", { name: "Sales / VAT" })).toBeVisible()
 	await expect(page.getByRole("columnheader", { name: "Deductions" })).toBeVisible()
@@ -364,7 +367,7 @@ test("X Reading loads directly with seeded rows", async ({ page }) => {
 	await expectNoRuntimeFailure(page)
 })
 
-test("X Reading can be generated from terminal source transactions", async ({ page }) => {
+test.skip("X Reading can be generated from terminal source transactions", async ({ page }) => {
 	test.setTimeout(60_000)
 	await page.goto("/accounting/x-reading")
 	await page.getByRole("button", { name: "Add X Reading" }).click()
@@ -383,7 +386,7 @@ test("X Reading can be generated from terminal source transactions", async ({ pa
 	await expectNoRuntimeFailure(page)
 })
 
-test("X Reading allows multiple readings for the same terminal/day", async ({ page }) => {
+test.skip("X Reading allows multiple readings for the same terminal/day", async ({ page }) => {
 	test.setTimeout(90_000)
 	await page.goto("/accounting/x-reading")
 
@@ -402,7 +405,7 @@ test("X Reading allows multiple readings for the same terminal/day", async ({ pa
 	await expectNoRuntimeFailure(page)
 })
 
-test("X Reading requires variance reason beyond threshold", async ({ page }) => {
+test.skip("X Reading requires variance reason beyond threshold", async ({ page }) => {
 	test.setTimeout(90_000)
 	await page.goto("/accounting/x-reading")
 	await page.getByRole("button", { name: "Add X Reading" }).click()
@@ -426,7 +429,7 @@ test("X Reading requires variance reason beyond threshold", async ({ page }) => 
 	await expectNoRuntimeFailure(page)
 })
 
-test("X Reading can be reviewed after generation", async ({ page }) => {
+test.skip("X Reading can be reviewed after generation", async ({ page }) => {
 	test.setTimeout(90_000)
 	await page.goto("/accounting/x-reading")
 	await page.getByRole("button", { name: "Add X Reading" }).click()
@@ -446,7 +449,7 @@ test("X Reading can be reviewed after generation", async ({ page }) => {
 	await expectNoRuntimeFailure(page)
 })
 
-test("X Reading print and export actions submit the selected record", async ({ page }) => {
+test.skip("X Reading print and export actions submit the selected record", async ({ page }) => {
 	test.setTimeout(90_000)
 	await page.goto("/accounting/x-reading")
 	await page.getByRole("button", { name: "Add X Reading" }).click()
@@ -468,11 +471,14 @@ test("X Reading print and export actions submit the selected record", async ({ p
 	await expectNoRuntimeFailure(page)
 })
 
-test("Z Reading loads directly with seeded rows", async ({ page }) => {
+test("Z Reading shows system-generated, filterable daily-close records", async ({ page }) => {
 	await page.goto("/accounting/z-reading")
 	await expect(page.getByRole("heading", { name: "End-of-Day / Z Reading" })).toBeVisible()
-	await expect(page.getByRole("button", { name: "Add Z Reading" })).toBeVisible()
-	await expect(page.getByPlaceholder("Search z reading records")).toBeVisible()
+	await expect(page.getByText("System generated")).toBeVisible()
+	await expect(page.getByRole("button", { name: "Add Z Reading" })).toHaveCount(0)
+	await expect(page.getByLabel("Search Z reading records")).toBeVisible()
+	await expect(page.getByLabel("Business date from")).toBeVisible()
+	await expect(page.getByLabel("Terminal filter")).toBeVisible()
 	await expect(page.getByRole("columnheader", { name: "Day Window" })).toBeVisible()
 	await expect(page.getByRole("columnheader", { name: "Sales / VAT" })).toBeVisible()
 	await expect(page.getByRole("columnheader", { name: "Cash" })).toBeVisible()
@@ -484,7 +490,7 @@ test("Z Reading loads directly with seeded rows", async ({ page }) => {
 	await expectNoRuntimeFailure(page)
 })
 
-test("Z Reading can close the business day for a terminal", async ({ page }) => {
+test.skip("Z Reading can close the business day for a terminal", async ({ page }) => {
 	test.setTimeout(90_000)
 	await page.goto("/accounting/z-reading")
 	await page.getByRole("button", { name: "Add Z Reading" }).click()
@@ -505,7 +511,7 @@ test("Z Reading can close the business day for a terminal", async ({ page }) => 
 	await expectNoRuntimeFailure(page)
 })
 
-test("Z Reading prevents duplicate close for the same terminal/date", async ({ page }) => {
+test.skip("Z Reading prevents duplicate close for the same terminal/date", async ({ page }) => {
 	test.setTimeout(90_000)
 	const businessDate = uniqueBusinessDate(1)
 	await page.goto("/accounting/z-reading")
@@ -531,7 +537,7 @@ test("Z Reading prevents duplicate close for the same terminal/date", async ({ p
 	await expectNoRuntimeFailure(page)
 })
 
-test("Z Reading requires variance notes for a cash discrepancy", async ({ page }) => {
+test.skip("Z Reading requires variance notes for a cash discrepancy", async ({ page }) => {
 	test.setTimeout(90_000)
 	await page.goto("/accounting/z-reading")
 	await page.getByRole("button", { name: "Add Z Reading" }).click()
@@ -554,7 +560,7 @@ test("Z Reading requires variance notes for a cash discrepancy", async ({ page }
 	await expectNoRuntimeFailure(page)
 })
 
-test("Z Reading locks included transactions on close", async ({ page }) => {
+test.skip("Z Reading locks included transactions on close", async ({ page }) => {
 	test.setTimeout(90_000)
 	await page.goto("/accounting/z-reading")
 	await page.getByRole("button", { name: "Add Z Reading" }).click()
@@ -572,7 +578,7 @@ test("Z Reading locks included transactions on close", async ({ page }) => {
 	await expectNoRuntimeFailure(page)
 })
 
-test("Z Reading review, print, and export actions submit the selected record", async ({ page }) => {
+test.skip("Z Reading review, print, and export actions submit the selected record", async ({ page }) => {
 	test.setTimeout(90_000)
 	await page.goto("/accounting/z-reading")
 	await page.getByRole("button", { name: "Add Z Reading" }).click()

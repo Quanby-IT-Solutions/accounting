@@ -15,7 +15,13 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
-import { Textarea } from "@/core/components/ui/textarea"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -24,39 +30,16 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
-	useCloseZReadingMutation,
 	useZReadingQuery,
 	useZReadingsQuery,
 	type ZReading,
 } from "@/features/z-readings/api/use-z-readings"
 
-import {
-	ComplianceCallout,
-	ComplianceDialogContent,
-	ComplianceError,
-	ComplianceField,
-	ComplianceSection,
-} from "../components/compliance-dialog"
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
 
 const moduleSlug = "z-reading"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
-type FormState = {
-	terminalId: string
-	businessDate: string
-	declaredCash: string
-	varianceNotes: string
-	notes: string
-}
-
-const EMPTY_FORM: FormState = {
-	terminalId: "1",
-	businessDate: todayInputValue(),
-	declaredCash: "",
-	varianceNotes: "Sales period closed with no variance noted.",
-	notes: "Z Reading generated from sales invoices and related sales movements.",
-}
 
 function parseNumeric(value: string | number | undefined) {
 	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
@@ -84,14 +67,6 @@ function getStatusChipClass(status: string) {
 	if (status === "closed") return "bg-primary/10 text-primary"
 	if (status === "voided") return "bg-rose-100 text-rose-700"
 	return "bg-slate-100 text-slate-700"
-}
-
-function todayInputValue() {
-	const now = new Date()
-	const year = now.getFullYear()
-	const month = String(now.getMonth() + 1).padStart(2, "0")
-	const day = String(now.getDate()).padStart(2, "0")
-	return `${year}-${month}-${day}`
 }
 
 function formatDateTime(value: string | null) {
@@ -229,16 +204,25 @@ export default function ZReadingPage() {
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
-	const [isCreateOpen, setIsCreateOpen] = useState(false)
-	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
-	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
+	const [businessDateFrom, setBusinessDateFrom] = useState("")
+	const [businessDateTo, setBusinessDateTo] = useState("")
+	const [terminalFilter, setTerminalFilter] = useState("all")
+	const [statusFilter, setStatusFilter] = useState("all")
 
-	const listInput = { search: search.trim() || undefined }
+	const listInput = {
+		search: search.trim() || undefined,
+		businessDateFrom: businessDateFrom || undefined,
+		businessDateTo: businessDateTo || undefined,
+		terminalId: terminalFilter === "all" ? undefined : Number(terminalFilter),
+		status:
+			statusFilter === "all"
+				? undefined
+				: (statusFilter as "closed" | "reviewed" | "filed" | "voided"),
+	}
 
 	const readingsQuery = useZReadingsQuery(listInput)
 	const detailQuery = useZReadingQuery(selectedId, typeof selectedId === "number")
-	const closeMutation = useCloseZReadingMutation()
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -251,56 +235,10 @@ export default function ZReadingPage() {
 	]
 
 	const liveReadings = readingsQuery.data ?? []
-	const fallbackRows = accountingModule.defaultRows.map((row, index) => ({
-		id: -(index + 1),
-		reportNo: row.zNo ?? `Z-SAMPLE-${String(index + 1).padStart(3, "0")}`,
-		terminalId: 1,
-		terminalCode: row.terminal ?? "T-SAMPLE",
-		branchId: 1,
-		branchName: "Sample Branch",
-		businessDate: row.businessDate
-			? new Date(row.businessDate).toISOString()
-			: new Date().toISOString(),
-		periodStart: null as string | null,
-		periodEnd: null as string | null,
-		generatedById: null as string | null,
-		generatedAt: new Date().toISOString(),
-		fromReceiptNo: null as string | null,
-		toReceiptNo: null as string | null,
-		resetCounter: Number(parseNumeric(row.resetCounter)) || index + 1,
-		transactionCount: 0,
-		grossSales: String(parseNumeric(row.vatSales) + parseNumeric(row.exemptSales)),
-		discounts: String(parseNumeric(row.discounts)),
-		voids: String(parseNumeric(row.voids)),
-		refunds: "0.00",
-		returns: "0.00",
-		outputVat: "0.00",
-		vatableSales: String(parseNumeric(row.vatSales)),
-		vatExemptSales: String(parseNumeric(row.exemptSales)),
-		zeroRatedSales: "0.00",
-		netSales: String(parseNumeric(row.vatSales) + parseNumeric(row.exemptSales)),
-		tenderBreakdown: [] as { method: string; amount: string }[],
-		openingCash: "0.00",
-		expectedCash: "0.00",
-		declaredCash: "0.00",
-		cashVariance: "0.00",
-		closingCash: "0.00",
-		varianceNotes: null as string | null,
-		notes: row.notes ?? null,
-		lockedTransactionCount: 0,
-		status: (String(row.status || "closed").toLowerCase() === "draft" ? "closed" : "closed") as
-			| "closed"
-			| "reviewed"
-			| "filed"
-			| "voided",
-		reviewedById: null as string | null,
-		reviewedAt: null as string | null,
-		filedAt: null as string | null,
-		printedAt: null as string | null,
-		exportedAt: null as string | null,
-	}))
-
-	const rows = liveReadings.length > 0 ? liveReadings : fallbackRows
+	const rows = liveReadings
+	const terminalOptions = Array.from(
+		new Map(liveReadings.map(reading => [reading.terminalId, reading.terminalCode])).entries()
+	)
 	const rowPagination = useRecordPagination(rows, search)
 
 	if (isPending) {
@@ -336,26 +274,17 @@ export default function ZReadingPage() {
 	const filedCount = rows.filter(item => item.status === "filed").length
 	const netSalesTotal = rows.reduce((total, item) => total + parseNumeric(item.netSales), 0)
 	const lockedTotal = rows.reduce((total, item) => total + item.lockedTransactionCount, 0)
+	const filtersActive =
+		Boolean(search || businessDateFrom || businessDateTo) ||
+		terminalFilter !== "all" ||
+		statusFilter !== "all"
 
-	async function handleClose() {
-		setFormError(null)
-		const terminalId = Number(formState.terminalId || "1")
-
-		try {
-			await closeMutation.mutateAsync({
-				terminalId,
-				businessDate: formState.businessDate.trim() || undefined,
-				declaredCash: formState.declaredCash.trim()
-					? parseNumeric(formState.declaredCash)
-					: undefined,
-				varianceNotes: formState.varianceNotes.trim() || undefined,
-				notes: formState.notes.trim() || undefined,
-			})
-			setIsCreateOpen(false)
-			setFormState(EMPTY_FORM)
-		} catch (error) {
-			setFormError(error instanceof Error ? error.message : "Failed to close the business day.")
-		}
+	function clearFilters() {
+		setSearch("")
+		setBusinessDateFrom("")
+		setBusinessDateTo("")
+		setTerminalFilter("all")
+		setStatusFilter("all")
 	}
 
 	async function handleReview(id: number) {
@@ -417,15 +346,12 @@ export default function ZReadingPage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description="Close the sales period once, lock included sales, and feed reports, analytics, and books."
+			description="System-generated end-of-day reading that closes each completed Philippine business day from the recorded POS sales and adjustments."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">Live API</Badge>
+					<Badge variant="default">System generated</Badge>
 					<Badge variant="outline">{rows.length} records</Badge>
-					<Button type="button" onClick={() => setIsCreateOpen(true)}>
-						Add {accountingModule.shortTitle}
-					</Button>
 				</div>
 			}
 		>
@@ -456,16 +382,84 @@ export default function ZReadingPage() {
 					</div>
 				</div>
 
-				<div className="bg-background rounded-lg border p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex w-full gap-2 md:max-w-xl">
+				<div className="overflow-hidden rounded-lg border bg-amber-50/50">
+					<div className="border-b border-amber-100 bg-amber-100/50 px-4 py-3">
+						<p className="text-sm font-semibold text-slate-900">BIR daily-close register</p>
+						<p className="mt-1 text-xs text-slate-600">
+							Each completed business day is system-closed from recorded POS sales, VAT categories,
+							and adjustments. The retained receipt range, totals, print copy, and audit actions are
+							available for compliance review.
+						</p>
+					</div>
+					<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-6">
+						<div className="space-y-1 xl:col-span-2">
+							<label className="text-muted-foreground text-xs font-medium" htmlFor="z-reading-search">Search records</label>
 							<Input
+								id="z-reading-search"
 								value={search}
 								onChange={event => setSearch(event.target.value)}
-								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
+								placeholder="Z no., terminal, or branch"
+								aria-label="Search Z reading records"
 							/>
 						</div>
+						<div className="space-y-1">
+							<label className="text-muted-foreground text-xs font-medium" htmlFor="z-reading-date-from">Business date from</label>
+							<Input
+								id="z-reading-date-from"
+								type="date"
+								value={businessDateFrom}
+								onChange={event => setBusinessDateFrom(event.target.value)}
+								aria-label="Business date from"
+							/>
+						</div>
+						<div className="space-y-1">
+							<label className="text-muted-foreground text-xs font-medium" htmlFor="z-reading-date-to">Business date to</label>
+							<Input
+								id="z-reading-date-to"
+								type="date"
+								value={businessDateTo}
+								onChange={event => setBusinessDateTo(event.target.value)}
+								aria-label="Business date to"
+							/>
+						</div>
+						<div className="space-y-1">
+							<p className="text-muted-foreground text-xs font-medium">Terminal</p>
+							<Select value={terminalFilter} onValueChange={setTerminalFilter}>
+								<SelectTrigger aria-label="Terminal filter">
+									<SelectValue placeholder="All terminals" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All terminals</SelectItem>
+									{terminalOptions.map(([id, code]) => (
+										<SelectItem key={id} value={String(id)}>{code}</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="space-y-1">
+							<p className="text-muted-foreground text-xs font-medium">Status</p>
+							<Select value={statusFilter} onValueChange={setStatusFilter}>
+								<SelectTrigger aria-label="Z reading status filter">
+									<SelectValue placeholder="All statuses" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All statuses</SelectItem>
+									<SelectItem value="closed">Closed</SelectItem>
+									<SelectItem value="reviewed">Reviewed</SelectItem>
+									<SelectItem value="filed">Filed</SelectItem>
+									<SelectItem value="voided">Voided</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
 					</div>
+					{filtersActive ? (
+						<div className="flex justify-end border-t bg-background/70 px-4 py-2">
+							<Button type="button" variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>
+						</div>
+					) : null}
+				</div>
+
+				<div className="bg-background rounded-lg border p-4">
 
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-7xl text-sm">
@@ -595,90 +589,6 @@ export default function ZReadingPage() {
 					</div>
 					<RecordPagination {...rowPagination} itemLabel="Z readings" />
 				</div>
-
-				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-					<ComplianceDialogContent
-						code="Z / DAY CLOSE"
-						title="Close Sales Period"
-						description="Reconcile the selected business day, lock its included sales activity, and publish the final daily reading."
-						tone="final"
-						steps={["Choose business day", "Reconcile cash", "Lock & report"]}
-						footer={
-							<>
-								<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-									Cancel
-								</Button>
-								<Button type="button" onClick={handleClose} disabled={closeMutation.isPending}>
-									Close Sales Period
-								</Button>
-							</>
-						}
-					>
-						<div className="space-y-4">
-							<ComplianceCallout tone="final">
-								Z Reading is final. It locks the included sales activity and prevents another close
-								for the same business date. Review the cash reconciliation before continuing.
-							</ComplianceCallout>
-							<ComplianceSection
-								title="Final close parameters"
-								description="Confirm the business day, declared cash, and notes retained in the audit record."
-							>
-								<div className="grid gap-4 md:grid-cols-2">
-									<ComplianceField
-										htmlFor="z-business-date"
-										label="Business Date"
-										hint="YYYY-MM-DD"
-										required
-									>
-										<Input
-											id="z-business-date"
-											value={formState.businessDate}
-											onChange={event =>
-												setFormState(prev => ({ ...prev, businessDate: event.target.value }))
-											}
-											placeholder="YYYY-MM-DD"
-										/>
-									</ComplianceField>
-									<ComplianceField htmlFor="z-declared-cash" label="Declared Cash" hint="Optional">
-										<Input
-											id="z-declared-cash"
-											value={formState.declaredCash}
-											onChange={event =>
-												setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
-											}
-											placeholder="PHP 0.00"
-										/>
-									</ComplianceField>
-									<ComplianceField
-										htmlFor="z-variance-notes"
-										label="Variance Notes"
-										className="md:col-span-2"
-									>
-										<Textarea
-											id="z-variance-notes"
-											value={formState.varianceNotes}
-											onChange={event =>
-												setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
-											}
-											placeholder="Explain any difference between expected and declared cash."
-										/>
-									</ComplianceField>
-									<ComplianceField htmlFor="z-notes" label="Close Notes" className="md:col-span-2">
-										<Textarea
-											id="z-notes"
-											value={formState.notes}
-											onChange={event =>
-												setFormState(prev => ({ ...prev, notes: event.target.value }))
-											}
-											placeholder="Record the final review and close authorization."
-										/>
-									</ComplianceField>
-								</div>
-							</ComplianceSection>
-							<ComplianceError message={formError} />
-						</div>
-					</ComplianceDialogContent>
-				</Dialog>
 
 				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">

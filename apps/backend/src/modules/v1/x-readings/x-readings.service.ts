@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm"
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common"
+import { Cron } from "@nestjs/schedule"
+import { and, asc, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -16,6 +17,7 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { endOfBusinessDay, startOfBusinessDay } from "@/modules/v1/sales-controls/business-day"
 import { buildTenderBreakdown } from "@/modules/v1/sales-controls/sales-control-posting.rules"
 
 type XReadingOutput = V1Outputs["xReadings"]["list"][number]
@@ -30,6 +32,11 @@ type XReadingRow = typeof xReadings.$inferSelect
 type ShiftRow = typeof cashierShifts.$inferSelect
 
 const DEFAULT_VARIANCE_THRESHOLD = 100
+const AUTO_GENERATED_ANNOTATION = "System-generated from finalized sales and posted adjustments."
+// Readings are accounting reports, so draft and cancelled invoices must never
+// affect their sales, tender, or receipt totals. Voided invoices remain in the
+// source set solely to report the void amount.
+const REPORTABLE_SALES_STATUSES = ["posted", "paid", "partially_paid", "refunded", "voided"] as const
 
 function toNumber(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
@@ -58,24 +65,40 @@ function parseDate(value: string | undefined) {
 	return Number.isNaN(date.getTime()) ? null : date
 }
 
-function startOfDay(date: Date) {
-	const next = new Date(date)
-	next.setHours(0, 0, 0, 0)
-	return next
-}
-
-function endOfDay(date: Date) {
-	const next = new Date(date)
-	next.setHours(23, 59, 59, 999)
-	return next
-}
-
 @Injectable()
 export class XReadingsService {
 	private readonly db = createDBClient()
+	private readonly logger = new Logger(XReadingsService.name)
 	private readonly varianceThreshold = Number(
 		process.env.X_READING_VARIANCE_THRESHOLD ?? DEFAULT_VARIANCE_THRESHOLD
 	)
+
+	/**
+	 * Keeps the current business-day X reading connected to POS activity without
+	 * requiring a cashier to create it from the accounting page.
+	 */
+	@Cron("*/5 * * * *", { timeZone: "Asia/Manila" })
+	async syncCurrentBusinessDayReadings() {
+		const businessDate = startOfBusinessDay(new Date())
+		const terminals = await this.db
+			.select()
+			.from(posTerminals)
+			.where(and(eq(posTerminals.isActive, true), eq(posTerminals.status, "active")))
+
+		let syncedCount = 0
+		for (const terminal of terminals) {
+			try {
+				if (await this.syncAutomatedReading(terminal, businessDate, new Date())) syncedCount += 1
+			} catch (error) {
+				this.logger.error(
+					`Unable to sync the X reading for terminal ${terminal.terminalCode}.`,
+					error instanceof Error ? error.stack : undefined
+				)
+			}
+		}
+
+		return { syncedCount }
+	}
 
 	async list(input: XReadingListInput): Promise<XReadingOutput[]> {
 		const filters = [
@@ -100,8 +123,8 @@ export class XReadingsService {
 		const search = input.search?.trim().toLowerCase()
 
 		return hydrated.filter(row => {
-			if (from && new Date(row.businessDate).getTime() < startOfDay(from).getTime()) return false
-			if (to && new Date(row.businessDate).getTime() > endOfDay(to).getTime()) return false
+			if (from && new Date(row.businessDate).getTime() < startOfBusinessDay(from).getTime()) return false
+			if (to && new Date(row.businessDate).getTime() > endOfBusinessDay(to).getTime()) return false
 			if (!search) return true
 			return [row.reportNo, row.shiftNo, row.terminalCode, row.branchName, row.cashierName ?? ""]
 				.join(" ")
@@ -128,14 +151,13 @@ export class XReadingsService {
 		// Validate setup is complete (terminal belongs to a registered branch/company chain).
 		if (!branch) throw new BadRequestException("Terminal is not linked to a registered branch.")
 
-		const shift = await this.resolveShift(input, terminal)
-
 		// Resolve the reading window: explicit range > shift window > business-date day.
 		const explicitStart = parseDate(input.periodStart)
 		const explicitEnd = parseDate(input.periodEnd)
-		const businessDate = parseDate(input.businessDate) ?? shift?.openedAt ?? new Date()
-		const periodStart = explicitStart ?? shift?.openedAt ?? startOfDay(businessDate)
-		const periodEnd = explicitEnd ?? shift?.closedAt ?? endOfDay(businessDate)
+		const businessDate = startOfBusinessDay(parseDate(input.businessDate) ?? new Date())
+		const shift = await this.resolveShift(input, terminal, businessDate)
+		const periodStart = explicitStart ?? shift?.openedAt ?? startOfBusinessDay(businessDate)
+		const periodEnd = explicitEnd ?? shift?.closedAt ?? endOfBusinessDay(businessDate)
 		if (periodEnd.getTime() < periodStart.getTime()) {
 			throw new BadRequestException("Reading period end cannot be earlier than the start.")
 		}
@@ -300,12 +322,13 @@ export class XReadingsService {
 				and(
 					eq(salesInvoices.terminalId, terminalId),
 					gte(salesInvoices.transactionDate, periodStart),
-					lte(salesInvoices.transactionDate, periodEnd)
+					lte(salesInvoices.transactionDate, periodEnd),
+					inArray(salesInvoices.status, REPORTABLE_SALES_STATUSES)
 				)
 			)
 			.orderBy(asc(salesInvoices.invoiceNo), asc(salesInvoices.receiptNo))
 
-		const active = invoices.filter(inv => inv.status !== "voided" && inv.status !== "cancelled")
+		const active = invoices.filter(inv => inv.status !== "voided")
 		const voided = invoices.filter(inv => inv.status === "voided")
 
 		const grossSales = active.reduce((sum, inv) => sum + toNumber(inv.grossAmount), 0)
@@ -329,7 +352,8 @@ export class XReadingsService {
 				and(
 					eq(salesInvoices.terminalId, terminalId),
 					gte(salesPayments.receivedAt, periodStart),
-					lte(salesPayments.receivedAt, periodEnd)
+					lte(salesPayments.receivedAt, periodEnd),
+					inArray(salesInvoices.status, REPORTABLE_SALES_STATUSES)
 				)
 			)
 
@@ -346,7 +370,8 @@ export class XReadingsService {
 				and(
 					eq(salesInvoices.terminalId, terminalId),
 					gte(refundTransactions.refundedAt, periodStart),
-					lte(refundTransactions.refundedAt, periodEnd)
+					lte(refundTransactions.refundedAt, periodEnd),
+					inArray(salesInvoices.status, REPORTABLE_SALES_STATUSES)
 				)
 			)
 		const refunds = refundRows.reduce((sum, row) => sum + toNumber(row.amount), 0)
@@ -364,7 +389,8 @@ export class XReadingsService {
 				and(
 					eq(salesInvoices.terminalId, terminalId),
 					gte(salesReturns.returnedAt, periodStart),
-					lte(salesReturns.returnedAt, periodEnd)
+					lte(salesReturns.returnedAt, periodEnd),
+					inArray(salesInvoices.status, REPORTABLE_SALES_STATUSES)
 				)
 			)
 		const returns = returnRows.reduce((sum, row) => sum + toNumber(row.amount), 0)
@@ -390,7 +416,11 @@ export class XReadingsService {
 		}
 	}
 
-	private async resolveShift(input: XReadingGenerateInput, terminal: typeof posTerminals.$inferSelect) {
+	private async resolveShift(
+		input: XReadingGenerateInput,
+		terminal: typeof posTerminals.$inferSelect,
+		businessDate: Date
+	) {
 		if (input.shiftId) {
 			const [shift] = await this.db
 				.select()
@@ -404,12 +434,20 @@ export class XReadingsService {
 			return shift
 		}
 
-		// Use the most recent shift for the terminal, or open a lightweight shift so the
-		// reading still has a scope. Generating never closes the shift or resets totals.
+		// Use a shift in the same business day. A historical shift must never be used
+		// to scope a current automatic reading.
+		const businessDayStart = startOfBusinessDay(businessDate)
+		const businessDayEnd = endOfBusinessDay(businessDate)
 		const [latest] = await this.db
 			.select()
 			.from(cashierShifts)
-			.where(eq(cashierShifts.terminalId, terminal.id))
+			.where(
+				and(
+					eq(cashierShifts.terminalId, terminal.id),
+					gte(cashierShifts.openedAt, businessDayStart),
+					lte(cashierShifts.openedAt, businessDayEnd)
+				)
+			)
 			.orderBy(desc(cashierShifts.openedAt))
 			.limit(1)
 		if (latest) return latest
@@ -424,7 +462,7 @@ export class XReadingsService {
 				cashierId,
 				shiftNo: `SHIFT-${terminal.terminalCode}-${Date.now()}`,
 				status: "open",
-				openedAt: new Date(),
+				openedAt: businessDayStart,
 				openingCash: "0",
 				closingCash: "0",
 				varianceAmount: "0",
@@ -433,6 +471,107 @@ export class XReadingsService {
 			})
 			.returning()
 		return createdShift as ShiftRow
+	}
+
+	private async syncAutomatedReading(
+		terminal: typeof posTerminals.$inferSelect,
+		businessDate: Date,
+		periodEnd: Date
+	) {
+		const branch = await this.getBranch(terminal.branchId)
+		if (!branch) return false
+
+		const periodStart = startOfBusinessDay(businessDate)
+		const totals = await this.computeTotals(terminal.id, periodStart, periodEnd)
+		const hasSalesActivity =
+			totals.transactionCount > 0 ||
+			totals.voids > 0 ||
+			totals.refunds > 0 ||
+			totals.returns > 0
+		if (!hasSalesActivity) return false
+
+		const shift = await this.resolveShift(
+			{ terminalId: terminal.id, businessDate: businessDate.toISOString() },
+			terminal,
+			businessDate
+		)
+		const openingCash = toNumber(shift.openingCash)
+		const expectedCash = round2(openingCash + (totals.tenderBreakdown.cash ?? 0))
+		const now = new Date()
+		const readingValues = {
+			shiftId: shift.id,
+			branchId: branch.id,
+			businessDate,
+			periodStart,
+			periodEnd,
+			generatedAt: now,
+			fromReceiptNo: totals.fromReceiptNo,
+			toReceiptNo: totals.toReceiptNo,
+			transactionCount: totals.transactionCount,
+			grossSales: toMoney(totals.grossSales),
+			discounts: toMoney(totals.discounts),
+			voids: toMoney(totals.voids),
+			refunds: toMoney(totals.refunds),
+			returns: toMoney(totals.returns),
+			outputVat: toMoney(totals.outputVat),
+			vatableSales: toMoney(totals.vatableSales),
+			vatExemptSales: toMoney(totals.vatExemptSales),
+			zeroRatedSales: toMoney(totals.zeroRatedSales),
+			netSales: toMoney(totals.netSales),
+			tenderBreakdown: totals.tenderBreakdown,
+			openingCash: toMoney(openingCash),
+			expectedCash: toMoney(expectedCash),
+			declaredCash: toMoney(expectedCash),
+			cashVariance: "0.00",
+			cashierAccountability: toMoney(expectedCash),
+			annotations: AUTO_GENERATED_ANNOTATION,
+		}
+
+		const [existing] = await this.db
+			.select()
+			.from(xReadings)
+			.where(
+				and(
+					eq(xReadings.terminalId, terminal.id),
+					gte(xReadings.businessDate, periodStart),
+					lte(xReadings.businessDate, endOfBusinessDay(businessDate)),
+					eq(xReadings.status, "generated"),
+					eq(xReadings.annotations, AUTO_GENERATED_ANNOTATION),
+					isNull(xReadings.zReadingId)
+				)
+			)
+			.orderBy(desc(xReadings.id))
+			.limit(1)
+
+		if (existing) {
+			await this.db.update(xReadings).set(readingValues).where(eq(xReadings.id, existing.id))
+			return true
+		}
+
+		const generatedById = await this.getDefaultUserId()
+		const [created] = await this.db
+			.insert(xReadings)
+			.values({
+				...readingValues,
+				terminalId: terminal.id,
+				reportNo: `X-AUTO-${Date.now()}`,
+				generatedById,
+				status: "generated",
+			})
+			.returning()
+		if (!created) throw new BadRequestException("Failed to generate automatic X reading.")
+
+		await this.db.update(xReadings).set({ reportNo: reportNo(created.id) }).where(eq(xReadings.id, created.id))
+		await this.writeAudit({
+			companyId: branch.companyId,
+			branchId: branch.id,
+			userId: generatedById,
+			action: "create",
+			entityId: String(created.id),
+			activity: `Automatically generated X reading ${reportNo(created.id)} for ${terminal.terminalCode}`,
+			note: AUTO_GENERATED_ANNOTATION,
+		})
+		return true
 	}
 
 	private async hydrate(rows: XReadingRow[]): Promise<XReadingOutput[]> {

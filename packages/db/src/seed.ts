@@ -1032,9 +1032,7 @@ async function bootstrap() {
 		"company"
 	)
 
-	await db
-		.insert(looseleafSourceDocuments)
-		.values([
+	await db.insert(looseleafSourceDocuments).values([
 		{
 			companyId: company.id,
 			documentType: "sale",
@@ -2411,61 +2409,63 @@ async function bootstrap() {
 			updated_at = EXCLUDED.updated_at
 	`)
 
-	await db.insert(looseleafSourceDocuments).values([
-		{
-			companyId: company.id,
-			documentType: "sale",
-			journalKind: "cash_receipts",
-			documentDate: new Date("2026-05-15T09:12:00+08:00"),
-			partyTin: "000-000-000-000",
-			partyName: "Quanby Solutions Inc.",
-			partyAddress: "Metro Manila, Philippines",
-			invoiceNo: "0000001",
-			referenceNo: "0000001 / CASH-HO-000001",
-			description: "Cash received for sales invoice 0000001",
-			taxTreatment: "vatable",
-			grossAmount: "100.00",
-			vatRate: "0.120000",
-			createdById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-		{
-			companyId: company.id,
-			documentType: "sale",
-			journalKind: "cash_receipts",
-			documentDate: new Date("2026-05-17T11:45:00+08:00"),
-			partyTin: "000-000-000-000",
-			partyName: "Quanby Solutions Inc.",
-			partyAddress: "Metro Manila, Philippines",
-			invoiceNo: "0000003",
-			referenceNo: "0000003 / BT-QUANBY-2026-000003",
-			description: "Cash received for sales invoice 0000003",
-			taxTreatment: "vatable",
-			grossAmount: "200.00",
-			vatRate: "0.120000",
-			createdById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-		{
-			companyId: company.id,
-			documentType: "sale",
-			journalKind: "cash_receipts",
-			documentDate: new Date("2026-05-18T15:47:00+08:00"),
-			partyTin: "000-000-000-000",
-			partyName: "Quanby Solutions Inc.",
-			partyAddress: "Metro Manila, Philippines",
-			invoiceNo: "0000004",
-			referenceNo: "0000004 / CARD-APP-7781",
-			description: "Cash received for sales invoice 0000004",
-			taxTreatment: "vatable",
-			grossAmount: "75.00",
-			vatRate: "0.120000",
-			createdById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
+	await db
+		.insert(looseleafSourceDocuments)
+		.values([
+			{
+				companyId: company.id,
+				documentType: "sale",
+				journalKind: "cash_receipts",
+				documentDate: new Date("2026-05-15T09:12:00+08:00"),
+				partyTin: "000-000-000-000",
+				partyName: "Quanby Solutions Inc.",
+				partyAddress: "Metro Manila, Philippines",
+				invoiceNo: "0000001",
+				referenceNo: "0000001 / CASH-HO-000001",
+				description: "Cash received for sales invoice 0000001",
+				taxTreatment: "vatable",
+				grossAmount: "100.00",
+				vatRate: "0.120000",
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				documentType: "sale",
+				journalKind: "cash_receipts",
+				documentDate: new Date("2026-05-17T11:45:00+08:00"),
+				partyTin: "000-000-000-000",
+				partyName: "Quanby Solutions Inc.",
+				partyAddress: "Metro Manila, Philippines",
+				invoiceNo: "0000003",
+				referenceNo: "0000003 / BT-QUANBY-2026-000003",
+				description: "Cash received for sales invoice 0000003",
+				taxTreatment: "vatable",
+				grossAmount: "200.00",
+				vatRate: "0.120000",
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				documentType: "sale",
+				journalKind: "cash_receipts",
+				documentDate: new Date("2026-05-18T15:47:00+08:00"),
+				partyTin: "000-000-000-000",
+				partyName: "Quanby Solutions Inc.",
+				partyAddress: "Metro Manila, Philippines",
+				invoiceNo: "0000004",
+				referenceNo: "0000004 / CARD-APP-7781",
+				description: "Cash received for sales invoice 0000004",
+				taxTreatment: "vatable",
+				grossAmount: "75.00",
+				vatRate: "0.120000",
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
 		])
 		.onConflictDoNothing({
 			target: [
@@ -5119,7 +5119,7 @@ async function bootstrap() {
 		.insert(apSupplierInvoices)
 		.values([
 			{
-				// Matched, approved, posted, awaiting disbursement.
+				// Awaiting payment.
 				companyId: company.id,
 				branchId: branchId("HO"),
 				supplierId: supplierId("SUP-001"),
@@ -5133,9 +5133,7 @@ async function bootstrap() {
 				totalAmount: "11200.00",
 				amountPaid: "0.00",
 				balanceDue: "11200.00",
-				discrepancyStatus: "none",
-				approvalStatus: "approved",
-				postingStatus: "posted",
+				paymentStatus: "for_payment",
 				attachmentKey: "seed/supplier-invoices/APX-2026-1001.svg",
 				attachmentUrl: "/sample-supplier-invoice.svg",
 				attachmentFileName: "APX-2026-1001-supplier-invoice.svg",
@@ -5143,12 +5141,11 @@ async function bootstrap() {
 				attachmentSize: 4821,
 				notes: "Matched 3-way to PO and receiving report.",
 				createdById: superAdminId,
-				approvedById: superAdminId,
 				createdAt: now,
 				updatedAt: now,
 			},
 			{
-				// Price discrepancy, disputed.
+				// Awaiting payment.
 				companyId: company.id,
 				branchId: branchId("HO"),
 				supplierId: supplierId("SUP-002"),
@@ -5161,16 +5158,13 @@ async function bootstrap() {
 				totalAmount: "5600.00",
 				amountPaid: "0.00",
 				balanceDue: "5600.00",
-				discrepancyStatus: "price",
-				discrepancyNotes: "Billed rate exceeds engagement letter; pending supplier credit memo.",
-				approvalStatus: "disputed",
-				postingStatus: "unposted",
+				paymentStatus: "for_payment",
 				attachmentKey: "seed/supplier-invoices/RYS-2026-0044.svg",
 				attachmentUrl: "/sample-supplier-invoice.svg",
 				attachmentFileName: "RYS-2026-0044-supplier-invoice.svg",
 				attachmentMimeType: "image/svg+xml",
 				attachmentSize: 4821,
-				notes: "Awaiting supplier correction.",
+				notes: "Recorded supplier invoice.",
 				createdById: superAdminId,
 				createdAt: now,
 				updatedAt: now,
@@ -5189,9 +5183,7 @@ async function bootstrap() {
 				totalAmount: "3360.00",
 				amountPaid: "3360.00",
 				balanceDue: "0.00",
-				discrepancyStatus: "none",
-				approvalStatus: "approved",
-				postingStatus: "posted",
+				paymentStatus: "paid",
 				attachmentKey: "seed/supplier-invoices/APX-2026-0990.svg",
 				attachmentUrl: "/sample-supplier-invoice.svg",
 				attachmentFileName: "APX-2026-0990-supplier-invoice.svg",
@@ -5199,12 +5191,11 @@ async function bootstrap() {
 				attachmentSize: 4821,
 				notes: "Settled via disbursement voucher.",
 				createdById: superAdminId,
-				approvedById: superAdminId,
 				createdAt: now,
 				updatedAt: now,
 			},
 			{
-				// Cancelled example.
+				// Fully settled example.
 				companyId: company.id,
 				branchId: branchId("HO"),
 				supplierId: supplierId("SUP-002"),
@@ -5216,15 +5207,13 @@ async function bootstrap() {
 				totalAmount: "2240.00",
 				amountPaid: "0.00",
 				balanceDue: "0.00",
-				discrepancyStatus: "missing_receipt",
-				approvalStatus: "cancelled",
-				postingStatus: "unposted",
+				paymentStatus: "paid",
 				attachmentKey: "seed/supplier-invoices/RYS-2026-0009.svg",
 				attachmentUrl: "/sample-supplier-invoice.svg",
 				attachmentFileName: "RYS-2026-0009-supplier-invoice.svg",
 				attachmentMimeType: "image/svg+xml",
 				attachmentSize: 4821,
-				notes: "Cancelled — duplicate of APX-2026-0990 scope.",
+				notes: "Settled supplier invoice.",
 				createdById: superAdminId,
 				createdAt: now,
 				updatedAt: now,
@@ -5350,6 +5339,25 @@ async function bootstrap() {
 			description: "Cash paid for purchase invoice APX-2026-0990",
 			taxTreatment: "vatable",
 			grossAmount: "3360.00",
+			vatRate: "0.120000",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		})
+		await db.insert(looseleafSourceDocuments).values({
+			companyId: company.id,
+			branchId: branchId("HO"),
+			documentType: "purchase",
+			journalKind: "cash_disbursements",
+			documentDate: new Date("2026-05-22T10:00:00+08:00"),
+			partyTin: "123-456-789-000",
+			partyName: "Quanby Office Supplies Partner",
+			partyAddress: null,
+			invoiceNo: "APX-2026-1001",
+			referenceNo: "APX-2026-1001 / BT-APX-1001",
+			description: "Cash disbursement prepared for purchase invoice APX-2026-1001",
+			taxTreatment: "vatable",
+			grossAmount: "11200.00",
 			vatRate: "0.120000",
 			createdById: superAdminId,
 			createdAt: now,
@@ -5575,6 +5583,9 @@ async function bootstrap() {
 			`GL period ${label}`
 		).id
 
+	// The former standalone GL examples are intentionally excluded from the fresh seed.
+	// General Journal and General Ledger now start from the records in the four source books.
+	/*
 	// ── GL journal entries generated by the four Quanby sales invoices ─
 	const glEntryRows = await db
 		.insert(glJournalEntries)
@@ -6176,6 +6187,131 @@ async function bootstrap() {
 			updatedAt: now,
 		},
 	])
+	*/
+
+	// ── General Journal / General Ledger: source-book-linked entries ─────────
+	const allBookSourceDocuments = (await db.select().from(looseleafSourceDocuments)).filter(
+		record => record.companyId === company.id
+	)
+	const bookJournalKinds = [
+		"sales_book",
+		"cash_receipts",
+		"purchases_book",
+		"cash_disbursements",
+	] as const
+	const bookJournalAccounts = {
+		sales_book: { debit: "1120", credit: "4030" },
+		cash_receipts: { debit: "1010", credit: "1120" },
+		purchases_book: { debit: "5020", credit: "2110" },
+		cash_disbursements: { debit: "2110", credit: "1010" },
+	} as const
+	const bookJournalModule = {
+		sales_book: "sales-book-journal",
+		cash_receipts: "cash-receipts-journal",
+		purchases_book: "purchases-book-journal",
+		cash_disbursements: "cash-disbursements-journal",
+	} as const
+	const bookPeriodLabel = (date: Date) =>
+		`${date.toLocaleString("en-US", { month: "long", timeZone: "UTC" })} ${date.getUTCFullYear()}`
+	const bookSourceDocuments = bookJournalKinds.map(journalKind =>
+		requireRow(
+			allBookSourceDocuments.find(record => record.journalKind === journalKind),
+			`source document in ${journalKind}`
+		)
+	)
+	const sourceReference = (record: (typeof bookSourceDocuments)[number]) =>
+		[record.invoiceNo ?? record.referenceNo, record.partyName].filter(Boolean).join(" · ")
+
+	const sourceBookJournalRows = await db
+		.insert(glJournalEntries)
+		.values(
+			bookSourceDocuments.map((record, index) => ({
+				companyId: company.id,
+				entryDate: record.documentDate,
+				description: record.description,
+				referenceNo: `JE-BOOK-${String(index + 1).padStart(4, "0")}`,
+				period: bookPeriodLabel(record.documentDate),
+				currencyCode: "PHP",
+				exchangeRate: "1.000000",
+				status: "Posted",
+				fiscalYear: String(record.documentDate.getUTCFullYear()),
+				notes: `Linked to ${record.journalKind.replace(/_/g, " ")} source record.`,
+				isManual: true,
+				sourceModule: bookJournalModule[record.journalKind],
+				sourceDocumentType: "looseleaf-source-document",
+				sourceDocumentId: String(record.id),
+				sourceReference: sourceReference(record),
+				branchId: record.branchId,
+				preparerId: superAdminId,
+				postedById: superAdminId,
+				postedAt: record.documentDate,
+				createdById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			}))
+		)
+		.returning({ id: glJournalEntries.id, sourceDocumentId: glJournalEntries.sourceDocumentId })
+	const journalEntryIdBySourceDocumentId = new Map(
+		sourceBookJournalRows.map(row => [Number(row.sourceDocumentId), row.id])
+	)
+	const sourceBookJournalEntryId = (journalKind: keyof typeof bookJournalAccounts) => {
+		const document = requireRow(
+			bookSourceDocuments.find(record => record.journalKind === journalKind),
+			`source document in ${journalKind}`
+		)
+		return requireRow(
+			journalEntryIdBySourceDocumentId.get(document.id),
+			`journal entry for source document ${document.id}`
+		)
+	}
+
+	await db.insert(glJournalEntryLines).values(
+		bookSourceDocuments.flatMap(record => {
+			const entryId = requireRow(
+				journalEntryIdBySourceDocumentId.get(record.id),
+				`journal entry for source document ${record.id}`
+			)
+			const accounts = bookJournalAccounts[record.journalKind]
+			const amount = Number(record.grossAmount).toFixed(2)
+			return [
+				{
+					entryId,
+					lineNo: 1,
+					accountId: financeAccountId(accounts.debit),
+					debitAmount: amount,
+					creditAmount: "0.00",
+					currencyAmount: amount,
+					remarks: `Source record: ${sourceReference(record)}`,
+					createdAt: now,
+					updatedAt: now,
+				},
+				{
+					entryId,
+					lineNo: 2,
+					accountId: financeAccountId(accounts.credit),
+					debitAmount: "0.00",
+					creditAmount: amount,
+					currencyAmount: amount,
+					remarks: `Source record: ${sourceReference(record)}`,
+					createdAt: now,
+					updatedAt: now,
+				},
+			]
+		})
+	)
+
+	for (const record of bookSourceDocuments) {
+		await db
+			.update(looseleafSourceDocuments)
+			.set({
+				canonicalJournalEntryId: requireRow(
+					journalEntryIdBySourceDocumentId.get(record.id),
+					`journal entry for source document ${record.id}`
+				),
+				updatedAt: now,
+			})
+			.where(sql`${looseleafSourceDocuments.id} = ${record.id}`)
+	}
 
 	const fsRunRows = await db
 		.insert(financialStatementRuns)
@@ -6623,7 +6759,7 @@ async function bootstrap() {
 			filingDate: new Date("2026-02-15T00:00:00+08:00"),
 			paymentReference: "EFPS-2026-0001",
 			paidDate: new Date("2026-02-18T00:00:00+08:00"),
-			journalEntryId: glEntryId("JE-2026-0002"),
+			journalEntryId: sourceBookJournalEntryId("sales_book"),
 			notes: "January VAT filed and settled.",
 			createdById: superAdminId,
 			createdAt: now,
@@ -6695,7 +6831,7 @@ async function bootstrap() {
 				status: "posted",
 				totalDebit: "30000.00",
 				totalCredit: "30000.00",
-				journalEntryId: glEntryId("JE-2026-0002"),
+				journalEntryId: sourceBookJournalEntryId("purchases_book"),
 				generatedById: superAdminId,
 				generatedAt: now,
 				postedAt: new Date("2026-05-08T10:30:00+08:00"),

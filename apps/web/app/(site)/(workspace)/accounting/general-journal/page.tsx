@@ -18,6 +18,14 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/core/components/ui/table"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -33,6 +41,18 @@ import {
 	useUpdateGlJournalEntryMutation,
 	type GlJournalEntry,
 } from "@/features/general-ledger/api/use-general-ledger"
+import {
+	isBookJournalSource,
+	MANUAL_JOURNAL_SOURCES,
+	manualJournalPreset,
+	manualJournalSourceLabel,
+	manualJournalSourceModule,
+	type ManualJournalSource,
+} from "@/features/general-ledger/lib/manual-journal-presets"
+import {
+	useLooseleafBooksQuery,
+	type LooseleafSourceDocument,
+} from "@/features/looseleaf-books/api/use-looseleaf-books"
 
 type StatusFilter = "All" | GlJournalEntry["status"]
 
@@ -64,6 +84,19 @@ function formatDate(value: string | null | undefined) {
 function formatSourceModule(value: string | null | undefined) {
 	if (!value) return "—"
 	if (value === "accounting-engine") return "System Posting"
+	const journalSource = (
+		{
+			"sales-book-journal": "sales_book",
+			"cash-receipts-journal": "cash_receipts",
+			"purchases-book-journal": "purchases_book",
+			"cash-disbursements-journal": "cash_disbursements",
+		} as const
+	)[value]
+	if (journalSource) return manualJournalSourceLabel(journalSource)
+	if (value.startsWith("manual-")) {
+		const source = value.slice("manual-".length).replace(/-/g, "_") as ManualJournalSource
+		return `Manual · ${manualJournalSourceLabel(source)}`
+	}
 	return value
 }
 
@@ -71,7 +104,30 @@ function sourceModuleHref(value: string | null | undefined): Route | null {
 	if (value === "sales-invoice") return "/accounting/sales-invoice" as Route
 	if (value === "payments") return "/accounting/payments" as Route
 	if (value === "accounts-payable") return "/accounting/accounts-payable" as Route
+	if (value === "sales-book-journal") return "/accounting/sales-book-journal" as Route
+	if (value === "cash-receipts-journal") return "/accounting/cash-receipts-journal" as Route
+	if (value === "purchases-book-journal") return "/accounting/purchases-book-journal" as Route
+	if (value === "cash-disbursements-journal")
+		return "/accounting/cash-disbursements-journal" as Route
 	return null
+}
+
+function sourceDocumentLabel(record: LooseleafSourceDocument) {
+	return [record.invoiceNo ?? record.referenceNo, record.partyName, record.referenceNo]
+		.filter((value, index, values) => Boolean(value) && values.indexOf(value) === index)
+		.join(" · ")
+}
+
+function sourceDocumentAmount(record: LooseleafSourceDocument) {
+	const amount = Number(record.grossAmount)
+	return Number.isFinite(amount) && amount > 0 ? amount.toFixed(2) : "0.00"
+}
+
+function periodIdForDate(date: string, periods: Array<{ id: number; label: string }>) {
+	const parsed = new Date(`${date.slice(0, 10)}T00:00:00Z`)
+	if (Number.isNaN(parsed.getTime())) return null
+	const label = `${parsed.toLocaleString("en-US", { month: "long", timeZone: "UTC" })} ${parsed.getUTCFullYear()}`
+	return periods.find(period => period.label === label)?.id ?? null
 }
 
 function getStatusBadgeClass(status: string) {
@@ -115,6 +171,8 @@ export default function GeneralJournalPage() {
 	const [createPeriodId, setCreatePeriodId] = useState("")
 	const [createDescription, setCreateDescription] = useState("")
 	const [createNotes, setCreateNotes] = useState("")
+	const [createJournalSource, setCreateJournalSource] = useState<ManualJournalSource>("general")
+	const [createSourceDocumentId, setCreateSourceDocumentId] = useState("")
 	const [createLines, setCreateLines] = useState<LineDraft[]>([emptyLine(), emptyLine()])
 	const [createError, setCreateError] = useState<string | null>(null)
 
@@ -126,10 +184,28 @@ export default function GeneralJournalPage() {
 	const postMutation = usePostGlJournalEntryMutation()
 	const reverseMutation = useReverseGlJournalEntryMutation()
 	const reviewMutation = useReviewGlJournalEntryMutation()
+	const selectedBookJournalKind = isBookJournalSource(createJournalSource)
+		? createJournalSource
+		: "sales_book"
+	const sourceDocumentsQuery = useLooseleafBooksQuery(
+		{ journalKind: selectedBookJournalKind },
+		isCreateOpen && formMode === "create" && isBookJournalSource(createJournalSource)
+	)
 
 	const entries = useMemo(() => entriesQuery.data ?? [], [entriesQuery.data])
 	const periods = useMemo(() => periodsQuery.data ?? [], [periodsQuery.data])
 	const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data])
+	const sourceDocuments = useMemo(
+		() =>
+			(sourceDocumentsQuery.data?.records ?? []).filter(
+				record => record.canonicalJournalEntryId === null
+			),
+		[sourceDocumentsQuery.data]
+	)
+	const selectedSourceDocument = useMemo(
+		() => sourceDocuments.find(record => String(record.id) === createSourceDocumentId) ?? null,
+		[sourceDocuments, createSourceDocumentId]
+	)
 
 	const visibleEntries = useMemo(() => {
 		const q = search.trim().toLowerCase()
@@ -144,6 +220,7 @@ export default function GeneralJournalPage() {
 					entry.description,
 					entry.source.sourceModule ?? "",
 					entry.source.sourceDocumentId ?? "",
+					entry.source.sourceReference ?? "",
 				]
 					.join(" ")
 					.toLowerCase()
@@ -195,9 +272,46 @@ export default function GeneralJournalPage() {
 		setCreatePeriodId(periods.find(p => p.status !== "Closed")?.id?.toString() ?? "")
 		setCreateDescription("")
 		setCreateNotes("")
+		setCreateJournalSource("general")
+		setCreateSourceDocumentId("")
 		setCreateLines([emptyLine(), emptyLine()])
 		setCreateError(null)
 		setIsCreateOpen(true)
+	}
+
+	function applyJournalSource(source: ManualJournalSource) {
+		const preset = manualJournalPreset(source, accounts)
+		setCreateJournalSource(source)
+		setCreateSourceDocumentId("")
+		setCreateDescription(preset.description)
+		setCreateLines([
+			{ ...emptyLine(), accountId: preset.debitAccountId ? String(preset.debitAccountId) : "" },
+			{ ...emptyLine(), accountId: preset.creditAccountId ? String(preset.creditAccountId) : "" },
+		])
+	}
+
+	function applySourceDocument(record: LooseleafSourceDocument) {
+		const preset = manualJournalPreset(createJournalSource, accounts)
+		const amount = sourceDocumentAmount(record)
+		setCreateSourceDocumentId(String(record.id))
+		setCreateDescription(record.description)
+		setCreateDate(record.documentDate)
+		const matchingPeriodId = periodIdForDate(record.documentDate, periods)
+		if (matchingPeriodId) setCreatePeriodId(String(matchingPeriodId))
+		setCreateLines([
+			{
+				...emptyLine(),
+				accountId: preset.debitAccountId ? String(preset.debitAccountId) : "",
+				debit: amount,
+				credit: "0.00",
+			},
+			{
+				...emptyLine(),
+				accountId: preset.creditAccountId ? String(preset.creditAccountId) : "",
+				debit: "0.00",
+				credit: amount,
+			},
+		])
 	}
 
 	function openEdit(entry: GlJournalEntry) {
@@ -224,6 +338,13 @@ export default function GeneralJournalPage() {
 		if (!createDate) return setCreateError("Journal date is required.")
 		if (!createPeriodId) return setCreateError("Period is required.")
 		if (!createDescription.trim()) return setCreateError("Description is required.")
+		if (
+			formMode === "create" &&
+			isBookJournalSource(createJournalSource) &&
+			!selectedSourceDocument
+		) {
+			return setCreateError("Select the specific source record from the chosen journal.")
+		}
 		if (createLines.length < 2) return setCreateError("At least two journal lines are required.")
 
 		const lines = createLines.map(l => ({
@@ -256,12 +377,23 @@ export default function GeneralJournalPage() {
 				})
 				toast.success("Journal entry updated.")
 			} else {
+				const sourceModule = manualJournalSourceModule(createJournalSource)
 				await createMutation.mutateAsync({
 					entryDate: createDate,
 					description: createDescription.trim(),
 					periodId: Number(createPeriodId),
 					lines,
 					notes: createNotes || undefined,
+					source: sourceModule
+						? {
+								sourceModule,
+								sourceDocumentType: "looseleaf-source-document",
+								sourceDocumentId: String(selectedSourceDocument?.id ?? ""),
+								sourceReference: selectedSourceDocument
+									? sourceDocumentLabel(selectedSourceDocument)
+									: undefined,
+							}
+						: undefined,
 					createdById: userId,
 				})
 				toast.success("Manual journal entry created.")
@@ -412,99 +544,102 @@ export default function GeneralJournalPage() {
 							/>
 						</div>
 
-						<div className="overflow-x-auto rounded-lg border border-[#204888]/10">
-							<table className="min-w-[1120px] text-xs">
-								<thead>
-									<tr className="border-b bg-[#204888] text-white">
-										<th className="px-3 py-2 text-left font-semibold">GL DATE</th>
-										<th className="min-w-64 px-3 py-2 text-left font-semibold">
-											BRIEF DESCRIPTION / EXPLANATION
-										</th>
-										<th className="px-3 py-2 text-left font-semibold">REFERENCE</th>
-										<th className="min-w-64 px-3 py-2 text-left font-semibold">ACCOUNT TITLE</th>
-										<th className="px-3 py-2 text-right font-semibold">DEBIT</th>
-										<th className="px-3 py-2 text-right font-semibold">CREDIT</th>
-										<th className="px-3 py-2 text-left font-semibold">Status</th>
-										<th className="px-3 py-2 text-right font-semibold">Actions</th>
-									</tr>
-								</thead>
-								<tbody>
-									{visibleEntries.length === 0 ? (
-										<tr>
-											<td colSpan={8} className="text-muted-foreground px-3 py-6 text-center">
-												No journal entries found.
-											</td>
-										</tr>
-									) : (
-										pageEntries.map(entry => (
-											<tr
-												key={entry.id}
-												className="border-b transition-colors last:border-0 hover:bg-[#ff4040]/5"
-											>
-												<td className="px-3 py-2 align-top text-slate-600">
-													{formatDate(entry.entryDate)}
-												</td>
-												<td className="max-w-sm px-3 py-2 align-top">
-													<div className="font-medium text-slate-700">{entry.description}</div>
-													<div className="mt-1 text-[10px] text-slate-400">
-														{entry.period} ·{" "}
-														{sourceModuleHref(entry.source.sourceModule) ? (
-															<Link
-																className="text-primary hover:underline"
-																href={sourceModuleHref(entry.source.sourceModule)!}
-															>
-																{formatSourceModule(entry.source.sourceModule)}
-															</Link>
-														) : (
-															formatSourceModule(entry.source.sourceModule)
-														)}
+						<Table
+							className="min-w-[1120px] text-xs"
+							containerClassName="border-[#204888]/10 shadow-none"
+						>
+							<TableHeader className="bg-[#204888] text-white">
+								<TableRow className="border-[#204888] hover:bg-[#204888]">
+									<TableHead className="h-10 px-3 text-white">GL DATE</TableHead>
+									<TableHead className="h-10 min-w-72 px-3 text-white">
+										BRIEF DESCRIPTION / EXPLANATION
+									</TableHead>
+									<TableHead className="h-10 px-3 text-white">REFERENCE</TableHead>
+									<TableHead className="h-10 min-w-64 px-3 text-white">ACCOUNT TITLE</TableHead>
+									<TableHead className="h-10 px-3 text-right text-white">DEBIT</TableHead>
+									<TableHead className="h-10 px-3 text-right text-white">CREDIT</TableHead>
+									<TableHead className="h-10 px-3 text-white">STATUS</TableHead>
+									<TableHead className="h-10 px-3 text-right text-white">ACTIONS</TableHead>
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{visibleEntries.length === 0 ? (
+									<TableRow>
+										<TableCell colSpan={8} className="text-muted-foreground h-32 text-center">
+											No journal entries match the current filters.
+										</TableCell>
+									</TableRow>
+								) : (
+									pageEntries.map(entry => (
+										<TableRow key={entry.id} className="hover:bg-[#204888]/[0.035]">
+											<TableCell className="px-3 align-top font-medium text-slate-600">
+												{formatDate(entry.entryDate)}
+											</TableCell>
+											<TableCell className="min-w-72 px-3 align-top whitespace-normal">
+												<div className="font-semibold text-slate-800">{entry.description}</div>
+												<div className="mt-1 text-[11px] text-slate-500">
+													{entry.period} ·{" "}
+													{sourceModuleHref(entry.source.sourceModule) ? (
+														<Link
+															className="font-medium text-[#204888] hover:underline"
+															href={sourceModuleHref(entry.source.sourceModule)!}
+														>
+															{formatSourceModule(entry.source.sourceModule)}
+														</Link>
+													) : (
+														formatSourceModule(entry.source.sourceModule)
+													)}
+												</div>
+												{entry.source.sourceReference ? (
+													<div className="mt-1 text-[11px] font-medium text-slate-500">
+														{entry.source.sourceReference}
 													</div>
-												</td>
-												<td className="px-3 py-2 align-top font-mono font-medium">
-													{entry.referenceNo}
-													<span
-														className={`ml-1 rounded px-1 text-[10px] ${entry.isManual ? "bg-slate-100 text-slate-500" : "bg-sky-100 text-sky-700"}`}
-													>
-														{entry.isManual ? "manual" : "generated"}
-													</span>
-												</td>
-												<td className="px-3 py-2 align-top">
-													<div className="space-y-1">
-														{entry.lines.map(line => (
-															<div key={line.id} className="font-medium text-slate-700">
-																{line.accountCode} · {line.accountTitle}
-															</div>
-														))}
-													</div>
-												</td>
-												<td className="px-3 py-2 text-right font-mono">
-													{formatCurrency(entry.totalDebit)}
-												</td>
-												<td className="px-3 py-2 text-right font-mono">
-													{formatCurrency(entry.totalCredit)}
-												</td>
-												<td className="px-3 py-2">
-													<span
-														className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${getStatusBadgeClass(entry.status)}`}
-													>
-														{entry.status}
-													</span>
-												</td>
-												<td className="px-3 py-2 text-right">
-													<DataTableRowActions
-														row={entry}
-														onView={row => {
-															setSelectedId(row.id)
-															setReverseReason("")
-														}}
-													/>
-												</td>
-											</tr>
-										))
-									)}
-								</tbody>
-							</table>
-						</div>
+												) : null}
+											</TableCell>
+											<TableCell className="px-3 align-top font-mono font-semibold text-slate-700">
+												{entry.referenceNo}
+												<span
+													className={`ml-1 rounded-full px-1.5 py-0.5 font-sans text-[10px] font-medium ${entry.isManual ? "bg-slate-100 text-slate-500" : "bg-sky-100 text-sky-700"}`}
+												>
+													{entry.isManual ? "manual" : "generated"}
+												</span>
+											</TableCell>
+											<TableCell className="min-w-64 px-3 align-top whitespace-normal">
+												<div className="space-y-1">
+													{entry.lines.map(line => (
+														<div key={line.id} className="font-medium text-slate-700">
+															{line.accountCode} · {line.accountTitle}
+														</div>
+													))}
+												</div>
+											</TableCell>
+											<TableCell className="px-3 text-right font-mono font-semibold text-slate-700">
+												{formatCurrency(entry.totalDebit)}
+											</TableCell>
+											<TableCell className="px-3 text-right font-mono font-semibold text-slate-700">
+												{formatCurrency(entry.totalCredit)}
+											</TableCell>
+											<TableCell className="px-3">
+												<span
+													className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${getStatusBadgeClass(entry.status)}`}
+												>
+													{entry.status}
+												</span>
+											</TableCell>
+											<TableCell className="px-3 text-right">
+												<DataTableRowActions
+													row={entry}
+													onView={row => {
+														setSelectedId(row.id)
+														setReverseReason("")
+													}}
+												/>
+											</TableCell>
+										</TableRow>
+									))
+								)}
+							</TableBody>
+						</Table>
 						<ModulePagination
 							page={Math.min(page, totalPages)}
 							totalPages={totalPages}
@@ -558,7 +693,11 @@ export default function GeneralJournalPage() {
 								<p className="mb-1 font-semibold text-slate-600">Source & Ledger Trace</p>
 								<p className="text-slate-600">
 									Source: {formatSourceModule(detail.source.sourceModule)}
-									{detail.source.sourceDocumentId ? ` · ${detail.source.sourceDocumentId}` : ""}
+									{detail.source.sourceReference
+										? ` · ${detail.source.sourceReference}`
+										: detail.source.sourceDocumentId
+											? ` · ${detail.source.sourceDocumentId}`
+											: ""}
 								</p>
 								<div className="mt-2 flex flex-wrap gap-2">
 									{sourceModuleHref(detail.source.sourceModule) ? (
@@ -722,6 +861,64 @@ export default function GeneralJournalPage() {
 								</select>
 							</div>
 						</div>
+						{formMode === "create" ? (
+							<div className="space-y-1.5 rounded-lg border border-[#204888]/15 bg-[#204888]/5 p-3">
+								<label className="text-sm font-medium">Manual journal source</label>
+								<select
+									value={createJournalSource}
+									onChange={event => applyJournalSource(event.target.value as ManualJournalSource)}
+									className="bg-background h-9 w-full rounded-md border px-2 text-sm"
+								>
+									{MANUAL_JOURNAL_SOURCES.map(source => (
+										<option key={source} value={source}>
+											{manualJournalSourceLabel(source)}
+										</option>
+									))}
+								</select>
+								<p className="text-xs text-slate-500">
+									Selecting a source preselects the usual debit and credit accounts. You can change
+									either account below.
+								</p>
+								{isBookJournalSource(createJournalSource) ? (
+									<div className="mt-3 space-y-1.5 border-t border-[#204888]/10 pt-3">
+										<label className="text-sm font-medium">Specific journal record</label>
+										<select
+											value={createSourceDocumentId}
+											onChange={event => {
+												const record = sourceDocuments.find(
+													candidate => String(candidate.id) === event.target.value
+												)
+												if (record) applySourceDocument(record)
+												else setCreateSourceDocumentId("")
+											}}
+											className="bg-background h-9 w-full rounded-md border px-2 text-sm"
+											disabled={sourceDocumentsQuery.isLoading}
+										>
+											<option value="">
+												{sourceDocumentsQuery.isLoading
+													? "Loading source records…"
+													: "— Select a source record —"}
+											</option>
+											{sourceDocuments.map(record => (
+												<option key={record.id} value={record.id}>
+													{sourceDocumentLabel(record)}
+												</option>
+											))}
+										</select>
+										{selectedSourceDocument ? (
+											<p className="text-xs font-medium text-[#204888]">
+												{formatCurrency(sourceDocumentAmount(selectedSourceDocument))} was applied
+												to the debit and credit lines.
+											</p>
+										) : null}
+										<p className="text-xs text-slate-500">
+											The selected record is linked once; you can still edit the preset accounts and
+											amounts.
+										</p>
+									</div>
+								) : null}
+							</div>
+						) : null}
 						<div className="space-y-1.5">
 							<label className="text-sm font-medium">Brief Description / Explanation</label>
 							<Input
@@ -750,7 +947,7 @@ export default function GeneralJournalPage() {
 									Add Line
 								</Button>
 							</div>
-							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold uppercase text-slate-500">
+							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold text-slate-500 uppercase">
 								<span className="col-span-5">Account Title</span>
 								<span className="col-span-3">Debit</span>
 								<span className="col-span-3">Credit</span>

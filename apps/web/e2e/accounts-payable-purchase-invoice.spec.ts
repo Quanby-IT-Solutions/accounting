@@ -42,6 +42,8 @@ test("Purchase Invoices accepts a supplier document and View shows saved data an
 	await expect(dialog.getByText("Upload supplier invoice")).toBeVisible()
 	const invoiceNo = `E2E-PINV-${Date.now()}`
 	await dialog.getByLabel("Purchase Invoice No.").fill(invoiceNo)
+	await dialog.getByRole("combobox", { name: "Supplier" }).click()
+	await dialog.getByRole("option").first().click()
 	await dialog.getByLabel("Description").fill("Uploaded supplier invoice test")
 	await dialog.getByLabel("Supplier Invoice Document").setInputFiles({
 		name: "supplier-invoice.svg",
@@ -49,7 +51,13 @@ test("Purchase Invoices accepts a supplier document and View shows saved data an
 		buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
 	})
 	await expect(dialog.getByText("supplier-invoice.svg")).toBeVisible()
-	await expect(dialog.getByText("Subtotal")).toHaveCount(0)
+	await expect(dialog.getByText("Subtotal")).toBeVisible()
+	await dialog.getByRole("button", { name: "Add line item" }).click()
+	await expect(dialog.getByText("2 items")).toBeVisible()
+	await dialog.getByLabel("Description for item 2").fill("Printer paper")
+	await dialog.getByLabel("Quantity for item 2").fill("2")
+	await dialog.getByLabel("Unit cost for item 2").fill("250")
+	await expect(dialog.getByText("PHP 10,500.00")).toBeVisible()
 	await dialog.getByRole("button", { name: "Create Purchase Invoice" }).click()
 	await expect(dialog).toBeHidden({ timeout: 20_000 })
 
@@ -59,6 +67,7 @@ test("Purchase Invoices accepts a supplier document and View shows saved data an
 	const viewDialog = page.getByRole("dialog", { name: /Purchase Invoice/ })
 	await expect(viewDialog).toContainText("Recorded supplier data")
 	await expect(viewDialog).toContainText("Uploaded supplier invoice test")
+	await expect(viewDialog).toContainText("Printer paper")
 	await expect(viewDialog.getByText("Invoice Lines")).toBeVisible()
 	await expect(viewDialog.getByRole("img", { name: /Supplier invoice/ })).toBeVisible()
 })

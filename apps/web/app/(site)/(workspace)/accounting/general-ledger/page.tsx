@@ -49,6 +49,18 @@ import {
 	useGlPeriodsQuery,
 	type GlAccountLedgerInput,
 } from "@/features/general-ledger/api/use-general-ledger"
+import {
+	isBookJournalSource,
+	MANUAL_JOURNAL_SOURCES,
+	manualJournalPreset,
+	manualJournalSourceLabel,
+	manualJournalSourceModule,
+	type ManualJournalSource,
+} from "@/features/general-ledger/lib/manual-journal-presets"
+import {
+	useLooseleafBooksQuery,
+	type LooseleafSourceDocument,
+} from "@/features/looseleaf-books/api/use-looseleaf-books"
 
 import { CHART_OF_ACCOUNT_RECORDS } from "../chart-of-accounts/chart-of-account-records"
 
@@ -64,6 +76,10 @@ const SOURCE_MODULES = [
 	"sales-return",
 	"x-reading",
 	"z-reading",
+	"sales-book-journal",
+	"cash-receipts-journal",
+	"purchases-book-journal",
+	"cash-disbursements-journal",
 ]
 
 type LedgerFilters = {
@@ -86,6 +102,24 @@ function formatCurrency(value: string | number | null | undefined) {
 	const amount = typeof value === "number" ? value : Number(value ?? 0)
 	const safe = Number.isFinite(amount) ? amount : 0
 	return `PHP ${safe.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function sourceDocumentLabel(record: LooseleafSourceDocument) {
+	return [record.invoiceNo ?? record.referenceNo, record.partyName, record.referenceNo]
+		.filter((value, index, values) => Boolean(value) && values.indexOf(value) === index)
+		.join(" · ")
+}
+
+function sourceDocumentAmount(record: LooseleafSourceDocument) {
+	const amount = Number(record.grossAmount)
+	return Number.isFinite(amount) && amount > 0 ? amount.toFixed(2) : ""
+}
+
+function periodIdForDate(date: string, periods: Array<{ id: number; label: string }>) {
+	const parsed = new Date(`${date.slice(0, 10)}T00:00:00Z`)
+	if (Number.isNaN(parsed.getTime())) return null
+	const label = `${parsed.toLocaleString("en-US", { month: "long", timeZone: "UTC" })} ${parsed.getUTCFullYear()}`
+	return periods.find(period => period.label === label)?.id ?? null
 }
 
 function triggerCsvDownload(fileName: string, content: string, mimeType: string) {
@@ -122,6 +156,8 @@ export default function GeneralLedgerPage() {
 	const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10))
 	const [entryPeriodId, setEntryPeriodId] = useState<number | null>(null)
 	const [entryDescription, setEntryDescription] = useState("")
+	const [entryJournalSource, setEntryJournalSource] = useState<ManualJournalSource>("general")
+	const [entrySourceDocumentId, setEntrySourceDocumentId] = useState("")
 	const [debitAccountId, setDebitAccountId] = useState<number | null>(null)
 	const [creditAccountId, setCreditAccountId] = useState<number | null>(null)
 	const [entryAmount, setEntryAmount] = useState("")
@@ -135,6 +171,13 @@ export default function GeneralLedgerPage() {
 
 	const accountsQuery = useGlChartAccountsQuery({ isActive: true }, hasAccess)
 	const periodsQuery = useGlPeriodsQuery(undefined, hasAccess)
+	const selectedBookJournalKind = isBookJournalSource(entryJournalSource)
+		? entryJournalSource
+		: "sales_book"
+	const sourceDocumentsQuery = useLooseleafBooksQuery(
+		{ journalKind: selectedBookJournalKind },
+		hasAccess && isCreateEntryOpen && isBookJournalSource(entryJournalSource)
+	)
 
 	const ledgerAccounts = useMemo(() => {
 		return [...(accountsQuery.data ?? [])].sort((left, right) =>
@@ -180,6 +223,17 @@ export default function GeneralLedgerPage() {
 		[accounts, ledgerAccounts, submittedFilters]
 	)
 	const periods = periodsQuery.data ?? []
+	const sourceDocuments = useMemo(
+		() =>
+			(sourceDocumentsQuery.data?.records ?? []).filter(
+				record => record.canonicalJournalEntryId === null
+			),
+		[sourceDocumentsQuery.data]
+	)
+	const selectedSourceDocument = useMemo(
+		() => sourceDocuments.find(record => String(record.id) === entrySourceDocumentId) ?? null,
+		[sourceDocuments, entrySourceDocumentId]
+	)
 
 	const ledgerInput = useMemo<GlAccountLedgerInput | null>(() => {
 		if (!submittedFilters) return null
@@ -314,11 +368,22 @@ export default function GeneralLedgerPage() {
 		setEntryDate(new Date().toISOString().slice(0, 10))
 		setEntryPeriodId(periodId)
 		setEntryDescription("")
+		setEntryJournalSource("general")
+		setEntrySourceDocumentId("")
 		setDebitAccountId(null)
 		setCreditAccountId(null)
 		setEntryAmount("")
 		setEntryNotes("")
 		setEntryFormError(null)
+	}
+
+	function applyEntryJournalSource(source: ManualJournalSource) {
+		const preset = manualJournalPreset(source, ledgerAccounts)
+		setEntryJournalSource(source)
+		setEntrySourceDocumentId("")
+		setEntryDescription(preset.description)
+		setDebitAccountId(preset.debitAccountId)
+		setCreditAccountId(preset.creditAccountId)
 	}
 
 	async function handleCreateJournalEntry() {
@@ -329,6 +394,10 @@ export default function GeneralLedgerPage() {
 		}
 		if (!entryDescription.trim()) {
 			setEntryFormError("Description is required.")
+			return
+		}
+		if (isBookJournalSource(entryJournalSource) && !selectedSourceDocument) {
+			setEntryFormError("Select the specific source record from the chosen journal.")
 			return
 		}
 		if (!debitAccountId || !creditAccountId) {
@@ -344,6 +413,7 @@ export default function GeneralLedgerPage() {
 			return
 		}
 		try {
+			const sourceModule = manualJournalSourceModule(entryJournalSource)
 			const result = await createEntryMutation.mutateAsync({
 				entryDate,
 				description: entryDescription.trim(),
@@ -364,7 +434,16 @@ export default function GeneralLedgerPage() {
 					},
 				],
 				notes: entryNotes.trim() || undefined,
-				source: { sourceModule: "manual" },
+				source: sourceModule
+					? {
+							sourceModule,
+							sourceDocumentType: "looseleaf-source-document",
+							sourceDocumentId: String(selectedSourceDocument?.id ?? ""),
+							sourceReference: selectedSourceDocument
+								? sourceDocumentLabel(selectedSourceDocument)
+								: undefined,
+						}
+					: undefined,
 				createdById: session?.user?.id,
 			})
 			const createdAccountCode =
@@ -666,7 +745,7 @@ export default function GeneralLedgerPage() {
 														) : null}
 														{line.source.sourceModule ? (
 															<div className="text-muted-foreground text-xs">
-																Source: {line.source.sourceModule}
+																Source: {line.source.sourceReference ?? line.source.sourceModule}
 															</div>
 														) : null}
 													</TableCell>
@@ -730,7 +809,7 @@ export default function GeneralLedgerPage() {
 				open={isCreateEntryOpen}
 				onOpenChange={setIsCreateEntryOpen}
 				title="New Journal Entry"
-				description="Create a balanced manual journal entry against an open GL period."
+				description="Create a balanced manual journal entry. Post it in General Journal for it to appear in the ledger."
 				createLabel="Create Entry"
 				form={
 					<div className="space-y-4">
@@ -770,6 +849,72 @@ export default function GeneralLedgerPage() {
 									</SelectContent>
 								</Select>
 							</div>
+						</div>
+						<div className="border-primary/15 bg-primary/5 rounded-lg border p-3">
+							<Label className="mb-1 block text-xs font-medium">Manual journal source</Label>
+							<Select
+								value={entryJournalSource}
+								onValueChange={value => applyEntryJournalSource(value as ManualJournalSource)}
+							>
+								<SelectTrigger>
+									<SelectValue>{manualJournalSourceLabel(entryJournalSource)}</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{MANUAL_JOURNAL_SOURCES.map(source => (
+										<SelectItem key={source} value={source}>
+											{manualJournalSourceLabel(source)}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<p className="text-muted-foreground mt-2 text-xs">
+								A source selects the usual debit and credit accounts; both remain editable.
+							</p>
+							{isBookJournalSource(entryJournalSource) ? (
+								<div className="border-primary/10 mt-3 border-t pt-3">
+									<Label className="mb-1 block text-xs font-medium">Specific journal record</Label>
+									<Select
+										value={entrySourceDocumentId}
+										onValueChange={value => {
+											const record = sourceDocuments.find(
+												candidate => String(candidate.id) === value
+											)
+											setEntrySourceDocumentId(value ?? "")
+											if (record) {
+												setEntryDescription(record.description)
+												setEntryDate(record.documentDate)
+												setEntryPeriodId(periodIdForDate(record.documentDate, periods))
+												setEntryAmount(sourceDocumentAmount(record))
+											}
+										}}
+									>
+										<SelectTrigger disabled={sourceDocumentsQuery.isLoading}>
+											<SelectValue
+												placeholder={
+													sourceDocumentsQuery.isLoading
+														? "Loading source records…"
+														: "Select a source record"
+												}
+											/>
+										</SelectTrigger>
+										<SelectContent>
+											{sourceDocuments.map(record => (
+												<SelectItem key={record.id} value={String(record.id)}>
+													{sourceDocumentLabel(record)}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+									{selectedSourceDocument ? (
+										<p className="text-primary mt-2 text-xs font-medium">
+											PHP {sourceDocumentAmount(selectedSourceDocument)} was applied to both sides.
+										</p>
+									) : null}
+									<p className="text-muted-foreground mt-2 text-xs">
+										This source record will be linked once; the accounts and amount remain editable.
+									</p>
+								</div>
+							) : null}
 						</div>
 						<div>
 							<label className="text-muted-foreground mb-1 block text-xs font-medium">

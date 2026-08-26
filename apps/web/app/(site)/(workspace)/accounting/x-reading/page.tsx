@@ -15,7 +15,13 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
-import { Textarea } from "@/core/components/ui/textarea"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -24,37 +30,16 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
-	useGenerateXReadingMutation,
 	useXReadingQuery,
 	useXReadingsQuery,
 	type XReading,
 } from "@/features/x-readings/api/use-x-readings"
 
-import {
-	ComplianceCallout,
-	ComplianceDialogContent,
-	ComplianceError,
-	ComplianceField,
-	ComplianceSection,
-} from "../components/compliance-dialog"
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
 
 const moduleSlug = "x-reading"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)!
-type FormState = {
-	terminalId: string
-	businessDate: string
-	declaredCash: string
-	varianceNotes: string
-}
-
-const EMPTY_FORM: FormState = {
-	terminalId: "1",
-	businessDate: todayInputValue(),
-	declaredCash: "",
-	varianceNotes: "Sales activity reviewed for the current accounting period.",
-}
 
 function parseNumeric(value: string | number | undefined) {
 	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
@@ -80,14 +65,6 @@ function getStatusChipClass(status: string) {
 	if (status === "reviewed") return "bg-emerald-100 text-emerald-700"
 	if (status === "generated") return "bg-sky-100 text-sky-700"
 	return "bg-slate-100 text-slate-700"
-}
-
-function todayInputValue() {
-	const now = new Date()
-	const year = now.getFullYear()
-	const month = String(now.getMonth() + 1).padStart(2, "0")
-	const day = String(now.getDate()).padStart(2, "0")
-	return `${year}-${month}-${day}`
 }
 
 function formatDate(value: string | null) {
@@ -228,16 +205,22 @@ export default function XReadingPage() {
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
-	const [isCreateOpen, setIsCreateOpen] = useState(false)
-	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
-	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
+	const [businessDateFrom, setBusinessDateFrom] = useState("")
+	const [businessDateTo, setBusinessDateTo] = useState("")
+	const [terminalFilter, setTerminalFilter] = useState("all")
+	const [statusFilter, setStatusFilter] = useState("all")
 
-	const listInput = { search: search.trim() || undefined }
+	const listInput = {
+		search: search.trim() || undefined,
+		businessDateFrom: businessDateFrom || undefined,
+		businessDateTo: businessDateTo || undefined,
+		terminalId: terminalFilter === "all" ? undefined : Number(terminalFilter),
+		status: statusFilter === "all" ? undefined : (statusFilter as "generated" | "reviewed"),
+	}
 
 	const readingsQuery = useXReadingsQuery(listInput)
 	const detailQuery = useXReadingQuery(selectedId, typeof selectedId === "number")
-	const generateMutation = useGenerateXReadingMutation()
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -250,57 +233,10 @@ export default function XReadingPage() {
 	]
 
 	const liveReadings = readingsQuery.data ?? []
-	const fallbackRows = accountingModule.defaultRows.map((row, index) => {
-		const cashSales = parseNumeric(row.cashSales)
-		const opening = parseNumeric(row.openingCash)
-		return {
-			id: -(index + 1),
-			reportNo: row.reportNo ?? `X-SAMPLE-${String(index + 1).padStart(3, "0")}`,
-			shiftId: index + 1,
-			shiftNo: row.shiftNo ?? `SHIFT-SAMPLE-${index + 1}`,
-			terminalId: 1,
-			terminalCode: row.terminal ?? "T-SAMPLE",
-			branchId: 1,
-			branchName: "Sample Branch",
-			cashierId: null as string | null,
-			cashierName: row.cashier ?? null,
-			businessDate: new Date().toISOString(),
-			periodStart: null as string | null,
-			periodEnd: null as string | null,
-			generatedById: null as string | null,
-			generatedAt: new Date().toISOString(),
-			fromReceiptNo: null as string | null,
-			toReceiptNo: null as string | null,
-			transactionCount: 0,
-			grossSales: String(cashSales + parseNumeric(row.nonCashSales)),
-			discounts: "0.00",
-			voids: String(parseNumeric(row.voids)),
-			refunds: String(parseNumeric(row.refunds)),
-			returns: "0.00",
-			outputVat: "0.00",
-			vatableSales: "0.00",
-			vatExemptSales: "0.00",
-			zeroRatedSales: "0.00",
-			netSales: String(cashSales + parseNumeric(row.nonCashSales)),
-			tenderBreakdown: [] as { method: string; amount: string }[],
-			openingCash: String(opening),
-			expectedCash: String(opening + cashSales),
-			declaredCash: String(opening + cashSales),
-			cashVariance: "0.00",
-			cashierAccountability: String(parseNumeric(row.accountability) || opening + cashSales),
-			varianceNotes: null as string | null,
-			annotations: row.notes ?? null,
-			status: (String(row.status || "generated").toLowerCase() === "reviewed"
-				? "reviewed"
-				: "generated") as "generated" | "reviewed",
-			reviewedById: null as string | null,
-			reviewedAt: null as string | null,
-			printedAt: null as string | null,
-			exportedAt: null as string | null,
-		}
-	})
-
-	const rows = liveReadings.length > 0 ? liveReadings : fallbackRows
+	const rows = liveReadings
+	const terminalOptions = Array.from(
+		new Map(liveReadings.map(reading => [reading.terminalId, reading.terminalCode])).entries()
+	)
 	const rowPagination = useRecordPagination(rows, search)
 
 	if (isPending) {
@@ -338,25 +274,17 @@ export default function XReadingPage() {
 		item => Math.abs(parseNumeric(item.cashVariance)) > 0.009
 	).length
 	const lockedCount = rows.filter(item => item.printedAt || item.exportedAt).length
+	const filtersActive =
+		Boolean(search || businessDateFrom || businessDateTo) ||
+		terminalFilter !== "all" ||
+		statusFilter !== "all"
 
-	async function handleGenerate() {
-		setFormError(null)
-		const terminalId = Number(formState.terminalId || "1")
-
-		try {
-			await generateMutation.mutateAsync({
-				terminalId,
-				businessDate: formState.businessDate.trim() || undefined,
-				declaredCash: formState.declaredCash.trim()
-					? parseNumeric(formState.declaredCash)
-					: undefined,
-				varianceNotes: formState.varianceNotes.trim() || undefined,
-			})
-			setIsCreateOpen(false)
-			setFormState(EMPTY_FORM)
-		} catch (error) {
-			setFormError(error instanceof Error ? error.message : "Failed to generate X reading.")
-		}
+	function clearFilters() {
+		setSearch("")
+		setBusinessDateFrom("")
+		setBusinessDateTo("")
+		setTerminalFilter("all")
+		setStatusFilter("all")
 	}
 
 	async function handleReview(id: number) {
@@ -404,15 +332,12 @@ export default function XReadingPage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description="Review sales invoice activity for the current period without closing the sales day."
+			description="System-generated POS sales snapshots, calculated from finalized sales and posted adjustments for each Philippine business day."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">Live API</Badge>
+					<Badge variant="default">System generated</Badge>
 					<Badge variant="outline">{rows.length} records</Badge>
-					<Button type="button" onClick={() => setIsCreateOpen(true)}>
-						Add {accountingModule.shortTitle}
-					</Button>
 				</div>
 			}
 		>
@@ -424,7 +349,7 @@ export default function XReadingPage() {
 				) : null}
 				<div className="grid gap-3 md:grid-cols-4">
 					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Generated</div>
+						<div className="text-muted-foreground text-xs">System snapshots</div>
 						<div className="mt-1 text-lg font-semibold">{generatedCount}</div>
 					</div>
 					<div className="bg-background rounded-lg border p-4">
@@ -443,16 +368,81 @@ export default function XReadingPage() {
 					</div>
 				</div>
 
-				<div className="bg-background rounded-lg border p-4">
-					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-						<div className="flex w-full gap-2 md:max-w-xl">
+				<div className="overflow-hidden rounded-lg border bg-sky-50/50">
+					<div className="border-b border-sky-100 bg-sky-100/50 px-4 py-3">
+						<p className="text-sm font-semibold text-slate-900">BIR sales-reading register</p>
+						<p className="mt-1 text-xs text-slate-600">
+							Every record is generated from POS invoices, payments, refunds, returns, and voids.
+							Receipt ranges and VAT classifications remain available for review, print, and export.
+						</p>
+					</div>
+					<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-6">
+						<div className="space-y-1 xl:col-span-2">
+							<label className="text-muted-foreground text-xs font-medium" htmlFor="x-reading-search">Search records</label>
 							<Input
+								id="x-reading-search"
 								value={search}
 								onChange={event => setSearch(event.target.value)}
-								placeholder={`Search ${accountingModule.shortTitle.toLowerCase()} records`}
+								placeholder="Report, shift, terminal, or cashier"
+								aria-label="Search X reading records"
 							/>
 						</div>
+						<div className="space-y-1">
+							<label className="text-muted-foreground text-xs font-medium" htmlFor="x-reading-date-from">Business date from</label>
+							<Input
+								id="x-reading-date-from"
+								type="date"
+								value={businessDateFrom}
+								onChange={event => setBusinessDateFrom(event.target.value)}
+								aria-label="Business date from"
+							/>
+						</div>
+						<div className="space-y-1">
+							<label className="text-muted-foreground text-xs font-medium" htmlFor="x-reading-date-to">Business date to</label>
+							<Input
+								id="x-reading-date-to"
+								type="date"
+								value={businessDateTo}
+								onChange={event => setBusinessDateTo(event.target.value)}
+								aria-label="Business date to"
+							/>
+						</div>
+						<div className="space-y-1">
+							<p className="text-muted-foreground text-xs font-medium">Terminal</p>
+							<Select value={terminalFilter} onValueChange={setTerminalFilter}>
+								<SelectTrigger aria-label="Terminal filter">
+									<SelectValue placeholder="All terminals" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All terminals</SelectItem>
+									{terminalOptions.map(([id, code]) => (
+										<SelectItem key={id} value={String(id)}>{code}</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="space-y-1">
+							<p className="text-muted-foreground text-xs font-medium">Status</p>
+							<Select value={statusFilter} onValueChange={setStatusFilter}>
+								<SelectTrigger aria-label="X reading status filter">
+									<SelectValue placeholder="All statuses" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All statuses</SelectItem>
+									<SelectItem value="generated">Generated</SelectItem>
+									<SelectItem value="reviewed">Reviewed</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
 					</div>
+					{filtersActive ? (
+						<div className="flex justify-end border-t bg-background/70 px-4 py-2">
+							<Button type="button" variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>
+						</div>
+					) : null}
+				</div>
+
+				<div className="bg-background rounded-lg border p-4">
 
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full min-w-7xl text-sm">
@@ -570,82 +560,6 @@ export default function XReadingPage() {
 					</div>
 					<RecordPagination {...rowPagination} itemLabel="X readings" />
 				</div>
-
-				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-					<ComplianceDialogContent
-						code="X / SHIFT SNAPSHOT"
-						title="Generate X Reading"
-						description="Capture a sales activity snapshot for the selected business date without closing or locking the sales period."
-						steps={["Choose business date", "Review cash position", "Generate snapshot"]}
-						footer={
-							<>
-								<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-									Cancel
-								</Button>
-								<Button
-									type="button"
-									onClick={handleGenerate}
-									disabled={generateMutation.isPending}
-								>
-									Generate X Reading
-								</Button>
-							</>
-						}
-					>
-						<div className="space-y-4">
-							<ComplianceCallout>
-								Leave Declared Cash blank to use the system-computed expected cash. X Reading is
-								informational and does not lock transactions.
-							</ComplianceCallout>
-							<ComplianceSection
-								title="Reading parameters"
-								description="Set the reporting date and cash amount used to calculate any shift variance."
-							>
-								<div className="grid gap-4 md:grid-cols-2">
-									<ComplianceField
-										htmlFor="x-business-date"
-										label="Business Date"
-										hint="YYYY-MM-DD"
-									>
-										<Input
-											id="x-business-date"
-											value={formState.businessDate}
-											onChange={event =>
-												setFormState(prev => ({ ...prev, businessDate: event.target.value }))
-											}
-											placeholder="YYYY-MM-DD"
-										/>
-									</ComplianceField>
-									<ComplianceField htmlFor="x-declared-cash" label="Declared Cash" hint="Optional">
-										<Input
-											id="x-declared-cash"
-											value={formState.declaredCash}
-											onChange={event =>
-												setFormState(prev => ({ ...prev, declaredCash: event.target.value }))
-											}
-											placeholder="PHP 0.00"
-										/>
-									</ComplianceField>
-									<ComplianceField
-										htmlFor="x-variance-notes"
-										label="Variance Notes / Shift Notes"
-										className="md:col-span-2"
-									>
-										<Textarea
-											id="x-variance-notes"
-											value={formState.varianceNotes}
-											onChange={event =>
-												setFormState(prev => ({ ...prev, varianceNotes: event.target.value }))
-											}
-											placeholder="Record the shift review and explain any cash variance."
-										/>
-									</ComplianceField>
-								</div>
-							</ComplianceSection>
-							<ComplianceError message={formError} />
-						</div>
-					</ComplianceDialogContent>
-				</Dialog>
 
 				<Dialog open={selectedId !== null} onOpenChange={open => !open && setSelectedId(null)}>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">

@@ -22,6 +22,9 @@ export const ApInvoiceDiscrepancySchema = z.enum(apInvoiceDiscrepancies)
 export const apPostingStatuses = ["unposted", "posted", "reversed"] as const
 export const ApPostingStatusSchema = z.enum(apPostingStatuses)
 
+export const apInvoicePaymentStatuses = ["for_payment", "paid"] as const
+export const ApInvoicePaymentStatusSchema = z.enum(apInvoicePaymentStatuses)
+
 export const apVoucherStatuses = ["draft", "approved", "paid", "cancelled", "reversed"] as const
 export const ApVoucherStatusSchema = z.enum(apVoucherStatuses)
 
@@ -104,10 +107,7 @@ export const ApSupplierInvoiceSchema = z.object({
 	totalAmount: MoneyStringSchema,
 	amountPaid: MoneyStringSchema,
 	balanceDue: MoneyStringSchema,
-	discrepancyStatus: ApInvoiceDiscrepancySchema,
-	discrepancyNotes: z.string().nullable(),
-	approvalStatus: ApInvoiceApprovalSchema,
-	postingStatus: ApPostingStatusSchema,
+	paymentStatus: ApInvoicePaymentStatusSchema,
 	journalEntryId: z.number().int().positive().nullable(),
 	journalEntryRef: z.string().nullable(),
 	canonicalJournalEntryId: z.number().int().positive().nullable(),
@@ -132,10 +132,6 @@ export const CreateApSupplierInvoiceSchema = z.object({
 	purchaseOrderId: z.number().int().positive().optional(),
 	hasReceipt: z.boolean().optional(),
 	lines: z.array(CreateApLineSchema).min(1),
-	// Override the PO-tolerance / discrepancy block when a discrepancy is intentional.
-	approveDiscrepancy: z.boolean().optional(),
-	// Approve and post the invoice to the ledger in the same call when clean.
-	autoPost: z.boolean().optional(),
 	attachmentKey: z.string().min(1).optional(),
 	attachmentUrl: z.string().min(1).optional(),
 	attachmentFileName: z.string().min(1).optional(),
@@ -171,9 +167,6 @@ export const CancelSupplierInvoiceSchema = z.object({
 
 export const ListApSupplierInvoicesSchema = z.object({
 	search: z.string().optional(),
-	approvalStatus: ApInvoiceApprovalSchema.optional(),
-	postingStatus: ApPostingStatusSchema.optional(),
-	discrepancyStatus: ApInvoiceDiscrepancySchema.optional(),
 	supplierId: z.number().int().positive().optional(),
 })
 

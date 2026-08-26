@@ -18,6 +18,7 @@ import {
 	glJournalEntries,
 	glJournalEntryLines,
 	glPeriods,
+	looseleafSourceDocuments,
 	posTerminals,
 	suppliers,
 	users,
@@ -101,6 +102,7 @@ type SourceTraceRow = DimensionRefs & {
 	sourceModule: string | null
 	sourceDocumentType: string | null
 	sourceDocumentId: string | null
+	sourceReference: string | null
 }
 
 @Injectable()
@@ -341,6 +343,7 @@ export class GeneralLedgerService {
 			currency.exchangeRateToPhp
 		)
 		this.ensureBalanced(normalizedLines)
+		const sourceDocument = await this.resolveLooseleafSourceDocument(input.source, companyId)
 
 		const referenceNo = await this.generateJournalReference(period.fiscalYear)
 		const now = new Date()
@@ -359,14 +362,17 @@ export class GeneralLedgerService {
 					status: "Draft",
 					fiscalYear: period.fiscalYear,
 					notes: this.normalizeNullableText(input.notes),
-					// Entries created through this endpoint are manual journals
-					// (engine-generated entries are inserted by the accounting engine
-					// with isManual = false).
-					isManual: input.source?.sourceModule ? false : true,
+					// A book-selected entry is still manually prepared. Only the accounting
+					// engine creates non-manual journals.
+					isManual: input.source?.sourceModule !== "accounting-engine",
 					sourceModule: input.source?.sourceModule ?? null,
 					sourceDocumentType: input.source?.sourceDocumentType ?? null,
 					sourceDocumentId: input.source?.sourceDocumentId ?? null,
-					sourceReference: input.source?.sourceDocumentId ?? null,
+					sourceReference:
+						sourceDocument?.sourceReference ??
+						input.source?.sourceReference ??
+						input.source?.sourceDocumentId ??
+						null,
 					branchId: input.source?.branchId ?? null,
 					terminalId: input.source?.terminalId ?? null,
 					customerId: input.source?.customerId ?? null,
@@ -393,6 +399,13 @@ export class GeneralLedgerService {
 					updatedAt: now,
 				}))
 			)
+
+			if (sourceDocument) {
+				await tx
+					.update(looseleafSourceDocuments)
+					.set({ canonicalJournalEntryId: created.id, updatedAt: now })
+					.where(eq(looseleafSourceDocuments.id, sourceDocument.id))
+			}
 
 			return created.id
 		})
@@ -1079,6 +1092,7 @@ export class GeneralLedgerService {
 				sourceModule: glJournalEntries.sourceModule,
 				sourceDocumentType: glJournalEntries.sourceDocumentType,
 				sourceDocumentId: glJournalEntries.sourceDocumentId,
+				sourceReference: glJournalEntries.sourceReference,
 				branchId: glJournalEntries.branchId,
 				terminalId: glJournalEntries.terminalId,
 				customerId: glJournalEntries.customerId,
@@ -1184,6 +1198,7 @@ export class GeneralLedgerService {
 				sourceModule: glJournalEntries.sourceModule,
 				sourceDocumentType: glJournalEntries.sourceDocumentType,
 				sourceDocumentId: glJournalEntries.sourceDocumentId,
+				sourceReference: glJournalEntries.sourceReference,
 				branchId: glJournalEntries.branchId,
 				terminalId: glJournalEntries.terminalId,
 				customerId: glJournalEntries.customerId,
@@ -1520,6 +1535,66 @@ export class GeneralLedgerService {
 		return row
 	}
 
+	private async resolveLooseleafSourceDocument(
+		source: JournalEntryCreateInput["source"],
+		companyId: string
+	): Promise<{ id: number; sourceReference: string } | null> {
+		if (source?.sourceDocumentType !== "looseleaf-source-document") return null
+
+		const sourceDocumentId = Number(source.sourceDocumentId)
+		if (!Number.isInteger(sourceDocumentId) || sourceDocumentId <= 0) {
+			throw new BadRequestException("Select a valid source record from the chosen journal.")
+		}
+
+		const [sourceDocument] = await this.db
+			.select({
+				id: looseleafSourceDocuments.id,
+				invoiceNo: looseleafSourceDocuments.invoiceNo,
+				referenceNo: looseleafSourceDocuments.referenceNo,
+				partyName: looseleafSourceDocuments.partyName,
+				journalKind: looseleafSourceDocuments.journalKind,
+				canonicalJournalEntryId: looseleafSourceDocuments.canonicalJournalEntryId,
+			})
+			.from(looseleafSourceDocuments)
+			.where(
+				and(
+					eq(looseleafSourceDocuments.id, sourceDocumentId),
+					eq(looseleafSourceDocuments.companyId, companyId)
+				)
+			)
+			.limit(1)
+
+		if (!sourceDocument) {
+			throw new NotFoundException("The selected source record is not available in this workspace.")
+		}
+		if (sourceDocument.canonicalJournalEntryId) {
+			throw new ConflictException(
+				"The selected source record is already linked to a journal entry."
+			)
+		}
+		const expectedSourceModule = {
+			sales_book: "sales-book-journal",
+			cash_receipts: "cash-receipts-journal",
+			purchases_book: "purchases-book-journal",
+			cash_disbursements: "cash-disbursements-journal",
+		}[sourceDocument.journalKind]
+		if (source.sourceModule !== expectedSourceModule) {
+			throw new BadRequestException(
+				"The selected record does not belong to the chosen journal source."
+			)
+		}
+
+		return {
+			id: sourceDocument.id,
+			sourceReference: [
+				sourceDocument.invoiceNo ?? sourceDocument.referenceNo,
+				sourceDocument.partyName,
+			]
+				.filter(Boolean)
+				.join(" · "),
+		}
+	}
+
 	private async getJournalEntry(id: number) {
 		const entry = await this.getJournalEntryRow(id)
 		const [hydrated] = await this.hydrateJournalEntries([entry])
@@ -1628,6 +1703,7 @@ export class GeneralLedgerService {
 			sourceModule: row.sourceModule ?? null,
 			sourceDocumentType: row.sourceDocumentType ?? null,
 			sourceDocumentId: row.sourceDocumentId ?? null,
+			sourceReference: row.sourceReference ?? null,
 			branchId: row.branchId ?? null,
 			branchName: row.branchId ? (names.branches.get(row.branchId) ?? null) : null,
 			terminalId: row.terminalId ?? null,

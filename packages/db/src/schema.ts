@@ -124,6 +124,10 @@ export const apInvoiceDiscrepancyEnum = pgEnum("ap_invoice_discrepancy", [
 	"duplicate",
 ])
 export const apPostingStatusEnum = pgEnum("ap_posting_status", ["unposted", "posted", "reversed"])
+export const apInvoicePaymentStatusEnum = pgEnum("ap_invoice_payment_status", [
+	"for_payment",
+	"paid",
+])
 export const apVoucherStatusEnum = pgEnum("ap_voucher_status", [
 	"draft",
 	"approved",
@@ -857,6 +861,7 @@ export const salesInvoices = createTable(
 		uniqueIndex("sales_receipt_company_idx").on(t.companyId, t.receiptNo),
 		index("sales_branch_date_idx").on(t.branchId, t.transactionDate),
 		index("sales_terminal_status_idx").on(t.terminalId, t.status),
+		index("sales_terminal_date_status_idx").on(t.terminalId, t.transactionDate, t.status),
 	]
 )
 
@@ -1449,6 +1454,7 @@ export const apSupplierInvoices = createTable(
 		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
 		balanceDue: t.numeric("balance_due", { precision: 16, scale: 2 }).notNull().default("0"),
+		paymentStatus: apInvoicePaymentStatusEnum("payment_status").notNull().default("for_payment"),
 		discrepancyStatus: apInvoiceDiscrepancyEnum("discrepancy_status").notNull().default("none"),
 		discrepancyNotes: t.text("discrepancy_notes"),
 		approvalStatus: apInvoiceApprovalEnum("approval_status").notNull().default("pending"),
@@ -2552,6 +2558,9 @@ export const looseleafSourceDocuments = createTable(
 			t.companyId,
 			t.journalKind,
 			t.referenceNo
+		),
+		uniqueIndex("looseleaf_source_documents_canonical_journal_entry_idx").on(
+			t.canonicalJournalEntryId
 		),
 		index("looseleaf_source_documents_company_date_idx").on(t.companyId, t.documentDate),
 		index("looseleaf_source_documents_company_journal_date_idx").on(

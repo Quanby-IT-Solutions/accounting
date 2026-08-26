@@ -206,13 +206,6 @@ export class AccountsPayableService {
 		const filters = [
 			eq(apSupplierInvoices.companyId, workspace.companyId),
 			workspace.branchId ? eq(apSupplierInvoices.branchId, workspace.branchId) : undefined,
-			input.approvalStatus
-				? eq(apSupplierInvoices.approvalStatus, input.approvalStatus)
-				: undefined,
-			input.postingStatus ? eq(apSupplierInvoices.postingStatus, input.postingStatus) : undefined,
-			input.discrepancyStatus
-				? eq(apSupplierInvoices.discrepancyStatus, input.discrepancyStatus)
-				: undefined,
 			input.supplierId ? eq(apSupplierInvoices.supplierId, input.supplierId) : undefined,
 		].filter(Boolean)
 		const rows =
@@ -278,12 +271,6 @@ export class AccountsPayableService {
 				input.lines
 			)
 			matchedPoLineIds = match.matchedPoLineIds
-			// Validate matched invoice does not exceed PO tolerance without approval.
-			if (match.exceedsTolerance && !input.approveDiscrepancy) {
-				throw new BadRequestException(
-					`Invoice total exceeds the matched PO by more than ${(this.poTolerance * 100).toFixed(0)}% tolerance. Approval is required to proceed.`
-				)
-			}
 			discrepancy = { status: match.discrepancyStatus, notes: match.notes }
 		}
 		if (discrepancy.status === "none" && !hasReceipt) {
@@ -358,11 +345,14 @@ export class AccountsPayableService {
 				sourceRecordId: String(inv.id),
 				postingStatus: "unposted",
 				description:
-					invoiceLines.map(line => line.description).filter(Boolean).join("; ") ||
-					`Purchase invoice ${inv.invoiceNo}`,
+					invoiceLines
+						.map(line => line.description)
+						.filter(Boolean)
+						.join("; ") || `Purchase invoice ${inv.invoiceNo}`,
 				taxTreatment: totals.tax > 0 ? "vatable" : "tax_exempt",
 				grossAmount: toMoney(totals.total),
-				vatRate: totals.tax > 0 && totals.gross > 0 ? (totals.tax / totals.gross).toFixed(6) : "0.000000",
+				vatRate:
+					totals.tax > 0 && totals.gross > 0 ? (totals.tax / totals.gross).toFixed(6) : "0.000000",
 				createdById,
 			})
 			return inv
@@ -377,6 +367,7 @@ export class AccountsPayableService {
 			activity: `Created supplier invoice ${input.invoiceNo.trim()} for ${supplier.name}`,
 			note: input.notes,
 		})
+		await this.postInvoice({ id: created.id }, actorId)
 		if (discrepancy.status !== "none") {
 			await this.writeAudit({
 				companyId,
@@ -840,6 +831,7 @@ export class AccountsPayableService {
 				.set({
 					amountPaid: toMoney(newPaid),
 					balanceDue: toMoney(Math.max(toNumber(inv.totalAmount) - newPaid, 0)),
+					paymentStatus: "for_payment",
 					updatedAt: new Date(),
 				})
 				.where(eq(apSupplierInvoices.id, inv.id))
@@ -895,7 +887,12 @@ export class AccountsPayableService {
 		const newBalance = Math.max(round2(toNumber(inv.totalAmount) - newPaid), 0)
 		await tx
 			.update(apSupplierInvoices)
-			.set({ amountPaid: toMoney(newPaid), balanceDue: toMoney(newBalance), updatedAt: new Date() })
+			.set({
+				amountPaid: toMoney(newPaid),
+				balanceDue: toMoney(newBalance),
+				paymentStatus: newBalance <= 0.009 ? "paid" : "for_payment",
+				updatedAt: new Date(),
+			})
 			.where(eq(apSupplierInvoices.id, inv.id))
 		await this.createCashDisbursementRecord(tx, {
 			invoice: inv,
@@ -1312,6 +1309,7 @@ export class AccountsPayableService {
 				totalAmount: toMoney(row.totalAmount),
 				amountPaid: toMoney(row.amountPaid),
 				balanceDue: toMoney(row.balanceDue),
+				paymentStatus: row.paymentStatus,
 				discrepancyStatus: row.discrepancyStatus,
 				discrepancyNotes: row.discrepancyNotes,
 				approvalStatus: row.approvalStatus,

@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common"
+import { Cron } from "@nestjs/schedule"
 import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -18,6 +19,7 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { endOfBusinessDay, startOfBusinessDay } from "@/modules/v1/sales-controls/business-day"
 import {
 	buildTenderBreakdown,
 	isPendingRefundForClose,
@@ -37,6 +39,9 @@ type ZReadingCorrectInput = V1Inputs["zReadings"]["correct"]
 type ZReadingRow = typeof zReadings.$inferSelect
 
 const DEFAULT_VARIANCE_THRESHOLD = 100
+// A Z reading is a final accounting close. Draft or cancelled invoices are
+// deliberately excluded; voided invoices are retained only for the void total.
+const REPORTABLE_SALES_STATUSES = ["posted", "paid", "partially_paid", "refunded", "voided"] as const
 
 function toNumber(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
@@ -65,24 +70,69 @@ function parseDate(value: string | undefined) {
 	return Number.isNaN(date.getTime()) ? null : date
 }
 
-function startOfDay(date: Date) {
-	const next = new Date(date)
-	next.setHours(0, 0, 0, 0)
-	return next
-}
-
-function endOfDay(date: Date) {
-	const next = new Date(date)
-	next.setHours(23, 59, 59, 999)
-	return next
-}
-
 @Injectable()
 export class ZReadingsService {
 	private readonly db = createDBClient()
+	private readonly logger = new Logger(ZReadingsService.name)
 	private readonly varianceThreshold = Number(
 		process.env.Z_READING_VARIANCE_THRESHOLD ?? DEFAULT_VARIANCE_THRESHOLD
 	)
+
+	/**
+	 * Runs after each business-day boundary and retries hourly, so a brief API
+	 * outage at midnight does not leave a completed sales day unreported.
+	 */
+	@Cron("15 * * * *", { timeZone: "Asia/Manila" })
+	async closePreviousBusinessDayAutomatically() {
+		const currentBusinessDay = startOfBusinessDay(new Date())
+		const completedBusinessDay = new Date(currentBusinessDay.getTime() - 1)
+		const periodStart = startOfBusinessDay(completedBusinessDay)
+		const periodEnd = endOfBusinessDay(completedBusinessDay)
+		const terminals = await this.db
+			.select()
+			.from(posTerminals)
+			.where(and(eq(posTerminals.isActive, true), eq(posTerminals.status, "active")))
+
+		let closedCount = 0
+		for (const terminal of terminals) {
+			const [existing] = await this.db
+				.select({ id: zReadings.id })
+				.from(zReadings)
+				.where(
+					and(
+						eq(zReadings.terminalId, terminal.id),
+						gte(zReadings.businessDate, periodStart),
+						lte(zReadings.businessDate, periodEnd)
+					)
+				)
+				.limit(1)
+			if (existing) continue
+
+			try {
+				const period = await this.collectPeriod(terminal.id, periodStart, periodEnd)
+				const hasSalesActivity =
+					period.invoices.length > 0 ||
+					period.payments.length > 0 ||
+					period.refundRows.length > 0 ||
+					period.returnRows.length > 0
+				if (!hasSalesActivity) continue
+
+				await this.close({
+					terminalId: terminal.id,
+					businessDate: periodStart.toISOString(),
+					notes: "System-generated after the completed Asia/Manila business day.",
+				})
+				closedCount += 1
+			} catch (error) {
+				this.logger.error(
+					`Unable to automatically close ${periodStart.toISOString().slice(0, 10)} for terminal ${terminal.terminalCode}.`,
+					error instanceof Error ? error.stack : undefined
+				)
+			}
+		}
+
+		return { closedCount }
+	}
 
 	async list(input: ZReadingListInput): Promise<ZReadingOutput[]> {
 		const filters = [
@@ -106,8 +156,8 @@ export class ZReadingsService {
 		const search = input.search?.trim().toLowerCase()
 
 		return hydrated.filter(row => {
-			if (from && new Date(row.businessDate).getTime() < startOfDay(from).getTime()) return false
-			if (to && new Date(row.businessDate).getTime() > endOfDay(to).getTime()) return false
+			if (from && new Date(row.businessDate).getTime() < startOfBusinessDay(from).getTime()) return false
+			if (to && new Date(row.businessDate).getTime() > endOfBusinessDay(to).getTime()) return false
 			if (!search) return true
 			return [row.reportNo, row.terminalCode, row.branchName].join(" ").toLowerCase().includes(search)
 		})
@@ -131,9 +181,9 @@ export class ZReadingsService {
 		// Require setup complete (terminal is tied to a registered branch/company chain).
 		if (!branch) throw new BadRequestException("Terminal is not linked to a registered branch.")
 
-		const businessDate = startOfDay(parseDate(input.businessDate) ?? new Date())
-		const periodStart = startOfDay(businessDate)
-		const periodEnd = endOfDay(businessDate)
+		const businessDate = startOfBusinessDay(parseDate(input.businessDate) ?? new Date())
+		const periodStart = startOfBusinessDay(businessDate)
+		const periodEnd = endOfBusinessDay(businessDate)
 
 		// Prevent duplicate Z reading for the same terminal/date.
 		await this.assertNoDuplicate(terminal.id, periodStart, periodEnd)
@@ -407,7 +457,8 @@ export class ZReadingsService {
 				and(
 					eq(salesInvoices.terminalId, terminalId),
 					gte(salesInvoices.transactionDate, periodStart),
-					lte(salesInvoices.transactionDate, periodEnd)
+					lte(salesInvoices.transactionDate, periodEnd),
+					inArray(salesInvoices.status, REPORTABLE_SALES_STATUSES)
 				)
 			)
 			.orderBy(asc(salesInvoices.invoiceNo), asc(salesInvoices.receiptNo))
@@ -425,7 +476,8 @@ export class ZReadingsService {
 				and(
 					eq(salesInvoices.terminalId, terminalId),
 					gte(salesPayments.receivedAt, periodStart),
-					lte(salesPayments.receivedAt, periodEnd)
+					lte(salesPayments.receivedAt, periodEnd),
+					inArray(salesInvoices.status, REPORTABLE_SALES_STATUSES)
 				)
 			)
 
@@ -441,7 +493,8 @@ export class ZReadingsService {
 				and(
 					eq(salesInvoices.terminalId, terminalId),
 					gte(refundTransactions.refundedAt, periodStart),
-					lte(refundTransactions.refundedAt, periodEnd)
+					lte(refundTransactions.refundedAt, periodEnd),
+					inArray(salesInvoices.status, REPORTABLE_SALES_STATUSES)
 				)
 			)
 
@@ -453,7 +506,8 @@ export class ZReadingsService {
 				and(
 					eq(salesInvoices.terminalId, terminalId),
 					gte(salesReturns.returnedAt, periodStart),
-					lte(salesReturns.returnedAt, periodEnd)
+					lte(salesReturns.returnedAt, periodEnd),
+					inArray(salesInvoices.status, REPORTABLE_SALES_STATUSES)
 				)
 			)
 
@@ -461,7 +515,7 @@ export class ZReadingsService {
 	}
 
 	private computeTotals(period: Awaited<ReturnType<ZReadingsService["collectPeriod"]>>) {
-		const active = period.invoices.filter(inv => inv.status !== "voided" && inv.status !== "cancelled")
+		const active = period.invoices.filter(inv => inv.status !== "voided")
 		const voided = period.invoices.filter(inv => inv.status === "voided")
 
 		const grossSales = active.reduce((sum, inv) => sum + toNumber(inv.grossAmount), 0)

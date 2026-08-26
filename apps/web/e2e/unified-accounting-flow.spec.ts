@@ -101,8 +101,6 @@ test("sales-control create modals share the compliance workspace UI", async ({ p
 		["void-transactions", "Add Void Transactions", "Request Void Transaction"],
 		["refund-transactions", "Add Refund Transactions", "Request Refund Transaction"],
 		["sales-return", "Add Sales Return", "Request Sales Return"],
-		["x-reading", "Add X Reading", "Generate X Reading"],
-		["z-reading", "Add Z Reading", "Close Sales Period"],
 	] as const) {
 		await page.goto(`/accounting/${route}`)
 		await page.getByRole("button", { name: trigger, exact: true }).click()
