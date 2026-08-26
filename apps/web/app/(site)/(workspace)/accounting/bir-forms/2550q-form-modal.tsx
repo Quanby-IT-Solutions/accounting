@@ -60,6 +60,8 @@ const SYSTEM_CALCULATED_AMOUNT_FIELDS = new Set<string>([
 	"domesticPurchasesInputTax",
 	"domesticPurchasesNoInputTax",
 	"vatExemptImportations",
+	"exemptSalesForAllocation",
+	"totalSalesForAllocation",
 ])
 
 function Control({
@@ -284,15 +286,16 @@ export function Bir2550QFormModal({
 						: "flex h-[92vh] max-h-[92vh] w-[96vw] max-w-[96vw] flex-col p-0 sm:max-w-[96vw]"
 				}
 			>
-			<DialogHeader className="border-b px-6 py-4">
-				<DialogTitle>
-					{sourceGenerated ? "Review system-generated" : editing ? "Edit" : "Create"} BIR Form No. 2550Q - Quarterly Value-Added Tax Return
-				</DialogTitle>
-				<DialogDescription>
-					{sourceGenerated
-						? "Sales and purchase VAT fields are locked to the posted-book snapshot. Filing details and permitted adjustments remain reviewable."
-						: "Every page 1 field, VAT computation item, and page 2 schedule updates on the fixed April 2024 template."}
-				</DialogDescription>
+				<DialogHeader className="border-b px-6 py-4">
+					<DialogTitle>
+						{sourceGenerated ? "Review system-generated" : editing ? "Edit" : "Create"} BIR Form No.
+						2550Q - Quarterly Value-Added Tax Return
+					</DialogTitle>
+					<DialogDescription>
+						{sourceGenerated
+							? "Sales and purchase VAT fields are locked to the posted-book snapshot. Filing details and permitted adjustments remain reviewable."
+							: "Every page 1 field, VAT computation item, and page 2 schedule updates on the fixed April 2024 template."}
+					</DialogDescription>
 				</DialogHeader>
 
 				<div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 xl:grid-cols-[2fr_3fr]">

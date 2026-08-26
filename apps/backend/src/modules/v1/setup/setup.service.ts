@@ -107,8 +107,12 @@ const COMPANY_DRAFT_KEYS = [
 	"ptuAccreditationNo",
 	"businessStyle",
 	"businessAddress",
+	"zipCode",
 	"registeredEmail",
 	"registeredPhone",
+	"vatTaxpayerClassification",
+	"taxRelief",
+	"taxReliefDetails",
 	"softwareName",
 	"softwareVersion",
 	"complianceNotes",
@@ -140,6 +144,16 @@ function hasCompanyDraftValues(draft: SetupDraft) {
 function booleanFromYesNo(value: unknown, fallback: boolean) {
 	if (typeof value !== "string") return fallback
 	return value.trim().toLowerCase() === "yes"
+}
+
+function yesNoValue(value: unknown, fallback: "yes" | "no") {
+	if (typeof value !== "string") return fallback
+	return value.trim().toLowerCase() === "yes" ? "yes" : "no"
+}
+
+function vatTaxpayerClassification(value: unknown) {
+	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
+	return ["micro", "small", "medium", "large"].includes(normalized) ? normalized : "small"
 }
 
 function companyStatus(value: unknown) {
@@ -377,8 +391,12 @@ export class SetupService {
 				ptuAccreditationNo: string
 				businessStyle: string | null
 				businessAddress: string
+				zipCode: string
 				registeredEmail: string
 				registeredPhone: string
+				vatTaxpayerClassification: string
+				taxRelief: string
+				taxReliefDetails: string | null
 				softwareName: string
 				softwareVersion: string
 				complianceNotes: string | null
@@ -404,8 +422,12 @@ export class SetupService {
 						"ptu_accreditation_no" AS "ptuAccreditationNo",
 						"business_style" AS "businessStyle",
 						"business_address" AS "businessAddress",
+						"zip_code" AS "zipCode",
 						"registered_email" AS "registeredEmail",
 						"registered_phone" AS "registeredPhone",
+						"vat_taxpayer_classification" AS "vatTaxpayerClassification",
+						"tax_relief" AS "taxRelief",
+						"tax_relief_details" AS "taxReliefDetails",
 						"software_name" AS "softwareName",
 						"software_version" AS "softwareVersion",
 						"compliance_notes" AS "complianceNotes",
@@ -891,12 +913,16 @@ export class SetupService {
 				"businessAddress",
 				"Unit 1201 Ortigas Center, Pasig City, Metro Manila"
 			),
+			zipCode: stringValue(draft, "zipCode", ""),
 			registeredEmail: stringValue(
 				draft,
 				"registeredEmail",
 				`setup-${suffix.toLowerCase()}@quanbyit.com`
 			),
 			registeredPhone: stringValue(draft, "registeredPhone", "+63 2 8000 0000"),
+			vatTaxpayerClassification: vatTaxpayerClassification(draft.vatTaxpayerClassification),
+			taxRelief: yesNoValue(draft.taxRelief, "no"),
+			taxReliefDetails: stringValue(draft, "taxReliefDetails", ""),
 			softwareName: stringValue(draft, "softwareName", "Quanby POS + Accounting"),
 			softwareVersion: stringValue(draft, "softwareVersion", "1.0.0"),
 			complianceNotes: stringValue(draft, "complianceNotes", ""),
@@ -928,8 +954,12 @@ export class SetupService {
 					"ptu_accreditation_no" = ${company.ptuAccreditationNo},
 					"business_style" = ${company.businessStyle || null},
 					"business_address" = ${company.businessAddress},
+					"zip_code" = ${company.zipCode},
 					"registered_email" = ${company.registeredEmail},
 					"registered_phone" = ${company.registeredPhone},
+					"vat_taxpayer_classification" = ${company.vatTaxpayerClassification},
+					"tax_relief" = ${company.taxRelief},
+					"tax_relief_details" = ${company.taxReliefDetails || null},
 					"software_name" = ${company.softwareName},
 					"software_version" = ${company.softwareVersion},
 					"compliance_notes" = ${company.complianceNotes || null},
@@ -992,8 +1022,12 @@ export class SetupService {
 					"ptu_accreditation_no",
 					"business_style",
 					"business_address",
+					"zip_code",
 					"registered_email",
 					"registered_phone",
+					"vat_taxpayer_classification",
+					"tax_relief",
+					"tax_relief_details",
 					"software_name",
 					"software_version",
 					"compliance_notes",
@@ -1020,8 +1054,12 @@ export class SetupService {
 					${company.ptuAccreditationNo},
 					${company.businessStyle || null},
 					${company.businessAddress},
+					${company.zipCode},
 					${company.registeredEmail},
 					${company.registeredPhone},
+					${company.vatTaxpayerClassification},
+					${company.taxRelief},
+					${company.taxReliefDetails || null},
 					${company.softwareName},
 					${company.softwareVersion},
 					${company.complianceNotes || null},
@@ -1552,8 +1590,12 @@ export class SetupService {
 						AND NULLIF(trim(tc.bir_certificate_of_registration_no), '') IS NOT NULL
 						AND NULLIF(trim(tc.ptu_accreditation_no), '') IS NOT NULL
 						AND NULLIF(trim(tc.business_address), '') IS NOT NULL
+						AND NULLIF(trim(tc.zip_code), '') IS NOT NULL
 						AND NULLIF(trim(tc.registered_email), '') IS NOT NULL
 						AND NULLIF(trim(tc.registered_phone), '') IS NOT NULL
+						AND tc.vat_taxpayer_classification IN ('micro', 'small', 'medium', 'large')
+						AND tc.tax_relief IN ('yes', 'no')
+						AND (tc.tax_relief = 'no' OR NULLIF(trim(COALESCE(tc.tax_relief_details, '')), '') IS NOT NULL)
 						AND NULLIF(trim(tc.software_name), '') IS NOT NULL
 						AND NULLIF(trim(tc.software_version), '') IS NOT NULL
 						AND tc.issuing_scope IS NOT NULL

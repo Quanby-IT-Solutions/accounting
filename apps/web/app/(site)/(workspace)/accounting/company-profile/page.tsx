@@ -10,6 +10,8 @@ import {
 
 const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}(?:-\d{3})?$/
 const ISSUING_SCOPE_OPTIONS = ["Goods", "Service", "Goods and Services"] as const
+const VAT_TAXPAYER_CLASSIFICATION_OPTIONS = ["micro", "small", "medium", "large"] as const
+const TAX_RELIEF_OPTIONS = ["no", "yes"] as const
 const INVOICE_TITLE_BY_SCOPE: Record<string, string> = {
 	goods_only: "Sales Invoice",
 	services_only: "Service Invoice",
@@ -38,8 +40,12 @@ const records: SetupRecord[] = [
 		ptuAccreditationNo: "PTU-2026-QACCTG-0001",
 		businessStyle: "Cloud POS and Accounting Services",
 		businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+		zipCode: "1605",
 		registeredEmail: "admin@quanbyit.com",
 		registeredPhone: "+63 2 8000 0000",
+		vatTaxpayerClassification: "small",
+		taxRelief: "no",
+		taxReliefDetails: "",
 		softwareName: "QAcctg POS + Accounting",
 		softwareVersion: "1.0.0",
 		complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
@@ -65,8 +71,12 @@ const DEFAULT_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 	ptuAccreditationNo: "PTU-2026-SETUP-0001",
 	businessStyle: "Retail and Accounting Setup Services",
 	businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	zipCode: "1605",
 	registeredEmail: "setup@quanbyit.com",
 	registeredPhone: "+63 2 8000 0000",
+	vatTaxpayerClassification: "small",
+	taxRelief: "no",
+	taxReliefDetails: "",
 	softwareName: "QAcctg POS + Accounting",
 	softwareVersion: "1.0.0",
 	complianceNotes: "Initial setup profile for receipts, BIR reports, and accounting records.",
@@ -91,8 +101,12 @@ const CHRISMA_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 	ptuAccreditationNo: "PTU-2026-CHR-0001",
 	businessStyle: "Accounting, Bookkeeping, and Tax Compliance Services",
 	businessAddress: "28F Ayala North Exchange, Makati City, Metro Manila",
+	zipCode: "1226",
 	registeredEmail: "chrisma@quanbyit.com",
 	registeredPhone: "+63 917 842 1905",
+	vatTaxpayerClassification: "small",
+	taxRelief: "no",
+	taxReliefDetails: "",
 	softwareName: "QAcctg POS + Accounting",
 	softwareVersion: "1.0.0",
 	complianceNotes: "Chrisma first-login setup profile for service invoice and BIR reports.",
@@ -177,7 +191,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		"birCertificateOfRegistrationNo",
 		"ptuAccreditationNo",
 	]
-	const requiredContactFields = ["businessAddress", "registeredEmail", "registeredPhone"]
+	const requiredContactFields = ["businessAddress", "zipCode", "registeredEmail", "registeredPhone"]
 	const scope = normalizeIssuingScope(String(active?.issuingScope ?? ""))
 	return [
 		{
@@ -192,7 +206,8 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		},
 		{
 			label: "Registered contact details complete",
-			detail: "Registered address, email, and phone are available for reports and receipts.",
+			detail:
+				"Registered address, ZIP code, email, and phone are available for BIR forms, reports, and receipts.",
 			met: Boolean(active && requiredContactFields.every(key => hasValue(active, key))),
 		},
 		{
@@ -297,8 +312,24 @@ export default function CompanyProfilePage() {
 					placeholder: "Service Invoice or Invoice",
 				},
 				{ key: "businessAddress", label: "Registered Address", type: "textarea", required: true },
+				{ key: "zipCode", label: "ZIP Code", required: true, placeholder: "1605" },
 				{ key: "registeredEmail", label: "Registered Email", required: true },
 				{ key: "registeredPhone", label: "Registered Phone", required: true },
+				{
+					key: "vatTaxpayerClassification",
+					label: "VAT Taxpayer Classification",
+					type: "select",
+					required: true,
+					options: VAT_TAXPAYER_CLASSIFICATION_OPTIONS,
+				},
+				{
+					key: "taxRelief",
+					label: "Availing of Tax Relief?",
+					type: "select",
+					required: true,
+					options: TAX_RELIEF_OPTIONS,
+				},
+				{ key: "taxReliefDetails", label: "Tax Relief Details / Legal Basis" },
 				{ key: "softwareName", label: "Software Name", required: true },
 				{ key: "softwareVersion", label: "Software Version", required: true },
 				{ key: "complianceNotes", label: "Compliance Notes", type: "textarea" },
@@ -349,7 +380,16 @@ export default function CompanyProfilePage() {
 				},
 				{
 					title: "Registered Contact",
-					fields: ["businessAddress", "registeredEmail", "registeredPhone", "complianceNotes"],
+					fields: [
+						"businessAddress",
+						"zipCode",
+						"registeredEmail",
+						"registeredPhone",
+						"vatTaxpayerClassification",
+						"taxRelief",
+						"taxReliefDetails",
+						"complianceNotes",
+					],
 				},
 				{
 					title: "BIR Configuration",
@@ -363,7 +403,7 @@ export default function CompanyProfilePage() {
 			]}
 			validationNotes={[
 				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
-				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, email, phone, software name, and version are all required.",
+				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, ZIP code, email, phone, software name, and version are all required.",
 				"BIR issuing scope and DTI/PSIC business descriptor are required.",
 				"Goods only must issue Sales Invoice; services only must issue Service Invoice; goods and services must issue Invoice.",
 				"Only one company profile can be Active at a time.",

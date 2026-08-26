@@ -70,6 +70,14 @@ function quarterFromMonth(month: number) {
 	]!
 }
 
+function toVatTaxpayerClassification(value: string | null | undefined) {
+	return (["micro", "small", "medium", "large"] as const).includes(
+		value as "micro" | "small" | "medium" | "large"
+	)
+		? (value as "micro" | "small" | "medium" | "large")
+		: "small"
+}
+
 function birTinWithBranch(company: typeof companies.$inferSelect) {
 	const tinDigits = company.tin.replace(/\D/g, "")
 	if (tinDigits.length === 14) return tinDigits
@@ -616,17 +624,25 @@ export class BirComplianceService {
 		let formData: Record<string, unknown>
 		if (input.formType === "2550Q") {
 			const purchasesWithoutInputVat = money(
-				Number(report.summary.zeroRatedPurchases ?? 0) +
-					Number(report.summary.exemptPurchases ?? 0)
+				Number(report.summary.zeroRatedPurchases ?? 0) + Number(report.summary.exemptPurchases ?? 0)
+			)
+			const totalSalesForAllocation = money(
+				Number(report.summary.vatableSales ?? 0) +
+					Number(report.summary.zeroRatedSales ?? 0) +
+					Number(report.summary.exemptSales ?? 0)
 			)
 			formData = {
 				...common,
 				taxpayerTin: birTinWithBranch(company),
 				taxpayerName: company.legalName,
 				registeredAddress: company.businessAddress,
+				zipCode: company.zipCode,
 				contactNumber: company.registeredPhone,
 				emailAddress: company.registeredEmail,
 				rdoCode: company.rdoCode,
+				classification: toVatTaxpayerClassification(company.vatTaxpayerClassification),
+				taxRelief: company.taxRelief === "yes" ? "yes" : "no",
+				taxReliefDetails: company.taxReliefDetails ?? "",
 				yearEndedMonth: String(periodEnd.getUTCMonth() + 1).padStart(2, "0"),
 				yearEndedYear: String(periodEnd.getUTCFullYear()),
 				quarter: quarterFromMonth(periodEnd.getUTCMonth() + 1),
@@ -643,6 +659,8 @@ export class BirComplianceService {
 				// movement on line 48 until an importation source classification exists.
 				domesticPurchasesNoInputTax: purchasesWithoutInputVat,
 				vatExemptImportations: "0.00",
+				exemptSalesForAllocation: report.summary.exemptSales ?? "0.00",
+				totalSalesForAllocation,
 			}
 		} else if (input.formType === "2551Q") {
 			formData = {
@@ -797,20 +815,18 @@ export class BirComplianceService {
 		newValues: Record<string, unknown>
 	) {
 		const workspace = await this.resolveWorkspace(actorId)
-		await this.db
-			.insert(auditLogs)
-			.values({
-				companyId,
-				branchId,
-				userId: actorId,
-				userName: workspace.userName,
-				action,
-				module,
-				entityName,
-				entityId,
-				activity,
-				newValues,
-			})
+		await this.db.insert(auditLogs).values({
+			companyId,
+			branchId,
+			userId: actorId,
+			userName: workspace.userName,
+			action,
+			module,
+			entityName,
+			entityId,
+			activity,
+			newValues,
+		})
 	}
 
 	private mapReport(row: typeof birReportRuns.$inferSelect): ReportOutput {
