@@ -110,6 +110,7 @@ const COMPANY_DRAFT_KEYS = [
 	"zipCode",
 	"registeredEmail",
 	"registeredPhone",
+	"businessTaxRegime",
 	"vatTaxpayerClassification",
 	"taxRelief",
 	"taxReliefDetails",
@@ -137,6 +138,11 @@ function stringValue(draft: SetupDraft, key: string, fallback: string) {
 	return typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback
 }
 
+function nullableStringValue(draft: SetupDraft, key: string) {
+	const value = draft[key]
+	return typeof value === "string" && value.trim().length > 0 ? value.trim() : null
+}
+
 function hasCompanyDraftValues(draft: SetupDraft) {
 	return COMPANY_DRAFT_KEYS.some(key => key in draft)
 }
@@ -154,6 +160,17 @@ function yesNoValue(value: unknown, fallback: "yes" | "no") {
 function vatTaxpayerClassification(value: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
 	return ["micro", "small", "medium", "large"].includes(normalized) ? normalized : "small"
+}
+
+function businessTaxRegime(value: unknown) {
+	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
+	if (normalized === "vat" || normalized === "vat_registered" || normalized === "vat registered") {
+		return "vat"
+	}
+	if (normalized === "non_vat" || normalized === "non-vat" || normalized === "non vat") {
+		return "non_vat"
+	}
+	return "unconfigured"
 }
 
 function companyStatus(value: unknown) {
@@ -394,6 +411,7 @@ export class SetupService {
 				zipCode: string
 				registeredEmail: string
 				registeredPhone: string
+				businessTaxRegime: string
 				vatTaxpayerClassification: string
 				taxRelief: string
 				taxReliefDetails: string | null
@@ -425,6 +443,7 @@ export class SetupService {
 						"zip_code" AS "zipCode",
 						"registered_email" AS "registeredEmail",
 						"registered_phone" AS "registeredPhone",
+						"business_tax_regime"::text AS "businessTaxRegime",
 						"vat_taxpayer_classification" AS "vatTaxpayerClassification",
 						"tax_relief" AS "taxRelief",
 						"tax_relief_details" AS "taxReliefDetails",
@@ -446,6 +465,12 @@ export class SetupService {
 				id: row.id,
 				referenceNo: `CP-2026-${String(index + 1).padStart(4, "0")}`,
 				status: statusLabel(row.status),
+				businessTaxRegime:
+					row.businessTaxRegime === "vat"
+						? "VAT registered"
+						: row.businessTaxRegime === "non_vat"
+							? "Non-VAT"
+							: "Unconfigured",
 				issuingScope: accountTypeLabel(row.issuingScope),
 			}))
 
@@ -548,6 +573,8 @@ export class SetupService {
 				isDefault: boolean
 				discountVatRule: string | null
 				taxNotes: string | null
+				birPaymentTaxTypeCode: string | null
+				birPaymentAtc: string | null
 				isActive: boolean
 			}>(
 				await this.db.execute(sql`
@@ -563,6 +590,8 @@ export class SetupService {
 						t."is_default" AS "isDefault",
 						t."discount_vat_rule" AS "discountVatRule",
 						t."tax_notes" AS "taxNotes",
+						t."bir_payment_tax_type_code" AS "birPaymentTaxTypeCode",
+						t."bir_payment_atc" AS "birPaymentAtc",
 						t."is_active" AS "isActive"
 					FROM "tax_configurations" t
 					LEFT JOIN "chart_of_accounts" coa ON coa."id" = t."output_vat_account_id"
@@ -583,6 +612,8 @@ export class SetupService {
 				outputVatAccount: row.outputVatAccount ?? "",
 				discountVatRule: row.discountVatRule ?? "",
 				taxNotes: row.taxNotes ?? "",
+				birPaymentTaxTypeCode: row.birPaymentTaxTypeCode ?? "",
+				birPaymentAtc: row.birPaymentAtc ?? "",
 			}))
 
 			return { records }
@@ -920,6 +951,7 @@ export class SetupService {
 				`setup-${suffix.toLowerCase()}@quanbyit.com`
 			),
 			registeredPhone: stringValue(draft, "registeredPhone", "+63 2 8000 0000"),
+			businessTaxRegime: businessTaxRegime(draft.businessTaxRegime),
 			vatTaxpayerClassification: vatTaxpayerClassification(draft.vatTaxpayerClassification),
 			taxRelief: yesNoValue(draft.taxRelief, "no"),
 			taxReliefDetails: stringValue(draft, "taxReliefDetails", ""),
@@ -957,6 +989,7 @@ export class SetupService {
 					"zip_code" = ${company.zipCode},
 					"registered_email" = ${company.registeredEmail},
 					"registered_phone" = ${company.registeredPhone},
+					"business_tax_regime" = ${company.businessTaxRegime}::business_tax_regime,
 					"vat_taxpayer_classification" = ${company.vatTaxpayerClassification},
 					"tax_relief" = ${company.taxRelief},
 					"tax_relief_details" = ${company.taxReliefDetails || null},
@@ -1025,6 +1058,7 @@ export class SetupService {
 					"zip_code",
 					"registered_email",
 					"registered_phone",
+					"business_tax_regime",
 					"vat_taxpayer_classification",
 					"tax_relief",
 					"tax_relief_details",
@@ -1057,6 +1091,7 @@ export class SetupService {
 					${company.zipCode},
 					${company.registeredEmail},
 					${company.registeredPhone},
+					${company.businessTaxRegime}::business_tax_regime,
 					${company.vatTaxpayerClassification},
 					${company.taxRelief},
 					${company.taxReliefDetails || null},
@@ -1178,7 +1213,9 @@ export class SetupService {
 		type: string,
 		rate: string,
 		isDefault: boolean,
-		effectiveFrom = new Date()
+		effectiveFrom = new Date(),
+		birPaymentTaxTypeCode: string | null | undefined = undefined,
+		birPaymentAtc: string | null | undefined = undefined
 	) {
 		const now = new Date()
 		await this.db.execute(sql`
@@ -1192,6 +1229,8 @@ export class SetupService {
 				"is_default",
 				"is_active",
 				"effective_from",
+				"bir_payment_tax_type_code",
+				"bir_payment_atc",
 				"created_at",
 				"updated_at"
 			)
@@ -1205,6 +1244,8 @@ export class SetupService {
 				${isDefault},
 				true,
 				${effectiveFrom},
+				${birPaymentTaxTypeCode ?? null},
+				${birPaymentAtc ?? null},
 				${now},
 				${now}
 			)
@@ -1217,6 +1258,14 @@ export class SetupService {
 				"is_default" = EXCLUDED."is_default",
 				"is_active" = true,
 				"effective_from" = EXCLUDED."effective_from",
+				"bir_payment_tax_type_code" = CASE
+					WHEN ${birPaymentTaxTypeCode === undefined} THEN "tax_configurations"."bir_payment_tax_type_code"
+					ELSE EXCLUDED."bir_payment_tax_type_code"
+				END,
+				"bir_payment_atc" = CASE
+					WHEN ${birPaymentAtc === undefined} THEN "tax_configurations"."bir_payment_atc"
+					ELSE EXCLUDED."bir_payment_atc"
+				END,
 				"updated_at" = EXCLUDED."updated_at"
 		`)
 	}
@@ -1250,7 +1299,9 @@ export class SetupService {
 				taxType(draft.taxType),
 				taxRate(draft.rate),
 				booleanFromYesNo(draft.isDefault, false),
-				effectiveFrom
+				effectiveFrom,
+				nullableStringValue(draft, "birPaymentTaxTypeCode"),
+				nullableStringValue(draft, "birPaymentAtc")
 			)
 		}
 	}
@@ -1593,6 +1644,7 @@ export class SetupService {
 						AND NULLIF(trim(tc.zip_code), '') IS NOT NULL
 						AND NULLIF(trim(tc.registered_email), '') IS NOT NULL
 						AND NULLIF(trim(tc.registered_phone), '') IS NOT NULL
+						AND tc.business_tax_regime IN ('vat', 'non_vat')
 						AND tc.vat_taxpayer_classification IN ('micro', 'small', 'medium', 'large')
 						AND tc.tax_relief IN ('yes', 'no')
 						AND (tc.tax_relief = 'no' OR NULLIF(trim(COALESCE(tc.tax_relief_details, '')), '') IS NOT NULL)

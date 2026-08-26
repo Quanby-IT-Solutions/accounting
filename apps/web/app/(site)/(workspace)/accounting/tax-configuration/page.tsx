@@ -8,6 +8,7 @@ import {
 
 const VAT_TREATMENTS = new Set(["VATable"])
 const NON_VAT_TREATMENTS = new Set(["VAT Exempt", "Zero Rated", "Non-VAT", "Out of Scope"])
+const PAYMENT_MAPPED_TREATMENTS = new Set(["VATable", "Non-VAT"])
 
 const records: SetupRecord[] = [
 	{
@@ -19,11 +20,15 @@ const records: SetupRecord[] = [
 		taxType: "VATable",
 		rate: "12.0000",
 		outputVatAccount: "2100 - Output VAT Payable",
+		birPaymentTaxTypeCode: "VAT",
+		birPaymentAtc: "VT010",
 		effectiveFrom: "2026-01-01",
 		effectiveTo: "",
 		isDefault: "Yes",
-		discountVatRule: "VATable base reduced by approved statutory discounts (senior citizen, PWD, solo parent).",
-		taxNotes: "Standard VAT code for retail products. Required by BIR for VAT-registered taxpayers.",
+		discountVatRule:
+			"VATable base reduced by approved statutory discounts (senior citizen, PWD, solo parent).",
+		taxNotes:
+			"Standard VAT code for retail products. Required by BIR for VAT-registered taxpayers.",
 	},
 	{
 		id: "tax-vatex",
@@ -37,7 +42,8 @@ const records: SetupRecord[] = [
 		effectiveFrom: "2026-01-01",
 		effectiveTo: "",
 		isDefault: "No",
-		discountVatRule: "No output VAT; report as exempt sales. Statutory discounts reduce exempt base.",
+		discountVatRule:
+			"No output VAT; report as exempt sales. Statutory discounts reduce exempt base.",
 		taxNotes: "Used by exempt medicines, medical devices, and items under RA 10963.",
 	},
 	{
@@ -64,6 +70,8 @@ const records: SetupRecord[] = [
 		taxType: "Non-VAT",
 		rate: "0.0000",
 		outputVatAccount: "",
+		birPaymentTaxTypeCode: "PT",
+		birPaymentAtc: "PT010",
 		effectiveFrom: "2026-01-01",
 		effectiveTo: "",
 		isDefault: "No",
@@ -111,6 +119,17 @@ async function loadTaxConfigurations(): Promise<SetupRecord[]> {
 	return data.records ?? []
 }
 
+async function saveTaxConfiguration(draft: SetupRecord) {
+	const response = await fetch("/api/v1/setup/save-step", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ step: "tax", draft }),
+	})
+	if (response.ok) return null
+	const payload = (await response.json().catch(() => null)) as { message?: string } | null
+	return payload?.message ?? "Unable to save the tax configuration."
+}
+
 function parseDate(value: unknown): Date | null {
 	if (typeof value !== "string" || !value.trim()) return null
 	const d = new Date(value)
@@ -120,7 +139,9 @@ function parseDate(value: unknown): Date | null {
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	const active = rows.filter(row => row.status === "Active")
 	const hasActiveVat = active.some(
-		row => VAT_TREATMENTS.has(String(row.taxType)) && String(row.outputVatAccount ?? "").trim().length > 0
+		row =>
+			VAT_TREATMENTS.has(String(row.taxType)) &&
+			String(row.outputVatAccount ?? "").trim().length > 0
 	)
 	const hasActiveNonVat = active.some(row => NON_VAT_TREATMENTS.has(String(row.taxType)))
 	const allHaveEffectiveDates = active.every(row => Boolean(String(row.effectiveFrom ?? "").trim()))
@@ -131,6 +152,13 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		if (to && to <= from) return false
 		return true
 	})
+	const reportableRulesHavePaymentMappings = active
+		.filter(row => PAYMENT_MAPPED_TREATMENTS.has(String(row.taxType)))
+		.every(
+			row =>
+				Boolean(String(row.birPaymentTaxTypeCode ?? "").trim()) &&
+				Boolean(String(row.birPaymentAtc ?? "").trim())
+		)
 	return [
 		{
 			label: "Active VAT code with output account",
@@ -152,6 +180,12 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			detail: "Effective-to dates, when set, are after effective-from dates.",
 			met: noInvalidPeriods,
 		},
+		{
+			label: "0605 payment mappings verified",
+			detail:
+				"Each active VATable or Non-VAT rule has a BIR payment tax-type code and ATC for linked 0605 drafts.",
+			met: reportableRulesHavePaymentMappings,
+		},
 	]
 }
 
@@ -160,18 +194,20 @@ export default function TaxConfigurationPage() {
 		<SetupModulePage
 			title="Tax Configuration"
 			shortTitle="Tax Code"
-			description="Configure VAT, non-VAT, exempt, zero-rated, and out-of-scope tax rules used by products, sales, and BIR reports."
+			description="Configure VAT, non-VAT, exempt, zero-rated, and out-of-scope tax rules used by products, sales, BIR returns, and verified 0605 payment mappings."
 			category="Setup"
 			accessCapability="setup.tax_configuration"
 			setupStep="tax"
 			prefix="TAX"
 			records={records}
 			initialLoad={loadTaxConfigurations}
+			onSave={draft => saveTaxConfiguration(draft)}
 			showOnboardingRecords
 			columns={[
 				{ key: "code", label: "Tax Code", subKey: "name" },
 				{ key: "taxType", label: "Treatment", subKey: "rate" },
 				{ key: "outputVatAccount", label: "Output VAT Account" },
+				{ key: "birPaymentTaxTypeCode", label: "0605 Tax Type", subKey: "birPaymentAtc" },
 				{ key: "effectiveFrom", label: "Effective From", subKey: "effectiveTo" },
 				{ key: "isDefault", label: "Default" },
 			]}
@@ -187,6 +223,18 @@ export default function TaxConfigurationPage() {
 				},
 				{ key: "rate", label: "Rate (%)", type: "number", required: true },
 				{ key: "outputVatAccount", label: "Output VAT Account" },
+				{
+					key: "birPaymentTaxTypeCode",
+					label: "BIR 0605 Tax Type Code",
+					placeholder: "e.g. VAT or PT",
+					visibleWhen: draft => PAYMENT_MAPPED_TREATMENTS.has(String(draft.taxType)),
+				},
+				{
+					key: "birPaymentAtc",
+					label: "BIR 0605 ATC",
+					placeholder: "Verified ATC",
+					visibleWhen: draft => PAYMENT_MAPPED_TREATMENTS.has(String(draft.taxType)),
+				},
 				{ key: "effectiveFrom", label: "Effective From", type: "date", required: true },
 				{ key: "effectiveTo", label: "Effective To (expiry)", type: "date" },
 				{
@@ -213,15 +261,14 @@ export default function TaxConfigurationPage() {
 				{
 					label: "VATable",
 					value: String(
-						rows.filter(
-							row => row.status === "Active" && VAT_TREATMENTS.has(String(row.taxType))
-						).length
+						rows.filter(row => row.status === "Active" && VAT_TREATMENTS.has(String(row.taxType)))
+							.length
 					),
 					detail: "Active VATable codes with output VAT mapping.",
 				},
 				{
 					label: "Required Checks",
-					value: `${buildRequirements(rows).filter(item => item.met).length}/4`,
+					value: `${buildRequirements(rows).filter(item => item.met).length}/5`,
 					detail: "Tax setup completion checks.",
 				},
 			]}
@@ -239,12 +286,17 @@ export default function TaxConfigurationPage() {
 					title: "VAT Treatment",
 					fields: ["discountVatRule", "taxNotes"],
 				},
+				{
+					title: "BIR Payment Mapping",
+					fields: ["birPaymentTaxTypeCode", "birPaymentAtc"],
+				},
 			]}
 			validationNotes={[
 				"Tax code, treatment, rate, and effective-from date are required.",
 				"VATable codes require an output VAT account (2100).",
 				"Rate must be numeric and not negative.",
 				"Effective-to date, if set, must be after effective-from date.",
+				"VATable and Non-VAT rules require verified BIR 0605 tax-type and ATC values before a linked payment form can be generated.",
 				"Tax code must be unique for the company.",
 			]}
 			auditEvents={[
@@ -256,6 +308,7 @@ export default function TaxConfigurationPage() {
 			seedNotes={[
 				"Seed includes VAT12 (12%), VATEX, ZERO, NONVAT, and OOS.",
 				"VAT12 is the default active tax code for retail products.",
+				"VAT12 and NONVAT include demo payment mappings. Confirm each BIR 0605 mapping for your production taxpayer.",
 				"VAT Exempt, Zero Rated, Non-VAT, and Out of Scope cover all BIR sales categories.",
 				"Promo VAT rule in For Review state shows dated expiry example.",
 			]}
@@ -289,6 +342,8 @@ export default function TaxConfigurationPage() {
 				taxType: "VATable",
 				rate: "12.0000",
 				outputVatAccount: "2100 - Output VAT Payable",
+				birPaymentTaxTypeCode: "VAT",
+				birPaymentAtc: "VT010",
 				effectiveFrom: "2026-06-01",
 				effectiveTo: "",
 				isDefault: "No",
@@ -310,6 +365,14 @@ export default function TaxConfigurationPage() {
 					const outputAccount = String(draft.outputVatAccount ?? "").trim()
 					if (!outputAccount) return "VATable tax codes require an output VAT account."
 				}
+				if (PAYMENT_MAPPED_TREATMENTS.has(treatment)) {
+					if (!String(draft.birPaymentTaxTypeCode ?? "").trim()) {
+						return "Enter the verified BIR 0605 tax-type code."
+					}
+					if (!String(draft.birPaymentAtc ?? "").trim()) {
+						return "Enter the verified BIR 0605 ATC."
+					}
+				}
 
 				const from = parseDate(draft.effectiveFrom)
 				const to = parseDate(draft.effectiveTo)
@@ -326,9 +389,7 @@ export default function TaxConfigurationPage() {
 				if (VAT_TREATMENTS.has(String(record.taxType))) {
 					const otherActiveVat = rows.filter(
 						r =>
-							r.id !== record.id &&
-							r.status === "Active" &&
-							VAT_TREATMENTS.has(String(r.taxType))
+							r.id !== record.id && r.status === "Active" && VAT_TREATMENTS.has(String(r.taxType))
 					)
 					if (otherActiveVat.length === 0) {
 						return `Tax code ${record.code} is the only active VAT code. At least one active VATable code is required for sales and setup completion.`

@@ -14,12 +14,26 @@ async function loginAsSuperAdministrator(page: Page) {
 
 async function openCreateModal(page: Page) {
 	await page.goto("/accounting/bir-forms/0605")
-	await page.getByRole("button", { name: "Create BIR Form 0605", exact: true }).click()
+	await page.getByRole("button", { name: "Manual 0605 payment", exact: true }).click()
 	return page.getByRole("dialog", { name: "Create BIR Form No. 0605 - Payment Form" })
 }
 
 test.beforeEach(async ({ page }) => {
 	await loginAsSuperAdministrator(page)
+})
+
+test("locks values brought forward from a finalized tax return", async ({ page }) => {
+	await page.goto("/accounting/bir-forms/0605?reportRunId=1")
+	const dialog = page.getByRole("dialog", { name: "Create BIR Form No. 0605 - Payment Form" })
+	await expect(dialog.getByText(/linked to a finalized return/i)).toBeVisible()
+	await expect(dialog.getByLabel("ATC")).toHaveValue("VT010")
+	await expect(dialog.getByLabel("ATC")).toHaveAttribute("readonly", "")
+	await expect(dialog.getByLabel("Tax Type Code")).toHaveValue("VAT")
+	await expect(dialog.getByLabel("Basic Tax / Deposit / Advance Payment")).toHaveAttribute(
+		"readonly",
+		""
+	)
+	await expect(dialog.getByLabel("Non-Individual")).toBeDisabled()
 })
 
 test("uses separate Year Ended month and year controls", async ({ page }) => {

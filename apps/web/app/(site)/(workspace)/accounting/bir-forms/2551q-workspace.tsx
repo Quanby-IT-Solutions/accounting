@@ -42,11 +42,16 @@ import {
 	pdf2551QDataUrlFromBytes,
 } from "./2551q-pdf"
 
-type Record = {
-	id: string
+type Bir2551QRecord = {
+	id: number
 	formNo: string
 	data: Bir2551QFormData
-	status: "Draft" | "Ready for Filing"
+	status: string
+	reportRunId: number | null
+}
+
+function asBir2551QFormData(value: Record<string, unknown>): Bir2551QFormData {
+	return { ...createBlankBir2551QForm(), ...value } as Bir2551QFormData
 }
 
 function quarterPeriod(data: Pick<Bir2551QFormData, "quarter" | "yearEndedYear">) {
@@ -60,24 +65,26 @@ function quarterPeriod(data: Pick<Bir2551QFormData, "quarter" | "yearEndedYear">
 
 export function Bir2551QWorkspace() {
 	const meta = getBirFormCatalogEntry("2551q")
-	const { persistDraft, prefillMutation, persistedRecords } = useBirFormWorkspace("2551Q")
+	const { persistDraft, prefillMutation, persistedRecords, recordsQuery } =
+		useBirFormWorkspace("2551Q")
 	const [form, setForm] = useState(() => createBlankBir2551QForm())
-	const [records, setRecords] = useState<Record[]>([
-		{
-			id: "bir-2551q-2027-q1-0001",
-			formNo: "BIR-2551Q-2027-Q1-0001",
-			data: createBlankBir2551QForm(),
-			status: "Draft",
-		},
-	])
 	const [search, setSearch] = useState("")
-	const [status, setStatus] = useState<"all" | Record["status"]>("all")
+	const [status, setStatus] = useState("all")
 	const [open, setOpen] = useState(false)
-	const [editingId, setEditingId] = useState<string | null>(null)
+	const [editingId, setEditingId] = useState<number | null>(null)
+	const [reportRunId, setReportRunId] = useState<number | null>(null)
 	const [generating, setGenerating] = useState(false)
 	const [template, setTemplate] = useState<ArrayBuffer | null>(null)
 	const [preview, setPreview] = useState(BIR_2551Q_TEMPLATE_URL)
 	const [previewError, setPreviewError] = useState<string | null>(null)
+	const records: Bir2551QRecord[] = persistedRecords.map(record => ({
+		id: record.id,
+		formNo: record.formNumber,
+		data: asBir2551QFormData(record.formData),
+		status: record.status,
+		reportRunId: record.reportRunId,
+	}))
+	const editingRecord = editingId ? records.find(record => record.id === editingId) : undefined
 
 	useEffect(() => {
 		let active = true
@@ -119,32 +126,39 @@ export function Bir2551QWorkspace() {
 		}
 	}, [form, open, template, BIR_2551Q_OVERLAY_REVISION])
 
-	function createForm() {
+	async function createForm() {
 		const blank = createBlankBir2551QForm()
 		const period = quarterPeriod(blank)
 		setForm(blank)
 		setEditingId(null)
+		setReportRunId(null)
 		setPreview(BIR_2551Q_TEMPLATE_URL)
 		setOpen(true)
-		void prefillMutation
-			.mutateAsync({
+		try {
+			const result = await prefillMutation.mutateAsync({
 				formType: "2551Q",
 				...period,
 			})
-			.then(result => {
-				if (result.supported) setForm(current => ({ ...current, ...result.formData }))
-			})
-			.catch(() => undefined)
+			if (!result.supported || !result.reportRun) {
+				throw new Error(result.reason ?? "Unable to generate the percentage-tax return.")
+			}
+			setForm(asBir2551QFormData(result.formData))
+			setReportRunId(result.reportRun.id)
+		} catch (error) {
+			setOpen(false)
+			toast.error(error instanceof Error ? error.message : "Unable to generate the 2551Q draft.")
+		}
 	}
 
-	function editForm(record: Record) {
+	function editForm(record: Bir2551QRecord) {
 		setForm(structuredClone(record.data))
 		setEditingId(record.id)
+		setReportRunId(record.reportRunId)
 		setPreview(BIR_2551Q_TEMPLATE_URL)
 		setOpen(true)
 	}
 
-	function save() {
+	async function save() {
 		if (Object.keys(validateBir2551QForm(form)).length) {
 			toast.error("Correct the highlighted 2551Q fields before saving.")
 			return
@@ -152,30 +166,22 @@ export function Bir2551QWorkspace() {
 		const data = structuredClone(form)
 		const period = quarterPeriod(form)
 		const quarter = ["first", "second", "third", "fourth"].indexOf(form.quarter) + 1
-		const formNo = editingId
-			? (records.find(record => record.id === editingId)?.formNo ?? editingId.toUpperCase())
+		const formNo = editingRecord
+			? editingRecord.formNo
 			: `BIR-2551Q-${form.yearEndedYear}-Q${quarter}-${String(records.length + 1).padStart(4, "0")}`
-		if (editingId) {
-			setRecords(current =>
-				current.map(record =>
-					record.id === editingId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			toast.success("BIR Form 2551Q draft updated.")
-		} else {
-			setRecords(current => [
-				...current,
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-			])
-			toast.success("BIR Form 2551Q draft saved.")
-		}
-		void persistDraft({
+		const saved = await persistDraft({
+			id: editingRecord?.id,
+			reportRunId: reportRunId ?? undefined,
 			formNumber: formNo,
 			filingYear: Number(form.yearEndedYear),
 			...period,
 			formData: data as unknown as { [key: string]: unknown },
 			templatePath: BIR_2551Q_TEMPLATE_URL,
 		})
+		if (!saved) return
+		setEditingId(saved.id)
+		await recordsQuery.refetch()
+		toast.success(editingRecord ? "BIR Form 2551Q draft updated." : "BIR Form 2551Q draft saved.")
 		setOpen(false)
 	}
 
@@ -210,7 +216,7 @@ export function Bir2551QWorkspace() {
 			!needle || `${record.formNo} ${JSON.stringify(record.data)}`.toLowerCase().includes(needle)
 		)
 	})
-	const ready = records.filter(record => record.status === "Ready for Filing").length
+	const ready = records.filter(record => ["finalized", "submitted"].includes(record.status)).length
 
 	return (
 		<PsmsModulePage
@@ -226,8 +232,8 @@ export function Bir2551QWorkspace() {
 				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge>2-page PDF template</Badge>
 					<Badge variant="outline">{records.length} records</Badge>
-					<Badge variant="outline">{persistedRecords.length} persisted</Badge>
-					<Button type="button" onClick={createForm}>
+					<Badge variant="outline">Persisted records</Badge>
+					<Button type="button" onClick={() => void createForm()}>
 						Create BIR Form 2551Q
 					</Button>
 				</div>
@@ -268,8 +274,11 @@ export function Bir2551QWorkspace() {
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="all">All statuses</SelectItem>
-									<SelectItem value="Draft">Draft</SelectItem>
-									<SelectItem value="Ready for Filing">Ready for Filing</SelectItem>
+									<SelectItem value="draft">Draft</SelectItem>
+									<SelectItem value="generated">Generated</SelectItem>
+									<SelectItem value="reviewed">Reviewed</SelectItem>
+									<SelectItem value="finalized">Finalized</SelectItem>
+									<SelectItem value="submitted">Filed</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
@@ -322,7 +331,11 @@ export function Bir2551QWorkspace() {
 												</td>
 												<td className="px-4 py-3">
 													<Badge
-														variant={record.status === "Ready for Filing" ? "default" : "outline"}
+														variant={
+															["finalized", "submitted"].includes(record.status)
+																? "default"
+																: "outline"
+														}
 													>
 														{record.status}
 													</Badge>

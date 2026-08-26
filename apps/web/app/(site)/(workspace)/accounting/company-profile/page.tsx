@@ -10,6 +10,7 @@ import {
 
 const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}(?:-\d{3})?$/
 const ISSUING_SCOPE_OPTIONS = ["Goods", "Service", "Goods and Services"] as const
+const BUSINESS_TAX_REGIME_OPTIONS = ["Unconfigured", "VAT registered", "Non-VAT"] as const
 const VAT_TAXPAYER_CLASSIFICATION_OPTIONS = ["micro", "small", "medium", "large"] as const
 const TAX_RELIEF_OPTIONS = ["no", "yes"] as const
 const INVOICE_TITLE_BY_SCOPE: Record<string, string> = {
@@ -43,6 +44,7 @@ const records: SetupRecord[] = [
 		zipCode: "1605",
 		registeredEmail: "admin@quanbyit.com",
 		registeredPhone: "+63 2 8000 0000",
+		businessTaxRegime: "VAT registered",
 		vatTaxpayerClassification: "small",
 		taxRelief: "no",
 		taxReliefDetails: "",
@@ -74,6 +76,7 @@ const DEFAULT_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 	zipCode: "1605",
 	registeredEmail: "setup@quanbyit.com",
 	registeredPhone: "+63 2 8000 0000",
+	businessTaxRegime: "Unconfigured",
 	vatTaxpayerClassification: "small",
 	taxRelief: "no",
 	taxReliefDetails: "",
@@ -104,6 +107,7 @@ const CHRISMA_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 	zipCode: "1226",
 	registeredEmail: "chrisma@quanbyit.com",
 	registeredPhone: "+63 917 842 1905",
+	businessTaxRegime: "Unconfigured",
 	vatTaxpayerClassification: "small",
 	taxRelief: "no",
 	taxReliefDetails: "",
@@ -131,6 +135,17 @@ async function loadCompanyProfile(): Promise<SetupRecord[]> {
 	if (!response.ok) return []
 	const data = (await response.json()) as { records?: SetupRecord[] }
 	return data.records ?? []
+}
+
+async function saveCompanyProfile(draft: SetupRecord) {
+	const response = await fetch("/api/v1/setup/save-step", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ step: "company", draft }),
+	})
+	if (response.ok) return null
+	const payload = (await response.json().catch(() => null)) as { message?: string } | null
+	return payload?.message ?? "Unable to save the company profile."
 }
 
 function hasValue(record: SetupRecord, key: string) {
@@ -211,6 +226,14 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			met: Boolean(active && requiredContactFields.every(key => hasValue(active, key))),
 		},
 		{
+			label: "Business tax regime configured",
+			detail:
+				"Choose VAT registered or Non-VAT before the system can prepare the matching quarterly return.",
+			met: Boolean(
+				active && ["VAT registered", "Non-VAT"].includes(String(active.businessTaxRegime))
+			),
+		},
+		{
 			label: "Software identity visible",
 			detail: "Software name and version can appear on login, receipts, and BIR reports.",
 			met: Boolean(
@@ -248,13 +271,14 @@ export default function CompanyProfilePage() {
 		<SetupModulePage
 			title="Company Profile"
 			shortTitle="Company Profile"
-			description="Maintain taxpayer identity, BIR registration, PTU/accreditation details, software name, and version visibility."
+			description="Maintain taxpayer identity, BIR registration, tax-regime eligibility, PTU/accreditation details, software name, and version visibility."
 			category="Setup"
 			accessCapability="setup.company_profile"
 			setupStep="company"
 			prefix="CP"
 			records={records}
 			initialLoad={loadCompanyProfile}
+			onSave={draft => saveCompanyProfile(draft)}
 			maxRecords={1}
 			profileLayout
 			columns={[
@@ -316,8 +340,15 @@ export default function CompanyProfilePage() {
 				{ key: "registeredEmail", label: "Registered Email", required: true },
 				{ key: "registeredPhone", label: "Registered Phone", required: true },
 				{
+					key: "businessTaxRegime",
+					label: "Business Tax Registration",
+					type: "select",
+					required: true,
+					options: BUSINESS_TAX_REGIME_OPTIONS,
+				},
+				{
 					key: "vatTaxpayerClassification",
-					label: "VAT Taxpayer Classification",
+					label: "Taxpayer Size Classification",
 					type: "select",
 					required: true,
 					options: VAT_TAXPAYER_CLASSIFICATION_OPTIONS,
@@ -348,7 +379,7 @@ export default function CompanyProfilePage() {
 				},
 				{
 					label: "Required Checks",
-					value: `${buildRequirements(rows).filter(item => item.met).length}/6`,
+					value: `${buildRequirements(rows).filter(item => item.met).length}/7`,
 					detail: "Company profile setup completion checks.",
 				},
 			]}
@@ -385,6 +416,7 @@ export default function CompanyProfilePage() {
 						"zipCode",
 						"registeredEmail",
 						"registeredPhone",
+						"businessTaxRegime",
 						"vatTaxpayerClassification",
 						"taxRelief",
 						"taxReliefDetails",
@@ -404,6 +436,7 @@ export default function CompanyProfilePage() {
 			validationNotes={[
 				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
 				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, ZIP code, email, phone, software name, and version are all required.",
+				"Business Tax Registration controls whether this company may generate 2550Q (VAT) or 2551Q (Non-VAT).",
 				"BIR issuing scope and DTI/PSIC business descriptor are required.",
 				"Goods only must issue Sales Invoice; services only must issue Service Invoice; goods and services must issue Invoice.",
 				"Only one company profile can be Active at a time.",
@@ -417,6 +450,7 @@ export default function CompanyProfilePage() {
 			]}
 			seedNotes={[
 				"Seed includes one active production profile with all required fields including PTU.",
+				"Seed is VAT registered; 2550Q is available and 2551Q is intentionally blocked for that tenant.",
 				"Seed defaults issuing scope to Goods and Services and automatically uses Invoice.",
 				"Seed DTI/PSIC descriptor: Retail Trade — Computer and Related Equipment (PSIC 4741).",
 				"Only one company profile is seeded and allowed in the setup workspace.",
@@ -451,6 +485,9 @@ export default function CompanyProfilePage() {
 				if (draft.status === "Active") {
 					const otherActive = rows.some(row => row.status === "Active" && row.id !== draft.id)
 					if (otherActive) return "Only one company profile can be Active."
+				}
+				if (!["VAT registered", "Non-VAT"].includes(String(draft.businessTaxRegime ?? ""))) {
+					return "Choose VAT registered or Non-VAT before saving the company profile."
 				}
 				const scope = normalizeIssuingScope(String(draft.issuingScope ?? ""))
 				const expectedTitle = expectedInvoiceTitle(scope)

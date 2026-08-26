@@ -1,7 +1,9 @@
 import {
+	automatedBirReturnEligibility,
 	canTransitionBirStatus,
 	compute2550QSummary,
 	compute2551QSummary,
+	hasBir0605PaymentMapping,
 } from "./bir-compliance.rules"
 
 describe("BIR compliance computations", () => {
@@ -132,5 +134,21 @@ describe("BIR compliance computations", () => {
 		expect(canTransitionBirStatus("finalized", "submitted")).toBe(true)
 		expect(canTransitionBirStatus("generated", "submitted")).toBe(false)
 		expect(canTransitionBirStatus("voided", "reviewed")).toBe(false)
+	})
+
+	it("restricts automatic tax returns to the company business-tax regime", () => {
+		expect(automatedBirReturnEligibility("vat", "2550Q").eligible).toBe(true)
+		expect(automatedBirReturnEligibility("vat", "2551Q")).toEqual({
+			eligible: false,
+			reason: "Form 2551Q is available only to companies configured as Non-VAT.",
+		})
+		expect(automatedBirReturnEligibility("non_vat", "2551Q").eligible).toBe(true)
+		expect(automatedBirReturnEligibility("unconfigured", "2550Q").eligible).toBe(false)
+	})
+
+	it("requires both verified BIR payment mapping values before a linked 0605 can be prepared", () => {
+		expect(hasBir0605PaymentMapping({ taxTypeCode: "VAT", atc: "VT010" })).toBe(true)
+		expect(hasBir0605PaymentMapping({ taxTypeCode: "VAT", atc: null })).toBe(false)
+		expect(hasBir0605PaymentMapping({ taxTypeCode: "", atc: "VT010" })).toBe(false)
 	})
 })

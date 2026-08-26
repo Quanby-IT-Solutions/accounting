@@ -11,13 +11,18 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/core/components/ui/card"
-import { BIR_FORM_CATALOG, birFormPath } from "@/features/accounting-fmis/bir-form-catalog"
+import {
+	BIR_FORM_CATALOG,
+	birFormAutomation,
+	birFormAutomationLabel,
+	birFormPath,
+} from "@/features/accounting-fmis/bir-form-catalog"
 
 export default function BirFormsDirectoryPage() {
 	return (
 		<PsmsModulePage
 			title="BIR Forms"
-			description="Open a dedicated records page for each BIR return or payment form."
+			description="Use automated returns where the source books support them; forms without their source module remain clearly manual."
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
 				{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -66,7 +71,7 @@ export default function BirFormsDirectoryPage() {
 										<th className="px-4 py-3 font-semibold">Form No.</th>
 										<th className="px-4 py-3 font-semibold">Form</th>
 										<th className="px-4 py-3 font-semibold">Revision</th>
-										<th className="px-4 py-3 font-semibold">Template</th>
+										<th className="px-4 py-3 font-semibold">Availability</th>
 										<th className="px-4 py-3 text-right font-semibold">Actions</th>
 									</tr>
 								</thead>
@@ -82,7 +87,15 @@ export default function BirFormsDirectoryPage() {
 											</td>
 											<td className="px-4 py-4 align-top">{form.revision}</td>
 											<td className="px-4 py-4 align-top">
-												<Badge variant="secondary">PDF ready</Badge>
+												<Badge
+													variant={
+														birFormAutomation(form.formNo) === "manual_source_required"
+															? "secondary"
+															: "outline"
+													}
+												>
+													{birFormAutomationLabel(form.formNo)}
+												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
 												<Button

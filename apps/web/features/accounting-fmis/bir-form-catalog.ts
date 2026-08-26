@@ -184,6 +184,28 @@ export const BIR_FORM_CATALOG = [
 
 export type BirFormSlug = (typeof BIR_FORM_CATALOG)[number]["slug"]
 export type BirFormCatalogEntry = (typeof BIR_FORM_CATALOG)[number]
+export type BirFormAutomation =
+	| "automated"
+	| "available_when_configured"
+	| "report_linked"
+	| "manual_source_required"
+
+export function birFormAutomation(formNo: string): BirFormAutomation {
+	if (formNo === "2550Q") return "automated"
+	if (formNo === "2551Q") return "available_when_configured"
+	if (formNo === "0605") return "report_linked"
+	return "manual_source_required"
+}
+
+export function birFormAutomationLabel(formNo: string) {
+	const labels: Record<BirFormAutomation, string> = {
+		automated: "Automated",
+		available_when_configured: "Available when configured",
+		report_linked: "Report-linked",
+		manual_source_required: "Manual source required",
+	}
+	return labels[birFormAutomation(formNo)]
+}
 
 export function isBirFormSlug(value: string): value is BirFormSlug {
 	return BIR_FORM_CATALOG.some(form => form.slug === value)

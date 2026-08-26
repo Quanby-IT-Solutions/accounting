@@ -12,7 +12,7 @@ export const BirRecordStatusSchema = z.enum([
 	"submitted",
 	"voided",
 ])
-export const SupportedBirReportTypeSchema = z.enum(["2550Q", "2551Q", "0605"])
+export const SupportedBirReportTypeSchema = z.enum(["2550Q", "2551Q"])
 
 export const BirReportLineSchema = z.object({
 	id: z.number().int().positive(),
@@ -56,11 +56,6 @@ export const GenerateBirReportSchema = z.object({
 	periodStart: DateSchema,
 	periodEnd: DateSchema,
 	branchId: z.number().int().positive().optional(),
-	liabilityAmount: z
-		.string()
-		.regex(/^\d+(\.\d{1,2})?$/)
-		.optional(),
-	liabilityReference: z.string().trim().max(120).optional(),
 })
 
 export const PreviewBir2550QSchema = z.object({

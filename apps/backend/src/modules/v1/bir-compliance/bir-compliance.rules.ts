@@ -13,6 +13,39 @@ export type BirRecordStatus =
 	| "submitted"
 	| "voided"
 
+export type BusinessTaxRegime = "unconfigured" | "vat" | "non_vat"
+export type AutomatedBirReturnType = "2550Q" | "2551Q"
+
+export function automatedBirReturnEligibility(
+	regime: BusinessTaxRegime,
+	reportType: AutomatedBirReturnType
+) {
+	if (regime === "unconfigured") {
+		return {
+			eligible: false,
+			reason:
+				"Set Business Tax Registration to VAT registered or Non-VAT in Company Profile before generating BIR returns.",
+		}
+	}
+	const expectedRegime = reportType === "2550Q" ? "vat" : "non_vat"
+	return {
+		eligible: regime === expectedRegime,
+		reason:
+			regime === expectedRegime
+				? null
+				: reportType === "2550Q"
+					? "Form 2550Q is available only to companies configured as VAT registered."
+					: "Form 2551Q is available only to companies configured as Non-VAT.",
+	}
+}
+
+export function hasBir0605PaymentMapping(mapping: {
+	taxTypeCode: string | null | undefined
+	atc: string | null | undefined
+}) {
+	return Boolean(mapping.taxTypeCode?.trim() && mapping.atc?.trim())
+}
+
 const STATUS_TRANSITIONS: Record<BirRecordStatus, readonly BirRecordStatus[]> = {
 	draft: ["generated", "voided"],
 	generated: ["reviewed", "voided"],

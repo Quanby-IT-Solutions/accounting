@@ -47,6 +47,7 @@ type Bir0605FormModalProps = {
 	isGenerating: boolean
 	previewSource: string
 	previewError: string | null
+	isReportLinked?: boolean
 }
 
 type TextControlProps = {
@@ -59,6 +60,7 @@ type TextControlProps = {
 	maxLength?: number
 	placeholder?: string
 	type?: "text" | "date"
+	readOnly?: boolean
 }
 
 function TextControl({
@@ -71,6 +73,7 @@ function TextControl({
 	maxLength,
 	placeholder,
 	type = "text",
+	readOnly = false,
 }: TextControlProps) {
 	const errorId = `${id}-error`
 	return (
@@ -84,6 +87,8 @@ function TextControl({
 				value={value}
 				onChange={event => onChange(event.target.value)}
 				placeholder={placeholder}
+				readOnly={readOnly}
+				className={readOnly ? "bg-muted/50 font-medium" : undefined}
 				aria-invalid={Boolean(error)}
 				aria-describedby={error ? errorId : undefined}
 			/>
@@ -101,11 +106,13 @@ function Choice({
 	label,
 	checked,
 	onChange,
+	disabled = false,
 }: {
 	id: string
 	label: string
 	checked: boolean
 	onChange: (checked: boolean) => void
+	disabled?: boolean
 }) {
 	return (
 		<label htmlFor={id} className="flex items-start gap-2 text-sm leading-5">
@@ -114,6 +121,7 @@ function Choice({
 				aria-label={label}
 				checked={checked}
 				onCheckedChange={value => onChange(value === true)}
+				disabled={disabled}
 				className="mt-0.5"
 			/>
 			<span>{label}</span>
@@ -153,7 +161,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function PaymentRow({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -170,6 +178,7 @@ export function Bir0605FormModal({
 	isGenerating,
 	previewSource,
 	previewError,
+	isReportLinked = false,
 }: Bir0605FormModalProps) {
 	const [fullscreen, setFullscreen] = useState(false)
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
@@ -187,6 +196,29 @@ export function Bir0605FormModal({
 	)
 
 	function setField<Key extends keyof Bir0605FormData>(key: Key, value: Bir0605FormData[Key]) {
+		if (
+			isReportLinked &&
+			new Set<keyof Bir0605FormData>([
+				"yearEndedMonth",
+				"yearEndedYear",
+				"quarter",
+				"atc",
+				"returnPeriod",
+				"taxTypeCode",
+				"tin",
+				"rdoCode",
+				"classification",
+				"lineOfBusiness",
+				"taxpayerName",
+				"telephone",
+				"registeredAddress",
+				"zipCode",
+				"fullPayment",
+				"partialPayment",
+				"basicTax",
+			]).has(key)
+		)
+			return
 		onFormChange({ ...form, [key]: value })
 	}
 
@@ -195,6 +227,7 @@ export function Bir0605FormModal({
 		otherKey: "calendar" | "fiscal" | "partialPayment" | "fullPayment",
 		checked: boolean
 	) {
+		if (isReportLinked && (checkedKey === "fullPayment" || checkedKey === "partialPayment")) return
 		onFormChange({
 			...form,
 			[checkedKey]: checked,
@@ -203,6 +236,7 @@ export function Bir0605FormModal({
 	}
 
 	function setQuarter(quarter: Quarter, checked: boolean) {
+		if (isReportLinked) return
 		setField("quarter", checked ? quarter : "")
 	}
 
@@ -242,8 +276,9 @@ export function Bir0605FormModal({
 							{editing ? "Edit" : "Create"} BIR Form No. 0605 - Payment Form
 						</DialogTitle>
 						<DialogDescription>
-							Enter each field in the same order as the printed form. Changes are overlaid onto the
-							fixed BIR PDF preview.
+							{isReportLinked
+								? "This payment is linked to a finalized return. Return values are locked; payment evidence and penalties remain editable."
+								: "Enter each field in the same order as the printed form. Changes are overlaid onto the fixed BIR PDF preview."}
 						</DialogDescription>
 					</DialogHeader>
 
@@ -312,6 +347,7 @@ export function Bir0605FormModal({
 														id="bir-0605-year-month"
 														value={form.yearEndedMonth}
 														onChange={event => setField("yearEndedMonth", event.target.value)}
+														disabled={isReportLinked}
 														aria-invalid={Boolean(errors.yearEndedMonth)}
 														className="border-input bg-background h-9 w-full rounded-lg border px-3 text-sm"
 													>
@@ -335,6 +371,7 @@ export function Bir0605FormModal({
 													inputMode="numeric"
 													placeholder="YYYY"
 													error={errors.yearEndedYear}
+													readOnly={isReportLinked}
 												/>
 											</div>
 											<ChoiceGroup legend="Quarter">
@@ -345,6 +382,7 @@ export function Bir0605FormModal({
 														label={`${quarter} Quarter`}
 														checked={form.quarter === quarter}
 														onChange={checked => setQuarter(quarter, checked)}
+														disabled={isReportLinked}
 													/>
 												))}
 											</ChoiceGroup>
@@ -368,6 +406,7 @@ export function Bir0605FormModal({
 												value={form.atc}
 												onChange={value => setField("atc", value.toUpperCase().slice(0, 12))}
 												maxLength={12}
+												readOnly={isReportLinked}
 											/>
 											<TextControl
 												id="bir-0605-return-period"
@@ -375,6 +414,7 @@ export function Bir0605FormModal({
 												type="date"
 												value={form.returnPeriod}
 												onChange={value => setField("returnPeriod", value)}
+												readOnly={isReportLinked}
 											/>
 											<TextControl
 												id="bir-0605-tax-type"
@@ -390,6 +430,7 @@ export function Bir0605FormModal({
 													)
 												}
 												maxLength={2}
+												readOnly={isReportLinked}
 											/>
 											<TextControl
 												id="bir-0605-bcs"
@@ -410,6 +451,7 @@ export function Bir0605FormModal({
 												onChange={value => setField("tin", digitsOnly(value, 12))}
 												inputMode="numeric"
 												placeholder="000-000-000-000"
+												readOnly={isReportLinked}
 											/>
 											<TextControl
 												id="bir-0605-rdo"
@@ -417,6 +459,7 @@ export function Bir0605FormModal({
 												value={form.rdoCode}
 												onChange={value => setField("rdoCode", digitsOnly(value, 3))}
 												inputMode="numeric"
+												readOnly={isReportLinked}
 											/>
 											<ChoiceGroup legend="Taxpayer Classification">
 												<Choice
@@ -426,6 +469,7 @@ export function Bir0605FormModal({
 													onChange={checked => {
 														if (checked) setField("classification", "individual")
 													}}
+													disabled={isReportLinked}
 												/>
 												<Choice
 													id="bir-0605-non-individual"
@@ -434,6 +478,7 @@ export function Bir0605FormModal({
 													onChange={checked => {
 														if (checked) setField("classification", "non-individual")
 													}}
+													disabled={isReportLinked}
 												/>
 											</ChoiceGroup>
 											<TextControl
@@ -442,6 +487,7 @@ export function Bir0605FormModal({
 												value={form.lineOfBusiness}
 												onChange={value => setField("lineOfBusiness", value.slice(0, 80))}
 												maxLength={80}
+												readOnly={isReportLinked}
 											/>
 											<div
 												data-bir-0605-fields-grid
@@ -453,6 +499,7 @@ export function Bir0605FormModal({
 													value={form.taxpayerName}
 													onChange={value => setField("taxpayerName", value.slice(0, 120))}
 													maxLength={120}
+													readOnly={isReportLinked}
 												/>
 												<TextControl
 													id="bir-0605-telephone"
@@ -461,6 +508,7 @@ export function Bir0605FormModal({
 													onChange={value => setField("telephone", value.slice(0, 24))}
 													inputMode="tel"
 													maxLength={24}
+													readOnly={isReportLinked}
 												/>
 											</div>
 											<div
@@ -473,6 +521,7 @@ export function Bir0605FormModal({
 													value={form.registeredAddress}
 													onChange={value => setField("registeredAddress", value.slice(0, 150))}
 													maxLength={150}
+													readOnly={isReportLinked}
 												/>
 												<TextControl
 													id="bir-0605-zip"
@@ -480,6 +529,7 @@ export function Bir0605FormModal({
 													value={form.zipCode}
 													onChange={value => setField("zipCode", digitsOnly(value, 4))}
 													inputMode="numeric"
+													readOnly={isReportLinked}
 												/>
 											</div>
 										</div>
@@ -568,6 +618,7 @@ export function Bir0605FormModal({
 													onChange={checked =>
 														setExclusive("partialPayment", "fullPayment", checked)
 													}
+													disabled={isReportLinked}
 												/>
 												<Choice
 													id="bir-0605-full"
@@ -576,6 +627,7 @@ export function Bir0605FormModal({
 													onChange={checked =>
 														setExclusive("fullPayment", "partialPayment", checked)
 													}
+													disabled={isReportLinked}
 												/>
 											</fieldset>
 										</div>
@@ -589,6 +641,7 @@ export function Bir0605FormModal({
 												value={form.basicTax}
 												onChange={value => setAmount("basicTax", value)}
 												inputMode="decimal"
+												readOnly={isReportLinked}
 											/>
 											<TextControl
 												id="bir-0605-surcharge"

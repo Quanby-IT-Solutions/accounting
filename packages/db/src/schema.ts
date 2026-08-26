@@ -12,6 +12,11 @@ export const userTypeEnum = pgEnum("user_type", ["SuperAdmin"])
 export const userRoleEnum = pgEnum("user_role", ["super_administrator"])
 
 export const companyStatusEnum = pgEnum("company_status", ["draft", "active", "inactive"])
+export const businessTaxRegimeEnum = pgEnum("business_tax_regime", [
+	"unconfigured",
+	"vat",
+	"non_vat",
+])
 export const setupCompletionStatusEnum = pgEnum("setup_completion_status", ["pending", "complete"])
 export const taxTypeEnum = pgEnum("tax_type", [
 	"vatable",
@@ -446,6 +451,9 @@ export const companies = createTable("companies", t => ({
 	zipCode: t.text("zip_code").notNull().default(""),
 	registeredEmail: t.text("registered_email").notNull(),
 	registeredPhone: t.text("registered_phone").notNull(),
+	// Filing eligibility is deliberately separate from taxpayer size. Until this is
+	// configured, BIR return generation is blocked rather than guessed.
+	businessTaxRegime: businessTaxRegimeEnum("business_tax_regime").notNull().default("unconfigured"),
 	vatTaxpayerClassification: t.text("vat_taxpayer_classification").notNull().default("small"),
 	taxRelief: t.text("tax_relief").notNull().default("no"),
 	taxReliefDetails: t.text("tax_relief_details"),
@@ -606,6 +614,11 @@ export const taxConfigurations = createTable(
 		effectiveTo: t.timestamp("effective_to", { mode: "date" }),
 		discountVatRule: t.text("discount_vat_rule"),
 		taxNotes: t.text("tax_notes"),
+		// Verified BIR Payment Form 0605 mapping. These stay nullable so the
+		// application can explicitly block automatic payment-form creation until an
+		// authorized tax administrator configures them.
+		birPaymentTaxTypeCode: t.text("bir_payment_tax_type_code"),
+		birPaymentAtc: t.text("bir_payment_atc"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
@@ -2285,6 +2298,9 @@ export const birFormRecords = createTable(
 	}),
 	t => [
 		uniqueIndex("bir_form_records_company_number_idx").on(t.companyId, t.formNumber),
+		uniqueIndex("bir_form_records_linked_0605_report_uidx")
+			.on(t.reportRunId)
+			.where(sql`form_type = '0605' AND report_run_id IS NOT NULL`),
 		index("bir_form_records_company_type_year_idx").on(t.companyId, t.formType, t.filingYear),
 		index("bir_form_records_status_idx").on(t.status),
 	]

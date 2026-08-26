@@ -25,6 +25,7 @@ import {
 	billingRecordLines,
 	billingRecords,
 	birFormRecords,
+	birReportLines,
 	birReportRuns,
 	branches,
 	cashierShifts,
@@ -90,7 +91,6 @@ import { createBir1702MxSeedRecords } from "./seed-data/bir-1702-mx.js"
 import { createBir1702RtSeedRecords } from "./seed-data/bir-1702-rt.js"
 import { createBir1702QSeedRecords } from "./seed-data/bir-1702q.js"
 import { createBir2000DstSeedRecords } from "./seed-data/bir-2000-dst.js"
-import { createBir2551QSeedRecords } from "./seed-data/bir-2551q.js"
 
 config()
 
@@ -1013,6 +1013,7 @@ async function bootstrap() {
 					zipCode: "1605",
 					registeredEmail: "admin@quanby.com",
 					registeredPhone: "+63 2 8000 0000",
+					businessTaxRegime: "vat",
 					vatTaxpayerClassification: "small",
 					taxRelief: "no",
 					taxReliefDetails: null,
@@ -1444,6 +1445,8 @@ async function bootstrap() {
 				taxType: "vatable",
 				rate: "0.1200",
 				outputVatAccountId: accountId("2100"),
+				birPaymentTaxTypeCode: "VAT",
+				birPaymentAtc: "VT010",
 				isDefault: true,
 				isActive: true,
 				effectiveFrom: aprilStart,
@@ -1483,6 +1486,8 @@ async function bootstrap() {
 				taxType: "non_vat",
 				rate: "0.0000",
 				outputVatAccountId: accountId("2100"),
+				birPaymentTaxTypeCode: "PT",
+				birPaymentAtc: "PT010",
 				isDefault: false,
 				isActive: true,
 				effectiveFrom: aprilStart,
@@ -2863,6 +2868,207 @@ async function bootstrap() {
 			],
 		})
 
+	// A persisted, finalized VAT return and its payment form demonstrate the exact
+	// trace used in production: every amount below is calculated from posted Q2
+	// Sales Book and Purchases Book rows, then the 0605 record references that
+	// immutable return run.
+	const q2VatSources = await db
+		.select({
+			id: looseleafSourceDocuments.id,
+			journalKind: looseleafSourceDocuments.journalKind,
+			taxTreatment: looseleafSourceDocuments.taxTreatment,
+			grossAmount: looseleafSourceDocuments.grossAmount,
+			vatRate: looseleafSourceDocuments.vatRate,
+			invoiceNo: looseleafSourceDocuments.invoiceNo,
+			referenceNo: looseleafSourceDocuments.referenceNo,
+			partyName: looseleafSourceDocuments.partyName,
+		})
+		.from(looseleafSourceDocuments).where(sql`
+			${looseleafSourceDocuments.companyId} = ${company.id}
+			AND ${looseleafSourceDocuments.postingStatus} = 'posted'
+			AND ${looseleafSourceDocuments.journalKind} IN ('sales_book', 'purchases_book')
+			AND ${looseleafSourceDocuments.documentDate} >= ${new Date("2026-04-01T00:00:00+08:00")}
+			AND ${looseleafSourceDocuments.documentDate} <= ${new Date("2026-06-30T23:59:59+08:00")}
+		`)
+
+	const q2VatSummary = q2VatSources.reduce(
+		(summary, source) => {
+			const gross = Number(source.grossAmount)
+			const rate = Number(source.vatRate)
+			const net = source.taxTreatment === "vatable" ? gross / (1 + rate) : gross
+			const vat = source.taxTreatment === "vatable" ? gross - net : 0
+			if (source.journalKind === "sales_book") {
+				if (source.taxTreatment === "vatable") {
+					summary.vatableSales += net
+					summary.outputVat += vat
+				} else if (source.taxTreatment === "tax_exempt") {
+					summary.exemptSales += gross
+				} else {
+					summary.zeroRatedSales += gross
+				}
+			} else if (source.taxTreatment === "vatable") {
+				summary.vatablePurchases += net
+				summary.inputVat += vat
+			} else if (source.taxTreatment === "tax_exempt") {
+				summary.exemptPurchases += gross
+			} else {
+				summary.zeroRatedPurchases += gross
+			}
+			return summary
+		},
+		{
+			vatableSales: 0,
+			exemptSales: 0,
+			zeroRatedSales: 0,
+			outputVat: 0,
+			vatablePurchases: 0,
+			exemptPurchases: 0,
+			zeroRatedPurchases: 0,
+			inputVat: 0,
+		}
+	)
+	const q2Money = (value: number) => (Math.round((value + Number.EPSILON) * 100) / 100).toFixed(2)
+	const q2VatPayable = q2Money(q2VatSummary.outputVat - q2VatSummary.inputVat)
+	const [q2VatReport] = await db
+		.insert(birReportRuns)
+		.values({
+			companyId: company.id,
+			branchId: branchId("HO"),
+			reportType: "2550Q",
+			periodStart: new Date("2026-04-01T00:00:00+08:00"),
+			periodEnd: new Date("2026-06-30T23:59:59+08:00"),
+			status: "finalized",
+			filters: { branchId: branchId("HO"), source: "posted_official_books" },
+			summary: {
+				vatableSales: q2Money(q2VatSummary.vatableSales),
+				exemptSales: q2Money(q2VatSummary.exemptSales),
+				zeroRatedSales: q2Money(q2VatSummary.zeroRatedSales),
+				outputVat: q2Money(q2VatSummary.outputVat),
+				vatablePurchases: q2Money(q2VatSummary.vatablePurchases),
+				exemptPurchases: q2Money(q2VatSummary.exemptPurchases),
+				zeroRatedPurchases: q2Money(q2VatSummary.zeroRatedPurchases),
+				inputVat: q2Money(q2VatSummary.inputVat),
+				vatAdjustments: "0.00",
+				vatPayable: q2VatPayable,
+				sourceCount: q2VatSources.length,
+			},
+			sourceHash: "seed-2550q-2026-q2-posted-books",
+			generatedById: superAdminId,
+			generatedAt: now,
+		})
+		.returning({ id: birReportRuns.id })
+	if (!q2VatReport) throw new Error("Unable to create the Q2 VAT report seed.")
+
+	await db.insert(birReportLines).values(
+		q2VatSources.map((source, index) => ({
+			reportRunId: q2VatReport.id,
+			lineNo: index + 1,
+			sourceBookRecordId: source.id,
+			category: `${source.journalKind}:${source.taxTreatment}`,
+			amount: source.grossAmount,
+			snapshot: {
+				invoiceNo: source.invoiceNo,
+				referenceNo: source.referenceNo,
+				partyName: source.partyName,
+				journalKind: source.journalKind,
+				taxTreatment: source.taxTreatment,
+				grossAmount: source.grossAmount,
+				vatRate: source.vatRate,
+			},
+		}))
+	)
+
+	await db.insert(birFormRecords).values({
+		companyId: company.id,
+		branchId: branchId("HO"),
+		reportRunId: q2VatReport.id,
+		formType: "2550Q",
+		formVersion: "April 2024",
+		formNumber: "BIR-2550Q-2026-Q2",
+		filingYear: 2026,
+		periodStart: new Date("2026-04-01T00:00:00+08:00"),
+		periodEnd: new Date("2026-06-30T23:59:59+08:00"),
+		taxpayerTin: "000-000-000-000",
+		taxpayerName: "Quanby Solutions Inc.",
+		status: "finalized",
+		formData: {
+			periodFrom: "2026-04-01",
+			periodTo: "2026-06-30",
+			yearEndedMonth: "06",
+			yearEndedYear: "2026",
+			quarter: "second",
+			taxpayerTin: "00000000000000",
+			taxpayerName: "Quanby Solutions Inc.",
+			registeredAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+			contactNumber: "+63 2 8000 0000",
+			emailAddress: "admin@quanby.com",
+			rdoCode: "043",
+			classification: "small",
+			vatableSales: q2Money(q2VatSummary.vatableSales),
+			vatableOutputTax: q2Money(q2VatSummary.outputVat),
+			zeroRatedSales: q2Money(q2VatSummary.zeroRatedSales),
+			exemptSales: q2Money(q2VatSummary.exemptSales),
+			domesticPurchases: q2Money(q2VatSummary.vatablePurchases),
+			domesticPurchasesInputTax: q2Money(q2VatSummary.inputVat),
+		},
+		templatePath: "/bir-forms/2550Q-April-2024.pdf",
+		createdById: superAdminId,
+		updatedById: superAdminId,
+		createdAt: now,
+		updatedAt: now,
+	})
+
+	await db.insert(birFormRecords).values({
+		companyId: company.id,
+		branchId: branchId("HO"),
+		reportRunId: q2VatReport.id,
+		formType: "0605",
+		formVersion: "July 1999",
+		formNumber: `BIR-0605-2550Q-${q2VatReport.id}`,
+		filingYear: 2026,
+		periodStart: new Date("2026-04-01T00:00:00+08:00"),
+		periodEnd: new Date("2026-06-30T23:59:59+08:00"),
+		taxpayerTin: "000-000-000-000",
+		taxpayerName: "Quanby Solutions Inc.",
+		status: "draft",
+		formData: {
+			sourceReportReference: `BIR 2550Q #${q2VatReport.id}`,
+			calendar: true,
+			fiscal: false,
+			yearEndedMonth: "06",
+			yearEndedYear: "2026",
+			quarter: "2nd",
+			atc: "VT010",
+			taxTypeCode: "VAT",
+			returnPeriod: "2026-06-30",
+			tin: "00000000000000",
+			rdoCode: "043",
+			classification: "non-individual",
+			lineOfBusiness: "Software and legal technology services",
+			taxpayerName: "Quanby Solutions Inc.",
+			telephone: "+63 2 8000 0000",
+			registeredAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+			zipCode: "1605",
+			voluntarySelfAssessment: true,
+			voluntaryPenalties: false,
+			voluntaryTaxDeposit: false,
+			voluntaryIncomeTaxSecondInstallment: false,
+			voluntaryOthers: false,
+			installment: false,
+			partialPayment: false,
+			fullPayment: true,
+			basicTax: q2VatPayable,
+			surcharge: "0.00",
+			interest: "0.00",
+			compromise: "0.00",
+		},
+		templatePath: "/bir-forms/0605version1999_09.02.2022_copy.pdf",
+		createdById: superAdminId,
+		updatedById: superAdminId,
+		createdAt: now,
+		updatedAt: now,
+	})
+
 	await db.insert(salesPayments).values([
 		{
 			salesInvoiceId: invoiceId("TXN-HO-2026-000001"),
@@ -3443,341 +3649,303 @@ async function bootstrap() {
 		}))
 	)
 
-	await db.insert(birReportRuns).values([
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			reportType: "2551Q",
-			periodStart: new Date("2026-04-01T00:00:00+08:00"),
-			periodEnd: new Date("2026-06-30T23:59:59+08:00"),
-			status: "generated",
-			filters: { branchId: branchId("HO"), source: "posted_official_books" },
-			summary: {
-				grossTaxableSales: "30000.00",
-				percentageTaxRate: "3.0000",
-				percentageTaxDue: "900.00",
-				sourceCount: 3,
-			},
-			sourceHash: "seed-2551q-2026-q2",
-			generatedById: superAdminId,
-			generatedAt: now,
-		},
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			reportType: "0605",
-			periodStart: new Date("2026-06-01T00:00:00+08:00"),
-			periodEnd: new Date("2026-06-30T23:59:59+08:00"),
-			status: "generated",
-			filters: { source: "finalized_liability" },
-			summary: { liabilityAmount: "2142.86", liabilityReference: "VAT-2026-Q2", sourceCount: 0 },
-			sourceHash: "seed-0605-2026-06",
-			generatedById: superAdminId,
-			generatedAt: now,
-		},
-	])
-
-	await db.insert(birFormRecords).values(
-		[
-			["0605", "July 1999", "/bir-forms/0605version1999_09.02.2022_copy.pdf"],
-			["0619-E", "January 2018", "/bir-forms/0619-E Jan 2018 rev final.pdf"],
-			["0619-F", "January 2018", "/bir-forms/0619-F Jan 2018 rev final.pdf"],
-			["1601-C", "January 2018", "/bir-forms/1601C final Jan 2018 with DPA.pdf"],
-			["1601-EQ", "January 2019", "/bir-forms/1601-EQ January 2019 ENCS final.pdf"],
-			["1601-FQ", "September 2020", "/bir-forms/1601-FQ 2020 final.pdf"],
-			["1604-C", "January 2018", "/bir-forms/1604-C Jan 2018 Final.pdf"],
-			["1604-E", "January 2018", "/bir-forms/1604E Jan 2018 ENCS Final2.pdf"],
-			["1604-F", "January 2018", "/bir-forms/1604-F Jan 2018 Final 2.pdf"],
-		].map(([formType, formVersion, templatePath], index) => ({
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: formType!,
-			formVersion: formVersion!,
-			formNumber: `BIR-${formType}-2027-${String(index + 1).padStart(4, "0")}`,
-			filingYear: 2027,
-			periodStart: new Date("2027-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2027-12-31T23:59:59+08:00"),
-			taxpayerTin: "000-000-000-000",
-			taxpayerName: "Quanby Solutions Inc.",
-			status: "draft" as const,
-			formData: {
-				yearEndedYear: "2027",
-				taxpayerTin: "000000000000",
+	// These forms need payroll, withholding, income-tax, or DST source modules.
+	// They deliberately remain absent from a normal demo seed rather than appearing
+	// as fabricated generated forms. Developers can opt into legacy visual samples.
+	const includeLegacyManualBirFormSamples = process.env.SEED_LEGACY_MANUAL_BIR_FORMS === "true"
+	if (includeLegacyManualBirFormSamples) {
+		await db.insert(birFormRecords).values(
+			[
+				["0619-E", "January 2018", "/bir-forms/0619-E Jan 2018 rev final.pdf"],
+				["0619-F", "January 2018", "/bir-forms/0619-F Jan 2018 rev final.pdf"],
+				["1601-C", "January 2018", "/bir-forms/1601C final Jan 2018 with DPA.pdf"],
+				["1601-EQ", "January 2019", "/bir-forms/1601-EQ January 2019 ENCS final.pdf"],
+				["1601-FQ", "September 2020", "/bir-forms/1601-FQ 2020 final.pdf"],
+				["1604-C", "January 2018", "/bir-forms/1604-C Jan 2018 Final.pdf"],
+				["1604-E", "January 2018", "/bir-forms/1604E Jan 2018 ENCS Final2.pdf"],
+				["1604-F", "January 2018", "/bir-forms/1604-F Jan 2018 Final 2.pdf"],
+			].map(([formType, formVersion, templatePath], index) => ({
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: formType!,
+				formVersion: formVersion!,
+				formNumber: `BIR-${formType}-2027-${String(index + 1).padStart(4, "0")}`,
+				filingYear: 2027,
+				periodStart: new Date("2027-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2027-12-31T23:59:59+08:00"),
+				taxpayerTin: "000-000-000-000",
 				taxpayerName: "Quanby Solutions Inc.",
-				registeredAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
-				rdoCode: "043",
+				status: "draft" as const,
+				formData: {
+					yearEndedYear: "2027",
+					taxpayerTin: "000000000000",
+					taxpayerName: "Quanby Solutions Inc.",
+					registeredAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+					rdoCode: "043",
+				},
+				templatePath: templatePath!,
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			}))
+		)
+
+		await db.insert(birFormRecords).values([
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1700",
+				formVersion: "January 2018 ENCS v6",
+				formNumber: "BIR-1700-2027-0001",
+				filingYear: 2027,
+				periodStart: new Date("2027-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2027-12-31T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "draft",
+				formData: createBir1700SeedForm("2027", "no"),
+				templatePath: "/bir-forms/1700-Jan-2018-ENCS-v6.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
 			},
-			templatePath: templatePath!,
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		}))
-	)
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1700",
+				formVersion: "January 2018 ENCS v6",
+				formNumber: "BIR-1700-2026-0002",
+				filingYear: 2026,
+				periodStart: new Date("2026-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2026-12-31T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "generated",
+				formData: createBir1700SeedForm("2026", "yes"),
+				templatePath: "/bir-forms/1700-Jan-2018-ENCS-v6.pdf",
+				outputPath: "/exports/bir/2026/bir-form-1700-12345678900000.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
 
-	await db.insert(birFormRecords).values([
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1700",
-			formVersion: "January 2018 ENCS v6",
-			formNumber: "BIR-1700-2027-0001",
-			filingYear: 2027,
-			periodStart: new Date("2027-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2027-12-31T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "draft",
-			formData: createBir1700SeedForm("2027", "no"),
-			templatePath: "/bir-forms/1700-Jan-2018-ENCS-v6.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1700",
-			formVersion: "January 2018 ENCS v6",
-			formNumber: "BIR-1700-2026-0002",
-			filingYear: 2026,
-			periodStart: new Date("2026-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2026-12-31T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "generated",
-			formData: createBir1700SeedForm("2026", "yes"),
-			templatePath: "/bir-forms/1700-Jan-2018-ENCS-v6.pdf",
-			outputPath: "/exports/bir/2026/bir-form-1700-12345678900000.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-	])
+		await db.insert(birFormRecords).values([
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1701",
+				formVersion: "January 2018 final with rates",
+				formNumber: "BIR-1701-2027-0001",
+				filingYear: 2027,
+				periodStart: new Date("2027-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2027-12-31T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "draft",
+				formData: createBir1701SeedForm("2027", "no"),
+				templatePath: "/bir-forms/1701-Jan-2018-final-with-rates.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1701",
+				formVersion: "January 2018 final with rates",
+				formNumber: "BIR-1701-2026-0002",
+				filingYear: 2026,
+				periodStart: new Date("2026-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2026-12-31T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "generated",
+				formData: createBir1701SeedForm("2026", "yes"),
+				templatePath: "/bir-forms/1701-Jan-2018-final-with-rates.pdf",
+				outputPath: "/exports/bir/2026/bir-form-1701-12345678900000.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
 
-	await db.insert(birFormRecords).values([
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1701",
-			formVersion: "January 2018 final with rates",
-			formNumber: "BIR-1701-2027-0001",
-			filingYear: 2027,
-			periodStart: new Date("2027-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2027-12-31T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "draft",
-			formData: createBir1701SeedForm("2027", "no"),
-			templatePath: "/bir-forms/1701-Jan-2018-final-with-rates.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1701",
-			formVersion: "January 2018 final with rates",
-			formNumber: "BIR-1701-2026-0002",
-			filingYear: 2026,
-			periodStart: new Date("2026-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2026-12-31T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "generated",
-			formData: createBir1701SeedForm("2026", "yes"),
-			templatePath: "/bir-forms/1701-Jan-2018-final-with-rates.pdf",
-			outputPath: "/exports/bir/2026/bir-form-1701-12345678900000.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-	])
+		await db.insert(birFormRecords).values([
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1701A",
+				formVersion: "January 2018 v5 with rates",
+				formNumber: "BIR-1701A-2027-0001",
+				filingYear: 2027,
+				periodStart: new Date("2027-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2027-12-31T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "draft",
+				formData: createBir1701ASeedForm("2027", "no"),
+				templatePath: "/bir-forms/1701A-Jan-2018-v5-with-rates.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1701A",
+				formVersion: "January 2018 v5 with rates",
+				formNumber: "BIR-1701A-2026-0002",
+				filingYear: 2026,
+				periodStart: new Date("2026-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2026-12-31T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "generated",
+				formData: createBir1701ASeedForm("2026", "yes"),
+				templatePath: "/bir-forms/1701A-Jan-2018-v5-with-rates.pdf",
+				outputPath: "/exports/bir/2026/bir-form-1701a-12345678900000.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
 
-	await db.insert(birFormRecords).values([
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1701A",
-			formVersion: "January 2018 v5 with rates",
-			formNumber: "BIR-1701A-2027-0001",
-			filingYear: 2027,
-			periodStart: new Date("2027-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2027-12-31T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "draft",
-			formData: createBir1701ASeedForm("2027", "no"),
-			templatePath: "/bir-forms/1701A-Jan-2018-v5-with-rates.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1701A",
-			formVersion: "January 2018 v5 with rates",
-			formNumber: "BIR-1701A-2026-0002",
-			filingYear: 2026,
-			periodStart: new Date("2026-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2026-12-31T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "generated",
-			formData: createBir1701ASeedForm("2026", "yes"),
-			templatePath: "/bir-forms/1701A-Jan-2018-v5-with-rates.pdf",
-			outputPath: "/exports/bir/2026/bir-form-1701a-12345678900000.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-	])
+		await db.insert(birFormRecords).values([
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1701-MS",
+				formVersion: "August 2024 Fillable 01",
+				formNumber: "BIR-1701-MS-2027-0001",
+				filingYear: 2027,
+				periodStart: new Date("2027-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2027-12-31T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "draft",
+				formData: createBir1701MsSeedForm("2027", "no"),
+				templatePath: "/bir-forms/1701-MS-August-2024-Fillable-01.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1701-MS",
+				formVersion: "August 2024 Fillable 01",
+				formNumber: "BIR-1701-MS-2026-0002",
+				filingYear: 2026,
+				periodStart: new Date("2026-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2026-12-31T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "generated",
+				formData: createBir1701MsSeedForm("2026", "yes"),
+				templatePath: "/bir-forms/1701-MS-August-2024-Fillable-01.pdf",
+				outputPath: "/exports/bir/2026/bir-form-1701-ms-12345678900000.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
 
-	await db.insert(birFormRecords).values([
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1701-MS",
-			formVersion: "August 2024 Fillable 01",
-			formNumber: "BIR-1701-MS-2027-0001",
-			filingYear: 2027,
-			periodStart: new Date("2027-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2027-12-31T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "draft",
-			formData: createBir1701MsSeedForm("2027", "no"),
-			templatePath: "/bir-forms/1701-MS-August-2024-Fillable-01.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1701-MS",
-			formVersion: "August 2024 Fillable 01",
-			formNumber: "BIR-1701-MS-2026-0002",
-			filingYear: 2026,
-			periodStart: new Date("2026-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2026-12-31T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "generated",
-			formData: createBir1701MsSeedForm("2026", "yes"),
-			templatePath: "/bir-forms/1701-MS-August-2024-Fillable-01.pdf",
-			outputPath: "/exports/bir/2026/bir-form-1701-ms-12345678900000.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-	])
+		await db.insert(birFormRecords).values([
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1701Q",
+				formVersion: "January 2018 final rev2",
+				formNumber: "BIR-1701Q-2027-0001",
+				filingYear: 2027,
+				periodStart: new Date("2027-01-01T00:00:00+08:00"),
+				periodEnd: new Date("2027-03-31T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "draft",
+				formData: createBir1701QSeedForm("2027", "first", "no"),
+				templatePath: "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				formType: "1701Q",
+				formVersion: "January 2018 final rev2",
+				formNumber: "BIR-1701Q-2026-0002",
+				filingYear: 2026,
+				periodStart: new Date("2026-04-01T00:00:00+08:00"),
+				periodEnd: new Date("2026-06-30T23:59:59+08:00"),
+				taxpayerTin: "12345678900000",
+				taxpayerName: "JUAN QUANBY DELA CRUZ",
+				status: "generated",
+				formData: createBir1701QSeedForm("2026", "second", "yes"),
+				templatePath: "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf",
+				outputPath: "/exports/bir/2026/bir-form-1701q-12345678900000.pdf",
+				createdById: superAdminId,
+				updatedById: superAdminId,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
 
-	await db.insert(birFormRecords).values([
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1701Q",
-			formVersion: "January 2018 final rev2",
-			formNumber: "BIR-1701Q-2027-0001",
-			filingYear: 2027,
-			periodStart: new Date("2027-01-01T00:00:00+08:00"),
-			periodEnd: new Date("2027-03-31T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "draft",
-			formData: createBir1701QSeedForm("2027", "first", "no"),
-			templatePath: "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-		{
-			companyId: company.id,
-			branchId: branchId("HO"),
-			formType: "1701Q",
-			formVersion: "January 2018 final rev2",
-			formNumber: "BIR-1701Q-2026-0002",
-			filingYear: 2026,
-			periodStart: new Date("2026-04-01T00:00:00+08:00"),
-			periodEnd: new Date("2026-06-30T23:59:59+08:00"),
-			taxpayerTin: "12345678900000",
-			taxpayerName: "JUAN QUANBY DELA CRUZ",
-			status: "generated",
-			formData: createBir1701QSeedForm("2026", "second", "yes"),
-			templatePath: "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf",
-			outputPath: "/exports/bir/2026/bir-form-1701q-12345678900000.pdf",
-			createdById: superAdminId,
-			updatedById: superAdminId,
-			createdAt: now,
-			updatedAt: now,
-		},
-	])
+		await db.insert(birFormRecords).values(
+			createBir1702QSeedRecords({
+				companyId: company.id,
+				branchId: branchId("HO"),
+				userId: superAdminId,
+				now,
+			})
+		)
 
-	await db.insert(birFormRecords).values(
-		createBir1702QSeedRecords({
-			companyId: company.id,
-			branchId: branchId("HO"),
-			userId: superAdminId,
-			now,
-		})
-	)
+		await db.insert(birFormRecords).values(
+			createBir1702ExSeedRecords({
+				companyId: company.id,
+				branchId: branchId("HO"),
+				userId: superAdminId,
+				now,
+			})
+		)
 
-	await db.insert(birFormRecords).values(
-		createBir1702ExSeedRecords({
-			companyId: company.id,
-			branchId: branchId("HO"),
-			userId: superAdminId,
-			now,
-		})
-	)
+		await db.insert(birFormRecords).values(
+			createBir1702RtSeedRecords({
+				companyId: company.id,
+				branchId: branchId("HO"),
+				userId: superAdminId,
+				now,
+			})
+		)
 
-	await db.insert(birFormRecords).values(
-		createBir1702RtSeedRecords({
-			companyId: company.id,
-			branchId: branchId("HO"),
-			userId: superAdminId,
-			now,
-		})
-	)
+		await db.insert(birFormRecords).values(
+			createBir1702MxSeedRecords({
+				companyId: company.id,
+				branchId: branchId("HO"),
+				userId: superAdminId,
+				now,
+			})
+		)
 
-	await db.insert(birFormRecords).values(
-		createBir1702MxSeedRecords({
-			companyId: company.id,
-			branchId: branchId("HO"),
-			userId: superAdminId,
-			now,
-		})
-	)
-
-	await db.insert(birFormRecords).values(
-		createBir2000DstSeedRecords({
-			companyId: company.id,
-			branchId: branchId("HO"),
-			userId: superAdminId,
-			now,
-		})
-	)
-
-	await db.insert(birFormRecords).values(
-		createBir2551QSeedRecords({
-			companyId: company.id,
-			branchId: branchId("HO"),
-			userId: superAdminId,
-			now,
-		})
-	)
+		await db.insert(birFormRecords).values(
+			createBir2000DstSeedRecords({
+				companyId: company.id,
+				branchId: branchId("HO"),
+				userId: superAdminId,
+				now,
+			})
+		)
+	}
 
 	const journalRows = await db
 		.insert(journalEntries)

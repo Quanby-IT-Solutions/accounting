@@ -18,9 +18,11 @@ import {
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import {
+	automatedBirReturnEligibility,
 	canTransitionBirStatus,
 	compute2550QSummary,
 	compute2551QSummary,
+	hasBir0605PaymentMapping,
 	type BirRecordStatus,
 } from "./bir-compliance.rules"
 
@@ -40,6 +42,7 @@ type FormOutput = V1Outputs["birForms"]["get"]
 
 type Workspace = { companyId: string; branchId: number | null; userName: string }
 type BookRow = typeof looseleafSourceDocuments.$inferSelect
+type AutomatedReturnType = "2550Q" | "2551Q"
 
 function dateOnly(value: Date) {
 	return value.toISOString().slice(0, 10)
@@ -76,6 +79,22 @@ function toVatTaxpayerClassification(value: string | null | undefined) {
 	)
 		? (value as "micro" | "small" | "medium" | "large")
 		: "small"
+}
+
+function businessTaxRegime(value: string | null | undefined) {
+	return value === "vat" || value === "non_vat" ? value : "unconfigured"
+}
+
+function returnTaxType(reportType: AutomatedReturnType) {
+	return reportType === "2550Q" ? "vatable" : "non_vat"
+}
+
+function returnLiability(report: Pick<ReportOutput, "reportType" | "summary">) {
+	return money(
+		report.reportType === "2550Q"
+			? Number(report.summary.vatPayable ?? 0)
+			: Number(report.summary.percentageTaxDue ?? 0)
+	)
 }
 
 function birTinWithBranch(company: typeof companies.$inferSelect) {
@@ -154,6 +173,7 @@ export class BirComplianceService {
 		if (input.periodStart > input.periodEnd)
 			throw new BadRequestException("Period start must not be after period end.")
 		const workspace = await this.resolveWorkspace(actorId)
+		this.assertEligibleTaxRegime(await this.getCompany(workspace.companyId), "2550Q")
 		const branchId = await this.resolveBranch(input.branchId, workspace)
 		const books = await this.loadPostedBooks(
 			workspace.companyId,
@@ -182,6 +202,8 @@ export class BirComplianceService {
 		if (input.periodStart > input.periodEnd)
 			throw new BadRequestException("Period start must not be after period end.")
 		const workspace = await this.resolveWorkspace(actorId)
+		const company = await this.getCompany(workspace.companyId)
+		this.assertEligibleTaxRegime(company, input.reportType)
 		const branchId = await this.resolveBranch(input.branchId, workspace)
 		const books = await this.loadPostedBooks(
 			workspace.companyId,
@@ -223,16 +245,7 @@ export class BirComplianceService {
 				sourceCount: books.length,
 			}
 		} else {
-			if (!input.liabilityAmount) {
-				throw new BadRequestException(
-					"A finalized liability amount is required to generate Form 0605 data."
-				)
-			}
-			summary = {
-				liabilityAmount: money(input.liabilityAmount),
-				liabilityReference: input.liabilityReference ?? null,
-				sourceCount: 0,
-			}
+			throw new BadRequestException("Unsupported automated BIR report type.")
 		}
 
 		const sourcePayload = {
@@ -311,6 +324,11 @@ export class BirComplianceService {
 
 	async setReportStatus(input: ReportStatusInput, actorId: string): Promise<ReportDetailOutput> {
 		const current = await this.getReport(input.id, actorId)
+		if (current.reportType === "0605") {
+			throw new BadRequestException(
+				"Historic 0605 report runs are read-only. Create payment forms from finalized tax returns instead."
+			)
+		}
 		if (!canTransitionBirStatus(current.status as BirRecordStatus, input.status)) {
 			throw new BadRequestException(
 				`BIR report status cannot change from ${current.status} to ${input.status}.`
@@ -421,31 +439,60 @@ export class BirComplianceService {
 
 	async saveForm(input: FormSaveInput, actorId: string): Promise<FormOutput> {
 		const workspace = await this.resolveWorkspace(actorId)
-		const branchId = await this.resolveBranch(input.branchId, workspace)
+		const company = await this.getCompany(workspace.companyId)
+		let branchId = await this.resolveBranch(input.branchId, workspace)
+		let linkedReport: ReportDetailOutput | null = null
+		let lockedLinked0605Data: Record<string, unknown> | null = null
 		if (input.reportRunId) {
 			const report = await this.getReport(input.reportRunId, actorId)
 			if (report.status === "voided")
 				throw new BadRequestException("A form cannot be linked to a voided report.")
+			if (input.formType === "0605") {
+				const payment = await this.prepareLinked0605Form(company, report)
+				if (!payment.supported) {
+					throw new BadRequestException(payment.reason ?? "Unable to prepare linked Form 0605.")
+				}
+				if (input.branchId && report.branchId && input.branchId !== report.branchId) {
+					throw new BadRequestException("The linked 0605 form must use the return's branch.")
+				}
+				linkedReport = report
+				lockedLinked0605Data = payment.formData
+				branchId = report.branchId ?? branchId
+			}
 		}
 		const now = new Date()
 		const requestedStatus = input.status ?? "draft"
+		const linkedPeriodEnd = linkedReport
+			? new Date(`${linkedReport.periodEnd}T00:00:00.000Z`)
+			: null
 		const formNumber =
-			input.formNumber?.trim() ||
-			`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
-		const company = await this.getCompany(workspace.companyId)
+			linkedReport && input.formType === "0605"
+				? `BIR-0605-${linkedReport.reportType}-${linkedReport.id}`
+				: input.formNumber?.trim() ||
+					`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
 		const values = {
 			branchId,
 			reportRunId: input.reportRunId ?? null,
 			formType: input.formType,
 			formVersion: input.formVersion ?? "current",
 			formNumber,
-			filingYear: input.filingYear,
-			periodStart: input.periodStart ? startOfDate(input.periodStart) : null,
-			periodEnd: input.periodEnd ? endOfDate(input.periodEnd) : null,
+			filingYear: linkedPeriodEnd?.getUTCFullYear() ?? input.filingYear,
+			periodStart: linkedReport
+				? startOfDate(linkedReport.periodStart)
+				: input.periodStart
+					? startOfDate(input.periodStart)
+					: null,
+			periodEnd: linkedReport
+				? endOfDate(linkedReport.periodEnd)
+				: input.periodEnd
+					? endOfDate(input.periodEnd)
+					: null,
 			taxpayerTin: company.tin,
 			taxpayerName: company.legalName,
 			status: requestedStatus,
-			formData: input.formData,
+			formData: lockedLinked0605Data
+				? { ...input.formData, ...lockedLinked0605Data }
+				: input.formData,
 			templatePath: input.templatePath,
 			outputPath: input.outputPath ?? null,
 			updatedById: actorId,
@@ -466,11 +513,34 @@ export class BirComplianceService {
 						)
 					)
 					.limit(1)
-		const existingId = input.id ?? matchingNumber?.id
+		const [matchingLinked0605] =
+			input.id || input.formType !== "0605" || !input.reportRunId
+				? []
+				: await this.db
+						.select({ id: birFormRecords.id })
+						.from(birFormRecords)
+						.where(
+							and(
+								eq(birFormRecords.companyId, workspace.companyId),
+								eq(birFormRecords.formType, "0605"),
+								eq(birFormRecords.reportRunId, input.reportRunId)
+							)
+						)
+						.limit(1)
+		const existingId = input.id ?? matchingNumber?.id ?? matchingLinked0605?.id
 		if (existingId) {
 			const current = await this.getForm(existingId, actorId)
 			if (current.status === "submitted" || current.status === "voided") {
 				throw new BadRequestException("Submitted or voided forms are immutable.")
+			}
+			if (
+				current.formType === "0605" &&
+				current.reportRunId &&
+				current.reportRunId !== input.reportRunId
+			) {
+				throw new BadRequestException(
+					"A report-linked Form 0605 must retain its original tax-return reference."
+				)
 			}
 			if (!canTransitionBirStatus(current.status as BirRecordStatus, requestedStatus)) {
 				throw new BadRequestException(
@@ -584,7 +654,7 @@ export class BirComplianceService {
 		if (!report && ["2550Q", "2551Q"].includes(input.formType)) {
 			report = await this.generateReport(
 				{
-					reportType: input.formType as "2550Q" | "2551Q",
+					reportType: input.formType as AutomatedReturnType,
 					periodStart: input.periodStart,
 					periodEnd: input.periodEnd,
 					branchId: input.branchId,
@@ -592,10 +662,13 @@ export class BirComplianceService {
 				actorId
 			)
 		}
+		if (input.formType === "2550Q" || input.formType === "2551Q") {
+			this.assertEligibleTaxRegime(company, input.formType)
+		}
 		if (!report && input.formType === "0605") {
 			return {
 				supported: false,
-				reason: "Generate and finalize a BIR liability report before prefilling Form 0605.",
+				reason: "Choose a finalized 2550Q or 2551Q return before preparing Form 0605.",
 				reportRun: null,
 				formData: this.companyPrefill(company),
 			}
@@ -609,16 +682,18 @@ export class BirComplianceService {
 				formData: this.companyPrefill(company),
 			}
 		}
-		if (!report || report.reportType !== input.formType)
-			throw new BadRequestException("The selected report type does not match the form.")
-		if (input.formType === "0605" && !new Set(["finalized", "submitted"]).has(report.status)) {
+		if (!report) throw new BadRequestException("The selected BIR report is unavailable.")
+		if (input.formType === "0605") {
+			const payment = await this.prepareLinked0605Form(company, report)
 			return {
-				supported: false,
-				reason: "Review and finalize the BIR liability report before prefilling Form 0605.",
+				supported: payment.supported,
+				reason: payment.reason,
 				reportRun: report,
-				formData: this.companyPrefill(company),
+				formData: payment.formData,
 			}
 		}
+		if (report.reportType !== input.formType)
+			throw new BadRequestException("The selected report type does not match the form.")
 		const periodEnd = new Date(`${input.periodEnd}T00:00:00.000Z`)
 		const common = this.companyPrefill(company)
 		let formData: Record<string, unknown>
@@ -684,22 +759,88 @@ export class BirComplianceService {
 				],
 			}
 		} else {
-			formData = {
-				...common,
-				tin: company.tin.replace(/\D/g, ""),
+			throw new BadRequestException("Unsupported automatic BIR form type.")
+		}
+		return { supported: true, reason: null, reportRun: report, formData }
+	}
+
+	private async prepareLinked0605Form(
+		company: typeof companies.$inferSelect,
+		report: ReportDetailOutput
+	): Promise<{ supported: boolean; reason: string | null; formData: Record<string, unknown> }> {
+		if (report.reportType !== "2550Q" && report.reportType !== "2551Q") {
+			return {
+				supported: false,
+				reason: "Form 0605 can only be linked to a 2550Q or 2551Q return.",
+				formData: this.companyPrefill(company),
+			}
+		}
+		if (!new Set(["finalized", "submitted"]).has(report.status)) {
+			return {
+				supported: false,
+				reason: "Review and finalize the selected tax return before preparing Form 0605.",
+				formData: this.companyPrefill(company),
+			}
+		}
+		const reportType = report.reportType as AutomatedReturnType
+		const [configuration] = await this.db
+			.select()
+			.from(taxConfigurations)
+			.where(
+				and(
+					eq(taxConfigurations.companyId, company.id),
+					eq(taxConfigurations.taxType, returnTaxType(reportType)),
+					eq(taxConfigurations.isActive, true)
+				)
+			)
+			.orderBy(desc(taxConfigurations.isDefault), desc(taxConfigurations.effectiveFrom))
+			.limit(1)
+		const paymentTaxTypeCode = configuration?.birPaymentTaxTypeCode ?? null
+		const paymentAtc = configuration?.birPaymentAtc ?? null
+		if (!hasBir0605PaymentMapping({ taxTypeCode: paymentTaxTypeCode, atc: paymentAtc })) {
+			return {
+				supported: false,
+				reason:
+					"Configure the verified BIR 0605 tax-type code and ATC on the active tax rule before creating this payment form.",
+				formData: this.companyPrefill(company),
+			}
+		}
+		const taxTypeCode = paymentTaxTypeCode!.trim()
+		const atc = paymentAtc!.trim()
+		const periodEnd = new Date(`${report.periodEnd}T00:00:00.000Z`)
+		return {
+			supported: true,
+			reason: null,
+			formData: {
+				...this.companyPrefill(company),
+				sourceReportReference: `BIR ${report.reportType} #${report.id}`,
+				tin: birTinWithBranch(company),
 				taxpayerName: company.legalName,
 				registeredAddress: company.businessAddress,
 				telephone: company.registeredPhone,
+				zipCode: company.zipCode,
 				rdoCode: company.rdoCode,
+				classification: "non-individual",
 				lineOfBusiness: company.businessStyle ?? company.tradeName,
-				returnPeriod: input.periodEnd,
+				returnPeriod: report.periodEnd,
 				yearEndedMonth: String(periodEnd.getUTCMonth() + 1).padStart(2, "0"),
 				yearEndedYear: String(periodEnd.getUTCFullYear()),
-				basicTax: report.summary.liabilityAmount ?? "0.00",
+				quarter: quarterFromMonth(periodEnd.getUTCMonth() + 1),
+				taxTypeCode,
+				atc,
+				basicTax: returnLiability(report),
 				fullPayment: true,
-			}
+			},
 		}
-		return { supported: true, reason: null, reportRun: report, formData }
+	}
+
+	private assertEligibleTaxRegime(
+		company: typeof companies.$inferSelect,
+		reportType: AutomatedReturnType
+	) {
+		const regime = businessTaxRegime(company.businessTaxRegime)
+		const eligibility = automatedBirReturnEligibility(regime, reportType)
+		if (!eligibility.eligible) throw new BadRequestException(eligibility.reason)
 	}
 
 	private async loadPostedBooks(
