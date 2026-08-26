@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import {
 	BirComplianceExportSchema,
+	Bir2550QPreviewSchema,
 	BirFormIdSchema,
 	BirFormPrefillSchema,
 	BirFormRecordSchema,
@@ -14,6 +15,7 @@ import {
 	GenerateBirReportSchema,
 	ListBirFormsSchema,
 	ListBirReportsSchema,
+	PreviewBir2550QSchema,
 	PrefillBirFormSchema,
 	SaveBirFormSchema,
 	SetBirFormStatusSchema,
@@ -21,6 +23,10 @@ import {
 } from "./bir-compliance.schema.js"
 
 export const birReportsContract = {
+	preview2550Q: oc
+		.route({ method: "GET", path: "/bir-reports/2550q-preview", tags: ["BIR Reports"] })
+		.input(PreviewBir2550QSchema)
+		.output(Bir2550QPreviewSchema),
 	list: oc
 		.route({ method: "GET", path: "/bir-reports", tags: ["BIR Reports"] })
 		.input(ListBirReportsSchema.optional())

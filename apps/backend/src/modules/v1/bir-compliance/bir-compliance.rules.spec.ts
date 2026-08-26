@@ -67,6 +67,39 @@ describe("BIR compliance computations", () => {
 		expect(result.outputVat).toBe("108.00")
 	})
 
+	it("does not count cash receipts or cash disbursements a second time in a VAT return", () => {
+		const result = compute2550QSummary([
+			{
+				journalKind: "sales_book",
+				taxTreatment: "vatable",
+				grossAmount: "112.00",
+				vatRate: "0.12",
+			},
+			{
+				journalKind: "cash_receipts",
+				taxTreatment: "vatable",
+				grossAmount: "112.00",
+				vatRate: "0.12",
+			},
+			{
+				journalKind: "purchases_book",
+				taxTreatment: "vatable",
+				grossAmount: "56.00",
+				vatRate: "0.12",
+			},
+			{
+				journalKind: "cash_disbursements",
+				taxTreatment: "vatable",
+				grossAmount: "56.00",
+				vatRate: "0.12",
+			},
+		])
+
+		expect(result.outputVat).toBe("12.00")
+		expect(result.inputVat).toBe("6.00")
+		expect(result.vatPayable).toBe("6.00")
+	})
+
 	it("computes percentage tax from the configured non-VAT rate", () => {
 		const result = compute2551QSummary(
 			[

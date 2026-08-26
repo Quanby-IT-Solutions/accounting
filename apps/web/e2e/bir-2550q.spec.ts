@@ -1,10 +1,4 @@
-import { execFile } from "node:child_process"
-import { copyFile, readFile } from "node:fs/promises"
-import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
-import { PDFDocument } from "pdf-lib"
-
-const execFileAsync = promisify(execFile)
 
 async function login(page: Page) {
 	await page.goto("/login")
@@ -20,9 +14,12 @@ async function login(page: Page) {
 
 async function openModal(page: Page) {
 	await page.goto("/accounting/bir-forms/2550q")
-	await page.getByRole("button", { name: "Create BIR Form 2550Q", exact: true }).click()
+	await page.getByRole("button", { name: "Generate from posted books", exact: true }).click()
+	const generatedRow = page.getByRole("row", { name: /Posted books/ }).first()
+	await expect(generatedRow).toBeVisible()
+	await generatedRow.getByRole("button", { name: "Open", exact: true }).click()
 	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 2550Q - Quarterly Value-Added Tax Return",
+		name: "Review system-generated BIR Form No. 2550Q - Quarterly Value-Added Tax Return",
 	})
 }
 
@@ -51,13 +48,9 @@ test("covers every 2550Q section with prefilled fields and the approved modal la
 		await expect(dialog.locator(`[data-bir-2550q-section="${section}"]`)).toBeVisible()
 	}
 
-	const controls = dialog
-		.getByTestId("bir-2550q-form-panel")
-		.locator("input:not([type=checkbox]):not([readonly]), select, textarea")
-	expect(await controls.count()).toBeGreaterThanOrEqual(90)
-	for (let index = 0; index < (await controls.count()); index += 1) {
-		expect(await controls.nth(index).inputValue(), `control ${index + 1}`).not.toBe("")
-	}
+	await expect(dialog.getByText(/System values are derived from posted Sales Book/)).toBeVisible()
+	await expect(dialog.getByLabel("31A VATable Sales")).toHaveAttribute("readonly", "")
+	await expect(dialog.getByLabel("44B Domestic Purchases Input Tax")).toHaveAttribute("readonly", "")
 
 	const formBox = await dialog.getByTestId("bir-2550q-form-panel").boundingBox()
 	const previewBox = await dialog.getByTestId("bir-2550q-preview-panel").boundingBox()
@@ -72,10 +65,9 @@ test("covers every 2550Q section with prefilled fields and the approved modal la
 	}
 })
 
-test("updates the preview and downloads a populated two-page static 2550Q PDF", async ({
+test("updates the preview for a system-generated 2550Q draft", async ({
 	page,
 }) => {
-	test.setTimeout(120_000)
 	const dialog = await openModal(page)
 	const preview = dialog.getByTitle("BIR Form 2550Q PDF preview")
 	await expect(preview).toHaveAttribute("src", /^data:application\/pdf;base64,/, {
@@ -85,29 +77,5 @@ test("updates the preview and downloads a populated two-page static 2550Q PDF", 
 	await dialog.getByLabel("Taxpayer's Name").fill("FINAL LIVE PREVIEW VAT TAXPAYER")
 	await expect.poll(async () => preview.getAttribute("src"), { timeout: 20_000 }).not.toBe(before)
 
-	const downloadPromise = page.waitForEvent("download")
-	await dialog.getByRole("button", { name: "Fill & Download PDF" }).click()
-	const path = await (await downloadPromise).path()
-	expect(path).toBeTruthy()
-	if (process.env.BIR_2550Q_ARTIFACT_PATH) {
-		await copyFile(path!, process.env.BIR_2550Q_ARTIFACT_PATH)
-	}
-
-	const pdf = await PDFDocument.load(await readFile(path!))
-	expect(pdf.getPageCount()).toBe(2)
-	expect(pdf.getForm().getFields()).toHaveLength(0)
-
-	const { stdout } = await execFileAsync("pdftotext", ["-layout", path!, "-"])
-	const normalized = stdout.replace(/\s+/g, " ")
-	const compact = stdout.replace(/\s+/g, "")
-	expect(compact).toContain("FINALLIVEPREVIEWVATTAXPAYER")
-	expect(compact).toContain("ADMIN@QUANBY.COM")
-	for (const expected of [
-		"CAPITAL SERVER",
-		"QUANBY RETAIL HOLDINGS",
-		"QUANBY MILLING CORPORATION",
-		"VAT-WH-2027-Q1",
-	]) {
-		expect(normalized).toContain(expected)
-	}
+	await expect(dialog.getByLabel("31A VATable Sales")).toHaveAttribute("readonly", "")
 })

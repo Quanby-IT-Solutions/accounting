@@ -14,18 +14,21 @@ export function useBirFormWorkspace(formType: string) {
 	const prefillMutation = usePrefillBirFormMutation()
 
 	async function persistDraft(input: {
+		id?: number
+		reportRunId?: number
 		formNumber: string
 		filingYear: number
 		formData: Record<string, unknown>
 		periodStart?: string
 		periodEnd?: string
 		templatePath: string
+		status?: "draft" | "generated"
 	}) {
 		try {
 			return await saveMutation.mutateAsync({
 				formType,
 				formVersion: "current",
-				status: "draft",
+				status: input.status ?? "draft",
 				...input,
 			})
 		} catch (error) {

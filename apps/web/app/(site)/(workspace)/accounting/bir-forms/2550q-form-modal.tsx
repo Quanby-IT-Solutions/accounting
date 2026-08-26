@@ -40,6 +40,7 @@ import { BIR_2550Q_TEMPLATE_URL } from "./2550q-pdf"
 type Props = {
 	open: boolean
 	editing: boolean
+	sourceGenerated: boolean
 	form: Bir2550QFormData
 	onFormChange: (form: Bir2550QFormData) => void
 	onOpenChange: (open: boolean) => void
@@ -49,6 +50,17 @@ type Props = {
 	previewSource: string
 	previewError: string | null
 }
+
+const SYSTEM_CALCULATED_AMOUNT_FIELDS = new Set<string>([
+	"vatableSales",
+	"vatableOutputTax",
+	"zeroRatedSales",
+	"exemptSales",
+	"domesticPurchases",
+	"domesticPurchasesInputTax",
+	"domesticPurchasesNoInputTax",
+	"vatExemptImportations",
+])
 
 function Control({
 	id,
@@ -146,6 +158,7 @@ function fieldLabel(value: string) {
 export function Bir2550QFormModal({
 	open,
 	editing,
+	sourceGenerated,
 	form,
 	onFormChange,
 	onOpenChange,
@@ -253,6 +266,7 @@ export function Bir2550QFormModal({
 				label={label}
 				value={form[key]}
 				onChange={value => setField(key, normalizeAmount(value))}
+				readOnly={sourceGenerated && SYSTEM_CALCULATED_AMOUNT_FIELDS.has(key)}
 			/>
 		)
 	}
@@ -270,14 +284,15 @@ export function Bir2550QFormModal({
 						: "flex h-[92vh] max-h-[92vh] w-[96vw] max-w-[96vw] flex-col p-0 sm:max-w-[96vw]"
 				}
 			>
-				<DialogHeader className="border-b px-6 py-4">
-					<DialogTitle>
-						{editing ? "Edit" : "Create"} BIR Form No. 2550Q - Quarterly Value-Added Tax Return
-					</DialogTitle>
-					<DialogDescription>
-						Every page 1 field, VAT computation item, and page 2 schedule updates on the fixed April
-						2024 template.
-					</DialogDescription>
+			<DialogHeader className="border-b px-6 py-4">
+				<DialogTitle>
+					{sourceGenerated ? "Review system-generated" : editing ? "Edit" : "Create"} BIR Form No. 2550Q - Quarterly Value-Added Tax Return
+				</DialogTitle>
+				<DialogDescription>
+					{sourceGenerated
+						? "Sales and purchase VAT fields are locked to the posted-book snapshot. Filing details and permitted adjustments remain reviewable."
+						: "Every page 1 field, VAT computation item, and page 2 schedule updates on the fixed April 2024 template."}
+				</DialogDescription>
 				</DialogHeader>
 
 				<div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 xl:grid-cols-[2fr_3fr]">
@@ -287,6 +302,12 @@ export function Bir2550QFormModal({
 							<CardDescription>
 								Prefilled quarterly VAT return data follows the printed form order.
 							</CardDescription>
+							{sourceGenerated ? (
+								<div className="mt-3 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
+									System values are derived from posted Sales Book and Purchases Book records. Use
+									“Generate from posted books” to refresh them before review.
+								</div>
+							) : null}
 						</CardHeader>
 						<CardContent className="space-y-6">
 							<Section title="Return Details">

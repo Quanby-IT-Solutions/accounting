@@ -11,6 +11,13 @@ import { BirComplianceService } from "./bir-compliance.service"
 export class BirComplianceController {
 	constructor(private readonly service: BirComplianceService) {}
 
+	@Implement(v1.birReports.preview2550Q)
+	async preview2550Q(@Session() session: UserSession) {
+		return implement(v1.birReports.preview2550Q).handler(({ input }) =>
+			this.service.preview2550Q(input, session.user.id)
+		)
+	}
+
 	@Implement(v1.birReports.list)
 	async listReports(@Session() session: UserSession) {
 		return implement(v1.birReports.list).handler(({ input }) =>

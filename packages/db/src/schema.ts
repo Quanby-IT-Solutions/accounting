@@ -2568,6 +2568,12 @@ export const looseleafSourceDocuments = createTable(
 			t.journalKind,
 			t.documentDate
 		),
+		index("looseleaf_source_documents_vat_report_idx").on(
+			t.companyId,
+			t.postingStatus,
+			t.journalKind,
+			t.documentDate
+		),
 		index("looseleaf_source_documents_type_date_idx").on(t.documentType, t.documentDate),
 	]
 )

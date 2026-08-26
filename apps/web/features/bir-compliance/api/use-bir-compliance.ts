@@ -8,6 +8,16 @@ import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 export type BirReport = V1Outputs["birReports"]["list"][number]
 export type BirReportDetail = V1Outputs["birReports"]["get"]
 export type BirFormRecord = V1Outputs["birForms"]["list"][number]
+export type Bir2550QPreview = V1Outputs["birReports"]["preview2550Q"]
+
+export function use2550QPreviewQuery(
+	input: V1Inputs["birReports"]["preview2550Q"],
+	enabled = true
+) {
+	return useQuery(
+		orpc.birReports.preview2550Q.queryOptions({ input, enabled, staleTime: 15_000 })
+	)
+}
 
 export function useBirReportsQuery(input?: V1Inputs["birReports"]["list"], enabled = true) {
 	return useQuery(

@@ -24,11 +24,12 @@ import {
 } from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
+import { use2550QPreviewQuery } from "@/features/bir-compliance/api/use-bir-compliance"
 
 import { Bir2550QFormModal } from "./2550q-form-modal"
 import {
 	calculateBir2550Q,
-	createBlankBir2550QForm,
+	createSystemGeneratedBir2550QForm,
 	formatMoney,
 	quarterLabel,
 	validateBir2550QForm,
@@ -41,29 +42,119 @@ import {
 	pdf2550QDataUrlFromBytes,
 } from "./2550q-pdf"
 
-type Record = {
-	id: string
+type VatReturnStatus = "draft" | "generated" | "reviewed" | "finalized" | "submitted" | "voided"
+
+type VatReturnRecord = {
+	id: number
 	formNo: string
 	data: Bir2550QFormData
-	status: "Draft" | "Ready for Filing"
+	status: VatReturnStatus
+	reportRunId: number | null
+}
+
+type ReturnPeriod = {
+	key: string
+	year: number
+	quarter: 1 | 2 | 3 | 4
+	periodFrom: string
+	periodTo: string
+	label: string
+}
+
+const FORM_STATUS_LABELS: Record<VatReturnStatus, string> = {
+	draft: "Draft",
+	generated: "Generated",
+	reviewed: "Reviewed",
+	finalized: "Finalized",
+	submitted: "Filed",
+	voided: "Voided",
+}
+
+function currentManilaYearAndMonth() {
+	const parts = new Intl.DateTimeFormat("en-US", {
+		timeZone: "Asia/Manila",
+		year: "numeric",
+		month: "numeric",
+	}).formatToParts(new Date())
+	return {
+		year: Number(parts.find(part => part.type === "year")?.value),
+		month: Number(parts.find(part => part.type === "month")?.value),
+	}
+}
+
+function buildReturnPeriod(year: number, quarter: 1 | 2 | 3 | 4): ReturnPeriod {
+	const startMonth = (quarter - 1) * 3 + 1
+	const endMonth = startMonth + 2
+	const monthName = new Intl.DateTimeFormat("en-PH", { month: "short", timeZone: "Asia/Manila" })
+	const start = new Date(Date.UTC(year, startMonth - 1, 1))
+	const end = new Date(Date.UTC(year, endMonth, 0))
+	return {
+		key: `${year}-Q${quarter}`,
+		year,
+		quarter,
+		periodFrom: `${year}-${String(startMonth).padStart(2, "0")}-01`,
+		periodTo: `${year}-${String(endMonth).padStart(2, "0")}-${String(end.getUTCDate()).padStart(2, "0")}`,
+		label: `${year} · Q${quarter} (${monthName.format(start)} 1–${monthName.format(end)} ${end.getUTCDate()})`,
+	}
+}
+
+function getReturnPeriods() {
+	const { year, month } = currentManilaYearAndMonth()
+	let cursorYear = year
+	let cursorQuarter = Math.floor((month - 1) / 3) + 1
+	const periods: ReturnPeriod[] = []
+	for (let index = 0; index < 8; index += 1) {
+		periods.push(buildReturnPeriod(cursorYear, cursorQuarter as 1 | 2 | 3 | 4))
+		cursorQuarter -= 1
+		if (cursorQuarter === 0) {
+			cursorQuarter = 4
+			cursorYear -= 1
+		}
+	}
+	return periods
+}
+
+function defaultReturnPeriodKey(periods: ReturnPeriod[]) {
+	const { year, month } = currentManilaYearAndMonth()
+	const currentQuarter = Math.floor((month - 1) / 3) + 1
+	const completedQuarter = currentQuarter === 1 ? 4 : currentQuarter - 1
+	const completedYear = currentQuarter === 1 ? year - 1 : year
+	return periods.find(period => period.year === completedYear && period.quarter === completedQuarter)?.key ?? periods[0]!.key
+}
+
+function asBir2550QFormData(value: Record<string, unknown>) {
+	const blank = createSystemGeneratedBir2550QForm()
+	return {
+		...blank,
+		...value,
+		individualSignatory: {
+			...blank.individualSignatory,
+			...(value.individualSignatory as Partial<Bir2550QFormData["individualSignatory"]> | undefined),
+		},
+		nonIndividualSignatory: {
+			...blank.nonIndividualSignatory,
+			...(value.nonIndividualSignatory as Partial<Bir2550QFormData["nonIndividualSignatory"]> | undefined),
+		},
+	} as Bir2550QFormData
 }
 
 export function Bir2550QWorkspace() {
 	const meta = getBirFormCatalogEntry("2550q")
-	const { persistDraft, prefillMutation, persistedRecords } = useBirFormWorkspace("2550Q")
-	const [form, setForm] = useState(() => createBlankBir2550QForm())
-	const [records, setRecords] = useState<Record[]>([
-		{
-			id: "bir-2550q-2027-q1-0001",
-			formNo: "BIR-2550Q-2027-Q1-0001",
-			data: createBlankBir2550QForm(),
-			status: "Draft",
-		},
-	])
+	const { persistDraft, prefillMutation, persistedRecords, recordsQuery } = useBirFormWorkspace("2550Q")
+	const returnPeriods = getReturnPeriods()
+	const [returnPeriodKey, setReturnPeriodKey] = useState(() => defaultReturnPeriodKey(returnPeriods))
+	const selectedPeriod =
+		returnPeriods.find(period => period.key === returnPeriodKey) ?? returnPeriods[0]!
+	const vatPreviewQuery = use2550QPreviewQuery({
+		periodStart: selectedPeriod.periodFrom,
+		periodEnd: selectedPeriod.periodTo,
+	})
+	const [form, setForm] = useState(() => createSystemGeneratedBir2550QForm())
 	const [search, setSearch] = useState("")
-	const [status, setStatus] = useState<"all" | Record["status"]>("all")
+	const [status, setStatus] = useState<"all" | VatReturnStatus>("all")
 	const [open, setOpen] = useState(false)
-	const [editingId, setEditingId] = useState<string | null>(null)
+	const [editingId, setEditingId] = useState<number | null>(null)
+	const [autoGenerating, setAutoGenerating] = useState(false)
 	const [generating, setGenerating] = useState(false)
 	const [template, setTemplate] = useState<ArrayBuffer | null>(null)
 	const [preview, setPreview] = useState(BIR_2550Q_TEMPLATE_URL)
@@ -109,59 +200,99 @@ export function Bir2550QWorkspace() {
 		}
 	}, [form, open, template])
 
-	function createForm() {
-		const blank = createBlankBir2550QForm()
-		setForm(blank)
-		setEditingId(null)
-		setPreview(BIR_2550Q_TEMPLATE_URL)
-		setOpen(true)
-		void prefillMutation
-			.mutateAsync({ formType: "2550Q", periodStart: blank.periodFrom, periodEnd: blank.periodTo })
-			.then(result => {
-				if (result.supported) setForm(current => ({ ...current, ...result.formData }))
-			})
-			.catch(() => undefined)
-	}
+	const records: VatReturnRecord[] = persistedRecords.map(record => ({
+		id: record.id,
+		formNo: record.formNumber,
+		data: asBir2550QFormData(record.formData),
+		status: record.status as VatReturnStatus,
+		reportRunId: record.reportRunId,
+	}))
+	const currentRecord = editingId ? records.find(record => record.id === editingId) : undefined
 
-	function editForm(record: Record) {
+	function editForm(record: VatReturnRecord) {
 		setForm(structuredClone(record.data))
 		setEditingId(record.id)
 		setPreview(BIR_2550Q_TEMPLATE_URL)
 		setOpen(true)
 	}
 
-	function save() {
+	async function generateFromPostedBooks() {
+		setAutoGenerating(true)
+		try {
+			const prefill = await prefillMutation.mutateAsync({
+				formType: "2550Q",
+				periodStart: selectedPeriod.periodFrom,
+				periodEnd: selectedPeriod.periodTo,
+			})
+			if (!prefill.supported || !prefill.reportRun) {
+				throw new Error(prefill.reason ?? "Unable to prepare the VAT return from posted books.")
+			}
+			if (vatPreviewQuery.data && vatPreviewQuery.data.sourceCount === 0) {
+				toast.error("There are no posted Sales Book or Purchases Book records in this return period.")
+				return
+			}
+
+			const existing = records.find(
+				record =>
+					record.data.periodFrom === selectedPeriod.periodFrom &&
+					record.data.periodTo === selectedPeriod.periodTo
+			)
+			if (existing && ["finalized", "submitted", "voided"].includes(existing.status)) {
+				throw new Error(
+					`The ${FORM_STATUS_LABELS[existing.status].toLowerCase()} return for this quarter is immutable. Create an amended return through the filing workflow instead.`
+				)
+			}
+
+			const data = asBir2550QFormData(prefill.formData)
+			const saved = await persistDraft({
+				id: existing?.id,
+				reportRunId: prefill.reportRun.id,
+				formNumber: existing?.formNo ?? `BIR-2550Q-${selectedPeriod.year}-Q${selectedPeriod.quarter}`,
+				filingYear: selectedPeriod.year,
+				periodStart: selectedPeriod.periodFrom,
+				periodEnd: selectedPeriod.periodTo,
+				formData: data as unknown as Record<string, unknown>,
+				templatePath: BIR_2550Q_TEMPLATE_URL,
+				status: "generated",
+			})
+			if (!saved) return
+			setForm(data)
+			setEditingId(saved.id)
+			toast.success(
+				`Generated 2550Q draft from ${prefill.reportRun.summary.sourceCount ?? vatPreviewQuery.data?.sourceCount ?? 0} posted source records.`
+			)
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Unable to generate the 2550Q draft.")
+		} finally {
+			setAutoGenerating(false)
+		}
+	}
+
+	async function save() {
 		if (Object.keys(validateBir2550QForm(form)).length) {
 			toast.error("Correct the highlighted 2550Q fields before saving.")
 			return
 		}
+		if (currentRecord && !["draft", "generated"].includes(currentRecord.status)) {
+			toast.error("Only draft or generated 2550Q returns can be changed in this workspace.")
+			return
+		}
 		const data = structuredClone(form)
 		const quarter = ["first", "second", "third", "fourth"].indexOf(form.quarter) + 1
-		const formNo = editingId
-			? (records.find(record => record.id === editingId)?.formNo ?? editingId.toUpperCase())
-			: `BIR-2550Q-${form.yearEndedYear}-Q${quarter}-${String(records.length + 1).padStart(4, "0")}`
-		if (editingId) {
-			setRecords(current =>
-				current.map(record =>
-					record.id === editingId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			toast.success("BIR Form 2550Q draft updated.")
-		} else {
-			setRecords(current => [
-				...current,
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-			])
-			toast.success("BIR Form 2550Q draft saved.")
-		}
-		void persistDraft({
+		const formNo = currentRecord?.formNo ?? `BIR-2550Q-${form.yearEndedYear}-Q${quarter}`
+		const saved = await persistDraft({
+			id: currentRecord?.id,
+			reportRunId: currentRecord?.reportRunId ?? undefined,
 			formNumber: formNo,
 			filingYear: Number(form.yearEndedYear),
 			periodStart: form.periodFrom,
 			periodEnd: form.periodTo,
 			formData: data as unknown as { [key: string]: unknown },
 			templatePath: BIR_2550Q_TEMPLATE_URL,
+			status: currentRecord?.status === "generated" ? "generated" : "draft",
 		})
+		if (!saved) return
+		toast.success("BIR Form 2550Q draft updated.")
 		setOpen(false)
 	}
 
@@ -196,7 +327,10 @@ export function Bir2550QWorkspace() {
 			!needle || `${record.formNo} ${JSON.stringify(record.data)}`.toLowerCase().includes(needle)
 		)
 	})
-	const ready = records.filter(record => record.status === "Ready for Filing").length
+	const generatedCount = records.filter(record => record.status === "generated").length
+	const reviewCount = records.filter(record => ["reviewed", "finalized"].includes(record.status)).length
+	const filedCount = records.filter(record => record.status === "submitted").length
+	const sourceSummary = vatPreviewQuery.data?.summary
 
 	return (
 		<PsmsModulePage
@@ -210,11 +344,10 @@ export function Bir2550QWorkspace() {
 			]}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge>2-page PDF template</Badge>
+					<Badge>Posted-books calculation</Badge>
 					<Badge variant="outline">{records.length} records</Badge>
-					<Badge variant="outline">{persistedRecords.length} persisted</Badge>
-					<Button type="button" onClick={createForm}>
-						Create BIR Form 2550Q
+					<Button type="button" onClick={generateFromPostedBooks} disabled={autoGenerating || vatPreviewQuery.isLoading}>
+						{autoGenerating ? "Generating 2550Q…" : "Generate from posted books"}
 					</Button>
 				</div>
 			}
@@ -222,16 +355,52 @@ export function Bir2550QWorkspace() {
 			<div className="space-y-4">
 				<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
 					{[
-						["Total Records", records.length],
-						["Ready for Filing", ready],
-						["Drafts", records.length - ready],
-						["Template Revision", meta.revision],
+						["Output VAT · Sales", sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.outputVat))}` : "Loading…"],
+						["Input VAT · Purchases", sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.inputVat))}` : "Loading…"],
+						["Net VAT Payable", sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.vatPayable))}` : "Loading…"],
+						["Posted source records", vatPreviewQuery.data?.sourceCount ?? "—"],
 					].map(([label, value]) => (
 						<div key={label} className="bg-card rounded-lg border p-4">
 							<div className="text-muted-foreground text-xs font-medium">{label}</div>
 							<div className="mt-1 text-xl font-semibold">{value}</div>
 						</div>
 					))}
+				</div>
+
+				<div className="overflow-hidden rounded-lg border border-sky-200 bg-sky-50/50">
+					<div className="border-b border-sky-100 bg-sky-100/70 px-4 py-3">
+						<p className="text-sm font-semibold text-slate-900">System VAT source register</p>
+						<p className="mt-1 text-xs text-slate-600">
+							Output VAT comes from posted Sales Book documents. Creditable input VAT comes from posted Purchases Book documents. Cash collections and disbursements are excluded to prevent double counting.
+						</p>
+					</div>
+					<div className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_240px_180px]">
+						<div className="space-y-1.5">
+							<Label>Return period</Label>
+							<Select value={selectedPeriod.key} onValueChange={setReturnPeriodKey}>
+								<SelectTrigger aria-label="2550Q return period">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{returnPeriods.map(period => (
+										<SelectItem key={period.key} value={period.key}>{period.label}</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="space-y-1.5">
+							<Label>Sales / output VAT</Label>
+							<div className="rounded-md border bg-background px-3 py-2 text-sm font-semibold tabular-nums">
+								{sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.outputVat))}` : "Loading…"}
+							</div>
+						</div>
+						<div className="space-y-1.5">
+							<Label>Purchases / input VAT</Label>
+							<div className="rounded-md border bg-background px-3 py-2 text-sm font-semibold tabular-nums">
+								{sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.inputVat))}` : "Loading…"}
+							</div>
+						</div>
+					</div>
 				</div>
 
 				<div className="bg-card rounded-lg border p-4">
@@ -254,8 +423,9 @@ export function Bir2550QWorkspace() {
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="all">All statuses</SelectItem>
-									<SelectItem value="Draft">Draft</SelectItem>
-									<SelectItem value="Ready for Filing">Ready for Filing</SelectItem>
+									{(Object.keys(FORM_STATUS_LABELS) as VatReturnStatus[]).map(value => (
+										<SelectItem key={value} value={value}>{FORM_STATUS_LABELS[value]}</SelectItem>
+									))}
 								</SelectContent>
 							</Select>
 						</div>
@@ -266,7 +436,7 @@ export function Bir2550QWorkspace() {
 					<CardHeader className="border-b">
 						<CardTitle>BIR Form No. 2550Q - Quarterly VAT Return Records</CardTitle>
 						<CardDescription>
-							Quarterly VAT returns, tax computations, credits, and supporting schedules.
+							Generated records preserve their Sales Book and Purchases Book VAT snapshot for review before filing.
 						</CardDescription>
 					</CardHeader>
 					<CardContent className="p-0">
@@ -279,6 +449,7 @@ export function Bir2550QWorkspace() {
 											"Taxpayer",
 											"TIN",
 											"Quarter",
+											"Source",
 											"Net VAT",
 											"Amount Payable",
 											"Status",
@@ -297,8 +468,11 @@ export function Bir2550QWorkspace() {
 											<tr key={record.id} className="border-b last:border-b-0">
 												<td className="px-4 py-3 font-medium">{record.formNo}</td>
 												<td className="px-4 py-3">{record.data.taxpayerName}</td>
-												<td className="px-4 py-3 tabular-nums">{record.data.taxpayerTin}</td>
-												<td className="px-4 py-3">{quarterLabel(record.data.quarter)}</td>
+											<td className="px-4 py-3 tabular-nums">{record.data.taxpayerTin}</td>
+											<td className="px-4 py-3">{quarterLabel(record.data.quarter)}</td>
+											<td className="px-4 py-3 text-muted-foreground">
+												{record.reportRunId ? "Posted books" : "Legacy record"}
+											</td>
 												<td className="px-4 py-3 text-right tabular-nums">
 													{formatMoney(calculated.netVatPayable)}
 												</td>
@@ -307,9 +481,9 @@ export function Bir2550QWorkspace() {
 												</td>
 												<td className="px-4 py-3">
 													<Badge
-														variant={record.status === "Ready for Filing" ? "default" : "outline"}
+														variant={record.status === "finalized" || record.status === "submitted" ? "default" : "outline"}
 													>
-														{record.status}
+														{FORM_STATUS_LABELS[record.status]}
 													</Badge>
 												</td>
 												<td className="px-4 py-3">
@@ -320,6 +494,13 @@ export function Bir2550QWorkspace() {
 											</tr>
 										)
 									})}
+									{!recordsQuery.isLoading && filtered.length === 0 ? (
+										<tr>
+											<td className="text-muted-foreground px-4 py-8 text-center" colSpan={9}>
+												No generated 2550Q records match the current filters.
+											</td>
+										</tr>
+									) : null}
 								</tbody>
 							</table>
 						</div>
@@ -330,6 +511,7 @@ export function Bir2550QWorkspace() {
 			<Bir2550QFormModal
 				open={open}
 				editing={Boolean(editingId)}
+				sourceGenerated={Boolean(currentRecord?.reportRunId)}
 				form={form}
 				onFormChange={setForm}
 				onOpenChange={setOpen}

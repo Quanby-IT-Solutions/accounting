@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
 import { createHash } from "node:crypto"
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -26,6 +26,7 @@ import {
 
 type ReportListInput = NonNullable<V1Inputs["birReports"]["list"]>
 type ReportGenerateInput = V1Inputs["birReports"]["generate"]
+type Preview2550QInput = V1Inputs["birReports"]["preview2550Q"]
 type ReportStatusInput = V1Inputs["birReports"]["setStatus"]
 type ReportExportInput = V1Inputs["birReports"]["export"]
 type ReportOutput = V1Outputs["birReports"]["list"][number]
@@ -129,6 +130,43 @@ export class BirComplianceService {
 				snapshot: line.snapshot,
 				createdAt: line.createdAt.toISOString(),
 			})),
+		}
+	}
+
+	/**
+	 * A read-only, live calculation for the 2550Q workspace. It intentionally
+	 * reads only the posted Sales Book and Purchases Book rows, so collections
+	 * and disbursements cannot double-count the VAT already recognised by their
+	 * source invoice.
+	 */
+	async preview2550Q(
+		input: Preview2550QInput,
+		actorId: string
+	): Promise<V1Outputs["birReports"]["preview2550Q"]> {
+		if (input.periodStart > input.periodEnd)
+			throw new BadRequestException("Period start must not be after period end.")
+		const workspace = await this.resolveWorkspace(actorId)
+		const branchId = await this.resolveBranch(input.branchId, workspace)
+		const books = await this.loadPostedBooks(
+			workspace.companyId,
+			branchId,
+			input.periodStart,
+			input.periodEnd
+		)
+		const summary = compute2550QSummary(
+			books.map(row => ({
+				journalKind: row.journalKind,
+				taxTreatment: row.taxTreatment,
+				grossAmount: row.grossAmount,
+				vatRate: row.vatRate,
+			}))
+		)
+
+		return {
+			periodStart: input.periodStart,
+			periodEnd: input.periodEnd,
+			sourceCount: books.length,
+			summary,
 		}
 	}
 
@@ -577,6 +615,10 @@ export class BirComplianceService {
 		const common = this.companyPrefill(company)
 		let formData: Record<string, unknown>
 		if (input.formType === "2550Q") {
+			const purchasesWithoutInputVat = money(
+				Number(report.summary.zeroRatedPurchases ?? 0) +
+					Number(report.summary.exemptPurchases ?? 0)
+			)
 			formData = {
 				...common,
 				taxpayerTin: birTinWithBranch(company),
@@ -596,8 +638,11 @@ export class BirComplianceService {
 				exemptSales: report.summary.exemptSales ?? "0.00",
 				domesticPurchases: report.summary.vatablePurchases ?? "0.00",
 				domesticPurchasesInputTax: report.summary.inputVat ?? "0.00",
-				domesticPurchasesNoInputTax: report.summary.zeroRatedPurchases ?? "0.00",
-				vatExemptImportations: report.summary.exemptPurchases ?? "0.00",
+				// The source books currently do not distinguish local non-creditable
+				// purchases from exempt importations. Keep all no-input purchase
+				// movement on line 48 until an importation source classification exists.
+				domesticPurchasesNoInputTax: purchasesWithoutInputVat,
+				vatExemptImportations: "0.00",
 			}
 		} else if (input.formType === "2551Q") {
 			formData = {
@@ -652,6 +697,7 @@ export class BirComplianceService {
 				and(
 					eq(looseleafSourceDocuments.companyId, companyId),
 					eq(looseleafSourceDocuments.postingStatus, "posted"),
+					inArray(looseleafSourceDocuments.journalKind, ["sales_book", "purchases_book"]),
 					gte(looseleafSourceDocuments.documentDate, startOfDate(periodStart)),
 					lte(looseleafSourceDocuments.documentDate, endOfDate(periodEnd)),
 					branchId ? eq(looseleafSourceDocuments.branchId, branchId) : undefined

@@ -63,6 +63,30 @@ export const GenerateBirReportSchema = z.object({
 	liabilityReference: z.string().trim().max(120).optional(),
 })
 
+export const PreviewBir2550QSchema = z.object({
+	periodStart: DateSchema,
+	periodEnd: DateSchema,
+	branchId: z.number().int().positive().optional(),
+})
+
+export const Bir2550QPreviewSchema = z.object({
+	periodStart: DateSchema,
+	periodEnd: DateSchema,
+	sourceCount: z.number().int().nonnegative(),
+	summary: z.object({
+		vatableSales: z.string(),
+		exemptSales: z.string(),
+		zeroRatedSales: z.string(),
+		outputVat: z.string(),
+		vatablePurchases: z.string(),
+		exemptPurchases: z.string(),
+		zeroRatedPurchases: z.string(),
+		inputVat: z.string(),
+		vatAdjustments: z.string(),
+		vatPayable: z.string(),
+	}),
+})
+
 export const BirReportIdSchema = z.object({ id: z.coerce.number().int().positive() })
 export const SetBirReportStatusSchema = z.object({
 	id: z.number().int().positive(),

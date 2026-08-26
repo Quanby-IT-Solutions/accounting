@@ -415,6 +415,107 @@ export function createBlankBir2550QForm(): Bir2550QFormData {
 	}
 }
 
+/**
+ * Starts a system-generated return without copying the demonstration amounts
+ * used by the fully editable PDF workspace. Source-book values are added by
+ * the 2550Q prefill endpoint; the remaining filing-only fields stay blank or
+ * zero until the finance team provides them during review.
+ */
+export function createSystemGeneratedBir2550QForm(): Bir2550QFormData {
+	const sample = createBlankBir2550QForm()
+	return {
+		...sample,
+		amendedReturn: "no",
+		shortPeriodReturn: "no",
+		taxpayerTin: "",
+		rdoCode: "",
+		taxpayerName: "",
+		registeredAddress: "",
+		zipCode: "",
+		contactNumber: "",
+		emailAddress: "",
+		taxRelief: "no",
+		taxReliefDetails: "",
+		vatPaidPreviously: "0.00",
+		otherCreditsDescription: "",
+		otherCreditsAmount: "0.00",
+		surcharge: "0.00",
+		interest: "0.00",
+		compromise: "0.00",
+		individualSignatory: { name: "", title: "", tin: "" },
+		nonIndividualSignatory: { name: "", title: "", tin: "" },
+		taxAgentAccreditationNo: "",
+		accreditationDateIssued: "",
+		accreditationDateExpiry: "",
+		paymentRows: sample.paymentRows.map(() => ({
+			particulars: "",
+			draweeBank: "",
+			number: "",
+			date: "",
+			amount: "0.00",
+		})),
+		machineValidationDetails: "",
+		receivingOfficeDetails: "",
+		vatableSales: "0.00",
+		vatableOutputTax: "0.00",
+		zeroRatedSales: "0.00",
+		exemptSales: "0.00",
+		outputVatUncollected: "0.00",
+		outputVatRecovered: "0.00",
+		inputTaxCarriedOver: "0.00",
+		inputTaxDeferredPrevious: "0.00",
+		transitionalInputTax: "0.00",
+		presumptiveInputTax: "0.00",
+		otherPreviousInputDescription: "",
+		otherPreviousInputTax: "0.00",
+		domesticPurchases: "0.00",
+		domesticPurchasesInputTax: "0.00",
+		nonResidentServices: "0.00",
+		nonResidentServicesInputTax: "0.00",
+		importations: "0.00",
+		importationsInputTax: "0.00",
+		otherCurrentDescription: "",
+		otherCurrentPurchases: "0.00",
+		otherCurrentInputTax: "0.00",
+		domesticPurchasesNoInputTax: "0.00",
+		vatExemptImportations: "0.00",
+		capitalGoodsDeferredCurrent: "0.00",
+		vatRefundClaimed: "0.00",
+		inputVatUnpaidPayables: "0.00",
+		otherInputDeductionDescription: "",
+		otherInputDeduction: "0.00",
+		settledUnpaidInputVat: "0.00",
+		capitalGoodRows: sample.capitalGoodRows.map(() => ({
+			date: "",
+			sourceCode: "",
+			description: "",
+			purchaseAmount: "0.00",
+			previousInputTaxBalance: "0.00",
+			estimatedLife: "",
+			remainingLife: "",
+			allowableInputTax: "0.00",
+			nextPeriodBalance: "0.00",
+		})),
+		exemptDirectInputTax: "0.00",
+		exemptSalesForAllocation: "0.00",
+		totalSalesForAllocation: "0.00",
+		commonInputTax: "0.00",
+		withholdingRows: sample.withholdingRows.map(() => ({
+			periodCovered: "",
+			agentName: "",
+			incomePayment: "0.00",
+			taxWithheld: "0.00",
+		})),
+		advanceVatRows: sample.advanceVatRows.map(() => ({
+			periodCovered: "",
+			millerName: "",
+			taxpayerName: "",
+			officialReceiptNumber: "",
+			amountPaid: "0.00",
+		})),
+	}
+}
+
 export function validateBir2550QForm(data: Bir2550QFormData) {
 	const errors: Record<string, string> = {}
 	if (!data.periodFrom || !data.periodTo) errors.returnPeriod = "Return period is required."
