@@ -26,8 +26,10 @@ import {
 
 function currentMonth() {
 	const now = new Date()
-	const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10)
-	const end = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10)
+	const toDateInput = (date: Date) =>
+		`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+	const start = toDateInput(new Date(now.getFullYear(), now.getMonth(), 1))
+	const end = toDateInput(new Date(now.getFullYear(), now.getMonth() + 1, 0))
 	return { start, end }
 }
 

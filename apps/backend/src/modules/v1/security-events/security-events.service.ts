@@ -209,7 +209,7 @@ export class SecurityEventsService {
 			})
 		}
 
-		await this.notificationsService.publish({
+		await this.notificationsService.publishSystem({
 			title: "Dormant accounts flagged",
 			message: `${dormantUsers.length} dormant account(s) were automatically flagged and suspended for review.`,
 			audience: "super_administrator",

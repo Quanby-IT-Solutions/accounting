@@ -11,18 +11,8 @@ export function useNotificationsQuery(role?: NotificationRole) {
 	return useQuery(
 		orpc.notifications.list.queryOptions({
 			input: role ? { role } : {},
-		}),
-	)
-}
-
-export function usePublishNotificationMutation() {
-	const queryClient = useQueryClient()
-	return useMutation(
-		orpc.notifications.publish.mutationOptions({
-			onSuccess: () => {
-				void queryClient.invalidateQueries({ queryKey: orpc.notifications.key() })
-			},
-		}),
+			refetchInterval: 10_000,
+		})
 	)
 }
 
@@ -33,7 +23,7 @@ export function useMarkNotificationReadMutation() {
 			onSuccess: () => {
 				void queryClient.invalidateQueries({ queryKey: orpc.notifications.key() })
 			},
-		}),
+		})
 	)
 }
 
@@ -44,6 +34,6 @@ export function useMarkAllNotificationsReadMutation() {
 			onSuccess: () => {
 				void queryClient.invalidateQueries({ queryKey: orpc.notifications.key() })
 			},
-		}),
+		})
 	)
 }

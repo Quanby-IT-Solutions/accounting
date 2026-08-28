@@ -27,6 +27,11 @@ export class SystemNotificationsPageController {
 	@Put()
 	upsertCollection(@Body() body: UpsertPageStateBody) {
 		if (!body || !("payload" in body)) throw new BadRequestException("Missing payload.")
+		if ((body.collectionKey ?? "rows") === "items") {
+			throw new BadRequestException(
+				"Notifications are generated automatically from system activity."
+			)
+		}
 		return this.service.upsertCollection({
 			collectionKey: body.collectionKey,
 			payload: body.payload,
@@ -38,6 +43,11 @@ export class SystemNotificationsPageController {
 
 	@Delete()
 	deleteCollection(@Body() body?: Omit<UpsertPageStateBody, "payload">) {
+		if ((body?.collectionKey ?? "rows") === "items") {
+			throw new BadRequestException(
+				"Notifications are generated automatically from system activity."
+			)
+		}
 		return this.service.deleteCollection({
 			collectionKey: body?.collectionKey,
 			action: body?.action,

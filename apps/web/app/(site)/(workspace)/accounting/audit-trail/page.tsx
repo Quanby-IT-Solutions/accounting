@@ -342,7 +342,7 @@ export default function AuditTrailPage() {
 						<TableBody>
 							{events.map(event => (
 								<TableRow key={event.id}>
-									<TableCell className="whitespace-nowrap text-xs">
+									<TableCell className="text-xs whitespace-nowrap">
 										{formatDate(event.createdAt)}
 									</TableCell>
 									<TableCell>
@@ -379,9 +379,9 @@ export default function AuditTrailPage() {
 											</Button>
 											{event.sourceHref ? (
 												<Button
-													type="button"
 													variant="ghost"
 													size="sm"
+													nativeButton={false}
 													render={<Link href={event.sourceHref as never} />}
 												>
 													Source
@@ -415,7 +415,7 @@ export default function AuditTrailPage() {
 					</DialogHeader>
 					{selected ? (
 						<div className="space-y-4">
-							<div className="grid gap-3 rounded-lg border bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-3">
+							<div className="bg-muted/50 grid gap-3 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-3">
 								<div>
 									<div className="text-muted-foreground text-xs">Date / time</div>
 									<div>{formatDate(selected.createdAt)}</div>
@@ -493,7 +493,7 @@ export default function AuditTrailPage() {
 								</Table>
 							</div>
 							{selected.userAgent ? (
-								<p className="text-muted-foreground break-all text-xs">
+								<p className="text-muted-foreground text-xs break-all">
 									User agent: {selected.userAgent}
 								</p>
 							) : null}
@@ -504,7 +504,7 @@ export default function AuditTrailPage() {
 							Close
 						</Button>
 						{selected?.sourceHref ? (
-							<Button type="button" render={<Link href={selected.sourceHref as never} />}>
+							<Button nativeButton={false} render={<Link href={selected.sourceHref as never} />}>
 								Open source
 							</Button>
 						) : null}

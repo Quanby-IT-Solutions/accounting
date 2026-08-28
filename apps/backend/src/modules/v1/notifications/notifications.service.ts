@@ -10,11 +10,24 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 type NotificationOutput = V1Outputs["notifications"]["list"][number]
 type ListInput = V1Inputs["notifications"]["list"]
-type PublishInput = V1Inputs["notifications"]["publish"]
 type MarkReadInput = V1Inputs["notifications"]["markRead"]
 type MarkAllReadInput = V1Inputs["notifications"]["markAllRead"]
 type NotificationAudience = NotificationOutput["audience"]
 type NotificationReadRole = NotificationOutput["readByRoles"][number]
+
+/**
+ * Notifications are created by trusted server workflows only.  This is
+ * intentionally not an API input: application users must never be able to
+ * manufacture a notification or an audit trail record from the browser.
+ */
+export type SystemNotificationInput = {
+	title: string
+	message: string
+	audience?: NotificationAudience
+	deepLink?: string
+	context?: Record<string, unknown>
+	createdAt?: string
+}
 
 const MODULE_KEY = "system-notifications"
 const COLLECTION_KEY = "items"
@@ -138,7 +151,7 @@ export class NotificationsService {
 		return rows.filter(row => row.audience === "all" || row.audience === role)
 	}
 
-	async publish(input: PublishInput): Promise<NotificationOutput> {
+	async publishSystem(input: SystemNotificationInput): Promise<NotificationOutput> {
 		const now = input.createdAt ?? new Date().toISOString()
 		const notification: NotificationOutput = {
 			id: createNotificationId(),

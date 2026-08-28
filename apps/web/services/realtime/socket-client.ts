@@ -2,8 +2,8 @@
 
 import { io, type Socket } from "socket.io-client"
 
-import { env } from "@/env"
 import type { V1Outputs } from "@/services/orpc/contract-types"
+import { env } from "@/env"
 
 export type RealtimeCollectionUpdatedEvent = {
 	moduleKey: string
@@ -12,7 +12,7 @@ export type RealtimeCollectionUpdatedEvent = {
 	actorId?: string | null
 }
 
-export type RealtimeNotificationEvent = V1Outputs["notifications"]["publish"]
+export type RealtimeNotificationEvent = V1Outputs["notifications"]["list"][number]
 
 type CollectionSubscription = {
 	moduleKey: string
@@ -72,7 +72,7 @@ export function subscribeRealtimeCollections(collections: CollectionSubscription
 }
 
 export function onRealtimeCollectionUpdated(
-	handler: (event: RealtimeCollectionUpdatedEvent) => void,
+	handler: (event: RealtimeCollectionUpdatedEvent) => void
 ) {
 	const socket = ensureSocketClient()
 	socket.on(COLLECTION_UPDATED_EVENT, handler)
@@ -81,9 +81,7 @@ export function onRealtimeCollectionUpdated(
 	}
 }
 
-export function onRealtimeNotificationCreated(
-	handler: (event: RealtimeNotificationEvent) => void,
-) {
+export function onRealtimeNotificationCreated(handler: (event: RealtimeNotificationEvent) => void) {
 	const socket = ensureSocketClient()
 	socket.on(NOTIFICATION_CREATED_EVENT, handler)
 	return () => {

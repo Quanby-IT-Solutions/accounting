@@ -7,7 +7,6 @@ import {
 	MarkAllNotificationsReadSchema,
 	MarkNotificationReadSchema,
 	NotificationsActionResultSchema,
-	PublishNotificationSchema,
 } from "./notifications.schema.js"
 
 export const notificationsContract = {
@@ -20,16 +19,6 @@ export const notificationsContract = {
 		})
 		.input(ListNotificationsSchema)
 		.output(z.array(AppNotificationSchema)),
-
-	publish: oc
-		.route({
-			method: "POST",
-			path: "/notifications/publish",
-			summary: "Publish a notification",
-			tags: ["Notifications"],
-		})
-		.input(PublishNotificationSchema)
-		.output(AppNotificationSchema),
 
 	markRead: oc
 		.route({

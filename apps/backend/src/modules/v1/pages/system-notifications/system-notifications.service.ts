@@ -11,7 +11,10 @@ export class SystemNotificationsPageService {
 
 	async listCollections() {
 		return this.db
-			.select({ collectionKey: gamPageCollections.collectionKey, updatedAt: gamPageCollections.updatedAt })
+			.select({
+				collectionKey: gamPageCollections.collectionKey,
+				updatedAt: gamPageCollections.updatedAt,
+			})
 			.from(gamPageCollections)
 			.where(eq(gamPageCollections.moduleKey, this.moduleKey))
 			.orderBy(desc(gamPageCollections.updatedAt))
@@ -25,7 +28,12 @@ export class SystemNotificationsPageService {
 				updatedBy: gamPageCollections.updatedBy,
 			})
 			.from(gamPageCollections)
-			.where(and(eq(gamPageCollections.moduleKey, this.moduleKey), eq(gamPageCollections.collectionKey, collectionKey)))
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, this.moduleKey),
+					eq(gamPageCollections.collectionKey, collectionKey)
+				)
+			)
 			.limit(1)
 
 		if (!row) return { found: false, payload: null }
@@ -39,10 +47,10 @@ export class SystemNotificationsPageService {
 		description?: string
 		actorId?: string | null
 	}) {
-		const now = new Date()
 		const collectionKey = params.collectionKey ?? "rows"
 		const action = params.action?.trim().slice(0, 80) || "upsert"
 		const description = params.description?.slice(0, 500)
+		const now = new Date()
 
 		await this.db
 			.insert(gamPageCollections)
@@ -82,14 +90,19 @@ export class SystemNotificationsPageService {
 		description?: string
 		actorId?: string | null
 	}) {
-		const now = new Date()
 		const collectionKey = params?.collectionKey ?? "rows"
 		const action = params?.action?.trim().slice(0, 80) || "delete"
 		const description = params?.description?.slice(0, 500)
+		const now = new Date()
 
 		await this.db
 			.delete(gamPageCollections)
-			.where(and(eq(gamPageCollections.moduleKey, this.moduleKey), eq(gamPageCollections.collectionKey, collectionKey)))
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, this.moduleKey),
+					eq(gamPageCollections.collectionKey, collectionKey)
+				)
+			)
 
 		await this.db.insert(gamActivityLogs).values({
 			moduleKey: this.moduleKey,

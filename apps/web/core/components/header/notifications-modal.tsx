@@ -90,11 +90,11 @@ export function NotificationsModal() {
 
 	return (
 		<Dialog>
-			<DialogTrigger className="ring-offset-background hover:bg-accent hover:text-foreground-foreground focus-visible:ring-ring relative inline-flex h-9 w-9 items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50">
+			<DialogTrigger className="ring-offset-background hover:bg-accent hover:text-foreground-foreground focus-visible:ring-ring relative inline-flex h-9 w-9 items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50">
 				<HugeiconsIcon icon={Bell} strokeWidth={2} className="h-5 w-5" />
 				{unreadCount > 0 && (
 					<>
-						<span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500" />
+						<span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500" />
 						<span className="sr-only">{unreadCount} unread notifications</span>
 					</>
 				)}
@@ -104,7 +104,9 @@ export function NotificationsModal() {
 					<div className="flex items-center justify-between">
 						<div>
 							<DialogTitle className="text-base">Notifications</DialogTitle>
-							<DialogDescription className="text-xs">{unreadCount} unread</DialogDescription>
+							<DialogDescription className="text-xs">
+								{unreadCount} unread · generated automatically from system activity
+							</DialogDescription>
 						</div>
 						{unreadCount > 0 && (
 							<Button

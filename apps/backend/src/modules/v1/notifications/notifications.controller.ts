@@ -17,13 +17,6 @@ export class NotificationsController {
 		})
 	}
 
-	@Implement(v1.notifications.publish)
-	async publish() {
-		return implement(v1.notifications.publish).handler(async ({ input }) => {
-			return this.service.publish(input)
-		})
-	}
-
 	@Implement(v1.notifications.markRead)
 	async markRead() {
 		return implement(v1.notifications.markRead).handler(async ({ input }) => {
