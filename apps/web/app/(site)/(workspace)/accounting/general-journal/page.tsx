@@ -28,6 +28,7 @@ import {
 } from "@/core/components/ui/table"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import {
@@ -451,15 +452,18 @@ export default function GeneralJournalPage() {
 			title="General Journal"
 			description={description}
 			headerChildren={
-				isSuperAdmin ? (
-					<Button onClick={openCreate} className="bg-[#204888] text-white hover:bg-[#204888]/90">
-						New Journal
-					</Button>
-				) : (
-					<span className="text-muted-foreground text-xs">
-						Manual journals are restricted to Super Administrator.
-					</span>
-				)
+				<div className="flex flex-wrap items-center gap-2">
+					<EJournalExportButton />
+					{isSuperAdmin ? (
+						<Button onClick={openCreate} className="bg-[#204888] text-white hover:bg-[#204888]/90">
+							New Journal
+						</Button>
+					) : (
+						<span className="text-muted-foreground text-xs">
+							Manual journals are restricted to Super Administrator.
+						</span>
+					)}
+				</div>
 			}
 		>
 			<div className="space-y-4">
@@ -575,7 +579,7 @@ export default function GeneralJournalPage() {
 											<TableCell className="px-3 align-top font-medium text-slate-600">
 												{formatDate(entry.entryDate)}
 											</TableCell>
-											<TableCell className="min-w-72 px-3 align-top whitespace-normal">
+											<TableCell className="min-w-72 whitespace-normal px-3 align-top">
 												<div className="font-semibold text-slate-800">{entry.description}</div>
 												<div className="mt-1 text-[11px] text-slate-500">
 													{entry.period} ·{" "}
@@ -604,7 +608,7 @@ export default function GeneralJournalPage() {
 													{entry.isManual ? "manual" : "generated"}
 												</span>
 											</TableCell>
-											<TableCell className="min-w-64 px-3 align-top whitespace-normal">
+											<TableCell className="min-w-64 whitespace-normal px-3 align-top">
 												<div className="space-y-1">
 													{entry.lines.map(line => (
 														<div key={line.id} className="font-medium text-slate-700">
@@ -947,7 +951,7 @@ export default function GeneralJournalPage() {
 									Add Line
 								</Button>
 							</div>
-							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold text-slate-500 uppercase">
+							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold uppercase text-slate-500">
 								<span className="col-span-5">Account Title</span>
 								<span className="col-span-3">Debit</span>
 								<span className="col-span-3">Credit</span>

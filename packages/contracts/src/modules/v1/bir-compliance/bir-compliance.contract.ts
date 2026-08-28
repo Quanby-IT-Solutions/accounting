@@ -2,8 +2,8 @@ import { oc } from "@orpc/contract"
 import { z } from "zod"
 
 import {
-	BirComplianceExportSchema,
 	Bir2550QPreviewSchema,
+	BirComplianceExportSchema,
 	BirFormIdSchema,
 	BirFormPrefillSchema,
 	BirFormRecordSchema,
@@ -15,8 +15,9 @@ import {
 	GenerateBirReportSchema,
 	ListBirFormsSchema,
 	ListBirReportsSchema,
-	PreviewBir2550QSchema,
 	PrefillBirFormSchema,
+	PreviewBir2550QSchema,
+	RecordBirReportOutputSchema,
 	SaveBirFormSchema,
 	SetBirFormStatusSchema,
 	SetBirReportStatusSchema,
@@ -55,6 +56,10 @@ export const birReportsContract = {
 		.route({ method: "POST", path: "/bir-reports/{id}/export", tags: ["BIR Reports"] })
 		.input(ExportBirReportSchema)
 		.output(BirComplianceExportSchema),
+	recordOutput: oc
+		.route({ method: "POST", path: "/bir-reports/{id}/output", tags: ["BIR Reports"] })
+		.input(RecordBirReportOutputSchema)
+		.output(BirReportRunDetailSchema),
 } as const
 
 export const birFormsContract = {

@@ -37,8 +37,18 @@ type DiscountStatus = DiscountOutput["status"]
 
 const APPROVAL_AMOUNT_THRESHOLD = 1000
 const APPROVAL_RATE_THRESHOLD = 0.2
-const ALLOWED_DISCOUNT_TYPES = new Set(["senior_citizen", "pwd"])
-const QUALIFIED_DISCOUNT_TYPES = new Set(["senior_citizen", "pwd"])
+const ALLOWED_DISCOUNT_TYPES = new Set([
+	"senior_citizen",
+	"pwd",
+	"national_athlete_coach",
+	"solo_parent",
+])
+const QUALIFIED_DISCOUNT_TYPES = new Set([
+	"senior_citizen",
+	"pwd",
+	"national_athlete_coach",
+	"solo_parent",
+])
 const VAT_EXEMPT_DISCOUNT_TYPES = new Set(["senior_citizen", "pwd"])
 
 function toNumber(value: string | number | null | undefined) {
@@ -151,6 +161,8 @@ export class DiscountsService {
 				discountType: input.discountType,
 				beneficiaryName: input.beneficiaryName?.trim() || null,
 				beneficiaryIdNo: input.referenceNo?.trim() || input.beneficiaryIdNo?.trim() || null,
+				beneficiaryEvidence: input.beneficiaryEvidence?.trim() || null,
+				discountBasis: input.discountBasis?.trim() || null,
 				rate: computed.rate.toFixed(4),
 				amount: computed.amount.toFixed(2),
 				vatImpactAmount: vatImpactAmount.toFixed(2),
@@ -227,6 +239,8 @@ export class DiscountsService {
 				beneficiaryName: input.beneficiaryName?.trim() || discount.beneficiaryName,
 				beneficiaryIdNo:
 					input.referenceNo?.trim() || input.beneficiaryIdNo?.trim() || discount.beneficiaryIdNo,
+				beneficiaryEvidence: input.beneficiaryEvidence?.trim() || discount.beneficiaryEvidence,
+				discountBasis: input.discountBasis?.trim() || discount.discountBasis,
 			})
 			.where(eq(salesDiscounts.id, input.id))
 			.returning()
@@ -335,6 +349,8 @@ export class DiscountsService {
 				discountType: original.discountType,
 				beneficiaryName: original.beneficiaryName,
 				beneficiaryIdNo: original.beneficiaryIdNo,
+				beneficiaryEvidence: original.beneficiaryEvidence,
+				discountBasis: original.discountBasis,
 				rate: (-Math.abs(toNumber(original.rate))).toFixed(4),
 				amount: (-Math.abs(toNumber(original.amount))).toFixed(2),
 				vatImpactAmount: (-Math.abs(toNumber(original.vatImpactAmount))).toFixed(2),
@@ -431,6 +447,8 @@ export class DiscountsService {
 				statutoryCategory: QUALIFIED_DISCOUNT_TYPES.has(row.discountType) ? discountType : null,
 				beneficiaryName: row.beneficiaryName,
 				beneficiaryIdNo: row.beneficiaryIdNo,
+				beneficiaryEvidence: row.beneficiaryEvidence,
+				discountBasis: row.discountBasis,
 				referenceNo: row.beneficiaryIdNo,
 				rate: String(row.rate),
 				amount: String(row.amount),
@@ -461,7 +479,7 @@ export class DiscountsService {
 	private validateDiscountType(discountType: string) {
 		if (!ALLOWED_DISCOUNT_TYPES.has(discountType)) {
 			throw new BadRequestException(
-				"Only Senior Citizen and PWD discounts are available in this discount module."
+				"Only configured statutory Senior Citizen, PWD, National Athlete/Coach, and Solo Parent discounts are available."
 			)
 		}
 	}
@@ -700,10 +718,7 @@ export class DiscountsService {
 							eq(looseleafSourceDocuments.companyId, input.companyId),
 							eq(looseleafSourceDocuments.journalKind, "sales_book"),
 							eq(looseleafSourceDocuments.sourceModule, "discounts"),
-							eq(
-								looseleafSourceDocuments.sourceRecordId,
-								String(input.reversalOfDiscountId)
-							)
+							eq(looseleafSourceDocuments.sourceRecordId, String(input.reversalOfDiscountId))
 						)
 					)
 					.limit(1)
@@ -811,7 +826,12 @@ export class DiscountsService {
 		return row ?? null
 	}
 
-	private async getPostingAccountId(tx: any, companyId: string, accountCode: string, purpose: string) {
+	private async getPostingAccountId(
+		tx: any,
+		companyId: string,
+		accountCode: string,
+		purpose: string
+	) {
 		const [account] = await tx
 			.select({ id: chartOfAccounts.id })
 			.from(chartOfAccounts)

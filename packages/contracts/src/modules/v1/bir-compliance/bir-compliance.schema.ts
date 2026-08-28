@@ -12,7 +12,37 @@ export const BirRecordStatusSchema = z.enum([
 	"submitted",
 	"voided",
 ])
-export const SupportedBirReportTypeSchema = z.enum(["2550Q", "2551Q"])
+export const AutomatedBirReturnTypeSchema = z.enum(["2550Q", "2551Q"])
+export const StatutorySalesReportTypeSchema = z.enum([
+	"bir_sales_summary",
+	"senior_citizen_sales",
+	"pwd_sales",
+	"national_athlete_coach_sales",
+	"solo_parent_sales",
+	"void_transactions",
+	"refund_transactions",
+	"sales_returns",
+	"discount_summary",
+	"vat_output_sales_summary",
+])
+export const SupportedBirReportTypeSchema = z.union([
+	AutomatedBirReturnTypeSchema,
+	StatutorySalesReportTypeSchema,
+])
+export const BirTaxTreatmentSchema = z.enum(["vatable", "tax_exempt", "zero_rated"])
+export const BirSalesStatusSchema = z.enum([
+	"posted",
+	"paid",
+	"partially_paid",
+	"voided",
+	"refunded",
+])
+export const BirBeneficiaryCategorySchema = z.enum([
+	"senior_citizen",
+	"pwd",
+	"national_athlete_coach",
+	"solo_parent",
+])
 
 export const BirReportLineSchema = z.object({
 	id: z.number().int().positive(),
@@ -56,6 +86,10 @@ export const GenerateBirReportSchema = z.object({
 	periodStart: DateSchema,
 	periodEnd: DateSchema,
 	branchId: z.number().int().positive().optional(),
+	terminalId: z.number().int().positive().optional(),
+	taxTreatment: BirTaxTreatmentSchema.optional(),
+	salesStatus: BirSalesStatusSchema.optional(),
+	beneficiaryCategory: BirBeneficiaryCategorySchema.optional(),
 })
 
 export const PreviewBir2550QSchema = z.object({
@@ -91,6 +125,10 @@ export const SetBirReportStatusSchema = z.object({
 export const ExportBirReportSchema = z.object({
 	id: z.number().int().positive(),
 	format: z.enum(["csv", "json"]),
+})
+export const RecordBirReportOutputSchema = z.object({
+	id: z.number().int().positive(),
+	kind: z.enum(["print", "pdf"]),
 })
 
 export const BirFormRecordSchema = z.object({

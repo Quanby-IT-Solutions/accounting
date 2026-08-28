@@ -10,6 +10,11 @@ import { XReadingsService } from "./x-readings.service"
 export class XReadingsController {
 	constructor(private readonly service: XReadingsService) {}
 
+	@Implement(v1.xReadings.health)
+	async health() {
+		return implement(v1.xReadings.health).handler(async () => this.service.health())
+	}
+
 	@Implement(v1.xReadings.list)
 	async list() {
 		return implement(v1.xReadings.list).handler(async ({ input }) => this.service.list(input ?? {}))
@@ -22,7 +27,9 @@ export class XReadingsController {
 
 	@Implement(v1.xReadings.generate)
 	async generate() {
-		return implement(v1.xReadings.generate).handler(async ({ input }) => this.service.generate(input))
+		return implement(v1.xReadings.generate).handler(async ({ input }) =>
+			this.service.generate(input)
+		)
 	}
 
 	@Implement(v1.xReadings.review)

@@ -23,6 +23,7 @@ export const XReadingSchema = z.object({
 	shiftNo: z.string(),
 	terminalId: z.number().int().positive(),
 	terminalCode: z.string(),
+	machineIdentificationNo: z.string(),
 	branchId: z.number().int().positive(),
 	branchName: z.string(),
 	cashierId: z.string().nullable(),
@@ -59,6 +60,19 @@ export const XReadingSchema = z.object({
 	reviewedAt: DateTimeStringSchema.nullable(),
 	printedAt: DateTimeStringSchema.nullable(),
 	exportedAt: DateTimeStringSchema.nullable(),
+})
+
+export const ReadingAutomationHealthSchema = z.object({
+	job: z.literal("x_refresh"),
+	label: z.string(),
+	cadence: z.string(),
+	status: z.enum(["waiting", "healthy", "degraded"]),
+	lastStartedAt: z.string().nullable(),
+	lastFinishedAt: z.string().nullable(),
+	terminalCount: z.number().int().nonnegative(),
+	affectedCount: z.number().int().nonnegative(),
+	failureCount: z.number().int().nonnegative(),
+	errorMessage: z.string().nullable(),
 })
 
 export const ListXReadingsSchema = z.object({

@@ -9,6 +9,7 @@ import {
 	birReportRuns,
 	branches,
 	posTerminals,
+	readingAutomationRuns,
 	refundTransactions,
 	salesInvoices,
 	salesPayments,
@@ -35,6 +36,7 @@ type ZReadingFileInput = V1Inputs["zReadings"]["file"]
 type ZReadingUpdateInput = V1Inputs["zReadings"]["update"]
 type ZReadingPrintInput = V1Inputs["zReadings"]["print"]
 type ZReadingExportInput = V1Inputs["zReadings"]["export"]
+type ZReadingHealthOutput = V1Outputs["zReadings"]["health"]
 type ZReadingCorrectInput = V1Inputs["zReadings"]["correct"]
 
 type ZReadingRow = typeof zReadings.$inferSelect
@@ -91,16 +93,26 @@ export class ZReadingsService {
 	 */
 	@Cron("15 * * * *", { timeZone: "Asia/Manila" })
 	async closePreviousBusinessDayAutomatically() {
-		const currentBusinessDay = startOfBusinessDay(new Date())
+		const startedAt = new Date()
+		let terminalCount = 0
+		let closedCount = 0
+		let failureCount = 0
+		let errorMessage: string | null = null
+		const currentBusinessDay = startOfBusinessDay(startedAt)
 		const completedBusinessDay = new Date(currentBusinessDay.getTime() - 1)
 		const periodStart = startOfBusinessDay(completedBusinessDay)
 		const periodEnd = endOfBusinessDay(completedBusinessDay)
-		const terminals = await this.db
-			.select()
-			.from(posTerminals)
-			.where(and(eq(posTerminals.isActive, true), eq(posTerminals.status, "active")))
-
-		let closedCount = 0
+		let terminals: Array<typeof posTerminals.$inferSelect> = []
+		try {
+			terminals = await this.db
+				.select()
+				.from(posTerminals)
+				.where(and(eq(posTerminals.isActive, true), eq(posTerminals.status, "active")))
+			terminalCount = terminals.length
+		} catch (error) {
+			failureCount += 1
+			errorMessage = error instanceof Error ? error.message : "Unable to load active terminals."
+		}
 		for (const terminal of terminals) {
 			const [existing] = await this.db
 				.select({ id: zReadings.id })
@@ -131,14 +143,50 @@ export class ZReadingsService {
 				})
 				closedCount += 1
 			} catch (error) {
+				failureCount += 1
+				errorMessage ??= error instanceof Error ? error.message : "Unknown terminal close failure."
 				this.logger.error(
 					`Unable to automatically close ${periodStart.toISOString().slice(0, 10)} for terminal ${terminal.terminalCode}.`,
 					error instanceof Error ? error.stack : undefined
 				)
 			}
 		}
-
+		await this.recordAutomationRun({
+			job: "z_close",
+			status: failureCount > 0 ? "failed" : "succeeded",
+			startedAt,
+			finishedAt: new Date(),
+			terminalCount,
+			affectedCount: closedCount,
+			failureCount,
+			errorMessage,
+		})
 		return { closedCount }
+	}
+
+	async health(): Promise<ZReadingHealthOutput> {
+		const [latest] = await this.db
+			.select()
+			.from(readingAutomationRuns)
+			.where(eq(readingAutomationRuns.job, "z_close"))
+			.orderBy(desc(readingAutomationRuns.finishedAt))
+			.limit(1)
+		return {
+			job: "z_close",
+			label: "Z-reading end-of-day close",
+			cadence: "Hourly at :15 after the completed business day (Asia/Manila)",
+			status: !latest
+				? "waiting"
+				: latest.status === "failed" || latest.failureCount > 0
+					? "degraded"
+					: "healthy",
+			lastStartedAt: latest?.startedAt.toISOString() ?? null,
+			lastFinishedAt: latest?.finishedAt.toISOString() ?? null,
+			terminalCount: latest?.terminalCount ?? 0,
+			affectedCount: latest?.affectedCount ?? 0,
+			failureCount: latest?.failureCount ?? 0,
+			errorMessage: latest?.errorMessage ?? null,
+		}
 	}
 
 	async list(input: ZReadingListInput): Promise<ZReadingOutput[]> {
@@ -684,10 +732,14 @@ export class ZReadingsService {
 
 		const terminalIds = Array.from(new Set(rows.map(row => row.terminalId)))
 		const terminalRows = await this.db
-			.select({ id: posTerminals.id, terminalCode: posTerminals.terminalCode })
+			.select({
+				id: posTerminals.id,
+				terminalCode: posTerminals.terminalCode,
+				machineIdentificationNo: posTerminals.machineIdentificationNo,
+			})
 			.from(posTerminals)
 			.where(inArray(posTerminals.id, terminalIds))
-		const terminalMap = new Map(terminalRows.map(terminal => [terminal.id, terminal.terminalCode]))
+		const terminalMap = new Map(terminalRows.map(terminal => [terminal.id, terminal]))
 
 		const branchIds = Array.from(new Set(rows.map(row => row.branchId)))
 		const branchRows = await this.db
@@ -732,7 +784,9 @@ export class ZReadingsService {
 				id: row.id,
 				reportNo: row.reportNo,
 				terminalId: row.terminalId,
-				terminalCode: terminalMap.get(row.terminalId) ?? `T-${row.terminalId}`,
+				terminalCode: terminalMap.get(row.terminalId)?.terminalCode ?? `T-${row.terminalId}`,
+				machineIdentificationNo:
+					terminalMap.get(row.terminalId)?.machineIdentificationNo ?? "Not recorded",
 				branchId: row.branchId,
 				branchName: branchMap.get(row.branchId) ?? `Branch ${row.branchId}`,
 				businessDate: toTimestamp(row.businessDate) ?? new Date(0).toISOString(),
@@ -793,6 +847,17 @@ export class ZReadingsService {
 			activity: input.activity,
 			note: input.note,
 		})
+	}
+
+	private async recordAutomationRun(input: typeof readingAutomationRuns.$inferInsert) {
+		try {
+			await this.db.insert(readingAutomationRuns).values(input)
+		} catch (error) {
+			this.logger.error(
+				"Unable to persist Z-reading automation health.",
+				error instanceof Error ? error.stack : undefined
+			)
+		}
 	}
 
 	private async writeAudit(input: {

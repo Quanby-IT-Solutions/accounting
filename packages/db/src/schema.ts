@@ -115,6 +115,8 @@ export const zReadingStatusEnum = pgEnum("z_reading_status", [
 	"filed",
 	"voided",
 ])
+export const readingAutomationJobEnum = pgEnum("reading_automation_job", ["x_refresh", "z_close"])
+export const automationRunStatusEnum = pgEnum("automation_run_status", ["succeeded", "failed"])
 export const apPurchaseOrderStatusEnum = pgEnum("ap_purchase_order_status", [
 	"draft",
 	"approved",
@@ -938,6 +940,10 @@ export const salesDiscounts = createTable(
 		discountType: discountTypeEnum("discount_type").notNull(),
 		beneficiaryName: t.text("beneficiary_name"),
 		beneficiaryIdNo: t.text("beneficiary_id_no"),
+		// Statutory-benefit evidence is retained with the discount so reports can
+		// reproduce the eligibility evidence used when the sale was posted.
+		beneficiaryEvidence: t.text("beneficiary_evidence"),
+		discountBasis: t.text("discount_basis"),
 		rate: t.numeric("rate", { precision: 7, scale: 4 }).notNull().default("0"),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		vatImpactAmount: t
@@ -2281,6 +2287,24 @@ export const zReadings = createTable(
 	t => [uniqueIndex("z_reading_terminal_date_idx").on(t.terminalId, t.businessDate)]
 )
 
+/** Durable scheduler health for automatic POS reading refresh and close jobs. */
+export const readingAutomationRuns = createTable(
+	"reading_automation_runs",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		job: readingAutomationJobEnum("job").notNull(),
+		status: automationRunStatusEnum("status").notNull(),
+		startedAt: t.timestamp("started_at", { mode: "date" }).notNull(),
+		finishedAt: t.timestamp("finished_at", { mode: "date" }).notNull(),
+		terminalCount: t.integer("terminal_count").notNull().default(0),
+		affectedCount: t.integer("affected_count").notNull().default(0),
+		failureCount: t.integer("failure_count").notNull().default(0),
+		errorMessage: t.text("error_message"),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [index("reading_automation_runs_job_finished_idx").on(t.job, t.finishedAt)]
+)
+
 export const birReportRuns = createTable(
 	"bir_report_runs",
 	t => ({
@@ -2381,6 +2405,42 @@ export const birReportLines = createTable(
 	t => [
 		uniqueIndex("bir_report_lines_run_line_idx").on(t.reportRunId, t.lineNo),
 		index("bir_report_lines_source_idx").on(t.sourceBookRecordId),
+	]
+)
+
+// A manifest is retained for every generated e-journal evidence file. The TXT
+// content itself is intentionally not stored here; retention belongs to the
+// approved document-storage policy rather than the transactional database.
+export const eJournalExportManifests = createTable(
+	"e_journal_export_manifests",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
+		terminalId: t
+			.integer("terminal_id")
+			.references(() => posTerminals.id, { onDelete: "set null" }),
+		periodStart: t.timestamp("period_start", { mode: "date" }).notNull(),
+		periodEnd: t.timestamp("period_end", { mode: "date" }).notNull(),
+		layoutVersion: t.text("layout_version").notNull().default("EJOURNAL-TXT-1.0-DRAFT"),
+		filters: t
+			.jsonb("filters")
+			.$type<Record<string, unknown>>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+		sourceCount: t.integer("source_count").notNull().default(0),
+		journalLineCount: t.integer("journal_line_count").notNull().default(0),
+		checksum: t.text("checksum").notNull(),
+		fileName: t.text("file_name").notNull(),
+		generatedById: t.text("generated_by_id").references(() => users.id, { onDelete: "set null" }),
+		generatedAt: t.timestamp("generated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("e_journal_manifest_company_period_idx").on(t.companyId, t.periodStart, t.periodEnd),
+		index("e_journal_manifest_company_checksum_idx").on(t.companyId, t.checksum),
 	]
 )
 
@@ -2985,6 +3045,14 @@ export const auditLogs = createTable(
 	}),
 	t => [
 		index("audit_company_created_idx").on(t.companyId, t.createdAt),
+		index("audit_company_branch_created_idx").on(t.companyId, t.branchId, t.createdAt),
+		index("audit_company_terminal_created_idx").on(t.companyId, t.terminalId, t.createdAt),
+		index("audit_company_module_action_created_idx").on(
+			t.companyId,
+			t.module,
+			t.action,
+			t.createdAt
+		),
 		index("audit_user_idx").on(t.userId),
 		index("audit_module_idx").on(t.module),
 	]
@@ -3369,6 +3437,8 @@ export const schema = Object.assign(
 		shiftStatusEnum,
 		xReadingStatusEnum,
 		zReadingStatusEnum,
+		readingAutomationJobEnum,
+		automationRunStatusEnum,
 		apPurchaseOrderStatusEnum,
 		apInvoiceApprovalEnum,
 		apInvoiceDiscrepancyEnum,
@@ -3446,7 +3516,9 @@ export const schema = Object.assign(
 		cashierShifts,
 		xReadings,
 		zReadings,
+		readingAutomationRuns,
 		birReportRuns,
+		eJournalExportManifests,
 		birFormRecords,
 		biDashboardWidgets,
 		biKpiDefinitions,

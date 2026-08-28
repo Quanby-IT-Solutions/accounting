@@ -13,6 +13,16 @@ export type FileZReadingInput = V1Inputs["zReadings"]["file"]
 export type PrintZReadingInput = V1Inputs["zReadings"]["print"]
 export type ExportZReadingInput = V1Inputs["zReadings"]["export"]
 export type CorrectZReadingInput = V1Inputs["zReadings"]["correct"]
+export type ZReadingAutomationHealth = V1Outputs["zReadings"]["health"]
+
+export function useZReadingAutomationHealthQuery(enabled = true) {
+	return useQuery({
+		...orpc.zReadings.health.queryOptions(),
+		enabled,
+		staleTime: 30_000,
+		refetchInterval: 60_000,
+	})
+}
 
 async function invalidateZReadingQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.zReadings.key() })

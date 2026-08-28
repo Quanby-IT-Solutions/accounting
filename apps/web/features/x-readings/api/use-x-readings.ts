@@ -12,6 +12,16 @@ export type ReviewXReadingInput = V1Inputs["xReadings"]["review"]
 export type UpdateXReadingInput = V1Inputs["xReadings"]["update"]
 export type PrintXReadingInput = V1Inputs["xReadings"]["print"]
 export type ExportXReadingInput = V1Inputs["xReadings"]["export"]
+export type XReadingAutomationHealth = V1Outputs["xReadings"]["health"]
+
+export function useXReadingAutomationHealthQuery(enabled = true) {
+	return useQuery({
+		...orpc.xReadings.health.queryOptions(),
+		enabled,
+		staleTime: 30_000,
+		refetchInterval: 60_000,
+	})
+}
 
 async function invalidateXReadingQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.xReadings.key() })

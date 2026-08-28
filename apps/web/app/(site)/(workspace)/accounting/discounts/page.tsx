@@ -51,12 +51,19 @@ const moduleSlug = "discounts"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 const statusTabs = ["all", "pending_approval", "applied", "reversed"] as const
 const discountPolicyDescription =
-	"Manage only statutory Senior Citizen and PWD discounts: 20% discount plus 12% VAT exemption for covered personal-use purchases."
-const discountTypeOptions = ["senior_citizen", "pwd"] as const
-const qualifiedIdRequiredDiscountTypes = ["senior_citizen", "pwd"] as const
+	"Capture source-backed statutory discounts and the beneficiary evidence required for BIR sales reports."
+const discountTypeOptions = [
+	"senior_citizen",
+	"pwd",
+	"national_athlete_coach",
+	"solo_parent",
+] as const
+const qualifiedIdRequiredDiscountTypes = discountTypeOptions
 const discountTypeLabels: Record<(typeof discountTypeOptions)[number], string> = {
 	senior_citizen: "Senior Citizen - 20% Discount + VAT Exemption",
 	pwd: "PWD - 20% Discount + VAT Exemption",
+	national_athlete_coach: "National Athlete / Coach statutory discount",
+	solo_parent: "Solo Parent statutory discount",
 }
 
 type FormState = {
@@ -67,6 +74,8 @@ type FormState = {
 	beneficiaryName: string
 	beneficiaryIdNo: string
 	referenceNo: string
+	beneficiaryEvidence: string
+	discountBasis: string
 	notes: string
 }
 
@@ -78,6 +87,8 @@ const EMPTY_FORM: FormState = {
 	beneficiaryName: "",
 	beneficiaryIdNo: "",
 	referenceNo: "",
+	beneficiaryEvidence: "",
+	discountBasis: "",
 	notes: "",
 }
 
@@ -174,6 +185,8 @@ export default function DiscountsPage() {
 			beneficiaryName: first.beneficiaryName ?? "",
 			beneficiaryIdNo: first.beneficiaryIdNo ?? "",
 			referenceNo: first.referenceNo ?? "",
+			beneficiaryEvidence: first.beneficiaryEvidence ?? "",
+			discountBasis: first.discountBasis ?? "",
 		}))
 	}, [discounts, formState.salesInvoiceId])
 
@@ -242,6 +255,8 @@ export default function DiscountsPage() {
 			beneficiaryName: discount.beneficiaryName ?? "",
 			beneficiaryIdNo: discount.beneficiaryIdNo ?? "",
 			referenceNo: discount.referenceNo ?? "",
+			beneficiaryEvidence: discount.beneficiaryEvidence ?? "",
+			discountBasis: discount.discountBasis ?? "",
 			notes: "",
 		})
 		setIsModalOpen(true)
@@ -281,6 +296,8 @@ export default function DiscountsPage() {
 					beneficiaryName: formState.beneficiaryName.trim() || undefined,
 					beneficiaryIdNo: formState.beneficiaryIdNo.trim() || undefined,
 					referenceNo: formState.referenceNo.trim() || undefined,
+					beneficiaryEvidence: formState.beneficiaryEvidence.trim() || undefined,
+					discountBasis: formState.discountBasis.trim() || undefined,
 					notes: formState.notes.trim() || undefined,
 				})
 			} else {
@@ -296,6 +313,8 @@ export default function DiscountsPage() {
 					beneficiaryName: formState.beneficiaryName.trim() || undefined,
 					beneficiaryIdNo: formState.beneficiaryIdNo.trim() || undefined,
 					referenceNo: formState.referenceNo.trim() || undefined,
+					beneficiaryEvidence: formState.beneficiaryEvidence.trim() || undefined,
+					discountBasis: formState.discountBasis.trim() || undefined,
 					notes: formState.notes.trim() || undefined,
 				})
 			}
@@ -477,7 +496,7 @@ export default function DiscountsPage() {
 
 				<Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
 					<ComplianceDialogContent
-						code="DISC / SC-PWD"
+						code="DISC / STATUTORY"
 						title={editingId ? "Edit Discount" : "Create Discount"}
 						description={
 							editingId
@@ -589,7 +608,7 @@ export default function DiscountsPage() {
 											onChange={event =>
 												setFormState(prev => ({ ...prev, beneficiaryIdNo: event.target.value }))
 											}
-											placeholder="SC/PWD ID number"
+											placeholder="Statutory beneficiary ID number"
 										/>
 									</ComplianceField>
 									<ComplianceField htmlFor="discount-reference" label="Approval / Reference No.">
@@ -600,6 +619,30 @@ export default function DiscountsPage() {
 												setFormState(prev => ({ ...prev, referenceNo: event.target.value }))
 											}
 											placeholder="Optional reference"
+										/>
+									</ComplianceField>
+									<ComplianceField
+										htmlFor="discount-beneficiary-evidence"
+										label="Eligibility evidence"
+										hint="Card, certificate, or registry evidence"
+									>
+										<Input
+											id="discount-beneficiary-evidence"
+											value={formState.beneficiaryEvidence}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, beneficiaryEvidence: event.target.value }))
+											}
+											placeholder="e.g. PSC/OSCA certificate reference"
+										/>
+									</ComplianceField>
+									<ComplianceField htmlFor="discount-basis" label="Discount basis">
+										<Input
+											id="discount-basis"
+											value={formState.discountBasis}
+											onChange={event =>
+												setFormState(prev => ({ ...prev, discountBasis: event.target.value }))
+											}
+											placeholder="Legal basis or approved program"
 										/>
 									</ComplianceField>
 									<ComplianceField htmlFor="discount-notes" label="Notes">
@@ -641,6 +684,8 @@ export default function DiscountsPage() {
 								<div>VAT Impact: {formatCurrency(detail.vatImpactAmount)}</div>
 								<div>Customer: {detail.customerName ?? "-"}</div>
 								<div>Reference No: {detail.referenceNo ?? "-"}</div>
+								<div>Eligibility evidence: {detail.beneficiaryEvidence ?? "-"}</div>
+								<div>Discount basis: {detail.discountBasis ?? "-"}</div>
 								<div>Approval Ref: {detail.approvalReference ?? "-"}</div>
 								<div>Posted Lock: {detail.isPostedLocked ? "Locked" : "Editable"}</div>
 								<div>Created At: {formatDateTime(detail.createdAt)}</div>

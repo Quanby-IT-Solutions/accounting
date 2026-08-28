@@ -67,6 +67,13 @@ export class BirComplianceController {
 		)
 	}
 
+	@Implement(v1.birReports.recordOutput)
+	async recordReportOutput(@Session() session: UserSession) {
+		return implement(v1.birReports.recordOutput).handler(({ input }) =>
+			this.service.recordReportOutput(input, session.user.id)
+		)
+	}
+
 	@Implement(v1.birForms.list)
 	async listForms(@Session() session: UserSession) {
 		return implement(v1.birForms.list).handler(({ input }) =>

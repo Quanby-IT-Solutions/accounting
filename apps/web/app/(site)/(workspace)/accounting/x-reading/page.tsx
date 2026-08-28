@@ -29,7 +29,9 @@ import {
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { buildXReadingPrintHtml, openReadingPrint } from "@/features/readings/lib/reading-print"
 import {
+	useXReadingAutomationHealthQuery,
 	useXReadingQuery,
 	useXReadingsQuery,
 	type XReading,
@@ -179,6 +181,71 @@ function XReadingPrintCopy({ reading }: { reading: XReading }) {
 	)
 }
 
+function AutomationHealthCard({
+	health,
+	isLoading,
+}: {
+	health:
+		| {
+				label: string
+				cadence: string
+				status: "waiting" | "healthy" | "degraded"
+				lastFinishedAt: string | null
+				affectedCount: number
+				failureCount: number
+				errorMessage: string | null
+		  }
+		| undefined
+	isLoading: boolean
+}) {
+	const tone =
+		health?.status === "healthy"
+			? "bg-emerald-100 text-emerald-800"
+			: health?.status === "degraded"
+				? "bg-rose-100 text-rose-800"
+				: "bg-amber-100 text-amber-800"
+	return (
+		<section className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+			<div className="flex flex-wrap items-center justify-between gap-3 border-b bg-white px-4 py-3">
+				<div>
+					<p className="text-sm font-semibold text-slate-900">Automatic reading job health</p>
+					<p className="text-xs text-slate-600">
+						{health?.cadence ?? "Checking scheduler status…"}
+					</p>
+				</div>
+				<Badge className={tone}>
+					{isLoading
+						? "Checking"
+						: health?.status === "healthy"
+							? "Healthy"
+							: health?.status === "degraded"
+								? "Needs attention"
+								: "Awaiting run"}
+				</Badge>
+			</div>
+			<div className="grid gap-3 px-4 py-3 text-sm md:grid-cols-3">
+				<div>
+					<span className="text-muted-foreground text-xs">Last completed run</span>
+					<p className="font-medium">{formatDateTime(health?.lastFinishedAt ?? null)}</p>
+				</div>
+				<div>
+					<span className="text-muted-foreground text-xs">Readings refreshed</span>
+					<p className="font-medium">{health?.affectedCount ?? 0}</p>
+				</div>
+				<div>
+					<span className="text-muted-foreground text-xs">Failures</span>
+					<p className="font-medium">{health?.failureCount ?? 0}</p>
+				</div>
+			</div>
+			{health?.errorMessage ? (
+				<p className="border-t border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+					{health.errorMessage}
+				</p>
+			) : null}
+		</section>
+	)
+}
+
 async function postReadingAction<T>(path: string, input: Record<string, unknown>): Promise<T> {
 	const response = await fetch(`/api/v1${path}`, {
 		method: "POST",
@@ -220,6 +287,7 @@ export default function XReadingPage() {
 	}
 
 	const readingsQuery = useXReadingsQuery(listInput)
+	const healthQuery = useXReadingAutomationHealthQuery(!isPending)
 	const detailQuery = useXReadingQuery(selectedId, typeof selectedId === "number")
 
 	const breadcrumbs = [
@@ -301,31 +369,28 @@ export default function XReadingPage() {
 		}
 	}
 
-	async function handlePrint(id: number) {
+	async function handleOutput(reading: XReading, action: "print" | "export") {
 		setActionError(null)
-		try {
-			await postReadingAction<XReading>(`/x-readings/${id}/print`, {
-				id,
-				actorById: session?.user?.id,
-			})
-			await readingsQuery.refetch()
-			if (selectedId === id) await detailQuery.refetch()
-		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to print X reading.")
+		const popup = openReadingPrint("")
+		if (!popup) {
+			setActionError("The print window was blocked. Allow pop-ups and try again.")
+			return
 		}
-	}
-
-	async function handleExport(id: number) {
-		setActionError(null)
 		try {
-			await postReadingAction<XReading>(`/x-readings/${id}/export`, {
-				id,
+			const stored = await postReadingAction<XReading>(`/x-readings/${reading.id}/${action}`, {
+				id: reading.id,
 				actorById: session?.user?.id,
 			})
+			popup.document.open()
+			popup.document.write(buildXReadingPrintHtml(stored))
+			popup.document.close()
+			popup.focus()
+			popup.print()
 			await readingsQuery.refetch()
-			if (selectedId === id) await detailQuery.refetch()
+			if (selectedId === reading.id) await detailQuery.refetch()
 		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to export X reading.")
+			popup.close()
+			setActionError(error instanceof Error ? error.message : `Failed to ${action} X reading.`)
 		}
 	}
 
@@ -342,6 +407,7 @@ export default function XReadingPage() {
 			}
 		>
 			<div className="space-y-4">
+				<AutomationHealthCard health={healthQuery.data} isLoading={healthQuery.isLoading} />
 				{actionError ? (
 					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
 						{actionError}
@@ -424,7 +490,10 @@ export default function XReadingPage() {
 						</div>
 						<div className="space-y-1">
 							<p className="text-muted-foreground text-xs font-medium">Terminal</p>
-							<Select value={terminalFilter} onValueChange={setTerminalFilter}>
+							<Select
+								value={terminalFilter}
+								onValueChange={value => setTerminalFilter(value ?? "all")}
+							>
 								<SelectTrigger aria-label="Terminal filter">
 									<SelectValue placeholder="All terminals" />
 								</SelectTrigger>
@@ -440,7 +509,7 @@ export default function XReadingPage() {
 						</div>
 						<div className="space-y-1">
 							<p className="text-muted-foreground text-xs font-medium">Status</p>
-							<Select value={statusFilter} onValueChange={setStatusFilter}>
+							<Select value={statusFilter} onValueChange={value => setStatusFilter(value ?? "all")}>
 								<SelectTrigger aria-label="X reading status filter">
 									<SelectValue placeholder="All statuses" />
 								</SelectTrigger>
@@ -463,7 +532,7 @@ export default function XReadingPage() {
 
 				<div className="bg-background rounded-lg border p-4">
 					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-7xl w-full text-sm">
+						<table className="w-full min-w-7xl text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Report</th>
@@ -551,11 +620,11 @@ export default function XReadingPage() {
 																? [
 																		{
 																			label: "Print",
-																			onClick: (row: typeof item) => handlePrint(row.id),
+																			onClick: (row: typeof item) => handleOutput(row, "print"),
 																		},
 																		{
 																			label: "Export",
-																			onClick: (row: typeof item) => handleExport(row.id),
+																			onClick: (row: typeof item) => handleOutput(row, "export"),
 																		},
 																	]
 																: []),
@@ -569,7 +638,9 @@ export default function XReadingPage() {
 								{!readingsQuery.isLoading && rows.length === 0 ? (
 									<tr>
 										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={11}>
-											No X reading records match current filters.
+											No X reading records are available for these filters. Readings are refreshed
+											automatically from eligible POS sales and posted adjustments; check the
+											scheduler health above if activity is expected.
 										</td>
 									</tr>
 								) : null}

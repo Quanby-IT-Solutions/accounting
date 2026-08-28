@@ -1,6 +1,6 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
@@ -13,5 +13,23 @@ export function useAccountingAuditQuery(
 ) {
 	return useQuery(
 		orpc.accountingAudit.list.queryOptions({ input: input ?? {}, enabled, staleTime: 15_000 })
+	)
+}
+
+export function useAccountingAuditExportMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.accountingAudit.export.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.accountingAudit.key() }),
+		})
+	)
+}
+
+export function useRecordAccountingAuditOutputMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.accountingAudit.recordOutput.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.accountingAudit.key() }),
+		})
 	)
 }

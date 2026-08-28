@@ -38,6 +38,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -526,6 +527,7 @@ export default function GeneralLedgerPage() {
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">{accountingModule.category}</Badge>
+					<EJournalExportButton />
 					<Button
 						type="button"
 						size="sm"
@@ -591,7 +593,7 @@ export default function GeneralLedgerPage() {
 							<select
 								value={accountCode}
 								onChange={event => setAccountCode(event.target.value)}
-								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-10 w-full rounded-md border px-3 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 shadow-xs h-10 w-full rounded-md border px-3 text-sm outline-none transition-[color,box-shadow] focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								<option value={ALL_ACCOUNTS_VALUE}>All Accounts</option>
 								{accounts.map(account => (
@@ -625,7 +627,7 @@ export default function GeneralLedgerPage() {
 								value={periodId ? String(periodId) : "all"}
 								onValueChange={value => setPeriodId(value === "all" ? null : Number(value))}
 							>
-								<SelectTrigger className="h-10 w-full shadow-xs">
+								<SelectTrigger className="shadow-xs h-10 w-full">
 									<SelectValue>
 										{(() => {
 											const period = periods.find(p => p.id === periodId)
@@ -646,7 +648,7 @@ export default function GeneralLedgerPage() {
 						<div className="space-y-2">
 							<Label className="text-xs font-medium">Source module</Label>
 							<Select value={sourceModule} onValueChange={value => setSourceModule(value ?? "")}>
-								<SelectTrigger className="h-10 w-full shadow-xs">
+								<SelectTrigger className="shadow-xs h-10 w-full">
 									<SelectValue>{sourceModule === "all" ? "All sources" : sourceModule}</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
@@ -666,7 +668,7 @@ export default function GeneralLedgerPage() {
 									type="date"
 									value={dateFrom}
 									onChange={event => setDateFrom(event.target.value)}
-									className="h-10 shadow-xs"
+									className="shadow-xs h-10"
 								/>
 							</div>
 							<div className="space-y-2">
@@ -675,7 +677,7 @@ export default function GeneralLedgerPage() {
 									type="date"
 									value={dateTo}
 									onChange={event => setDateTo(event.target.value)}
-									className="h-10 shadow-xs"
+									className="shadow-xs h-10"
 								/>
 							</div>
 						</div>
@@ -735,7 +737,7 @@ export default function GeneralLedgerPage() {
 										{pageLines.map(line => {
 											return (
 												<TableRow key={line.lineId}>
-													<TableCell className="align-top whitespace-nowrap">
+													<TableCell className="whitespace-nowrap align-top">
 														{line.entryDate}
 													</TableCell>
 													<TableCell className="align-top">
@@ -749,7 +751,7 @@ export default function GeneralLedgerPage() {
 															</div>
 														) : null}
 													</TableCell>
-													<TableCell className="align-top font-medium whitespace-nowrap">
+													<TableCell className="whitespace-nowrap align-top font-medium">
 														{line.referenceNo}
 													</TableCell>
 													<TableCell className="align-top">

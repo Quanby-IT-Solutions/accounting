@@ -6,6 +6,7 @@ import {
 	GenerateXReadingSchema,
 	ListXReadingsSchema,
 	PrintXReadingSchema,
+	ReadingAutomationHealthSchema,
 	ReviewXReadingSchema,
 	UpdateXReadingSchema,
 	XReadingIdSchema,
@@ -15,6 +16,15 @@ import {
 const X_READINGS_TAG = "X Readings"
 
 export const xReadingsContract = {
+	health: oc
+		.route({
+			method: "GET",
+			path: "/x-readings/automation-health",
+			summary: "Get X-reading automation health",
+			tags: [X_READINGS_TAG],
+		})
+		.output(ReadingAutomationHealthSchema),
+
 	list: oc
 		.route({
 			method: "GET",

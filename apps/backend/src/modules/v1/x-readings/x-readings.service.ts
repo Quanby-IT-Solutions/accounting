@@ -9,6 +9,7 @@ import {
 	branches,
 	cashierShifts,
 	posTerminals,
+	readingAutomationRuns,
 	refundTransactions,
 	salesInvoices,
 	salesPayments,
@@ -28,6 +29,7 @@ type XReadingReviewInput = V1Inputs["xReadings"]["review"]
 type XReadingUpdateInput = V1Inputs["xReadings"]["update"]
 type XReadingPrintInput = V1Inputs["xReadings"]["print"]
 type XReadingExportInput = V1Inputs["xReadings"]["export"]
+type XReadingHealthOutput = V1Outputs["xReadings"]["health"]
 
 type XReadingRow = typeof xReadings.$inferSelect
 type ShiftRow = typeof cashierShifts.$inferSelect
@@ -86,25 +88,74 @@ export class XReadingsService {
 	 */
 	@Cron("*/5 * * * *", { timeZone: "Asia/Manila" })
 	async syncCurrentBusinessDayReadings() {
-		const businessDate = startOfBusinessDay(new Date())
-		const terminals = await this.db
-			.select()
-			.from(posTerminals)
-			.where(and(eq(posTerminals.isActive, true), eq(posTerminals.status, "active")))
-
+		const startedAt = new Date()
+		let terminalCount = 0
 		let syncedCount = 0
-		for (const terminal of terminals) {
-			try {
-				if (await this.syncAutomatedReading(terminal, businessDate, new Date())) syncedCount += 1
-			} catch (error) {
-				this.logger.error(
-					`Unable to sync the X reading for terminal ${terminal.terminalCode}.`,
-					error instanceof Error ? error.stack : undefined
-				)
+		let failureCount = 0
+		let errorMessage: string | null = null
+		try {
+			const businessDate = startOfBusinessDay(startedAt)
+			const terminals = await this.db
+				.select()
+				.from(posTerminals)
+				.where(and(eq(posTerminals.isActive, true), eq(posTerminals.status, "active")))
+			terminalCount = terminals.length
+			for (const terminal of terminals) {
+				try {
+					if (await this.syncAutomatedReading(terminal, businessDate, new Date())) syncedCount += 1
+				} catch (error) {
+					failureCount += 1
+					errorMessage ??= error instanceof Error ? error.message : "Unknown terminal sync failure."
+					this.logger.error(
+						`Unable to sync the X reading for terminal ${terminal.terminalCode}.`,
+						error instanceof Error ? error.stack : undefined
+					)
+				}
 			}
+		} catch (error) {
+			failureCount += 1
+			errorMessage = error instanceof Error ? error.message : "Unknown X-reading scheduler failure."
+			this.logger.error(
+				"Unable to run the X-reading scheduler.",
+				error instanceof Error ? error.stack : undefined
+			)
 		}
-
+		await this.recordAutomationRun({
+			job: "x_refresh",
+			status: failureCount > 0 ? "failed" : "succeeded",
+			startedAt,
+			finishedAt: new Date(),
+			terminalCount,
+			affectedCount: syncedCount,
+			failureCount,
+			errorMessage,
+		})
 		return { syncedCount }
+	}
+
+	async health(): Promise<XReadingHealthOutput> {
+		const [latest] = await this.db
+			.select()
+			.from(readingAutomationRuns)
+			.where(eq(readingAutomationRuns.job, "x_refresh"))
+			.orderBy(desc(readingAutomationRuns.finishedAt))
+			.limit(1)
+		return {
+			job: "x_refresh",
+			label: "X-reading POS refresh",
+			cadence: "Every 5 minutes (Asia/Manila)",
+			status: !latest
+				? "waiting"
+				: latest.status === "failed" || latest.failureCount > 0
+					? "degraded"
+					: "healthy",
+			lastStartedAt: latest?.startedAt.toISOString() ?? null,
+			lastFinishedAt: latest?.finishedAt.toISOString() ?? null,
+			terminalCount: latest?.terminalCount ?? 0,
+			affectedCount: latest?.affectedCount ?? 0,
+			failureCount: latest?.failureCount ?? 0,
+			errorMessage: latest?.errorMessage ?? null,
+		}
 	}
 
 	async list(input: XReadingListInput): Promise<XReadingOutput[]> {
@@ -617,11 +668,15 @@ export class XReadingsService {
 		)
 		const terminalRows = terminalIds.length
 			? await this.db
-					.select({ id: posTerminals.id, terminalCode: posTerminals.terminalCode })
+					.select({
+						id: posTerminals.id,
+						terminalCode: posTerminals.terminalCode,
+						machineIdentificationNo: posTerminals.machineIdentificationNo,
+					})
 					.from(posTerminals)
 					.where(inArray(posTerminals.id, terminalIds))
 			: []
-		const terminalMap = new Map(terminalRows.map(terminal => [terminal.id, terminal.terminalCode]))
+		const terminalMap = new Map(terminalRows.map(terminal => [terminal.id, terminal]))
 
 		const branchIds = Array.from(
 			new Set(
@@ -693,7 +748,9 @@ export class XReadingsService {
 				shiftId: row.shiftId,
 				shiftNo: shift?.shiftNo ?? `SHIFT-${row.shiftId}`,
 				terminalId,
-				terminalCode: terminalMap.get(terminalId) ?? `T-${terminalId}`,
+				terminalCode: terminalMap.get(terminalId)?.terminalCode ?? `T-${terminalId}`,
+				machineIdentificationNo:
+					terminalMap.get(terminalId)?.machineIdentificationNo ?? "Not recorded",
 				branchId,
 				branchName: branchMap.get(branchId) ?? `Branch ${branchId}`,
 				cashierId,
@@ -768,6 +825,17 @@ export class XReadingsService {
 			activity: input.activity,
 			note: input.note,
 		})
+	}
+
+	private async recordAutomationRun(input: typeof readingAutomationRuns.$inferInsert) {
+		try {
+			await this.db.insert(readingAutomationRuns).values(input)
+		} catch (error) {
+			this.logger.error(
+				"Unable to persist X-reading automation health.",
+				error instanceof Error ? error.stack : undefined
+			)
+		}
 	}
 
 	private async writeAudit(input: {

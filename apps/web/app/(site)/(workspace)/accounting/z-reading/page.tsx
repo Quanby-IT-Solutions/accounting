@@ -29,7 +29,9 @@ import {
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { buildZReadingPrintHtml, openReadingPrint } from "@/features/readings/lib/reading-print"
 import {
+	useZReadingAutomationHealthQuery,
 	useZReadingQuery,
 	useZReadingsQuery,
 	type ZReading,
@@ -178,6 +180,70 @@ function ZReadingPrintCopy({ reading }: { reading: ZReading }) {
 	)
 }
 
+function AutomationHealthCard({
+	health,
+	isLoading,
+}: {
+	health:
+		| {
+				cadence: string
+				status: "waiting" | "healthy" | "degraded"
+				lastFinishedAt: string | null
+				affectedCount: number
+				failureCount: number
+				errorMessage: string | null
+		  }
+		| undefined
+	isLoading: boolean
+}) {
+	const tone =
+		health?.status === "healthy"
+			? "bg-emerald-100 text-emerald-800"
+			: health?.status === "degraded"
+				? "bg-rose-100 text-rose-800"
+				: "bg-amber-100 text-amber-800"
+	return (
+		<section className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+			<div className="flex flex-wrap items-center justify-between gap-3 border-b bg-white px-4 py-3">
+				<div>
+					<p className="text-sm font-semibold text-slate-900">Automatic end-of-day close health</p>
+					<p className="text-xs text-slate-600">
+						{health?.cadence ?? "Checking scheduler status…"}
+					</p>
+				</div>
+				<Badge className={tone}>
+					{isLoading
+						? "Checking"
+						: health?.status === "healthy"
+							? "Healthy"
+							: health?.status === "degraded"
+								? "Needs attention"
+								: "Awaiting run"}
+				</Badge>
+			</div>
+			<div className="grid gap-3 px-4 py-3 text-sm md:grid-cols-3">
+				<div>
+					<span className="text-muted-foreground text-xs">Last completed run</span>
+					<p className="font-medium">{formatDateTime(health?.lastFinishedAt ?? null)}</p>
+				</div>
+				<div>
+					<span className="text-muted-foreground text-xs">Days closed</span>
+					<p className="font-medium">{health?.affectedCount ?? 0}</p>
+				</div>
+				<div>
+					<span className="text-muted-foreground text-xs">Failures</span>
+					<p className="font-medium">{health?.failureCount ?? 0}</p>
+				</div>
+			</div>
+			{health?.errorMessage ? (
+				<p className="border-t border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+					{health.errorMessage}
+				</p>
+			) : null}
+		</section>
+	)
+}
+
 async function postReadingAction<T>(path: string, input: Record<string, unknown>): Promise<T> {
 	const response = await fetch(`/api/v1${path}`, {
 		method: "POST",
@@ -222,6 +288,7 @@ export default function ZReadingPage() {
 	}
 
 	const readingsQuery = useZReadingsQuery(listInput)
+	const healthQuery = useZReadingAutomationHealthQuery(!isPending)
 	const detailQuery = useZReadingQuery(selectedId, typeof selectedId === "number")
 
 	const breadcrumbs = [
@@ -315,31 +382,28 @@ export default function ZReadingPage() {
 		}
 	}
 
-	async function handlePrint(id: number) {
+	async function handleOutput(reading: ZReading, action: "print" | "export") {
 		setActionError(null)
-		try {
-			await postReadingAction<ZReading>(`/z-readings/${id}/print`, {
-				id,
-				actorById: session?.user?.id,
-			})
-			await readingsQuery.refetch()
-			if (selectedId === id) await detailQuery.refetch()
-		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to print Z reading.")
+		const popup = openReadingPrint("")
+		if (!popup) {
+			setActionError("The print window was blocked. Allow pop-ups and try again.")
+			return
 		}
-	}
-
-	async function handleExport(id: number) {
-		setActionError(null)
 		try {
-			await postReadingAction<ZReading>(`/z-readings/${id}/export`, {
-				id,
+			const stored = await postReadingAction<ZReading>(`/z-readings/${reading.id}/${action}`, {
+				id: reading.id,
 				actorById: session?.user?.id,
 			})
+			popup.document.open()
+			popup.document.write(buildZReadingPrintHtml(stored))
+			popup.document.close()
+			popup.focus()
+			popup.print()
 			await readingsQuery.refetch()
-			if (selectedId === id) await detailQuery.refetch()
+			if (selectedId === reading.id) await detailQuery.refetch()
 		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to export Z reading.")
+			popup.close()
+			setActionError(error instanceof Error ? error.message : `Failed to ${action} Z reading.`)
 		}
 	}
 
@@ -356,6 +420,7 @@ export default function ZReadingPage() {
 			}
 		>
 			<div className="space-y-4">
+				<AutomationHealthCard health={healthQuery.data} isLoading={healthQuery.isLoading} />
 				{actionError ? (
 					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
 						{actionError}
@@ -439,7 +504,10 @@ export default function ZReadingPage() {
 						</div>
 						<div className="space-y-1">
 							<p className="text-muted-foreground text-xs font-medium">Terminal</p>
-							<Select value={terminalFilter} onValueChange={setTerminalFilter}>
+							<Select
+								value={terminalFilter}
+								onValueChange={value => setTerminalFilter(value ?? "all")}
+							>
 								<SelectTrigger aria-label="Terminal filter">
 									<SelectValue placeholder="All terminals" />
 								</SelectTrigger>
@@ -455,7 +523,7 @@ export default function ZReadingPage() {
 						</div>
 						<div className="space-y-1">
 							<p className="text-muted-foreground text-xs font-medium">Status</p>
-							<Select value={statusFilter} onValueChange={setStatusFilter}>
+							<Select value={statusFilter} onValueChange={value => setStatusFilter(value ?? "all")}>
 								<SelectTrigger aria-label="Z reading status filter">
 									<SelectValue placeholder="All statuses" />
 								</SelectTrigger>
@@ -480,7 +548,7 @@ export default function ZReadingPage() {
 
 				<div className="bg-background rounded-lg border p-4">
 					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-7xl w-full text-sm">
+						<table className="w-full min-w-7xl text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Z No.</th>
@@ -580,11 +648,11 @@ export default function ZReadingPage() {
 																? [
 																		{
 																			label: "Print",
-																			onClick: (row: typeof item) => handlePrint(row.id),
+																			onClick: (row: typeof item) => handleOutput(row, "print"),
 																		},
 																		{
 																			label: "Export",
-																			onClick: (row: typeof item) => handleExport(row.id),
+																			onClick: (row: typeof item) => handleOutput(row, "export"),
 																		},
 																	]
 																: []),
@@ -598,7 +666,9 @@ export default function ZReadingPage() {
 								{!readingsQuery.isLoading && rows.length === 0 ? (
 									<tr>
 										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
-											No Z reading records match current filters.
+											No Z reading records are available for these filters. Completed business days
+											with activity are closed automatically; check the scheduler health above if a
+											close is expected.
 										</td>
 									</tr>
 								) : null}

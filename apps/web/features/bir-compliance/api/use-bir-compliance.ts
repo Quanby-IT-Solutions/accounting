@@ -14,9 +14,7 @@ export function use2550QPreviewQuery(
 	input: V1Inputs["birReports"]["preview2550Q"],
 	enabled = true
 ) {
-	return useQuery(
-		orpc.birReports.preview2550Q.queryOptions({ input, enabled, staleTime: 15_000 })
-	)
+	return useQuery(orpc.birReports.preview2550Q.queryOptions({ input, enabled, staleTime: 15_000 }))
 }
 
 export function useBirReportsQuery(input?: V1Inputs["birReports"]["list"], enabled = true) {
@@ -69,6 +67,15 @@ export function useFinalizeBirReportMutation() {
 
 export function useExportBirReportMutation() {
 	return useMutation(orpc.birReports.export.mutationOptions())
+}
+
+export function useRecordBirReportOutputMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.birReports.recordOutput.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birReports.key() }),
+		})
+	)
 }
 
 export function useBirFormsQuery(input?: V1Inputs["birForms"]["list"], enabled = true) {

@@ -4,6 +4,7 @@ import {
 	compute2550QSummary,
 	compute2551QSummary,
 	hasBir0605PaymentMapping,
+	isEligibleStatutorySalesStatus,
 } from "./bir-compliance.rules"
 
 describe("BIR compliance computations", () => {
@@ -150,5 +151,13 @@ describe("BIR compliance computations", () => {
 		expect(hasBir0605PaymentMapping({ taxTypeCode: "VAT", atc: "VT010" })).toBe(true)
 		expect(hasBir0605PaymentMapping({ taxTypeCode: "VAT", atc: null })).toBe(false)
 		expect(hasBir0605PaymentMapping({ taxTypeCode: "", atc: "VT010" })).toBe(false)
+	})
+
+	it("includes only posted sales lifecycle records in statutory sales reports", () => {
+		expect(isEligibleStatutorySalesStatus("posted")).toBe(true)
+		expect(isEligibleStatutorySalesStatus("paid")).toBe(true)
+		expect(isEligibleStatutorySalesStatus("refunded")).toBe(true)
+		expect(isEligibleStatutorySalesStatus("draft")).toBe(false)
+		expect(isEligibleStatutorySalesStatus("cancelled")).toBe(false)
 	})
 })

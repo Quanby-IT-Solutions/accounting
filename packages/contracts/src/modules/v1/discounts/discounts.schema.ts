@@ -3,7 +3,12 @@ import { z } from "zod"
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)
 
-export const discountTypes = ["senior_citizen", "pwd"] as const
+export const discountTypes = [
+	"senior_citizen",
+	"pwd",
+	"national_athlete_coach",
+	"solo_parent",
+] as const
 export const DiscountTypeSchema = z.enum(discountTypes)
 
 export const discountStatuses = ["pending_approval", "applied", "reversed"] as const
@@ -25,6 +30,8 @@ export const DiscountSchema = z.object({
 	statutoryCategory: z.string().nullable(),
 	beneficiaryName: z.string().nullable(),
 	beneficiaryIdNo: z.string().nullable(),
+	beneficiaryEvidence: z.string().nullable(),
+	discountBasis: z.string().nullable(),
 	referenceNo: z.string().nullable(),
 	rate: MoneyStringSchema,
 	amount: MoneyStringSchema,
@@ -59,6 +66,8 @@ export const CreateDiscountSchema = z.object({
 	beneficiaryName: z.string().optional(),
 	beneficiaryIdNo: z.string().optional(),
 	referenceNo: z.string().optional(),
+	beneficiaryEvidence: z.string().optional(),
+	discountBasis: z.string().optional(),
 	notes: z.string().optional(),
 	requestedById: z.string().optional(),
 })
@@ -70,6 +79,8 @@ export const UpdateDiscountSchema = z.object({
 	beneficiaryName: z.string().optional(),
 	beneficiaryIdNo: z.string().optional(),
 	referenceNo: z.string().optional(),
+	beneficiaryEvidence: z.string().optional(),
+	discountBasis: z.string().optional(),
 	notes: z.string().optional(),
 })
 

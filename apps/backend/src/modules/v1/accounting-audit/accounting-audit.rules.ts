@@ -9,6 +9,16 @@ const MODULE_ROUTES: Record<string, string> = {
 	"trial_balance": "/accounting/trial-balance",
 	"financial_statements": "/accounting/financial-statements",
 	"bir_reports": "/accounting/bir-reports",
+	"x-readings": "/accounting/x-reading",
+	"x_readings": "/accounting/x-reading",
+	"z-readings": "/accounting/z-reading",
+	"z_readings": "/accounting/z-reading",
+	"e_journal": "/accounting/general-journal",
+	"accounting_audit": "/accounting/audit-trail",
+	"adjustment_documents": "/accounting/void-transactions",
+	"void-transactions": "/accounting/void-transactions",
+	"refund-transactions": "/accounting/refund-transactions",
+	"sales-returns": "/accounting/sales-return",
 }
 
 export function accountingSourceHref(module: string, entityId: string | null) {

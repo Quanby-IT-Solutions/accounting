@@ -8,6 +8,7 @@ import {
 	FileZReadingSchema,
 	ListZReadingsSchema,
 	PrintZReadingSchema,
+	ReadingAutomationHealthSchema,
 	ReviewZReadingSchema,
 	UpdateZReadingSchema,
 	ZReadingIdSchema,
@@ -17,13 +18,32 @@ import {
 const Z_READINGS_TAG = "Z Readings"
 
 export const zReadingsContract = {
+	health: oc
+		.route({
+			method: "GET",
+			path: "/z-readings/automation-health",
+			summary: "Get Z-reading automation health",
+			tags: [Z_READINGS_TAG],
+		})
+		.output(ReadingAutomationHealthSchema),
+
 	list: oc
-		.route({ method: "GET", path: "/z-readings", summary: "List Z readings", tags: [Z_READINGS_TAG] })
+		.route({
+			method: "GET",
+			path: "/z-readings",
+			summary: "List Z readings",
+			tags: [Z_READINGS_TAG],
+		})
 		.input(ListZReadingsSchema.optional())
 		.output(z.array(ZReadingSchema)),
 
 	get: oc
-		.route({ method: "GET", path: "/z-readings/{id}", summary: "Get Z reading detail", tags: [Z_READINGS_TAG] })
+		.route({
+			method: "GET",
+			path: "/z-readings/{id}",
+			summary: "Get Z reading detail",
+			tags: [Z_READINGS_TAG],
+		})
 		.input(ZReadingIdSchema)
 		.output(ZReadingSchema),
 
@@ -68,12 +88,22 @@ export const zReadingsContract = {
 		.output(ZReadingSchema),
 
 	print: oc
-		.route({ method: "POST", path: "/z-readings/{id}/print", summary: "Record a Z reading print", tags: [Z_READINGS_TAG] })
+		.route({
+			method: "POST",
+			path: "/z-readings/{id}/print",
+			summary: "Record a Z reading print",
+			tags: [Z_READINGS_TAG],
+		})
 		.input(PrintZReadingSchema)
 		.output(ZReadingSchema),
 
 	export: oc
-		.route({ method: "POST", path: "/z-readings/{id}/export", summary: "Record a Z reading export", tags: [Z_READINGS_TAG] })
+		.route({
+			method: "POST",
+			path: "/z-readings/{id}/export",
+			summary: "Record a Z reading export",
+			tags: [Z_READINGS_TAG],
+		})
 		.input(ExportZReadingSchema)
 		.output(ZReadingSchema),
 

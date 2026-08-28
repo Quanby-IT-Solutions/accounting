@@ -1,9 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
 import { createHash } from "node:crypto"
-import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	adjustmentDocuments,
 	auditLogs,
 	birFormRecords,
 	birReportLines,
@@ -11,6 +12,8 @@ import {
 	branches,
 	companies,
 	looseleafSourceDocuments,
+	salesDiscounts,
+	salesInvoices,
 	taxConfigurations,
 	users,
 } from "@repo/db/schema"
@@ -23,6 +26,7 @@ import {
 	compute2550QSummary,
 	compute2551QSummary,
 	hasBir0605PaymentMapping,
+	isEligibleStatutorySalesStatus,
 	type BirRecordStatus,
 } from "./bir-compliance.rules"
 
@@ -31,6 +35,7 @@ type ReportGenerateInput = V1Inputs["birReports"]["generate"]
 type Preview2550QInput = V1Inputs["birReports"]["preview2550Q"]
 type ReportStatusInput = V1Inputs["birReports"]["setStatus"]
 type ReportExportInput = V1Inputs["birReports"]["export"]
+type ReportOutputRecordInput = V1Inputs["birReports"]["recordOutput"]
 type ReportOutput = V1Outputs["birReports"]["list"][number]
 type ReportDetailOutput = V1Outputs["birReports"]["get"]
 type FormListInput = NonNullable<V1Inputs["birForms"]["list"]>
@@ -43,6 +48,30 @@ type FormOutput = V1Outputs["birForms"]["get"]
 type Workspace = { companyId: string; branchId: number | null; userName: string }
 type BookRow = typeof looseleafSourceDocuments.$inferSelect
 type AutomatedReturnType = "2550Q" | "2551Q"
+type StatutorySalesReportType =
+	| "bir_sales_summary"
+	| "senior_citizen_sales"
+	| "pwd_sales"
+	| "national_athlete_coach_sales"
+	| "solo_parent_sales"
+	| "void_transactions"
+	| "refund_transactions"
+	| "sales_returns"
+	| "discount_summary"
+	| "vat_output_sales_summary"
+
+const STATUTORY_SALES_REPORT_TYPES = new Set<StatutorySalesReportType>([
+	"bir_sales_summary",
+	"senior_citizen_sales",
+	"pwd_sales",
+	"national_athlete_coach_sales",
+	"solo_parent_sales",
+	"void_transactions",
+	"refund_transactions",
+	"sales_returns",
+	"discount_summary",
+	"vat_output_sales_summary",
+])
 
 function dateOnly(value: Date) {
 	return value.toISOString().slice(0, 10)
@@ -201,6 +230,12 @@ export class BirComplianceService {
 	async generateReport(input: ReportGenerateInput, actorId: string): Promise<ReportDetailOutput> {
 		if (input.periodStart > input.periodEnd)
 			throw new BadRequestException("Period start must not be after period end.")
+		if (STATUTORY_SALES_REPORT_TYPES.has(input.reportType as StatutorySalesReportType)) {
+			return this.generateStatutorySalesReport(input, actorId)
+		}
+		if (input.reportType !== "2550Q" && input.reportType !== "2551Q") {
+			throw new BadRequestException("Unsupported automated BIR report type.")
+		}
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
 		this.assertEligibleTaxRegime(company, input.reportType)
@@ -218,7 +253,7 @@ export class BirComplianceService {
 			vatRate: row.vatRate,
 		}))
 
-		let summary: Record<string, unknown>
+		let summary: Record<string, unknown> = {}
 		if (input.reportType === "2550Q") {
 			summary = { ...compute2550QSummary(snapshots), sourceCount: books.length }
 		} else if (input.reportType === "2551Q") {
@@ -244,8 +279,6 @@ export class BirComplianceService {
 				taxConfigurationCode: config.code,
 				sourceCount: books.length,
 			}
-		} else {
-			throw new BadRequestException("Unsupported automated BIR report type.")
 		}
 
 		const sourcePayload = {
@@ -407,6 +440,338 @@ export class BirComplianceService {
 			encoding: "utf8" as const,
 			content,
 			generatedAt: new Date().toISOString(),
+		}
+	}
+
+	/** Records print/PDF evidence without recalculating a persisted report snapshot. */
+	async recordReportOutput(input: ReportOutputRecordInput, actorId: string) {
+		const report = await this.getReport(input.id, actorId)
+		const generatedAt = new Date().toISOString()
+		await this.writeAudit(
+			actorId,
+			report.companyId,
+			report.branchId,
+			"update",
+			"bir_reports",
+			"bir_report_run",
+			String(report.id),
+			`${input.kind === "pdf" ? "Exported PDF for" : "Printed"} BIR ${report.reportType} report`,
+			{ kind: input.kind, generatedAt, sourceHash: report.sourceHash }
+		)
+		return this.getReport(report.id, actorId)
+	}
+
+	private async generateStatutorySalesReport(
+		input: ReportGenerateInput,
+		actorId: string
+	): Promise<ReportDetailOutput> {
+		const reportType = input.reportType as StatutorySalesReportType
+		const workspace = await this.resolveWorkspace(actorId)
+		const branchId = await this.resolveBranch(input.branchId, workspace)
+		const filters = {
+			branchId,
+			terminalId: input.terminalId ?? null,
+			taxTreatment: input.taxTreatment ?? null,
+			salesStatus: input.salesStatus ?? null,
+			beneficiaryCategory: input.beneficiaryCategory ?? null,
+		}
+		const lines = await this.buildStatutorySalesLines({
+			companyId: workspace.companyId,
+			branchId,
+			periodStart: input.periodStart,
+			periodEnd: input.periodEnd,
+			reportType,
+			filters,
+		})
+		const summary = this.summarizeStatutorySalesLines(lines, reportType)
+		const sourcePayload = {
+			reportType,
+			periodStart: input.periodStart,
+			periodEnd: input.periodEnd,
+			filters,
+			lines: lines.map(line => [
+				line.sourceBookRecordId,
+				line.category,
+				line.amount,
+				line.snapshot,
+			]),
+			summary,
+		}
+		const sourceHash = createHash("sha256").update(JSON.stringify(sourcePayload)).digest("hex")
+		const [existing] = await this.db
+			.select({ id: birReportRuns.id })
+			.from(birReportRuns)
+			.where(
+				and(
+					eq(birReportRuns.companyId, workspace.companyId),
+					eq(birReportRuns.reportType, reportType),
+					eq(birReportRuns.sourceHash, sourceHash)
+				)
+			)
+			.limit(1)
+		if (existing) return this.getReport(existing.id, actorId)
+
+		const reportId = await this.db.transaction(async tx => {
+			const [created] = await tx
+				.insert(birReportRuns)
+				.values({
+					companyId: workspace.companyId,
+					branchId,
+					reportType,
+					periodStart: startOfDate(input.periodStart),
+					periodEnd: endOfDate(input.periodEnd),
+					status: "generated",
+					filters,
+					summary,
+					sourceHash,
+					generatedById: actorId,
+				})
+				.returning({ id: birReportRuns.id })
+			if (!created) throw new BadRequestException("Failed to persist the statutory sales report.")
+			if (lines.length) {
+				await tx.insert(birReportLines).values(
+					lines.map((line, index) => ({
+						reportRunId: created.id,
+						lineNo: index + 1,
+						sourceBookRecordId: line.sourceBookRecordId,
+						category: line.category,
+						amount: line.amount,
+						snapshot: line.snapshot,
+					}))
+				)
+			}
+			await tx.insert(auditLogs).values({
+				companyId: workspace.companyId,
+				branchId,
+				userId: actorId,
+				userName: workspace.userName,
+				action: "create",
+				module: "bir_reports",
+				entityName: "statutory_sales_report_run",
+				entityId: String(created.id),
+				activity: `Generated ${reportType} from ${lines.length} posted source records`,
+				newValues: { filters, summary, sourceHash, sourceCount: lines.length },
+			})
+			return created.id
+		})
+		return this.getReport(reportId, actorId)
+	}
+
+	private async buildStatutorySalesLines(input: {
+		companyId: string
+		branchId: number | null
+		periodStart: string
+		periodEnd: string
+		reportType: StatutorySalesReportType
+		filters: Record<string, string | number | null>
+	}) {
+		const isAdjustment = new Set(["void_transactions", "refund_transactions", "sales_returns"])
+		const beneficiaryType =
+			input.reportType === "senior_citizen_sales"
+				? "senior_citizen"
+				: input.reportType === "pwd_sales"
+					? "pwd"
+					: input.reportType === "national_athlete_coach_sales"
+						? "national_athlete_coach"
+						: input.reportType === "solo_parent_sales"
+							? "solo_parent"
+							: input.filters.beneficiaryCategory
+
+		if (isAdjustment.has(input.reportType)) {
+			const documentType =
+				input.reportType === "void_transactions"
+					? "void"
+					: input.reportType === "refund_transactions"
+						? "refund"
+						: "sales_return"
+			const rows = await this.db
+				.select({ document: adjustmentDocuments, invoice: salesInvoices })
+				.from(adjustmentDocuments)
+				.innerJoin(salesInvoices, eq(adjustmentDocuments.originalSalesInvoiceId, salesInvoices.id))
+				.where(
+					and(
+						eq(adjustmentDocuments.companyId, input.companyId),
+						eq(adjustmentDocuments.documentType, documentType),
+						gte(adjustmentDocuments.issuedAt, startOfDate(input.periodStart)),
+						lte(adjustmentDocuments.issuedAt, endOfDate(input.periodEnd)),
+						input.branchId ? eq(adjustmentDocuments.branchId, input.branchId) : undefined,
+						input.filters.terminalId
+							? eq(adjustmentDocuments.terminalId, Number(input.filters.terminalId))
+							: undefined,
+						input.filters.salesStatus
+							? eq(
+									salesInvoices.status,
+									input.filters.salesStatus as typeof salesInvoices.status._.data
+								)
+							: undefined
+					)
+				)
+			return rows.map(row => {
+				const adjustmentSnapshot = row.document.adjustmentSnapshot as Record<string, unknown>
+				return {
+					sourceBookRecordId: null,
+					category: input.reportType,
+					amount: money((adjustmentSnapshot.adjustmentAmount as string | number) ?? 0),
+					snapshot: {
+						adjustmentDocumentNo: row.document.documentNo,
+						adjustmentType: row.document.documentType,
+						originalDocumentNo: row.document.originalDocumentNo,
+						originalInvoiceId: row.invoice.id,
+						receiptNo: row.invoice.receiptNo,
+						invoiceNo: row.invoice.invoiceNo,
+						transactionDate: row.invoice.transactionDate.toISOString(),
+						terminalId: row.invoice.terminalId,
+						reason: adjustmentSnapshot.reason,
+						vatReversal: adjustmentSnapshot.vatReversal,
+						refundMethod: adjustmentSnapshot.refundMethod,
+						resultingBalance: adjustmentSnapshot.resultingBalance,
+					},
+				}
+			})
+		}
+
+		if (input.reportType === "discount_summary" || beneficiaryType) {
+			const rows = await this.db
+				.select({ discount: salesDiscounts, invoice: salesInvoices })
+				.from(salesDiscounts)
+				.innerJoin(salesInvoices, eq(salesDiscounts.salesInvoiceId, salesInvoices.id))
+				.where(
+					and(
+						eq(salesInvoices.companyId, input.companyId),
+						inArray(salesInvoices.status, [
+							"posted",
+							"paid",
+							"partially_paid",
+							"voided",
+							"refunded",
+						]),
+						gte(salesInvoices.transactionDate, startOfDate(input.periodStart)),
+						lte(salesInvoices.transactionDate, endOfDate(input.periodEnd)),
+						isNotNull(salesDiscounts.approvedById),
+						input.branchId ? eq(salesInvoices.branchId, input.branchId) : undefined,
+						input.filters.terminalId
+							? eq(salesInvoices.terminalId, Number(input.filters.terminalId))
+							: undefined,
+						beneficiaryType
+							? eq(
+									salesDiscounts.discountType,
+									beneficiaryType as typeof salesDiscounts.discountType._.data
+								)
+							: undefined,
+						input.filters.salesStatus
+							? eq(
+									salesInvoices.status,
+									input.filters.salesStatus as typeof salesInvoices.status._.data
+								)
+							: undefined
+					)
+				)
+			return rows
+				.filter(
+					row =>
+						row.discount.approvedById &&
+						Number(row.discount.amount) !== 0 &&
+						isEligibleStatutorySalesStatus(row.invoice.status)
+				)
+				.map(row => ({
+					sourceBookRecordId: null,
+					category: row.discount.discountType,
+					amount: money(row.discount.amount),
+					snapshot: {
+						discountId: row.discount.id,
+						invoiceId: row.invoice.id,
+						receiptNo: row.invoice.receiptNo,
+						invoiceNo: row.invoice.invoiceNo,
+						transactionNo: row.invoice.transactionNo,
+						transactionDate: row.invoice.transactionDate.toISOString(),
+						beneficiaryCategory: row.discount.discountType,
+						beneficiaryName: row.discount.beneficiaryName,
+						beneficiaryIdNo: row.discount.beneficiaryIdNo,
+						beneficiaryEvidence: row.discount.beneficiaryEvidence,
+						discountBasis: row.discount.discountBasis,
+						discountAmount: money(row.discount.amount),
+						vatImpactAmount: money(row.discount.vatImpactAmount),
+						netSale: money(row.invoice.netAmount),
+						taxTreatment:
+							Number(row.invoice.vatableAmount) > 0
+								? "vatable"
+								: Number(row.invoice.zeroRatedAmount) > 0
+									? "zero_rated"
+									: "tax_exempt",
+					},
+				}))
+		}
+
+		const books = await this.db
+			.select()
+			.from(looseleafSourceDocuments)
+			.where(
+				and(
+					eq(looseleafSourceDocuments.companyId, input.companyId),
+					eq(looseleafSourceDocuments.journalKind, "sales_book"),
+					eq(looseleafSourceDocuments.postingStatus, "posted"),
+					gte(looseleafSourceDocuments.documentDate, startOfDate(input.periodStart)),
+					lte(looseleafSourceDocuments.documentDate, endOfDate(input.periodEnd)),
+					input.branchId ? eq(looseleafSourceDocuments.branchId, input.branchId) : undefined,
+					input.filters.taxTreatment
+						? eq(
+								looseleafSourceDocuments.taxTreatment,
+								input.filters.taxTreatment as typeof looseleafSourceDocuments.taxTreatment._.data
+							)
+						: undefined
+				)
+			)
+			.orderBy(asc(looseleafSourceDocuments.documentDate), asc(looseleafSourceDocuments.id))
+		const invoiceIds = books
+			.filter(
+				book => book.sourceModule === "sales-invoice" && /^\d+$/.test(book.sourceRecordId ?? "")
+			)
+			.map(book => Number(book.sourceRecordId))
+		const invoices = invoiceIds.length
+			? await this.db.select().from(salesInvoices).where(inArray(salesInvoices.id, invoiceIds))
+			: []
+		const invoiceById = new Map(invoices.map(invoice => [invoice.id, invoice]))
+		return books
+			.filter(book => {
+				const invoice = invoiceById.get(Number(book.sourceRecordId))
+				if (input.filters.terminalId && invoice?.terminalId !== Number(input.filters.terminalId))
+					return false
+				if (input.filters.salesStatus && invoice?.status !== input.filters.salesStatus) return false
+				return input.reportType !== "vat_output_sales_summary" || book.taxTreatment === "vatable"
+			})
+			.map(book => ({
+				sourceBookRecordId: book.id,
+				category: `${book.journalKind}:${book.taxTreatment}`,
+				amount: money(book.grossAmount),
+				snapshot: this.bookSnapshot(book),
+			}))
+	}
+
+	private summarizeStatutorySalesLines(
+		lines: Array<{ category: string; amount: string; snapshot: Record<string, unknown> }>,
+		reportType: StatutorySalesReportType
+	) {
+		const total = lines.reduce((sum, line) => sum + Number(line.amount), 0)
+		const vat = lines.reduce((sum, line) => {
+			if (line.snapshot.vatReversal !== undefined)
+				return sum + Number(line.snapshot.vatReversal ?? 0)
+			if (line.snapshot.vatImpactAmount !== undefined)
+				return sum + Number(line.snapshot.vatImpactAmount ?? 0)
+			if (line.snapshot.taxTreatment !== "vatable") return sum
+			const rate = Number(line.snapshot.vatRate ?? 0.12)
+			return sum + (rate > 0 ? Number(line.amount) - Number(line.amount) / (1 + rate) : 0)
+		}, 0)
+		const discountTotal = lines.reduce(
+			(sum, line) => sum + Number(line.snapshot.discountAmount ?? 0),
+			0
+		)
+		return {
+			reportLabel: reportType,
+			sourceCount: lines.length,
+			grossTotal: money(total),
+			discountTotal: money(discountTotal),
+			vatTotal: money(Math.abs(vat)),
+			netTotal: money(total - discountTotal),
 		}
 	}
 

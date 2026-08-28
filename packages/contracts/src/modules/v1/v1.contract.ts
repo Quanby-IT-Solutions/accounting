@@ -38,6 +38,7 @@ import { deliveryReceiptsContract } from "./delivery-receipts/delivery-receipts.
 import { departmentsContract } from "./departments/departments.contract.js"
 import { discountsContract } from "./discounts/discounts.contract.js"
 import { documentApprovalsContract } from "./document-approvals/document-approvals.contract.js"
+import { eJournalContract } from "./e-journal/e-journal.contract.js"
 import { v1Example } from "./examples/v1.example.js"
 import { expenditureReportsContract } from "./expenditure-reports/expenditure-reports.contract.js"
 import { financeFmsContract } from "./finance-fms/finance-fms.contract.js"
@@ -165,6 +166,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		glAccountBalances: glAccountBalancesContract,
 		glLedger: glLedgerContract,
 		looseleafBooks: looseleafBooksContract,
+		eJournal: eJournalContract,
 		trialBalance: trialBalanceContract,
 		financialStatements: financialStatementsContract,
 		taxManagement: taxManagementContract,

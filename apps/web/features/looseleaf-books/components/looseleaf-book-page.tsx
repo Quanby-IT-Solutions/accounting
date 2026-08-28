@@ -48,6 +48,7 @@ import {
 	TableRow,
 } from "@/core/components/ui/table"
 import { Textarea } from "@/core/components/ui/textarea"
+import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 
@@ -300,6 +301,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge variant="default">{definition.shortTitle}</Badge>
 					<Badge variant="outline">{records.length} records</Badge>
+					<EJournalExportButton />
 					<Button onClick={openCreate}>
 						<HugeiconsIcon icon={PlusSignIcon} className="mr-2 size-4" />
 						New Source Document

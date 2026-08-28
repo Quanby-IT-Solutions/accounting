@@ -10,6 +10,11 @@ import { ZReadingsService } from "./z-readings.service"
 export class ZReadingsController {
 	constructor(private readonly service: ZReadingsService) {}
 
+	@Implement(v1.zReadings.health)
+	async health() {
+		return implement(v1.zReadings.health).handler(async () => this.service.health())
+	}
+
 	@Implement(v1.zReadings.list)
 	async list() {
 		return implement(v1.zReadings.list).handler(async ({ input }) => this.service.list(input ?? {}))

@@ -1527,12 +1527,34 @@ async function bootstrap() {
 				isVatExempt: true,
 				discountAccountId: accountId("4030"),
 			},
+			{
+				companyId: company.id,
+				discountType: "national_athlete_coach",
+				name: "National Athlete / Coach Discount",
+				rate: "0.2000",
+				requiresIdNumber: true,
+				requiresSignature: true,
+				isVatExempt: false,
+				discountAccountId: accountId("4030"),
+			},
+			{
+				companyId: company.id,
+				discountType: "solo_parent",
+				name: "Solo Parent Discount",
+				rate: "0.2000",
+				requiresIdNumber: true,
+				requiresSignature: true,
+				isVatExempt: false,
+				discountAccountId: accountId("4030"),
+			},
 		])
 		.returning({
 			id: discountConfigurations.id,
 			discountType: discountConfigurations.discountType,
 		})
-	const discountConfigurationId = (type: "pwd" | "senior_citizen") =>
+	const discountConfigurationId = (
+		type: "pwd" | "senior_citizen" | "national_athlete_coach" | "solo_parent"
+	) =>
 		requireRow(
 			discountConfigurationRows.find(row => row.discountType === type),
 			`${type} discount configuration`
@@ -3443,6 +3465,231 @@ async function bootstrap() {
 		])
 		.onConflictDoNothing({ target: adjustmentDocuments.documentNo })
 
+	// Statutory-benefit examples include the evidence fields used by the BIR sales
+	// report catalogue. These are independently traceable sales-book adjustments.
+	const statutoryDiscountRows = await db
+		.insert(salesDiscounts)
+		.values([
+			{
+				salesInvoiceId: invoiceId("TXN-HO-2026-000001"),
+				discountConfigId: discountConfigurationId("senior_citizen"),
+				discountType: "senior_citizen",
+				beneficiaryName: "Maria Santos",
+				beneficiaryIdNo: "OSCA-HO-2026-0142",
+				beneficiaryEvidence: "OSCA card verified against the original ID.",
+				discountBasis: "RA 9994 statutory benefit",
+				rate: "0.2000",
+				amount: "20.00",
+				vatImpactAmount: "2.14",
+				approvedById: superAdminId,
+				createdAt: new Date("2026-05-15T09:11:00+08:00"),
+			},
+			{
+				salesInvoiceId: invoiceId("TXN-HO-2026-000003"),
+				discountConfigId: discountConfigurationId("pwd"),
+				discountType: "pwd",
+				beneficiaryName: "Ramon de la Cruz",
+				beneficiaryIdNo: "PWD-NCR-2026-0321",
+				beneficiaryEvidence: "PWD ID and purchase booklet reference captured.",
+				discountBasis: "RA 10754 statutory benefit",
+				rate: "0.2000",
+				amount: "40.00",
+				vatImpactAmount: "4.29",
+				approvedById: superAdminId,
+				createdAt: new Date("2026-05-17T11:32:00+08:00"),
+			},
+			{
+				salesInvoiceId: invoiceId("TXN-HO-2026-000005"),
+				discountConfigId: discountConfigurationId("national_athlete_coach"),
+				discountType: "national_athlete_coach",
+				beneficiaryName: "Alex Reyes",
+				beneficiaryIdNo: "PSC-AC-2026-0108",
+				beneficiaryEvidence: "PSC accreditation card and programme certificate verified.",
+				discountBasis: "Verified national athlete and coach programme",
+				rate: "0.1000",
+				amount: "120.00",
+				vatImpactAmount: "0.00",
+				approvedById: superAdminId,
+				createdAt: new Date("2026-05-19T10:17:00+08:00"),
+			},
+			{
+				salesInvoiceId: invoiceId("TXN-HO-2026-000006"),
+				discountConfigId: discountConfigurationId("solo_parent"),
+				discountType: "solo_parent",
+				beneficiaryName: "Lea Garcia",
+				beneficiaryIdNo: "SP-HO-2026-0077",
+				beneficiaryEvidence: "Solo Parent ID and municipal certification verified.",
+				discountBasis: "Verified solo parent benefit",
+				rate: "0.1000",
+				amount: "95.00",
+				vatImpactAmount: "0.00",
+				approvedById: superAdminId,
+				createdAt: new Date("2026-05-20T13:42:00+08:00"),
+			},
+		])
+		.returning({ id: salesDiscounts.id, discountType: salesDiscounts.discountType })
+
+	const statutoryInvoiceNos = ["0000001", "0000003", "5000001", "5000002"] as const
+	const statutoryDiscountAmounts = ["-20.00", "-40.00", "-120.00", "-95.00"] as const
+	const statutoryDiscountDays = [15, 17, 19, 20] as const
+	await db.insert(looseleafSourceDocuments).values(
+		statutoryDiscountRows.map((discount, index) => ({
+			companyId: company.id,
+			branchId: branchId("HO"),
+			documentType: "sale" as const,
+			journalKind: "sales_book" as const,
+			documentDate: new Date(`2026-05-${statutoryDiscountDays[index]!}T18:00:00+08:00`),
+			partyName: "Statutory-benefit customer",
+			invoiceNo: statutoryInvoiceNos[index]!,
+			referenceNo: `DISC-2026-${String(discount.id).padStart(6, "0")}`,
+			sourceModule: "discounts",
+			sourceRecordId: String(discount.id),
+			postingStatus: "posted",
+			description: `Approved ${discount.discountType} discount with retained eligibility evidence`,
+			taxTreatment: "vatable" as const,
+			grossAmount: statutoryDiscountAmounts[index]!,
+			vatRate: "0.120000",
+			createdById: superAdminId,
+			createdAt: now,
+			updatedAt: now,
+		}))
+	)
+
+	// Persisted BIR report examples deliberately reference the same posted books,
+	// statutory-discount rows, and immutable adjustment documents used elsewhere.
+	const maySalesBookRows = await db
+		.select()
+		.from(looseleafSourceDocuments)
+		.where(
+			sql`${looseleafSourceDocuments.companyId} = ${company.id}
+				AND ${looseleafSourceDocuments.journalKind} = 'sales_book'
+				AND ${looseleafSourceDocuments.postingStatus} = 'posted'
+				AND ${looseleafSourceDocuments.documentDate} >= ${new Date("2026-05-01T00:00:00+08:00")}
+				AND ${looseleafSourceDocuments.documentDate} <= ${new Date("2026-05-31T23:59:59+08:00")}`
+		)
+	const mayDiscountBookRows = maySalesBookRows.filter(row => row.sourceModule === "discounts")
+	const adjustmentReportRows = await db
+		.select()
+		.from(adjustmentDocuments)
+		.where(sql`${adjustmentDocuments.companyId} = ${company.id}`)
+	const statutorySeedDefinitions = [
+		{ reportType: "bir_sales_summary", lines: maySalesBookRows },
+		{
+			reportType: "vat_output_sales_summary",
+			lines: maySalesBookRows.filter(row => row.taxTreatment === "vatable"),
+		},
+		{ reportType: "discount_summary", lines: mayDiscountBookRows },
+		{ reportType: "senior_citizen_sales", lines: mayDiscountBookRows.slice(0, 1) },
+		{ reportType: "pwd_sales", lines: mayDiscountBookRows.slice(1, 2) },
+		{ reportType: "national_athlete_coach_sales", lines: mayDiscountBookRows.slice(2, 3) },
+		{ reportType: "solo_parent_sales", lines: mayDiscountBookRows.slice(3, 4) },
+		{
+			reportType: "void_transactions",
+			lines: adjustmentReportRows.filter(row => row.documentType === "void"),
+		},
+		{
+			reportType: "refund_transactions",
+			lines: adjustmentReportRows.filter(row => row.documentType === "refund"),
+		},
+		{
+			reportType: "sales_returns",
+			lines: adjustmentReportRows.filter(row => row.documentType === "sales_return"),
+		},
+	] as const
+	for (const definition of statutorySeedDefinitions) {
+		const isAdjustment =
+			definition.reportType.endsWith("transactions") || definition.reportType === "sales_returns"
+		const total = definition.lines.reduce((sum, line) => {
+			const value = isAdjustment
+				? Number(
+						(
+							(line as typeof adjustmentDocuments.$inferSelect).adjustmentSnapshot as Record<
+								string,
+								unknown
+							>
+						).adjustmentAmount ?? 0
+					)
+				: Number((line as typeof looseleafSourceDocuments.$inferSelect).grossAmount)
+			return sum + value
+		}, 0)
+		const [run] = await db
+			.insert(birReportRuns)
+			.values({
+				companyId: company.id,
+				branchId: branchId("HO"),
+				reportType: definition.reportType,
+				periodStart: new Date("2026-05-01T00:00:00+08:00"),
+				periodEnd: new Date("2026-05-31T23:59:59+08:00"),
+				status: "generated",
+				filters: { branchId: branchId("HO"), source: "posted_system_records" },
+				summary: {
+					sourceCount: definition.lines.length,
+					grossTotal: total.toFixed(2),
+					discountTotal: definition.reportType.includes("discount") ? total.toFixed(2) : "0.00",
+					vatTotal: "0.00",
+					netTotal: total.toFixed(2),
+				},
+				sourceHash: `seed-${definition.reportType}-2026-05-posted-records`,
+				generatedById: superAdminId,
+				generatedAt: now,
+			})
+			.returning({ id: birReportRuns.id })
+		if (!run) throw new Error(`Unable to create ${definition.reportType} seed report.`)
+		if (definition.lines.length) {
+			await db.insert(birReportLines).values(
+				definition.lines.map((line, index) => {
+					if (isAdjustment) {
+						const adjustment = line as typeof adjustmentDocuments.$inferSelect
+						const adjustmentSnapshot = adjustment.adjustmentSnapshot as Record<string, unknown>
+						return {
+							reportRunId: run.id,
+							lineNo: index + 1,
+							sourceBookRecordId: null,
+							category: adjustment.documentType,
+							amount: String(adjustmentSnapshot.adjustmentAmount ?? "0.00"),
+							snapshot: {
+								adjustmentDocumentNo: adjustment.documentNo,
+								originalDocumentNo: adjustment.originalDocumentNo,
+								adjustmentType: adjustment.documentType,
+								...adjustmentSnapshot,
+							},
+						}
+					}
+					const book = line as typeof looseleafSourceDocuments.$inferSelect
+					return {
+						reportRunId: run.id,
+						lineNo: index + 1,
+						sourceBookRecordId: book.id,
+						category: `${book.journalKind}:${book.taxTreatment}`,
+						amount: String(book.grossAmount),
+						snapshot: {
+							invoiceNo: book.invoiceNo,
+							referenceNo: book.referenceNo,
+							partyName: book.partyName,
+							journalKind: book.journalKind,
+							taxTreatment: book.taxTreatment,
+							grossAmount: book.grossAmount,
+							vatRate: book.vatRate,
+						},
+					}
+				})
+			)
+		}
+		await db.insert(auditLogs).values({
+			companyId: company.id,
+			branchId: branchId("HO"),
+			userId: superAdminId,
+			userName: "Quanby Admin",
+			action: "create",
+			module: "bir_reports",
+			entityName: "statutory_sales_report_run",
+			entityId: String(run.id),
+			activity: `Seeded source-backed ${definition.reportType} report`,
+			newValues: { sourceCount: definition.lines.length },
+			createdAt: now,
+		})
+	}
+
 	const shiftRows = await db
 		.insert(cashierShifts)
 		.values([
@@ -3799,34 +4046,6 @@ async function bootstrap() {
 			status: "submitted",
 		},
 	])
-
-	await db.insert(birReportRuns).values(
-		[
-			"X Reading",
-			"Z Reading",
-			"Daily Sales Report",
-			"VAT Report",
-			"Discount Report",
-			"Void Report",
-			"Refund Report",
-			"Sales Summary",
-		].map((reportType, index) => ({
-			companyId: company.id,
-			branchId: branchId("HO"),
-			reportType,
-			periodStart: mayStart,
-			periodEnd: mayEnd,
-			status: index < 4 ? ("generated" as const) : ("draft" as const),
-			filters: {
-				currency: "PHP",
-				softwareName: "Quanby POS + Accounting",
-				includeVoidsRefunds: true,
-			},
-			outputPath: `/exports/bir/2026-05/${reportType.toLowerCase().replaceAll(" ", "-")}.pdf`,
-			generatedById: superAdminId,
-			generatedAt: now,
-		}))
-	)
 
 	// These forms need payroll, withholding, income-tax, or DST source modules.
 	// They deliberately remain absent from a normal demo seed rather than appearing

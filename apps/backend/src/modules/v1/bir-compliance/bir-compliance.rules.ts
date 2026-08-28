@@ -15,6 +15,17 @@ export type BirRecordStatus =
 
 export type BusinessTaxRegime = "unconfigured" | "vat" | "non_vat"
 export type AutomatedBirReturnType = "2550Q" | "2551Q"
+export type StatutorySalesStatus = "posted" | "paid" | "partially_paid" | "voided" | "refunded"
+
+export function isEligibleStatutorySalesStatus(status: string | null | undefined) {
+	return new Set<StatutorySalesStatus>([
+		"posted",
+		"paid",
+		"partially_paid",
+		"voided",
+		"refunded",
+	]).has(status as StatutorySalesStatus)
+}
 
 export function automatedBirReturnEligibility(
 	regime: BusinessTaxRegime,

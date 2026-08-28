@@ -17,4 +17,25 @@ export class AccountingAuditController {
 			this.service.list(input ?? {}, session.user.id)
 		)
 	}
+
+	@Implement(v1.accountingAudit.get)
+	async get(@Session() session: UserSession) {
+		return implement(v1.accountingAudit.get).handler(({ input }) =>
+			this.service.get(input.id, session.user.id)
+		)
+	}
+
+	@Implement(v1.accountingAudit.export)
+	async export(@Session() session: UserSession) {
+		return implement(v1.accountingAudit.export).handler(({ input }) =>
+			this.service.export(input, session.user.id)
+		)
+	}
+
+	@Implement(v1.accountingAudit.recordOutput)
+	async recordOutput(@Session() session: UserSession) {
+		return implement(v1.accountingAudit.recordOutput).handler(({ input }) =>
+			this.service.recordOutput(input, session.user.id)
+		)
+	}
 }

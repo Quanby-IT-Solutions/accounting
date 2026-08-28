@@ -9,6 +9,7 @@ import { BiAnalyticsModule } from "./bi-analytics/bi-analytics.module"
 import { BillingCollectionsModule } from "./billing-collections/billing-collections.module"
 import { BirComplianceModule } from "./bir-compliance/bir-compliance.module"
 import { DiscountsModule } from "./discounts/discounts.module"
+import { EJournalModule } from "./e-journal/e-journal.module"
 import { FinancialStatementsModule } from "./financial-statements/financial-statements.module"
 import { GamStateModule } from "./gam-state/gam-state.module"
 import { GeneralLedgerModule } from "./general-ledger/general-ledger.module"
@@ -58,6 +59,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		SalesInvoiceOfficialReceiptModule,
 		SuppliersModule,
 		DiscountsModule,
+		EJournalModule,
 		TaxManagementModule,
 		TaskManagerModule,
 		ReconciliationModule,
