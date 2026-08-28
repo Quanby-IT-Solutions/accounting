@@ -378,7 +378,12 @@ export default function XReadingPage() {
 					</div>
 					<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-6">
 						<div className="space-y-1 xl:col-span-2">
-							<label className="text-muted-foreground text-xs font-medium" htmlFor="x-reading-search">Search records</label>
+							<label
+								className="text-muted-foreground text-xs font-medium"
+								htmlFor="x-reading-search"
+							>
+								Search records
+							</label>
 							<Input
 								id="x-reading-search"
 								value={search}
@@ -388,7 +393,12 @@ export default function XReadingPage() {
 							/>
 						</div>
 						<div className="space-y-1">
-							<label className="text-muted-foreground text-xs font-medium" htmlFor="x-reading-date-from">Business date from</label>
+							<label
+								className="text-muted-foreground text-xs font-medium"
+								htmlFor="x-reading-date-from"
+							>
+								Business date from
+							</label>
 							<Input
 								id="x-reading-date-from"
 								type="date"
@@ -398,7 +408,12 @@ export default function XReadingPage() {
 							/>
 						</div>
 						<div className="space-y-1">
-							<label className="text-muted-foreground text-xs font-medium" htmlFor="x-reading-date-to">Business date to</label>
+							<label
+								className="text-muted-foreground text-xs font-medium"
+								htmlFor="x-reading-date-to"
+							>
+								Business date to
+							</label>
 							<Input
 								id="x-reading-date-to"
 								type="date"
@@ -416,7 +431,9 @@ export default function XReadingPage() {
 								<SelectContent>
 									<SelectItem value="all">All terminals</SelectItem>
 									{terminalOptions.map(([id, code]) => (
-										<SelectItem key={id} value={String(id)}>{code}</SelectItem>
+										<SelectItem key={id} value={String(id)}>
+											{code}
+										</SelectItem>
 									))}
 								</SelectContent>
 							</Select>
@@ -436,16 +453,17 @@ export default function XReadingPage() {
 						</div>
 					</div>
 					{filtersActive ? (
-						<div className="flex justify-end border-t bg-background/70 px-4 py-2">
-							<Button type="button" variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>
+						<div className="bg-background/70 flex justify-end border-t px-4 py-2">
+							<Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+								Clear filters
+							</Button>
 						</div>
 					) : null}
 				</div>
 
 				<div className="bg-background rounded-lg border p-4">
-
 					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-7xl text-sm">
+						<table className="min-w-7xl w-full text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Report</th>
@@ -652,6 +670,21 @@ export default function XReadingPage() {
 													className="rounded-full bg-slate-100 px-2 py-1 text-xs"
 												>
 													{tender.method}: {formatCurrency(tender.amount)}
+												</span>
+											))}
+										</div>
+									</div>
+								) : null}
+								{detail.adjustmentDocuments.length > 0 ? (
+									<div>
+										<div className="text-muted-foreground text-xs">Posted adjustment documents</div>
+										<div className="mt-1 flex flex-wrap gap-2">
+											{detail.adjustmentDocuments.map(document => (
+												<span
+													key={document.documentNo}
+													className="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900"
+												>
+													{document.documentNo} adjusts {document.originalDocumentNo}
 												</span>
 											))}
 										</div>

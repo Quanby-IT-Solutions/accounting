@@ -1,0 +1,100 @@
+BIR 2550Q IMPLEMENTATION REPORT
+Generated: 2026-08-27
+
+Purpose
+-------
+The BIR 2550Q workflow automatically prepares a reviewable Quarterly VAT Return
+from posted Sales Book and Purchases Book records. It does not submit the return
+or initiate a payment with the BIR.
+
+Eligibility
+-----------
+1. Company Profile includes Business Tax Registration:
+   - VAT registered
+   - Non-VAT
+   - Unconfigured
+2. Only VAT-registered companies can generate Form 2550Q.
+3. Non-VAT companies use Form 2551Q instead.
+4. Unconfigured companies are blocked until Business Tax Registration is set.
+
+Automatic source data
+---------------------
+2550Q calculations use posted records only from:
+   - Sales Book Journal
+   - Purchases Book Journal
+
+The calculation excludes Cash Receipts and Cash Disbursements to prevent the
+same VAT activity from being counted twice.
+
+Generated VAT values
+--------------------
+The return calculates and preserves immutable source snapshots for:
+   - VATable sales and output VAT
+   - Exempt sales
+   - Zero-rated sales
+   - VATable purchases and input VAT
+   - Exempt purchases
+   - Zero-rated purchases
+   - VAT payable (output VAT less input VAT, plus adjustments)
+
+Lifecycle
+---------
+Posted books -> Generated 2550Q report -> Reviewed -> Finalized -> Submitted
+
+Each report retains its source-book line snapshots and source hash for audit
+traceability.
+
+Form 0605 payment link
+----------------------
+After a 2550Q is finalized or submitted, the user can create one linked Form
+0605 payment draft.
+
+The linked 0605 automatically carries forward:
+   - Taxpayer identity
+   - Return period
+   - BIR payment tax type code
+   - ATC
+   - Basic tax / VAT payable
+   - Source return reference
+
+These source-return values are locked. Payment evidence, penalties, and filing
+confirmation remain editable. The system permits only one linked 0605 per tax
+return. Separate manual 0605 payments remain available for unrelated payments.
+
+Tax configuration
+-----------------
+Active VAT and Non-VAT tax rules have fields for:
+   - BIR 0605 tax type code
+   - BIR 0605 ATC
+
+Automatic linked 0605 creation is blocked until both values are configured.
+Production tax mappings must be confirmed by the company's authorized tax
+administrator before filing.
+
+Fresh VAT demo data
+-------------------
+The refreshed database contains:
+   - VAT-registered demo company
+   - 73 posted Sales Book and Purchases Book source records
+   - One finalized Q2 2026 2550Q report and form
+   - 52 source snapshots attached to the Q2 2550Q report
+   - VAT payable of PHP 34,377.54
+   - One linked 0605 draft using tax type VAT and ATC VT010
+   - No fabricated 2551Q form records
+
+Verification performed
+----------------------
+   - Backend BIR calculation and eligibility tests passed (7 tests)
+   - Backend, database, and contracts type checks passed
+   - Database was dropped, rebuilt, and freshly seeded
+   - Database trace verified: posted books -> finalized 2550Q -> linked 0605
+
+Relevant implementation files
+-----------------------------
+packages/db/src/schema.ts
+packages/db/src/seed.ts
+packages/db/src/migrations/20260826150000_add_bir_tax_regime_payment_mapping.sql
+apps/backend/src/modules/v1/bir-compliance/bir-compliance.service.ts
+apps/web/app/(site)/(workspace)/accounting/bir-reports/page.tsx
+apps/web/app/(site)/(workspace)/accounting/bir-forms/0605-workspace.tsx
+

@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	adjustmentDocuments,
 	auditLogs,
 	branches,
 	cashierShifts,
@@ -36,7 +37,13 @@ const AUTO_GENERATED_ANNOTATION = "System-generated from finalized sales and pos
 // Readings are accounting reports, so draft and cancelled invoices must never
 // affect their sales, tender, or receipt totals. Voided invoices remain in the
 // source set solely to report the void amount.
-const REPORTABLE_SALES_STATUSES = ["posted", "paid", "partially_paid", "refunded", "voided"] as const
+const REPORTABLE_SALES_STATUSES = [
+	"posted",
+	"paid",
+	"partially_paid",
+	"refunded",
+	"voided",
+] as const
 
 function toNumber(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
@@ -123,7 +130,8 @@ export class XReadingsService {
 		const search = input.search?.trim().toLowerCase()
 
 		return hydrated.filter(row => {
-			if (from && new Date(row.businessDate).getTime() < startOfBusinessDay(from).getTime()) return false
+			if (from && new Date(row.businessDate).getTime() < startOfBusinessDay(from).getTime())
+				return false
 			if (to && new Date(row.businessDate).getTime() > endOfBusinessDay(to).getTime()) return false
 			if (!search) return true
 			return [row.reportNo, row.shiftNo, row.terminalCode, row.branchName, row.cashierName ?? ""]
@@ -166,7 +174,8 @@ export class XReadingsService {
 		const openingCash = toNumber(shift?.openingCash)
 		const cashTender = totals.tenderBreakdown.cash ?? 0
 		const expectedCash = round2(openingCash + cashTender)
-		const declaredCash = input.declaredCash !== undefined ? round2(input.declaredCash) : expectedCash
+		const declaredCash =
+			input.declaredCash !== undefined ? round2(input.declaredCash) : expectedCash
 		const cashVariance = round2(declaredCash - expectedCash)
 
 		// Require variance reason when declared cash differs beyond threshold.
@@ -271,9 +280,12 @@ export class XReadingsService {
 		await this.db
 			.update(xReadings)
 			.set({
-				annotations: input.annotations !== undefined ? input.annotations.trim() || null : existing.annotations,
+				annotations:
+					input.annotations !== undefined ? input.annotations.trim() || null : existing.annotations,
 				varianceNotes:
-					input.varianceNotes !== undefined ? input.varianceNotes.trim() || null : existing.varianceNotes,
+					input.varianceNotes !== undefined
+						? input.varianceNotes.trim() || null
+						: existing.varianceNotes,
 			})
 			.where(eq(xReadings.id, input.id))
 
@@ -305,7 +317,10 @@ export class XReadingsService {
 
 	async export(input: XReadingExportInput): Promise<XReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
-		await this.db.update(xReadings).set({ exportedAt: new Date() }).where(eq(xReadings.id, input.id))
+		await this.db
+			.update(xReadings)
+			.set({ exportedAt: new Date() })
+			.where(eq(xReadings.id, input.id))
 		await this.writeAuditForReading(existing, {
 			userId: input.actorById?.trim() || null,
 			action: "export",
@@ -396,7 +411,10 @@ export class XReadingsService {
 		const returns = returnRows.reduce((sum, row) => sum + toNumber(row.amount), 0)
 		const tenderBreakdown = buildTenderBreakdown(paymentRows, refundTenderRows)
 
-		const receiptNos = active.map(inv => inv.invoiceNo?.trim() || inv.receiptNo).filter(Boolean).sort()
+		const receiptNos = active
+			.map(inv => inv.invoiceNo?.trim() || inv.receiptNo)
+			.filter(Boolean)
+			.sort()
 
 		return {
 			transactionCount: active.length,
@@ -484,10 +502,7 @@ export class XReadingsService {
 		const periodStart = startOfBusinessDay(businessDate)
 		const totals = await this.computeTotals(terminal.id, periodStart, periodEnd)
 		const hasSalesActivity =
-			totals.transactionCount > 0 ||
-			totals.voids > 0 ||
-			totals.refunds > 0 ||
-			totals.returns > 0
+			totals.transactionCount > 0 || totals.voids > 0 || totals.refunds > 0 || totals.returns > 0
 		if (!hasSalesActivity) return false
 
 		const shift = await this.resolveShift(
@@ -561,7 +576,10 @@ export class XReadingsService {
 			.returning()
 		if (!created) throw new BadRequestException("Failed to generate automatic X reading.")
 
-		await this.db.update(xReadings).set({ reportNo: reportNo(created.id) }).where(eq(xReadings.id, created.id))
+		await this.db
+			.update(xReadings)
+			.set({ reportNo: reportNo(created.id) })
+			.where(eq(xReadings.id, created.id))
 		await this.writeAudit({
 			companyId: branch.companyId,
 			branchId: branch.id,
@@ -621,7 +639,9 @@ export class XReadingsService {
 		const branchMap = new Map(branchRows.map(branch => [branch.id, branch.name]))
 
 		const cashierIds = Array.from(
-			new Set(shiftRows.map(shift => shift.cashierId).filter((id): id is string => typeof id === "string"))
+			new Set(
+				shiftRows.map(shift => shift.cashierId).filter((id): id is string => typeof id === "string")
+			)
 		)
 		const cashierRows = cashierIds.length
 			? await this.db
@@ -630,6 +650,18 @@ export class XReadingsService {
 					.where(inArray(users.id, cashierIds))
 			: []
 		const cashierMap = new Map(cashierRows.map(user => [user.id, user.name]))
+		const documents = terminalIds.length
+			? await this.db
+					.select({
+						terminalId: adjustmentDocuments.terminalId,
+						documentNo: adjustmentDocuments.documentNo,
+						originalDocumentNo: adjustmentDocuments.originalDocumentNo,
+						documentType: adjustmentDocuments.documentType,
+						issuedAt: adjustmentDocuments.issuedAt,
+					})
+					.from(adjustmentDocuments)
+					.where(inArray(adjustmentDocuments.terminalId, terminalIds))
+			: []
 
 		return rows.map(row => {
 			const shift = shiftMap.get(row.shiftId)
@@ -640,6 +672,20 @@ export class XReadingsService {
 				method,
 				amount: toMoney(amount),
 			}))
+			const periodStart = row.periodStart ?? row.businessDate ?? new Date(0)
+			const periodEnd = row.periodEnd ?? row.generatedAt ?? new Date()
+			const adjustmentDocumentRefs = documents
+				.filter(
+					document =>
+						document.terminalId === terminalId &&
+						document.issuedAt >= periodStart &&
+						document.issuedAt <= periodEnd
+				)
+				.map(document => ({
+					documentNo: document.documentNo,
+					originalDocumentNo: document.originalDocumentNo,
+					documentType: document.documentType,
+				}))
 
 			return {
 				id: row.id,
@@ -651,8 +697,11 @@ export class XReadingsService {
 				branchId,
 				branchName: branchMap.get(branchId) ?? `Branch ${branchId}`,
 				cashierId,
-				cashierName: cashierId ? cashierMap.get(cashierId) ?? null : null,
-				businessDate: toTimestamp(row.businessDate) ?? toTimestamp(row.generatedAt) ?? new Date(0).toISOString(),
+				cashierName: cashierId ? (cashierMap.get(cashierId) ?? null) : null,
+				businessDate:
+					toTimestamp(row.businessDate) ??
+					toTimestamp(row.generatedAt) ??
+					new Date(0).toISOString(),
 				periodStart: toTimestamp(row.periodStart),
 				periodEnd: toTimestamp(row.periodEnd),
 				generatedById: row.generatedById,
@@ -671,6 +720,7 @@ export class XReadingsService {
 				zeroRatedSales: toMoney(row.zeroRatedSales),
 				netSales: toMoney(row.netSales),
 				tenderBreakdown,
+				adjustmentDocuments: adjustmentDocumentRefs,
 				openingCash: toMoney(row.openingCash),
 				expectedCash: toMoney(row.expectedCash),
 				declaredCash: toMoney(row.declaredCash),
@@ -689,7 +739,12 @@ export class XReadingsService {
 
 	private async writeAuditForReading(
 		row: XReadingRow,
-		input: { userId: string | null; action: "create" | "update" | "export"; activity: string; note?: string }
+		input: {
+			userId: string | null
+			action: "create" | "update" | "export"
+			activity: string
+			note?: string
+		}
 	) {
 		const shift = row.shiftId
 			? (
@@ -739,7 +794,11 @@ export class XReadingsService {
 	}
 
 	private async getTerminal(id: number) {
-		const [terminal] = await this.db.select().from(posTerminals).where(eq(posTerminals.id, id)).limit(1)
+		const [terminal] = await this.db
+			.select()
+			.from(posTerminals)
+			.where(eq(posTerminals.id, id))
+			.limit(1)
 		if (!terminal) throw new NotFoundException(`POS terminal #${id} not found.`)
 		return terminal
 	}

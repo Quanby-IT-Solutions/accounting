@@ -28,6 +28,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { AdjustmentDocumentActions } from "@/features/adjustment-documents/components/adjustment-document-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useApproveRefundTransactionMutation,
@@ -155,6 +156,8 @@ export default function RefundTransactionsPage() {
 				: ("unposted" as const),
 		reversalJournalEntryId: null,
 		reversalJournalRef: null,
+		adjustmentDocumentId: null,
+		adjustmentDocumentNo: null,
 		originalNetAmount: String(row.grossRefund ?? "0"),
 		refundableBalance: String(row.grossRefund ?? "0"),
 		notes: row.notes ?? null,
@@ -309,12 +312,13 @@ export default function RefundTransactionsPage() {
 									<th className="px-3 py-2 font-semibold">Linked Return</th>
 									<th className="px-3 py-2 font-semibold">Approval</th>
 									<th className="px-3 py-2 font-semibold">Posting</th>
+									<th className="px-3 py-2 font-semibold">Adjustment Document</th>
 									<th className="px-3 py-2 font-semibold">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
 								{refundsQuery.isLoading ? (
-									<TableSkeletonRows columnCount={13} rowCount={rowPagination.pageSize} />
+									<TableSkeletonRows columnCount={14} rowCount={rowPagination.pageSize} />
 								) : (
 									rowPagination.pageItems.map(item => {
 										const isLive = item.id > 0
@@ -352,6 +356,9 @@ export default function RefundTransactionsPage() {
 													</span>
 												</td>
 												<td className="px-3 py-3 align-top">{item.postingStatus}</td>
+												<td className="px-3 py-3 align-top font-medium">
+													{item.adjustmentDocumentNo ?? "After posting"}
+												</td>
 												<td className="px-3 py-3 text-right align-top">
 													<DataTableRowActions
 														row={item}
@@ -392,7 +399,7 @@ export default function RefundTransactionsPage() {
 								)}
 								{!refundsQuery.isLoading && rows.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={13}>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={14}>
 											No refund records match current filters.
 										</td>
 									</tr>
@@ -576,6 +583,12 @@ export default function RefundTransactionsPage() {
 									<div className="font-medium">{detail.reversalJournalRef ?? "-"}</div>
 								</div>
 								<div>
+									<div className="text-muted-foreground text-xs">Adjustment Document</div>
+									<div className="font-medium">
+										{detail.adjustmentDocumentNo ?? "Created after posting"}
+									</div>
+								</div>
+								<div>
 									<div className="text-muted-foreground text-xs">Refund Amount</div>
 									<div className="font-medium">{formatCurrency(detail.refundAmount)}</div>
 								</div>
@@ -594,6 +607,7 @@ export default function RefundTransactionsPage() {
 							</div>
 						) : null}
 						<DialogFooter>
+							<AdjustmentDocumentActions documentId={detail?.adjustmentDocumentId} />
 							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
 								Close
 							</Button>

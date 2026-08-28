@@ -11,6 +11,7 @@ import {
 import { accountsPayableContract } from "./accounts-payable-ap/accounts-payable-ap.contract.js"
 import { apInvoicesContract } from "./accounts-payable/accounts-payable.contract.js"
 import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
+import { adjustmentDocumentsContract } from "./adjustment-documents/adjustment-documents.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
 import {
 	assetAuditTrailContract,
@@ -173,6 +174,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		taskManagerAuditEvents: taskManagerAuditEventsContract,
 		accountingEngine: accountingEngineContract,
 		accountingAudit: accountingAuditContract,
+		adjustmentDocuments: adjustmentDocumentsContract,
 		birReports: birReportsContract,
 		birForms: birFormsContract,
 		reconciliationSessions: reconciliationSessionsContract,

@@ -3,6 +3,7 @@ import { and, desc, eq, inArray } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	adjustmentDocuments,
 	auditLogs,
 	financeChartAccounts,
 	glJournalEntries,
@@ -15,6 +16,7 @@ import {
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
+import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
 
 type VoidOutput = V1Outputs["voidTransactions"]["list"][number]
 type VoidListInput = NonNullable<V1Inputs["voidTransactions"]["list"]>
@@ -284,6 +286,24 @@ export class VoidTransactionsService {
 				})
 				.where(eq(salesInvoices.id, invoice.id))
 
+			await createPostedAdjustmentDocument(tx, {
+				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				terminalId: invoice.terminalId,
+				sourceModule: "void-transactions",
+				sourceRecordId: existing.id,
+				documentType: "void",
+				originalInvoice: invoice,
+				journalEntryId: entryId,
+				issuedById: actorId,
+				reason: existing.reason,
+				adjustmentAmount: invoice.netAmount,
+				outputVatAmount: invoice.outputVatAmount,
+				resultingBalance: "0.00",
+				approvedById: existing.approvedById,
+				notes: input.notes,
+			})
+
 			return entryId
 		})
 
@@ -339,6 +359,23 @@ export class VoidTransactionsService {
 					.where(inArray(glJournalEntries.id, reversalEntryIds))
 			: []
 		const reversalMap = new Map(reversalEntries.map(entry => [entry.id, entry.entryNo]))
+		const documents = await this.db
+			.select({
+				id: adjustmentDocuments.id,
+				sourceRecordId: adjustmentDocuments.sourceRecordId,
+				documentNo: adjustmentDocuments.documentNo,
+			})
+			.from(adjustmentDocuments)
+			.where(
+				and(
+					eq(adjustmentDocuments.sourceModule, "void-transactions"),
+					inArray(
+						adjustmentDocuments.sourceRecordId,
+						rows.map(row => String(row.id))
+					)
+				)
+			)
+		const documentMap = new Map(documents.map(document => [document.sourceRecordId, document]))
 
 		return rows.map(row => {
 			const invoice = invoiceMap.get(row.salesInvoiceId)
@@ -366,6 +403,8 @@ export class VoidTransactionsService {
 				reversalJournalRef: row.reversalJournalEntryId
 					? (reversalMap.get(row.reversalJournalEntryId) ?? null)
 					: null,
+				adjustmentDocumentId: documentMap.get(String(row.id))?.id ?? null,
+				adjustmentDocumentNo: documentMap.get(String(row.id))?.documentNo ?? null,
 				originalNetAmount: toMoney(invoice.netAmount),
 				notes: approvalStatus === "rejected" ? stripRejectedPrefix(row.reason) : null,
 				createdAt: toTimestamp(row.createdAt),

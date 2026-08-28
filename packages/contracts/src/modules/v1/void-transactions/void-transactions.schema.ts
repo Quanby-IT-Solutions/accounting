@@ -20,6 +20,8 @@ export const VoidTransactionSchema = z.object({
 	approvalStatus: VoidApprovalStatusSchema,
 	reversalJournalEntryId: z.number().int().positive().nullable(),
 	reversalJournalRef: z.string().nullable(),
+	adjustmentDocumentId: z.number().int().positive().nullable(),
+	adjustmentDocumentNo: z.string().nullable(),
 	originalNetAmount: MoneyStringSchema,
 	notes: z.string().nullable(),
 	createdAt: DateTimeStringSchema,

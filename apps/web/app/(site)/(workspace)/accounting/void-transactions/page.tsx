@@ -21,6 +21,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { AdjustmentDocumentActions } from "@/features/adjustment-documents/components/adjustment-document-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useApproveVoidTransactionMutation,
@@ -128,6 +129,8 @@ export default function VoidTransactionsPage() {
 			| "posted",
 		reversalJournalEntryId: null,
 		reversalJournalRef: row.reversalJournalRef ?? null,
+		adjustmentDocumentId: null,
+		adjustmentDocumentNo: null,
 		originalNetAmount: String(row.amount || row.originalAmount || "0"),
 		notes: row.notes ?? "Sample seeded record",
 		createdAt: new Date().toISOString(),
@@ -254,13 +257,14 @@ export default function VoidTransactionsPage() {
 									<th className="px-3 py-2 font-semibold">Void Timestamp</th>
 									<th className="px-3 py-2 font-semibold">Status</th>
 									<th className="px-3 py-2 font-semibold">Reversal Journal</th>
+									<th className="px-3 py-2 font-semibold">Adjustment Document</th>
 									<th className="px-3 py-2 font-semibold">Notes</th>
 									<th className="px-3 py-2 font-semibold">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
 								{voidsQuery.isLoading ? (
-									<TableSkeletonRows columnCount={12} rowCount={rowPagination.pageSize} />
+									<TableSkeletonRows columnCount={13} rowCount={rowPagination.pageSize} />
 								) : (
 									rowPagination.pageItems.map(item => {
 										const isLive = item.id > 0
@@ -294,6 +298,9 @@ export default function VoidTransactionsPage() {
 													</span>
 												</td>
 												<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
+												<td className="px-3 py-3 align-top font-medium">
+													{item.adjustmentDocumentNo ?? "After posting"}
+												</td>
 												<td className="px-3 py-3 align-top">
 													<div>{item.notes ?? "-"}</div>
 													<div className="text-muted-foreground text-xs">
@@ -340,7 +347,7 @@ export default function VoidTransactionsPage() {
 								)}
 								{!voidsQuery.isLoading && rows.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={13}>
 											No void records match current filters.
 										</td>
 									</tr>
@@ -445,6 +452,12 @@ export default function VoidTransactionsPage() {
 									<div className="font-medium">{detail.reversalJournalRef ?? "-"}</div>
 								</div>
 								<div>
+									<div className="text-muted-foreground text-xs">Adjustment Document</div>
+									<div className="font-medium">
+										{detail.adjustmentDocumentNo ?? "Created after posting"}
+									</div>
+								</div>
+								<div>
 									<div className="text-muted-foreground text-xs">Status</div>
 									<div className="font-medium">{detail.approvalStatus}</div>
 								</div>
@@ -459,6 +472,7 @@ export default function VoidTransactionsPage() {
 							</div>
 						) : null}
 						<DialogFooter>
+							<AdjustmentDocumentActions documentId={detail?.adjustmentDocumentId} />
 							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
 								Close
 							</Button>

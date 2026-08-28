@@ -40,6 +40,8 @@ export const SalesReturnSchema = z.object({
 	postingStatus: SalesReturnPostingStatusSchema,
 	reversalJournalEntryId: z.number().int().positive().nullable(),
 	reversalJournalRef: z.string().nullable(),
+	adjustmentDocumentId: z.number().int().positive().nullable(),
+	adjustmentDocumentNo: z.string().nullable(),
 	originalNetAmount: MoneyStringSchema,
 	returnableAmount: MoneyStringSchema,
 	notes: z.string().nullable(),

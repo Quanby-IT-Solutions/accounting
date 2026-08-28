@@ -30,6 +30,8 @@ export const RefundTransactionSchema = z.object({
 	postingStatus: RefundPostingStatusSchema,
 	reversalJournalEntryId: z.number().int().positive().nullable(),
 	reversalJournalRef: z.string().nullable(),
+	adjustmentDocumentId: z.number().int().positive().nullable(),
+	adjustmentDocumentNo: z.string().nullable(),
 	originalNetAmount: MoneyStringSchema,
 	refundableBalance: MoneyStringSchema,
 	notes: z.string().nullable(),

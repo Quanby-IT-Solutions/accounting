@@ -3,6 +3,7 @@ import { and, desc, eq, inArray } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	adjustmentDocuments,
 	auditLogs,
 	chartOfAccounts,
 	customers,
@@ -18,6 +19,7 @@ import {
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
+import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
 import { buildSalesReturnPostingLines } from "@/modules/v1/sales-controls/sales-control-posting.rules"
 
 type SalesReturnOutput = V1Outputs["salesReturns"]["list"][number]
@@ -94,7 +96,9 @@ export class SalesReturnsService {
 		const hydrated = await this.hydrate(rows)
 		const search = input.search?.trim().toLowerCase()
 		return hydrated.filter(row => {
-			const approvalMatches = input.approvalStatus ? row.approvalStatus === input.approvalStatus : true
+			const approvalMatches = input.approvalStatus
+				? row.approvalStatus === input.approvalStatus
+				: true
 			const postingMatches = input.postingStatus ? row.postingStatus === input.postingStatus : true
 			const terminalMatches = input.terminalId ? row.terminalId === input.terminalId : true
 			const branchMatches = input.branchId ? row.branchId === input.branchId : true
@@ -127,8 +131,10 @@ export class SalesReturnsService {
 	async request(input: SalesReturnRequestInput): Promise<SalesReturnOutput> {
 		if (!input.returnReason.trim()) throw new BadRequestException("Return reason is required.")
 		if (!input.itemCondition) throw new BadRequestException("Item condition is required.")
-		if (toNumber(input.quantityReturned) <= 0) throw new BadRequestException("Returned quantity must be positive.")
-		if (toNumber(input.returnAmount) <= 0) throw new BadRequestException("Return amount must be positive.")
+		if (toNumber(input.quantityReturned) <= 0)
+			throw new BadRequestException("Returned quantity must be positive.")
+		if (toNumber(input.returnAmount) <= 0)
+			throw new BadRequestException("Return amount must be positive.")
 
 		// Prevent unreferenced returns: an original sale is always required.
 		const invoice = await this.getInvoice(input.salesInvoiceId)
@@ -144,7 +150,8 @@ export class SalesReturnsService {
 			)
 		}
 
-		if (input.linkedRefundId) await this.assertRefundBelongsToInvoice(input.linkedRefundId, invoice.id)
+		if (input.linkedRefundId)
+			await this.assertRefundBelongsToInvoice(input.linkedRefundId, invoice.id)
 
 		const requestedById = input.requestedById?.trim() || null
 		const outputVat =
@@ -224,21 +231,31 @@ export class SalesReturnsService {
 			}
 		}
 
-		if (input.linkedRefundId) await this.assertRefundBelongsToInvoice(input.linkedRefundId, existing.salesInvoiceId)
+		if (input.linkedRefundId)
+			await this.assertRefundBelongsToInvoice(input.linkedRefundId, existing.salesInvoiceId)
 
 		const [updated] = await this.db
 			.update(salesReturns)
 			.set({
 				reason: input.returnReason?.trim() || existing.reason,
-				quantityReturned: input.quantityReturned ? toQuantity(input.quantityReturned) : existing.quantityReturned,
+				quantityReturned: input.quantityReturned
+					? toQuantity(input.quantityReturned)
+					: existing.quantityReturned,
 				itemCondition: input.itemCondition ?? existing.itemCondition,
 				restock: input.restock ?? existing.restock,
 				returnAmount: input.returnAmount ? toMoney(input.returnAmount) : existing.returnAmount,
 				outputVatAmount:
-					input.outputVatAmount !== undefined ? toMoney(input.outputVatAmount) : existing.outputVatAmount,
+					input.outputVatAmount !== undefined
+						? toMoney(input.outputVatAmount)
+						: existing.outputVatAmount,
 				linkedRefundId:
-					input.linkedRefundId === undefined ? existing.linkedRefundId : input.linkedRefundId ?? null,
-				creditMemoRef: input.creditMemoRef !== undefined ? input.creditMemoRef.trim() || null : existing.creditMemoRef,
+					input.linkedRefundId === undefined
+						? existing.linkedRefundId
+						: (input.linkedRefundId ?? null),
+				creditMemoRef:
+					input.creditMemoRef !== undefined
+						? input.creditMemoRef.trim() || null
+						: existing.creditMemoRef,
 				notes: input.notes !== undefined ? input.notes.trim() || null : existing.notes,
 			})
 			.where(eq(salesReturns.id, input.id))
@@ -250,9 +267,12 @@ export class SalesReturnsService {
 
 	async approve(input: SalesReturnApproveInput): Promise<SalesReturnOutput> {
 		const existing = await this.getReturnRow(input.id)
-		if (existing.returnedAt.getTime() > 0) throw new BadRequestException("Sales return is already posted.")
-		if (existing.originalJournalEntryId !== null) throw new BadRequestException("Sales return is already approved.")
-		if (isRejectedReason(existing.reason)) throw new BadRequestException("Rejected sales return cannot be approved.")
+		if (existing.returnedAt.getTime() > 0)
+			throw new BadRequestException("Sales return is already posted.")
+		if (existing.originalJournalEntryId !== null)
+			throw new BadRequestException("Sales return is already approved.")
+		if (isRejectedReason(existing.reason))
+			throw new BadRequestException("Rejected sales return cannot be approved.")
 
 		const approverId = input.approvedById?.trim() || (await this.getDefaultUserId())
 		const invoice = await this.getInvoice(existing.salesInvoiceId)
@@ -283,9 +303,11 @@ export class SalesReturnsService {
 
 	async reject(input: SalesReturnRejectInput): Promise<SalesReturnOutput> {
 		const existing = await this.getReturnRow(input.id)
-		if (existing.returnedAt.getTime() > 0) throw new BadRequestException("Posted sales return cannot be rejected.")
+		if (existing.returnedAt.getTime() > 0)
+			throw new BadRequestException("Posted sales return cannot be rejected.")
 
-		const rejectionReason = input.reason?.trim() || stripRejectedPrefix(existing.reason) || "Rejected by approver"
+		const rejectionReason =
+			input.reason?.trim() || stripRejectedPrefix(existing.reason) || "Rejected by approver"
 
 		await this.db
 			.update(salesReturns)
@@ -315,8 +337,10 @@ export class SalesReturnsService {
 		if (existing.originalJournalEntryId === null) {
 			throw new BadRequestException("Approval is required before posting a sales return.")
 		}
-		if (existing.returnedAt.getTime() > 0) throw new BadRequestException("Sales return is already posted.")
-		if (isRejectedReason(existing.reason)) throw new BadRequestException("Rejected sales returns cannot be posted.")
+		if (existing.returnedAt.getTime() > 0)
+			throw new BadRequestException("Sales return is already posted.")
+		if (isRejectedReason(existing.reason))
+			throw new BadRequestException("Rejected sales returns cannot be posted.")
 
 		const invoice = await this.getInvoice(existing.salesInvoiceId)
 		this.assertInvoiceCanBeReturned(invoice)
@@ -343,8 +367,31 @@ export class SalesReturnsService {
 					.set({ status: "refunded", updatedAt: new Date() })
 					.where(eq(salesInvoices.id, invoice.id))
 			} else {
-				await tx.update(salesInvoices).set({ updatedAt: new Date() }).where(eq(salesInvoices.id, invoice.id))
+				await tx
+					.update(salesInvoices)
+					.set({ updatedAt: new Date() })
+					.where(eq(salesInvoices.id, invoice.id))
 			}
+
+			await createPostedAdjustmentDocument(tx, {
+				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				terminalId: invoice.terminalId,
+				sourceModule: "sales-returns",
+				sourceRecordId: existing.id,
+				documentType: "sales_return",
+				originalInvoice: invoice,
+				journalEntryId: entryId,
+				issuedById: input.postedById?.trim() || existing.processedById,
+				reason: existing.reason,
+				adjustmentAmount: existing.returnAmount,
+				outputVatAmount: existing.outputVatAmount,
+				resultingBalance: invoice.balanceDue,
+				approvedById: existing.approvedById,
+				quantityAdjusted: existing.quantityReturned,
+				creditMemoRef: existing.creditMemoRef,
+				notes: existing.notes ?? input.notes,
+			})
 
 			return entryId
 		})
@@ -379,7 +426,8 @@ export class SalesReturnsService {
 			activity: `Included sales return ${existing.returnNo} in BIR/sales reports`,
 		})
 
-		if (!reversalEntryId) throw new BadRequestException("Failed to post sales return reversal entry.")
+		if (!reversalEntryId)
+			throw new BadRequestException("Failed to post sales return reversal entry.")
 		return this.get(input.id)
 	}
 
@@ -403,7 +451,11 @@ export class SalesReturnsService {
 		const invoiceMap = new Map(invoices.map(invoice => [invoice.id, invoice]))
 
 		const customerIds = Array.from(
-			new Set(invoices.map(invoice => invoice.customerId).filter((id): id is number => typeof id === "number"))
+			new Set(
+				invoices
+					.map(invoice => invoice.customerId)
+					.filter((id): id is number => typeof id === "number")
+			)
 		)
 		const customerRows = customerIds.length
 			? await this.db
@@ -414,7 +466,9 @@ export class SalesReturnsService {
 		const customerMap = new Map(customerRows.map(customer => [customer.id, customer.name]))
 
 		const lineIds = Array.from(
-			new Set(rows.map(row => row.salesInvoiceLineId).filter((id): id is number => typeof id === "number"))
+			new Set(
+				rows.map(row => row.salesInvoiceLineId).filter((id): id is number => typeof id === "number")
+			)
 		)
 		const lineRows = lineIds.length
 			? await this.db
@@ -425,7 +479,9 @@ export class SalesReturnsService {
 		const lineMap = new Map(lineRows.map(line => [line.id, line.description]))
 
 		const refundIds = Array.from(
-			new Set(rows.map(row => row.linkedRefundId).filter((id): id is number => typeof id === "number"))
+			new Set(
+				rows.map(row => row.linkedRefundId).filter((id): id is number => typeof id === "number")
+			)
 		)
 		const refundRows = refundIds.length
 			? await this.db
@@ -445,25 +501,54 @@ export class SalesReturnsService {
 					.where(inArray(glJournalEntries.id, reversalEntryIds))
 			: []
 		const reversalMap = new Map(reversalEntries.map(entry => [entry.id, entry.entryNo]))
+		const documents = await this.db
+			.select({
+				id: adjustmentDocuments.id,
+				sourceRecordId: adjustmentDocuments.sourceRecordId,
+				documentNo: adjustmentDocuments.documentNo,
+			})
+			.from(adjustmentDocuments)
+			.where(
+				and(
+					eq(adjustmentDocuments.sourceModule, "sales-returns"),
+					inArray(
+						adjustmentDocuments.sourceRecordId,
+						rows.map(row => String(row.id))
+					)
+				)
+			)
+		const documentMap = new Map(documents.map(document => [document.sourceRecordId, document]))
 
 		// Prior posted/active return amounts per invoice to derive returnable balance.
 		const consumedByInvoice = new Map<number, number>()
 		for (const row of rows) {
 			if (isRejectedReason(row.reason)) continue
-			consumedByInvoice.set(row.salesInvoiceId, (consumedByInvoice.get(row.salesInvoiceId) ?? 0) + toNumber(row.returnAmount))
+			consumedByInvoice.set(
+				row.salesInvoiceId,
+				(consumedByInvoice.get(row.salesInvoiceId) ?? 0) + toNumber(row.returnAmount)
+			)
 		}
 
 		return rows.map(row => {
 			const invoice = invoiceMap.get(row.salesInvoiceId)
-			if (!invoice) throw new NotFoundException(`Invoice ${row.salesInvoiceId} not found for sales return ${row.id}.`)
+			if (!invoice)
+				throw new NotFoundException(
+					`Invoice ${row.salesInvoiceId} not found for sales return ${row.id}.`
+				)
 
 			let approvalStatus: ApprovalStatus = "pending"
 			if (row.returnedAt.getTime() > 0) approvalStatus = "posted"
 			else if (row.originalJournalEntryId !== null) approvalStatus = "approved"
 			else if (isRejectedReason(row.reason)) approvalStatus = "rejected"
 
-			const eligibleQuantity = Math.max(toNumber(row.quantitySold) - toNumber(row.quantityReturned), 0)
-			const returnableAmount = Math.max(toNumber(invoice.netAmount) - (consumedByInvoice.get(row.salesInvoiceId) ?? 0), 0)
+			const eligibleQuantity = Math.max(
+				toNumber(row.quantitySold) - toNumber(row.quantityReturned),
+				0
+			)
+			const returnableAmount = Math.max(
+				toNumber(invoice.netAmount) - (consumedByInvoice.get(row.salesInvoiceId) ?? 0),
+				0
+			)
 
 			return {
 				id: row.id,
@@ -472,10 +557,12 @@ export class SalesReturnsService {
 				salesInvoiceLineId: row.salesInvoiceLineId,
 				originalReceiptNo: invoiceDocumentNo(invoice),
 				originalSaleReference: invoice.transactionNo,
-				customerName: invoice.customerId ? customerMap.get(invoice.customerId) ?? null : null,
+				customerName: invoice.customerId ? (customerMap.get(invoice.customerId) ?? null) : null,
 				terminalId: invoice.terminalId,
 				branchId: invoice.branchId,
-				itemName: row.salesInvoiceLineId ? lineMap.get(row.salesInvoiceLineId) ?? "Returned item" : "Returned item",
+				itemName: row.salesInvoiceLineId
+					? (lineMap.get(row.salesInvoiceLineId) ?? "Returned item")
+					: "Returned item",
 				quantitySold: toQuantity(row.quantitySold),
 				quantityReturned: toQuantity(row.quantityReturned),
 				eligibleQuantity: toQuantity(eligibleQuantity),
@@ -485,14 +572,18 @@ export class SalesReturnsService {
 				returnAmount: toMoney(row.returnAmount),
 				outputVatAmount: toMoney(row.outputVatAmount),
 				linkedRefundId: row.linkedRefundId,
-				linkedRefundRef: row.linkedRefundId ? refundMap.get(row.linkedRefundId) ?? null : null,
+				linkedRefundRef: row.linkedRefundId ? (refundMap.get(row.linkedRefundId) ?? null) : null,
 				creditMemoRef: row.creditMemoRef,
 				requestedById: row.processedById,
 				approvedById: row.approvedById,
 				approvalStatus,
 				postingStatus: approvalStatus === "posted" ? "posted" : "unposted",
 				reversalJournalEntryId: row.reversalJournalEntryId,
-				reversalJournalRef: row.reversalJournalEntryId ? reversalMap.get(row.reversalJournalEntryId) ?? null : null,
+				reversalJournalRef: row.reversalJournalEntryId
+					? (reversalMap.get(row.reversalJournalEntryId) ?? null)
+					: null,
+				adjustmentDocumentId: documentMap.get(String(row.id))?.id ?? null,
+				adjustmentDocumentNo: documentMap.get(String(row.id))?.documentNo ?? null,
 				originalNetAmount: toMoney(invoice.netAmount),
 				returnableAmount: toMoney(returnableAmount),
 				notes: row.notes,
@@ -633,7 +724,11 @@ export class SalesReturnsService {
 	}
 
 	private async getLine(id: number) {
-		const [line] = await this.db.select().from(salesInvoiceLines).where(eq(salesInvoiceLines.id, id)).limit(1)
+		const [line] = await this.db
+			.select()
+			.from(salesInvoiceLines)
+			.where(eq(salesInvoiceLines.id, id))
+			.limit(1)
 		if (!line) throw new NotFoundException(`Sales invoice line #${id} not found.`)
 		return line
 	}
@@ -657,18 +752,29 @@ export class SalesReturnsService {
 
 	private async getPostedReturnTotal(tx: any, salesInvoiceId: number) {
 		const rows = await tx
-			.select({ returnAmount: salesReturns.returnAmount, returnedAt: salesReturns.returnedAt, reason: salesReturns.reason })
+			.select({
+				returnAmount: salesReturns.returnAmount,
+				returnedAt: salesReturns.returnedAt,
+				reason: salesReturns.reason,
+			})
 			.from(salesReturns)
 			.where(and(eq(salesReturns.salesInvoiceId, salesInvoiceId)))
 
-		return (rows as Array<{ returnAmount: string; returnedAt: Date; reason: string }>).reduce((sum, row) => {
-			if (isRejectedReason(row.reason)) return sum
-			if (row.returnedAt.getTime() <= 0) return sum
-			return sum + toNumber(row.returnAmount)
-		}, 0)
+		return (rows as Array<{ returnAmount: string; returnedAt: Date; reason: string }>).reduce(
+			(sum, row) => {
+				if (isRejectedReason(row.reason)) return sum
+				if (row.returnedAt.getTime() <= 0) return sum
+				return sum + toNumber(row.returnAmount)
+			},
+			0
+		)
 	}
 
-	private computeProportionalVat(input: { invoiceNet: number; invoiceVat: number; returnAmount: number }) {
+	private computeProportionalVat(input: {
+		invoiceNet: number
+		invoiceVat: number
+		returnAmount: number
+	}) {
 		if (input.invoiceNet <= 0 || input.invoiceVat <= 0 || input.returnAmount <= 0) return 0
 		return round2((input.returnAmount / input.invoiceNet) * input.invoiceVat)
 	}
@@ -708,7 +814,12 @@ export class SalesReturnsService {
 		})
 	}
 
-	private async getPostingAccountId(tx: any, companyId: string, accountCode: string, purpose: string) {
+	private async getPostingAccountId(
+		tx: any,
+		companyId: string,
+		accountCode: string,
+		purpose: string
+	) {
 		const [account] = await tx
 			.select({ id: chartOfAccounts.id })
 			.from(chartOfAccounts)
@@ -729,7 +840,11 @@ export class SalesReturnsService {
 	}
 
 	private async getInvoice(id: number) {
-		const [invoice] = await this.db.select().from(salesInvoices).where(eq(salesInvoices.id, id)).limit(1)
+		const [invoice] = await this.db
+			.select()
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, id))
+			.limit(1)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
 		return invoice
 	}

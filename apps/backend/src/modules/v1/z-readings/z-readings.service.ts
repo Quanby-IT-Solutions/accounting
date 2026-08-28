@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	adjustmentDocuments,
 	auditLogs,
 	birReportRuns,
 	branches,
@@ -41,7 +42,13 @@ type ZReadingRow = typeof zReadings.$inferSelect
 const DEFAULT_VARIANCE_THRESHOLD = 100
 // A Z reading is a final accounting close. Draft or cancelled invoices are
 // deliberately excluded; voided invoices are retained only for the void total.
-const REPORTABLE_SALES_STATUSES = ["posted", "paid", "partially_paid", "refunded", "voided"] as const
+const REPORTABLE_SALES_STATUSES = [
+	"posted",
+	"paid",
+	"partially_paid",
+	"refunded",
+	"voided",
+] as const
 
 function toNumber(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
@@ -156,10 +163,14 @@ export class ZReadingsService {
 		const search = input.search?.trim().toLowerCase()
 
 		return hydrated.filter(row => {
-			if (from && new Date(row.businessDate).getTime() < startOfBusinessDay(from).getTime()) return false
+			if (from && new Date(row.businessDate).getTime() < startOfBusinessDay(from).getTime())
+				return false
 			if (to && new Date(row.businessDate).getTime() > endOfBusinessDay(to).getTime()) return false
 			if (!search) return true
-			return [row.reportNo, row.terminalCode, row.branchName].join(" ").toLowerCase().includes(search)
+			return [row.reportNo, row.terminalCode, row.branchName]
+				.join(" ")
+				.toLowerCase()
+				.includes(search)
 		})
 	}
 
@@ -198,7 +209,8 @@ export class ZReadingsService {
 		const openingCash = await this.resolveOpeningCash(terminal.id, periodStart, periodEnd)
 		const cashTender = totals.tenderBreakdown.cash ?? 0
 		const expectedCash = round2(openingCash + cashTender)
-		const declaredCash = input.declaredCash !== undefined ? round2(input.declaredCash) : expectedCash
+		const declaredCash =
+			input.declaredCash !== undefined ? round2(input.declaredCash) : expectedCash
 		const cashVariance = round2(declaredCash - expectedCash)
 
 		// Require variance notes for cash discrepancy beyond threshold.
@@ -252,7 +264,10 @@ export class ZReadingsService {
 				.returning()
 			if (!inserted) throw new BadRequestException("Failed to close the business day.")
 
-			await tx.update(zReadings).set({ reportNo: reportNo(inserted.id) }).where(eq(zReadings.id, inserted.id))
+			await tx
+				.update(zReadings)
+				.set({ reportNo: reportNo(inserted.id) })
+				.where(eq(zReadings.id, inserted.id))
 
 			// Lock included sales (and transitively their payments/voids/refunds/returns).
 			if (period.invoiceIds.length > 0) {
@@ -281,7 +296,11 @@ export class ZReadingsService {
 				periodStart,
 				periodEnd,
 				status: "generated",
-				filters: { zReadingId: inserted.id, terminalId: terminal.id, reportNo: reportNo(inserted.id) },
+				filters: {
+					zReadingId: inserted.id,
+					terminalId: terminal.id,
+					reportNo: reportNo(inserted.id),
+				},
 				generatedById,
 				generatedAt: new Date(),
 			})
@@ -312,7 +331,8 @@ export class ZReadingsService {
 
 	async review(input: ZReadingReviewInput): Promise<ZReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
-		if (existing.closeStatus === "voided") throw new BadRequestException("Voided Z reading cannot be reviewed.")
+		if (existing.closeStatus === "voided")
+			throw new BadRequestException("Voided Z reading cannot be reviewed.")
 		if (existing.closeStatus === "reviewed" || existing.closeStatus === "filed") {
 			throw new BadRequestException("Z reading is already reviewed.")
 		}
@@ -369,7 +389,10 @@ export class ZReadingsService {
 		await this.db
 			.update(zReadings)
 			.set({
-				varianceNotes: input.varianceNotes !== undefined ? input.varianceNotes.trim() || null : existing.varianceNotes,
+				varianceNotes:
+					input.varianceNotes !== undefined
+						? input.varianceNotes.trim() || null
+						: existing.varianceNotes,
 				notes: input.notes !== undefined ? input.notes.trim() || null : existing.notes,
 			})
 			.where(eq(zReadings.id, input.id))
@@ -397,7 +420,10 @@ export class ZReadingsService {
 
 	async export(input: ZReadingExportInput): Promise<ZReadingOutput> {
 		const existing = await this.getReadingRow(input.id)
-		await this.db.update(zReadings).set({ exportedAt: new Date() }).where(eq(zReadings.id, input.id))
+		await this.db
+			.update(zReadings)
+			.set({ exportedAt: new Date() })
+			.where(eq(zReadings.id, input.id))
 		await this.writeAuditForReading(existing, {
 			userId: input.actorById?.trim() || null,
 			action: "export",
@@ -528,9 +554,17 @@ export class ZReadingsService {
 		const voids = voided.reduce((sum, inv) => sum + toNumber(inv.grossAmount), 0)
 
 		const inWindow = (at: Date) =>
-			at.getTime() > 0 && at.getTime() >= period.periodStart.getTime() && at.getTime() <= period.periodEnd.getTime()
-		const refunds = period.refundRows.reduce((sum, r) => (inWindow(r.refundedAt) ? sum + toNumber(r.amount) : sum), 0)
-		const returns = period.returnRows.reduce((sum, r) => (inWindow(r.returnedAt) ? sum + toNumber(r.amount) : sum), 0)
+			at.getTime() > 0 &&
+			at.getTime() >= period.periodStart.getTime() &&
+			at.getTime() <= period.periodEnd.getTime()
+		const refunds = period.refundRows.reduce(
+			(sum, r) => (inWindow(r.refundedAt) ? sum + toNumber(r.amount) : sum),
+			0
+		)
+		const returns = period.returnRows.reduce(
+			(sum, r) => (inWindow(r.returnedAt) ? sum + toNumber(r.amount) : sum),
+			0
+		)
 		const tenderBreakdown = buildTenderBreakdown(
 			period.payments,
 			period.refundRows.map(row => ({
@@ -540,7 +574,10 @@ export class ZReadingsService {
 			}))
 		)
 
-		const receiptNos = active.map(inv => inv.invoiceNo?.trim() || inv.receiptNo).filter(Boolean).sort()
+		const receiptNos = active
+			.map(inv => inv.invoiceNo?.trim() || inv.receiptNo)
+			.filter(Boolean)
+			.sort()
 
 		return {
 			transactionCount: active.length,
@@ -583,7 +620,9 @@ export class ZReadingsService {
 			.from(voidTransactions)
 			.where(inArray(voidTransactions.salesInvoiceId, invoiceIds))
 		if (pendingVoids.some(isPendingVoidForClose)) {
-			throw new BadRequestException("A pending void exists for this day; resolve it before closing.")
+			throw new BadRequestException(
+				"A pending void exists for this day; resolve it before closing."
+			)
 		}
 
 		const refundRows = await this.db
@@ -591,7 +630,9 @@ export class ZReadingsService {
 			.from(refundTransactions)
 			.where(inArray(refundTransactions.salesInvoiceId, invoiceIds))
 		if (refundRows.some(isPendingRefundForClose)) {
-			throw new BadRequestException("A pending refund exists for this day; resolve it before closing.")
+			throw new BadRequestException(
+				"A pending refund exists for this day; resolve it before closing."
+			)
 		}
 	}
 
@@ -654,12 +695,38 @@ export class ZReadingsService {
 			.from(branches)
 			.where(inArray(branches.id, branchIds))
 		const branchMap = new Map(branchRows.map(branch => [branch.id, branch.name]))
+		const documents = terminalIds.length
+			? await this.db
+					.select({
+						terminalId: adjustmentDocuments.terminalId,
+						documentNo: adjustmentDocuments.documentNo,
+						originalDocumentNo: adjustmentDocuments.originalDocumentNo,
+						documentType: adjustmentDocuments.documentType,
+						issuedAt: adjustmentDocuments.issuedAt,
+					})
+					.from(adjustmentDocuments)
+					.where(inArray(adjustmentDocuments.terminalId, terminalIds))
+			: []
 
 		return rows.map(row => {
 			const tenderBreakdown = Object.entries(row.tenderBreakdown ?? {}).map(([method, amount]) => ({
 				method,
 				amount: toMoney(amount),
 			}))
+			const periodStart = row.businessDateStart ?? row.businessDate
+			const periodEnd = row.businessDateEnd ?? row.generatedAt
+			const adjustmentDocumentRefs = documents
+				.filter(
+					document =>
+						document.terminalId === row.terminalId &&
+						document.issuedAt >= periodStart &&
+						document.issuedAt <= periodEnd
+				)
+				.map(document => ({
+					documentNo: document.documentNo,
+					originalDocumentNo: document.originalDocumentNo,
+					documentType: document.documentType,
+				}))
 
 			return {
 				id: row.id,
@@ -688,6 +755,7 @@ export class ZReadingsService {
 				zeroRatedSales: toMoney(row.zeroRatedSales),
 				netSales: toMoney(row.netSales),
 				tenderBreakdown,
+				adjustmentDocuments: adjustmentDocumentRefs,
 				openingCash: toMoney(row.openingCash),
 				expectedCash: toMoney(row.expectedCash),
 				declaredCash: toMoney(row.declaredCash),
@@ -708,7 +776,12 @@ export class ZReadingsService {
 
 	private async writeAuditForReading(
 		row: ZReadingRow,
-		input: { userId: string | null; action: "create" | "update" | "export" | "void"; activity: string; note?: string }
+		input: {
+			userId: string | null
+			action: "create" | "update" | "export" | "void"
+			activity: string
+			note?: string
+		}
 	) {
 		const companyId = await this.getTerminalCompanyId(row.terminalId)
 		await this.writeAudit({
@@ -746,7 +819,11 @@ export class ZReadingsService {
 	}
 
 	private async getTerminal(id: number) {
-		const [terminal] = await this.db.select().from(posTerminals).where(eq(posTerminals.id, id)).limit(1)
+		const [terminal] = await this.db
+			.select()
+			.from(posTerminals)
+			.where(eq(posTerminals.id, id))
+			.limit(1)
 		if (!terminal) throw new NotFoundException(`POS terminal #${id} not found.`)
 		return terminal
 	}

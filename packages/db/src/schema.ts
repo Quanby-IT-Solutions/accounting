@@ -1,5 +1,5 @@
 import { defineRelations, sql } from "drizzle-orm"
-import { check, index, pgEnum, primaryKey, uniqueIndex } from "drizzle-orm/pg-core"
+import { AnyPgColumn, check, index, pgEnum, primaryKey, uniqueIndex } from "drizzle-orm/pg-core"
 
 import { createTable } from "./utils/table.js"
 
@@ -99,6 +99,13 @@ export const salesReturnConditionEnum = pgEnum("sales_return_condition", [
 	"damaged",
 	"defective",
 	"expired",
+])
+export const adjustmentDocumentTypeEnum = pgEnum("adjustment_document_type", [
+	"cancelled_sale",
+	"void",
+	"sales_return",
+	"refund",
+	"correction",
 ])
 export const shiftStatusEnum = pgEnum("shift_status", ["open", "closed", "approved"])
 export const xReadingStatusEnum = pgEnum("x_reading_status", ["generated", "reviewed"])
@@ -1057,6 +1064,52 @@ export const salesReturns = createTable(
 	t => [
 		index("returns_sales_invoice_idx").on(t.salesInvoiceId),
 		index("returns_sales_invoice_line_idx").on(t.salesInvoiceLineId),
+	]
+)
+
+/**
+ * Immutable BIR evidence generated when a posted sales adjustment is recorded.
+ * The source row remains the operational workflow record; this table preserves
+ * the exact sale and adjustment values that were approved at posting time.
+ */
+export const adjustmentDocuments = createTable(
+	"adjustment_documents",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "restrict" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
+		terminalId: t
+			.integer("terminal_id")
+			.references(() => posTerminals.id, { onDelete: "set null" }),
+		documentNo: t.text("document_no").notNull().unique(),
+		documentType: adjustmentDocumentTypeEnum("document_type").notNull(),
+		sourceModule: t.text("source_module").notNull(),
+		sourceRecordId: t.text("source_record_id").notNull(),
+		originalSalesInvoiceId: t
+			.integer("original_sales_invoice_id")
+			.notNull()
+			.references(() => salesInvoices.id, { onDelete: "restrict" }),
+		originalDocumentNo: t.text("original_document_no").notNull(),
+		originalSnapshot: t.jsonb("original_snapshot").notNull(),
+		adjustmentSnapshot: t.jsonb("adjustment_snapshot").notNull(),
+		canonicalJournalEntryId: t.integer("canonical_journal_entry_id"),
+		correctsAdjustmentDocumentId: t
+			.integer("corrects_adjustment_document_id")
+			.references((): AnyPgColumn => adjustmentDocuments.id, { onDelete: "restrict" }),
+		issuedById: t.text("issued_by_id").references(() => users.id, { onDelete: "set null" }),
+		issuedAt: t.timestamp("issued_at", { mode: "date" }).defaultNow().notNull(),
+		lastPrintedAt: t.timestamp("last_printed_at", { mode: "date" }),
+		lastExportedAt: t.timestamp("last_exported_at", { mode: "date" }),
+		printCount: t.integer("print_count").notNull().default(0),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("adjustment_documents_source_unique").on(t.sourceModule, t.sourceRecordId),
+		index("adjustment_documents_company_issued_idx").on(t.companyId, t.issuedAt),
+		index("adjustment_documents_original_invoice_idx").on(t.originalSalesInvoiceId),
 	]
 )
 
@@ -3312,6 +3365,7 @@ export const schema = Object.assign(
 		paymentMethodEnum,
 		journalStatusEnum,
 		salesReturnConditionEnum,
+		adjustmentDocumentTypeEnum,
 		shiftStatusEnum,
 		xReadingStatusEnum,
 		zReadingStatusEnum,
@@ -3352,6 +3406,7 @@ export const schema = Object.assign(
 		voidTransactions,
 		refundTransactions,
 		salesReturns,
+		adjustmentDocuments,
 		billingRecords,
 		billingRecordLines,
 		billingCollections,

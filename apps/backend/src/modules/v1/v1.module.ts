@@ -4,6 +4,7 @@ import { AccountingAuditModule } from "./accounting-audit/accounting-audit.modul
 import { AccountingEngineModule } from "./accounting-engine/accounting-engine.module"
 import { AccountsPayableApModule } from "./accounts-payable-ap/accounts-payable-ap.module"
 import { AccountsReceivableModule } from "./accounts-receivable/accounts-receivable.module"
+import { AdjustmentDocumentsModule } from "./adjustment-documents/adjustment-documents.module"
 import { BiAnalyticsModule } from "./bi-analytics/bi-analytics.module"
 import { BillingCollectionsModule } from "./billing-collections/billing-collections.module"
 import { BirComplianceModule } from "./bir-compliance/bir-compliance.module"
@@ -36,6 +37,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		HealthModule,
 		AccountingAuditModule,
 		AccountingEngineModule,
+		AdjustmentDocumentsModule,
 		AccountsReceivableModule,
 		BiAnalyticsModule,
 		BirComplianceModule,

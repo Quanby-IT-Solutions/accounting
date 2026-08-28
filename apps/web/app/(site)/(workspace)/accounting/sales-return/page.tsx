@@ -30,6 +30,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { AdjustmentDocumentActions } from "@/features/adjustment-documents/components/adjustment-document-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useSalesInvoicesQuery,
@@ -179,6 +180,8 @@ export default function SalesReturnPage() {
 			| "unposted",
 		reversalJournalEntryId: null as number | null,
 		reversalJournalRef: null as string | null,
+		adjustmentDocumentId: null as number | null,
+		adjustmentDocumentNo: null as string | null,
 		originalNetAmount: String(row.adjustmentAmount ?? "0"),
 		returnableAmount: "0.00",
 		notes: row.notes ?? "Sample seeded record",
@@ -413,7 +416,7 @@ export default function SalesReturnPage() {
 					</div>
 
 					<div className="mt-4 overflow-x-auto">
-						<table className="w-full min-w-7xl text-sm">
+						<table className="min-w-7xl w-full text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Return Ref</th>
@@ -427,12 +430,13 @@ export default function SalesReturnPage() {
 									<th className="px-3 py-2 font-semibold">Refund / Credit</th>
 									<th className="px-3 py-2 font-semibold">Status</th>
 									<th className="px-3 py-2 font-semibold">Reversal Journal</th>
+									<th className="px-3 py-2 font-semibold">Adjustment Document</th>
 									<th className="px-3 py-2 font-semibold">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
 								{returnsQuery.isLoading ? (
-									<TableSkeletonRows columnCount={12} rowCount={rowPagination.pageSize} />
+									<TableSkeletonRows columnCount={13} rowCount={rowPagination.pageSize} />
 								) : (
 									rowPagination.pageItems.map(item => {
 										const isLive = item.id > 0
@@ -470,6 +474,9 @@ export default function SalesReturnPage() {
 													</span>
 												</td>
 												<td className="px-3 py-3 align-top">{item.reversalJournalRef ?? "-"}</td>
+												<td className="px-3 py-3 align-top font-medium">
+													{item.adjustmentDocumentNo ?? "After posting"}
+												</td>
 												<td className="px-3 py-3 text-right align-top">
 													<DataTableRowActions
 														row={item}
@@ -504,7 +511,7 @@ export default function SalesReturnPage() {
 								)}
 								{!returnsQuery.isLoading && rows.length === 0 ? (
 									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={12}>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={13}>
 											No sales return records match current filters.
 										</td>
 									</tr>
@@ -740,6 +747,12 @@ export default function SalesReturnPage() {
 									<div className="font-medium">{detail.reversalJournalRef ?? "-"}</div>
 								</div>
 								<div>
+									<div className="text-muted-foreground text-xs">Adjustment Document</div>
+									<div className="font-medium">
+										{detail.adjustmentDocumentNo ?? "Created after posting"}
+									</div>
+								</div>
+								<div>
 									<div className="text-muted-foreground text-xs">Status</div>
 									<div className="font-medium">{detail.approvalStatus}</div>
 								</div>
@@ -754,6 +767,7 @@ export default function SalesReturnPage() {
 							</div>
 						) : null}
 						<DialogFooter>
+							<AdjustmentDocumentActions documentId={detail?.adjustmentDocumentId} />
 							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
 								Close
 							</Button>

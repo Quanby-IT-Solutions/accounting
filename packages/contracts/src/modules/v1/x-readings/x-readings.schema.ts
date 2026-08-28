@@ -10,6 +10,11 @@ export const TenderBreakdownEntrySchema = z.object({
 	method: z.string(),
 	amount: MoneyStringSchema,
 })
+export const AdjustmentReadingDocumentRefSchema = z.object({
+	documentNo: z.string(),
+	originalDocumentNo: z.string(),
+	documentType: z.string(),
+})
 
 export const XReadingSchema = z.object({
 	id: z.number().int().positive(),
@@ -41,6 +46,7 @@ export const XReadingSchema = z.object({
 	zeroRatedSales: MoneyStringSchema,
 	netSales: MoneyStringSchema,
 	tenderBreakdown: z.array(TenderBreakdownEntrySchema),
+	adjustmentDocuments: z.array(AdjustmentReadingDocumentRefSchema),
 	openingCash: MoneyStringSchema,
 	expectedCash: MoneyStringSchema,
 	declaredCash: MoneyStringSchema,

@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm"
 import { createDBClient } from "./client.js"
 import {
 	accounts,
+	adjustmentDocuments,
 	apInvoiceLines,
 	apInvoices,
 	apPurchaseOrderLines,
@@ -3219,15 +3220,18 @@ async function bootstrap() {
 			],
 		})
 
-	await db.insert(voidTransactions).values({
-		salesInvoiceId: invoiceId("TXN-HO-2026-000002"),
-		voidNo: "VOID-HO-2026-000001",
-		reason: "Quanby requested cancellation before any payment was recorded.",
-		requestedById: superAdminId,
-		approvedById: superAdminId,
-		voidedAt: new Date("2026-05-16T15:05:00+08:00"),
-		createdAt: now,
-	})
+	const [linkedVoid] = await db
+		.insert(voidTransactions)
+		.values({
+			salesInvoiceId: invoiceId("TXN-HO-2026-000002"),
+			voidNo: "VOID-HO-2026-000001",
+			reason: "Quanby requested cancellation before any payment was recorded.",
+			requestedById: superAdminId,
+			approvedById: superAdminId,
+			voidedAt: new Date("2026-05-16T15:05:00+08:00"),
+			createdAt: now,
+		})
+		.returning({ id: voidTransactions.id })
 
 	const [linkedRefund] = await db
 		.insert(refundTransactions)
@@ -3245,24 +3249,199 @@ async function bootstrap() {
 		})
 		.returning({ id: refundTransactions.id })
 
-	await db.insert(salesReturns).values({
-		salesInvoiceId: invoiceId("TXN-HO-2026-000004"),
-		returnNo: "RET-HO-2026-000001",
-		reason: "Quanby returned the paid service invoice; refund linked to original invoice.",
-		quantitySold: "1.0000",
-		quantityReturned: "1.0000",
-		itemCondition: "good",
-		restock: false,
-		returnAmount: "75.00",
-		outputVatAmount: "8.04",
-		linkedRefundId: linkedRefund?.id ?? null,
-		reversalJournalEntryId: null,
-		notes: "Service invoice return, no inventory restock required.",
-		processedById: superAdminId,
-		approvedById: superAdminId,
-		returnedAt: new Date("2026-05-18T16:18:00+08:00"),
-		createdAt: now,
-	})
+	const [linkedReturn] = await db
+		.insert(salesReturns)
+		.values({
+			salesInvoiceId: invoiceId("TXN-HO-2026-000004"),
+			returnNo: "RET-HO-2026-000001",
+			reason: "Quanby returned the paid service invoice; refund linked to original invoice.",
+			quantitySold: "1.0000",
+			quantityReturned: "1.0000",
+			itemCondition: "good",
+			restock: false,
+			returnAmount: "75.00",
+			outputVatAmount: "8.04",
+			linkedRefundId: linkedRefund?.id ?? null,
+			reversalJournalEntryId: null,
+			notes: "Service invoice return, no inventory restock required.",
+			processedById: superAdminId,
+			approvedById: superAdminId,
+			returnedAt: new Date("2026-05-18T16:18:00+08:00"),
+			createdAt: now,
+		})
+		.returning({ id: salesReturns.id })
+
+	// Print-ready BIR evidence examples. In the application these records are
+	// created atomically by posting the adjustment; they are intentionally
+	// snapshots, not live views of the sale.
+	await db
+		.insert(adjustmentDocuments)
+		.values([
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				terminalId: terminalId("HO-POS-01"),
+				documentNo: "ADJ-2026-000001",
+				documentType: "void",
+				sourceModule: "void-transactions",
+				sourceRecordId: String(linkedVoid?.id ?? 0),
+				originalSalesInvoiceId: invoiceId("TXN-HO-2026-000002"),
+				originalDocumentNo: "0000002",
+				originalSnapshot: {
+					originalDocumentType: "sales_invoice",
+					originalDocumentNo: "0000002",
+					transactionNo: "TXN-HO-2026-000002",
+					transactionDate: "2026-05-16T14:35:00+08:00",
+					customer: { name: "Walk-in customer" },
+					terminal: { code: "HO-POS-01", machineIdentificationNo: "MIN-HO-001" },
+					branch: { code: "HO", name: "Head Office" },
+					totals: {
+						grossAmount: "250.00",
+						discountAmount: "0.00",
+						outputVatAmount: "26.79",
+						netAmount: "250.00",
+					},
+					itemLines: [
+						{
+							lineNo: 1,
+							description: "Cancelled sample sale",
+							unit: "unit",
+							quantity: "1.0000",
+							unitPrice: "250.00",
+							grossAmount: "250.00",
+							discountAmount: "0.00",
+							outputVatAmount: "26.79",
+							netAmount: "250.00",
+						},
+					],
+					sourceJournalReference: null,
+				},
+				adjustmentSnapshot: {
+					sourceReference: "VOID-HO-2026-000001",
+					reason: "Quanby requested cancellation before any payment was recorded.",
+					postingDateTime: "2026-05-16T15:05:00+08:00",
+					adjustmentAmount: "250.00",
+					vatReversal: "26.79",
+					discountReversal: "0.00",
+					refundMethod: null,
+					resultingBalance: "0.00",
+					journalReference: null,
+				},
+				issuedById: superAdminId,
+				issuedAt: new Date("2026-05-16T15:05:00+08:00"),
+				createdAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				terminalId: terminalId("HO-POS-01"),
+				documentNo: "ADJ-2026-000002",
+				documentType: "refund",
+				sourceModule: "refund-transactions",
+				sourceRecordId: String(linkedRefund?.id ?? 0),
+				originalSalesInvoiceId: invoiceId("TXN-HO-2026-000004"),
+				originalDocumentNo: "0000004",
+				originalSnapshot: {
+					originalDocumentType: "sales_invoice",
+					originalDocumentNo: "0000004",
+					transactionNo: "TXN-HO-2026-000004",
+					transactionDate: "2026-05-18T15:47:00+08:00",
+					customer: { name: "Walk-in customer" },
+					terminal: { code: "HO-POS-01", machineIdentificationNo: "MIN-HO-001" },
+					branch: { code: "HO", name: "Head Office" },
+					totals: {
+						grossAmount: "75.00",
+						discountAmount: "0.00",
+						outputVatAmount: "8.04",
+						netAmount: "75.00",
+					},
+					itemLines: [
+						{
+							lineNo: 1,
+							description: "Refunded sample sale",
+							unit: "unit",
+							quantity: "1.0000",
+							unitPrice: "75.00",
+							grossAmount: "75.00",
+							discountAmount: "0.00",
+							outputVatAmount: "8.04",
+							netAmount: "75.00",
+						},
+					],
+					sourceJournalReference: null,
+				},
+				adjustmentSnapshot: {
+					sourceReference: "RF-HO-2026-000001",
+					reason:
+						"Quanby returned the paid billing item; refund references the original paid invoice.",
+					postingDateTime: "2026-05-18T16:20:00+08:00",
+					adjustmentAmount: "75.00",
+					vatReversal: "8.04",
+					discountReversal: "0.00",
+					refundMethod: "card",
+					resultingBalance: "0.00",
+					journalReference: null,
+				},
+				issuedById: superAdminId,
+				issuedAt: new Date("2026-05-18T16:20:00+08:00"),
+				createdAt: now,
+			},
+			{
+				companyId: company.id,
+				branchId: branchId("HO"),
+				terminalId: terminalId("HO-POS-01"),
+				documentNo: "ADJ-2026-000003",
+				documentType: "sales_return",
+				sourceModule: "sales-returns",
+				sourceRecordId: String(linkedReturn?.id ?? 0),
+				originalSalesInvoiceId: invoiceId("TXN-HO-2026-000004"),
+				originalDocumentNo: "0000004",
+				originalSnapshot: {
+					originalDocumentType: "sales_invoice",
+					originalDocumentNo: "0000004",
+					transactionNo: "TXN-HO-2026-000004",
+					transactionDate: "2026-05-18T15:47:00+08:00",
+					customer: { name: "Walk-in customer" },
+					terminal: { code: "HO-POS-01", machineIdentificationNo: "MIN-HO-001" },
+					branch: { code: "HO", name: "Head Office" },
+					totals: {
+						grossAmount: "75.00",
+						discountAmount: "0.00",
+						outputVatAmount: "8.04",
+						netAmount: "75.00",
+					},
+					itemLines: [
+						{
+							lineNo: 1,
+							description: "Returned sample sale",
+							unit: "unit",
+							quantity: "1.0000",
+							unitPrice: "75.00",
+							grossAmount: "75.00",
+							discountAmount: "0.00",
+							outputVatAmount: "8.04",
+							netAmount: "75.00",
+						},
+					],
+					sourceJournalReference: null,
+				},
+				adjustmentSnapshot: {
+					sourceReference: "RET-HO-2026-000001",
+					reason: "Quanby returned the paid service invoice; refund linked to original invoice.",
+					postingDateTime: "2026-05-18T16:18:00+08:00",
+					adjustmentAmount: "75.00",
+					vatReversal: "8.04",
+					discountReversal: "0.00",
+					refundMethod: "card",
+					resultingBalance: "0.00",
+					journalReference: null,
+				},
+				issuedById: superAdminId,
+				issuedAt: new Date("2026-05-18T16:18:00+08:00"),
+				createdAt: now,
+			},
+		])
+		.onConflictDoNothing({ target: adjustmentDocuments.documentNo })
 
 	const shiftRows = await db
 		.insert(cashierShifts)
