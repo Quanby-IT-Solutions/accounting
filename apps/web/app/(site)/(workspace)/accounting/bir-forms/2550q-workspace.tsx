@@ -377,7 +377,10 @@ export function Bir2550QWorkspace() {
 					<div className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_240px_180px]">
 						<div className="space-y-1.5">
 							<Label>Return period</Label>
-							<Select value={selectedPeriod.key} onValueChange={setReturnPeriodKey}>
+							<Select
+								value={selectedPeriod.key}
+								onValueChange={value => setReturnPeriodKey(value ?? selectedPeriod.key)}
+							>
 								<SelectTrigger aria-label="2550Q return period">
 									<SelectValue />
 								</SelectTrigger>

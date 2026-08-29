@@ -31,6 +31,12 @@ export type ReceiptPreviewData = {
 	sellerAddress?: string
 	sellerBranchCode?: string
 	sellerSoftwareVersion?: string
+	posSupplierName?: string | null
+	posSupplierTin?: string | null
+	posSupplierAddress?: string | null
+	posSupplierAccreditationNo?: string | null
+	posSupplierAccreditationIssuedAt?: string | null
+	posSupplierAccreditationValidUntil?: string | null
 	branchId: string
 	branchName?: string
 	branchAddress?: string
@@ -49,6 +55,16 @@ export type ReceiptPreviewData = {
 	terms?: string
 	oscaPwdIdNo?: string
 	cardholderSignature?: string
+	discountDetails?: Array<{
+		discountType: string
+		beneficiaryName?: string | null
+		beneficiaryIdNo?: string | null
+		beneficiaryEvidence?: string | null
+		discountBasis?: string | null
+		rate: number
+		amount: number
+		vatImpactAmount: number
+	}>
 	transactionDate: string
 	dueDate?: string
 	salesType: "cash" | "credit"
@@ -248,6 +264,7 @@ export function buildReceiptDocumentMarkup(
 			line => `
 						<tr>
 							<td>${escapeReceiptHtml(line.description || "Product / Service")}</td>
+							<td class="qb-receipt-center">${escapeReceiptHtml(line.unit || "unit")}</td>
 							<td class="qb-receipt-center">${line.quantity.toLocaleString("en-PH")}</td>
 							<td class="qb-receipt-right">${formatReceiptCurrency(line.unitPrice)}</td>
 							<td class="qb-receipt-right">${formatReceiptCurrency(line.amount)}</td>
@@ -259,6 +276,7 @@ export function buildReceiptDocumentMarkup(
 		{ length: Math.max(4 - previewLines.length, 0) },
 		() => `
 			<tr aria-hidden="true">
+				<td>&nbsp;</td>
 				<td>&nbsp;</td>
 				<td>&nbsp;</td>
 				<td>&nbsp;</td>
@@ -275,13 +293,41 @@ export function buildReceiptDocumentMarkup(
 							<span></span><span></span><span></span>
 						</div>`
 	const sellerRegisteredName =
-		settings.sellerRegisteredName ||
 		receipt.sellerRegisteredName ||
+		settings.sellerRegisteredName ||
 		settings.brandSubtitle ||
 		settings.brandName
-	const sellerTin = settings.sellerTin || receipt.sellerTin || "-"
+	const sellerTin = receipt.sellerTin || settings.sellerTin || "-"
 	const sellerAddress =
-		settings.sellerAddress || receipt.sellerAddress || receipt.branchAddress || "-"
+		receipt.sellerAddress || settings.sellerAddress || receipt.branchAddress || "-"
+	const sellerRegistration = `${isNonVat || isMixedNonVat ? "NON-VAT" : "VAT"} REGISTERED TIN ${sellerTin}${receipt.sellerBranchCode ? ` · BRANCH ${receipt.sellerBranchCode}` : ""}`
+	const statutoryDiscounts = receipt.discountDetails ?? []
+	const statutoryDiscountMarkup = statutoryDiscounts.length
+		? `<section class="qb-receipt-statutory-discounts"><strong>STATUTORY / QUALIFIED DISCOUNT EVIDENCE</strong>${statutoryDiscounts
+				.map(
+					discount =>
+						`<div><b>${escapeReceiptHtml(discount.discountType.replaceAll("_", " ").toUpperCase())}</b> · Beneficiary: ${escapeReceiptHtml(discount.beneficiaryName || "-")} · Purchaser TIN: ${escapeReceiptHtml(receipt.customerTin || "-")} · ID: ${escapeReceiptHtml(discount.beneficiaryIdNo || "-")} · Discount: ${formatReceiptCurrency(discount.amount)} · VAT exemption/reversal: ${formatReceiptCurrency(discount.vatImpactAmount)}</div>`
+				)
+				.join("")}</section>`
+		: ""
+	const chargeLines = previewLines.filter(line =>
+		/(packaging|delivery|service)\s*charge/i.test(line.description)
+	)
+	const chargeMarkup = chargeLines.length
+		? `<section class="qb-receipt-other-charges"><strong>OTHER CHARGES INCLUDED IN THIS SALE</strong>${chargeLines
+				.map(
+					line =>
+						`<div>${escapeReceiptHtml(line.description)} · ${formatReceiptCurrency(line.amount)}</div>`
+				)
+				.join("")}</section>`
+		: ""
+	const receiptComplianceMarkup = `
+		<section class="qb-receipt-compliance qb-receipt-invoice-compliance">
+			<div>MIN: ${escapeReceiptHtml(receipt.min || "-")}<br />POS SERIAL NO.: ${escapeReceiptHtml(receipt.serialNo || "-")}<br />TERMINAL: ${escapeReceiptHtml(receipt.terminalCode || "-")}</div>
+			<div>BIR FINAL PERMIT TO USE NO.: ${escapeReceiptHtml(receipt.ptuNo || "-")}<br />DATE ISSUED: ${dateIssued}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</div>
+			<div>ACCREDITED POS SUPPLIER: ${escapeReceiptHtml(receipt.posSupplierName || "CONFIGURATION REQUIRED")}<br />${escapeReceiptHtml(receipt.posSupplierAddress || "Supplier address required")}<br />TIN: ${escapeReceiptHtml(receipt.posSupplierTin || "-")} · ACCREDITATION NO.: ${escapeReceiptHtml(receipt.posSupplierAccreditationNo || "-")}<br />ACCREDITATION ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationIssuedAt || ""))} · VALID UNTIL: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationValidUntil || ""))}</div>
+		</section>
+		<div class="qb-receipt-validity">THIS INVOICE/RECEIPT SHALL BE VALID FOR FIVE (5) YEARS FROM THE DATE OF THE PERMIT TO USE.</div>`
 
 	if (isPaymentReceipt) {
 		return `
@@ -356,11 +402,7 @@ export function buildReceiptDocumentMarkup(
 					</table>
 				</section>
 
-				<section class="qb-receipt-compliance">
-					<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.ptuNo || "-")}<br />DATE ISSUED: ${dateIssued}</div>
-					<div>BIR AUTHORITY TO PRINT NO.: ${escapeReceiptHtml(receipt.atpNo || "-")}<br />DATE ISSUED: ${dateIssued}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</div>
-					<div>MIN: ${escapeReceiptHtml(receipt.min || "-")}<br />Serial No.: ${escapeReceiptHtml(receipt.serialNo || "-")}</div>
-				</section>
+				${receiptComplianceMarkup}
 			</section>
 
 			<section class="qb-receipt-reminder">
@@ -439,7 +481,7 @@ export function buildReceiptDocumentMarkup(
 							<div class="qb-receipt-brand-subtitle">${escapeReceiptHtml(settings.brandSubtitle)}</div>
 							${isNonVat || isMixedNonVat ? '<div class="qb-receipt-operated-by">Operated by</div>' : ""}
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
-							<div class="qb-receipt-muted">${isNonVat || isMixedNonVat ? "NON-VAT REG TIN" : "VAT REG TIN"} ${escapeReceiptHtml(sellerTin)}</div>
+							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerRegistration)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
 						</div>
 					</div>
@@ -472,6 +514,7 @@ export function buildReceiptDocumentMarkup(
 					<thead>
 						<tr>
 							<th>Item Description/<br />Nature of Service</th>
+							<th>Unit</th>
 							<th>Quantity</th>
 							<th>Unit Price</th>
 							<th>Amount</th>
@@ -500,11 +543,10 @@ export function buildReceiptDocumentMarkup(
 						</div>
 					</div>
 				</section>
+				${statutoryDiscountMarkup}
+				${chargeMarkup}
 
-				<section class="qb-receipt-compliance qb-receipt-invoice-compliance">
-					<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.ptuNo || "-")}<br />DATE ISSUED: ${dateIssued}</div>
-					<div>BIR AUTHORITY TO PRINT NO.: ${escapeReceiptHtml(receipt.atpNo || "-")}<br />DATE ISSUED: ${dateIssued}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</div>
-				</section>
+				${receiptComplianceMarkup}
 			</section>
 
 			${footerHtml}
@@ -781,18 +823,22 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-lines th:nth-child(1),
 	.qb-receipt-lines td:nth-child(1) {
-		width: 175px;
+		width: 150px;
 	}
 	.qb-receipt-lines th:nth-child(2),
 	.qb-receipt-lines td:nth-child(2) {
-		width: 58px;
+		width: 42px;
 	}
 	.qb-receipt-lines th:nth-child(3),
 	.qb-receipt-lines td:nth-child(3) {
-		width: 85px;
+		width: 50px;
 	}
 	.qb-receipt-lines th:nth-child(4),
 	.qb-receipt-lines td:nth-child(4) {
+		width: 78px;
+	}
+	.qb-receipt-lines th:nth-child(5),
+	.qb-receipt-lines td:nth-child(5) {
 		width: 80px;
 	}
 	.qb-receipt-center {
@@ -912,7 +958,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		padding: 5px 7px 4px;
 	}
 	.qb-receipt-invoice-compliance {
-		grid-template-columns: 1fr 1.05fr;
+		grid-template-columns: 0.85fr 0.95fr 1.2fr;
 	}
 	.qb-payment-receipt-form {
 		margin-top: 0;
@@ -1046,6 +1092,38 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-footer-note p {
 		margin: 0 0 6px;
+	}
+	.qb-receipt-statutory-discounts {
+		border: 1px solid #000000;
+		font-size: 8px;
+		line-height: 1.35;
+		margin: 10px auto 0;
+		padding: 6px 8px;
+		width: 460px;
+	}
+	.qb-receipt-statutory-discounts strong {
+		display: block;
+		font-size: 8px;
+		margin-bottom: 4px;
+	}
+	.qb-receipt-other-charges {
+		border-top: 1px solid #000000;
+		font-size: 8px;
+		line-height: 1.25;
+		padding: 5px 8px;
+	}
+	.qb-receipt-other-charges strong {
+		display: block;
+		font-size: 8px;
+		margin-bottom: 2px;
+	}
+	.qb-receipt-validity {
+		font-size: 8px;
+		font-weight: 700;
+		line-height: 1.2;
+		margin: 8px auto 0;
+		text-align: center;
+		width: 460px;
 	}
 	@media (max-width: 720px) {
 		.qb-receipt-document {

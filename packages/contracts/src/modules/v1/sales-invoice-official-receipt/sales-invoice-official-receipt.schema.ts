@@ -149,6 +149,10 @@ export const SalesInvoiceIdSchema = z.object({
 	id: z.number().int().positive(),
 })
 
+export const RecordSalesInvoicePrintSchema = SalesInvoiceIdSchema.extend({
+	mode: z.enum(["download", "pdf"]),
+})
+
 export const CreateSalesInvoiceSchema = z.object({
 	companyId: z.string().min(1),
 	branchId: z.number().int().positive(),
@@ -299,6 +303,12 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	registeredAddress: z.string(),
 	branchCode: z.string(),
 	softwareVersion: z.string(),
+	posSupplierName: z.string().nullable(),
+	posSupplierTin: z.string().nullable(),
+	posSupplierAddress: z.string().nullable(),
+	posSupplierAccreditationNo: z.string().nullable(),
+	posSupplierAccreditationIssuedAt: DateStringSchema.nullable(),
+	posSupplierAccreditationValidUntil: DateStringSchema.nullable(),
 	branchName: z.string(),
 	branchAddress: z.string(),
 	terminalCode: z.string(),
@@ -321,6 +331,18 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	discountBeneficiaryName: z.string().nullable(),
 	discountBeneficiaryAddress: z.string().nullable(),
 	cardholderSignature: z.string().nullable(),
+	discountDetails: z.array(
+		z.object({
+			discountType: z.string(),
+			beneficiaryName: z.string().nullable(),
+			beneficiaryIdNo: z.string().nullable(),
+			beneficiaryEvidence: z.string().nullable(),
+			discountBasis: z.string().nullable(),
+			rate: MoneyStringSchema,
+			amount: MoneyStringSchema,
+			vatImpactAmount: MoneyStringSchema,
+		})
+	),
 	lineItems: z.array(
 		z.object({
 			unit: z.string(),

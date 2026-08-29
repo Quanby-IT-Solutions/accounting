@@ -50,6 +50,18 @@ type Bir2551QRecord = {
 	reportRunId: number | null
 }
 
+type BusinessTaxRegime = "loading" | "unconfigured" | "vat" | "non_vat"
+
+function normalizeTaxRegime(value: unknown): BusinessTaxRegime {
+	const normalized = String(value ?? "")
+		.trim()
+		.toLowerCase()
+		.replace(/[ -]+/g, "_")
+	if (normalized === "vat" || normalized === "vat_registered") return "vat"
+	if (normalized === "non_vat" || normalized === "nonvat") return "non_vat"
+	return "unconfigured"
+}
+
 function asBir2551QFormData(value: Record<string, unknown>): Bir2551QFormData {
 	return { ...createBlankBir2551QForm(), ...value } as Bir2551QFormData
 }
@@ -77,6 +89,7 @@ export function Bir2551QWorkspace() {
 	const [template, setTemplate] = useState<ArrayBuffer | null>(null)
 	const [preview, setPreview] = useState(BIR_2551Q_TEMPLATE_URL)
 	const [previewError, setPreviewError] = useState<string | null>(null)
+	const [taxRegime, setTaxRegime] = useState<BusinessTaxRegime>("loading")
 	const records: Bir2551QRecord[] = persistedRecords.map(record => ({
 		id: record.id,
 		formNo: record.formNumber,
@@ -85,6 +98,24 @@ export function Bir2551QWorkspace() {
 		reportRunId: record.reportRunId,
 	}))
 	const editingRecord = editingId ? records.find(record => record.id === editingId) : undefined
+
+	useEffect(() => {
+		let active = true
+		void fetch("/api/setup/module-records?module=company-profile", { cache: "no-store" })
+			.then(async response => {
+				if (!response.ok) throw new Error("Unable to load Company Profile.")
+				return (await response.json()) as { records?: Array<{ businessTaxRegime?: unknown }> }
+			})
+			.then(payload => {
+				if (active) setTaxRegime(normalizeTaxRegime(payload.records?.[0]?.businessTaxRegime))
+			})
+			.catch(() => {
+				if (active) setTaxRegime("unconfigured")
+			})
+		return () => {
+			active = false
+		}
+	}, [])
 
 	useEffect(() => {
 		let active = true
@@ -217,6 +248,40 @@ export function Bir2551QWorkspace() {
 		)
 	})
 	const ready = records.filter(record => ["finalized", "submitted"].includes(record.status)).length
+	const isEligible = taxRegime === "non_vat"
+	const setupRequired = taxRegime === "unconfigured"
+
+	if (taxRegime !== "loading" && !isEligible) {
+		return (
+			<PsmsModulePage
+				title={meta.title}
+				description={meta.description}
+				breadcrumbs={[
+					{ label: "Dashboard", href: "/dashboard" },
+					{ label: "Quanby POS + Accounting", href: "/accounting" },
+					{ label: "BIR Forms", href: "/accounting/bir-forms" },
+					{ label: meta.formNo },
+				]}
+			>
+				<div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+					<strong>
+						{setupRequired
+							? "Business tax registration is not configured."
+							: "2551Q is unavailable for this company."}
+					</strong>{" "}
+					{setupRequired
+						? "Configure the company as Non-VAT to prepare a quarterly percentage-tax return."
+						: "This company is VAT registered. Use BIR Form 2550Q for its quarterly VAT return."}{" "}
+					<a
+						className="underline underline-offset-2"
+						href={setupRequired ? "/accounting/company-profile" : "/accounting/bir-forms/2550q"}
+					>
+						{setupRequired ? "Open Company Profile" : "Open 2550Q"}
+					</a>
+				</div>
+			</PsmsModulePage>
+		)
+	}
 
 	return (
 		<PsmsModulePage

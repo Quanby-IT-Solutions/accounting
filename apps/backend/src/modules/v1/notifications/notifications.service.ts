@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm"
 
 import { APP_ROLES, isAppRole } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
-import { gamPageCollections } from "@repo/db/schema"
+import { gamPageCollections, users } from "@repo/db/schema"
 
 import { RealtimeService } from "@/common/realtime/realtime.service"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -53,6 +53,9 @@ function normalizeNotifications(payload: unknown): NotificationOutput[] {
 			const readByRoles: NotificationReadRole[] = Array.isArray(row.readByRoles)
 				? row.readByRoles.map(role => String(role)).filter(isNotificationReadRole)
 				: []
+			const readByUserIds = Array.isArray(row.readByUserIds)
+				? row.readByUserIds.map(userId => String(userId).trim()).filter(Boolean)
+				: []
 			return {
 				id: String(row.id ?? ""),
 				title: String(row.title ?? ""),
@@ -60,6 +63,7 @@ function normalizeNotifications(payload: unknown): NotificationOutput[] {
 				createdAt: String(row.createdAt ?? new Date().toISOString()),
 				audience,
 				readByRoles,
+				readByUserIds,
 				deepLink: typeof row.deepLink === "string" ? row.deepLink : undefined,
 				context:
 					typeof row.context === "object" && row.context !== null
@@ -144,11 +148,23 @@ export class NotificationsService {
 		})
 	}
 
-	async list(input: ListInput): Promise<NotificationOutput[]> {
-		const role = input.role
+	private async viewer(actorId: string) {
+		const [viewer] = await this.db
+			.select({ id: users.id, role: users.role })
+			.from(users)
+			.where(eq(users.id, actorId))
+			.limit(1)
+		return viewer ?? null
+	}
+
+	private isVisible(notification: NotificationOutput, role: string | null) {
+		return notification.audience === "all" || notification.audience === role
+	}
+
+	async list(_input: ListInput, actorId: string): Promise<NotificationOutput[]> {
+		const viewer = await this.viewer(actorId)
 		const rows = await this.loadCollection()
-		if (!role) return rows
-		return rows.filter(row => row.audience === "all" || row.audience === role)
+		return rows.filter(row => this.isVisible(row, viewer?.role ?? null))
 	}
 
 	async publishSystem(input: SystemNotificationInput): Promise<NotificationOutput> {
@@ -160,6 +176,7 @@ export class NotificationsService {
 			createdAt: now,
 			audience: input.audience ?? "all",
 			readByRoles: [],
+			readByUserIds: [],
 			deepLink: input.deepLink,
 			context: input.context,
 		}
@@ -170,28 +187,31 @@ export class NotificationsService {
 		return notification
 	}
 
-	async markRead(input: MarkReadInput): Promise<{ ok: boolean }> {
+	async markRead(input: MarkReadInput, actorId: string): Promise<{ ok: boolean }> {
+		const viewer = await this.viewer(actorId)
 		const rows = await this.loadCollection()
 		const updated = rows.map(row => {
 			if (row.id !== input.id) return row
-			if (row.readByRoles.includes(input.role)) return row
+			if (!this.isVisible(row, viewer?.role ?? null) || row.readByUserIds.includes(actorId))
+				return row
 			return {
 				...row,
-				readByRoles: [...row.readByRoles, input.role],
+				readByUserIds: [...row.readByUserIds, actorId],
 			}
 		})
 		await this.saveCollection(updated)
 		return { ok: true }
 	}
 
-	async markAllRead(input: MarkAllReadInput): Promise<{ ok: boolean }> {
+	async markAllRead(_input: MarkAllReadInput, actorId: string): Promise<{ ok: boolean }> {
+		const viewer = await this.viewer(actorId)
 		const rows = await this.loadCollection()
 		const updated = rows.map(row => {
-			const visible = row.audience === "all" || row.audience === input.role
-			if (!visible || row.readByRoles.includes(input.role)) return row
+			if (!this.isVisible(row, viewer?.role ?? null) || row.readByUserIds.includes(actorId))
+				return row
 			return {
 				...row,
-				readByRoles: [...row.readByRoles, input.role],
+				readByUserIds: [...row.readByUserIds, actorId],
 			}
 		})
 		await this.saveCollection(updated)

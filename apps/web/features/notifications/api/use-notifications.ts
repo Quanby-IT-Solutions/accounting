@@ -3,14 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
-import type { V1Inputs } from "@/services/orpc/contract-types"
 
-type NotificationRole = V1Inputs["notifications"]["markRead"]["role"]
-
-export function useNotificationsQuery(role?: NotificationRole) {
+export function useNotificationsQuery() {
 	return useQuery(
 		orpc.notifications.list.queryOptions({
-			input: role ? { role } : {},
+			input: {},
 			refetchInterval: 10_000,
 		})
 	)

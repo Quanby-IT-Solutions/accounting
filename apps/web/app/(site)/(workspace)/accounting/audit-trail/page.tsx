@@ -1,7 +1,8 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { Download01Icon, File01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -106,6 +107,7 @@ body { font-family: Arial, sans-serif; color: #172033; font-size: 10px; } h1 { f
 }
 
 export default function AuditTrailPage() {
+	const searchParams = useSearchParams()
 	const [search, setSearch] = useState("")
 	const [module, setModule] = useState(ALL)
 	const [action, setAction] = useState(ALL)
@@ -133,6 +135,13 @@ export default function AuditTrailPage() {
 	const exportCsv = useAccountingAuditExportMutation()
 	const recordOutput = useRecordAccountingAuditOutputMutation()
 	const events = query.data ?? []
+	const notificationEventId = Number(searchParams.get("event"))
+
+	useEffect(() => {
+		if (!Number.isInteger(notificationEventId) || notificationEventId < 1) return
+		const notificationEvent = events.find(event => event.id === notificationEventId)
+		if (notificationEvent) setSelected(notificationEvent)
+	}, [events, notificationEventId])
 	const modules = useMemo(
 		() =>
 			[...new Set(events.map(event => event.module))].sort((left, right) =>
@@ -342,7 +351,7 @@ export default function AuditTrailPage() {
 						<TableBody>
 							{events.map(event => (
 								<TableRow key={event.id}>
-									<TableCell className="text-xs whitespace-nowrap">
+									<TableCell className="whitespace-nowrap text-xs">
 										{formatDate(event.createdAt)}
 									</TableCell>
 									<TableCell>
@@ -493,7 +502,7 @@ export default function AuditTrailPage() {
 								</Table>
 							</div>
 							{selected.userAgent ? (
-								<p className="text-muted-foreground text-xs break-all">
+								<p className="text-muted-foreground break-all text-xs">
 									User agent: {selected.userAgent}
 								</p>
 							) : null}

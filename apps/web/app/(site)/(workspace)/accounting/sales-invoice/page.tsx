@@ -72,6 +72,7 @@ import { useRequestRefundTransactionMutation } from "@/features/refund-transacti
 import {
 	useCreateSalesInvoiceMutation,
 	usePostSalesInvoiceMutation,
+	useRecordSalesInvoicePrintMutation,
 	useReceiptTemplateQuery,
 	useSalesInvoicePreviewQuery,
 	useSalesInvoiceQuery,
@@ -181,6 +182,22 @@ type InvoicePreviewFields = {
 	approvedInclusiveSeries?: string
 	customerTin?: string | null
 	customerAddress?: string | null
+	posSupplierName?: string | null
+	posSupplierTin?: string | null
+	posSupplierAddress?: string | null
+	posSupplierAccreditationNo?: string | null
+	posSupplierAccreditationIssuedAt?: string | null
+	posSupplierAccreditationValidUntil?: string | null
+	discountDetails?: Array<{
+		discountType: string
+		beneficiaryName: string | null
+		beneficiaryIdNo: string | null
+		beneficiaryEvidence: string | null
+		discountBasis: string | null
+		rate: string | number
+		amount: string | number
+		vatImpactAmount: string | number
+	}>
 }
 
 type InvoiceFormState = {
@@ -791,6 +808,7 @@ export default function SalesInvoicePage() {
 	const createMutation = useCreateSalesInvoiceMutation()
 	const updateMutation = useUpdateSalesInvoiceMutation()
 	const postMutation = usePostSalesInvoiceMutation()
+	const recordPrintMutation = useRecordSalesInvoicePrintMutation()
 	const requestVoidMutation = useRequestVoidTransactionMutation()
 	const requestRefundMutation = useRequestRefundTransactionMutation()
 
@@ -1063,6 +1081,12 @@ export default function SalesInvoicePage() {
 					ptuNo: previewData.permitToUseNo,
 					dateIssued: previewData.dateIssued ?? "",
 					approvedInclusiveSeries: previewData.approvedInclusiveSeries,
+					posSupplierName: previewData.posSupplierName,
+					posSupplierTin: previewData.posSupplierTin,
+					posSupplierAddress: previewData.posSupplierAddress,
+					posSupplierAccreditationNo: previewData.posSupplierAccreditationNo,
+					posSupplierAccreditationIssuedAt: previewData.posSupplierAccreditationIssuedAt,
+					posSupplierAccreditationValidUntil: previewData.posSupplierAccreditationValidUntil,
 					customerName: previewData.customerName || "Walk-in Customer",
 					customerTin: previewData.customerTin ?? "",
 					customerAddress: previewData.customerAddress ?? "",
@@ -1083,6 +1107,16 @@ export default function SalesInvoicePage() {
 						quantity: parseMoney(line.quantity),
 						unitPrice: parseMoney(line.unitPrice),
 						amount: parseMoney(line.netAmount),
+					})),
+					discountDetails: (previewData.discountDetails ?? []).map(discount => ({
+						discountType: discount.discountType,
+						beneficiaryName: discount.beneficiaryName,
+						beneficiaryIdNo: discount.beneficiaryIdNo,
+						beneficiaryEvidence: discount.beneficiaryEvidence,
+						discountBasis: discount.discountBasis,
+						rate: parseMoney(discount.rate),
+						amount: parseMoney(discount.amount),
+						vatImpactAmount: parseMoney(discount.vatImpactAmount),
 					})),
 					description: previewData.lineItems[0]?.description || "Product / Service",
 					quantity: parseMoney(previewData.lineItems[0]?.quantity ?? "1"),
@@ -1769,7 +1803,17 @@ export default function SalesInvoicePage() {
 		}
 	}
 
-	function exportInvoiceDocument(invoicePreview: ReceiptPreviewData, mode: "download" | "pdf") {
+	async function exportInvoiceDocument(invoicePreview: ReceiptPreviewData, mode: "download" | "pdf") {
+		if (typeof detailId !== "number") {
+			setActionError("Select a saved invoice before exporting it.")
+			return
+		}
+		try {
+			await recordPrintMutation.mutateAsync({ id: detailId, mode })
+		} catch (error) {
+			setActionError(error instanceof Error ? error.message : "Failed to record the print event.")
+			return
+		}
 		const html = buildReceiptExportHtml(invoicePreview, receiptTemplate)
 
 		if (mode === "pdf") {

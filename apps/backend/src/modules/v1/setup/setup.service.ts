@@ -417,6 +417,12 @@ export class SetupService {
 				taxReliefDetails: string | null
 				softwareName: string
 				softwareVersion: string
+				posSupplierName: string | null
+				posSupplierTin: string | null
+				posSupplierAddress: string | null
+				posSupplierAccreditationNo: string | null
+				posSupplierAccreditationIssuedAt: Date | null
+				posSupplierAccreditationValidUntil: Date | null
 				complianceNotes: string | null
 				issuingScope: string
 				invoiceStrategy: string
@@ -449,6 +455,12 @@ export class SetupService {
 						"tax_relief_details" AS "taxReliefDetails",
 						"software_name" AS "softwareName",
 						"software_version" AS "softwareVersion",
+						"pos_supplier_name" AS "posSupplierName",
+						"pos_supplier_tin" AS "posSupplierTin",
+						"pos_supplier_address" AS "posSupplierAddress",
+						"pos_supplier_accreditation_no" AS "posSupplierAccreditationNo",
+						"pos_supplier_accreditation_issued_at" AS "posSupplierAccreditationIssuedAt",
+						"pos_supplier_accreditation_valid_until" AS "posSupplierAccreditationValidUntil",
 						"compliance_notes" AS "complianceNotes",
 						"issuing_scope" AS "issuingScope",
 						"invoice_strategy" AS "invoiceStrategy",
@@ -957,6 +969,20 @@ export class SetupService {
 			taxReliefDetails: stringValue(draft, "taxReliefDetails", ""),
 			softwareName: stringValue(draft, "softwareName", "Quanby POS + Accounting"),
 			softwareVersion: stringValue(draft, "softwareVersion", "1.0.0"),
+			posSupplierName: stringValue(draft, "posSupplierName", ""),
+			posSupplierTin: stringValue(draft, "posSupplierTin", ""),
+			posSupplierAddress: stringValue(draft, "posSupplierAddress", ""),
+			posSupplierAccreditationNo: stringValue(draft, "posSupplierAccreditationNo", ""),
+			posSupplierAccreditationIssuedAt: stringValue(
+				draft,
+				"posSupplierAccreditationIssuedAt",
+				""
+			),
+			posSupplierAccreditationValidUntil: stringValue(
+				draft,
+				"posSupplierAccreditationValidUntil",
+				""
+			),
 			complianceNotes: stringValue(draft, "complianceNotes", ""),
 			status: companyStatus(draft.status),
 			issuingScope: normalizedScope,
@@ -995,6 +1021,12 @@ export class SetupService {
 					"tax_relief_details" = ${company.taxReliefDetails || null},
 					"software_name" = ${company.softwareName},
 					"software_version" = ${company.softwareVersion},
+					"pos_supplier_name" = ${company.posSupplierName || null},
+					"pos_supplier_tin" = ${company.posSupplierTin || null},
+					"pos_supplier_address" = ${company.posSupplierAddress || null},
+					"pos_supplier_accreditation_no" = ${company.posSupplierAccreditationNo || null},
+					"pos_supplier_accreditation_issued_at" = ${company.posSupplierAccreditationIssuedAt || null}::timestamp,
+					"pos_supplier_accreditation_valid_until" = ${company.posSupplierAccreditationValidUntil || null}::timestamp,
 					"compliance_notes" = ${company.complianceNotes || null},
 					"status" = ${company.status}::company_status,
 					"issuing_scope" = ${company.issuingScope}::issuing_scope,
@@ -1064,6 +1096,12 @@ export class SetupService {
 					"tax_relief_details",
 					"software_name",
 					"software_version",
+					"pos_supplier_name",
+					"pos_supplier_tin",
+					"pos_supplier_address",
+					"pos_supplier_accreditation_no",
+					"pos_supplier_accreditation_issued_at",
+					"pos_supplier_accreditation_valid_until",
 					"compliance_notes",
 					"status",
 					"issuing_scope",
@@ -1097,6 +1135,12 @@ export class SetupService {
 					${company.taxReliefDetails || null},
 					${company.softwareName},
 					${company.softwareVersion},
+					${company.posSupplierName || null},
+					${company.posSupplierTin || null},
+					${company.posSupplierAddress || null},
+					${company.posSupplierAccreditationNo || null},
+					${company.posSupplierAccreditationIssuedAt || null}::timestamp,
+					${company.posSupplierAccreditationValidUntil || null}::timestamp,
 					${company.complianceNotes || null},
 					${company.status}::company_status,
 					${company.issuingScope}::issuing_scope,

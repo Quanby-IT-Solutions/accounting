@@ -468,6 +468,19 @@ export const companies = createTable("companies", t => ({
 	taxReliefDetails: t.text("tax_relief_details"),
 	softwareName: t.text("software_name").notNull().default("Quanby"),
 	softwareVersion: t.text("software_version").notNull().default("1.0.0"),
+	// Printer / software-supplier identity required at the bottom of POS invoices.
+	// This is intentionally distinct from the taxpayer identity above.
+	posSupplierName: t.text("pos_supplier_name"),
+	posSupplierTin: t.text("pos_supplier_tin"),
+	posSupplierAddress: t.text("pos_supplier_address"),
+	posSupplierAccreditationNo: t.text("pos_supplier_accreditation_no"),
+	posSupplierAccreditationIssuedAt: t.timestamp("pos_supplier_accreditation_issued_at", {
+		mode: "date",
+	}),
+	posSupplierAccreditationValidUntil: t.timestamp(
+		"pos_supplier_accreditation_valid_until",
+		{ mode: "date" }
+	),
 	complianceNotes: t.text("compliance_notes"),
 	issuingScope: issuingScopeEnum("issuing_scope").notNull().default("goods_and_services"),
 	invoiceStrategy: invoiceStrategyEnum("invoice_strategy").notNull().default("single_mixed"),

@@ -27,6 +27,7 @@ export type AppNotificationEvent = {
 	createdAt: string
 	audience: "all" | (typeof APP_ROLES)[number]
 	readByRoles: string[]
+	readByUserIds: string[]
 	deepLink?: string
 	context?: Record<string, unknown>
 }

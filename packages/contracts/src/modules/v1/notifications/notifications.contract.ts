@@ -24,7 +24,7 @@ export const notificationsContract = {
 		.route({
 			method: "PATCH",
 			path: "/notifications/mark-read",
-			summary: "Mark a notification as read by role",
+			summary: "Mark a notification as read for the authenticated user",
 			tags: ["Notifications"],
 		})
 		.input(MarkNotificationReadSchema)
@@ -34,7 +34,7 @@ export const notificationsContract = {
 		.route({
 			method: "PATCH",
 			path: "/notifications/mark-all-read",
-			summary: "Mark all visible notifications as read by role",
+			summary: "Mark all visible notifications as read for the authenticated user",
 			tags: ["Notifications"],
 		})
 		.input(MarkAllNotificationsReadSchema)

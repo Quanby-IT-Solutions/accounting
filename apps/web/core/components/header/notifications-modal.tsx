@@ -15,7 +15,6 @@ import {
 	DialogTrigger,
 } from "@/core/components/ui/dialog"
 import { ScrollArea } from "@/core/components/ui/scroll-area"
-import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
 import type { V1Outputs } from "@/services/orpc/contract-types"
@@ -32,7 +31,7 @@ interface Notification {
 	message: string
 	createdAt: string
 	audience: "all" | NonNullable<V1Outputs["notifications"]["list"][number]["audience"]>
-	readByRoles: string[]
+	readByUserIds: string[]
 	deepLink?: string
 }
 
@@ -52,9 +51,9 @@ function formatTime(value: string) {
 export function NotificationsModal() {
 	const { data: session } = authClient.useSession()
 	const queryClient = useQueryClient()
-	const userRole = extractAppRoleOrDefault(session?.user)
+	const userId = session?.user.id
 
-	const notificationsQuery = useNotificationsQuery(userRole)
+	const notificationsQuery = useNotificationsQuery()
 	const markReadMutation = useMarkNotificationReadMutation()
 	const markAllMutation = useMarkAllNotificationsReadMutation()
 
@@ -64,11 +63,10 @@ export function NotificationsModal() {
 				...notification,
 				audience: notification.audience ?? "all",
 				createdAt: notification.createdAt ?? new Date().toISOString(),
-				readByRoles: Array.isArray(notification.readByRoles) ? notification.readByRoles : [],
+				readByUserIds: Array.isArray(notification.readByUserIds) ? notification.readByUserIds : [],
 			}))
-			.filter(notification => notification.audience === "all" || notification.audience === userRole)
 			.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-	}, [notificationsQuery.data, userRole])
+	}, [notificationsQuery.data])
 
 	useEffect(() => {
 		return onRealtimeNotificationCreated(() => {
@@ -76,16 +74,18 @@ export function NotificationsModal() {
 		})
 	}, [queryClient])
 
-	const unreadCount = visibleNotifications.filter(n => !n.readByRoles.includes(userRole)).length
+	const unreadCount = visibleNotifications.filter(
+		n => !userId || !n.readByUserIds.includes(userId)
+	).length
 
-	const markAsRead = (id: string) => {
+	const markAsRead = async (id: string) => {
 		const target = visibleNotifications.find(notification => notification.id === id)
-		if (!target || target.readByRoles.includes(userRole)) return
-		markReadMutation.mutate({ id, role: userRole })
+		if (!target || !userId || target.readByUserIds.includes(userId)) return
+		await markReadMutation.mutateAsync({ id })
 	}
 
 	const markAllAsRead = () => {
-		markAllMutation.mutate({ role: userRole })
+		markAllMutation.mutate({})
 	}
 
 	return (
@@ -139,22 +139,24 @@ export function NotificationsModal() {
 								<div
 									key={notification.id}
 									className={`hover:bg-accent/50 cursor-pointer rounded-md border p-3 transition-colors ${
-										!notification.readByRoles.includes(userRole)
+										!userId || !notification.readByUserIds.includes(userId)
 											? "bg-accent/30 border-primary/20"
 											: ""
 									}`}
 									onClick={() => {
-										markAsRead(notification.id)
-										if (notification.deepLink) {
-											window.location.href = notification.deepLink
-										}
+										void (async () => {
+											await markAsRead(notification.id)
+											if (notification.deepLink) {
+												window.location.href = notification.deepLink
+											}
+										})()
 									}}
 								>
 									<div className="flex items-start justify-between gap-2">
 										<div className="flex-1 space-y-0.5">
 											<div className="flex items-center gap-1.5">
 												<p className="text-xs font-semibold">{notification.title}</p>
-												{!notification.readByRoles.includes(userRole) && (
+												{(!userId || !notification.readByUserIds.includes(userId)) && (
 													<span className="bg-primary h-1.5 w-1.5 rounded-full" />
 												)}
 											</div>

@@ -1,9 +1,15 @@
-import { Injectable, NestInterceptor, type ExecutionContext, type CallHandler } from "@nestjs/common"
-import { APP_ROLES } from "@repo/contracts"
+import {
+	Injectable,
+	NestInterceptor,
+	type CallHandler,
+	type ExecutionContext,
+} from "@nestjs/common"
 import { tap } from "rxjs"
 
-import { RealtimeService } from "@/common/realtime/realtime.service"
+import { APP_ROLES } from "@repo/contracts"
+
 import type { AppNotificationEvent } from "@/common/realtime/realtime.gateway"
+import { RealtimeService } from "@/common/realtime/realtime.service"
 
 function parseUrlParts(originalUrl: string) {
 	const [pathRaw = "", query = ""] = originalUrl.split("?")
@@ -60,13 +66,15 @@ function extractLatestNotification(payload: unknown): AppNotificationEvent | nul
 	if (!id || !title || !message) return null
 
 	const audienceRaw = String(record.audience ?? "all").trim()
-	const audience =
-		APP_ROLES.includes(audienceRaw as (typeof APP_ROLES)[number])
-			? (audienceRaw as AppNotificationEvent["audience"])
-			: "all"
+	const audience = APP_ROLES.includes(audienceRaw as (typeof APP_ROLES)[number])
+		? (audienceRaw as AppNotificationEvent["audience"])
+		: "all"
 
 	const readByRoles = Array.isArray(record.readByRoles)
 		? record.readByRoles.map(value => String(value)).filter(Boolean)
+		: []
+	const readByUserIds = Array.isArray(record.readByUserIds)
+		? record.readByUserIds.map(value => String(value)).filter(Boolean)
 		: []
 
 	return {
@@ -76,6 +84,7 @@ function extractLatestNotification(payload: unknown): AppNotificationEvent | nul
 		createdAt: String(record.createdAt ?? new Date().toISOString()),
 		audience,
 		readByRoles,
+		readByUserIds,
 		deepLink: typeof record.deepLink === "string" ? record.deepLink : undefined,
 		context:
 			typeof record.context === "object" && record.context !== null
@@ -125,7 +134,7 @@ export class CollectionRealtimeInterceptor implements NestInterceptor {
 						this.realtime.emitNotificationCreated(latest)
 					}
 				}
-			}),
+			})
 		)
 	}
 }

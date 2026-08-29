@@ -48,9 +48,15 @@ const records: SetupRecord[] = [
 		vatTaxpayerClassification: "small",
 		taxRelief: "no",
 		taxReliefDetails: "",
-		softwareName: "QAcctg POS + Accounting",
-		softwareVersion: "1.0.0",
-		complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
+	softwareName: "QAcctg POS + Accounting",
+	softwareVersion: "1.0.0",
+	posSupplierName: "Quanby IT Solutions, Inc.",
+	posSupplierTin: "009-761-445-000",
+	posSupplierAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	posSupplierAccreditationNo: "ACC-POS-2026-QBY-0001",
+	posSupplierAccreditationIssuedAt: "2026-01-01",
+	posSupplierAccreditationValidUntil: "2031-01-01",
+	complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
 		issuingScope: "Goods and Services",
 		invoiceStrategy: "single_mixed",
 		dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
@@ -82,6 +88,12 @@ const DEFAULT_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 	taxReliefDetails: "",
 	softwareName: "QAcctg POS + Accounting",
 	softwareVersion: "1.0.0",
+	posSupplierName: "",
+	posSupplierTin: "",
+	posSupplierAddress: "",
+	posSupplierAccreditationNo: "",
+	posSupplierAccreditationIssuedAt: "",
+	posSupplierAccreditationValidUntil: "",
 	complianceNotes: "Initial setup profile for receipts, BIR reports, and accounting records.",
 	issuingScope: "Goods and Services",
 	invoiceStrategy: "single_mixed",
@@ -113,6 +125,12 @@ const CHRISMA_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 	taxReliefDetails: "",
 	softwareName: "QAcctg POS + Accounting",
 	softwareVersion: "1.0.0",
+	posSupplierName: "",
+	posSupplierTin: "",
+	posSupplierAddress: "",
+	posSupplierAccreditationNo: "",
+	posSupplierAccreditationIssuedAt: "",
+	posSupplierAccreditationValidUntil: "",
 	complianceNotes: "Chrisma first-login setup profile for service invoice and BIR reports.",
 	issuingScope: "Service",
 	invoiceStrategy: "single_mixed",
@@ -207,6 +225,14 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		"ptuAccreditationNo",
 	]
 	const requiredContactFields = ["businessAddress", "zipCode", "registeredEmail", "registeredPhone"]
+	const requiredReceiptSupplierFields = [
+		"posSupplierName",
+		"posSupplierTin",
+		"posSupplierAddress",
+		"posSupplierAccreditationNo",
+		"posSupplierAccreditationIssuedAt",
+		"posSupplierAccreditationValidUntil",
+	]
 	const scope = normalizeIssuingScope(String(active?.issuingScope ?? ""))
 	return [
 		{
@@ -239,6 +265,12 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			met: Boolean(
 				active && hasValue(active, "softwareName") && hasValue(active, "softwareVersion")
 			),
+		},
+		{
+			label: "POS supplier accreditation footer complete",
+			detail:
+				"Supplier identity, accreditation validity, PTU, and terminal details are printed on POS invoices.",
+			met: Boolean(active && requiredReceiptSupplierFields.every(key => hasValue(active, key))),
 		},
 		{
 			label: "Issuing scope and DTI/PSIC descriptor set",
@@ -363,6 +395,36 @@ export default function CompanyProfilePage() {
 				{ key: "taxReliefDetails", label: "Tax Relief Details / Legal Basis" },
 				{ key: "softwareName", label: "Software Name", required: true },
 				{ key: "softwareVersion", label: "Software Version", required: true },
+				{ key: "posSupplierName", label: "Accredited POS Supplier Name", required: true },
+				{
+					key: "posSupplierTin",
+					label: "Accredited POS Supplier TIN",
+					required: true,
+					placeholder: "000-000-000-000",
+				},
+				{
+					key: "posSupplierAddress",
+					label: "Accredited POS Supplier Address",
+					type: "textarea",
+					required: true,
+				},
+				{
+					key: "posSupplierAccreditationNo",
+					label: "Supplier Accreditation No.",
+					required: true,
+				},
+				{
+					key: "posSupplierAccreditationIssuedAt",
+					label: "Supplier Accreditation Date Issued",
+					type: "date",
+					required: true,
+				},
+				{
+					key: "posSupplierAccreditationValidUntil",
+					label: "Supplier Accreditation Valid Until",
+					type: "date",
+					required: true,
+				},
 				{ key: "complianceNotes", label: "Compliance Notes", type: "textarea" },
 			]}
 			metrics={rows => [
@@ -379,7 +441,7 @@ export default function CompanyProfilePage() {
 				},
 				{
 					label: "Required Checks",
-					value: `${buildRequirements(rows).filter(item => item.met).length}/7`,
+					value: `${buildRequirements(rows).filter(item => item.met).length}/8`,
 					detail: "Company profile setup completion checks.",
 				},
 			]}
@@ -410,6 +472,17 @@ export default function CompanyProfilePage() {
 					],
 				},
 				{
+					title: "POS Supplier Receipt Footer",
+					fields: [
+						"posSupplierName",
+						"posSupplierTin",
+						"posSupplierAddress",
+						"posSupplierAccreditationNo",
+						"posSupplierAccreditationIssuedAt",
+						"posSupplierAccreditationValidUntil",
+					],
+				},
+				{
 					title: "Registered Contact",
 					fields: [
 						"businessAddress",
@@ -436,6 +509,7 @@ export default function CompanyProfilePage() {
 			validationNotes={[
 				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
 				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, ZIP code, email, phone, software name, and version are all required.",
+				"Receipt footer configuration requires the accredited POS supplier's registered identity and accreditation dates; do not enter taxpayer data in these supplier fields unless they are the actual supplier.",
 				"Business Tax Registration controls whether this company may generate 2550Q (VAT) or 2551Q (Non-VAT).",
 				"BIR issuing scope and DTI/PSIC business descriptor are required.",
 				"Goods only must issue Sales Invoice; services only must issue Service Invoice; goods and services must issue Invoice.",

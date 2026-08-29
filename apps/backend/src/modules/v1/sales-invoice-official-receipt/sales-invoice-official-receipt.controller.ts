@@ -74,6 +74,13 @@ export class SalesInvoiceOfficialReceiptController {
 		)
 	}
 
+	@Implement(v1.salesInvoices.recordPrint)
+	async recordPrint(@Session() session: UserSession) {
+		return implement(v1.salesInvoices.recordPrint).handler(async ({ input }) =>
+			this.service.recordPrint(input, session.user.id)
+		)
+	}
+
 	@Implement(v1.salesInvoices.getTemplate)
 	async getTemplate() {
 		return implement(v1.salesInvoices.getTemplate).handler(async ({ input }) =>

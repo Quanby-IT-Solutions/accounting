@@ -10,6 +10,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import {
 	branches,
+	auditLogs,
 	chartOfAccounts,
 	companies,
 	customers,
@@ -19,6 +20,7 @@ import {
 	posTerminals,
 	productsServices,
 	receiptTemplates,
+	salesDiscounts,
 	salesInvoiceLines,
 	salesInvoices,
 	salesPayments,
@@ -36,6 +38,7 @@ type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
 type SalesInvoiceCreateInput = V1Inputs["salesInvoices"]["create"]
 type SalesInvoiceUpdateInput = V1Inputs["salesInvoices"]["update"]
 type SalesPaymentInput = V1Inputs["salesInvoices"]["recordPayment"]
+type SalesInvoicePrintInput = V1Inputs["salesInvoices"]["recordPrint"]
 type QlegalPlatformFeeInput = V1Inputs["salesInvoices"]["recordQlegalPlatformFee"]
 type QlegalSalesInvoiceInput = V1Inputs["salesInvoices"]["recordQlegalSalesInvoice"]
 type ReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTemplate"]
@@ -1021,9 +1024,24 @@ export class SalesInvoiceOfficialReceiptService {
 
 	async preview(id: number, actorId?: string) {
 		const invoice = await this.get(id, actorId)
-		const [company, customer] = await Promise.all([
+		const [company, customer, terminal, branch, discountDetails] = await Promise.all([
 			this.getCompany(invoice.companyId),
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
+			this.getTerminal(invoice.terminalId),
+			this.getBranch(invoice.branchId),
+			this.db
+				.select({
+					discountType: salesDiscounts.discountType,
+					beneficiaryName: salesDiscounts.beneficiaryName,
+					beneficiaryIdNo: salesDiscounts.beneficiaryIdNo,
+					beneficiaryEvidence: salesDiscounts.beneficiaryEvidence,
+					discountBasis: salesDiscounts.discountBasis,
+					rate: salesDiscounts.rate,
+					amount: salesDiscounts.amount,
+					vatImpactAmount: salesDiscounts.vatImpactAmount,
+				})
+				.from(salesDiscounts)
+				.where(eq(salesDiscounts.salesInvoiceId, invoice.id)),
 		])
 
 		const tenderedAmount = invoice.payments.reduce(
@@ -1065,11 +1083,17 @@ export class SalesInvoiceOfficialReceiptService {
 			registeredAddress: company.businessAddress,
 			branchCode: company.branchCode,
 			softwareVersion: company.softwareVersion,
-			branchName: company.tradeName,
-			branchAddress: company.businessAddress,
-			terminalCode: "",
-			min: "",
-			serialNo: "",
+			posSupplierName: company.posSupplierName,
+			posSupplierTin: company.posSupplierTin,
+			posSupplierAddress: company.posSupplierAddress,
+			posSupplierAccreditationNo: company.posSupplierAccreditationNo,
+			posSupplierAccreditationIssuedAt: toDateOnly(company.posSupplierAccreditationIssuedAt),
+			posSupplierAccreditationValidUntil: toDateOnly(company.posSupplierAccreditationValidUntil),
+			branchName: branch.name,
+			branchAddress: branch.address,
+			terminalCode: terminal.terminalCode,
+			min: terminal.machineIdentificationNo,
+			serialNo: terminal.serialNo,
 			atpNo: selectedSequence?.atpNo ?? company.ptuAccreditationNo,
 			dateIssued: toDateOnly(selectedSequence?.createdAt ?? company.createdAt),
 			approvedInclusiveSeries,
@@ -1087,6 +1111,16 @@ export class SalesInvoiceOfficialReceiptService {
 			discountBeneficiaryName: invoice.discountBeneficiaryName,
 			discountBeneficiaryAddress: invoice.discountBeneficiaryAddress,
 			cardholderSignature: invoice.cardholderSignature,
+			discountDetails: discountDetails.map(discount => ({
+				discountType: discount.discountType,
+				beneficiaryName: discount.beneficiaryName,
+				beneficiaryIdNo: discount.beneficiaryIdNo,
+				beneficiaryEvidence: discount.beneficiaryEvidence,
+				discountBasis: discount.discountBasis,
+				rate: toNumericString(discount.rate),
+				amount: toNumericString(discount.amount),
+				vatImpactAmount: toNumericString(discount.vatImpactAmount),
+			})),
 			lineItems: invoice.lineItems.map(line => ({
 				unit: line.unit,
 				description: line.description,
@@ -1120,6 +1154,42 @@ export class SalesInvoiceOfficialReceiptService {
 			footerNote:
 				"This invoice is system-generated and recorded in the accounting ledger. Keep this for audit and BIR compliance.",
 		}
+	}
+
+	async recordPrint(input: SalesInvoicePrintInput, actorId?: string) {
+		const invoice = await this.get(input.id, actorId)
+		if (invoice.status === "draft") {
+			throw new BadRequestException("Post the sales invoice before printing or exporting it.")
+		}
+		const [actor] = actorId
+			? await this.db.select().from(users).where(eq(users.id, actorId)).limit(1)
+			: []
+		const printedAt = new Date()
+		await this.db.transaction(async tx => {
+			await tx
+				.update(salesInvoices)
+				.set({ printedAt, updatedAt: printedAt })
+				.where(eq(salesInvoices.id, invoice.id))
+			await tx.insert(auditLogs).values({
+				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				terminalId: invoice.terminalId,
+				userId: actorId ?? null,
+				userName: actor?.name ?? null,
+				action: "export",
+				module: "sales-invoice-official-receipt",
+				entityName: "sales_invoice",
+				entityId: String(invoice.id),
+				activity: `${input.mode === "pdf" ? "Exported PDF" : "Downloaded print copy"} for sales invoice ${invoice.primaryDocumentNo}`,
+				newValues: {
+					documentNo: invoice.primaryDocumentNo,
+					mode: input.mode,
+					printedAt: printedAt.toISOString(),
+				},
+				createdAt: printedAt,
+			})
+		})
+		return this.get(invoice.id, actorId)
 	}
 
 	async getTemplate(companyId: string, templateType: ReceiptTemplateType = "vat_invoice") {

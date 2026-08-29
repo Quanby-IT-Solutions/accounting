@@ -9,6 +9,7 @@ import {
 	ReceiptTemplateSchema,
 	RecordQlegalPlatformFeeSchema,
 	RecordQlegalSalesInvoiceSchema,
+	RecordSalesInvoicePrintSchema,
 	RecordSalesPaymentSchema,
 	SalesInvoiceIdSchema,
 	SalesInvoiceReceiptPreviewSchema,
@@ -109,6 +110,16 @@ export const salesInvoicesContract = {
 		})
 		.input(SalesInvoiceIdSchema)
 		.output(SalesInvoiceReceiptPreviewSchema),
+
+	recordPrint: oc
+		.route({
+			method: "POST",
+			path: "/sales-invoice-official-receipt/invoices/{id}/print-events",
+			summary: "Record a sales invoice print or export event",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(RecordSalesInvoicePrintSchema)
+		.output(SalesInvoiceSchema),
 
 	getTemplate: oc
 		.route({

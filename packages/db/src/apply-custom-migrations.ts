@@ -43,6 +43,8 @@ await db.execute(sql`
 			'createdAt', to_char(NEW.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
 			'audience', 'all',
 			'readByRoles', '[]'::jsonb,
+			'readByUserIds', '[]'::jsonb,
+			'deepLink', '/accounting/audit-trail?event=' || NEW.id::text,
 			'context', jsonb_strip_nulls(jsonb_build_object(
 				'auditLogId', NEW.id,
 				'companyId', NEW.company_id,
