@@ -1268,7 +1268,7 @@ export class ReconciliationService {
 	}
 
 	private async writeAudit(
-		tx: typeof this.db,
+		tx: Pick<typeof this.db, "insert">,
 		event: {
 			sessionId: number
 			itemId?: number | null

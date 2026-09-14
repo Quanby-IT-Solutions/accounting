@@ -10,6 +10,9 @@ import { schema } from "./schema.js"
  */
 export type DBClient = NodePgDatabase<typeof schema>
 
+/** A root client owns a pool; transaction clients only implement DBClient. */
+export type PooledDBClient = DBClient & { $client: Pool }
+
 const DATABASE_ENV_KEYS = [
 	"DATABASE_URL",
 	"POSTGRES_URL",
@@ -79,7 +82,7 @@ function resolveDatabaseUrl(connectionString?: string) {
  * @returns A Drizzle database client
  * @throws Error if connection string is not provided and DATABASE_URL is not set
  */
-export function createDBClient(connectionString?: string): DBClient {
+export function createDBClient(connectionString?: string): PooledDBClient {
 	const rawConnString = resolveDatabaseUrl(connectionString)
 	if (!rawConnString) {
 		throw new Error(
@@ -115,7 +118,7 @@ export function createDBClient(connectionString?: string): DBClient {
  * sockets; pg emits those errors on the pool, and without a listener Node
  * treats them as an unhandled EventEmitter error and terminates the API.
  */
-function createPooledDBClient(connectionString: string): DBClient {
+function createPooledDBClient(connectionString: string): PooledDBClient {
 	const pool = new Pool({
 		connectionString,
 		max: Number(process.env.DB_POOL_MAX ?? 10),
