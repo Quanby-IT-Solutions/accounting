@@ -55,6 +55,7 @@
 		"nodemailer": "^8.0.1",
 		"pdfkit": "^0.17.2",
 		"pg": "catalog:",
+		"playwright": "1.60.0",
 		"reflect-metadata": "^0.2.2",
 		"rxjs": "^7.8.2",
 		"socket.io": "^4.8.1",
@@ -113,7 +114,8 @@
 		"coverageDirectory": "../coverage",
 		"testEnvironment": "node",
 		"moduleNameMapper": {
-			"^@/(.*)$": "<rootDir>/$1"
+			"^@/(.*)$": "<rootDir>/$1",
+			"^@repo/contracts/receipt-template$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts"
 		}
 	}
 }

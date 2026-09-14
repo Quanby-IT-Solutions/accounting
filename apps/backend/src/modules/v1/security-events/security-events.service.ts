@@ -368,29 +368,10 @@ export class SecurityEventsService {
 	}
 
 	private async buildExpiredAccountsReport() {
-		const now = new Date()
-		const allUsers = await this.db.select().from(users).orderBy(desc(users.passwordExpiresAt))
-		const expiredUsers = allUsers.filter(
-			user => user.passwordExpiresAt && user.passwordExpiresAt < now
-		)
+		// Password expiration is no longer a product policy. Retain any historic
+		// account_expired audit events for traceability, but do not manufacture new
+		// expired-account findings from user records.
 		const eventRows = await this.loadEventsByTypes(["account_expired"])
-		const userRows = expiredUsers.map(user =>
-			this.createReportRow("expired-accounts", {
-				id: `expired-account-${user.id}`,
-				userId: user.id,
-				userName: user.name,
-				email: user.email,
-				role: user.role as SecurityReportRow["role"],
-				status: "Expired",
-				source: "password-policy",
-				occurredAt: toIsoString(user.passwordExpiresAt),
-				description: `${user.name}'s account password has expired and requires a change.`,
-				details: {
-					passwordExpiresAt: toIsoString(user.passwordExpiresAt),
-					mustChangePassword: user.mustChangePassword,
-				},
-			})
-		)
 		const eventReportRows = eventRows.map(event =>
 			this.createReportRow("expired-accounts", {
 				id: `expired-account-event-${event.id}`,
@@ -405,7 +386,7 @@ export class SecurityEventsService {
 				details: event.details,
 			})
 		)
-		return [...userRows, ...eventReportRows]
+		return eventReportRows
 	}
 
 	private async buildLockedAccountsReport() {

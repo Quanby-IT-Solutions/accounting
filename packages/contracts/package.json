@@ -8,6 +8,20 @@
 	"type": "module",
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./src/*": {
+			"types": "./src/*.ts",
+			"default": "./dist/*.js"
+		},
+		"./receipt-template": {
+			"types": "./dist/receipt-template.d.ts",
+			"default": "./dist/receipt-template.js"
+		}
+	},
 	"scripts": {
 		"build": "tsc",
 		"dev": "tsc --watch",

@@ -4,11 +4,14 @@ import { z } from "zod"
 import {
 	CreateSalesInvoiceSchema,
 	GetReceiptTemplateSchema,
+	InvoicePdfSchema,
 	ListSalesInvoicesSchema,
 	PostSalesInvoiceSchema,
+	QlegalServiceInvoiceSchema,
 	ReceiptTemplateSchema,
 	RecordQlegalPlatformFeeSchema,
 	RecordQlegalSalesInvoiceSchema,
+	RecordQlegalServiceInvoiceSchema,
 	RecordSalesInvoicePrintSchema,
 	RecordSalesPaymentSchema,
 	SalesInvoiceIdSchema,
@@ -100,6 +103,26 @@ export const salesInvoicesContract = {
 		})
 		.input(RecordQlegalSalesInvoiceSchema)
 		.output(SalesInvoiceSchema),
+
+	recordQlegalServiceInvoice: oc
+		.route({
+			method: "POST",
+			path: "/sales-invoice-official-receipt/qlegal/service-invoices",
+			summary: "Create a VAT-exclusive QREDITS Service Invoice and save its PDF",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(RecordQlegalServiceInvoiceSchema)
+		.output(QlegalServiceInvoiceSchema),
+
+	getQlegalInvoicePdf: oc
+		.route({
+			method: "GET",
+			path: "/sales-invoice-official-receipt/qlegal/service-invoices/{id}/pdf",
+			summary: "Get a fresh download link for a saved QLegal invoice PDF",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(SalesInvoiceIdSchema)
+		.output(InvoicePdfSchema),
 
 	preview: oc
 		.route({

@@ -892,28 +892,9 @@ export class SetupService {
 	}
 
 	private async isSeedCompanyLinkedToNonDemoUser(companyId: string, userId: string) {
-		const [userEmail, company] = await Promise.all([
-			this.getUserEmail(userId),
-			this.db.execute(sql`
-				SELECT "tin", lower("registered_email") AS "registeredEmail", lower("trade_name") AS "tradeName"
-				FROM "companies"
-				WHERE "id" = ${companyId}
-				LIMIT 1
-			`),
-		])
-		const companyRow = rowsFromExecuteResult<{
-			tin: string
-			registeredEmail: string | null
-			tradeName: string | null
-		}>(company)[0]
-
-		if (!companyRow || userEmail === "admin@quanby.com") return false
-		return (
-			companyId === "quanby-company-demo" ||
-			companyRow.tin === SEEDED_COMPANY_TIN ||
-			companyRow.registeredEmail === "admin@quanby.com" ||
-			["quanby", "qacctg"].includes(companyRow.tradeName ?? "")
-		)
+		// A company explicitly migrated to a UUID remains a valid assignment,
+		// even when its legal identity matches the original seeded company.
+		return companyId === "quanby-company-demo" && (await this.getUserEmail(userId)) !== "admin@quanby.com"
 	}
 
 	private async ensureCompanyForUser(userId: string, draft: SetupDraft = {}) {
@@ -1667,9 +1648,6 @@ export class SetupService {
 						u.email = 'admin@quanby.com'
 						OR NOT (
 							c."id" = 'quanby-company-demo'
-							OR c."tin" = ${SEEDED_COMPANY_TIN}
-							OR lower(c."registered_email") = 'admin@quanby.com'
-							OR lower(c."trade_name") IN ('quanby', 'qacctg')
 						)
 					LIMIT 1
 				)

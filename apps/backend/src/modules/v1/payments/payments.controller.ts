@@ -3,6 +3,7 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { QlegalAccess, QlegalActor } from "@/common/qlegal/qlegal-access"
 import { v1 } from "@/config/api-versions.config"
 
 import { PaymentsService } from "./payments.service"
@@ -40,9 +41,10 @@ export class PaymentsController {
 	}
 
 	@Implement(v1.payments.recordQlegalPayment)
-	async recordQlegalPayment(@Session() session: UserSession) {
+	@QlegalAccess()
+	async recordQlegalPayment(@QlegalActor() actorId: string) {
 		return implement(v1.payments.recordQlegalPayment).handler(async ({ input }) =>
-			this.service.recordQlegalPayment({ ...input, receivedById: session.user.id }, session.user.id)
+			this.service.recordQlegalPayment({ ...input, receivedById: actorId }, actorId)
 		)
 	}
 

@@ -28,7 +28,6 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/core/components/ui/inpu
 import { Label } from "@/core/components/ui/label"
 import { getApiUrl } from "@/core/lib/utils"
 import { isPasswordValid, PasswordStrength } from "@/core/components/ui/password-strength"
-import { isPasswordExpired } from "@/core/lib/security-policy"
 import { authClient } from "@/services/better-auth/auth-client"
 import { PasswordInput } from "@/features/auth/components/password-input"
 import {
@@ -67,8 +66,7 @@ export default function AccountPage() {
 	const [isDisablingTwoFactor, setIsDisablingTwoFactor] = useState(false)
 
 	const twoFactorEnabled = Boolean((session?.user as any)?.twoFactorEnabled)
-	const passwordExpired = isPasswordExpired(user?.passwordExpiresAt)
-	const requiresPasswordChange = Boolean(user?.mustChangePassword) || passwordExpired
+	const requiresPasswordChange = Boolean(user?.mustChangePassword)
 
 	const uploadFileByFolder = async (file: File, folder: "profile" | "signatures") => {
 		const formData = new FormData()
@@ -266,9 +264,8 @@ export default function AccountPage() {
 
 			{requiresPasswordChange ? (
 				<div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-					{user.mustChangePassword
-						? "Your account is marked for a required password update. Change it below to keep access current."
-						: "Your password has expired. Update it below to keep your account active."}
+					Your account is marked for a required password update. Change it below to keep access
+					current.
 				</div>
 			) : null}
 

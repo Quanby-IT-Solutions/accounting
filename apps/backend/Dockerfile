@@ -33,6 +33,8 @@ RUN pnpm run build
 # Runner Stage - Minimal production image
 # ========================================
 FROM base AS runner
+RUN apk add --no-cache chromium font-liberation
+ENV INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 # Don't run production as root for security reasons
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nodejs

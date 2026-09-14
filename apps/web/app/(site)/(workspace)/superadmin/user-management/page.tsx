@@ -776,7 +776,7 @@ export default function Page() {
 														<td className="px-4 py-3">
 															<div>{user.mustChangePassword ? "Change required" : "Compliant"}</div>
 															<div className="text-muted-foreground mt-1 text-xs">
-																Expires {formatDateTime(user.passwordExpiresAt)}
+																Password expiration is disabled
 															</div>
 														</td>
 														<td className="px-4 py-3">

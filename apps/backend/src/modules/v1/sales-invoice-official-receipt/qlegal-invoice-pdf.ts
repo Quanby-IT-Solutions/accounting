@@ -1,0 +1,186 @@
+import { readFile } from "node:fs/promises"
+import { resolve } from "node:path"
+import { chromium } from "playwright"
+
+import {
+	buildReceiptExportHtml,
+	type ReceiptPreviewData,
+	type ReceiptTemplateSettings,
+} from "@repo/contracts/receipt-template"
+
+import type { V1Outputs } from "@/config/contract-types"
+
+type Invoice = V1Outputs["salesInvoices"]["get"]
+type Preview = V1Outputs["salesInvoices"]["preview"]
+
+/** Same field mapping as the invoice detail preview. Totals are posted values. */
+export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): ReceiptPreviewData {
+	return {
+		documentNo: preview.receiptNo || invoice.primaryDocumentNo,
+		documentLabel: "Service Invoice",
+		companyId: invoice.companyId,
+		sellerRegisteredName: preview.taxpayerName,
+		sellerTradeName: preview.tradeName,
+		sellerTin: preview.tin,
+		sellerAddress: preview.registeredAddress,
+		sellerBranchCode: preview.branchCode,
+		sellerSoftwareVersion: preview.softwareVersion,
+		posSupplierName: preview.posSupplierName,
+		posSupplierTin: preview.posSupplierTin,
+		posSupplierAddress: preview.posSupplierAddress,
+		posSupplierAccreditationNo: preview.posSupplierAccreditationNo,
+		posSupplierAccreditationIssuedAt: preview.posSupplierAccreditationIssuedAt,
+		posSupplierAccreditationValidUntil: preview.posSupplierAccreditationValidUntil,
+		branchId: preview.branchName,
+		branchName: preview.branchName,
+		branchAddress: preview.branchAddress,
+		terminalId: preview.terminalCode,
+		terminalCode: preview.terminalCode,
+		min: preview.min,
+		serialNo: preview.serialNo,
+		atpNo: preview.atpNo,
+		ptuNo: preview.permitToUseNo,
+		dateIssued: preview.dateIssued ?? "",
+		approvedInclusiveSeries: preview.approvedInclusiveSeries,
+		customerName: preview.customerName || "Walk-in Customer",
+		customerTin: preview.customerTin ?? "",
+		customerAddress: preview.customerAddress ?? "",
+		businessStyle: preview.businessStyle ?? "",
+		terms: preview.terms ?? "",
+		oscaPwdIdNo: preview.oscaPwdIdNo ?? "",
+		cardholderSignature: preview.cardholderSignature ?? "",
+		transactionDate: preview.transactionDate ?? "",
+		salesType: Number(preview.summary.balanceDue) > 0 ? "credit" : "cash",
+		paymentRecorded: preview.payments.length > 0,
+		amountPaid: Math.max(
+			Number(preview.summary.grandTotal) - Number(preview.summary.balanceDue),
+			0
+		),
+		lineItems: preview.lineItems.map(line => ({
+			unit: line.unit,
+			description: line.description,
+			quantity: Number(line.quantity),
+			unitPrice: Number(line.unitPrice),
+			amount: Number(line.netAmount),
+		})),
+		discountDetails: preview.discountDetails.map(discount => ({
+			...discount,
+			rate: Number(discount.rate),
+			amount: Number(discount.amount),
+			vatImpactAmount: Number(discount.vatImpactAmount),
+		})),
+		description: preview.lineItems[0]?.description ?? "QREDITS",
+		quantity: Number(preview.lineItems[0]?.quantity ?? 1),
+		unitPrice: Number(preview.lineItems[0]?.unitPrice ?? 0),
+		grossAmount:
+			Number(preview.summary.subtotal) +
+			invoice.lineItems.reduce(
+				(sum, line) => sum + (line.vatInclusive ? 0 : Number(line.vatAmount)),
+				0
+			),
+		discountAmount: Number(preview.summary.discountTotal),
+		vatableSales: Number(preview.summary.vatableSales),
+		vatExemptSales: Number(preview.summary.vatExemptSales),
+		vatZeroRatedSales: Number(preview.summary.zeroRatedSales),
+		outputVat: Number(preview.summary.outputVat),
+		netAmount: Number(preview.summary.grandTotal),
+		scPwdDiscount: Number(preview.summary.scPwdDiscount),
+		withholdingTax: Number(preview.summary.withholdingTax),
+		additionalVat: Number(preview.summary.outputVat) + Number(preview.summary.additionalVat),
+		totalAmountDue: Number(preview.summary.totalAmountDue),
+	}
+}
+
+export async function buildQlegalInvoiceHtml(
+	invoice: Invoice,
+	preview: Preview,
+	template: ReceiptTemplateSettings
+) {
+	const assets = resolve(__dirname, "../../../assets")
+	const [regular, bold, defaultLogo] = await Promise.all([
+		readFile(resolve(assets, "fonts/LiberationSans-Regular.ttf")),
+		readFile(resolve(assets, "fonts/LiberationSans-Bold.ttf")),
+		readFile(resolve(assets, "quanby.png")),
+	])
+	const settings = {
+		...template,
+		documentTitle: "Service Invoice",
+		logoUrl: template.logoUrl || "/quanby.png",
+	}
+	// Embed after template sanitization: the UI intentionally limits saved URLs
+	// to 1,000 characters, while an embedded PNG is substantially larger.
+	return buildReceiptExportHtml(qlegalReceiptPreview(invoice, preview), settings)
+		.replace('src="/quanby.png"', `src="data:image/png;base64,${defaultLogo.toString("base64")}"`)
+		.replace(
+			"</style>",
+			`
+		@font-face { font-family: Arial; src: url(data:font/ttf;base64,${regular.toString("base64")}) }
+		@font-face { font-family: Arial; font-weight: 700 900; src: url(data:font/ttf;base64,${bold.toString("base64")}) }
+		@page { size: A4 portrait; margin: 10mm; }
+		body { padding: 0; margin: 0; }
+		.qb-receipt-preview-fit { display: block; overflow: visible; }
+		/* Keep the preview's proportions, scaled to A4's 190mm printable width. */
+		.qb-receipt-preview-fit .qb-receipt-document {
+			zoom: 1.3397; width: 536px; height: 781.2px;
+			min-height: 0; margin: 0; padding: 0; overflow: visible;
+		}
+		.qb-receipt-preview-fit .qb-receipt-form {
+			display: flex; flex-direction: column; height: 100%;
+		}
+		.qb-receipt-preview-fit .qb-receipt-lines { flex: 1; }
+		.qb-receipt-preview-fit .qb-receipt-compliance { margin-top: auto; }
+		.qb-receipt-preview-fit .qb-receipt-validity { max-width: 100%; }
+		</style>`
+		)
+		.replace("<body>", '<body><div class="qb-receipt-preview-fit">')
+		.replace("</body>", "</div></body>")
+}
+
+/** Render the shared preview template with a network-isolated, script-disabled browser. */
+export async function renderQlegalInvoicePdf(
+	invoice: Invoice,
+	preview: Preview,
+	template: ReceiptTemplateSettings
+): Promise<Buffer> {
+	const html = await buildQlegalInvoiceHtml(invoice, preview, template)
+	const browser = await chromium.launch({
+		headless: true,
+		executablePath: process.env.INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH || undefined,
+	})
+	try {
+		const page = await browser.newPage({
+			javaScriptEnabled: false,
+			viewport: { width: 794, height: 1123 },
+		})
+		const assetOrigins = (process.env.INVOICE_PDF_ASSET_ORIGINS ?? "")
+			.split(",")
+			.map(origin => origin.trim())
+			.filter(Boolean)
+		// Only explicitly trusted company image origins may be requested. Default
+		// branding and fonts are embedded; scripts, stylesheets and frames never load.
+		await page.route("**/*", async route => {
+			const url = new URL(route.request().url())
+			if (
+				route.request().resourceType() !== "image" ||
+				url.protocol !== "https:" ||
+				!assetOrigins.includes(url.origin)
+			)
+				return route.abort()
+			const response = await route.fetch({ maxRedirects: 0, timeout: 10000 })
+			if (!response.ok()) return route.abort()
+			return route.fulfill({ response })
+		})
+		await page.setContent(html, { waitUntil: "networkidle", timeout: 30000 })
+		await page.evaluate("document.fonts.ready")
+		const missingImages = await page
+			.locator("img")
+			.evaluateAll("images => images.some(image => !image.complete || image.naturalWidth === 0)")
+		if (missingImages)
+			throw new Error(
+				"Invoice logo could not load. Configure its trusted HTTPS origin in INVOICE_PDF_ASSET_ORIGINS."
+			)
+		return await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true })
+	} finally {
+		await browser.close()
+	}
+}

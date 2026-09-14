@@ -1,20 +1,13 @@
 type SecurityUserLike = {
 	mustChangePassword?: unknown
-	passwordExpiresAt?: unknown
 }
 
-export function isPasswordExpired(value: unknown, referenceDate = new Date()) {
-	if (!value) return false
-	const date = value instanceof Date ? value : new Date(String(value))
-	if (Number.isNaN(date.getTime())) return false
-	return date.getTime() <= referenceDate.getTime()
-}
-
-export function requiresPasswordChange(user: unknown, referenceDate = new Date()) {
+/**
+ * Passwords do not expire automatically. This only honours an explicit
+ * administrator action for an individual account.
+ */
+export function requiresPasswordChange(user: unknown) {
 	if (!user || typeof user !== "object") return false
 	const securityUser = user as SecurityUserLike
-	return (
-		securityUser.mustChangePassword === true ||
-		isPasswordExpired(securityUser.passwordExpiresAt, referenceDate)
-	)
+	return securityUser.mustChangePassword === true
 }

@@ -9,8 +9,8 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
-	branches,
 	auditLogs,
+	branches,
 	chartOfAccounts,
 	companies,
 	customers,
@@ -103,6 +103,7 @@ type DocumentSeriesRow = {
 
 type CreateInvoiceOptions = {
 	transactionNo?: string
+	qlegalRequestHash?: string
 }
 
 const DEFAULT_QUANBY_COMPANY_ID = "quanby-company-demo"
@@ -225,7 +226,7 @@ function buildQlegalTransactionNo(appointmentId: string) {
 	return `${QUANBY_TRANSACTION_PREFIX}-${normalized}`
 }
 
-function buildQlegalSalesInvoiceTransactionNo(externalInvoiceId: string) {
+export function buildQlegalSalesInvoiceTransactionNo(externalInvoiceId: string) {
 	const normalized = normalizeExternalReference(externalInvoiceId)
 	if (!normalized) {
 		throw new BadRequestException("QLegal externalInvoiceId must include letters or numbers.")
@@ -439,6 +440,7 @@ export class SalesInvoiceOfficialReceiptService {
 					invoiceNo,
 					documentType: input.documentType,
 					transactionNo: options.transactionNo ?? `TXN-${randomUUID()}`,
+					qlegalRequestHash: options.qlegalRequestHash,
 					transactionDate: toDateInput(input.transactionDate) ?? now,
 					dueDate: toDateInput(input.dueDate) ?? null,
 					salesType: input.salesType,
@@ -617,6 +619,7 @@ export class SalesInvoiceOfficialReceiptService {
 				unitPrice: toNumericString(line.unitPrice),
 				discountAmount: toNumericString(line.discountAmount),
 				taxConfigId: line.taxConfigId ?? undefined,
+				vatInclusive: line.vatInclusive,
 			})),
 			invoice.companyId
 		)
@@ -962,18 +965,32 @@ export class SalesInvoiceOfficialReceiptService {
 		)
 	}
 
-	async recordQlegalSalesInvoice(input: QlegalSalesInvoiceInput): Promise<SalesInvoiceOutput> {
+	async recordQlegalSalesInvoice(
+		input: QlegalSalesInvoiceInput & { documentType?: "sales_invoice" | "service_invoice" },
+		actorId?: string,
+		requestHash?: string
+	): Promise<SalesInvoiceOutput> {
 		const companyId = input.companyId?.trim() || DEFAULT_QUANBY_COMPANY_ID
+		if (actorId) await this.assertCompany(companyId, actorId)
 		const transactionNo = buildQlegalSalesInvoiceTransactionNo(input.externalInvoiceId)
+		const assertExisting = async (invoice: SalesInvoiceRow) => {
+			if (invoice.companyId !== companyId)
+				throw new ConflictException("External invoice ID is already in use.")
+			if (actorId) await this.assertCompany(invoice.companyId, actorId)
+			if (requestHash && invoice.qlegalRequestHash !== requestHash) {
+				throw new ConflictException(
+					"External invoice ID already exists with different parameters. Use the original request for retries."
+				)
+			}
+			if (["voided", "refunded", "cancelled"].includes(invoice.status)) {
+				throw new ConflictException("The QLegal invoice has been voided, refunded or cancelled.")
+			}
+		}
 		const totals = await this.computeTotals(input.lineItems, companyId)
 		const existing = await this.findInvoiceByTransactionNo(transactionNo)
 		if (existing) {
+			await assertExisting(existing)
 			this.assertQlegalSalesInvoiceAmountMatches(existing, toNumber(totals.netAmount))
-			if (["voided", "refunded", "cancelled"].includes(existing.status)) {
-				throw new ConflictException(
-					`QLegal invoice ${transactionNo} already exists but is ${existing.status}.`
-				)
-			}
 			if (existing.status === "draft") {
 				await this.post(existing.id)
 			}
@@ -1001,14 +1018,17 @@ export class SalesInvoiceOfficialReceiptService {
 					transactionDate: input.transactionDate,
 					dueDate: input.dueDate,
 					salesType: input.salesType ?? "credit",
+					documentType: input.documentType ?? "sales_invoice",
 					notes,
 					lineItems: input.lineItems,
 				},
-				{ transactionNo }
+				{ transactionNo, qlegalRequestHash: requestHash },
+				actorId
 			)
 		} catch (error) {
 			const duplicate = await this.findInvoiceByTransactionNo(transactionNo)
 			if (duplicate) {
+				await assertExisting(duplicate)
 				this.assertQlegalSalesInvoiceAmountMatches(duplicate, toNumber(totals.netAmount))
 				if (duplicate.status === "draft") await this.post(duplicate.id)
 				return this.get(duplicate.id)

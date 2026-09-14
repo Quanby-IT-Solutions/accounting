@@ -14,7 +14,6 @@ import {
 } from "@/core/components/ui/card"
 import { Label } from "@/core/components/ui/label"
 import { isPasswordValid, PasswordStrength } from "@/core/components/ui/password-strength"
-import { isPasswordExpired } from "@/core/lib/security-policy"
 import { authClient } from "@/services/better-auth/auth-client"
 import { PasswordInput } from "@/features/auth/components/password-input"
 import { useResetPasswordMutation, useUserQuery } from "@/features/users/api/users.hooks"
@@ -30,13 +29,8 @@ export function ForcePasswordChangeForm() {
 	const [newPassword, setNewPassword] = useState("")
 	const [confirmPassword, setConfirmPassword] = useState("")
 
-	const passwordExpired = isPasswordExpired(user?.passwordExpiresAt)
-	const mustChangePassword = Boolean(user?.mustChangePassword)
-	const reasonLabel = mustChangePassword
-		? "You need to change your password before you can continue."
-		: passwordExpired
-			? "Your password has expired after 60 days and must be updated."
-			: "Update your password to continue."
+	const reasonLabel =
+		"An administrator has requested that you update your password before continuing."
 
 	async function handleSubmit() {
 		if (!user) return

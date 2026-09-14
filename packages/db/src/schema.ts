@@ -258,7 +258,9 @@ export const users = createTable("users", t => ({
 	lastLoginAt: t.timestamp("last_login_at", { mode: "date" }),
 	dormantFlaggedAt: t.timestamp("dormant_flagged_at", { mode: "date" }),
 	passwordExpiresAt: t.timestamp("password_expires_at", { mode: "date" }),
-	mustChangePassword: t.boolean("must_change_password").notNull().default(true),
+	// Password changes are only required when an administrator explicitly flags an
+	// account. The application no longer expires passwords on a schedule.
+	mustChangePassword: t.boolean("must_change_password").notNull().default(false),
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
@@ -890,6 +892,10 @@ export const salesInvoices = createTable(
 		offlineId: t.text("offline_id"),
 		postedAt: t.timestamp("posted_at", { mode: "date" }),
 		printedAt: t.timestamp("printed_at", { mode: "date" }),
+		qlegalRequestHash: t.text("qlegal_request_hash"),
+		pdfStorageKey: t.text("pdf_storage_key"),
+		pdfSha256: t.text("pdf_sha256"),
+		pdfGeneratedAt: t.timestamp("pdf_generated_at", { mode: "date" }),
 		// Set when a Z reading closes the business day; locks the record from ordinary edits.
 		zReadingId: t.integer("z_reading_id"),
 		lockedAt: t.timestamp("locked_at", { mode: "date" }),

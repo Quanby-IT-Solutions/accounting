@@ -30,7 +30,6 @@ import { CreateUserDto, UpdateUserDto } from "./dto"
 import { EmailService } from "./email.service"
 
 const PASSWORD_HISTORY_LIMIT = 5
-const PASSWORD_EXPIRY_DAYS = 60
 const COMMON_PASSWORDS = new Set([
 	"11111111",
 	"12345678",
@@ -75,10 +74,6 @@ export class UsersService {
 	private async hashPassword(password: string): Promise<string> {
 		const authContext = await getAuth().$context
 		return authContext.password.hash(password)
-	}
-
-	private createPasswordExpiryDate(baseDate = new Date()) {
-		return new Date(baseDate.getTime() + PASSWORD_EXPIRY_DAYS * 24 * 60 * 60 * 1000)
 	}
 
 	private buildUserSecurityDetails(user: {
@@ -301,7 +296,6 @@ export class UsersService {
 		const plainPassword = createUserDto.password
 		const hashedPassword = await this.hashPassword(createUserDto.password)
 		const userId = randomUUID()
-		const passwordExpiresAt = this.createPasswordExpiryDate()
 		const allowedRoutes = this.normalizeRouteAccess(createUserDto.allowedRoutes)
 		const restrictedRedirectPath = this.normalizeRestrictedRedirectPath(
 			createUserDto.restrictedRedirectPath,
@@ -336,8 +330,8 @@ export class UsersService {
 					lockedAt: null,
 					lastLoginAt: null,
 					dormantFlaggedAt: null,
-					passwordExpiresAt,
-					mustChangePassword: true,
+					passwordExpiresAt: null,
+					mustChangePassword: false,
 					createdAt: new Date(),
 					updatedAt: new Date(),
 				})
@@ -376,7 +370,7 @@ export class UsersService {
 			action: "created",
 			allowedRoutes,
 			restrictedRedirectPath,
-			passwordExpiresAt: passwordExpiresAt.toISOString(),
+			passwordExpiresAt: null,
 		})
 
 		return this.hydrateOne(newUser)
@@ -598,11 +592,10 @@ export class UsersService {
 			await this.ensurePasswordNotReused(id, newPassword, credentialAccount?.password)
 
 			const hashedPassword = await authContext.password.hash(newPassword)
-			const shouldForceChangeOnNextLogin =
-				options.forceChangeOnNextLogin ??
-				(!options.currentPassword && !options.clearMustChangePassword)
+			// Resets no longer force an immediate password change. An administrator can
+			// still explicitly opt in when that is required for a particular account.
+			const shouldForceChangeOnNextLogin = options.forceChangeOnNextLogin === true
 			const shouldClearMustChangePassword = options.clearMustChangePassword ?? false
-			const passwordExpiresAt = this.createPasswordExpiryDate()
 
 			await this.db.transaction(async tx => {
 				if (!credentialAccount) {
@@ -625,7 +618,7 @@ export class UsersService {
 				await tx
 					.update(users)
 					.set({
-						passwordExpiresAt,
+						passwordExpiresAt: null,
 						mustChangePassword: shouldClearMustChangePassword
 							? false
 							: shouldForceChangeOnNextLogin,
@@ -642,7 +635,7 @@ export class UsersService {
 				initiatedBy,
 				action,
 				forceChangeOnNextLogin: shouldForceChangeOnNextLogin,
-				passwordExpiresAt: passwordExpiresAt.toISOString(),
+				passwordExpiresAt: null,
 			})
 
 			return {

@@ -4,6 +4,21 @@ import { createDBClient } from "./client.js"
 
 const db = createDBClient()
 
+// Password expiry has been retired. Clear only records that were created by the
+// former expiry policy; an explicit administrator-set must-change flag with no
+// expiry date remains available for exceptional cases.
+await db.execute(sql`
+	ALTER TABLE users
+		ALTER COLUMN must_change_password SET DEFAULT false;
+
+	UPDATE users
+	SET
+		password_expires_at = NULL,
+		must_change_password = false,
+		updated_at = now()
+	WHERE password_expires_at IS NOT NULL;
+`)
+
 // Drizzle's schema push does not represent PostgreSQL triggers. Keep the
 // append-only audit control idempotent so `db:push` and `db:fresh` both leave
 // accreditation evidence protected.

@@ -3,13 +3,18 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { QlegalAccess, QlegalActor } from "@/common/qlegal/qlegal-access"
 import { v1 } from "@/config/api-versions.config"
 
+import { QlegalServiceInvoicesService } from "./qlegal-service-invoices.service"
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
 @Controller()
 export class SalesInvoiceOfficialReceiptController {
-	constructor(private readonly service: SalesInvoiceOfficialReceiptService) {}
+	constructor(
+		private readonly service: SalesInvoiceOfficialReceiptService,
+		private readonly qlegal: QlegalServiceInvoicesService
+	) {}
 
 	@Implement(v1.salesInvoices.list)
 	async list(@Session() session: UserSession) {
@@ -19,9 +24,10 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.get)
-	async get(@Session() session: UserSession) {
+	@QlegalAccess()
+	async get(@QlegalActor() actorId: string) {
 		return implement(v1.salesInvoices.get).handler(async ({ input }) =>
-			this.service.get(input.id, session.user.id)
+			this.service.get(input.id, actorId)
 		)
 	}
 
@@ -61,9 +67,28 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.recordQlegalSalesInvoice)
-	async recordQlegalSalesInvoice() {
+	async recordQlegalSalesInvoice(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.recordQlegalSalesInvoice).handler(async ({ input }) =>
-			this.service.recordQlegalSalesInvoice(input)
+			this.service.recordQlegalSalesInvoice(
+				{ ...input, cashierId: session.user.id },
+				session.user.id
+			)
+		)
+	}
+
+	@Implement(v1.salesInvoices.recordQlegalServiceInvoice)
+	@QlegalAccess()
+	async recordQlegalServiceInvoice(@QlegalActor() actorId: string) {
+		return implement(v1.salesInvoices.recordQlegalServiceInvoice).handler(async ({ input }) =>
+			this.qlegal.create(input, actorId)
+		)
+	}
+
+	@Implement(v1.salesInvoices.getQlegalInvoicePdf)
+	@QlegalAccess()
+	async getQlegalInvoicePdf(@QlegalActor() actorId: string) {
+		return implement(v1.salesInvoices.getQlegalInvoicePdf).handler(async ({ input }) =>
+			this.qlegal.getPdf(input.id, actorId)
 		)
 	}
 

@@ -252,6 +252,57 @@ export const RecordQlegalSalesInvoiceSchema = z.object({
 	lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
 })
 
+// QLegal QREDITS purchases have a fixed document type, description and price basis.
+export const RecordQlegalServiceInvoiceSchema = RecordQlegalSalesInvoiceSchema.omit({
+	lineItems: true,
+	cashierId: true,
+})
+	.extend({
+		companyId: z.string().trim().min(1),
+		externalInvoiceId: z
+			.string()
+			.trim()
+			.min(1)
+			.max(160)
+			.regex(/^[A-Za-z0-9_-]+$/, "Use letters, numbers, underscores or hyphens."),
+		documentType: z.literal("service_invoice").default("service_invoice"),
+		priceBasis: z.literal("vat_exclusive").default("vat_exclusive"),
+		unit: z.literal("PCS").default("PCS"),
+		quantity: z
+			.string()
+			.regex(/^[1-9]\d{0,7}$/, "Quantity must be a positive whole-number string."),
+		unitPrice: z
+			.string()
+			.regex(/^\d{1,8}(\.\d{1,2})?$/, "Use a positive PHP amount with at most two decimal places.")
+			.refine(value => Number(value) > 0),
+		transactionDate: z.iso.date(),
+		dueDate: z.iso.date().optional(),
+	})
+	.strict()
+	.refine(
+		input =>
+			Boolean(
+				input.customerId ||
+				(input.customerNo && input.customerName && input.customerTin && input.customerAddress)
+			),
+		{
+			message: "Provide customerId, or customerNo, customerName, customerTin and customerAddress.",
+		}
+	)
+	.refine(input => Number(input.quantity) * Number(input.unitPrice) <= 100000000000, {
+		message: "Invoice subtotal exceeds the supported limit.",
+	})
+
+export const InvoicePdfSchema = z.object({
+	invoiceId: z.number().int().positive(),
+	pdfUrl: z.string().url(),
+	pdfUrlExpiresAt: z.string(),
+	pdfGeneratedAt: z.string(),
+	pdfSha256: z.string(),
+})
+
+export const QlegalServiceInvoiceSchema = SalesInvoiceSchema.extend(InvoicePdfSchema.shape)
+
 export const ReceiptTemplateSchema = z.object({
 	id: z.number().int().positive().nullable(),
 	companyId: z.string().min(1),

@@ -22,6 +22,8 @@ RUN pnpm build
 
 # Stage 2: Base runtime - Contains built artifacts
 FROM node:22-alpine AS base
+RUN apk add --no-cache chromium font-liberation
+ENV INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
 # Install pnpm for runtime
 RUN npm install -g pnpm@10.27.0

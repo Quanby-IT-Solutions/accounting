@@ -72,8 +72,8 @@ import { useRequestRefundTransactionMutation } from "@/features/refund-transacti
 import {
 	useCreateSalesInvoiceMutation,
 	usePostSalesInvoiceMutation,
-	useRecordSalesInvoicePrintMutation,
 	useReceiptTemplateQuery,
+	useRecordSalesInvoicePrintMutation,
 	useSalesInvoicePreviewQuery,
 	useSalesInvoiceQuery,
 	useSalesInvoicesQuery,
@@ -1121,7 +1121,12 @@ export default function SalesInvoicePage() {
 					description: previewData.lineItems[0]?.description || "Product / Service",
 					quantity: parseMoney(previewData.lineItems[0]?.quantity ?? "1"),
 					unitPrice: parseMoney(previewData.lineItems[0]?.unitPrice ?? "0"),
-					grossAmount: parseMoney(previewData.summary.subtotal),
+					grossAmount:
+						parseMoney(previewData.summary.subtotal) +
+						(detailInvoice?.lineItems.reduce(
+							(sum, line) => sum + (line.vatInclusive ? 0 : parseMoney(line.vatAmount)),
+							0
+						) ?? 0),
 					discountAmount: parseMoney(previewData.summary.discountTotal),
 					vatableSales: parseMoney(previewData.summary.vatableSales),
 					vatExemptSales: parseMoney(previewData.summary.vatExemptSales),
@@ -1130,7 +1135,9 @@ export default function SalesInvoicePage() {
 					netAmount: parseMoney(previewData.summary.grandTotal),
 					scPwdDiscount: parseMoney(previewData.summary.scPwdDiscount),
 					withholdingTax: parseMoney(previewData.summary.withholdingTax),
-					additionalVat: parseMoney(previewData.summary.additionalVat),
+					additionalVat:
+						parseMoney(previewData.summary.outputVat) +
+						parseMoney(previewData.summary.additionalVat),
 					totalAmountDue: parseMoney(previewData.summary.totalAmountDue),
 				} satisfies ReceiptPreviewData)
 			: null
@@ -1803,7 +1810,10 @@ export default function SalesInvoicePage() {
 		}
 	}
 
-	async function exportInvoiceDocument(invoicePreview: ReceiptPreviewData, mode: "download" | "pdf") {
+	async function exportInvoiceDocument(
+		invoicePreview: ReceiptPreviewData,
+		mode: "download" | "pdf"
+	) {
 		if (typeof detailId !== "number") {
 			setActionError("Select a saved invoice before exporting it.")
 			return
@@ -2826,7 +2836,7 @@ export default function SalesInvoicePage() {
 							{formError ? <div className="text-destructive mt-4 text-sm">{formError}</div> : null}
 						</div>
 
-						<DialogFooter className="shrink-0 border-t px-6 pt-4 pb-7">
+						<DialogFooter className="shrink-0 border-t px-6 pb-7 pt-4">
 							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
 								Cancel
 							</Button>

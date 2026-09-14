@@ -39,6 +39,15 @@ async function setMustChangePassword(userId: string, value: boolean) {
 	)
 }
 
+async function setPasswordExpiry(userId: string, value: Date | null) {
+	const db = createDBClient()
+	await db.execute(
+		sql`UPDATE "users"
+		    SET "password_expires_at" = ${value}, "updated_at" = now()
+		    WHERE "id" = ${userId}`
+	)
+}
+
 async function loginAsSuperAdministrator(page: Page) {
 	let lastError: unknown
 	for (let attempt = 0; attempt < 4; attempt++) {
@@ -153,5 +162,26 @@ test.describe.serial("force-password-change redirect protection", () => {
 		await loginAsSuperAdministrator(page)
 		await page.goto("/accounting/company-profile", { waitUntil: "domcontentloaded" })
 		await expect(page).toHaveURL(/\/force-password-change$/, { timeout: 10_000 })
+	})
+})
+
+test.describe.serial("password expiration is disabled", () => {
+	let adminId = ""
+
+	test.beforeAll(async () => {
+		adminId = await getAdminId()
+		await setMustChangePassword(adminId, false)
+		await setPasswordExpiry(adminId, new Date("2000-01-01T00:00:00.000Z"))
+	})
+
+	test.afterAll(async () => {
+		await setPasswordExpiry(adminId, null)
+	})
+
+	test("an old expiry timestamp does not redirect a user to the password update page", async ({
+		page,
+	}) => {
+		await loginAsSuperAdministrator(page)
+		await expect(page).not.toHaveURL(/\/force-password-change$/, { timeout: 10_000 })
 	})
 })
