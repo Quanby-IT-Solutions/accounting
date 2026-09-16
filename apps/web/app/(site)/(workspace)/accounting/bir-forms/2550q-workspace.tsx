@@ -23,8 +23,8 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
-import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 import { use2550QPreviewQuery } from "@/features/bir-compliance/api/use-bir-compliance"
+import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 
 import { Bir2550QFormModal } from "./2550q-form-modal"
 import {
@@ -35,12 +35,7 @@ import {
 	validateBir2550QForm,
 	type Bir2550QFormData,
 } from "./2550q-model"
-import {
-	BIR_2550Q_TEMPLATE_URL,
-	buildFilledBir2550Q,
-	pdf2550QBlobFromBytes,
-	pdf2550QDataUrlFromBytes,
-} from "./2550q-pdf"
+import { BIR_2550Q_TEMPLATE_URL, buildFilledBir2550Q, pdf2550QBlobFromBytes } from "./2550q-pdf"
 
 type VatReturnStatus = "draft" | "generated" | "reviewed" | "finalized" | "submitted" | "voided"
 
@@ -119,7 +114,10 @@ function defaultReturnPeriodKey(periods: ReturnPeriod[]) {
 	const currentQuarter = Math.floor((month - 1) / 3) + 1
 	const completedQuarter = currentQuarter === 1 ? 4 : currentQuarter - 1
 	const completedYear = currentQuarter === 1 ? year - 1 : year
-	return periods.find(period => period.year === completedYear && period.quarter === completedQuarter)?.key ?? periods[0]!.key
+	return (
+		periods.find(period => period.year === completedYear && period.quarter === completedQuarter)
+			?.key ?? periods[0]!.key
+	)
 }
 
 function asBir2550QFormData(value: Record<string, unknown>) {
@@ -129,20 +127,27 @@ function asBir2550QFormData(value: Record<string, unknown>) {
 		...value,
 		individualSignatory: {
 			...blank.individualSignatory,
-			...(value.individualSignatory as Partial<Bir2550QFormData["individualSignatory"]> | undefined),
+			...(value.individualSignatory as
+				| Partial<Bir2550QFormData["individualSignatory"]>
+				| undefined),
 		},
 		nonIndividualSignatory: {
 			...blank.nonIndividualSignatory,
-			...(value.nonIndividualSignatory as Partial<Bir2550QFormData["nonIndividualSignatory"]> | undefined),
+			...(value.nonIndividualSignatory as
+				| Partial<Bir2550QFormData["nonIndividualSignatory"]>
+				| undefined),
 		},
 	} as Bir2550QFormData
 }
 
 export function Bir2550QWorkspace() {
 	const meta = getBirFormCatalogEntry("2550q")
-	const { persistDraft, prefillMutation, persistedRecords, recordsQuery } = useBirFormWorkspace("2550Q")
+	const { persistDraft, prefillMutation, persistedRecords, recordsQuery, isSaving } =
+		useBirFormWorkspace("2550Q", true)
 	const returnPeriods = getReturnPeriods()
-	const [returnPeriodKey, setReturnPeriodKey] = useState(() => defaultReturnPeriodKey(returnPeriods))
+	const [returnPeriodKey, setReturnPeriodKey] = useState(() =>
+		defaultReturnPeriodKey(returnPeriods)
+	)
 	const selectedPeriod =
 		returnPeriods.find(period => period.key === returnPeriodKey) ?? returnPeriods[0]!
 	const vatPreviewQuery = use2550QPreviewQuery({
@@ -157,7 +162,7 @@ export function Bir2550QWorkspace() {
 	const [autoGenerating, setAutoGenerating] = useState(false)
 	const [generating, setGenerating] = useState(false)
 	const [template, setTemplate] = useState<ArrayBuffer | null>(null)
-	const [preview, setPreview] = useState(BIR_2550Q_TEMPLATE_URL)
+	const [preview, setPreview] = useState("")
 	const [previewError, setPreviewError] = useState<string | null>(null)
 
 	useEffect(() => {
@@ -182,11 +187,14 @@ export function Bir2550QWorkspace() {
 	useEffect(() => {
 		if (!open || !template) return
 		let active = true
+		let objectUrl: string | undefined
+		setPreview("")
 		const timer = window.setTimeout(() => {
 			void buildFilledBir2550Q(form, template)
 				.then(bytes => {
 					if (active) {
-						setPreview(pdf2550QDataUrlFromBytes(bytes))
+						objectUrl = URL.createObjectURL(pdf2550QBlobFromBytes(bytes))
+						setPreview(objectUrl)
 						setPreviewError(null)
 					}
 				})
@@ -197,6 +205,7 @@ export function Bir2550QWorkspace() {
 		return () => {
 			active = false
 			window.clearTimeout(timer)
+			if (objectUrl) URL.revokeObjectURL(objectUrl)
 		}
 	}, [form, open, template])
 
@@ -212,13 +221,29 @@ export function Bir2550QWorkspace() {
 	function editForm(record: VatReturnRecord) {
 		setForm(structuredClone(record.data))
 		setEditingId(record.id)
-		setPreview(BIR_2550Q_TEMPLATE_URL)
+		setPreview("")
 		setOpen(true)
 	}
 
 	async function generateFromPostedBooks() {
 		setAutoGenerating(true)
 		try {
+			const existing = records.find(
+				record =>
+					record.data.periodFrom === selectedPeriod.periodFrom &&
+					record.data.periodTo === selectedPeriod.periodTo
+			)
+			if (existing && !["draft", "generated"].includes(existing.status)) {
+				editForm(existing)
+				return
+			}
+			if (!vatPreviewQuery.data || vatPreviewQuery.data.sourceCount === 0) {
+				toast.error(
+					"There are no posted Sales Book or Purchases Book records in this return period."
+				)
+				return
+			}
+
 			const prefill = await prefillMutation.mutateAsync({
 				formType: "2550Q",
 				periodStart: selectedPeriod.periodFrom,
@@ -227,27 +252,12 @@ export function Bir2550QWorkspace() {
 			if (!prefill.supported || !prefill.reportRun) {
 				throw new Error(prefill.reason ?? "Unable to prepare the VAT return from posted books.")
 			}
-			if (vatPreviewQuery.data && vatPreviewQuery.data.sourceCount === 0) {
-				toast.error("There are no posted Sales Book or Purchases Book records in this return period.")
-				return
-			}
-
-			const existing = records.find(
-				record =>
-					record.data.periodFrom === selectedPeriod.periodFrom &&
-					record.data.periodTo === selectedPeriod.periodTo
-			)
-			if (existing && ["finalized", "submitted", "voided"].includes(existing.status)) {
-				throw new Error(
-					`The ${FORM_STATUS_LABELS[existing.status].toLowerCase()} return for this quarter is immutable. Create an amended return through the filing workflow instead.`
-				)
-			}
-
-			const data = asBir2550QFormData(prefill.formData)
+			const data = asBir2550QFormData({ ...existing?.data, ...prefill.formData })
 			const saved = await persistDraft({
 				id: existing?.id,
 				reportRunId: prefill.reportRun.id,
-				formNumber: existing?.formNo ?? `BIR-2550Q-${selectedPeriod.year}-Q${selectedPeriod.quarter}`,
+				formNumber:
+					existing?.formNo ?? `BIR-2550Q-${selectedPeriod.year}-Q${selectedPeriod.quarter}`,
 				filingYear: selectedPeriod.year,
 				periodStart: selectedPeriod.periodFrom,
 				periodEnd: selectedPeriod.periodTo,
@@ -327,9 +337,12 @@ export function Bir2550QWorkspace() {
 			!needle || `${record.formNo} ${JSON.stringify(record.data)}`.toLowerCase().includes(needle)
 		)
 	})
-	const generatedCount = records.filter(record => record.status === "generated").length
-	const reviewCount = records.filter(record => ["reviewed", "finalized"].includes(record.status)).length
-	const filedCount = records.filter(record => record.status === "submitted").length
+	const periodRecord = records.find(
+		record =>
+			record.data.periodFrom === selectedPeriod.periodFrom &&
+			record.data.periodTo === selectedPeriod.periodTo
+	)
+	const lockedPeriod = periodRecord && !["draft", "generated"].includes(periodRecord.status)
 	const sourceSummary = vatPreviewQuery.data?.summary
 
 	return (
@@ -346,18 +359,69 @@ export function Bir2550QWorkspace() {
 				<div className="flex flex-wrap items-center justify-end gap-2">
 					<Badge>Posted-books calculation</Badge>
 					<Badge variant="outline">{records.length} records</Badge>
-					<Button type="button" onClick={generateFromPostedBooks} disabled={autoGenerating || vatPreviewQuery.isLoading}>
-						{autoGenerating ? "Generating 2550Q…" : "Generate from posted books"}
+					<Button
+						type="button"
+						onClick={generateFromPostedBooks}
+						disabled={
+							autoGenerating ||
+							recordsQuery.isFetching ||
+							recordsQuery.isError ||
+							(!lockedPeriod && (vatPreviewQuery.isFetching || vatPreviewQuery.isError))
+						}
+					>
+						{autoGenerating
+							? "Generating 2550Q…"
+							: lockedPeriod
+								? "View saved return"
+								: "Generate from posted books"}
 					</Button>
 				</div>
 			}
 		>
 			<div className="space-y-4">
+				{(recordsQuery.isError || vatPreviewQuery.isError) && (
+					<div
+						role="alert"
+						className="border-destructive text-destructive rounded-lg border p-4 text-sm"
+					>
+						Unable to load return data. Please retry before generating a return.{" "}
+						<Button
+							variant="outline"
+							onClick={() => {
+								void recordsQuery.refetch()
+								void vatPreviewQuery.refetch()
+							}}
+						>
+							Retry
+						</Button>
+					</div>
+				)}
+				{lockedPeriod && (
+					<div className="bg-muted/40 rounded-lg border p-4 text-sm">
+						<strong>
+							{FORM_STATUS_LABELS[periodRecord.status]} return · {selectedPeriod.label}
+						</strong>
+						<p className="text-muted-foreground mt-1">
+							This saved snapshot is read-only. The live book totals below may differ because of
+							later postings or return adjustments. Generating again will not overwrite it.
+						</p>
+					</div>
+				)}
+
 				<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
 					{[
-						["Output VAT · Sales", sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.outputVat))}` : "Loading…"],
-						["Input VAT · Purchases", sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.inputVat))}` : "Loading…"],
-						["Net VAT Payable", sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.vatPayable))}` : "Loading…"],
+						[
+							"Output VAT · Sales",
+							sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.outputVat))}` : "Loading…",
+						],
+						[
+							"Input VAT · Purchases",
+							sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.inputVat))}` : "Loading…",
+						],
+						[
+							"Book VAT before adjustments",
+							sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.vatPayable))}` : "Loading…",
+						],
 						["Posted source records", vatPreviewQuery.data?.sourceCount ?? "—"],
 					].map(([label, value]) => (
 						<div key={label} className="bg-card rounded-lg border p-4">
@@ -371,7 +435,9 @@ export function Bir2550QWorkspace() {
 					<div className="border-b border-sky-100 bg-sky-100/70 px-4 py-3">
 						<p className="text-sm font-semibold text-slate-900">System VAT source register</p>
 						<p className="mt-1 text-xs text-slate-600">
-							Output VAT comes from posted Sales Book documents. Creditable input VAT comes from posted Purchases Book documents. Cash collections and disbursements are excluded to prevent double counting.
+							Output VAT comes from posted Sales Book documents. Creditable input VAT comes from
+							posted Purchases Book documents. Cash collections and disbursements are excluded to
+							prevent double counting.
 						</p>
 					</div>
 					<div className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_240px_180px]">
@@ -381,56 +447,29 @@ export function Bir2550QWorkspace() {
 								value={selectedPeriod.key}
 								onValueChange={value => setReturnPeriodKey(value ?? selectedPeriod.key)}
 							>
-								<SelectTrigger aria-label="2550Q return period">
-									<SelectValue />
+								<SelectTrigger className="w-full" aria-label="2550Q return period">
+									<SelectValue>{selectedPeriod.label}</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									{returnPeriods.map(period => (
-										<SelectItem key={period.key} value={period.key}>{period.label}</SelectItem>
+										<SelectItem key={period.key} value={period.key}>
+											{period.label}
+										</SelectItem>
 									))}
 								</SelectContent>
 							</Select>
 						</div>
 						<div className="space-y-1.5">
 							<Label>Sales / output VAT</Label>
-							<div className="rounded-md border bg-background px-3 py-2 text-sm font-semibold tabular-nums">
+							<div className="bg-background rounded-md border px-3 py-2 text-sm font-semibold tabular-nums">
 								{sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.outputVat))}` : "Loading…"}
 							</div>
 						</div>
 						<div className="space-y-1.5">
 							<Label>Purchases / input VAT</Label>
-							<div className="rounded-md border bg-background px-3 py-2 text-sm font-semibold tabular-nums">
+							<div className="bg-background rounded-md border px-3 py-2 text-sm font-semibold tabular-nums">
 								{sourceSummary ? `PHP ${formatMoney(Number(sourceSummary.inputVat))}` : "Loading…"}
 							</div>
-						</div>
-					</div>
-				</div>
-
-				<div className="bg-card rounded-lg border p-4">
-					<div className="mb-3 text-sm font-semibold">{meta.shortTitle} Records</div>
-					<div className="grid gap-3 sm:grid-cols-[1fr_220px]">
-						<div className="space-y-1.5">
-							<Label htmlFor="vat-search">Search</Label>
-							<Input
-								id="vat-search"
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder="Search 2550Q records"
-							/>
-						</div>
-						<div className="space-y-1.5">
-							<Label>Status</Label>
-							<Select value={status} onValueChange={value => setStatus(value as typeof status)}>
-								<SelectTrigger aria-label="Filter by status">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">All statuses</SelectItem>
-									{(Object.keys(FORM_STATUS_LABELS) as VatReturnStatus[]).map(value => (
-										<SelectItem key={value} value={value}>{FORM_STATUS_LABELS[value]}</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
 						</div>
 					</div>
 				</div>
@@ -439,9 +478,41 @@ export function Bir2550QWorkspace() {
 					<CardHeader className="border-b">
 						<CardTitle>BIR Form No. 2550Q - Quarterly VAT Return Records</CardTitle>
 						<CardDescription>
-							Generated records preserve their Sales Book and Purchases Book VAT snapshot for review before filing.
+							Saved snapshots · Amounts in PHP · Review supporting schedules before filing.
 						</CardDescription>
 					</CardHeader>
+					<div className="border-b p-4">
+						<div className="grid gap-3 sm:grid-cols-[1fr_220px]">
+							<div className="space-y-1.5">
+								<Label htmlFor="vat-search">Search</Label>
+								<Input
+									id="vat-search"
+									value={search}
+									onChange={event => setSearch(event.target.value)}
+									placeholder="Search 2550Q records"
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label>Status</Label>
+								<Select value={status} onValueChange={value => setStatus(value as typeof status)}>
+									<SelectTrigger className="w-full" aria-label="Filter by status">
+										<SelectValue>
+											{status === "all" ? "All statuses" : FORM_STATUS_LABELS[status]}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="all">All statuses</SelectItem>
+										{(Object.keys(FORM_STATUS_LABELS) as VatReturnStatus[]).map(value => (
+											<SelectItem key={value} value={value}>
+												{FORM_STATUS_LABELS[value]}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						</div>
+					</div>
+
 					<CardContent className="p-0">
 						<div className="overflow-x-auto">
 							<table className="w-full min-w-[980px] text-sm">
@@ -458,24 +529,41 @@ export function Bir2550QWorkspace() {
 											"Status",
 											"Action",
 										].map(label => (
-											<th key={label} className="px-4 py-3 font-medium">
+											<th
+												key={label}
+												className={`px-4 py-3 font-medium whitespace-nowrap ${["Net VAT", "Amount Payable"].includes(label) ? "text-right" : ""}`}
+											>
 												{label}
 											</th>
 										))}
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isLoading && (
+										<tr>
+											<td colSpan={9} className="p-5">
+												<div role="status" className="bg-muted h-20 animate-pulse rounded">
+													Loading saved returns…
+												</div>
+											</td>
+										</tr>
+									)}
 									{filtered.map(record => {
 										const calculated = calculateBir2550Q(record.data)
 										return (
-											<tr key={record.id} className="border-b last:border-b-0">
+											<tr
+												key={record.id}
+												className="hover:bg-muted/30 border-b transition-colors last:border-b-0"
+											>
 												<td className="px-4 py-3 font-medium">{record.formNo}</td>
 												<td className="px-4 py-3">{record.data.taxpayerName}</td>
-											<td className="px-4 py-3 tabular-nums">{record.data.taxpayerTin}</td>
-											<td className="px-4 py-3">{quarterLabel(record.data.quarter)}</td>
-											<td className="px-4 py-3 text-muted-foreground">
-												{record.reportRunId ? "Posted books" : "Legacy record"}
-											</td>
+												<td className="px-4 py-3 tabular-nums">{record.data.taxpayerTin}</td>
+												<td className="px-4 py-3">
+													{record.data.yearEndedYear} · {quarterLabel(record.data.quarter)}
+												</td>
+												<td className="text-muted-foreground px-4 py-3">
+													{record.reportRunId ? "Posted books" : "Legacy record"}
+												</td>
 												<td className="px-4 py-3 text-right tabular-nums">
 													{formatMoney(calculated.netVatPayable)}
 												</td>
@@ -484,7 +572,11 @@ export function Bir2550QWorkspace() {
 												</td>
 												<td className="px-4 py-3">
 													<Badge
-														variant={record.status === "finalized" || record.status === "submitted" ? "default" : "outline"}
+														variant={
+															record.status === "finalized" || record.status === "submitted"
+																? "default"
+																: "outline"
+														}
 													>
 														{FORM_STATUS_LABELS[record.status]}
 													</Badge>
@@ -521,6 +613,8 @@ export function Bir2550QWorkspace() {
 				onSave={save}
 				onDownload={download}
 				isGenerating={generating}
+				readOnly={Boolean(currentRecord && !["draft", "generated"].includes(currentRecord.status))}
+				isSaving={isSaving}
 				previewSource={preview}
 				previewError={previewError}
 			/>

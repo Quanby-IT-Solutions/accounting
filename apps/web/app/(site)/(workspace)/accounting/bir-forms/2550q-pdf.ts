@@ -253,7 +253,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	characterGrid(page, font, data.taxpayerName, 22.9, 591.6, 40, [214.62])
 	characterGrid(page, font, data.registeredAddress, 22.9, 591.6, 40, [243.23, 261.52])
 	characters(page, font, data.zipCode, equalCells(532.9, 589.42, 4), 261.52)
-	characterGrid(page, font, data.contactNumber, 22.9, 204.43, 12, [284.33])
+	characterGrid(page, font, data.contactNumber.replace(/\D/g, ""), 22.9, 204.43, 12, [284.33])
 	characterGrid(page, font, data.emailAddress, 204.73, 591.6, 27, [284.33])
 
 	const classificationBoxes: Record<Bir2550QFormData["classification"], Cell> = {
@@ -442,10 +442,11 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	money(page, font, computed.scheduleOnePreviousBalance, 270.3, 66.3, 753.37, 4.8)
 	money(page, font, computed.scheduleOneNextBalance, 518.15, 72.3, 753.37, 4.8)
 
-	money(page, font, data.exemptDirectInputTax, 449.27, 141.18, 773.17, 5.2)
-	money(page, font, data.exemptSalesForAllocation, 449.27, 141.18, 783.87, 5.2)
-	money(page, font, data.commonInputTax, 449.27, 141.18, 793.58, 5.2)
-	money(page, font, data.totalSalesForAllocation, 449.27, 141.18, 802.17, 5.2)
+	// Schedule 2 has a fraction and a multiplier, not six amount-column rows.
+	money(page, font, data.exemptDirectInputTax, 449.27, 141.18, 783.87, 5.2)
+	money(page, font, data.exemptSalesForAllocation, 110, 77, 802.17, 5.2)
+	money(page, font, data.totalSalesForAllocation, 110, 77, 811.37, 5.2)
+	money(page, font, data.commonInputTax, 355, 86, 806.6, 5.2)
 	money(page, font, computed.ratableExemptInputTax, 449.27, 141.18, 811.37, 5.2)
 	money(page, font, computed.exemptInputTax, 449.27, 141.18, 821.08, 5.2)
 

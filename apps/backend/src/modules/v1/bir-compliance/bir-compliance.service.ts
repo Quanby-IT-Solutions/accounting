@@ -808,10 +808,48 @@ export class BirComplianceService {
 		let branchId = await this.resolveBranch(input.branchId, workspace)
 		let linkedReport: ReportDetailOutput | null = null
 		let lockedLinked0605Data: Record<string, unknown> | null = null
+		let lockedVatData: Record<string, unknown> | null = null
 		if (input.reportRunId) {
 			const report = await this.getReport(input.reportRunId, actorId)
 			if (report.status === "voided")
 				throw new BadRequestException("A form cannot be linked to a voided report.")
+			if (input.formType === "2550Q") {
+				if (report.reportType !== "2550Q")
+					throw new BadRequestException("The report type must match Form 2550Q.")
+				if (input.branchId && report.branchId !== input.branchId)
+					throw new BadRequestException("The form must use its source report's branch.")
+				linkedReport = report
+				branchId = report.branchId
+				const prefill = await this.prefillForm(
+					{
+						formType: "2550Q",
+						reportRunId: report.id,
+						periodStart: report.periodStart,
+						periodEnd: report.periodEnd,
+					},
+					actorId
+				)
+				lockedVatData = Object.fromEntries(
+					[
+						"periodType",
+						"yearEndedMonth",
+						"yearEndedYear",
+						"quarter",
+						"periodFrom",
+						"periodTo",
+						"vatableSales",
+						"vatableOutputTax",
+						"zeroRatedSales",
+						"exemptSales",
+						"domesticPurchases",
+						"domesticPurchasesInputTax",
+						"domesticPurchasesNoInputTax",
+						"vatExemptImportations",
+						"exemptSalesForAllocation",
+						"totalSalesForAllocation",
+					].map(key => [key, prefill.formData[key]])
+				)
+			}
 			if (input.formType === "0605") {
 				const payment = await this.prepareLinked0605Form(company, report)
 				if (!payment.supported) {
@@ -857,7 +895,7 @@ export class BirComplianceService {
 			status: requestedStatus,
 			formData: lockedLinked0605Data
 				? { ...input.formData, ...lockedLinked0605Data }
-				: input.formData,
+				: { ...input.formData, ...lockedVatData },
 			templatePath: input.templatePath,
 			outputPath: input.outputPath ?? null,
 			updatedById: actorId,
@@ -895,8 +933,10 @@ export class BirComplianceService {
 		const existingId = input.id ?? matchingNumber?.id ?? matchingLinked0605?.id
 		if (existingId) {
 			const current = await this.getForm(existingId, actorId)
-			if (current.status === "submitted" || current.status === "voided") {
-				throw new BadRequestException("Submitted or voided forms are immutable.")
+			if (["reviewed", "finalized", "submitted", "voided"].includes(current.status)) {
+				throw new BadRequestException(
+					"Reviewed, finalized, submitted, or voided forms are immutable."
+				)
 			}
 			if (
 				current.formType === "0605" &&
@@ -916,10 +956,15 @@ export class BirComplianceService {
 				.update(birFormRecords)
 				.set(values)
 				.where(
-					and(eq(birFormRecords.id, existingId), eq(birFormRecords.companyId, workspace.companyId))
+					and(
+						eq(birFormRecords.id, existingId),
+						eq(birFormRecords.companyId, workspace.companyId),
+						inArray(birFormRecords.status, ["draft", "generated"])
+					)
 				)
 				.returning({ id: birFormRecords.id })
-			if (!updated) throw new NotFoundException("BIR form record not found.")
+			if (!updated)
+				throw new BadRequestException("The form changed during saving. Reload it before editing.")
 			id = updated.id
 		} else {
 			if (!new Set<BirRecordStatus>(["draft", "generated"]).has(requestedStatus)) {
@@ -1059,7 +1104,7 @@ export class BirComplianceService {
 		}
 		if (report.reportType !== input.formType)
 			throw new BadRequestException("The selected report type does not match the form.")
-		const periodEnd = new Date(`${input.periodEnd}T00:00:00.000Z`)
+		const periodEnd = new Date(`${report.periodEnd}T00:00:00.000Z`)
 		const common = this.companyPrefill(company)
 		let formData: Record<string, unknown>
 		if (input.formType === "2550Q") {
@@ -1083,11 +1128,12 @@ export class BirComplianceService {
 				classification: toVatTaxpayerClassification(company.vatTaxpayerClassification),
 				taxRelief: company.taxRelief === "yes" ? "yes" : "no",
 				taxReliefDetails: company.taxReliefDetails ?? "",
-				yearEndedMonth: String(periodEnd.getUTCMonth() + 1).padStart(2, "0"),
+				periodType: "calendar",
+				yearEndedMonth: "12",
 				yearEndedYear: String(periodEnd.getUTCFullYear()),
 				quarter: quarterFromMonth(periodEnd.getUTCMonth() + 1),
-				periodFrom: input.periodStart,
-				periodTo: input.periodEnd,
+				periodFrom: report.periodStart,
+				periodTo: report.periodEnd,
 				vatableSales: report.summary.vatableSales ?? "0.00",
 				vatableOutputTax: report.summary.outputVat ?? "0.00",
 				zeroRatedSales: report.summary.zeroRatedSales ?? "0.00",

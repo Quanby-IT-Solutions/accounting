@@ -8,10 +8,10 @@ import {
 	useSaveBirFormMutation,
 } from "./use-bir-compliance"
 
-export function useBirFormWorkspace(formType: string) {
+export function useBirFormWorkspace(formType: string, silent = false) {
 	const recordsQuery = useBirFormsQuery({ formType })
-	const saveMutation = useSaveBirFormMutation()
-	const prefillMutation = usePrefillBirFormMutation()
+	const saveMutation = useSaveBirFormMutation(silent)
+	const prefillMutation = usePrefillBirFormMutation(silent)
 
 	async function persistDraft(input: {
 		id?: number

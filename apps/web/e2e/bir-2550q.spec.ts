@@ -14,7 +14,6 @@ async function login(page: Page) {
 
 async function openModal(page: Page) {
 	await page.goto("/accounting/bir-forms/2550q")
-	await page.getByRole("button", { name: "Generate from posted books", exact: true }).click()
 	const generatedRow = page.getByRole("row", { name: /Posted books/ }).first()
 	await expect(generatedRow).toBeVisible()
 	await generatedRow.getByRole("button", { name: "Open", exact: true }).click()
@@ -23,7 +22,17 @@ async function openModal(page: Page) {
 	})
 }
 
-test.beforeEach(async ({ page }) => login(page))
+test.beforeEach(async ({ page }) => {
+	await login(page)
+	// Exercise an editable snapshot without modifying any saved return.
+	await page.route("**/api/v1/bir-forms?**", async route => {
+		const response = await route.fetch()
+		const records = await response.json()
+		await route.fulfill({
+			json: records.map((record: Record<string, unknown>) => ({ ...record, status: "generated" })),
+		})
+	})
+})
 
 test("covers every 2550Q section with prefilled fields and the approved modal layout", async ({
 	page,
@@ -48,9 +57,14 @@ test("covers every 2550Q section with prefilled fields and the approved modal la
 		await expect(dialog.locator(`[data-bir-2550q-section="${section}"]`)).toBeVisible()
 	}
 
-	await expect(dialog.getByText(/System values are derived from posted Sales Book/)).toBeVisible()
+	await expect(
+		dialog.getByText(/Book totals are filled from the saved Sales and Purchases Book snapshot/)
+	).toBeVisible()
 	await expect(dialog.getByLabel("31A VATable Sales")).toHaveAttribute("readonly", "")
-	await expect(dialog.getByLabel("44B Domestic Purchases Input Tax")).toHaveAttribute("readonly", "")
+	await expect(dialog.getByLabel("44B Domestic Purchases Input Tax")).toHaveAttribute(
+		"readonly",
+		""
+	)
 
 	const formBox = await dialog.getByTestId("bir-2550q-form-panel").boundingBox()
 	const previewBox = await dialog.getByTestId("bir-2550q-preview-panel").boundingBox()
@@ -65,17 +79,19 @@ test("covers every 2550Q section with prefilled fields and the approved modal la
 	}
 })
 
-test("updates the preview for a system-generated 2550Q draft", async ({
-	page,
-}) => {
+test("updates the preview for a system-generated 2550Q draft", async ({ page }) => {
 	const dialog = await openModal(page)
 	const preview = dialog.getByTitle("BIR Form 2550Q PDF preview")
-	await expect(preview).toHaveAttribute("src", /^data:application\/pdf;base64,/, {
+	await expect(preview).toHaveAttribute("src", /^blob:/, {
 		timeout: 20_000,
 	})
 	const before = await preview.getAttribute("src")
 	await dialog.getByLabel("Taxpayer's Name").fill("FINAL LIVE PREVIEW VAT TAXPAYER")
-	await expect.poll(async () => preview.getAttribute("src"), { timeout: 20_000 }).not.toBe(before)
+	await expect
+		.poll(async () => ((await preview.count()) ? await preview.getAttribute("src") : before), {
+			timeout: 20_000,
+		})
+		.not.toBe(before)
 
 	await expect(dialog.getByLabel("31A VATable Sales")).toHaveAttribute("readonly", "")
 })

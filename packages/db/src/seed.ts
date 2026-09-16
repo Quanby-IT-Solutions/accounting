@@ -92,7 +92,11 @@ import { createBir1702MxSeedRecords } from "./seed-data/bir-1702-mx.js"
 import { createBir1702RtSeedRecords } from "./seed-data/bir-1702-rt.js"
 import { createBir1702QSeedRecords } from "./seed-data/bir-1702q.js"
 import { createBir2000DstSeedRecords } from "./seed-data/bir-2000-dst.js"
-import { EMPTY_SAMPLE_ACCOUNTS, EMPTY_SAMPLE_PASSWORD, seedEmptyAccounts } from "./seed-empty-accounts.js"
+import {
+	EMPTY_SAMPLE_ACCOUNTS,
+	EMPTY_SAMPLE_PASSWORD,
+	seedEmptyAccounts,
+} from "./seed-empty-accounts.js"
 
 config()
 
@@ -1041,7 +1045,7 @@ async function bootstrap() {
 					createdAt: now,
 					updatedAt: now,
 				})
-				.returning({ id: companies.id })
+				.returning({ id: companies.id, zipCode: companies.zipCode })
 		)[0],
 		"company"
 	)
@@ -3046,7 +3050,8 @@ async function bootstrap() {
 		formData: {
 			periodFrom: "2026-04-01",
 			periodTo: "2026-06-30",
-			yearEndedMonth: "06",
+			periodType: "calendar",
+			yearEndedMonth: "12",
 			yearEndedYear: "2026",
 			quarter: "second",
 			taxpayerTin: "00000000000000",
@@ -3056,14 +3061,23 @@ async function bootstrap() {
 			emailAddress: "admin@quanby.com",
 			rdoCode: "043",
 			classification: "small",
+			zipCode: company.zipCode ?? "",
 			vatableSales: q2Money(q2VatSummary.vatableSales),
 			vatableOutputTax: q2Money(q2VatSummary.outputVat),
 			zeroRatedSales: q2Money(q2VatSummary.zeroRatedSales),
 			exemptSales: q2Money(q2VatSummary.exemptSales),
 			domesticPurchases: q2Money(q2VatSummary.vatablePurchases),
 			domesticPurchasesInputTax: q2Money(q2VatSummary.inputVat),
+			domesticPurchasesNoInputTax: q2Money(
+				q2VatSummary.exemptPurchases + q2VatSummary.zeroRatedPurchases
+			),
+			vatExemptImportations: "0.00",
+			exemptSalesForAllocation: q2Money(q2VatSummary.exemptSales),
+			totalSalesForAllocation: q2Money(
+				q2VatSummary.vatableSales + q2VatSummary.exemptSales + q2VatSummary.zeroRatedSales
+			),
 		},
-		templatePath: "/bir-forms/2550Q-April-2024.pdf",
+		templatePath: "/bir-forms/2550Q-April-2024-ENCS-Final.pdf",
 		createdById: superAdminId,
 		updatedById: superAdminId,
 		createdAt: now,

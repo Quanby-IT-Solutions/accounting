@@ -84,17 +84,18 @@ export function useBirFormsQuery(input?: V1Inputs["birForms"]["list"], enabled =
 	)
 }
 
-export function useSaveBirFormMutation() {
+export function useSaveBirFormMutation(silent = false) {
 	const client = useQueryClient()
 	return useMutation(
 		orpc.birForms.save.mutationOptions({
+			meta: { toast: { silent } },
 			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birForms.key() }),
 		})
 	)
 }
 
-export function usePrefillBirFormMutation() {
-	return useMutation(orpc.birForms.prefill.mutationOptions())
+export function usePrefillBirFormMutation(silent = false) {
+	return useMutation(orpc.birForms.prefill.mutationOptions({ meta: { toast: { silent } } }))
 }
 
 export function useSetBirFormStatusMutation() {

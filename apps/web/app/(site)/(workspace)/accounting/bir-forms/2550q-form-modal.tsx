@@ -41,6 +41,8 @@ type Props = {
 	open: boolean
 	editing: boolean
 	sourceGenerated: boolean
+	readOnly?: boolean
+	isSaving?: boolean
 	form: Bir2550QFormData
 	onFormChange: (form: Bir2550QFormData) => void
 	onOpenChange: (open: boolean) => void
@@ -102,11 +104,13 @@ function Choice({
 	id,
 	label,
 	checked,
+	disabled = false,
 	onChange,
 }: {
 	id: string
 	label: string
 	checked: boolean
+	disabled?: boolean
 	onChange: () => void
 }) {
 	return (
@@ -114,6 +118,7 @@ function Choice({
 			<Checkbox
 				id={id}
 				aria-label={label}
+				disabled={disabled}
 				checked={checked}
 				onCheckedChange={onChange}
 				className="mt-0.5"
@@ -146,7 +151,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -161,6 +166,8 @@ export function Bir2550QFormModal({
 	open,
 	editing,
 	sourceGenerated,
+	readOnly = false,
+	isSaving = false,
 	form,
 	onFormChange,
 	onOpenChange,
@@ -175,7 +182,7 @@ export function Bir2550QFormModal({
 	const errors = validateBir2550QForm(form)
 
 	function setField<Key extends keyof Bir2550QFormData>(key: Key, value: Bir2550QFormData[Key]) {
-		onFormChange({ ...form, [key]: value })
+		if (!readOnly) onFormChange({ ...form, [key]: value })
 	}
 
 	function setSignatory(
@@ -292,9 +299,11 @@ export function Bir2550QFormModal({
 						2550Q - Quarterly Value-Added Tax Return
 					</DialogTitle>
 					<DialogDescription>
-						{sourceGenerated
-							? "Sales and purchase VAT fields are locked to the posted-book snapshot. Filing details and permitted adjustments remain reviewable."
-							: "Every page 1 field, VAT computation item, and page 2 schedule updates on the fixed April 2024 template."}
+						{readOnly
+							? "This saved return is read-only. Its values preserve the snapshot used for review and filing."
+							: sourceGenerated
+								? "Sales and purchase VAT fields are locked to the posted-book snapshot. Filing details and permitted adjustments remain reviewable."
+								: "Every page 1 field, VAT computation item, and page 2 schedule updates on the fixed April 2024 template."}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -307,691 +316,714 @@ export function Bir2550QFormModal({
 							</CardDescription>
 							{sourceGenerated ? (
 								<div className="mt-3 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
-									System values are derived from posted Sales Book and Purchases Book records. Use
-									“Generate from posted books” to refresh them before review.
+									Book totals are filled from the saved Sales and Purchases Book snapshot. Review
+									purchase classifications, carryovers, credits, adjustments, and filing details
+									against your supporting records.
 								</div>
 							) : null}
 						</CardHeader>
-						<CardContent className="space-y-6">
-							<Section title="Return Details">
-								<Fields>
-									<Group title="For the">
-										<div className="flex gap-4">
-											{(["calendar", "fiscal"] as const).map(value => (
-												<Choice
-													key={value}
-													id={`vat-period-${value}`}
-													label={fieldLabel(value)}
-													checked={form.periodType === value}
-													onChange={() => setField("periodType", value)}
-												/>
-											))}
-										</div>
-									</Group>
-									<Group title="Quarter">
-										<div className="flex flex-wrap gap-4">
-											{(["first", "second", "third", "fourth"] as const).map((value, index) => (
-												<Choice
-													key={value}
-													id={`vat-quarter-${value}`}
-													label={`${index + 1}${index === 0 ? "st" : index === 1 ? "nd" : index === 2 ? "rd" : "th"}`}
-													checked={form.quarter === value}
-													onChange={() => setField("quarter", value)}
-												/>
-											))}
-										</div>
-									</Group>
-									<Control
-										id="vat-year-month"
-										label="Year Ended Month"
-										value={form.yearEndedMonth}
-										onChange={value => setField("yearEndedMonth", digitsOnly(value, 2))}
-										error={errors.yearEndedMonth}
-									/>
-									<Control
-										id="vat-year"
-										label="Year Ended Year"
-										value={form.yearEndedYear}
-										onChange={value => setField("yearEndedYear", digitsOnly(value, 4))}
-										error={errors.yearEndedYear}
-									/>
-									<Control
-										id="vat-period-from"
-										label="Return Period From"
-										type="date"
-										value={form.periodFrom}
-										onChange={value => setField("periodFrom", value)}
-										error={errors.returnPeriod}
-									/>
-									<Control
-										id="vat-period-to"
-										label="Return Period To"
-										type="date"
-										value={form.periodTo}
-										onChange={value => setField("periodTo", value)}
-									/>
-									{(
-										[
-											["amendedReturn", "Amended Return"],
-											["shortPeriodReturn", "Short Period Return"],
-										] as const
-									).map(([key, title]) => (
-										<Group key={key} title={title}>
+						<CardContent>
+							{form.periodType === "calendar" && form.yearEndedMonth !== "12" && (
+								<div
+									role="alert"
+									className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+								>
+									This saved calendar-year return has a year-end month other than December. Review
+									it through your filing process before use; the saved snapshot has not been
+									changed.
+								</div>
+							)}
+							<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+								<Section title="Return Details">
+									<Fields>
+										<Group title="For the">
 											<div className="flex gap-4">
-												{(["yes", "no"] as const).map(value => (
+												{(["calendar", "fiscal"] as const).map(value => (
 													<Choice
 														key={value}
-														id={`vat-${key}-${value}`}
+														id={`vat-period-${value}`}
 														label={fieldLabel(value)}
-														checked={form[key] === value}
-														onChange={() => setField(key, value)}
+														disabled={sourceGenerated}
+														checked={form.periodType === value}
+														onChange={() => setField("periodType", value)}
 													/>
 												))}
 											</div>
 										</Group>
-									))}
-								</Fields>
-							</Section>
+										<Group title="Quarter">
+											<div className="flex flex-wrap gap-4">
+												{(["first", "second", "third", "fourth"] as const).map((value, index) => (
+													<Choice
+														key={value}
+														id={`vat-quarter-${value}`}
+														label={`${index + 1}${index === 0 ? "st" : index === 1 ? "nd" : index === 2 ? "rd" : "th"}`}
+														disabled={sourceGenerated}
+														checked={form.quarter === value}
+														onChange={() => setField("quarter", value)}
+													/>
+												))}
+											</div>
+										</Group>
+										<Control
+											id="vat-year-month"
+											readOnly={sourceGenerated}
+											label="Year Ended Month"
+											value={form.yearEndedMonth}
+											onChange={value => setField("yearEndedMonth", digitsOnly(value, 2))}
+											error={errors.yearEndedMonth}
+										/>
+										<Control
+											id="vat-year"
+											readOnly={sourceGenerated}
+											label="Year Ended Year"
+											value={form.yearEndedYear}
+											onChange={value => setField("yearEndedYear", digitsOnly(value, 4))}
+											error={errors.yearEndedYear}
+										/>
+										<Control
+											id="vat-period-from"
+											readOnly={sourceGenerated}
+											label="Return Period From"
+											type="date"
+											value={form.periodFrom}
+											onChange={value => setField("periodFrom", value)}
+											error={errors.returnPeriod}
+										/>
+										<Control
+											id="vat-period-to"
+											readOnly={sourceGenerated}
+											label="Return Period To"
+											type="date"
+											value={form.periodTo}
+											onChange={value => setField("periodTo", value)}
+										/>
+										{(
+											[
+												["amendedReturn", "Amended Return"],
+												["shortPeriodReturn", "Short Period Return"],
+											] as const
+										).map(([key, title]) => (
+											<Group key={key} title={title}>
+												<div className="flex gap-4">
+													{(["yes", "no"] as const).map(value => (
+														<Choice
+															key={value}
+															id={`vat-${key}-${value}`}
+															label={fieldLabel(value)}
+															checked={form[key] === value}
+															onChange={() => setField(key, value)}
+														/>
+													))}
+												</div>
+											</Group>
+										))}
+									</Fields>
+								</Section>
 
-							<Section title="Part I - Background Information">
-								<Fields>
-									<Control
-										id="vat-tin"
-										label="Taxpayer Identification Number"
-										value={form.taxpayerTin}
-										onChange={value => setField("taxpayerTin", digitsOnly(value, 14))}
-										error={errors.taxpayerTin}
-									/>
-									<Control
-										id="vat-rdo"
-										label="RDO Code"
-										value={form.rdoCode}
-										onChange={value => setField("rdoCode", digitsOnly(value, 3))}
-										error={errors.rdoCode}
-									/>
-									<Control
-										id="vat-name"
-										label="Taxpayer's Name"
-										value={form.taxpayerName}
-										onChange={value => setField("taxpayerName", value)}
-										error={errors.taxpayerName}
-									/>
-									<Control
-										id="vat-address"
-										label="Registered Address"
-										value={form.registeredAddress}
-										onChange={value => setField("registeredAddress", value)}
-										error={errors.registeredAddress}
-									/>
-									<Control
-										id="vat-zip"
-										label="ZIP Code"
-										value={form.zipCode}
-										onChange={value => setField("zipCode", digitsOnly(value, 4))}
-										error={errors.zipCode}
-									/>
-									<Control
-										id="vat-contact"
-										label="Contact Number"
-										value={form.contactNumber}
-										onChange={value => setField("contactNumber", value)}
-										error={errors.contactNumber}
-									/>
-									<Control
-										id="vat-email"
-										label="Email Address"
-										type="email"
-										value={form.emailAddress}
-										onChange={value => setField("emailAddress", value)}
-										error={errors.emailAddress}
-									/>
-									<Group title="Taxpayer Classification">
-										<div className="flex flex-wrap gap-4">
-											{(["micro", "small", "medium", "large"] as const).map(value => (
-												<Choice
-													key={value}
-													id={`vat-class-${value}`}
-													label={fieldLabel(value)}
-													checked={form.classification === value}
-													onChange={() => setField("classification", value)}
-												/>
-											))}
-										</div>
-									</Group>
-									<Group title="Tax Relief Under Special Law / Treaty">
-										<div className="flex gap-4">
-											{(["yes", "no"] as const).map(value => (
-												<Choice
-													key={value}
-													id={`vat-relief-${value}`}
-													label={fieldLabel(value)}
-													checked={form.taxRelief === value}
-													onChange={() => setField("taxRelief", value)}
-												/>
-											))}
-										</div>
-									</Group>
-									<Control
-										id="vat-relief-details"
-										label="Tax Relief Details"
-										value={form.taxReliefDetails}
-										onChange={value => setField("taxReliefDetails", value)}
-									/>
-								</Fields>
-							</Section>
+								<Section title="Part I - Background Information">
+									<Fields>
+										<Control
+											id="vat-tin"
+											label="Taxpayer Identification Number"
+											value={form.taxpayerTin}
+											onChange={value => setField("taxpayerTin", digitsOnly(value, 14))}
+											error={errors.taxpayerTin}
+										/>
+										<Control
+											id="vat-rdo"
+											label="RDO Code"
+											value={form.rdoCode}
+											onChange={value => setField("rdoCode", digitsOnly(value, 3))}
+											error={errors.rdoCode}
+										/>
+										<Control
+											id="vat-name"
+											label="Taxpayer's Name"
+											value={form.taxpayerName}
+											onChange={value => setField("taxpayerName", value)}
+											error={errors.taxpayerName}
+										/>
+										<Control
+											id="vat-address"
+											label="Registered Address"
+											value={form.registeredAddress}
+											onChange={value => setField("registeredAddress", value)}
+											error={errors.registeredAddress}
+										/>
+										<Control
+											id="vat-zip"
+											label="ZIP Code"
+											value={form.zipCode}
+											onChange={value => setField("zipCode", digitsOnly(value, 4))}
+											error={errors.zipCode}
+										/>
+										<Control
+											id="vat-contact"
+											label="Contact Number"
+											value={form.contactNumber}
+											onChange={value => setField("contactNumber", value)}
+											error={errors.contactNumber}
+										/>
+										<Control
+											id="vat-email"
+											label="Email Address"
+											type="email"
+											value={form.emailAddress}
+											onChange={value => setField("emailAddress", value)}
+											error={errors.emailAddress}
+										/>
+										<Group title="Taxpayer Classification">
+											<div className="flex flex-wrap gap-4">
+												{(["micro", "small", "medium", "large"] as const).map(value => (
+													<Choice
+														key={value}
+														id={`vat-class-${value}`}
+														label={fieldLabel(value)}
+														checked={form.classification === value}
+														onChange={() => setField("classification", value)}
+													/>
+												))}
+											</div>
+										</Group>
+										<Group title="Tax Relief Under Special Law / Treaty">
+											<div className="flex gap-4">
+												{(["yes", "no"] as const).map(value => (
+													<Choice
+														key={value}
+														id={`vat-relief-${value}`}
+														label={fieldLabel(value)}
+														checked={form.taxRelief === value}
+														onChange={() => setField("taxRelief", value)}
+													/>
+												))}
+											</div>
+										</Group>
+										<Control
+											id="vat-relief-details"
+											label="Tax Relief Details"
+											value={form.taxReliefDetails}
+											onChange={value => setField("taxReliefDetails", value)}
+										/>
+									</Fields>
+								</Section>
 
-							<Section title="Part II - Total Tax Payable">
-								<Fields>
-									{result(
-										"vat-net-payable",
-										"15 Net VAT Payable / Excess Input Tax",
-										computed.netVatPayable
-									)}
-									{result(
-										"vat-withheld-total",
-										"16 Creditable VAT Withheld",
-										computed.creditableVatWithheld
-									)}
-									{result(
-										"vat-advance-total",
-										"17 Advance VAT Payments",
-										computed.advanceVatPayments
-									)}
-									{amountControl(
-										"vat-paid-previously",
-										"18 VAT Paid in Return Previously Filed",
-										"vatPaidPreviously"
-									)}
-									<Control
-										id="vat-other-credit-description"
-										label="19 Other Credits / Payment Description"
-										value={form.otherCreditsDescription}
-										onChange={value => setField("otherCreditsDescription", value)}
-									/>
-									{amountControl(
-										"vat-other-credit-amount",
-										"19 Other Credits / Payment Amount",
-										"otherCreditsAmount"
-									)}
-									{result(
-										"vat-credit-total",
-										"20 Total Tax Credits / Payment",
-										computed.totalTaxCredits
-									)}
-									{result(
-										"vat-still-payable",
-										"21 Tax Still Payable / Excess Credits",
-										computed.taxStillPayable
-									)}
-									{amountControl("vat-surcharge", "22 Surcharge", "surcharge")}
-									{amountControl("vat-interest", "23 Interest", "interest")}
-									{amountControl("vat-compromise", "24 Compromise", "compromise")}
-									{result("vat-penalty-total", "25 Total Penalties", computed.totalPenalties)}
-									{result(
-										"vat-total-payable",
-										"26 Total Amount Payable / Excess Credits",
-										computed.totalAmountPayable
-									)}
-								</Fields>
-							</Section>
+								<Section title="Part II - Total Tax Payable">
+									<Fields>
+										{result(
+											"vat-net-payable",
+											"15 Net VAT Payable / Excess Input Tax",
+											computed.netVatPayable
+										)}
+										{result(
+											"vat-withheld-total",
+											"16 Creditable VAT Withheld",
+											computed.creditableVatWithheld
+										)}
+										{result(
+											"vat-advance-total",
+											"17 Advance VAT Payments",
+											computed.advanceVatPayments
+										)}
+										{amountControl(
+											"vat-paid-previously",
+											"18 VAT Paid in Return Previously Filed",
+											"vatPaidPreviously"
+										)}
+										<Control
+											id="vat-other-credit-description"
+											label="19 Other Credits / Payment Description"
+											value={form.otherCreditsDescription}
+											onChange={value => setField("otherCreditsDescription", value)}
+										/>
+										{amountControl(
+											"vat-other-credit-amount",
+											"19 Other Credits / Payment Amount",
+											"otherCreditsAmount"
+										)}
+										{result(
+											"vat-credit-total",
+											"20 Total Tax Credits / Payment",
+											computed.totalTaxCredits
+										)}
+										{result(
+											"vat-still-payable",
+											"21 Tax Still Payable / Excess Credits",
+											computed.taxStillPayable
+										)}
+										{amountControl("vat-surcharge", "22 Surcharge", "surcharge")}
+										{amountControl("vat-interest", "23 Interest", "interest")}
+										{amountControl("vat-compromise", "24 Compromise", "compromise")}
+										{result("vat-penalty-total", "25 Total Penalties", computed.totalPenalties)}
+										{result(
+											"vat-total-payable",
+											"26 Total Amount Payable / Excess Credits",
+											computed.totalAmountPayable
+										)}
+									</Fields>
+								</Section>
 
-							<Section title="Declaration and Signatories">
-								{(
-									[
-										["individualSignatory", "Individual / Authorized Representative"],
-										["nonIndividualSignatory", "President / Authorized Officer"],
-									] as const
-								).map(([party, title]) => (
-									<Group key={party} title={title}>
-										<Fields>
-											{(["name", "title", "tin"] as const).map(key => (
-												<Control
-													key={key}
-													id={`vat-${party}-${key}`}
-													label={key === "tin" ? "TIN" : fieldLabel(key)}
-													value={form[party][key]}
-													onChange={value =>
-														setSignatory(party, key, key === "tin" ? digitsOnly(value, 14) : value)
-													}
-												/>
-											))}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									<Control
-										id="vat-agent-accreditation"
-										label="Tax Agent Accreditation / Attorney's Roll No."
-										value={form.taxAgentAccreditationNo}
-										onChange={value => setField("taxAgentAccreditationNo", value)}
-									/>
-									<Control
-										id="vat-agent-issued"
-										label="Date of Issue"
-										type="date"
-										value={form.accreditationDateIssued}
-										onChange={value => setField("accreditationDateIssued", value)}
-									/>
-									<Control
-										id="vat-agent-expiry"
-										label="Expiry Date"
-										type="date"
-										value={form.accreditationDateExpiry}
-										onChange={value => setField("accreditationDateExpiry", value)}
-									/>
-								</Fields>
-							</Section>
-
-							<Section title="Part III - Details of Payment">
-								{form.paymentRows.map((row, index) => (
-									<Group key={index} title={`Payment ${index + 1}`}>
-										<Fields>
-											{(["particulars", "draweeBank", "number", "date", "amount"] as const).map(
-												key => (
+								<Section title="Declaration and Signatories">
+									{(
+										[
+											["individualSignatory", "Individual / Authorized Representative"],
+											["nonIndividualSignatory", "President / Authorized Officer"],
+										] as const
+									).map(([party, title]) => (
+										<Group key={party} title={title}>
+											<Fields>
+												{(["name", "title", "tin"] as const).map(key => (
 													<Control
 														key={key}
-														id={`vat-payment-${index}-${key}`}
+														id={`vat-${party}-${key}`}
+														label={key === "tin" ? "TIN" : fieldLabel(key)}
+														value={form[party][key]}
+														onChange={value =>
+															setSignatory(
+																party,
+																key,
+																key === "tin" ? digitsOnly(value, 14) : value
+															)
+														}
+													/>
+												))}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										<Control
+											id="vat-agent-accreditation"
+											label="Tax Agent Accreditation / Attorney's Roll No."
+											value={form.taxAgentAccreditationNo}
+											onChange={value => setField("taxAgentAccreditationNo", value)}
+										/>
+										<Control
+											id="vat-agent-issued"
+											label="Date of Issue"
+											type="date"
+											value={form.accreditationDateIssued}
+											onChange={value => setField("accreditationDateIssued", value)}
+										/>
+										<Control
+											id="vat-agent-expiry"
+											label="Expiry Date"
+											type="date"
+											value={form.accreditationDateExpiry}
+											onChange={value => setField("accreditationDateExpiry", value)}
+										/>
+									</Fields>
+								</Section>
+
+								<Section title="Part III - Details of Payment">
+									{form.paymentRows.map((row, index) => (
+										<Group key={index} title={`Payment ${index + 1}`}>
+											<Fields>
+												{(["particulars", "draweeBank", "number", "date", "amount"] as const).map(
+													key => (
+														<Control
+															key={key}
+															id={`vat-payment-${index}-${key}`}
+															label={fieldLabel(key)}
+															type={key === "date" ? "date" : "text"}
+															value={row[key]}
+															onChange={value =>
+																setPayment(
+																	index,
+																	key,
+																	key === "amount" ? normalizeAmount(value) : value
+																)
+															}
+														/>
+													)
+												)}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										<Control
+											id="vat-machine-validation"
+											label="Machine Validation / Revenue Receipt Details"
+											value={form.machineValidationDetails}
+											onChange={value => setField("machineValidationDetails", value)}
+										/>
+										<Control
+											id="vat-receiving-office"
+											label="Receiving Office / AAB Details"
+											value={form.receivingOfficeDetails}
+											onChange={value => setField("receivingOfficeDetails", value)}
+										/>
+									</Fields>
+								</Section>
+
+								<Section title="Part IV - Sales and Output Tax">
+									<Fields>
+										{amountControl("vat-vatable-sales", "31A VATable Sales", "vatableSales")}
+										{amountControl("vat-output-tax", "31B Output Tax", "vatableOutputTax")}
+										{amountControl("vat-zero-sales", "32 Zero-Rated Sales", "zeroRatedSales")}
+										{amountControl("vat-exempt-sales", "33 Exempt Sales", "exemptSales")}
+										{result("vat-total-sales", "34A Total Sales", computed.totalSales)}
+										{result("vat-total-output", "34B Total Output Tax", computed.totalOutputTax)}
+										{amountControl(
+											"vat-uncollected",
+											"35 Output VAT on Uncollected Receivables",
+											"outputVatUncollected"
+										)}
+										{amountControl(
+											"vat-recovered",
+											"36 Output VAT on Recovered Receivables",
+											"outputVatRecovered"
+										)}
+										{result(
+											"vat-adjusted-output",
+											"37 Total Adjusted Output Tax Due",
+											computed.adjustedOutputTax
+										)}
+									</Fields>
+								</Section>
+
+								<Section title="Part IV - Allowable Input Tax">
+									<Fields>
+										{amountControl(
+											"vat-input-carried",
+											"38 Input Tax Carried Over",
+											"inputTaxCarriedOver"
+										)}
+										{amountControl(
+											"vat-input-deferred-previous",
+											"39 Deferred Input Tax from Previous Quarter",
+											"inputTaxDeferredPrevious"
+										)}
+										{amountControl(
+											"vat-transitional-input",
+											"40 Transitional Input Tax",
+											"transitionalInputTax"
+										)}
+										{amountControl(
+											"vat-presumptive-input",
+											"41 Presumptive Input Tax",
+											"presumptiveInputTax"
+										)}
+										<Control
+											id="vat-other-previous-desc"
+											label="42 Other Input Tax Description"
+											value={form.otherPreviousInputDescription}
+											onChange={value => setField("otherPreviousInputDescription", value)}
+										/>
+										{amountControl(
+											"vat-other-previous-tax",
+											"42 Other Input Tax",
+											"otherPreviousInputTax"
+										)}
+										{result(
+											"vat-previous-input-total",
+											"43 Total Previous Input Tax",
+											computed.previousInputTax
+										)}
+									</Fields>
+								</Section>
+
+								<Section title="Part IV - Current Transactions">
+									<Fields>
+										{amountControl(
+											"vat-domestic-purchases",
+											"44A Domestic Purchases",
+											"domesticPurchases"
+										)}
+										{amountControl(
+											"vat-domestic-input",
+											"44B Domestic Purchases Input Tax",
+											"domesticPurchasesInputTax"
+										)}
+										{amountControl(
+											"vat-nonresident-services",
+											"45A Services Rendered by Non-Residents",
+											"nonResidentServices"
+										)}
+										{amountControl(
+											"vat-nonresident-input",
+											"45B Non-Resident Services Input Tax",
+											"nonResidentServicesInputTax"
+										)}
+										{amountControl("vat-importations", "46A Importations", "importations")}
+										{amountControl(
+											"vat-importations-input",
+											"46B Importations Input Tax",
+											"importationsInputTax"
+										)}
+										<Control
+											id="vat-other-current-desc"
+											label="47 Other Current Purchases Description"
+											value={form.otherCurrentDescription}
+											onChange={value => setField("otherCurrentDescription", value)}
+										/>
+										{amountControl(
+											"vat-other-current-purchases",
+											"47A Other Current Purchases",
+											"otherCurrentPurchases"
+										)}
+										{amountControl(
+											"vat-other-current-input",
+											"47B Other Current Input Tax",
+											"otherCurrentInputTax"
+										)}
+										{amountControl(
+											"vat-domestic-no-input",
+											"48 Domestic Purchases with No Input Tax",
+											"domesticPurchasesNoInputTax"
+										)}
+										{amountControl(
+											"vat-exempt-importations",
+											"49 VAT-Exempt Importations",
+											"vatExemptImportations"
+										)}
+										{result(
+											"vat-current-purchases-total",
+											"50A Total Current Purchases",
+											computed.currentPurchases
+										)}
+										{result(
+											"vat-current-input-total",
+											"50B Total Current Input Tax",
+											computed.currentInputTax
+										)}
+										{result(
+											"vat-available-input",
+											"51 Total Available Input Tax",
+											computed.availableInputTax
+										)}
+									</Fields>
+								</Section>
+
+								<Section title="Part IV - Input Tax Adjustments">
+									<Fields>
+										{amountControl(
+											"vat-capital-deferred-current",
+											"52 Deferred Input Tax for Succeeding Period",
+											"capitalGoodsDeferredCurrent"
+										)}
+										{result(
+											"vat-exempt-input",
+											"53 Input Tax Attributable to VAT Exempt Sales",
+											computed.exemptInputTax
+										)}
+										{amountControl("vat-refund", "54 VAT Refund / TCC Claimed", "vatRefundClaimed")}
+										{amountControl(
+											"vat-unpaid-payables",
+											"55 Input VAT on Unpaid Payables",
+											"inputVatUnpaidPayables"
+										)}
+										<Control
+											id="vat-other-deduction-desc"
+											label="56 Other Input Tax Deduction Description"
+											value={form.otherInputDeductionDescription}
+											onChange={value => setField("otherInputDeductionDescription", value)}
+										/>
+										{amountControl(
+											"vat-other-deduction",
+											"56 Other Input Tax Deduction",
+											"otherInputDeduction"
+										)}
+										{result(
+											"vat-input-deductions",
+											"57 Total Deductions from Input Tax",
+											computed.inputTaxDeductions
+										)}
+										{amountControl(
+											"vat-settled-unpaid",
+											"58 Settled Unpaid Payables Previously Deducted",
+											"settledUnpaidInputVat"
+										)}
+										{result(
+											"vat-adjusted-deductions",
+											"59 Adjusted Deductions from Input Tax",
+											computed.adjustedInputTaxDeductions
+										)}
+										{result(
+											"vat-allowable-input",
+											"60 Total Allowable Input Tax",
+											computed.allowableInputTax
+										)}
+										{result(
+											"vat-net-final",
+											"61 Net VAT Payable / Excess Input Tax",
+											computed.netVatPayable
+										)}
+									</Fields>
+								</Section>
+
+								<Section title="Part V - Schedule 1 Capital Goods">
+									{form.capitalGoodRows.map((row, index) => (
+										<Group key={index} title={`Capital Good ${index + 1}`}>
+											<Fields>
+												{(
+													[
+														"date",
+														"sourceCode",
+														"description",
+														"purchaseAmount",
+														"previousInputTaxBalance",
+														"estimatedLife",
+														"remainingLife",
+														"allowableInputTax",
+														"nextPeriodBalance",
+													] as const
+												).map(key => (
+													<Control
+														key={key}
+														id={`vat-capital-${index}-${key}`}
 														label={fieldLabel(key)}
 														type={key === "date" ? "date" : "text"}
 														value={row[key]}
 														onChange={value =>
-															setPayment(
+															setCapitalGood(
 																index,
 																key,
-																key === "amount" ? normalizeAmount(value) : value
+																[
+																	"purchaseAmount",
+																	"previousInputTaxBalance",
+																	"allowableInputTax",
+																	"nextPeriodBalance",
+																].includes(key)
+																	? normalizeAmount(value)
+																	: value
 															)
 														}
 													/>
-												)
-											)}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									<Control
-										id="vat-machine-validation"
-										label="Machine Validation / Revenue Receipt Details"
-										value={form.machineValidationDetails}
-										onChange={value => setField("machineValidationDetails", value)}
-									/>
-									<Control
-										id="vat-receiving-office"
-										label="Receiving Office / AAB Details"
-										value={form.receivingOfficeDetails}
-										onChange={value => setField("receivingOfficeDetails", value)}
-									/>
-								</Fields>
-							</Section>
+												))}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										{result(
+											"vat-capital-previous-total",
+											"Total Previous Input Tax Balance",
+											computed.scheduleOnePreviousBalance
+										)}
+										{result(
+											"vat-capital-next-total",
+											"Total Next Period Balance",
+											computed.scheduleOneNextBalance
+										)}
+									</Fields>
+								</Section>
 
-							<Section title="Part IV - Sales and Output Tax">
-								<Fields>
-									{amountControl("vat-vatable-sales", "31A VATable Sales", "vatableSales")}
-									{amountControl("vat-output-tax", "31B Output Tax", "vatableOutputTax")}
-									{amountControl("vat-zero-sales", "32 Zero-Rated Sales", "zeroRatedSales")}
-									{amountControl("vat-exempt-sales", "33 Exempt Sales", "exemptSales")}
-									{result("vat-total-sales", "34A Total Sales", computed.totalSales)}
-									{result("vat-total-output", "34B Total Output Tax", computed.totalOutputTax)}
-									{amountControl(
-										"vat-uncollected",
-										"35 Output VAT on Uncollected Receivables",
-										"outputVatUncollected"
-									)}
-									{amountControl(
-										"vat-recovered",
-										"36 Output VAT on Recovered Receivables",
-										"outputVatRecovered"
-									)}
-									{result(
-										"vat-adjusted-output",
-										"37 Total Adjusted Output Tax Due",
-										computed.adjustedOutputTax
-									)}
-								</Fields>
-							</Section>
+								<Section title="Part V - Schedule 2 VAT Exempt Sales">
+									<Fields>
+										{amountControl(
+											"vat-exempt-direct",
+											"Input Tax Directly Attributable to VAT Exempt Sales",
+											"exemptDirectInputTax"
+										)}
+										{amountControl(
+											"vat-exempt-sales-allocation",
+											"VAT Exempt Sales",
+											"exemptSalesForAllocation"
+										)}
+										{amountControl(
+											"vat-total-sales-allocation",
+											"Total Sales",
+											"totalSalesForAllocation"
+										)}
+										{amountControl(
+											"vat-common-input",
+											"Input Tax Not Directly Attributable",
+											"commonInputTax"
+										)}
+										{result(
+											"vat-ratable-exempt",
+											"Ratable Portion of Input Tax",
+											computed.ratableExemptInputTax
+										)}
+										{result(
+											"vat-exempt-total",
+											"Total Input Tax Attributable",
+											computed.exemptInputTax
+										)}
+									</Fields>
+								</Section>
 
-							<Section title="Part IV - Allowable Input Tax">
-								<Fields>
-									{amountControl(
-										"vat-input-carried",
-										"38 Input Tax Carried Over",
-										"inputTaxCarriedOver"
-									)}
-									{amountControl(
-										"vat-input-deferred-previous",
-										"39 Deferred Input Tax from Previous Quarter",
-										"inputTaxDeferredPrevious"
-									)}
-									{amountControl(
-										"vat-transitional-input",
-										"40 Transitional Input Tax",
-										"transitionalInputTax"
-									)}
-									{amountControl(
-										"vat-presumptive-input",
-										"41 Presumptive Input Tax",
-										"presumptiveInputTax"
-									)}
-									<Control
-										id="vat-other-previous-desc"
-										label="42 Other Input Tax Description"
-										value={form.otherPreviousInputDescription}
-										onChange={value => setField("otherPreviousInputDescription", value)}
-									/>
-									{amountControl(
-										"vat-other-previous-tax",
-										"42 Other Input Tax",
-										"otherPreviousInputTax"
-									)}
-									{result(
-										"vat-previous-input-total",
-										"43 Total Previous Input Tax",
-										computed.previousInputTax
-									)}
-								</Fields>
-							</Section>
+								<Section title="Part V - Schedule 3 Creditable VAT Withheld">
+									{form.withholdingRows.map((row, index) => (
+										<Group key={index} title={`Withholding Agent ${index + 1}`}>
+											<Fields>
+												{(
+													["periodCovered", "agentName", "incomePayment", "taxWithheld"] as const
+												).map(key => (
+													<Control
+														key={key}
+														id={`vat-withholding-${index}-${key}`}
+														label={fieldLabel(key)}
+														value={row[key]}
+														onChange={value =>
+															setWithholding(
+																index,
+																key,
+																key === "incomePayment" || key === "taxWithheld"
+																	? normalizeAmount(value)
+																	: value
+															)
+														}
+													/>
+												))}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										{result(
+											"vat-withholding-schedule-total",
+											"Total Creditable VAT Withheld",
+											computed.creditableVatWithheld
+										)}
+									</Fields>
+								</Section>
 
-							<Section title="Part IV - Current Transactions">
-								<Fields>
-									{amountControl(
-										"vat-domestic-purchases",
-										"44A Domestic Purchases",
-										"domesticPurchases"
-									)}
-									{amountControl(
-										"vat-domestic-input",
-										"44B Domestic Purchases Input Tax",
-										"domesticPurchasesInputTax"
-									)}
-									{amountControl(
-										"vat-nonresident-services",
-										"45A Services Rendered by Non-Residents",
-										"nonResidentServices"
-									)}
-									{amountControl(
-										"vat-nonresident-input",
-										"45B Non-Resident Services Input Tax",
-										"nonResidentServicesInputTax"
-									)}
-									{amountControl("vat-importations", "46A Importations", "importations")}
-									{amountControl(
-										"vat-importations-input",
-										"46B Importations Input Tax",
-										"importationsInputTax"
-									)}
-									<Control
-										id="vat-other-current-desc"
-										label="47 Other Current Purchases Description"
-										value={form.otherCurrentDescription}
-										onChange={value => setField("otherCurrentDescription", value)}
-									/>
-									{amountControl(
-										"vat-other-current-purchases",
-										"47A Other Current Purchases",
-										"otherCurrentPurchases"
-									)}
-									{amountControl(
-										"vat-other-current-input",
-										"47B Other Current Input Tax",
-										"otherCurrentInputTax"
-									)}
-									{amountControl(
-										"vat-domestic-no-input",
-										"48 Domestic Purchases with No Input Tax",
-										"domesticPurchasesNoInputTax"
-									)}
-									{amountControl(
-										"vat-exempt-importations",
-										"49 VAT-Exempt Importations",
-										"vatExemptImportations"
-									)}
-									{result(
-										"vat-current-purchases-total",
-										"50A Total Current Purchases",
-										computed.currentPurchases
-									)}
-									{result(
-										"vat-current-input-total",
-										"50B Total Current Input Tax",
-										computed.currentInputTax
-									)}
-									{result(
-										"vat-available-input",
-										"51 Total Available Input Tax",
-										computed.availableInputTax
-									)}
-								</Fields>
-							</Section>
-
-							<Section title="Part IV - Input Tax Adjustments">
-								<Fields>
-									{amountControl(
-										"vat-capital-deferred-current",
-										"52 Deferred Input Tax for Succeeding Period",
-										"capitalGoodsDeferredCurrent"
-									)}
-									{result(
-										"vat-exempt-input",
-										"53 Input Tax Attributable to VAT Exempt Sales",
-										computed.exemptInputTax
-									)}
-									{amountControl("vat-refund", "54 VAT Refund / TCC Claimed", "vatRefundClaimed")}
-									{amountControl(
-										"vat-unpaid-payables",
-										"55 Input VAT on Unpaid Payables",
-										"inputVatUnpaidPayables"
-									)}
-									<Control
-										id="vat-other-deduction-desc"
-										label="56 Other Input Tax Deduction Description"
-										value={form.otherInputDeductionDescription}
-										onChange={value => setField("otherInputDeductionDescription", value)}
-									/>
-									{amountControl(
-										"vat-other-deduction",
-										"56 Other Input Tax Deduction",
-										"otherInputDeduction"
-									)}
-									{result(
-										"vat-input-deductions",
-										"57 Total Deductions from Input Tax",
-										computed.inputTaxDeductions
-									)}
-									{amountControl(
-										"vat-settled-unpaid",
-										"58 Settled Unpaid Payables Previously Deducted",
-										"settledUnpaidInputVat"
-									)}
-									{result(
-										"vat-adjusted-deductions",
-										"59 Adjusted Deductions from Input Tax",
-										computed.adjustedInputTaxDeductions
-									)}
-									{result(
-										"vat-allowable-input",
-										"60 Total Allowable Input Tax",
-										computed.allowableInputTax
-									)}
-									{result(
-										"vat-net-final",
-										"61 Net VAT Payable / Excess Input Tax",
-										computed.netVatPayable
-									)}
-								</Fields>
-							</Section>
-
-							<Section title="Part V - Schedule 1 Capital Goods">
-								{form.capitalGoodRows.map((row, index) => (
-									<Group key={index} title={`Capital Good ${index + 1}`}>
-										<Fields>
-											{(
-												[
-													"date",
-													"sourceCode",
-													"description",
-													"purchaseAmount",
-													"previousInputTaxBalance",
-													"estimatedLife",
-													"remainingLife",
-													"allowableInputTax",
-													"nextPeriodBalance",
-												] as const
-											).map(key => (
-												<Control
-													key={key}
-													id={`vat-capital-${index}-${key}`}
-													label={fieldLabel(key)}
-													type={key === "date" ? "date" : "text"}
-													value={row[key]}
-													onChange={value =>
-														setCapitalGood(
-															index,
-															key,
-															[
-																"purchaseAmount",
-																"previousInputTaxBalance",
-																"allowableInputTax",
-																"nextPeriodBalance",
-															].includes(key)
-																? normalizeAmount(value)
-																: value
-														)
-													}
-												/>
-											))}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									{result(
-										"vat-capital-previous-total",
-										"Total Previous Input Tax Balance",
-										computed.scheduleOnePreviousBalance
-									)}
-									{result(
-										"vat-capital-next-total",
-										"Total Next Period Balance",
-										computed.scheduleOneNextBalance
-									)}
-								</Fields>
-							</Section>
-
-							<Section title="Part V - Schedule 2 VAT Exempt Sales">
-								<Fields>
-									{amountControl(
-										"vat-exempt-direct",
-										"Input Tax Directly Attributable to VAT Exempt Sales",
-										"exemptDirectInputTax"
-									)}
-									{amountControl(
-										"vat-exempt-sales-allocation",
-										"VAT Exempt Sales",
-										"exemptSalesForAllocation"
-									)}
-									{amountControl(
-										"vat-total-sales-allocation",
-										"Total Sales",
-										"totalSalesForAllocation"
-									)}
-									{amountControl(
-										"vat-common-input",
-										"Input Tax Not Directly Attributable",
-										"commonInputTax"
-									)}
-									{result(
-										"vat-ratable-exempt",
-										"Ratable Portion of Input Tax",
-										computed.ratableExemptInputTax
-									)}
-									{result(
-										"vat-exempt-total",
-										"Total Input Tax Attributable",
-										computed.exemptInputTax
-									)}
-								</Fields>
-							</Section>
-
-							<Section title="Part V - Schedule 3 Creditable VAT Withheld">
-								{form.withholdingRows.map((row, index) => (
-									<Group key={index} title={`Withholding Agent ${index + 1}`}>
-										<Fields>
-											{(
-												["periodCovered", "agentName", "incomePayment", "taxWithheld"] as const
-											).map(key => (
-												<Control
-													key={key}
-													id={`vat-withholding-${index}-${key}`}
-													label={fieldLabel(key)}
-													value={row[key]}
-													onChange={value =>
-														setWithholding(
-															index,
-															key,
-															key === "incomePayment" || key === "taxWithheld"
-																? normalizeAmount(value)
-																: value
-														)
-													}
-												/>
-											))}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									{result(
-										"vat-withholding-schedule-total",
-										"Total Creditable VAT Withheld",
-										computed.creditableVatWithheld
-									)}
-								</Fields>
-							</Section>
-
-							<Section title="Part V - Schedule 4 Advance VAT Payments">
-								{form.advanceVatRows.map((row, index) => (
-									<Group key={index} title={`Advance VAT Payment ${index + 1}`}>
-										<Fields>
-											{(
-												[
-													"periodCovered",
-													"millerName",
-													"taxpayerName",
-													"officialReceiptNumber",
-													"amountPaid",
-												] as const
-											).map(key => (
-												<Control
-													key={key}
-													id={`vat-advance-${index}-${key}`}
-													label={fieldLabel(key)}
-													value={row[key]}
-													onChange={value =>
-														setAdvanceVat(
-															index,
-															key,
-															key === "amountPaid" ? normalizeAmount(value) : value
-														)
-													}
-												/>
-											))}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									{result(
-										"vat-advance-schedule-total",
-										"Total Advance VAT Payment",
-										computed.advanceVatPayments
-									)}
-								</Fields>
-							</Section>
+								<Section title="Part V - Schedule 4 Advance VAT Payments">
+									{form.advanceVatRows.map((row, index) => (
+										<Group key={index} title={`Advance VAT Payment ${index + 1}`}>
+											<Fields>
+												{(
+													[
+														"periodCovered",
+														"millerName",
+														"taxpayerName",
+														"officialReceiptNumber",
+														"amountPaid",
+													] as const
+												).map(key => (
+													<Control
+														key={key}
+														id={`vat-advance-${index}-${key}`}
+														label={fieldLabel(key)}
+														value={row[key]}
+														onChange={value =>
+															setAdvanceVat(
+																index,
+																key,
+																key === "amountPaid" ? normalizeAmount(value) : value
+															)
+														}
+													/>
+												))}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										{result(
+											"vat-advance-schedule-total",
+											"Total Advance VAT Payment",
+											computed.advanceVatPayments
+										)}
+									</Fields>
+								</Section>
+							</fieldset>
 						</CardContent>
 					</Card>
 
 					<Card data-testid="bir-2550q-preview-panel" className="h-fit min-w-0 xl:sticky xl:top-0">
-						<CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
+						<CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
 							<div>
-								<CardTitle>Fixed PDF Preview</CardTitle>
+								<CardTitle>Filled PDF Preview</CardTitle>
 								<CardDescription>
-									The supplied two-page template updates live without editable PDF widgets.
+									The two-page return reflects the values shown alongside it.
 								</CardDescription>
 							</div>
 							<Button
@@ -1005,6 +1037,13 @@ export function Bir2550QFormModal({
 						<CardContent>
 							{previewError ? (
 								<div className="text-destructive rounded-md border p-4 text-sm">{previewError}</div>
+							) : !previewSource ? (
+								<div
+									role="status"
+									className="bg-muted h-[680px] animate-pulse rounded-md border p-6"
+								>
+									Preparing filled PDF…
+								</div>
 							) : (
 								<iframe
 									title="BIR Form 2550Q PDF preview"
@@ -1025,9 +1064,11 @@ export function Bir2550QFormModal({
 					<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
 						Cancel
 					</Button>
-					<Button type="button" variant="secondary" onClick={onSave}>
-						Save Draft
-					</Button>
+					{!readOnly && (
+						<Button type="button" variant="secondary" onClick={onSave} disabled={isSaving}>
+							{isSaving ? "Saving…" : "Save Draft"}
+						</Button>
+					)}
 					<Button type="button" onClick={onDownload} disabled={isGenerating}>
 						{isGenerating ? "Generating…" : "Fill & Download PDF"}
 					</Button>
