@@ -1,0 +1,399 @@
+import { sql } from "drizzle-orm"
+
+import { createDBClient, type DBClient } from "@repo/db/client"
+
+import type { DataSession } from "./types"
+
+type QueryRow = Record<string, unknown>
+
+function rows<T extends QueryRow>(result: unknown): T[] {
+	if (Array.isArray(result)) return result as T[]
+	if (result && typeof result === "object" && "rows" in result)
+		return ((result as { rows?: T[] }).rows ?? []) as T[]
+	return []
+}
+
+async function getCompanyId(db: DBClient, userId: string) {
+	return (
+		rows<{ id: string }>(
+			await db.execute(sql`SELECT company_id AS id FROM users WHERE id = ${userId} LIMIT 1`)
+		)[0]?.id ?? null
+	)
+}
+
+const STATUS_FROM_DB: Record<string, string> = {
+	active: "Active",
+	draft: "Draft",
+	for_review: "For Review",
+	archived: "Archived",
+}
+
+const STATUS_TO_DB: Record<string, string> = {
+	"Active": "active",
+	"Draft": "draft",
+	"For Review": "for_review",
+	"Archived": "archived",
+}
+
+function onlineStatusFromDB(isOnline: boolean, status: string): string {
+	if (isOnline) return "Online"
+	if (status === "archived") return "Disabled"
+	return "Offline"
+}
+
+export async function GET(session: DataSession): Promise<Response> {
+	if (!session) return Response.json({ message: "Authentication required." }, { status: 401 })
+
+	try {
+		const db = createDBClient()
+		const companyId = await getCompanyId(db, session.user.id)
+		if (!companyId) return Response.json({ records: [] })
+
+		const dbRows = rows<{
+			id: number
+			terminalCode: string
+			machineIdentificationNo: string
+			serialNo: string
+			model: string
+			permitToUseNo: string
+			accreditationNo: string
+			softwareVersion: string
+			sequencePrefix: string | null
+			sequenceStart: number | null
+			sequenceEnd: number | null
+			sequenceNext: number | null
+			isOnline: boolean
+			isTrainingModeDisabled: boolean
+			status: string
+			notes: string | null
+			branchId: number
+			branchName: string
+			branchStatus: string
+			// Document series (primary active series from document_series table)
+			seriesId: number | null
+			seriesDocumentTitle: string | null
+			seriesDocumentType: string | null
+			seriesPrefix: string | null
+			seriesStartNo: number | null
+			seriesNextNo: number | null
+			seriesEndNo: number | null
+			seriesAtpNo: string | null
+			seriesPtuNo: string | null
+			seriesStatus: string | null
+		}>(
+			await db.execute(sql`
+				SELECT
+					t.id,
+					t.terminal_code              AS "terminalCode",
+					t.machine_identification_no  AS "machineIdentificationNo",
+					t.serial_no                  AS "serialNo",
+					t.model,
+					t.permit_to_use_no           AS "permitToUseNo",
+					t.accreditation_no           AS "accreditationNo",
+					t.software_version           AS "softwareVersion",
+					t.sequence_prefix            AS "sequencePrefix",
+					t.sequence_start             AS "sequenceStart",
+					t.sequence_end               AS "sequenceEnd",
+					t.sequence_next              AS "sequenceNext",
+					t.is_online                  AS "isOnline",
+					t.is_training_mode_disabled  AS "isTrainingModeDisabled",
+					t.status::text,
+					t.notes,
+					b.id                         AS "branchId",
+					b.name                       AS "branchName",
+					b.status::text               AS "branchStatus",
+					ds."seriesId",
+					ds."seriesDocumentTitle",
+					ds."seriesDocumentType",
+					ds."seriesPrefix",
+					ds."seriesStartNo",
+					ds."seriesNextNo",
+					ds."seriesEndNo",
+					ds."seriesAtpNo",
+					ds."seriesPtuNo",
+					ds."seriesStatus"
+				FROM pos_terminals t
+				JOIN branches b ON b.id = t.branch_id
+				LEFT JOIN LATERAL (
+					SELECT
+						d.id                AS "seriesId",
+						d.document_title    AS "seriesDocumentTitle",
+						d.document_type     AS "seriesDocumentType",
+						d.prefix            AS "seriesPrefix",
+						d.start_no          AS "seriesStartNo",
+						d.next_no           AS "seriesNextNo",
+						d.end_no            AS "seriesEndNo",
+						d.atp_no            AS "seriesAtpNo",
+						d.ptu_no            AS "seriesPtuNo",
+						d.status::text      AS "seriesStatus"
+					FROM document_series d
+					WHERE d.terminal_id = t.id
+					  AND d.is_active = true
+					  AND d.is_primary = true
+					ORDER BY d.created_at ASC
+					LIMIT 1
+				) ds ON true
+				WHERE b.company_id = ${companyId}
+				ORDER BY t.created_at ASC
+			`)
+		)
+
+		const pad = (n: number) => String(n).padStart(6, "0")
+		const isDefined = <T>(value: T | null | undefined): value is T =>
+			value !== null && value !== undefined
+
+		const records = dbRows.map((row, index) => {
+			// Prefer document_series as source of truth; fall back to legacy pos_terminals fields.
+			const pfx = row.seriesPrefix ?? row.sequencePrefix
+			const sStart = row.seriesStartNo ?? row.sequenceStart
+			const sEnd = row.seriesEndNo ?? row.sequenceEnd
+			const sNext = row.seriesNextNo ?? row.sequenceNext
+			const exhausted = isDefined(sNext) && isDefined(sEnd) && sNext > sEnd
+			const nearlyExhausted =
+				!exhausted &&
+				isDefined(sNext) &&
+				isDefined(sEnd) &&
+				isDefined(sStart) &&
+				sEnd - sNext < Math.max(1, Math.round((sEnd - sStart) * 0.1))
+
+			return {
+				id: String(row.id),
+				referenceNo: `POS-2026-${String(index + 1).padStart(4, "0")}`,
+				status: STATUS_FROM_DB[row.status] ?? "Draft",
+				terminalCode: row.terminalCode,
+				machineIdentificationNo: row.machineIdentificationNo,
+				serialNo: row.serialNo,
+				model: row.model,
+				branch: row.branchName,
+				branchStatus: STATUS_FROM_DB[row.branchStatus] ?? "Draft",
+				permitToUseNo: row.permitToUseNo,
+				accreditationNo: row.accreditationNo,
+				softwareVersion: row.softwareVersion,
+				// Legacy fields (kept for backward compatibility with POST body round-trip)
+				sequencePrefix: row.sequencePrefix ?? "",
+				sequenceStart: isDefined(row.sequenceStart) ? String(row.sequenceStart) : "",
+				sequenceEnd: isDefined(row.sequenceEnd) ? String(row.sequenceEnd) : "",
+				sequenceNext: isDefined(row.sequenceNext) ? String(row.sequenceNext) : "",
+				// Invoice series display (precomputed for the table column)
+				invoiceSeries:
+					isDefined(pfx) && isDefined(sStart) && isDefined(sEnd) && isDefined(sNext)
+						? `${pfx} ${pad(sStart)}-${pad(sEnd)}, next ${pad(sNext)}`
+						: "-",
+				invoiceSeriesExhausted: exhausted,
+				invoiceSeriesNearlyExhausted: nearlyExhausted,
+				// Document series detail fields
+				seriesId: row.seriesId,
+				seriesDocumentTitle: row.seriesDocumentTitle,
+				seriesDocumentType: row.seriesDocumentType,
+				seriesPrefix: row.seriesPrefix,
+				seriesStartNo: row.seriesStartNo,
+				seriesNextNo: row.seriesNextNo,
+				seriesEndNo: row.seriesEndNo,
+				seriesAtpNo: row.seriesAtpNo,
+				seriesPtuNo: row.seriesPtuNo,
+				seriesStatus: row.seriesStatus,
+				onlineStatus: onlineStatusFromDB(row.isOnline, row.status),
+				trainingMode: row.isTrainingModeDisabled ? "Disabled" : "Enabled",
+				notes: row.notes ?? "",
+			}
+		})
+
+		return Response.json({ records })
+	} catch (error) {
+		console.error("[pos-terminals GET]", error)
+		return Response.json(
+			{
+				records: [],
+				message: "POS terminals could not be loaded from the database.",
+			},
+			{ status: 500 }
+		)
+	}
+}
+
+export async function POST(session: DataSession, request: Request): Promise<Response> {
+	if (!session) return Response.json({ message: "Authentication required." }, { status: 401 })
+
+	try {
+		const database = createDBClient()
+		return await database.transaction(async db => {
+			const companyId = await getCompanyId(db, session.user.id)
+			if (!companyId)
+				return Response.json({ message: "No company found for user." }, { status: 409 })
+
+			const body = (await request.json()) as Record<string, unknown>
+			const id = body.id as string | undefined
+			const mode = body.mode as string | undefined
+			if (mode === "edit" && (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) {
+				return Response.json(
+					{ message: "A valid record ID is required for editing." },
+					{ status: 400 }
+				)
+			}
+			const now = new Date()
+			const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
+			const isOnline = String(body.onlineStatus ?? "Online") === "Online"
+			const isTrainingModeDisabled = String(body.trainingMode ?? "Disabled") === "Disabled"
+
+			const branchName = String(body.branch ?? "")
+			const branch = rows<{ id: number }>(
+				await db.execute(sql`
+				SELECT b.id
+				FROM branches b
+				WHERE b.company_id = ${companyId} AND b.name = ${branchName}
+				LIMIT 1
+			`)
+			)[0]
+
+			if (!branch?.id) {
+				return Response.json(
+					{ message: `Branch "${branchName}" not found. Create the branch first.` },
+					{ status: 409 }
+				)
+			}
+
+			const branchId = branch.id
+			const seqPrefix = body.sequencePrefix ? String(body.sequencePrefix) : null
+			const seqStart = body.sequenceStart ? Number(body.sequenceStart) : null
+			const seqEnd = body.sequenceEnd ? Number(body.sequenceEnd) : null
+			const seqNext = body.sequenceNext ? Number(body.sequenceNext) : null
+			const hasSeries = [
+				body.sequencePrefix,
+				body.sequenceStart,
+				body.sequenceEnd,
+				body.sequenceNext,
+			].some(value => value !== undefined && value !== null && value !== "")
+			if (
+				hasSeries &&
+				(!seqPrefix?.trim() ||
+					![seqStart, seqEnd, seqNext].every(
+						value => typeof value === "number" && Number.isSafeInteger(value) && value > 0
+					) ||
+					seqStart! > seqNext! ||
+					seqNext! > seqEnd!)
+			) {
+				return Response.json(
+					{
+						message: "Provide a series prefix and positive start, next, and end numbers in order.",
+					},
+					{ status: 400 }
+				)
+			}
+			const seriesAtpNo = body.seriesAtpNo ? String(body.seriesAtpNo) : null
+			const seriesPtuNo = body.seriesPtuNo ? String(body.seriesPtuNo) : null
+
+			if (mode === "edit" && id) {
+				const updated = await db.execute(sql`
+				UPDATE pos_terminals
+				SET
+					branch_id                  = ${branchId},
+					terminal_code              = ${String(body.terminalCode ?? "")},
+					machine_identification_no  = ${String(body.machineIdentificationNo ?? "")},
+					serial_no                  = ${String(body.serialNo ?? "")},
+					model                      = ${String(body.model ?? "")},
+					permit_to_use_no           = ${String(body.permitToUseNo ?? "")},
+					accreditation_no           = ${String(body.accreditationNo ?? "")},
+					software_version           = ${String(body.softwareVersion ?? "1.0.0")},
+					sequence_prefix            = ${seqPrefix},
+					sequence_start             = ${seqStart},
+					sequence_end               = ${seqEnd},
+					sequence_next              = ${seqNext},
+					is_online                  = ${isOnline},
+					is_training_mode_disabled  = ${isTrainingModeDisabled},
+					is_active                  = ${status === "active"},
+					status                     = ${status}::pos_terminal_status,
+					notes                      = ${body.notes ? String(body.notes) : null},
+					updated_at                 = ${now}
+				WHERE id = ${Number(id)}
+				  AND branch_id IN (SELECT id FROM branches WHERE company_id = ${companyId})
+				RETURNING id
+			`)
+				if (rows(updated).length === 0) {
+					return Response.json({ message: "Record not found in your company." }, { status: 404 })
+				}
+			} else {
+				await db.execute(sql`
+				INSERT INTO pos_terminals (
+					branch_id, terminal_code, machine_identification_no,
+					serial_no, model, permit_to_use_no, accreditation_no,
+					software_version, sequence_prefix, sequence_start,
+					sequence_end, sequence_next, is_online, is_training_mode_disabled,
+					is_active, status, notes, created_at, updated_at
+				)
+				VALUES (
+					${branchId},
+					${String(body.terminalCode ?? "")},
+					${String(body.machineIdentificationNo ?? "")},
+					${String(body.serialNo ?? "")},
+					${String(body.model ?? "")},
+					${String(body.permitToUseNo ?? "")},
+					${String(body.accreditationNo ?? "")},
+					${String(body.softwareVersion ?? "1.0.0")},
+					${seqPrefix},
+					${seqStart},
+					${seqEnd},
+					${seqNext},
+					${isOnline},
+					${isTrainingModeDisabled},
+					${status === "active"},
+					${status}::pos_terminal_status,
+					${body.notes ? String(body.notes) : null},
+					${now},
+					${now}
+				)
+			`)
+			}
+
+			// The canonical series has a company-level primary index, not a
+			// (terminal_id, document_type) unique index. Serialize company series
+			// changes and upsert this terminal's series without replacing its primary.
+			if (seqPrefix && seqStart && seqEnd && seqNext) {
+				await db.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`)
+				const terminalId =
+					mode === "edit" && id
+						? Number(id)
+						: rows<{ id: number }>(
+								await db.execute(sql`SELECT id FROM pos_terminals
+					WHERE terminal_code = ${String(body.terminalCode ?? "")} AND branch_id = ${branchId} LIMIT 1`)
+							)[0]?.id
+				if (terminalId) {
+					await db.execute(sql`
+					WITH updated AS (
+						UPDATE document_series SET
+							prefix = ${seqPrefix}, start_no = ${seqStart},
+							next_no = GREATEST(next_no, ${seqNext}), end_no = ${seqEnd},
+							atp_no = COALESCE(${seriesAtpNo}, atp_no),
+							ptu_no = COALESCE(${seriesPtuNo}, ptu_no), updated_at = ${now}
+						WHERE company_id = ${companyId} AND terminal_id = ${terminalId}
+							AND document_type = 'sales_invoice' AND is_active = true
+						RETURNING id
+					)
+					INSERT INTO document_series (
+						company_id, branch_id, terminal_id, document_type, document_title,
+						prefix, start_no, next_no, end_no, atp_no, ptu_no,
+						is_vat, is_primary, status, is_active, created_at, updated_at
+					)
+					SELECT ${companyId}, ${branchId}, ${terminalId}, 'sales_invoice', 'Sales Invoice',
+						${seqPrefix}, ${seqStart}, ${seqNext}, ${seqEnd}, ${seriesAtpNo}, ${seriesPtuNo},
+						true, NOT EXISTS (
+							SELECT 1 FROM document_series WHERE company_id = ${companyId}
+							AND document_type = 'sales_invoice' AND is_primary = true AND is_active = true
+						), 'active', true, ${now}, ${now}
+					WHERE NOT EXISTS (SELECT 1 FROM updated)
+				`)
+				}
+			}
+
+			return Response.json({ ok: true })
+		})
+	} catch (error) {
+		const msg = error instanceof Error ? error.message : ""
+		if (msg.includes("duplicate key") || msg.includes("unique constraint")) {
+			return Response.json(
+				{ message: "Terminal code, MIN, and serial number must each be unique." },
+				{ status: 409 }
+			)
+		}
+		return Response.json({ message: msg || "Unable to save terminal." }, { status: 500 })
+	}
+}

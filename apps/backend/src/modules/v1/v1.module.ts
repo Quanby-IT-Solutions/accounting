@@ -30,11 +30,13 @@ import { TreasuryModule } from "./treasury/treasury.module"
 import { TrialBalanceModule } from "./trial-balance/trial-balance.module"
 import { UsersModule } from "./users/users.module"
 import { VoidTransactionsModule } from "./void-transactions/void-transactions.module"
+import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
 import { XReadingsModule } from "./x-readings/x-readings.module"
 import { ZReadingsModule } from "./z-readings/z-readings.module"
 
 @Module({
 	imports: [
+		WorkspaceDataModule,
 		HealthModule,
 		AccountingAuditModule,
 		AccountingEngineModule,

@@ -31,7 +31,8 @@
 		"postinstall": "pnpm lint:ws",
 		"test:e2e": "turbo run test:e2e",
 		"typecheck": "turbo run typecheck",
-		"db:seed:empty": "pnpm --filter @repo/db seed:empty"
+		"db:seed:empty": "pnpm --filter @repo/db seed:empty",
+		"db:seed:demo": "pnpm --filter @repo/db seed:demo"
 	},
 	"devDependencies": {
 		"@repo/prettier-config": "workspace:*",
