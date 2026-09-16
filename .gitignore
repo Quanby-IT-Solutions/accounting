@@ -132,3 +132,15 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 # Isolated Next.js verification builds
 .next-*/
+
+# Local package cache and generated test evidence
+.pnpm-store/
+**/test-results/
+**/playwright-report/
+**/blob-report/
+*.tsbuildinfo
+
+# Generated document exports and validation screenshots
+/output/
+/outputs/
+/docs/validation/
