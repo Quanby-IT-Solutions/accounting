@@ -28,6 +28,7 @@ import {
 import { canAccessAnyCapability, extractAppRole, getAppRoleLabel } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
+import { useCompanyDashboard } from "@/features/dashboard/api/use-company-dashboard"
 import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dashboard-snapshot"
 import { EnduserDashboard } from "@/features/dashboard/components/enduser-dashboard"
 import { SupplyDashboard } from "@/features/dashboard/components/supply-dashboard"
@@ -36,8 +37,7 @@ import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-
 type DashboardRole = AppRole
 
 const roleDescriptionMap: Record<DashboardRole, string> = {
-	super_administrator:
-		"Review Quanby system health, users, compliance controls, and cross-module activity.",
+	super_administrator: "Review your company’s sales, collections, customers, and setup progress.",
 	department_user: "Track requests, issued items, and item lifecycle actions for your office.",
 	supply_property_officer: "Monitor requisitions, issuance workload, returns, and stock risk.",
 	procurement_bac_officer:
@@ -114,11 +114,7 @@ function QuanbyDashboard({
 	const visibleModules = ACCOUNTING_MODULES.filter(module =>
 		canAccessAnyCapability(activeRole, [module.accessCapability])
 	)
-	const setupModules = visibleModules.filter(module => module.category === "Setup").length
 	const salesModules = visibleModules.filter(module => module.category === "Sales").length
-	const complianceModules = visibleModules.filter(
-		module => module.category === "Reports" || module.category === "Audit and Compliance"
-	).length
 	const booksModules = visibleModules.filter(
 		module => module.category === "Books of Accounts"
 	).length
@@ -156,54 +152,71 @@ function QuanbyDashboard({
 			color: "#204888",
 		},
 	} satisfies ChartConfig
-	const dashboardChartData = [
-		{ month: "Jan", sales: 560, collections: 430 },
-		{ month: "Feb", sales: 720, collections: 610 },
-		{ month: "Mar", sales: 680, collections: 590 },
-		{ month: "Apr", sales: 840, collections: 760 },
-		{ month: "May", sales: 920, collections: 850 },
-		{ month: "Jun", sales: 1040, collections: 960 },
-	]
+	const dashboardQuery = useCompanyDashboard()
+	if (dashboardQuery.isPending)
+		return (
+			<PsmsModulePage title={roleLabel} description={roleDescription}>
+				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	if (dashboardQuery.isError || !dashboardQuery.data)
+		return (
+			<PsmsModulePage title={roleLabel} description={roleDescription}>
+				<div role="alert" className="rounded-lg border p-6">
+					<p>Unable to load your company dashboard.</p>
+					<Button className="mt-3" onClick={() => dashboardQuery.refetch()}>
+						Retry
+					</Button>
+				</div>
+			</PsmsModulePage>
+		)
+	const data = dashboardQuery.data
+	const money = (value: number) =>
+		`PHP ${Number(value).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+	const dashboardChartData = data.chart
 	const analyticsCards = [
 		{
 			label: "Total Sales",
-			value: "PHP 34.6K",
-			helper: "Quanby platform fee invoices",
+			value: money(data.totalSales),
+			helper: "All-time posted invoice totals; excludes drafts, voids and refunds",
 			icon: ChartLineData01Icon,
 		},
 		{
 			label: "Outstanding Balance",
-			value: "PHP 25.0K",
-			helper: "Submitted invoices awaiting payment",
+			value: money(data.outstandingBalance),
+			helper: "Unpaid balances on posted company invoices",
 			icon: TimeQuarterPassIcon,
 		},
 		{
 			label: "Setup Coverage",
-			value: `${setupModules}/5`,
-			helper: "Required accounting setup modules",
+			value: `${data.setupCompleted}/5`,
+			helper: "Completed required company setup steps",
 			icon: TaskDone01Icon,
 		},
 		{
-			label: "Active Modules",
-			value: visibleModules.length.toString(),
+			label: "Available Modules",
+			value: String(visibleModules.length),
 			helper: `${salesModules} sales, ${booksModules} books, ${optionalModules} optional`,
 			icon: Building,
 		},
 	]
 	const clientSummaries = [
-		{ label: "Active Clients", value: "8" },
-		{ label: "New This Month", value: "2" },
-		{ label: "With Balance", value: "1" },
+		{ label: "Active Clients", value: data.activeClients },
+		{ label: "New This Month", value: data.newClients },
+		{ label: "With Balance", value: data.clientsWithBalance },
 	]
-	const recentSales = [
-		{ invoice: "SI-HO-2026-000003", customer: "Quanby", amount: "PHP 250.00", status: "Paid" },
-		{ invoice: "SI-HO-2026-000002", customer: "Quanby", amount: "PHP 150.00", status: "Submitted" },
-		{ invoice: "SI-HO-2026-000001", customer: "Quanby", amount: "PHP 100.00", status: "Paid" },
-	]
-	const outstandingInvoices = [
-		{ invoice: "SI-HO-2026-000002", customer: "Quanby", balance: "PHP 150.00" },
-		{ invoice: "INV-2026-000006", customer: "Quanby", balance: "PHP 25,000.00" },
-	]
+	const recentSales = data.recentSales.map(sale => ({
+		...sale,
+		amount: money(sale.amount),
+		status: sale.status
+			.split("_")
+			.map(word => word[0]?.toUpperCase() + word.slice(1))
+			.join(" "),
+	}))
+	const outstandingInvoices = data.outstandingInvoices.map(invoice => ({
+		...invoice,
+		balance: money(invoice.balance),
+	}))
 
 	return (
 		<PsmsModulePage title={roleLabel} description={roleDescription}>
@@ -219,16 +232,18 @@ function QuanbyDashboard({
 								<div className="flex items-start justify-between gap-3">
 									<div className="min-w-0">
 										<div className="text-muted-foreground text-sm font-medium">{card.label}</div>
-										<div className="mt-3 text-4xl leading-none font-semibold tracking-tight">
-											{card.value}
-										</div>
 									</div>
 									<div className="border-primary/15 bg-primary/[0.08] text-primary rounded-xl border p-2.5">
 										<HugeiconsIcon icon={card.icon} className="size-5" />
 									</div>
 								</div>
+								<div
+									className="text-xl font-semibold tracking-tight tabular-nums 2xl:text-3xl"
+									title={card.value}
+								>
+									{card.value}
+								</div>
 								<div>
-									<div className="font-medium">Steady performance</div>
 									<div className="text-muted-foreground mt-1 text-sm">{card.helper}</div>
 								</div>
 							</div>
@@ -242,11 +257,16 @@ function QuanbyDashboard({
 							<div>
 								<div className="text-lg font-semibold">Sales Analytics</div>
 								<div className="text-muted-foreground text-sm">
-									Monthly invoice and collection movement.
+									Last six months of posted sales and collections, in PHP.
 								</div>
 							</div>
 							<Badge variant="secondary">{periodLabel}</Badge>
 						</div>
+						{dashboardChartData.every(month => month.sales === 0 && month.collections === 0) && (
+							<p className="text-muted-foreground mt-4 text-sm">
+								No posted sales or collections in this period.
+							</p>
+						)}
 						<ChartContainer config={dashboardChartConfig} className="mt-6 min-h-0 w-full flex-1">
 							<AreaChart
 								accessibilityLayer
@@ -357,15 +377,18 @@ function QuanbyDashboard({
 							<div>
 								<div className="font-semibold">Recent Sales</div>
 								<div className="text-muted-foreground text-sm">
-									Latest submitted and paid invoices.
+									Latest posted and paid company invoices.
 								</div>
 							</div>
 							<Badge variant="secondary">Invoices</Badge>
 						</div>
 						<div className="mt-4 divide-y rounded-lg border">
+							{recentSales.length === 0 && (
+								<p className="text-muted-foreground p-4 text-sm">No posted sales yet.</p>
+							)}
 							{recentSales.map(sale => (
 								<div
-									key={sale.invoice}
+									key={sale.id}
 									className="grid gap-3 p-3 text-sm md:grid-cols-[1.2fr_1fr_auto_auto]"
 								>
 									<div className="font-medium">{sale.invoice}</div>
@@ -388,8 +411,11 @@ function QuanbyDashboard({
 							<Badge variant="secondary">AR</Badge>
 						</div>
 						<div className="mt-4 space-y-3">
+							{outstandingInvoices.length === 0 && (
+								<p className="text-muted-foreground text-sm">No outstanding invoices.</p>
+							)}
 							{outstandingInvoices.map(invoice => (
-								<div key={invoice.invoice} className="rounded-lg border p-3">
+								<div key={invoice.id} className="rounded-lg border p-3">
 									<div className="text-sm font-medium">{invoice.invoice}</div>
 									<div className="text-muted-foreground mt-1 text-xs">{invoice.customer}</div>
 									<div className="mt-2 font-semibold">{invoice.balance}</div>

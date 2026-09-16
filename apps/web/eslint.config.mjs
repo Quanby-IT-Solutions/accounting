@@ -5,7 +5,7 @@ import { appConfig, restrictEnvAccess } from "@repo/eslint-config/next"
 /** @type {import("eslint").Linter.Config[]} */
 export default defineConfig(
 	{
-		ignores: [".next/**", "e2e/**"],
+		ignores: [".next/**", ".next-*/**", "e2e/**"],
 	},
 	appConfig,
 	restrictEnvAccess

@@ -97,13 +97,13 @@ export const RECEIPT_TEMPLATE_STORAGE_KEY = "quanby:v1:receipt-template"
 
 export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateSettings = {
 	templateType: "vat_invoice",
-	brandName: "Quanby",
-	brandSubtitle: "Quanby Solutions Inc.",
-	logoUrl: "/quanby.png",
-	logoAlt: "Quanby logo",
-	sellerRegisteredName: "Quanby Solutions Inc.",
-	sellerTin: "000-000-000-000",
-	sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	brandName: "",
+	brandSubtitle: "",
+	logoUrl: "",
+	logoAlt: "",
+	sellerRegisteredName: "",
+	sellerTin: "",
+	sellerAddress: "",
 	documentTitle: "Invoice",
 	accentColor: "#ff4040",
 	footerHtml: "",
@@ -153,7 +153,7 @@ export function sanitizeReceiptTemplate(input: Partial<ReceiptTemplateSettings>)
 			0,
 			120
 		),
-		logoUrl: String(input.logoUrl || DEFAULT_RECEIPT_TEMPLATE.logoUrl).slice(0, 1000),
+		logoUrl: String(input.logoUrl ?? DEFAULT_RECEIPT_TEMPLATE.logoUrl).slice(0, 1000),
 		logoAlt: String(input.logoAlt || DEFAULT_RECEIPT_TEMPLATE.logoAlt).slice(0, 120),
 		sellerRegisteredName: String(
 			input.sellerRegisteredName || DEFAULT_RECEIPT_TEMPLATE.sellerRegisteredName

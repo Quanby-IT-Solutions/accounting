@@ -44,7 +44,7 @@ import {
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
-import { BIR_FORM_CATALOG, birFormPath } from "@/features/accounting-fmis/bir-form-catalog"
+import { BIR_FORM_CATALOG, birFormAutomation, birFormPath } from "@/features/accounting-fmis/bir-form-catalog"
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
@@ -183,22 +183,20 @@ function getQuanbySections(
 		) ?? placeholderItem("Schedules"),
 	].filter(item => item !== null)
 
-	const birForms = [
-		routeItem(
-			"All BIR Forms",
-			"/accounting/bir-forms",
-			"Browse every available BIR form and open its dedicated records page."
-		),
-		...BIR_FORM_CATALOG.map(form =>
+	const birForms = BIR_FORM_CATALOG.filter(
+		form => birFormAutomation(form.formNo) !== "manual_source_required"
+	)
+		.map(form =>
 			routeItem(
 				`BIR Form No. ${form.formNo}`,
 				birFormPath(form.slug),
 				`${form.shortTitle}. ${form.description}`
 			)
-		),
-	].filter(item => item !== null)
+		)
+		.filter(item => item !== null)
 
 	const birCompliance = [
+		takeModule("company-profile", "Company"),
 		takeModule("products-services", "Products and Services"),
 		takeModule("customers", "Customers"),
 		takeModule("pos-terminals", "POS Terminals"),

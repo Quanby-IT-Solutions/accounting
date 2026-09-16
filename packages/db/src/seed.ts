@@ -92,6 +92,7 @@ import { createBir1702MxSeedRecords } from "./seed-data/bir-1702-mx.js"
 import { createBir1702RtSeedRecords } from "./seed-data/bir-1702-rt.js"
 import { createBir1702QSeedRecords } from "./seed-data/bir-1702q.js"
 import { createBir2000DstSeedRecords } from "./seed-data/bir-2000-dst.js"
+import { EMPTY_SAMPLE_ACCOUNTS, EMPTY_SAMPLE_PASSWORD, seedEmptyAccounts } from "./seed-empty-accounts.js"
 
 config()
 
@@ -1033,6 +1034,8 @@ async function bootstrap() {
 					defaultServicesInvoiceTitle: "Invoice",
 					status: "active",
 					createdById: superAdminId,
+					accountsInitializedAt: now,
+					taxCodesInitializedAt: now,
 					setupCompletedAt: now,
 					setupCompletedById: superAdminId,
 					createdAt: now,
@@ -8162,9 +8165,14 @@ async function bootstrap() {
 		},
 	})
 
+	await seedEmptyAccounts(db)
+
+	console.log(
+		`Empty workspaces: ${EMPTY_SAMPLE_ACCOUNTS.map(account => account.email).join(", ")} (${EMPTY_SAMPLE_PASSWORD})`
+	)
 	console.log("Quanby seed complete.")
 	console.log("Seeded one role: Super Administrator.")
-	console.log(`Seeded users use password: ${PASSWORD}`)
+	console.log(`Prepared demo accounts use password: ${PASSWORD}`)
 	console.log("Complete setup demo email: admin@quanby.com")
 	console.log("First-time setup demo email: setup@quanbyit.com")
 	console.log("Chrisma setup demo email: chrisma@quanbyit.com")

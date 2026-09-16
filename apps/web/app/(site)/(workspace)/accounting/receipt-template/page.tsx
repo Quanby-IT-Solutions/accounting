@@ -24,13 +24,13 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { Separator } from "@/core/components/ui/separator"
-import { Switch } from "@/core/components/ui/switch"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import {
 	birDocumentTitleForScope,
 	birTemplateTitleForScope,
 	DEFAULT_ISSUING_SCOPE,
+	normalizeIssuingScope,
 } from "@/core/lib/bir-document-labels"
 import { cn, getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -40,17 +40,26 @@ import {
 	type ReceiptTemplateType,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
-import { ReceiptTemplateEditor } from "@/features/sales-invoice-official-receipt/components/receipt-template-editor"
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
 
+import { SetupLoadingSkeleton } from "../components/setup-loading-skeleton"
 import { SetupOnboardingShell } from "../components/setup-module-page"
 import { useSetupOnboardingMode } from "../components/setup-onboarding-context"
 
-const defaultCompanyId = "quanby-company-demo"
+const emptyTemplate: ReceiptTemplateSettings = {
+	...DEFAULT_RECEIPT_TEMPLATE,
+	brandName: "",
+	brandSubtitle: "",
+	logoUrl: "",
+	logoAlt: "",
+	sellerRegisteredName: "",
+	sellerTin: "",
+	sellerAddress: "",
+}
 const templateTypeOptions: { label: string; value: ReceiptTemplateType }[] = [
 	{ label: "VAT Invoice", value: "vat_invoice" },
 	{ label: "Non-VAT Invoice", value: "non_vat_invoice" },
@@ -63,22 +72,22 @@ const templateTypeOptions: { label: string; value: ReceiptTemplateType }[] = [
 const sampleReceipt: ReceiptPreviewData = {
 	documentNo: "5000001",
 	documentLabel: "INVOICE",
-	companyId: "quanby-company-demo",
-	sellerRegisteredName: "Quanby Solutions Inc.",
-	sellerTradeName: "Quanby",
-	sellerTin: "000-000-000-000",
-	sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	companyId: "",
+	sellerRegisteredName: "",
+	sellerTradeName: "",
+	sellerTin: "",
+	sellerAddress: "",
 	sellerBranchCode: "00000",
 	sellerSoftwareVersion: "Quanby POS + Accounting v1.0.0",
 	branchId: "3",
 	branchName: "Head Office",
-	branchAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	branchAddress: "",
 	terminalId: "4",
 	terminalCode: "HO-POS-01",
-	min: "MIN-HO-0001",
-	serialNo: "SN-HO-0001",
-	atpNo: "3AJU00000085822",
-	ptuNo: "LLS10440224-00067",
+	min: "",
+	serialNo: "",
+	atpNo: "",
+	ptuNo: "",
 	dateIssued: "2024-02-23",
 	approvedInclusiveSeries: "5000001 - 5000500 100X1LTS (3X)",
 	customerName: "ABC Trading Corporation",
@@ -99,11 +108,16 @@ const sampleReceipt: ReceiptPreviewData = {
 function sampleReceiptForTitle(
 	documentTitle: string,
 	companyId: string,
-	templateType: ReceiptTemplateType
+	templateType: ReceiptTemplateType,
+	template: ReceiptTemplateSettings
 ): ReceiptPreviewData {
 	const suppressVat = templateType !== "vat_invoice"
 	return {
 		...sampleReceipt,
+		sellerRegisteredName: template.sellerRegisteredName,
+		sellerTradeName: template.brandName,
+		sellerTin: template.sellerTin,
+		sellerAddress: template.sellerAddress,
 		isDraft: true,
 		documentNo: templateType === "payment_receipt" ? "6000001" : "5000001",
 		documentLabel: documentTitle.toUpperCase(),
@@ -176,20 +190,26 @@ export default function ReceiptTemplatePage() {
 	const router = useRouter()
 	const isOnboarding = useSetupOnboardingMode()
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [companyId, setCompanyId] = useState(defaultCompanyId)
-	const [template, setTemplate] = useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
+	const [companyId, setCompanyId] = useState("")
+	const [companyName, setCompanyName] = useState("")
+	const [companyError, setCompanyError] = useState<string | null>(null)
+	const [companyLoading, setCompanyLoading] = useState(true)
+	const [loadAttempt, setLoadAttempt] = useState(0)
+	const [hydratedTemplateKey, setHydratedTemplateKey] = useState("")
+	const [template, setTemplate] = useState<ReceiptTemplateSettings>(emptyTemplate)
 	const [templateType, setTemplateType] = useState<ReceiptTemplateType>("vat_invoice")
+	const [issuingScope, setIssuingScope] = useState(DEFAULT_ISSUING_SCOPE)
 	const [documentTitle, setDocumentTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
 	)
-	const [savedSnapshot, setSavedSnapshot] = useState(templateSnapshot(DEFAULT_RECEIPT_TEMPLATE))
+	const [savedSnapshot, setSavedSnapshot] = useState(templateSnapshot(emptyTemplate))
 	const [logoUploadError, setLogoUploadError] = useState<string | null>(null)
 	const [isUploadingLogo, setIsUploadingLogo] = useState(false)
 	const canAccessPage = canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])
 	const activeDocumentTitle = templateType === "payment_receipt" ? "Payment Receipt" : documentTitle
 	const templateQuery = useReceiptTemplateQuery(
 		companyId,
-		!isPending && canAccessPage,
+		!isPending && !companyLoading && canAccessPage,
 		templateType
 	)
 	const updateTemplateMutation = useUpdateReceiptTemplateMutation()
@@ -199,7 +219,21 @@ export default function ReceiptTemplatePage() {
 	)
 
 	useEffect(() => {
-		if (!templateQuery.data) return
+		if (!templateQuery.data || companyLoading || templateQuery.isFetching || templateQuery.isError)
+			return
+		if (hydratedTemplateKey === `${companyId}:${templateType}`) return
+		if (
+			templateQuery.data.companyId !== companyId ||
+			templateQuery.data.templateType !== templateType
+		)
+			return
+		const nextTitle =
+			issuingScope === "goods_and_services"
+				? templateQuery.data.documentTitle === "Service Invoice"
+					? "Service Invoice"
+					: "Sales Invoice"
+				: birDocumentTitleForScope(issuingScope)
+		setDocumentTitle(nextTitle)
 		const loadedTemplate = {
 			templateType: templateQuery.data.templateType,
 			brandName: templateQuery.data.brandName,
@@ -209,7 +243,7 @@ export default function ReceiptTemplatePage() {
 			sellerRegisteredName: templateQuery.data.sellerRegisteredName,
 			sellerTin: templateQuery.data.sellerTin,
 			sellerAddress: templateQuery.data.sellerAddress,
-			documentTitle,
+			documentTitle: nextTitle,
 			accentColor: templateQuery.data.accentColor,
 			footerHtml: templateQuery.data.footerHtml,
 			showVatBreakdown: templateQuery.data.showVatBreakdown,
@@ -217,31 +251,62 @@ export default function ReceiptTemplatePage() {
 		}
 		setTemplate(loadedTemplate)
 		setSavedSnapshot(templateSnapshot(loadedTemplate))
+		setHydratedTemplateKey(`${companyId}:${templateType}`)
 		setTemplateType(templateQuery.data.templateType)
-	}, [documentTitle, templateQuery.data])
+	}, [
+		issuingScope,
+		companyId,
+		templateType,
+		companyLoading,
+		templateQuery.data,
+		templateQuery.isFetching,
+		templateQuery.isError,
+		hydratedTemplateKey,
+	])
 
 	useEffect(() => {
+		if (isPending || !session?.user?.id) return
 		let cancelled = false
+		setCompanyLoading(true)
+		setCompanyError(null)
+		setHydratedTemplateKey("")
 		fetch("/api/setup/issuing-scope", { cache: "no-store" })
-			.then(response => (response.ok ? response.json() : null))
+			.then(response => {
+				if (!response.ok) throw new Error("Unable to load company")
+				return response.json()
+			})
 			.then(
 				(
-					data: { issuingScope?: string; documentTitle?: string; companyId?: string | null } | null
+					data: {
+						issuingScope?: string
+						documentTitle?: string
+						companyId?: string | null
+						companyName?: string
+					} | null
 				) => {
 					if (cancelled) return
-					const nextTitle = data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope)
+					const scope = normalizeIssuingScope(data?.issuingScope)
+					setIssuingScope(scope)
+					const nextTitle =
+						scope === "goods_and_services" ? "Sales Invoice" : birDocumentTitleForScope(scope)
 					setDocumentTitle(nextTitle)
 					setTemplate(prev => ({ ...prev, documentTitle: nextTitle }))
-					if (data?.companyId) setCompanyId(data.companyId)
+					setCompanyId(data?.companyId ?? "")
+					setCompanyName(data?.companyName ?? "")
+					if (!data?.companyId)
+						setCompanyError("Save your Company Profile first to create your company workspace.")
 				}
 			)
 			.catch(() => {
-				if (!cancelled) setDocumentTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
+				if (!cancelled) setCompanyError("Unable to load your company. Please reload and try again.")
+			})
+			.finally(() => {
+				if (!cancelled) setCompanyLoading(false)
 			})
 		return () => {
 			cancelled = true
 		}
-	}, [])
+	}, [isPending, session?.user?.id, loadAttempt])
 
 	const pageTitle = birTemplateTitleForScope(documentTitle)
 	const breadcrumbs = [
@@ -251,19 +316,7 @@ export default function ReceiptTemplatePage() {
 		{ label: pageTitle },
 	]
 
-	if (isPending) {
-		return (
-			<PsmsModulePage
-				title={pageTitle}
-				description={`Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`}
-				breadcrumbs={breadcrumbs}
-			>
-				<div className="text-muted-foreground bg-card rounded-lg border p-6 text-sm">
-					Loading...
-				</div>
-			</PsmsModulePage>
-		)
-	}
+	if (isPending) return <SetupLoadingSkeleton variant="template" />
 
 	if (!canAccessPage) {
 		return (
@@ -279,12 +332,56 @@ export default function ReceiptTemplatePage() {
 		)
 	}
 
+	const loadError =
+		companyError ||
+		(templateQuery.isError ? "Unable to load your company template. Please try again." : null)
+	if (companyLoading || loadError || hydratedTemplateKey !== `${companyId}:${templateType}`) {
+		if (!loadError) return <SetupLoadingSkeleton variant="template" />
+		const content = (
+			<div
+				className="bg-card space-y-3 rounded-lg border p-6"
+				role={loadError ? "alert" : "status"}
+			>
+				<p>{loadError || "Loading your company template…"}</p>
+				{loadError ? (
+					<Button
+						onClick={() => {
+							setHydratedTemplateKey("")
+							if (companyError) setLoadAttempt(attempt => attempt + 1)
+							else void templateQuery.refetch()
+						}}
+					>
+						Retry
+					</Button>
+				) : null}
+			</div>
+		)
+		return isOnboarding ? (
+			<SetupOnboardingShell
+				title={pageTitle}
+				description="Customize your company's invoice template."
+				maxWidth="max-w-7xl"
+			>
+				<div className="p-5 md:p-7">{content}</div>
+			</SetupOnboardingShell>
+		) : (
+			<PsmsModulePage
+				title={pageTitle}
+				description="Customize your company's invoice template."
+				breadcrumbs={breadcrumbs}
+			>
+				{content}
+			</PsmsModulePage>
+		)
+	}
+
 	function updateTemplate(patch: Partial<ReceiptTemplateSettings>) {
 		setTemplate(prev => ({ ...prev, ...patch }))
 	}
 
 	function handleTemplateTypeChange(value: ReceiptTemplateType | null) {
-		if (!value) return
+		if (!value || value === templateType) return
+		setHydratedTemplateKey("")
 		setTemplateType(value)
 		setTemplate(prev => ({
 			...prev,
@@ -294,6 +391,7 @@ export default function ReceiptTemplatePage() {
 	}
 
 	async function handleSave() {
+		if (!companyId || !templateQuery.isSuccess || templateQuery.isFetching) return
 		const savedTemplate = await updateTemplateMutation.mutateAsync({
 			companyId,
 			...template,
@@ -371,19 +469,10 @@ export default function ReceiptTemplatePage() {
 		}
 	}
 
-	async function handleReset() {
-		const nextTemplate = {
-			...DEFAULT_RECEIPT_TEMPLATE,
-			templateType,
-			documentTitle: activeDocumentTitle,
-			showVatBreakdown: templateType === "vat_invoice",
-		}
-		await updateTemplateMutation.mutateAsync({
-			companyId,
-			...nextTemplate,
-		})
-		setTemplate(nextTemplate)
-		setSavedSnapshot(templateSnapshot(nextTemplate))
+	function handleReset() {
+		const saved = JSON.parse(savedSnapshot) as ReceiptTemplateSettings
+		setTemplate(saved)
+		setDocumentTitle(saved.documentTitle)
 	}
 
 	const templateBody = (
@@ -406,55 +495,55 @@ export default function ReceiptTemplatePage() {
 						</div>
 					</CardHeader>
 					<CardContent className="space-y-6 p-4">
+						{companyError || templateQuery.isError ? (
+							<p role="alert" className="text-destructive text-sm">
+								{companyError ??
+									"Unable to load this company template. Check that the company ID belongs to your account."}
+							</p>
+						) : null}
 						<SettingsSection title="Document">
 							<div className="grid gap-4 sm:grid-cols-2">
 								<div className="space-y-2">
 									<Label className={fieldLabelClass} htmlFor="receipt-company">
-										Company ID (workspace binding)
+										Company Name
 									</Label>
 									<Input
 										id="receipt-company"
 										className={fieldControlClass}
-										value={companyId}
+										value={companyName}
 										readOnly
-										aria-describedby="receipt-company-help"
+										placeholder="Save your Company Profile first"
 									/>
-									<p id="receipt-company-help" className="text-muted-foreground text-xs">
-										Selects the saved company template and is not printed on the invoice.
+									<p className="text-muted-foreground text-xs">
+										Your registered company name from Company Profile.
 									</p>
 								</div>
 								<div className="space-y-2">
 									<Label className={fieldLabelClass} htmlFor="receipt-title">
 										Document Title
 									</Label>
-									<Input
-										id="receipt-title"
-										className={fieldControlClass}
-										value={activeDocumentTitle}
-										disabled
-										readOnly
-									/>
+									{issuingScope === "goods_and_services" && templateType !== "payment_receipt" ? (
+										<select
+											id="receipt-title"
+											className={cn(fieldControlClass, "h-10 w-full")}
+											value={documentTitle}
+											onChange={event => {
+												setDocumentTitle(event.target.value)
+												updateTemplate({ documentTitle: event.target.value })
+											}}
+										>
+											<option value="Sales Invoice">Sales Invoice</option>
+											<option value="Service Invoice">Service Invoice</option>
+										</select>
+									) : (
+										<Input
+											id="receipt-title"
+											className={fieldControlClass}
+											value={activeDocumentTitle}
+											readOnly
+										/>
+									)}
 								</div>
-							</div>
-							<div className="space-y-2">
-								<Label className={fieldLabelClass} htmlFor="receipt-template-type">
-									Template
-								</Label>
-								<Select value={templateType} onValueChange={handleTemplateTypeChange}>
-									<SelectTrigger
-										id="receipt-template-type"
-										className={cn(fieldControlClass, "h-10 w-full")}
-									>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										{templateTypeOptions.map(option => (
-											<SelectItem key={option.value} value={option.value}>
-												{option.label}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
 							</div>
 						</SettingsSection>
 
@@ -498,29 +587,6 @@ export default function ReceiptTemplatePage() {
 								</div>
 							</div>
 							<div className="grid gap-4 sm:grid-cols-2">
-								<div className="space-y-2 sm:col-span-2">
-									<Label className={fieldLabelClass} htmlFor="receipt-logo-url">
-										Logo URL
-									</Label>
-									<Input
-										id="receipt-logo-url"
-										className={fieldControlClass}
-										value={template.logoUrl}
-										onChange={event => updateTemplate({ logoUrl: event.target.value })}
-										placeholder="Uploaded S3 URL"
-									/>
-								</div>
-								<div className="space-y-2">
-									<Label className={fieldLabelClass} htmlFor="receipt-logo-alt">
-										Logo Alt Text
-									</Label>
-									<Input
-										id="receipt-logo-alt"
-										className={fieldControlClass}
-										value={template.logoAlt}
-										onChange={event => updateTemplate({ logoAlt: event.target.value })}
-									/>
-								</div>
 								<div className="space-y-2">
 									<Label className={fieldLabelClass} htmlFor="receipt-brand">
 										Brand Name
@@ -611,47 +677,6 @@ export default function ReceiptTemplatePage() {
 									/>
 								</div>
 							</div>
-							<div className="space-y-2">
-								<Label className={fieldLabelClass} htmlFor="receipt-footer">
-									Footer Note
-								</Label>
-								<div className="[&_[contenteditable]]:border-input [&_[contenteditable]]:bg-background [&_[contenteditable]]:text-foreground [&_.ProseMirror]:min-h-28 [&_[contenteditable]]:rounded-md [&_[contenteditable]]:border [&_[contenteditable]]:shadow-sm">
-									<ReceiptTemplateEditor
-										value={template.footerHtml}
-										onChange={footerHtml => updateTemplate({ footerHtml })}
-									/>
-								</div>
-							</div>
-						</SettingsSection>
-
-						<Separator />
-
-						<SettingsSection title="Display Options">
-							<div className="grid gap-3">
-								<div className="border-border bg-background flex items-center justify-between gap-3 rounded-lg border p-3 shadow-sm">
-									<div>
-										<div className="text-sm font-medium">Show VAT Breakdown</div>
-										<div className="text-muted-foreground text-xs">
-											VATable sales and output VAT
-										</div>
-									</div>
-									<Switch
-										checked={template.showVatBreakdown}
-										disabled={templateType !== "vat_invoice"}
-										onCheckedChange={checked => updateTemplate({ showVatBreakdown: checked })}
-									/>
-								</div>
-								<div className="border-border bg-background flex items-center justify-between gap-3 rounded-lg border p-3 shadow-sm">
-									<div>
-										<div className="text-sm font-medium">Show Draft Badge</div>
-										<div className="text-muted-foreground text-xs">Draft document indicator</div>
-									</div>
-									<Switch
-										checked={template.showDraftBadge}
-										onCheckedChange={checked => updateTemplate({ showDraftBadge: checked })}
-									/>
-								</div>
-							</div>
 						</SettingsSection>
 					</CardContent>
 					<CardFooter className="bg-card/95 border-border sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t p-4 backdrop-blur">
@@ -667,16 +692,27 @@ export default function ReceiptTemplatePage() {
 								type="button"
 								variant="outline"
 								onClick={handleReset}
-								disabled={updateTemplateMutation.isPending || !companyId.trim()}
+								disabled={
+									updateTemplateMutation.isPending ||
+									companyLoading ||
+									!companyId.trim() ||
+									!templateQuery.isSuccess ||
+									templateQuery.isFetching
+								}
 								className="shadow-sm"
 							>
-								Reset
+								Discard Changes
 							</Button>
 							<Button
 								type="button"
 								onClick={handleSave}
 								disabled={
-									updateTemplateMutation.isPending || !companyId.trim() || !hasUnsavedChanges
+									updateTemplateMutation.isPending ||
+									companyLoading ||
+									!companyId.trim() ||
+									!templateQuery.isSuccess ||
+									templateQuery.isFetching ||
+									!hasUnsavedChanges
 								}
 								className="shadow-sm"
 							>
@@ -696,9 +732,33 @@ export default function ReceiptTemplatePage() {
 							</div>
 						</div>
 					</div>
+					<div className="mb-4 space-y-2">
+						<Label className={fieldLabelClass} htmlFor="receipt-template-type">
+							Template
+						</Label>
+						<Select
+							items={templateTypeOptions}
+							value={templateType}
+							onValueChange={handleTemplateTypeChange}
+						>
+							<SelectTrigger
+								id="receipt-template-type"
+								className={cn(fieldControlClass, "h-10 w-full")}
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{templateTypeOptions.map(option => (
+									<SelectItem key={option.value} value={option.value}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
 					<ReceiptDocument
 						className="qb-receipt-preview-fit w-full"
-						receipt={sampleReceiptForTitle(activeDocumentTitle, companyId, templateType)}
+						receipt={sampleReceiptForTitle(activeDocumentTitle, companyId, templateType, template)}
 						template={{ ...template, templateType, documentTitle: activeDocumentTitle }}
 					/>
 				</section>
@@ -716,7 +776,13 @@ export default function ReceiptTemplatePage() {
 					<Button
 						type="button"
 						onClick={handleOnboardingContinue}
-						disabled={updateTemplateMutation.isPending || !companyId.trim()}
+						disabled={
+							updateTemplateMutation.isPending ||
+							companyLoading ||
+							!companyId.trim() ||
+							!templateQuery.isSuccess ||
+							templateQuery.isFetching
+						}
 					>
 						{updateTemplateMutation.isPending ? "Saving..." : "Save and Continue"}
 					</Button>

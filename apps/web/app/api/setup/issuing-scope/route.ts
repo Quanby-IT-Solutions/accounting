@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic"
 type RawRow = {
 	issuingScope?: CompanyIssuingScope | null
 	companyId?: string | null
+	companyName?: string | null
 }
 
 function rowsFromResult(result: unknown): RawRow[] {
@@ -44,6 +45,7 @@ export async function GET() {
 				)
 				SELECT
 					c.id AS "companyId",
+					c.legal_name AS "companyName",
 					c.issuing_scope AS "issuingScope"
 				FROM target t
 				LEFT JOIN companies c ON c.id = t.company_id
@@ -55,18 +57,16 @@ export async function GET() {
 
 		return NextResponse.json({
 			companyId: company?.companyId ?? null,
+			companyName: company?.companyName ?? "",
 			issuingScope,
 			documentTitle: birDocumentTitleForScope(issuingScope),
 			templateTitle: birTemplateTitleForScope(issuingScope),
 		})
 	} catch (error) {
 		console.error("[setup/issuing-scope] Failed to load issuing scope.", error)
-		const issuingScope = DEFAULT_ISSUING_SCOPE
-		return NextResponse.json({
-			companyId: null,
-			issuingScope,
-			documentTitle: birDocumentTitleForScope(issuingScope),
-			templateTitle: birTemplateTitleForScope(issuingScope),
-		})
+		return NextResponse.json(
+			{ message: "Unable to load your company. Please try again." },
+			{ status: 500 }
+		)
 	}
 }

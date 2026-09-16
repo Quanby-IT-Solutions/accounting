@@ -1,5 +1,3 @@
 "use client"
 
-import { ReceiptsPage } from "../payments/page"
-
-export default ReceiptsPage
+export { ReceiptsPage as default } from "@/features/payments/components/payments-page"

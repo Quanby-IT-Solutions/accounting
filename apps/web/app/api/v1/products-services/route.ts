@@ -197,13 +197,16 @@ export async function GET() {
 		})
 	} catch (error) {
 		console.error("[products-services GET]", error)
-		return NextResponse.json({
-			records: [],
-			accounts: [],
-			issuingScope: "goods_and_services",
-			allowedItemTypes: ["Product", "Service", "Fee"],
-			message: "Products and services could not be loaded from the database.",
-		})
+		return NextResponse.json(
+			{
+				records: [],
+				accounts: [],
+				issuingScope: "goods_and_services",
+				allowedItemTypes: ["Product", "Service", "Fee"],
+				message: "Products and services could not be loaded from the database.",
+			},
+			{ status: 500 }
+		)
 	}
 }
 
@@ -220,15 +223,50 @@ export async function POST(request: NextRequest) {
 		const body = (await request.json()) as Record<string, unknown>
 		const id = body.id as string | undefined
 		const mode = body.mode as string | undefined
+		if (mode === "edit" && (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) {
+			return NextResponse.json(
+				{ message: "A valid record ID is required for editing." },
+				{ status: 400 }
+			)
+		}
+		const quickCreate = body.quickCreate === true && mode !== "edit"
+		if (quickCreate) {
+			body.status = "Active"
+			body.cost = "0"
+			body.discountable = "No"
+			body.description = String(body.description ?? "").trim() || String(body.name ?? "").trim()
+		}
+		if (!String(body.name ?? "").trim())
+			return NextResponse.json({ message: "Item name is required." }, { status: 400 })
+		if (
+			![body.unitPrice ?? 0, body.cost ?? 0].every(
+				value => Number.isFinite(Number(value)) && Number(value) >= 0
+			)
+		)
+			return NextResponse.json(
+				{ message: "Price and cost must be valid non-negative amounts." },
+				{ status: 400 }
+			)
 		const now = new Date()
 		const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
 		const itemType = normalizeItemType(body.type)
 		if (!itemType) {
 			return NextResponse.json({ message: "Invalid product/service type." }, { status: 400 })
 		}
-		const sku = String(body.sku ?? "").trim()
-		if (itemType === "product" && !sku) {
+		let sku = String(body.sku ?? "").trim()
+		if (itemType === "product" && !sku && !quickCreate) {
 			return NextResponse.json({ message: "SKU is required for Products." }, { status: 400 })
+		}
+		if (!sku) {
+			const existing =
+				mode === "edit" && id
+					? rows<{ sku: string }>(
+							await db.execute(sql`
+					SELECT sku FROM products_services WHERE id = ${Number(id)} AND company_id = ${company.id}
+				`)
+						)[0]
+					: undefined
+			sku = existing?.sku || `${itemType.toUpperCase()}-${crypto.randomUUID()}`
 		}
 		const barcode = itemType === "product" ? generateBarcode(sku) : ""
 		const discountable = String(body.discountable ?? "Yes") === "Yes"
@@ -243,6 +281,22 @@ export async function POST(request: NextRequest) {
 			)
 		}
 
+		if (quickCreate) {
+			const candidates = rows<{ id: number; accountCode: string }>(
+				await db.execute(sql`
+				SELECT id, account_code AS "accountCode" FROM chart_of_accounts
+				WHERE company_id = ${company.id} AND is_active = true AND is_posting_account = true
+				AND account_type = 'income'
+				ORDER BY account_code
+			`)
+			)
+			const preferredCode = itemType === "product" ? "4000" : "4010"
+			const preferred = candidates.find(account => account.accountCode === preferredCode)
+			body.salesAccount =
+				(preferred ?? (candidates.length === 1 ? candidates[0] : undefined))?.accountCode ?? ""
+			body.inventoryAccount = ""
+			body.cogsAccount = ""
+		}
 		const salesCode = parseCode(String(body.salesAccount ?? ""))
 		const inventoryCode = parseCode(String(body.inventoryAccount ?? ""))
 		const cogsCode = parseCode(String(body.cogsAccount ?? ""))
@@ -259,7 +313,7 @@ export async function POST(request: NextRequest) {
 					`)
 				)[0]
 			: null
-		if (isActive && !salesAccount?.id)
+		if (isActive && !salesAccount?.id && !quickCreate)
 			return NextResponse.json(
 				{
 					message: salesCode
@@ -281,7 +335,7 @@ export async function POST(request: NextRequest) {
 					`)
 				)[0]
 			: null
-		if (isActive && itemType === "product" && !inventoryAccount?.id)
+		if (isActive && itemType === "product" && Number(body.cost ?? 0) > 0 && !inventoryAccount?.id)
 			return NextResponse.json(
 				{
 					message: inventoryCode
@@ -303,7 +357,7 @@ export async function POST(request: NextRequest) {
 					`)
 				)[0]
 			: null
-		if (isActive && itemType === "product" && !cogsAccount?.id)
+		if (isActive && itemType === "product" && Number(body.cost ?? 0) > 0 && !cogsAccount?.id)
 			return NextResponse.json(
 				{
 					message: cogsCode
@@ -322,8 +376,9 @@ export async function POST(request: NextRequest) {
 		const cost = String(body.cost ?? "0")
 		const unit = String(body.unit ?? "").trim() || "each"
 
+		let savedId: number | undefined
 		if (mode === "edit" && id) {
-			await db.execute(sql`
+			const updated = await db.execute(sql`
 				UPDATE products_services
 				SET
 					sku                 = ${sku},
@@ -343,9 +398,14 @@ export async function POST(request: NextRequest) {
 					status              = ${status}::product_status,
 					updated_at          = ${now}
 				WHERE id = ${Number(id)} AND company_id = ${company.id}
+				RETURNING id
 			`)
+			if (rows(updated).length === 0) {
+				return NextResponse.json({ message: "Record not found in your company." }, { status: 404 })
+			}
+			savedId = Number(rows(updated)[0]?.id)
 		} else {
-			await db.execute(sql`
+			const inserted = await db.execute(sql`
 				INSERT INTO products_services (
 					company_id, sku, barcode, name, description, type,
 					unit, unit_price, cost,
@@ -372,18 +432,21 @@ export async function POST(request: NextRequest) {
 					${now},
 					${now}
 				)
+				RETURNING id
 			`)
+			savedId = Number(rows(inserted)[0]?.id)
 		}
 
-		return NextResponse.json({ ok: true })
+		return NextResponse.json({ ok: true, id: savedId })
 	} catch (error) {
-		const msg = error instanceof Error ? error.message : ""
-		if (msg.includes("duplicate key") || msg.includes("unique constraint")) {
+		const cause = error instanceof Error && error.cause ? error.cause : error
+		if (cause && typeof cause === "object" && "code" in cause && cause.code === "23505") {
 			return NextResponse.json(
 				{ message: "SKU already exists for this company. Use a different SKU." },
 				{ status: 409 }
 			)
 		}
-		return NextResponse.json({ message: msg || "Unable to save item." }, { status: 500 })
+		console.error("[products-services POST]", error)
+		return NextResponse.json({ message: "Unable to save item. Please try again." }, { status: 500 })
 	}
 }

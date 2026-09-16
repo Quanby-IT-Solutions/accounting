@@ -118,7 +118,16 @@ export function createDBClient(connectionString?: string): PooledDBClient {
  * sockets; pg emits those errors on the pool, and without a listener Node
  * treats them as an unhandled EventEmitter error and terminates the API.
  */
+// Reuse pools across services, route handlers, and Next.js development reloads.
+// Keep independent connection strings isolated (including test databases).
+const poolRegistry = globalThis as typeof globalThis & { __quanbyDbPools?: Map<string, Pool> }
+const databasePools = (poolRegistry.__quanbyDbPools ??= new Map<string, Pool>())
+
 function createPooledDBClient(connectionString: string): PooledDBClient {
+	const existing = databasePools.get(connectionString)
+	if (existing && !existing.ending && !existing.ended) {
+		return drizzle({ client: existing, schema })
+	}
 	const pool = new Pool({
 		connectionString,
 		max: Number(process.env.DB_POOL_MAX ?? 10),
@@ -127,6 +136,8 @@ function createPooledDBClient(connectionString: string): PooledDBClient {
 		keepAlive: true,
 		keepAliveInitialDelayMillis: 10_000,
 	})
+
+	databasePools.set(connectionString, pool)
 
 	pool.on("error", error => {
 		// pg removes the failed idle client from the pool. Logging the event keeps

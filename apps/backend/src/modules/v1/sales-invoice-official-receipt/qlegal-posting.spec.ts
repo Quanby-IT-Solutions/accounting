@@ -31,11 +31,12 @@ describe("VAT-exclusive invoice posting", () => {
 			jest
 				.spyOn(service as any, "getInvoiceRow")
 				.mockResolvedValue({ id: 1, companyId: "company", status: "draft" })
+			jest.spyOn(service, "assertInvoiceScope").mockResolvedValue(undefined)
 			jest.spyOn(service as any, "assertPostingPreconditions").mockResolvedValue(undefined)
 			const stop = new Error("Stop before database writes")
 			const compute = jest.spyOn(service as any, "computeTotals").mockRejectedValue(stop)
 			await expect(service.post(1)).rejects.toBe(stop)
-			expect(compute).toHaveBeenCalledWith([line], "company")
+			expect(compute).toHaveBeenCalledWith([line], "company", false, true)
 		}
 	)
 })

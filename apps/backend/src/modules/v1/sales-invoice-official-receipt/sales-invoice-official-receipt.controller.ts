@@ -1,6 +1,6 @@
-import { Controller } from "@nestjs/common"
+import { Controller, HttpException } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
-import { implement } from "@orpc/server"
+import { implement, ORPCError } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { QlegalAccess, QlegalActor } from "@/common/qlegal/qlegal-access"
@@ -8,6 +8,22 @@ import { v1 } from "@/config/api-versions.config"
 
 import { QlegalServiceInvoicesService } from "./qlegal-service-invoices.service"
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
+
+async function templateResponse<T>(operation: Promise<T>): Promise<T> {
+	try {
+		return await operation
+	} catch (error) {
+		if (error instanceof HttpException) {
+			const status = error.getStatus()
+			if (status === 400 || status === 404) {
+				throw new ORPCError(status === 400 ? "BAD_REQUEST" : "NOT_FOUND", {
+					message: error.message,
+				})
+			}
+		}
+		throw error
+	}
+}
 
 @Controller()
 export class SalesInvoiceOfficialReceiptController {
@@ -34,21 +50,25 @@ export class SalesInvoiceOfficialReceiptController {
 	@Implement(v1.salesInvoices.create)
 	async create(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.create).handler(async ({ input }) =>
-			this.service.create({ ...input, cashierId: session.user.id }, {}, session.user.id)
+			templateResponse(
+				this.service.create({ ...input, cashierId: session.user.id }, {}, session.user.id)
+			)
 		)
 	}
 
 	@Implement(v1.salesInvoices.update)
 	async update(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.update).handler(async ({ input }) =>
-			this.service.update({ ...input, cashierId: session.user.id }, session.user.id)
+			templateResponse(
+				this.service.update({ ...input, cashierId: session.user.id }, session.user.id)
+			)
 		)
 	}
 
 	@Implement(v1.salesInvoices.post)
 	async post(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.post).handler(async ({ input }) =>
-			this.service.post(input.id, session.user.id)
+			templateResponse(this.service.post(input.id, session.user.id))
 		)
 	}
 
@@ -107,16 +127,18 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.getTemplate)
-	async getTemplate() {
+	async getTemplate(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.getTemplate).handler(async ({ input }) =>
-			this.service.getTemplate(input.companyId, input.templateType)
+			templateResponse(
+				this.service.getTemplate(input.companyId, input.templateType, session.user.id)
+			)
 		)
 	}
 
 	@Implement(v1.salesInvoices.updateTemplate)
-	async updateTemplate() {
+	async updateTemplate(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.updateTemplate).handler(async ({ input }) =>
-			this.service.updateTemplate(input)
+			templateResponse(this.service.updateTemplate(input, session.user.id))
 		)
 	}
 }

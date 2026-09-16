@@ -1,26 +1,34 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
+import { SetupLoadingSkeleton } from "../components/setup-loading-skeleton"
 import { SetupOnboardingShell } from "../components/setup-module-page"
 import { useSetupOnboardingMode } from "../components/setup-onboarding-context"
 
 const moduleSlug = "opening-trial-balance"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
-const chartModule = ACCOUNTING_MODULES.find(module => module.slug === "chart-of-accounts")
 
 type OpeningBalanceRow = {
 	id: string
@@ -44,41 +52,101 @@ function formatCurrency(value: string | number | undefined) {
 	})}`
 }
 
-function buildInitialRows(): OpeningBalanceRow[] {
-	const seededRows = accountingModule?.defaultRows ?? []
-	if (seededRows.length > 0) {
-		return seededRows.map(row => ({
-			id: row.id,
-			accountCode: row.accountCode ?? "",
-			accountName: row.accountName ?? "",
-			normalBalance: row.normalBalance ?? "",
-			debit: row.debit ?? "0.00",
-			credit: row.credit ?? "0.00",
-			notes: row.notes ?? "",
-		}))
-	}
-
-	return (chartModule?.defaultRows ?? []).map(row => ({
-		id: row.id,
-		accountCode: row.accountCode ?? "",
-		accountName: row.accountName ?? "",
-		normalBalance: row.normalBalance ?? "",
-		debit: row.normalBalance === "Debit" ? "0.00" : "0.00",
-		credit: row.normalBalance === "Credit" ? "0.00" : "0.00",
-		notes: "",
-	}))
-}
-
 export default function OpeningTrialBalancePage() {
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
 	const isOnboarding = useSetupOnboardingMode()
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [rows, setRows] = useState<OpeningBalanceRow[]>(() => buildInitialRows())
+	const [rows, setRows] = useState<OpeningBalanceRow[]>([])
 	const [savedAt, setSavedAt] = useState<string | null>(null)
 	const [finishError, setFinishError] = useState<string | null>(null)
 	const [isSaving, setIsSaving] = useState(false)
 	const [isFinishing, setIsFinishing] = useState(false)
+
+	const [accounts, setAccounts] = useState<OpeningBalanceRow[]>([])
+	const [loading, setLoading] = useState(true)
+	const [draft, setDraft] = useState<OpeningBalanceRow | null>(null)
+	const [editing, setEditing] = useState(false)
+	const [modalError, setModalError] = useState<string | null>(null)
+	useEffect(() => {
+		if (isPending || !session?.user?.id) return
+		let cancelled = false
+		fetch("/api/accounting/opening-trial-balance")
+			.then(async response => {
+				const data = await response.json()
+				if (!response.ok)
+					throw new Error(data.error?.message || data.message || "Unable to load opening balances.")
+				if (!cancelled) {
+					setAccounts(data.accounts)
+					setRows(data.rows)
+					setSavedAt(data.savedAt ? new Date(data.savedAt).toLocaleString("en-PH") : null)
+				}
+			})
+			.catch(error => {
+				if (!cancelled) setFinishError(error.message)
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false)
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [isPending, session?.user?.id])
+	function openAdd() {
+		setEditing(false)
+		setModalError(null)
+		const account = accounts.find(
+			account => !rows.some(row => row.accountCode === account.accountCode)
+		)
+		setDraft(
+			account
+				? { ...account, debit: "0.00", credit: "0.00", notes: "" }
+				: {
+						id: "",
+						accountCode: "",
+						accountName: "",
+						normalBalance: "",
+						debit: "0.00",
+						credit: "0.00",
+						notes: "",
+					}
+		)
+	}
+	async function saveDraft() {
+		if (isSaving) return
+		if (!draft?.accountCode) {
+			setModalError("Select an account from your company chart of accounts.")
+			return
+		}
+		const debit = Number(draft.debit),
+			credit = Number(draft.credit)
+		if (
+			!Number.isFinite(debit) ||
+			!Number.isFinite(credit) ||
+			debit < 0 ||
+			credit < 0 ||
+			(debit > 0 && credit > 0) ||
+			debit + credit <= 0
+		) {
+			setModalError("Enter a positive amount on either debit or credit, not both.")
+			return
+		}
+		const nextRows = [
+			...rows.filter(row => row.accountCode !== draft.accountCode),
+			{ ...draft, debit: debit.toFixed(2), credit: credit.toFixed(2) },
+		]
+		setIsSaving(true)
+		try {
+			await saveOpeningBalances(nextRows, true)
+			setRows(nextRows)
+			setFinishError(null)
+			setDraft(null)
+		} catch (error) {
+			setModalError(error instanceof Error ? error.message : "Unable to save balance.")
+		} finally {
+			setIsSaving(false)
+		}
+	}
 
 	const totals = useMemo(() => {
 		const debit = rows.reduce((total, row) => total + parseMoney(row.debit), 0)
@@ -98,42 +166,40 @@ export default function OpeningTrialBalancePage() {
 			]
 		: []
 
-	function updateRow(
-		id: string,
-		key: keyof Pick<OpeningBalanceRow, "debit" | "credit" | "notes">,
-		value: string
-	) {
-		setRows(currentRows => currentRows.map(row => (row.id === id ? { ...row, [key]: value } : row)))
-		setSavedAt(null)
-		setFinishError(null)
-	}
-
-	async function saveOpeningBalances() {
-		if (Math.abs(totals.variance) >= 0.01) {
+	async function saveOpeningBalances(nextRows = rows, draftOnly = false) {
+		if (!draftOnly && Math.abs(totals.variance) >= 0.01) {
 			throw new Error("Opening debit and credit totals must be balanced.")
 		}
 
 		const response = await fetch("/api/accounting/opening-trial-balance", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ rows }),
+			body: JSON.stringify({ rows: nextRows, draft: draftOnly }),
 		})
-		const payload = (await response.json().catch(() => null)) as { message?: string } | null
+		const payload = (await response.json().catch(() => null)) as {
+			message?: string
+			error?: { message?: string }
+		} | null
 
 		if (!response.ok) {
-			throw new Error(payload?.message ?? "Unable to save opening balances.")
+			throw new Error(
+				payload?.error?.message ?? payload?.message ?? "Unable to save opening balances."
+			)
 		}
 
 		setSavedAt(new Date().toLocaleString("en-PH"))
 	}
 
-	async function handleSave() {
+	async function removeBalance(code: string) {
+		if (isSaving) return
 		setIsSaving(true)
 		setFinishError(null)
+		const nextRows = rows.filter(row => row.accountCode !== code)
 		try {
-			await saveOpeningBalances()
+			await saveOpeningBalances(nextRows, true)
+			setRows(nextRows)
 		} catch (error) {
-			setFinishError(error instanceof Error ? error.message : "Unable to save opening balances.")
+			setFinishError(error instanceof Error ? error.message : "Unable to remove balance.")
 		} finally {
 			setIsSaving(false)
 		}
@@ -150,12 +216,16 @@ export default function OpeningTrialBalancePage() {
 			})
 			const payload = (await response.json().catch(() => null)) as {
 				message?: string
+				error?: { message?: string; details?: { missing?: string[] } }
 				missing?: string[]
 				redirectTo?: string
 			} | null
 			if (!response.ok) {
-				const missing = payload?.missing?.length ? ` Missing: ${payload.missing.join(", ")}.` : ""
-				setFinishError(`${payload?.message ?? "Unable to finish setup."}${missing}`)
+				const missingItems = payload?.error?.details?.missing ?? payload?.missing ?? []
+				const missing = missingItems.length ? ` Missing: ${missingItems.join(", ")}.` : ""
+				setFinishError(
+					`${payload?.error?.message ?? payload?.message ?? "Unable to finish setup."}${missing}`
+				)
 				return
 			}
 			router.push((payload?.redirectTo ?? "/dashboard") as never)
@@ -171,14 +241,14 @@ export default function OpeningTrialBalancePage() {
 
 	if (!accountingModule) return null
 
-	if (isPending) {
+	if (isPending || loading) {
 		return (
 			<PsmsModulePage
 				title={accountingModule.title}
 				description={accountingModule.description}
 				breadcrumbs={breadcrumbs}
 			>
-				<ModuleLoadingSkeleton />
+				<SetupLoadingSkeleton variant="table" />
 			</PsmsModulePage>
 		)
 	}
@@ -200,27 +270,6 @@ export default function OpeningTrialBalancePage() {
 	const openingBalanceBody = (
 		<>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Opening Debits</div>
-						<div className="mt-1 text-lg font-semibold">{formatCurrency(totals.debit)}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Opening Credits</div>
-						<div className="mt-1 text-lg font-semibold">{formatCurrency(totals.credit)}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Variance</div>
-						<div className="mt-1 text-lg font-semibold">{formatCurrency(totals.variance)}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Status</div>
-						<div className="mt-1 text-lg font-semibold">
-							{savedAt ? "Saved" : Math.abs(totals.variance) < 0.01 ? "Ready" : "Needs review"}
-						</div>
-					</div>
-				</div>
-
 				<div className="bg-background rounded-lg border">
 					<div className="flex flex-col gap-3 border-b p-4 md:flex-row md:items-center md:justify-between">
 						<div>
@@ -231,16 +280,12 @@ export default function OpeningTrialBalancePage() {
 							</p>
 						</div>
 						<div className="flex items-center gap-2">
+							<Button onClick={openAdd} disabled={isSaving || isFinishing || !accounts.length}>
+								Add Opening Balance
+							</Button>
 							{savedAt ? (
 								<span className="text-muted-foreground text-xs">Saved {savedAt}</span>
 							) : null}
-							<Button
-								type="button"
-								onClick={handleSave}
-								disabled={isSaving || isFinishing || Math.abs(totals.variance) >= 0.01}
-							>
-								{isSaving ? "Saving..." : "Save Opening Balances"}
-							</Button>
 						</div>
 					</div>
 					<div className="overflow-x-auto">
@@ -252,6 +297,7 @@ export default function OpeningTrialBalancePage() {
 									<th className="px-3 py-2 font-semibold">Debit</th>
 									<th className="px-3 py-2 font-semibold">Credit</th>
 									<th className="px-3 py-2 font-semibold">Notes</th>
+									<th className="px-3 py-2 font-semibold">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -262,35 +308,69 @@ export default function OpeningTrialBalancePage() {
 											<div className="text-muted-foreground text-xs">{row.accountName}</div>
 										</td>
 										<td className="px-3 py-3 align-top">{row.normalBalance || "-"}</td>
-										<td className="px-3 py-3 align-top">
-											<Input
-												value={row.debit}
-												onChange={event => updateRow(row.id, "debit", event.target.value)}
-												inputMode="decimal"
-											/>
-										</td>
-										<td className="px-3 py-3 align-top">
-											<Input
-												value={row.credit}
-												onChange={event => updateRow(row.id, "credit", event.target.value)}
-												inputMode="decimal"
-											/>
-										</td>
-										<td className="px-3 py-3 align-top">
-											<Input
-												value={row.notes}
-												onChange={event => updateRow(row.id, "notes", event.target.value)}
-											/>
+										<td className="px-3 py-3 align-top">{formatCurrency(row.debit)}</td>
+										<td className="px-3 py-3 align-top">{formatCurrency(row.credit)}</td>
+										<td className="px-3 py-3 align-top">{row.notes || "—"}</td>
+										<td className="px-3 py-3">
+											<div className="flex gap-2">
+												<Button
+													variant="outline"
+													onClick={() => {
+														setEditing(true)
+														setModalError(null)
+														setDraft({ ...row })
+													}}
+												>
+													Edit
+												</Button>
+												<Button
+													variant="outline"
+													disabled={isSaving || isFinishing}
+													onClick={() => removeBalance(row.accountCode)}
+												>
+													Remove
+												</Button>
+											</div>
 										</td>
 									</tr>
 								))}
+								{!rows.length ? (
+									<tr>
+										<td colSpan={6} className="text-muted-foreground p-8 text-center">
+											No opening balances yet. Add balances for your company accounts.
+										</td>
+									</tr>
+								) : null}
 							</tbody>
+							<tfoot className="bg-muted/40 border-t">
+								<tr>
+									<th colSpan={2} className="p-3 text-left">
+										Totals
+									</th>
+									<td className="p-3 font-semibold">{formatCurrency(totals.debit)}</td>
+									<td className="p-3 font-semibold">{formatCurrency(totals.credit)}</td>
+									<td colSpan={2} className="p-3">
+										Difference: {formatCurrency(totals.variance)}
+									</td>
+								</tr>
+							</tfoot>
 						</table>
 					</div>
 				</div>
 				{finishError ? (
 					<div className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">
 						{finishError}
+						<div className="mt-2 flex gap-3">
+							<a className="underline" href="/accounting/company-profile">
+								Review Company Profile
+							</a>
+							<a className="underline" href="/accounting/chart-of-accounts">
+								Review Accounts
+							</a>
+							<a className="underline" href="/accounting/tax-configuration">
+								Review Tax Codes
+							</a>
+						</div>
 					</div>
 				) : null}
 				{isOnboarding ? (
@@ -313,6 +393,84 @@ export default function OpeningTrialBalancePage() {
 					</footer>
 				) : null}
 			</div>
+			<Dialog open={draft !== null} onOpenChange={open => !open && !isSaving && setDraft(null)}>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>{editing ? "Edit Opening Balance" : "Add Opening Balance"}</DialogTitle>
+						<DialogDescription>
+							Select a company account and enter its beginning balance. Save the complete balanced
+							table before finishing setup.
+						</DialogDescription>
+					</DialogHeader>
+					{draft ? (
+						<div className="space-y-4">
+							<div>
+								<Label htmlFor="opening-account">Account</Label>
+								<select
+									id="opening-account"
+									className="bg-background mt-1 w-full rounded-lg border p-2"
+									value={draft.accountCode}
+									disabled={editing}
+									onChange={event => {
+										const account = accounts.find(a => a.accountCode === event.target.value)
+										if (account)
+											setDraft({ ...draft, ...account, debit: "0.00", credit: "0.00", notes: "" })
+									}}
+								>
+									<option value="">Select account</option>
+									{accounts
+										.filter(
+											a =>
+												a.accountCode === draft.accountCode ||
+												!rows.some(r => r.accountCode === a.accountCode)
+										)
+										.map(a => (
+											<option key={a.accountCode} value={a.accountCode}>
+												{a.accountCode} — {a.accountName} ({a.normalBalance})
+											</option>
+										))}
+								</select>
+							</div>
+							<div className="grid grid-cols-2 gap-4">
+								{(["debit", "credit"] as const).map(key => (
+									<div key={key}>
+										<Label htmlFor={`opening-${key}`}>{key === "debit" ? "Debit" : "Credit"}</Label>
+										<Input
+											id={`opening-${key}`}
+											type="number"
+											min="0"
+											step="0.01"
+											value={draft[key]}
+											onChange={event => setDraft({ ...draft, [key]: event.target.value })}
+										/>
+									</div>
+								))}
+							</div>
+							<div>
+								<Label htmlFor="opening-notes">Notes</Label>
+								<Input
+									id="opening-notes"
+									value={draft.notes}
+									onChange={event => setDraft({ ...draft, notes: event.target.value })}
+								/>
+							</div>
+							{modalError ? (
+								<p role="alert" className="text-destructive">
+									{modalError}
+								</p>
+							) : null}
+						</div>
+					) : null}
+					<DialogFooter>
+						<Button variant="outline" disabled={isSaving} onClick={() => setDraft(null)}>
+							Cancel
+						</Button>
+						<Button disabled={isSaving} onClick={saveDraft}>
+							{isSaving ? "Saving…" : editing ? "Save Changes" : "Add Balance"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</>
 	)
 

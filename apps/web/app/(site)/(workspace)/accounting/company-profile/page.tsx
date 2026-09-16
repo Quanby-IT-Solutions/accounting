@@ -48,15 +48,15 @@ const records: SetupRecord[] = [
 		vatTaxpayerClassification: "small",
 		taxRelief: "no",
 		taxReliefDetails: "",
-	softwareName: "QAcctg POS + Accounting",
-	softwareVersion: "1.0.0",
-	posSupplierName: "Quanby IT Solutions, Inc.",
-	posSupplierTin: "009-761-445-000",
-	posSupplierAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
-	posSupplierAccreditationNo: "ACC-POS-2026-QBY-0001",
-	posSupplierAccreditationIssuedAt: "2026-01-01",
-	posSupplierAccreditationValidUntil: "2031-01-01",
-	complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
+		softwareName: "QAcctg POS + Accounting",
+		softwareVersion: "1.0.0",
+		posSupplierName: "Quanby IT Solutions, Inc.",
+		posSupplierTin: "009-761-445-000",
+		posSupplierAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+		posSupplierAccreditationNo: "ACC-POS-2026-QBY-0001",
+		posSupplierAccreditationIssuedAt: "2026-01-01",
+		posSupplierAccreditationValidUntil: "2031-01-01",
+		complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
 		issuingScope: "Goods and Services",
 		invoiceStrategy: "single_mixed",
 		dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
@@ -141,9 +141,26 @@ const CHRISMA_ONBOARDING_DRAFT: Partial<SetupRecord> = {
 }
 
 function onboardingDraftForEmail(email: string | undefined | null) {
-	return email?.toLowerCase() === "chrisma@quanbyit.com"
-		? CHRISMA_ONBOARDING_DRAFT
-		: DEFAULT_ONBOARDING_DRAFT
+	const normalized = email?.trim().toLowerCase()
+	if (normalized === "chrisma@quanbyit.com") return CHRISMA_ONBOARDING_DRAFT
+	if (normalized === "setup@quanbyit.com") return DEFAULT_ONBOARDING_DRAFT
+	// Only explicitly named demos receive fictional taxpayer details.
+	const blank = Object.fromEntries(Object.keys(DEFAULT_ONBOARDING_DRAFT).map(key => [key, ""]))
+	return {
+		...blank,
+		status: "Active",
+		branchCode: "00000",
+		profileAccentColor: "#204888",
+		registeredEmail: email ?? "",
+		businessTaxRegime: "Unconfigured",
+		taxRelief: "no",
+		softwareName: "QAcctg POS + Accounting",
+		softwareVersion: "1.0.0",
+		issuingScope: "Goods and Services",
+		invoiceStrategy: "single_mixed",
+		defaultGoodsInvoiceTitle: "Invoice",
+		defaultServicesInvoiceTitle: "Invoice",
+	}
 }
 
 async function loadCompanyProfile(): Promise<SetupRecord[]> {
@@ -204,14 +221,21 @@ function formatTin(value: unknown) {
 
 function deriveBirDraft(draft: SetupRecord): SetupRecord {
 	const scope = normalizeIssuingScope(String(draft.issuingScope ?? "Goods and Services"))
-	const title = expectedInvoiceTitle(scope)
 	return {
 		...draft,
+		logoAlt: `${draft.tradeName || draft.legalName || "Company"} logo`,
+		posSupplierAccreditationIssuedAt: String(draft.posSupplierAccreditationIssuedAt ?? "").slice(
+			0,
+			10
+		),
+		posSupplierAccreditationValidUntil: String(
+			draft.posSupplierAccreditationValidUntil ?? ""
+		).slice(0, 10),
 		tin: formatTin(draft.tin),
 		issuingScope: issuingScopeLabel(scope),
 		invoiceStrategy: "single_mixed",
-		defaultGoodsInvoiceTitle: title,
-		defaultServicesInvoiceTitle: title,
+		defaultGoodsInvoiceTitle: "Sales Invoice",
+		defaultServicesInvoiceTitle: "Service Invoice",
 	}
 }
 
@@ -286,10 +310,8 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 				"Goods use Sales Invoice, services use Service Invoice, and combined goods/services use Invoice.",
 			met: Boolean(
 				active &&
-				(!goodsTitleRequired(scope) ||
-					active.defaultGoodsInvoiceTitle === expectedInvoiceTitle(scope)) &&
-				(!servicesTitleRequired(scope) ||
-					active.defaultServicesInvoiceTitle === expectedInvoiceTitle(scope))
+				(!goodsTitleRequired(scope) || active.defaultGoodsInvoiceTitle === "Sales Invoice") &&
+				(!servicesTitleRequired(scope) || active.defaultServicesInvoiceTitle === "Service Invoice")
 			),
 		},
 	]
@@ -326,8 +348,7 @@ export default function CompanyProfilePage() {
 			fields={[
 				{ key: "legalName", label: "Registered Name", required: true },
 				{ key: "tradeName", label: "Trade Name", required: true },
-				{ key: "logoUrl", label: "Company Logo URL", placeholder: "/quanby.png" },
-				{ key: "logoAlt", label: "Logo Alt Text", placeholder: "Company logo" },
+				{ key: "logoUrl", label: "Company Logo", type: "image" },
 				{
 					key: "profileAccentColor",
 					label: "Profile Accent Color",
@@ -360,12 +381,14 @@ export default function CompanyProfilePage() {
 				{
 					key: "defaultGoodsInvoiceTitle",
 					label: "Default Goods Invoice Title",
-					placeholder: "Sales Invoice or Invoice",
+					readOnly: true,
+					placeholder: "Sales Invoice",
 				},
 				{
 					key: "defaultServicesInvoiceTitle",
 					label: "Default Services Invoice Title",
-					placeholder: "Service Invoice or Invoice",
+					readOnly: true,
+					placeholder: "Service Invoice",
 				},
 				{ key: "businessAddress", label: "Registered Address", type: "textarea", required: true },
 				{ key: "zipCode", label: "ZIP Code", required: true, placeholder: "1605" },
@@ -453,7 +476,6 @@ export default function CompanyProfilePage() {
 						"legalName",
 						"tradeName",
 						"logoUrl",
-						"logoAlt",
 						"profileAccentColor",
 						"tin",
 						"branchCode",
@@ -567,13 +589,13 @@ export default function CompanyProfilePage() {
 				const expectedTitle = expectedInvoiceTitle(scope)
 				if (
 					goodsTitleRequired(scope) &&
-					String(draft.defaultGoodsInvoiceTitle ?? "").trim() !== expectedTitle
+					String(draft.defaultGoodsInvoiceTitle ?? "").trim() !== "Sales Invoice"
 				) {
 					return `${expectedTitle} is required for the selected BIR issuing scope.`
 				}
 				if (
 					servicesTitleRequired(scope) &&
-					String(draft.defaultServicesInvoiceTitle ?? "").trim() !== expectedTitle
+					String(draft.defaultServicesInvoiceTitle ?? "").trim() !== "Service Invoice"
 				) {
 					return `${expectedTitle} is required for the selected BIR issuing scope.`
 				}

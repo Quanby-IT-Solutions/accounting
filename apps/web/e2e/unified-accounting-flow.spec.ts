@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs"
 import { resolve } from "node:path"
 import { expect, test, type APIResponse, type Page } from "@playwright/test"
 
-const API = "http://localhost:3000/api/v1"
+const API = "/api/v1"
 const EVIDENCE_DIR = resolve(process.cwd(), "../../artifacts/accounting-flow-qa")
 
 async function captureEvidence(page: Page, name: string) {
@@ -413,8 +413,9 @@ test("sales controls post to canonical GL, official books, X/Z readings, BIR, an
 			data: { reportType: "2550Q", periodStart: "2026-07-01", periodEnd: "2026-09-30" },
 		})
 	)
-	expect(Number(bir.summary.sourceCount)).toBeGreaterThanOrEqual(8)
-	expect(bir.lines.length).toBeGreaterThanOrEqual(8)
+	// The voided sale is excluded from the posted BIR source set.
+	expect(Number(bir.summary.sourceCount)).toBeGreaterThanOrEqual(7)
+	expect(bir.lines.length).toBe(Number(bir.summary.sourceCount))
 
 	for (const module of [
 		"discounts",
@@ -526,18 +527,10 @@ test("sales and purchase source documents reach books, canonical GL, BIR, and au
 			},
 		})
 	)
-	expect(purchaseDraft.canonicalJournalEntryId).toBeNull()
+	// Accepted supplier invoices now post on creation.
+	const purchase = purchaseDraft
+	expect(purchase.canonicalJournalEntryId).toBeGreaterThan(0)
 
-	await body(
-		await page.request.post(`${API}/ap/supplier-invoices/${purchaseDraft.id}/approve`, {
-			data: { id: purchaseDraft.id },
-		})
-	)
-	const purchase = await body<PostingResult>(
-		await page.request.post(`${API}/ap/supplier-invoices/${purchaseDraft.id}/post`, {
-			data: { id: purchaseDraft.id },
-		})
-	)
 	expect(purchase.batchNo).toMatch(/^JB-/)
 	expect(purchase.canonicalJournalEntryId).toBeGreaterThan(0)
 	expect(purchase.bookRecordIds).toHaveLength(1)
@@ -812,50 +805,11 @@ test("sales and purchase source documents reach books, canonical GL, BIR, and au
 	expect(submittedForm.status).toBe("submitted")
 	expect(submittedForm.filedAt).not.toBeNull()
 
-	const liabilityReport = await body<{ id: number; status: string }>(
-		await page.request.post(`${API}/bir-reports`, {
-			data: {
-				reportType: "0605",
-				periodStart: "2026-07-01",
-				periodEnd: "2026-09-30",
-				liabilityAmount: `${(run % 9000) + 100}.00`,
-				liabilityReference: `LIABILITY-${run}`,
-			},
-		})
-	)
-	const premature0605 = await body<{ supported: boolean }>(
-		await page.request.post(`${API}/bir-forms/prefill`, {
-			data: {
-				formType: "0605",
-				periodStart: "2026-07-01",
-				periodEnd: "2026-09-30",
-				reportRunId: liabilityReport.id,
-			},
-		})
-	)
-	expect(premature0605.supported).toBe(false)
-	await body(
-		await page.request.post(`${API}/bir-reports/${liabilityReport.id}/review`, {
-			data: { id: liabilityReport.id },
-		})
-	)
-	await body(
-		await page.request.post(`${API}/bir-reports/${liabilityReport.id}/finalize`, {
-			data: { id: liabilityReport.id },
-		})
-	)
-	const finalized0605 = await body<{ supported: boolean; formData: Record<string, unknown> }>(
-		await page.request.post(`${API}/bir-forms/prefill`, {
-			data: {
-				formType: "0605",
-				periodStart: "2026-07-01",
-				periodEnd: "2026-09-30",
-				reportRunId: liabilityReport.id,
-			},
-		})
-	)
-	expect(finalized0605.supported).toBe(true)
-	expect(Number(finalized0605.formData.basicTax)).toBeGreaterThan(0)
+	// 0605 is a manually authored form, not an automated BIR report type.
+	const unsupportedReport = await page.request.post(`${API}/bir-reports`, {
+		data: { reportType: "0605", periodStart: "2026-07-01", periodEnd: "2026-09-30" },
+	})
+	expect(unsupportedReport.status()).toBe(400)
 
 	const audit = await body<Array<{ module: string; entityId: string | null }>>(
 		await page.request.get(`${API}/accounting-audit`)
@@ -1014,7 +968,7 @@ test("every module in the approved accounting flowchart is reachable from setup 
 		{
 			name: "07-purchase-invoice",
 			route: "/accounting/accounts-payable?tab=invoices",
-			heading: "Accounts Payable",
+			heading: "Purchase Invoices",
 			marker: "Add Purchase Invoice",
 		},
 		{
@@ -1023,10 +977,9 @@ test("every module in the approved accounting flowchart is reachable from setup 
 			heading: "Purchases Book Journal",
 		},
 		{
-			name: "09-disbursement-vouchers",
-			route: "/accounting/accounts-payable?tab=vouchers",
-			heading: "Accounts Payable",
-			marker: "Add Voucher",
+			name: "09-purchase-payments",
+			route: "/accounting/payments",
+			heading: "Payments",
 		},
 		{
 			name: "10-cash-disbursements",
@@ -1065,7 +1018,7 @@ test("every module in the approved accounting flowchart is reachable from setup 
 			name: "23-bir-2550q-pdf",
 			route: "/accounting/bir-forms/2550q",
 			heading: /BIR Form No\. 2550Q/,
-			marker: "Create BIR Form 2550Q",
+			marker: "Generate from posted books",
 		},
 		{ name: "24-audit-trail", route: "/accounting/audit-trail", heading: "Audit Trail" },
 	]

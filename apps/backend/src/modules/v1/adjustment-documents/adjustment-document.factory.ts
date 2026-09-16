@@ -16,8 +16,8 @@ type AdjustmentDocumentType = "cancelled_sale" | "void" | "sales_return" | "refu
 
 export type PostedAdjustmentDocumentInput = {
 	companyId: string
-	branchId: number
-	terminalId: number
+	branchId: number | null
+	terminalId: number | null
 	sourceModule: "void-transactions" | "refund-transactions" | "sales-returns"
 	sourceRecordId: number
 	documentType: AdjustmentDocumentType
@@ -71,7 +71,7 @@ export async function createPostedAdjustmentDocument(
 				address: branches.address,
 			})
 			.from(branches)
-			.where(eq(branches.id, input.branchId))
+			.where(eq(branches.id, input.branchId ?? -1))
 			.then((rows: any[]) => rows[0] ?? null),
 		tx
 			.select({
@@ -80,7 +80,7 @@ export async function createPostedAdjustmentDocument(
 				min: posTerminals.machineIdentificationNo,
 			})
 			.from(posTerminals)
-			.where(eq(posTerminals.id, input.terminalId))
+			.where(eq(posTerminals.id, input.terminalId ?? -1))
 			.then((rows: any[]) => rows[0] ?? null),
 		tx
 			.select({

@@ -5,13 +5,14 @@ import { S3Module } from "@/modules/s3/s3.module"
 import { AccountingEngineModule } from "@/modules/v1/accounting-engine/accounting-engine.module"
 import { PaymentsModule } from "@/modules/v1/payments/payments.module"
 
+import { InvoicePdfController } from "./invoice-pdf.controller"
 import { QlegalServiceInvoicesService } from "./qlegal-service-invoices.service"
 import { SalesInvoiceOfficialReceiptController } from "./sales-invoice-official-receipt.controller"
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
 @Module({
 	imports: [QlegalAccessModule, AccountingEngineModule, PaymentsModule, S3Module],
-	controllers: [SalesInvoiceOfficialReceiptController],
+	controllers: [SalesInvoiceOfficialReceiptController, InvoicePdfController],
 	providers: [SalesInvoiceOfficialReceiptService, QlegalServiceInvoicesService],
 	exports: [SalesInvoiceOfficialReceiptService],
 })

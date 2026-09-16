@@ -590,7 +590,7 @@ export class VoidTransactionsService {
 		return { companyId: actor.companyId, branchId: actor.branchId ?? null }
 	}
 
-	private async assertCompany(companyId: string, branchId: number, actorId: string) {
+	private async assertCompany(companyId: string, branchId: number | null, actorId: string) {
 		const workspace = await this.resolveUserWorkspace(actorId)
 		if (
 			workspace.companyId !== companyId ||

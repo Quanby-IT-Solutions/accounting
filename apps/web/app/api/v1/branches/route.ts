@@ -1,4 +1,4 @@
-import { type NextRequest, NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -14,7 +14,9 @@ function rows<T extends QueryRow>(result: unknown): T[] {
 	return []
 }
 
-async function getSessionFromRequest(request: NextRequest): Promise<{ user: { id: string } } | null> {
+async function getSessionFromRequest(
+	request: NextRequest
+): Promise<{ user: { id: string } } | null> {
 	try {
 		const cookie = request.headers.get("cookie") ?? ""
 		const res = await fetch(`${getAuthUrl()}/get-session`, {
@@ -33,9 +35,7 @@ async function getSessionFromRequest(request: NextRequest): Promise<{ user: { id
 async function getCompanyId(db: ReturnType<typeof createDBClient>, userId: string) {
 	return (
 		rows<{ id: string }>(
-			await db.execute(
-				sql`SELECT company_id AS id FROM users WHERE id = ${userId} LIMIT 1`
-			)
+			await db.execute(sql`SELECT company_id AS id FROM users WHERE id = ${userId} LIMIT 1`)
 		)[0]?.id ?? null
 	)
 }
@@ -48,16 +48,15 @@ const STATUS_FROM_DB: Record<string, string> = {
 }
 
 const STATUS_TO_DB: Record<string, string> = {
-	Active: "active",
-	Draft: "draft",
+	"Active": "active",
+	"Draft": "draft",
 	"For Review": "for_review",
-	Archived: "archived",
+	"Archived": "archived",
 }
 
 export async function GET(request: NextRequest) {
 	const session = await getSessionFromRequest(request)
-	if (!session)
-		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
+	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
 		const db = createDBClient()
@@ -122,17 +121,19 @@ export async function GET(request: NextRequest) {
 		return NextResponse.json({ records })
 	} catch (error) {
 		console.error("[branches GET]", error)
-		return NextResponse.json({
-			records: [],
-			message: "Branches could not be loaded from the database.",
-		})
+		return NextResponse.json(
+			{
+				records: [],
+				message: "Branches could not be loaded from the database.",
+			},
+			{ status: 500 }
+		)
 	}
 }
 
 export async function POST(request: NextRequest) {
 	const session = await getSessionFromRequest(request)
-	if (!session)
-		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
+	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
 		const db = createDBClient()
@@ -143,6 +144,12 @@ export async function POST(request: NextRequest) {
 		const body = (await request.json()) as Record<string, unknown>
 		const id = body.id as string | undefined
 		const mode = body.mode as string | undefined
+		if (mode === "edit" && (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) {
+			return NextResponse.json(
+				{ message: "A valid record ID is required for editing." },
+				{ status: 400 }
+			)
+		}
 		const now = new Date()
 		const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
 		const isHeadOffice = String(body.isHeadOffice ?? "No").toLowerCase() === "yes"
@@ -158,10 +165,7 @@ export async function POST(request: NextRequest) {
 			`)
 		)[0]
 		if (existingCode) {
-			return NextResponse.json(
-				{ message: "Branch code must be unique." },
-				{ status: 409 }
-			)
+			return NextResponse.json({ message: "Branch code must be unique." }, { status: 409 })
 		}
 
 		if (isHeadOffice && status === "active") {
@@ -184,7 +188,7 @@ export async function POST(request: NextRequest) {
 		}
 
 		if (mode === "edit" && id) {
-			await db.execute(sql`
+			const updated = await db.execute(sql`
 				UPDATE branches
 				SET
 					code             = ${String(body.code ?? "")},
@@ -201,7 +205,11 @@ export async function POST(request: NextRequest) {
 					status           = ${status}::branch_status,
 					updated_at       = ${now}
 				WHERE id = ${Number(id)} AND company_id = ${companyId}
+				RETURNING id
 			`)
+			if (rows(updated).length === 0) {
+				return NextResponse.json({ message: "Record not found in your company." }, { status: 404 })
+			}
 		} else {
 			await db.execute(sql`
 				INSERT INTO branches (
@@ -234,14 +242,8 @@ export async function POST(request: NextRequest) {
 	} catch (error) {
 		const msg = error instanceof Error ? error.message : ""
 		if (msg.includes("duplicate key") || msg.includes("unique constraint")) {
-			return NextResponse.json(
-				{ message: "Branch code must be unique." },
-				{ status: 409 }
-			)
+			return NextResponse.json({ message: "Branch code must be unique." }, { status: 409 })
 		}
-		return NextResponse.json(
-			{ message: msg || "Unable to save branch." },
-			{ status: 500 }
-		)
+		return NextResponse.json({ message: msg || "Unable to save branch." }, { status: 500 })
 	}
 }

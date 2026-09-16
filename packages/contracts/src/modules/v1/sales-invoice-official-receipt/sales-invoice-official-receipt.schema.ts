@@ -88,10 +88,11 @@ export const SalesPaymentSchema = z.object({
 })
 
 export const SalesInvoiceSchema = z.object({
+	postingError: z.string().optional(),
 	id: z.number().int().positive(),
 	companyId: z.string(),
-	branchId: z.number().int().positive(),
-	terminalId: z.number().int().positive(),
+	branchId: z.number().int().positive().nullable(),
+	terminalId: z.number().int().positive().nullable(),
 	customerId: z.number().int().positive().nullable(),
 	cashierId: z.string().nullable(),
 	receiptNo: z.string(),
@@ -155,8 +156,8 @@ export const RecordSalesInvoicePrintSchema = SalesInvoiceIdSchema.extend({
 
 export const CreateSalesInvoiceSchema = z.object({
 	companyId: z.string().min(1),
-	branchId: z.number().int().positive(),
-	terminalId: z.number().int().positive(),
+	branchId: z.number().int().positive().optional(),
+	terminalId: z.number().int().positive().optional(),
 	customerId: z.number().int().positive(),
 	cashierId: z.string().optional(),
 	transactionDate: DateStringSchema,
@@ -179,8 +180,8 @@ export const CreateSalesInvoiceSchema = z.object({
 export const UpdateSalesInvoiceSchema = z.object({
 	id: z.number().int().positive(),
 	companyId: z.string().min(1),
-	branchId: z.number().int().positive(),
-	terminalId: z.number().int().positive(),
+	branchId: z.number().int().positive().optional(),
+	terminalId: z.number().int().positive().optional(),
 	customerId: z.number().int().positive(),
 	cashierId: z.string().optional(),
 	transactionDate: DateStringSchema,

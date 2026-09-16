@@ -491,6 +491,8 @@ export const companies = createTable("companies", t => ({
 	defaultServicesInvoiceTitle: t.text("default_services_invoice_title"),
 	status: companyStatusEnum("status").notNull().default("draft"),
 	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+	accountsInitializedAt: t.timestamp("accounts_initialized_at", { mode: "date" }).defaultNow(),
+	taxCodesInitializedAt: t.timestamp("tax_codes_initialized_at", { mode: "date" }).defaultNow(),
 	setupCompletedAt: t.timestamp("setup_completed_at", { mode: "date" }),
 	setupCompletedById: t
 		.text("setup_completed_by_id")
@@ -838,11 +840,9 @@ export const salesInvoices = createTable(
 			.references(() => companies.id, { onDelete: "restrict" }),
 		branchId: t
 			.integer("branch_id")
-			.notNull()
 			.references(() => branches.id, { onDelete: "restrict" }),
 		terminalId: t
 			.integer("terminal_id")
-			.notNull()
 			.references(() => posTerminals.id, { onDelete: "restrict" }),
 		customerId: t.integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
 		cashierId: t.text("cashier_id").references(() => users.id, { onDelete: "set null" }),

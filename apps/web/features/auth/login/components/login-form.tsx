@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import {
 	ArrowRight01Icon,
@@ -13,7 +13,6 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useForm } from "@tanstack/react-form"
-import { toast } from "sonner"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -26,10 +25,7 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
-import { authClient } from "@/services/better-auth/auth-client"
-import { getReadableErrorMessage } from "@/services/tanstack-query/mutation-toast"
 import { PasswordInput } from "@/features/auth/components/password-input"
-import { GoogleIcon } from "@/features/auth/components/social-icons"
 
 import { useLoginMutation } from "../api/login.hooks"
 import { LoginSchema } from "../api/login.schema"
@@ -61,6 +57,8 @@ const DEMO_ACCOUNTS = [
 
 export function LoginForm({ className, ...props }: React.ComponentProps<"div">) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
+	const [isReady, setIsReady] = useState(false)
+	useEffect(() => setIsReady(true), [])
 	const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
 	const [demoAccountsOpen, setDemoAccountsOpen] = useState(false)
 	const [isCheckingProfile, setIsCheckingProfile] = useState(false)
@@ -73,19 +71,6 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 		} catch {
 			setIsCheckingProfile(false)
 		}
-	}
-
-	async function handleGoogleClick() {
-		const loadingId = toast.loading("Redirecting to Google sign in...")
-		try {
-			await authClient.signIn.social({ provider: "google" })
-		} catch (socialError) {
-			toast.error(getReadableErrorMessage(socialError, "Google sign in failed."), {
-				id: loadingId,
-			})
-			return
-		}
-		toast.success("Opening Google sign in...", { id: loadingId })
 	}
 
 	const form = useForm({
@@ -123,20 +108,20 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 				}}
 			>
 				<div className="mb-8">
-					<div className="mb-5 inline-flex items-center gap-2 text-[10px] font-bold tracking-[0.2em] text-[var(--auth-badge-foreground)] uppercase">
+					<div className="mb-5 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--auth-badge-foreground)]">
 						<span className="size-1.5 rounded-full bg-[var(--auth-badge-dot)]" />
 						Welcome back
 					</div>
-					<h2 className="text-[clamp(2rem,3vw,2.5rem)] leading-[1.05] font-semibold tracking-[-0.05em] text-[var(--auth-foreground)]">
+					<h1 className="text-[clamp(2rem,3vw,2.5rem)] font-semibold leading-[1.05] tracking-[-0.05em] text-[var(--auth-foreground)]">
 						Sign in to <span className="text-[var(--auth-title-accent)]">QAcctg</span>
-					</h2>
+					</h1>
 					<p className="mt-3 text-[15px] leading-6 text-[var(--auth-muted)]">
 						Access your journals, reports, and accounting workspace.
 					</p>
 				</div>
 
 				<div className="mb-7 grid grid-cols-2 border-b border-[var(--auth-tab-border)] text-sm font-medium">
-					<span className="relative px-4 py-3 text-center text-[var(--auth-foreground)] after:absolute after:right-0 after:-bottom-px after:left-0 after:h-0.5 after:bg-[var(--auth-title-accent)]">
+					<span className="relative px-4 py-3 text-center text-[var(--auth-foreground)] after:absolute after:-bottom-px after:left-0 after:right-0 after:h-0.5 after:bg-[var(--auth-title-accent)]">
 						Sign in
 					</span>
 					<Link
@@ -149,7 +134,10 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 
 				<FieldGroup className="w-full space-y-5">
 					{isError ? (
-						<div className="rounded-lg border border-[var(--auth-error-border)]/40 bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]">
+						<div
+							role="alert"
+							className="border-[var(--auth-error-border)]/40 rounded-lg border bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]"
+						>
 							{error instanceof Error ? error.message : "An unexpected error occurred"}
 						</div>
 					) : null}
@@ -169,7 +157,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 									<div className="relative">
 										<HugeiconsIcon
 											icon={Mail01Icon}
-											className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
+											className="pointer-events-none absolute left-4 top-1/2 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
 											strokeWidth={2}
 										/>
 										<Input
@@ -183,8 +171,8 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 											placeholder="you@company.com"
 											autoComplete="email"
 											required
-											disabled={isPending}
-											className="h-13 rounded-[10px] border-[var(--auth-border)] bg-white pr-4 pl-11 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] focus-visible:ring-[var(--auth-focus)]/15 dark:bg-white dark:disabled:bg-[var(--auth-surface-muted)]"
+											disabled={!isReady || isPending}
+											className="h-13 focus-visible:ring-[var(--auth-focus)]/15 rounded-[10px] border-[var(--auth-border)] bg-white pl-11 pr-4 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] dark:bg-white dark:disabled:bg-[var(--auth-surface-muted)]"
 										/>
 									</div>
 									{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
@@ -210,7 +198,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 											type="button"
 											variant="link"
 											onClick={() => setForgotPasswordOpen(true)}
-											className="h-auto p-0 text-xs font-medium text-[var(--auth-primary-soft)] normal-case hover:text-[var(--auth-foreground)]"
+											className="h-auto p-0 text-xs font-medium normal-case text-[var(--auth-primary-soft)] hover:text-[var(--auth-foreground)]"
 										>
 											Forgot password?
 										</Button>
@@ -218,7 +206,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 									<div className="relative">
 										<HugeiconsIcon
 											icon={LockIcon}
-											className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
+											className="pointer-events-none absolute left-4 top-1/2 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
 											strokeWidth={2}
 										/>
 										<PasswordInput
@@ -230,9 +218,9 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 											aria-invalid={isInvalid}
 											required
 											autoComplete="current-password"
-											disabled={isPending}
+											disabled={!isReady || isPending}
 											placeholder="Enter your password"
-											className="h-13 rounded-[10px] border-[var(--auth-border)] bg-white pr-10 pl-11 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] focus-visible:ring-[var(--auth-focus)]/15 dark:bg-white dark:disabled:bg-[var(--auth-surface-muted)]"
+											className="h-13 focus-visible:ring-[var(--auth-focus)]/15 rounded-[10px] border-[var(--auth-border)] bg-white pl-11 pr-10 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] dark:bg-white dark:disabled:bg-[var(--auth-surface-muted)]"
 										/>
 									</div>
 									{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
@@ -244,7 +232,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 					<Field>
 						<Button
 							type="submit"
-							disabled={isPending || isCheckingProfile}
+							disabled={!isReady || isPending || isCheckingProfile}
 							aria-busy={isPending || isCheckingProfile}
 							size="lg"
 							className="text-primary-foreground h-13 w-full rounded-[10px] bg-[var(--auth-primary)] text-sm font-bold shadow-[var(--auth-primary-shadow)] transition-transform hover:translate-y-[-1px] hover:cursor-pointer hover:bg-[var(--auth-primary-hover)]"
@@ -252,31 +240,12 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 							{isPending ? "Signing in..." : "Sign in with email"}
 						</Button>
 
-						<div className="flex items-center gap-3 py-1">
-							<div className="h-px flex-1 bg-[var(--auth-border)]" />
-							<span className="text-[10px] font-bold tracking-[0.18em] text-[var(--auth-soft)] uppercase">
-								or
-							</span>
-							<div className="h-px flex-1 bg-[var(--auth-border)]" />
-						</div>
-
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => void handleGoogleClick()}
-							disabled={isPending}
-							className="h-12 w-full rounded-[10px] border-[var(--auth-border)] bg-white text-sm font-medium text-[var(--auth-google-foreground)] shadow-none hover:border-[var(--auth-hover-border)] hover:bg-[var(--auth-hover-surface)] dark:border-[var(--auth-border)] dark:bg-white dark:hover:bg-[var(--auth-hover-surface)]"
-						>
-							<GoogleIcon />
-							Continue with Google
-						</Button>
-
 						<Button
 							type="button"
 							variant="outline"
 							aria-label="Open demo accounts"
 							onClick={() => setDemoAccountsOpen(true)}
-							disabled={isPending}
+							disabled={!isReady || isPending}
 							className="group h-auto min-h-[76px] w-full justify-between rounded-[10px] border-[var(--auth-demo-border)] bg-[var(--auth-demo-background)] px-4 py-3 text-left text-[var(--auth-demo-foreground)] shadow-none hover:border-[var(--auth-hover-border)] hover:bg-[var(--auth-demo-hover)] dark:border-[var(--auth-demo-border)] dark:bg-[var(--auth-demo-background)] dark:hover:bg-[var(--auth-demo-hover)]"
 						>
 							<span className="flex min-w-0 items-center gap-3">
@@ -306,9 +275,9 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 								strokeWidth={2}
 							/>
 							<span>
-								Your data is encrypted and protected.
+								Your accounting workspace, in one place.
 								<br />
-								We never share your information.
+								Sign in securely with your email and password.
 							</span>
 						</div>
 					</Field>
@@ -317,7 +286,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 
 			<Dialog open={demoAccountsOpen} onOpenChange={setDemoAccountsOpen}>
 				<DialogContent className="w-[min(540px,calc(100vw-2rem))] !max-w-none overflow-hidden rounded-2xl border border-[var(--auth-border)] bg-[var(--auth-surface)] p-0 text-[var(--auth-foreground)] shadow-[var(--auth-dialog-shadow)]">
-					<DialogHeader className="border-b border-[var(--auth-border-subtle)] px-6 pt-6 pr-14 pb-5">
+					<DialogHeader className="border-b border-[var(--auth-border-subtle)] px-6 pb-5 pr-14 pt-6">
 						<div className="mb-2 grid size-10 place-items-center rounded-xl bg-[var(--auth-demo-background)] text-[var(--auth-primary)]">
 							<HugeiconsIcon icon={Building03Icon} className="size-5" strokeWidth={2} />
 						</div>
@@ -335,7 +304,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 								key={account.email}
 								type="button"
 								variant="outline"
-								disabled={isPending || isCheckingProfile}
+								disabled={!isReady || isPending || isCheckingProfile}
 								onClick={() => void quickLogin(account.email)}
 								className="group h-auto min-h-[86px] w-full justify-between rounded-xl border-[var(--auth-border)] bg-white px-4 py-3 text-left shadow-none hover:border-[var(--auth-hover-border)] hover:bg-[var(--auth-hover-surface)] dark:border-[var(--auth-border)] dark:bg-white dark:hover:bg-[var(--auth-hover-surface)]"
 							>
@@ -348,11 +317,11 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 											<span className="text-sm font-semibold text-[var(--auth-foreground)]">
 												{account.label}
 											</span>
-											<span className="rounded-md bg-[var(--auth-surface-subtle)] px-2 py-0.5 text-[9px] font-semibold tracking-[0.08em] text-[var(--auth-muted)] uppercase">
+											<span className="rounded-md bg-[var(--auth-surface-subtle)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--auth-muted)]">
 												{account.role}
 											</span>
 										</span>
-										<span className="mt-1 block max-w-[340px] text-[11px] leading-5 font-normal whitespace-normal text-[var(--auth-muted)]">
+										<span className="mt-1 block max-w-[340px] whitespace-normal text-[11px] font-normal leading-5 text-[var(--auth-muted)]">
 											{account.description}
 										</span>
 									</span>
@@ -391,9 +360,9 @@ function CheckingProfileOverlay() {
 		<div className="fixed inset-0 z-50 grid place-items-center bg-[var(--auth-overlay)] px-6 text-[var(--auth-foreground)] backdrop-blur-md">
 			<div className="flex w-full max-w-[320px] flex-col items-center text-center">
 				<div className="relative grid size-24 place-items-center">
-					<div className="absolute inset-0 rounded-full border-2 border-[var(--auth-primary)]/20" />
-					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-t-[var(--auth-primary-hover)] border-r-[var(--auth-success)]" />
-					<div className="absolute inset-5 animate-pulse rounded-full bg-[var(--auth-primary)]/15" />
+					<div className="border-[var(--auth-primary)]/20 absolute inset-0 rounded-full border-2" />
+					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-r-[var(--auth-success)] border-t-[var(--auth-primary-hover)]" />
+					<div className="bg-[var(--auth-primary)]/15 absolute inset-5 animate-pulse rounded-full" />
 					<div className="size-9 rounded-full bg-[var(--auth-primary)] shadow-[var(--auth-spinner-shadow)]" />
 				</div>
 				<div className="mt-5 space-y-2">

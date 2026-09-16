@@ -43,7 +43,9 @@
 		"migrate": "pnpm build && drizzle-kit migrate",
 		"seed": "tsx src/seed.ts",
 		"drop": "tsx src/drop.ts",
-		"fresh": "pnpm drop && pnpm push && pnpm seed"
+		"fresh": "pnpm drop && pnpm push && pnpm seed",
+		"seed:empty": "tsx src/seed-empty-accounts.ts",
+		"test": "pnpm build && node --test test/*.test.mjs"
 	},
 	"dependencies": {
 		"drizzle-orm": "catalog:",

@@ -629,7 +629,7 @@ export class PaymentsService {
 		tx: any,
 		input: {
 			companyId: string
-			branchId: number
+			branchId: number | null
 			customerId: number | null
 			invoiceId: number
 			paymentId: number
@@ -775,7 +775,7 @@ export class PaymentsService {
 		tx: any,
 		input: {
 			companyId: string
-			branchId: number
+			branchId: number | null
 			userId: string | null
 			action: "create" | "void"
 			entityId: string

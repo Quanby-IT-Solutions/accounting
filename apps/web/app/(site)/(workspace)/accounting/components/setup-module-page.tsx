@@ -35,13 +35,14 @@ import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
-import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
 	ModulePagination,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
 
+import { CompanyLogoUpload } from "./company-logo-upload"
+import { SetupLoadingSkeleton } from "./setup-loading-skeleton"
 import { useSetupOnboardingMode } from "./setup-onboarding-context"
 
 export type SetupRecord = {
@@ -66,7 +67,7 @@ export type SetupTab = {
 export type SetupFormField = {
 	key: string
 	label: string
-	type?: "text" | "textarea" | "select" | "number" | "date"
+	type?: "text" | "textarea" | "select" | "number" | "date" | "image"
 	required?: boolean
 	readOnly?: boolean
 	options?: readonly string[]
@@ -93,6 +94,7 @@ export type SetupPreviewSection = {
 }
 
 export type SetupModulePageProps = {
+	embeddedCreate?: { onClose: () => void }
 	title: string
 	shortTitle: string
 	description: string
@@ -353,6 +355,7 @@ function MetricIcon({ index }: { index: number }) {
 }
 
 export function SetupModulePage({
+	embeddedCreate,
 	title,
 	shortTitle,
 	description,
@@ -391,13 +394,16 @@ export function SetupModulePage({
 	const signOutMutation = useSignOutMutation()
 	const draftDefaults = isOnboarding ? (onboardingDefaultDraft ?? defaultDraft) : defaultDraft
 	const [hasMounted, setHasMounted] = useState(false)
+	const [recordsLoading, setRecordsLoading] = useState(Boolean(initialLoad))
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [rows, setRows] = useState<SetupRecord[]>(() => (initialLoad ? [] : records))
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<(typeof DEFAULT_STATUSES)[number]>("All")
 	const [activeTab, setActiveTab] = useState(tabs[0]?.value ?? "All")
 	const [page, setPage] = useState(1)
-	const [dialogMode, setDialogMode] = useState<"create" | "edit" | "view" | null>(null)
+	const [dialogMode, setDialogMode] = useState<"create" | "edit" | "view" | null>(
+		embeddedCreate ? "create" : null
+	)
 	const [selectedRecord, setSelectedRecord] = useState<SetupRecord | null>(null)
 	const [pendingRowAction, setPendingRowAction] = useState<{
 		type: "archive" | "restore"
@@ -411,6 +417,7 @@ export function SetupModulePage({
 	const [rowActionError, setRowActionError] = useState<string | null>(null)
 	const [isCompletingSetup, setIsCompletingSetup] = useState(false)
 	const [isSaving, setIsSaving] = useState(false)
+	const [isUploadingImage, setIsUploadingImage] = useState(false)
 	const [isRowActionSaving, setIsRowActionSaving] = useState(false)
 
 	const breadcrumbs = [
@@ -437,8 +444,6 @@ export function SetupModulePage({
 	const metricCards = metrics(rows)
 	const requirementItems = typeof requirements === "function" ? requirements(rows) : requirements
 	const completedRequirements = requirementItems.filter(requirement => requirement.met).length
-	const isCurrentStepComplete =
-		requirementItems.length > 0 && completedRequirements === requirementItems.length
 	const activeStepIndex = Math.max(
 		0,
 		SETUP_FLOW_STEPS.findIndex(
@@ -465,16 +470,57 @@ export function SetupModulePage({
 
 	useEffect(() => {
 		if (!initialLoad) return
-		initialLoad()
+		;(async () => {
+			if (isOnboarding && showOnboardingRecords && setupStep) {
+				const response = await fetch("/api/v1/setup/initialize-records", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ module: setupStep }),
+				})
+				if (!response.ok)
+					throw new Error("Unable to load setup records. Save Company Profile first.")
+			}
+			return initialLoad()
+		})()
 			.then(loaded => {
-				// New setup workspaces do not have persisted rows yet. When a module
-				// supplies approved onboarding records, show that complete starter set
-				// immediately; Save and Continue persists the same system defaults.
-				setRows(isOnboarding && showOnboardingRecords && loaded.length === 0 ? records : loaded)
+				// Render only records returned for the authenticated company.
+				setRows(loaded)
+				if (isOnboarding && profileLayout && loaded[0]) {
+					setSelectedRecord(loaded[0])
+					setDraft(deriveDraft ? deriveDraft({ ...loaded[0] }) : { ...loaded[0] })
+				}
 			})
-			.catch(() => {})
+			.catch(error =>
+				setFormError(error instanceof Error ? error.message : "Unable to load records.")
+			)
+			.finally(() => setRecordsLoading(false))
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])
+
+	async function deleteOnboardingRecord(record: SetupRecord) {
+		setIsRowActionSaving(true)
+		setFormError(null)
+		try {
+			const response = await fetch(`/api/v1/setup/records/${setupStep}/${record.id}`, {
+				method: "DELETE",
+			})
+			const payload = await response.json().catch(() => null)
+			if (!response.ok)
+				throw new Error(payload?.error?.message || payload?.message || "Unable to delete record.")
+			setRows(current => current.filter(row => row.id !== record.id))
+			const codeKey = setupStep === "accounts" ? "accountCode" : "code"
+			// A matching unsaved draft would otherwise recreate this row on Continue.
+			if (
+				selectedRecord?.id === record.id ||
+				String(draft[codeKey] ?? "").trim() === String(record[codeKey] ?? "").trim()
+			)
+				resetDraft()
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Unable to delete record.")
+		} finally {
+			setIsRowActionSaving(false)
+		}
+	}
 
 	function resetDraft() {
 		setDraft(
@@ -502,12 +548,19 @@ export function SetupModulePage({
 			return
 		}
 		resetDraft()
+		if (showOnboardingRecords)
+			setDraft(current => ({ ...current, accountCode: "", accountName: "", code: "", name: "" }))
 		setDialogMode("create")
 	}
 
 	function openEdit(record: SetupRecord) {
 		setSelectedRecord(record)
-		setDraft(deriveDraft ? deriveDraft({ ...record }) : { ...record })
+		const normalized = {
+			...record,
+			effectiveFrom: String(record.effectiveFrom ?? "").slice(0, 10),
+			effectiveTo: String(record.effectiveTo ?? "").slice(0, 10),
+		}
+		setDraft(deriveDraft ? deriveDraft(normalized) : normalized)
 		setFormError(null)
 		setDialogMode("edit")
 	}
@@ -601,10 +654,22 @@ export function SetupModulePage({
 			skipEmptyDraftIfComplete?: boolean
 		} = {}
 	) {
+		if (isRowActionSaving) return false
+		if (isUploadingImage) {
+			setFormError("Please wait for the logo upload to finish.")
+			return false
+		}
 		const closeDialog = options.closeDialog ?? true
-		if (options.skipEmptyDraftIfComplete && isCurrentStepComplete && !draftHasInput(draft)) {
-			setFormError(null)
-			return true
+		if (options.skipEmptyDraftIfComplete && !selectedRecord && !draftHasInput(draft)) {
+			setIsCompletingSetup(true)
+			try {
+				return await persistSetupStep({} as SetupRecord)
+			} catch {
+				setFormError("Unable to save setup step. Please try again.")
+				return false
+			} finally {
+				setIsCompletingSetup(false)
+			}
 		}
 
 		const nextDraft = deriveDraft ? deriveDraft(draft) : draft
@@ -622,6 +687,18 @@ export function SetupModulePage({
 		if (dialogMode !== "edit" && !selectedRecord && !canCreateRecord) {
 			setFormError(maxRecordsMessage)
 			return false
+		}
+
+		if ((isOnboarding || showOnboardingRecords) && setupStep) {
+			setIsCompletingSetup(true)
+			try {
+				if (!(await persistSetupStep(nextDraft))) return false
+			} catch {
+				setFormError("Unable to save setup step. Please try again.")
+				return false
+			} finally {
+				setIsCompletingSetup(false)
+			}
 		}
 
 		if (onSave && !isOnboarding) {
@@ -643,7 +720,10 @@ export function SetupModulePage({
 					.then(loaded => setRows(loaded))
 					.catch(() => {})
 			} else {
-				if (dialogMode === "edit" && selectedRecord) {
+				if (
+					(dialogMode === "edit" || (isOnboarding && (profileLayout || showOnboardingRecords))) &&
+					selectedRecord
+				) {
 					setRows(current =>
 						current.map(row =>
 							row.id === selectedRecord.id
@@ -670,7 +750,10 @@ export function SetupModulePage({
 				}
 			}
 		} else {
-			if (dialogMode === "edit" && selectedRecord) {
+			if (
+				(dialogMode === "edit" || (isOnboarding && (profileLayout || showOnboardingRecords))) &&
+				selectedRecord
+			) {
 				setRows(current =>
 					current.map(row =>
 						row.id === selectedRecord.id
@@ -699,6 +782,7 @@ export function SetupModulePage({
 		}
 
 		if (closeDialog) {
+			embeddedCreate?.onClose()
 			setDialogMode(null)
 			resetDraft()
 		} else if (options.resetAfterSave) {
@@ -717,22 +801,33 @@ export function SetupModulePage({
 	async function persistSetupStep(draftOverride?: SetupRecord) {
 		if (!setupStep) return true
 
-		const response = await fetch("/api/v1/setup/save-step", {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				step: setupStep,
-				draft: draftOverride ?? (deriveDraft ? deriveDraft(draft) : draft),
-			}),
-		})
+		const editing = showOnboardingRecords && selectedRecord
+		const response = await fetch(
+			editing
+				? `/api/v1/setup/records/${setupStep}/${selectedRecord.id}`
+				: "/api/v1/setup/save-step",
+			{
+				method: editing ? "PATCH" : "POST",
+				headers: {
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify(
+					editing
+						? (draftOverride ?? draft)
+						: {
+								step: setupStep,
+								draft: draftOverride ?? (deriveDraft ? deriveDraft(draft) : draft),
+							}
+				),
+			}
+		)
 		const payload = (await response.json().catch(() => null)) as {
 			message?: string
+			error?: { message?: string }
 		} | null
 
 		if (!response.ok) {
-			setFormError(payload?.message ?? "Unable to save setup step.")
+			setFormError(payload?.error?.message ?? payload?.message ?? "Unable to save setup step.")
 			return false
 		}
 
@@ -741,32 +836,31 @@ export function SetupModulePage({
 		return true
 	}
 
-	async function addOnboardingRecord() {
-		const draftToPersist = deriveDraft ? deriveDraft(draft) : draft
-		const didSave = await saveDraft({
-			closeDialog: false,
-			resetAfterSave: true,
-		})
-		if (!didSave) return
+	function closeRecordDialog() {
+		if (isSaving || isCompletingSetup) return
+		embeddedCreate?.onClose()
+		setDialogMode(null)
+		resetDraft()
+	}
 
-		setIsCompletingSetup(true)
-		try {
-			await persistSetupStep(draftToPersist)
-		} finally {
-			setIsCompletingSetup(false)
+	async function saveRecordDialog() {
+		if (await saveDraft()) {
+			if (initialLoad) {
+				try {
+					setRows(await initialLoad())
+				} catch {
+					setFormError("Saved successfully, but the table could not refresh. Please reload.")
+				}
+			}
 		}
 	}
 
 	async function continueOnboarding() {
-		const draftToPersist = deriveDraft ? deriveDraft(draft) : draft
 		const didSave = await saveDraft({ closeDialog: false, skipEmptyDraftIfComplete: true })
 		if (!didSave) return
 
 		setIsCompletingSetup(true)
 		try {
-			const didPersist = await persistSetupStep(draftToPersist)
-			if (!didPersist) return
-
 			if (nextStep) {
 				router.push(nextStep.href as never)
 				return
@@ -799,10 +893,22 @@ export function SetupModulePage({
 		}
 	}
 
-	if (!hasMounted || isPending) {
+	if (!hasMounted || isPending || recordsLoading) {
+		if (embeddedCreate)
+			return (
+				<Dialog open onOpenChange={open => !open && embeddedCreate.onClose()}>
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>Loading item form</DialogTitle>
+							<DialogDescription>Loading your company’s catalog and accounts…</DialogDescription>
+						</DialogHeader>
+						<div className="bg-muted h-64 animate-pulse rounded-lg" />
+					</DialogContent>
+				</Dialog>
+			)
 		return (
 			<PsmsModulePage title={title} description={description} breadcrumbs={breadcrumbs}>
-				<ModuleLoadingSkeleton />
+				<SetupLoadingSkeleton variant={profileLayout ? "profile" : "table"} />
 			</PsmsModulePage>
 		)
 	}
@@ -826,6 +932,161 @@ export function SetupModulePage({
 			</PsmsModulePage>
 		)
 	}
+
+	const recordDialog = (
+		<Dialog open={dialogMode !== null} onOpenChange={open => !open && closeRecordDialog()}>
+			<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+				<DialogHeader>
+					<DialogTitle>
+						{dialogMode === "view"
+							? `View ${shortTitle}`
+							: dialogMode === "edit"
+								? `Edit ${shortTitle}`
+								: `Add ${shortTitle}`}
+					</DialogTitle>
+					<DialogDescription>
+						{dialogMode === "view"
+							? selectedRecord?.referenceNo
+							: (formDescription ?? "Required setup fields are marked by the form labels.")}
+					</DialogDescription>
+				</DialogHeader>
+
+				{dialogMode === "view" && selectedRecord ? (
+					<div className="grid gap-4">
+						{previewSections.map(section => (
+							<div key={section.title} className="rounded-lg border p-4">
+								<h3 className="font-semibold">{section.title}</h3>
+								<div className="mt-3 grid gap-3 sm:grid-cols-2">
+									{section.fields
+										.filter(
+											fieldKey => fieldByKey.get(fieldKey)?.visibleWhen?.(selectedRecord) ?? true
+										)
+										.map(fieldKey => {
+											const field = fields.find(item => item.key === fieldKey)
+											return (
+												<div key={fieldKey}>
+													<div className="text-muted-foreground text-xs font-medium">
+														{field?.label ?? fieldKey}
+													</div>
+													<div className="mt-1 text-sm font-medium">
+														{selectedRecord[fieldKey] || "-"}
+													</div>
+												</div>
+											)
+										})}
+								</div>
+							</div>
+						))}
+					</div>
+				) : (
+					<div className="grid gap-4 sm:grid-cols-2">
+						{fields
+							.filter(field => field.visibleWhen?.(draft) ?? true)
+							.map(field => (
+								<div
+									key={field.key}
+									className={field.type === "textarea" ? "sm:col-span-2" : undefined}
+								>
+									<Label htmlFor={`${shortTitle}-${field.key}`}>
+										{field.label}
+										{field.required ? <span className="text-destructive"> *</span> : null}
+									</Label>
+									{field.type === "image" ? (
+										<CompanyLogoUpload
+											id={`${shortTitle}-${field.key}`}
+											value={draft[field.key] ?? ""}
+											name={draft.tradeName || draft.legalName || "Company"}
+											disabled={isSaving || isCompletingSetup}
+											onChange={url => updateDraftValue(field.key, url)}
+											onBusyChange={setIsUploadingImage}
+										/>
+									) : field.type === "textarea" ? (
+										<Textarea
+											id={`${shortTitle}-${field.key}`}
+											value={draft[field.key] ?? ""}
+											placeholder={field.placeholder}
+											onChange={event => updateDraftValue(field.key, event.target.value)}
+											className="mt-1"
+										/>
+									) : field.type === "select" ? (
+										<select
+											id={`${shortTitle}-${field.key}`}
+											value={draft[field.key] ?? ""}
+											onChange={event => updateDraftValue(field.key, event.target.value)}
+											className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
+										>
+											<option value="">Select {field.label}</option>
+											{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
+												<option key={option} value={option}>
+													{option}
+												</option>
+											))}
+										</select>
+									) : (
+										<Input
+											id={`${shortTitle}-${field.key}`}
+											type={
+												field.type === "number" ? "number" : field.type === "date" ? "date" : "text"
+											}
+											value={draft[field.key] ?? ""}
+											readOnly={field.readOnly}
+											disabled={field.readOnly}
+											placeholder={field.placeholder}
+											onChange={event => updateDraftValue(field.key, event.target.value)}
+											className="mt-1"
+										/>
+									)}
+								</div>
+							))}
+						{setupStep !== "company" && !embeddedCreate ? (
+							<div>
+								<Label htmlFor={`${shortTitle}-status`}>Status</Label>
+								<select
+									id={`${shortTitle}-status`}
+									value={draft.status}
+									onChange={event => updateDraftValue("status", event.target.value)}
+									className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
+								>
+									{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (
+										<option key={status} value={status}>
+											{status}
+										</option>
+									))}
+								</select>
+							</div>
+						) : null}
+					</div>
+				)}
+
+				{formError ? (
+					<div className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">
+						{formError}
+					</div>
+				) : null}
+
+				<DialogFooter>
+					<Button type="button" variant="outline" onClick={closeRecordDialog}>
+						{dialogMode === "view" ? "Close" : "Cancel"}
+					</Button>
+					{dialogMode !== "view" ? (
+						<Button
+							type="button"
+							onClick={saveRecordDialog}
+							disabled={isSaving || isCompletingSetup || isUploadingImage}
+						>
+							{isSaving || isCompletingSetup
+								? "Saving…"
+								: dialogMode === "edit"
+									? "Save Changes"
+									: `Add ${shortTitle}`}
+						</Button>
+					) : null}
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	)
+
+	if (embeddedCreate) return recordDialog
 
 	if (isOnboarding) {
 		return (
@@ -927,83 +1188,104 @@ export function SetupModulePage({
 							</div>
 						</div>
 
-						<div className="p-5 md:p-7">
-							<div className="grid gap-4 sm:grid-cols-2">
-								{fields
-									.filter(field => field.visibleWhen?.(draft) ?? true)
-									.map(field => (
-										<div
-											key={field.key}
-											className={field.type === "textarea" ? "sm:col-span-2" : undefined}
-										>
-											<Label
-												htmlFor={`onboarding-${shortTitle}-${field.key}`}
-												className="text-slate-800"
+						{!showOnboardingRecords ? (
+							<div className="p-5 md:p-7">
+								<div className="grid gap-4 sm:grid-cols-2">
+									{fields
+										.filter(field => field.visibleWhen?.(draft) ?? true)
+										.map(field => (
+											<div
+												key={field.key}
+												className={field.type === "textarea" ? "sm:col-span-2" : undefined}
 											>
-												{field.label}
-												{field.required ? <span className="text-destructive"> *</span> : null}
-											</Label>
-											{field.type === "textarea" ? (
-												<Textarea
-													id={`onboarding-${shortTitle}-${field.key}`}
-													value={draft[field.key] ?? ""}
-													readOnly={field.readOnly}
-													disabled={field.readOnly}
-													placeholder={field.placeholder}
-													onChange={event => updateDraftValue(field.key, event.target.value)}
-													className="bg-background! text-foreground! mt-1 min-h-20 rounded-2xl border-slate-200 placeholder:text-slate-400"
-												/>
-											) : field.type === "select" ? (
-												<select
-													id={`onboarding-${shortTitle}-${field.key}`}
-													value={draft[field.key] ?? ""}
-													onChange={event => updateDraftValue(field.key, event.target.value)}
-													className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
+												<Label
+													htmlFor={`onboarding-${shortTitle}-${field.key}`}
+													className="text-slate-800"
 												>
-													<option value="">Select {field.label}</option>
-													{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
-														<option key={option} value={option}>
-															{option}
-														</option>
-													))}
-												</select>
-											) : (
-												<Input
-													id={`onboarding-${shortTitle}-${field.key}`}
-													type={
-														field.type === "number"
-															? "number"
-															: field.type === "date"
-																? "date"
-																: "text"
-													}
-													value={draft[field.key] ?? ""}
-													placeholder={field.placeholder}
-													onChange={event => updateDraftValue(field.key, event.target.value)}
-													className="bg-background! text-foreground! mt-1 h-10 rounded-2xl border-slate-200 placeholder:text-slate-400"
-												/>
-											)}
-										</div>
-									))}
-								<div>
-									<Label htmlFor={`onboarding-${shortTitle}-status`} className="text-slate-800">
-										Status
-									</Label>
-									<select
-										id={`onboarding-${shortTitle}-status`}
-										value={draft.status}
-										onChange={event => updateDraftValue("status", event.target.value)}
-										className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
-									>
-										{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (
-											<option key={status} value={status}>
-												{status}
-											</option>
+													{field.label}
+													{field.required ? <span className="text-destructive"> *</span> : null}
+												</Label>
+												{field.type === "image" ? (
+													<CompanyLogoUpload
+														id={`onboarding-${shortTitle}-${field.key}`}
+														value={draft[field.key] ?? ""}
+														name={draft.tradeName || draft.legalName || "Company"}
+														disabled={isSaving || isCompletingSetup}
+														onChange={url => updateDraftValue(field.key, url)}
+														onBusyChange={setIsUploadingImage}
+													/>
+												) : field.type === "textarea" ? (
+													<Textarea
+														id={`onboarding-${shortTitle}-${field.key}`}
+														value={draft[field.key] ?? ""}
+														readOnly={field.readOnly}
+														disabled={field.readOnly}
+														placeholder={field.placeholder}
+														onChange={event => updateDraftValue(field.key, event.target.value)}
+														className="bg-background! text-foreground! mt-1 min-h-20 rounded-2xl border-slate-200 placeholder:text-slate-400"
+													/>
+												) : field.type === "select" ? (
+													<select
+														id={`onboarding-${shortTitle}-${field.key}`}
+														value={draft[field.key] ?? ""}
+														onChange={event => updateDraftValue(field.key, event.target.value)}
+														className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
+													>
+														<option value="">Select {field.label}</option>
+														{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
+															<option key={option} value={option}>
+																{option}
+															</option>
+														))}
+													</select>
+												) : (
+													<Input
+														id={`onboarding-${shortTitle}-${field.key}`}
+														readOnly={
+															field.readOnly ||
+															Boolean(
+																selectedRecord &&
+																setupStep === "accounts" &&
+																["postingUse", "taxMapping", "requiredUse"].includes(field.key)
+															)
+														}
+														type={
+															field.type === "number"
+																? "number"
+																: field.type === "date"
+																	? "date"
+																	: "text"
+														}
+														value={draft[field.key] ?? ""}
+														placeholder={field.placeholder}
+														onChange={event => updateDraftValue(field.key, event.target.value)}
+														className="bg-background! text-foreground! mt-1 h-10 rounded-2xl border-slate-200 placeholder:text-slate-400"
+													/>
+												)}
+											</div>
 										))}
-									</select>
+									{setupStep !== "company" && !embeddedCreate ? (
+										<div>
+											<Label htmlFor={`onboarding-${shortTitle}-status`} className="text-slate-800">
+												Status
+											</Label>
+											<select
+												id={`onboarding-${shortTitle}-status`}
+												value={draft.status}
+												onChange={event => updateDraftValue("status", event.target.value)}
+												className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
+											>
+												{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (
+													<option key={status} value={status}>
+														{status}
+													</option>
+												))}
+											</select>
+										</div>
+									) : null}
 								</div>
 							</div>
-						</div>
+						) : null}
 
 						{showOnboardingRecords ? (
 							<div className="border-t border-slate-200 px-5 py-5 md:px-7">
@@ -1020,13 +1302,13 @@ export function SetupModulePage({
 										type="button"
 										variant="outline"
 										disabled={!canCreateRecord || isCompletingSetup}
-										onClick={addOnboardingRecord}
+										onClick={openCreate}
 									>
-										{isCompletingSetup ? "Saving..." : `Add ${shortTitle}`}
+										{`Add ${shortTitle}`}
 									</Button>
 								</div>
 
-								<div className="mt-4 max-h-80 overflow-auto rounded-2xl border border-slate-200">
+								<div className="mt-4 max-h-[60vh] overflow-auto rounded-2xl border border-slate-200">
 									<table className="w-full min-w-230 text-sm">
 										<thead className="bg-muted text-left text-slate-700">
 											<tr>
@@ -1037,6 +1319,7 @@ export function SetupModulePage({
 													</th>
 												))}
 												<th className="px-3 py-2 font-semibold">Status</th>
+												<th className="px-3 py-2 font-semibold">Actions</th>
 											</tr>
 										</thead>
 										<tbody className="bg-background text-foreground">
@@ -1062,12 +1345,35 @@ export function SetupModulePage({
 															{row.status}
 														</span>
 													</td>
+													<td className="px-3 py-3 align-top">
+														<Button
+															type="button"
+															variant="outline"
+															size="sm"
+															className="mr-2 mb-1"
+															disabled={isRowActionSaving || isCompletingSetup}
+															aria-label={`Edit ${row.accountCode || row.code || row.referenceNo}`}
+															onClick={() => openEdit(row)}
+														>
+															Edit
+														</Button>
+														<Button
+															type="button"
+															variant="outline"
+															size="sm"
+															disabled={isRowActionSaving || isCompletingSetup}
+															onClick={() => deleteOnboardingRecord(row)}
+															aria-label={`Delete ${row.accountCode || row.code || row.referenceNo}`}
+														>
+															Delete
+														</Button>
+													</td>
 												</tr>
 											))}
 											{rows.length === 0 ? (
 												<tr>
 													<td
-														colSpan={columns.length + 2}
+														colSpan={columns.length + 3}
 														className="px-3 py-8 text-center text-slate-500"
 													>
 														No records yet.
@@ -1090,7 +1396,7 @@ export function SetupModulePage({
 							<Button
 								type="button"
 								variant="outline"
-								disabled={!previousStep || isCompletingSetup}
+								disabled={!previousStep || isCompletingSetup || isUploadingImage}
 								onClick={() => previousStep && router.push(previousStep.href as never)}
 							>
 								<HugeiconsIcon icon={ArrowLeft01Icon} className="size-4" />
@@ -1102,7 +1408,7 @@ export function SetupModulePage({
 							<Button
 								type="button"
 								size="lg"
-								disabled={isCompletingSetup}
+								disabled={isCompletingSetup || isUploadingImage || isRowActionSaving}
 								onClick={continueOnboarding}
 							>
 								{isCompletingSetup
@@ -1117,6 +1423,7 @@ export function SetupModulePage({
 						</footer>
 					</section>
 				</div>
+				{recordDialog}
 			</main>
 		)
 	}
@@ -1178,11 +1485,13 @@ export function SetupModulePage({
 											<h2 className="text-foreground text-2xl font-semibold tracking-normal">
 												{profileRecord.legalName}
 											</h2>
-											<span
-												className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(profileRecord.status)}`}
-											>
-												{profileRecord.status}
-											</span>
+											{setupStep !== "company" && !embeddedCreate ? (
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(profileRecord.status)}`}
+												>
+													{profileRecord.status}
+												</span>
+											) : null}
 										</div>
 										<div className="text-muted-foreground mt-1 text-sm">
 											{profileRecord.tradeName} · {profileRecord.businessStyle}
@@ -1478,141 +1787,7 @@ export function SetupModulePage({
 				) : null}
 			</div>
 
-			<Dialog open={dialogMode !== null} onOpenChange={open => !open && setDialogMode(null)}>
-				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-					<DialogHeader>
-						<DialogTitle>
-							{dialogMode === "view"
-								? `View ${shortTitle}`
-								: dialogMode === "edit"
-									? `Edit ${shortTitle}`
-									: `Add ${shortTitle}`}
-						</DialogTitle>
-						<DialogDescription>
-							{dialogMode === "view"
-								? selectedRecord?.referenceNo
-								: (formDescription ?? "Required setup fields are marked by the form labels.")}
-						</DialogDescription>
-					</DialogHeader>
-
-					{dialogMode === "view" && selectedRecord ? (
-						<div className="grid gap-4">
-							{previewSections.map(section => (
-								<div key={section.title} className="rounded-lg border p-4">
-									<h3 className="font-semibold">{section.title}</h3>
-									<div className="mt-3 grid gap-3 sm:grid-cols-2">
-										{section.fields
-											.filter(
-												fieldKey => fieldByKey.get(fieldKey)?.visibleWhen?.(selectedRecord) ?? true
-											)
-											.map(fieldKey => {
-												const field = fields.find(item => item.key === fieldKey)
-												return (
-													<div key={fieldKey}>
-														<div className="text-muted-foreground text-xs font-medium">
-															{field?.label ?? fieldKey}
-														</div>
-														<div className="mt-1 text-sm font-medium">
-															{selectedRecord[fieldKey] || "-"}
-														</div>
-													</div>
-												)
-											})}
-									</div>
-								</div>
-							))}
-						</div>
-					) : (
-						<div className="grid gap-4 sm:grid-cols-2">
-							{fields
-								.filter(field => field.visibleWhen?.(draft) ?? true)
-								.map(field => (
-									<div
-										key={field.key}
-										className={field.type === "textarea" ? "sm:col-span-2" : undefined}
-									>
-										<Label htmlFor={`${shortTitle}-${field.key}`}>
-											{field.label}
-											{field.required ? <span className="text-destructive"> *</span> : null}
-										</Label>
-										{field.type === "textarea" ? (
-											<Textarea
-												id={`${shortTitle}-${field.key}`}
-												value={draft[field.key] ?? ""}
-												placeholder={field.placeholder}
-												onChange={event => updateDraftValue(field.key, event.target.value)}
-												className="mt-1"
-											/>
-										) : field.type === "select" ? (
-											<select
-												id={`${shortTitle}-${field.key}`}
-												value={draft[field.key] ?? ""}
-												onChange={event => updateDraftValue(field.key, event.target.value)}
-												className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
-											>
-												<option value="">Select {field.label}</option>
-												{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
-													<option key={option} value={option}>
-														{option}
-													</option>
-												))}
-											</select>
-										) : (
-											<Input
-												id={`${shortTitle}-${field.key}`}
-												type={
-													field.type === "number"
-														? "number"
-														: field.type === "date"
-															? "date"
-															: "text"
-												}
-												value={draft[field.key] ?? ""}
-												readOnly={field.readOnly}
-												disabled={field.readOnly}
-												placeholder={field.placeholder}
-												onChange={event => updateDraftValue(field.key, event.target.value)}
-												className="mt-1"
-											/>
-										)}
-									</div>
-								))}
-							<div>
-								<Label htmlFor={`${shortTitle}-status`}>Status</Label>
-								<select
-									id={`${shortTitle}-status`}
-									value={draft.status}
-									onChange={event => updateDraftValue("status", event.target.value)}
-									className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
-								>
-									{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (
-										<option key={status} value={status}>
-											{status}
-										</option>
-									))}
-								</select>
-							</div>
-						</div>
-					)}
-
-					{formError ? (
-						<div className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">
-							{formError}
-						</div>
-					) : null}
-
-					<DialogFooter>
-						<Button type="button" variant="outline" onClick={() => setDialogMode(null)}>
-							{dialogMode === "view" ? "Close" : "Cancel"}
-						</Button>
-						{dialogMode !== "view" ? (
-							<Button type="button" onClick={() => saveDraft()} disabled={isSaving}>
-								{isSaving ? "Saving…" : `Save ${shortTitle}`}
-							</Button>
-						) : null}
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			{recordDialog}
 
 			<Dialog
 				open={pendingRowAction !== null}

@@ -30,6 +30,7 @@ function resolveBackendApiV1Base() {
 /** @type {import("next").NextConfig} */
 const config: NextConfig = {
 	typedRoutes: true,
+	distDir: process.env.NEXT_DIST_DIR || ".next",
 	output: "standalone",
 	devIndicators: false,
 

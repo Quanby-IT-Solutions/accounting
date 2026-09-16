@@ -252,10 +252,17 @@ const defaultReceiptTemplate = {
 
 function replaceLegacyQuanbyTemplateValue(value: string | null | undefined, fallback: string) {
 	if (!value) return fallback
-	return value
-		.replace(/Quanby Solutions Inc\./g, "Quanby Solutions Inc.")
-		.replace(/Quanby/g, "Quanby")
-		.replace(/qaccounting\.png/g, "quanby.png")
+	const legacy = new Set([
+		"Quanby",
+		"Quanby Solutions Inc.",
+		"Quanby Solutions, Inc.",
+		"Quanby logo",
+		"/quanby.png",
+		"/qaccounting.png",
+		"000-000-000-000",
+		"Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	])
+	return legacy.has(value.trim()) ? fallback : value
 }
 
 const receiptTemplateDefaultsByType = {
@@ -497,7 +504,18 @@ export class SalesInvoiceOfficialReceiptService {
 		// Cash sales are settled at the time of sale. Post the invoice and let the
 		// payment workflow create the corresponding cash collection record.
 		if (input.salesType === "cash" && actorId) {
-			return this.post(created.id, actorId)
+			try {
+				return await this.post(created.id, actorId)
+			} catch (error) {
+				// The invoice already exists: return its number so retrying cannot create a duplicate.
+				return {
+					...(await this.get(created.id, actorId)),
+					postingError:
+						error instanceof BadRequestException
+							? error.message
+							: "Invoice saved, but posting could not finish. Review this invoice before retrying posting.",
+				}
+			}
 		}
 
 		return this.get(created.id, actorId)
@@ -598,6 +616,7 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException("Only draft invoices can be posted.")
 		}
 
+		await this.assertInvoiceScope(invoice.companyId, invoice.documentType)
 		await this.assertPostingPreconditions(invoice)
 
 		const lineRows = await this.db
@@ -621,7 +640,9 @@ export class SalesInvoiceOfficialReceiptService {
 				taxConfigId: line.taxConfigId ?? undefined,
 				vatInclusive: line.vatInclusive,
 			})),
-			invoice.companyId
+			invoice.companyId,
+			false,
+			true
 		)
 
 		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
@@ -1047,8 +1068,8 @@ export class SalesInvoiceOfficialReceiptService {
 		const [company, customer, terminal, branch, discountDetails] = await Promise.all([
 			this.getCompany(invoice.companyId),
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
-			this.getTerminal(invoice.terminalId),
-			this.getBranch(invoice.branchId),
+			invoice.terminalId ? this.getTerminal(invoice.terminalId) : Promise.resolve(null),
+			invoice.branchId ? this.getBranch(invoice.branchId) : Promise.resolve(null),
 			this.db
 				.select({
 					discountType: salesDiscounts.discountType,
@@ -1109,11 +1130,11 @@ export class SalesInvoiceOfficialReceiptService {
 			posSupplierAccreditationNo: company.posSupplierAccreditationNo,
 			posSupplierAccreditationIssuedAt: toDateOnly(company.posSupplierAccreditationIssuedAt),
 			posSupplierAccreditationValidUntil: toDateOnly(company.posSupplierAccreditationValidUntil),
-			branchName: branch.name,
-			branchAddress: branch.address,
-			terminalCode: terminal.terminalCode,
-			min: terminal.machineIdentificationNo,
-			serialNo: terminal.serialNo,
+			branchName: branch?.name ?? company.tradeName,
+			branchAddress: branch?.address ?? company.businessAddress,
+			terminalCode: terminal?.terminalCode ?? "",
+			min: terminal?.machineIdentificationNo ?? "",
+			serialNo: terminal?.serialNo ?? "",
 			atpNo: selectedSequence?.atpNo ?? company.ptuAccreditationNo,
 			dateIssued: toDateOnly(selectedSequence?.createdAt ?? company.createdAt),
 			approvedInclusiveSeries,
@@ -1212,7 +1233,12 @@ export class SalesInvoiceOfficialReceiptService {
 		return this.get(invoice.id, actorId)
 	}
 
-	async getTemplate(companyId: string, templateType: ReceiptTemplateType = "vat_invoice") {
+	async getTemplate(
+		companyId: string,
+		templateType: ReceiptTemplateType = "vat_invoice",
+		actorId?: string
+	) {
+		if (actorId) await this.assertCompany(companyId, actorId)
 		const company = await this.getCompany(companyId)
 		const [template] = await this.db
 			.select()
@@ -1228,7 +1254,8 @@ export class SalesInvoiceOfficialReceiptService {
 		return this.mapReceiptTemplate(template ?? null, company, templateType)
 	}
 
-	async updateTemplate(input: ReceiptTemplateInput) {
+	async updateTemplate(input: ReceiptTemplateInput, actorId?: string) {
+		if (actorId) await this.assertCompany(input.companyId, actorId)
 		const company = await this.getCompany(input.companyId)
 		const templateType = input.templateType ?? "vat_invoice"
 		const now = new Date()
@@ -1485,20 +1512,35 @@ export class SalesInvoiceOfficialReceiptService {
 		return lines.join("\n")
 	}
 
+	async assertInvoiceScope(companyId: string, documentType?: string) {
+		const company = await this.getCompany(companyId)
+		const type = normalizedInvoiceDocumentType(documentType)
+		if (
+			(company.issuingScope === "goods_only" && type !== "sales_invoice") ||
+			(company.issuingScope === "services_only" && type !== "service_invoice")
+		) {
+			throw new BadRequestException(
+				company.issuingScope === "goods_only"
+					? "Your company issues Sales Invoices for goods only."
+					: "Your company issues Service Invoices for services only."
+			)
+		}
+	}
+
 	private async assertCreateUpdatePreconditions(
 		input: SalesInvoiceCreateInput | SalesInvoiceUpdateInput
 	) {
-		await this.getCompany(input.companyId)
+		await this.assertInvoiceScope(input.companyId, input.documentType)
 		const [branch, terminal, customer] = await Promise.all([
-			this.getBranch(input.branchId),
-			this.getTerminal(input.terminalId),
+			input.branchId ? this.getBranch(input.branchId) : Promise.resolve(null),
+			input.terminalId ? this.getTerminal(input.terminalId) : Promise.resolve(null),
 			this.getCustomer(input.customerId),
 		])
 
-		if (branch.companyId !== input.companyId) {
+		if (branch && branch.companyId !== input.companyId) {
 			throw new BadRequestException("Branch does not belong to this company.")
 		}
-		if (terminal.branchId !== input.branchId) {
+		if (terminal && terminal.branchId !== input.branchId) {
 			throw new BadRequestException("Terminal does not belong to the selected branch.")
 		}
 		if (customer.companyId !== input.companyId) {
@@ -1539,7 +1581,8 @@ export class SalesInvoiceOfficialReceiptService {
 			vatInclusive?: boolean
 		}>,
 		companyId: string,
-		pwdEligible = false
+		pwdEligible = false,
+		requirePostingMappings = false
 	): Promise<ComputedTotals> {
 		if (inputLines.length === 0) {
 			throw new BadRequestException("At least one line item is required.")
@@ -1652,17 +1695,21 @@ export class SalesInvoiceOfficialReceiptService {
 						`Product/service ${product.id} is not allowed by the company issuing scope.`
 					)
 				}
-				if (!product.salesAccountId) {
+				if (requirePostingMappings && !product.salesAccountId) {
 					throw new BadRequestException(
 						`Product/service ${product.id} does not have a sales account mapping.`
 					)
 				}
-				if (!activeAccountById.has(product.salesAccountId)) {
+				if (
+					requirePostingMappings &&
+					product.salesAccountId &&
+					!activeAccountById.has(product.salesAccountId)
+				) {
 					throw new BadRequestException(
 						`Product/service ${product.id} sales account is inactive or unavailable.`
 					)
 				}
-				if (product.type === "product") {
+				if (requirePostingMappings && product.type === "product" && toNumber(product.cost) > 0) {
 					if (!product.inventoryAccountId || !product.cogsAccountId) {
 						throw new BadRequestException(
 							`Product/service ${product.id} does not have complete inventory/COGS mappings.`
@@ -1778,12 +1825,14 @@ export class SalesInvoiceOfficialReceiptService {
 			"1100",
 			"accounts receivable"
 		)
-		const defaultRevenueAccountId = await this.getPostingAccountId(
-			this.db,
-			companyId,
-			"4010",
-			"service revenue for manually entered invoice lines"
-		)
+		const defaultRevenueAccountId = totals.lines.some(line => !line.salesAccountId)
+			? await this.getPostingAccountId(
+					this.db,
+					companyId,
+					"4010",
+					"service revenue for manually entered invoice lines"
+				)
+			: null
 
 		const aggregates = new Map<number, AccountAggregate>()
 		const addDebit = (accountId: number, amount: number) => {
@@ -1804,7 +1853,12 @@ export class SalesInvoiceOfficialReceiptService {
 			const vat = toNumber(line.outputVatAmount)
 			const cogs = toNumber(line.cogsAmount)
 			const inventory = toNumber(line.inventoryReduction)
-			if (revenue > 0.009) addCredit(line.salesAccountId ?? defaultRevenueAccountId, revenue)
+			if (revenue > 0.009) {
+				const revenueAccountId = line.salesAccountId ?? defaultRevenueAccountId
+				if (!revenueAccountId)
+					throw new BadRequestException("Posting blocked: sales account mapping is missing.")
+				addCredit(revenueAccountId, revenue)
+			}
 			if (line.taxConfigId && vat > 0.009) {
 				const tax = await this.db
 					.select({ outputVatAccountId: taxConfigurations.outputVatAccountId })
@@ -2118,13 +2172,13 @@ export class SalesInvoiceOfficialReceiptService {
 		const typeDefaults = receiptTemplateDefaultsByType[templateType]
 		const companyDefaults = {
 			templateType,
-			brandName: company.tradeName || defaultReceiptTemplate.brandName,
-			brandSubtitle: company.legalName || defaultReceiptTemplate.brandSubtitle,
-			logoUrl: company.logoUrl || defaultReceiptTemplate.logoUrl,
+			brandName: company.tradeName || company.legalName || "",
+			brandSubtitle: company.legalName || "",
+			logoUrl: company.logoUrl || "",
 			logoAlt: company.logoAlt || `${company.tradeName || company.legalName} logo`,
-			sellerRegisteredName: company.legalName || defaultReceiptTemplate.sellerRegisteredName,
-			sellerTin: company.tin || defaultReceiptTemplate.sellerTin,
-			sellerAddress: company.businessAddress || defaultReceiptTemplate.sellerAddress,
+			sellerRegisteredName: company.legalName || "",
+			sellerTin: company.tin || "",
+			sellerAddress: company.businessAddress || "",
 			documentTitle:
 				templateType === "payment_receipt"
 					? "Payment Receipt"
@@ -2155,8 +2209,11 @@ export class SalesInvoiceOfficialReceiptService {
 				template.sellerRegisteredName,
 				companyDefaults.sellerRegisteredName
 			),
-			sellerTin: template.sellerTin ?? companyDefaults.sellerTin,
-			sellerAddress: template.sellerAddress ?? companyDefaults.sellerAddress,
+			sellerTin: replaceLegacyQuanbyTemplateValue(template.sellerTin, companyDefaults.sellerTin),
+			sellerAddress: replaceLegacyQuanbyTemplateValue(
+				template.sellerAddress,
+				companyDefaults.sellerAddress
+			),
 			documentTitle: template.documentTitle,
 			accentColor: template.accentColor,
 			footerHtml: template.footerHtml,

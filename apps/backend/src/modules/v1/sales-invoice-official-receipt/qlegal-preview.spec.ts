@@ -4,6 +4,7 @@ import { buildQlegalInvoiceHtml, qlegalReceiptPreview } from "./qlegal-invoice-p
 
 const invoice = {
 	companyId: "company",
+	documentType: "service_invoice",
 	primaryDocumentNo: "000123",
 	lineItems: [{ vatInclusive: false, vatAmount: "120.00" }],
 } as any

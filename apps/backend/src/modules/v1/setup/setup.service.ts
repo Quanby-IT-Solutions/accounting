@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable } from "@nestjs/common"
+import {
+	BadRequestException,
+	ConflictException,
+	Injectable,
+	NotFoundException,
+} from "@nestjs/common"
 import { inArray, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -21,6 +26,7 @@ type OpeningBalanceInput = {
 }
 
 export type SaveOpeningBalancesInput = {
+	draft?: boolean
 	rows?: OpeningBalanceInput[]
 }
 
@@ -82,14 +88,6 @@ const ACCOUNT_CODE_FALLBACKS: Record<string, string[]> = {
 	"1120": ["1120", "1210", "1100"],
 	"3010": ["3010", "3000"],
 }
-
-const REQUIRED_FINANCE_ACCOUNTS = [
-	{ accountCode: "1010", title: "Cash in Bank - Local Currency", classification: "Asset" },
-	{ accountCode: "1120", title: "Accounts Receivable - Trade", classification: "Asset" },
-	{ accountCode: "1210", title: "Accounts Receivable", classification: "Asset" },
-	{ accountCode: "3010", title: "Owner's Equity", classification: "Equity" },
-	{ accountCode: "3000", title: "Owner's Equity", classification: "Equity" },
-] as const
 
 const SEEDED_COMPANY_TIN = "009-761-445-000"
 const UI_PLACEHOLDER_SETUP_TIN = "TMP-000-001-000"
@@ -197,12 +195,6 @@ function invoiceStrategyForScope() {
 	return "single_mixed"
 }
 
-function invoiceTitleForScope(scope: string) {
-	if (scope === "goods_only") return "Sales Invoice"
-	if (scope === "services_only") return "Service Invoice"
-	return "Invoice"
-}
-
 function accountType(value: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
 	const type = normalized.replace(/\s+/g, "_").replace(/-/g, "_")
@@ -285,7 +277,7 @@ function normalizeOpeningRows(rows: OpeningBalanceInput[]) {
 }
 
 function getAccountCandidates(accountCode: string) {
-	return ACCOUNT_CODE_FALLBACKS[accountCode] ?? [accountCode]
+	return Array.from(new Set([accountCode, ...(ACCOUNT_CODE_FALLBACKS[accountCode] ?? [])]))
 }
 
 function statusLabel(status: unknown, isActive?: unknown) {
@@ -339,12 +331,149 @@ export class SetupService {
 
 		if (step === "tax") {
 			await this.ensureTaxConfigurations(companyId, draft)
-			await this.ensureStarterSetupData(companyId)
+			const state = await this.loadSetupCompletionState(userId)
+			if (state.requirements.chartOfAccounts && state.requirements.taxConfiguration) {
+				await this.ensureStarterSetupData(companyId)
+			}
 		}
 
 		await this.markSavedSetupStep(companyId, userId, step)
 
 		return { ok: true, companyId, step }
+	}
+
+	async initializeRecords(moduleKey: string, userId: string) {
+		if (!["accounts", "tax"].includes(moduleKey))
+			throw new BadRequestException("Invalid setup module.")
+		const companyId = await this.getUserCompanyId(userId)
+		if (!companyId) throw new BadRequestException("Save Company Profile first.")
+		if (moduleKey === "accounts") await this.ensureRequiredAccounts(companyId)
+		else await this.ensureTaxConfigurations(companyId)
+		await this.markSavedSetupStep(companyId, userId, moduleKey as SetupStep)
+		return { ok: true }
+	}
+
+	async updateRecord(moduleKey: string, id: number, draft: SetupDraft, userId: string) {
+		if (!["accounts", "tax"].includes(moduleKey) || !Number.isSafeInteger(id) || id <= 0)
+			throw new BadRequestException("Invalid setup record.")
+		const companyId = await this.getUserCompanyId(userId)
+		if (!companyId) throw new BadRequestException("Save Company Profile first.")
+		const code = stringValue(draft, moduleKey === "accounts" ? "accountCode" : "code", "")
+		const name = stringValue(draft, moduleKey === "accounts" ? "accountName" : "name", "")
+		if (!code || !name) throw new BadRequestException("Code and name are required.")
+		const active = !["Archived", "Inactive"].includes(String(draft.status))
+		try {
+			let result: unknown
+			if (moduleKey === "accounts") {
+				result = await this.db.execute(sql`UPDATE chart_of_accounts SET
+     account_code = ${code}, account_name = ${name}, account_type = ${accountType(draft.accountType)}::account_type,
+     normal_balance = ${normalBalance(draft.normalBalance)}::account_normal_balance,
+     is_posting_account = ${booleanFromYesNo(draft.isPostingAccount, true)}, is_system_required = ${booleanFromYesNo(draft.isSystemRequired, false)},
+     is_active = ${active}, account_notes = ${nullableStringValue(draft, "accountNotes")}, updated_at = now()
+     WHERE id = ${id} AND company_id = ${companyId} RETURNING id`)
+			} else {
+				const accountCode = stringValue(draft, "outputVatAccount", "2100").split(" - ")[0]
+				const [account] = rowsFromExecuteResult<{ id: number }>(
+					await this.db.execute(
+						sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = ${accountCode} LIMIT 1`
+					)
+				)
+				if (!account) throw new BadRequestException("Choose an Output VAT account in your company.")
+				result = await this.db.execute(sql`UPDATE tax_configurations SET
+     code = ${code}, name = ${name}, tax_type = ${taxType(draft.taxType)}::tax_type, rate = ${taxRate(draft.rate)},
+     output_vat_account_id = ${account.id}, is_default = ${booleanFromYesNo(draft.isDefault, false)}, is_active = ${active},
+     effective_from = ${dateValue(draft.effectiveFrom)}, effective_to = ${nullableStringValue(draft, "effectiveTo")}::timestamp,
+     discount_vat_rule = ${nullableStringValue(draft, "discountVatRule")}, tax_notes = ${nullableStringValue(draft, "taxNotes")},
+     bir_payment_tax_type_code = ${nullableStringValue(draft, "birPaymentTaxTypeCode")}, bir_payment_atc = ${nullableStringValue(draft, "birPaymentAtc")}, updated_at = now()
+     WHERE id = ${id} AND company_id = ${companyId} RETURNING id`)
+			}
+			if (!rowsFromExecuteResult(result).length)
+				throw new NotFoundException("Record not found in your company.")
+		} catch (error) {
+			const pg = error as { code?: string; cause?: { code?: string } }
+			if (pg.code === "23505" || pg.cause?.code === "23505")
+				throw new ConflictException("This code already exists in your company.")
+			throw error
+		}
+		return { ok: true }
+	}
+
+	async deleteRecord(moduleKey: string, id: number, userId: string) {
+		if (!["accounts", "tax"].includes(moduleKey) || !Number.isSafeInteger(id) || id <= 0)
+			throw new BadRequestException("Invalid setup record.")
+		const companyId = await this.getUserCompanyId(userId)
+		if (!companyId) throw new BadRequestException("Save Company Profile first.")
+		const table = moduleKey === "accounts" ? sql`"chart_of_accounts"` : sql`"tax_configurations"`
+		try {
+			const deleted = rowsFromExecuteResult(
+				await this.db.execute(
+					sql`DELETE FROM ${table} WHERE id = ${id} AND company_id = ${companyId} RETURNING id`
+				)
+			)
+			if (!deleted.length) throw new NotFoundException("Record not found in your company.")
+		} catch (error) {
+			const pg = error as {
+				code?: string
+				constraint?: string
+				cause?: { code?: string; constraint?: string }
+			}
+			if (pg.code === "23503" || pg.cause?.code === "23503") {
+				const constraint = pg.constraint ?? pg.cause?.constraint ?? ""
+				throw new ConflictException(
+					constraint.includes("products_services")
+						? "This record is assigned to a product or service. Change that assignment in Products and Services before deleting it."
+						: "This record is used by transactions or other setup records. Remove those references before deleting it."
+				)
+			}
+			throw error
+		}
+		return { ok: true }
+	}
+
+	private async initializeCompanyRecords(
+		companyId: string,
+		moduleKey: "accounts" | "tax",
+		effectiveFrom = new Date()
+	) {
+		const flag =
+			moduleKey === "accounts" ? sql`accounts_initialized_at` : sql`tax_codes_initialized_at`
+		await this.db.transaction(async tx => {
+			// Lock the company row and mark initialization in the same transaction as the inserts.
+			const claimed = rowsFromExecuteResult(
+				await tx.execute(sql`
+				UPDATE companies SET ${flag} = now() WHERE id = ${companyId} AND ${flag} IS NULL RETURNING id
+			`)
+			)
+			if (!claimed.length) return
+			if (moduleKey === "accounts") {
+				for (const [code, name, type, balance] of REQUIRED_ACCOUNTS)
+					await this.upsertAccount(companyId, code, name, type, balance, true, tx)
+			} else {
+				const [account] = rowsFromExecuteResult<{ id: number }>(
+					await tx.execute(
+						sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = '2100' LIMIT 1`
+					)
+				)
+				if (!account)
+					throw new BadRequestException(
+						"Add account 2100 (Output VAT Payable) before configuring tax codes."
+					)
+				for (const [code, name, type, rate, isDefault] of DEFAULT_TAX_CODES)
+					await this.upsertTaxCode(
+						companyId,
+						account.id,
+						code,
+						name,
+						type,
+						rate,
+						isDefault,
+						effectiveFrom,
+						undefined,
+						undefined,
+						tx
+					)
+			}
+		})
 	}
 
 	async complete(userId: string) {
@@ -359,6 +488,8 @@ export class SetupService {
 
 		let missing = this.getMissingRequirements(state)
 		if (
+			state.requirements.chartOfAccounts &&
+			state.requirements.taxConfiguration &&
 			missing.some(item => ["Document Series", "Products & Services", "Customers"].includes(item))
 		) {
 			await this.ensureStarterSetupData(state.companyId)
@@ -634,12 +765,70 @@ export class SetupService {
 		throw new BadRequestException("Unsupported setup module.")
 	}
 
+	async getOpeningBalances(userId: string) {
+		const companyId = await this.getUserCompanyId(userId)
+		if (!companyId) throw new ConflictException("Create a company profile first.")
+		const accounts = rowsFromExecuteResult<{
+			id: string
+			accountCode: string
+			accountName: string
+			normalBalance: string
+		}>(
+			await this.db.execute(sql`
+   SELECT id::text AS id, account_code AS "accountCode", account_name AS "accountName",
+    CASE WHEN normal_balance = 'credit' THEN 'Credit' ELSE 'Debit' END AS "normalBalance"
+   FROM chart_of_accounts WHERE company_id = ${companyId} AND is_active = true AND is_posting_account = true ORDER BY account_code
+  `)
+		)
+		const saved = rowsFromExecuteResult<{
+			accountCode: string
+			debit: string
+			credit: string
+			notes: string
+			savedAt: string
+		}>(
+			await this.db.execute(sql`
+   SELECT a.account_code AS "accountCode", l.debit_amount AS debit, l.credit_amount AS credit, l.remarks AS notes, je.updated_at AS "savedAt"
+   FROM gl_journal_entries je JOIN gl_journal_entry_lines l ON l.entry_id = je.id JOIN finance_chart_accounts a ON a.id = l.account_id
+   WHERE je.reference_no = ${generatedOpeningReference(companyId)}
+   ORDER BY l.line_no
+  `)
+		)
+		return {
+			accounts,
+			rows: saved.map(row => {
+				const account =
+					accounts.find(a => a.accountCode === row.accountCode) ??
+					accounts.find(a => getAccountCandidates(a.accountCode).includes(row.accountCode))
+				return {
+					...row,
+					...account,
+					id: account?.id ?? row.accountCode,
+					accountName: account?.accountName ?? row.accountCode,
+					normalBalance: account?.normalBalance ?? "",
+				}
+			}),
+			savedAt: saved[0]?.savedAt ?? null,
+		}
+	}
+
 	async saveOpeningBalances(input: SaveOpeningBalancesInput, userId: string) {
+		if (
+			!Array.isArray(input?.rows) ||
+			input.rows.some(
+				row =>
+					!Number.isFinite(Number(row.debit ?? 0)) ||
+					!Number.isFinite(Number(row.credit ?? 0)) ||
+					Number(row.debit ?? 0) < 0 ||
+					Number(row.credit ?? 0) < 0
+			)
+		)
+			throw new BadRequestException("Enter valid non-negative debit and credit amounts.")
 		const normalizedRows = normalizeOpeningRows(Array.isArray(input?.rows) ? input.rows : [])
 		const totalDebit = normalizedRows.reduce((total, row) => total + row.debit, 0)
 		const totalCredit = normalizedRows.reduce((total, row) => total + row.credit, 0)
 
-		if (normalizedRows.length === 0) {
+		if (!input.draft && normalizedRows.length === 0) {
 			throw new BadRequestException("Enter at least one opening balance line.")
 		}
 
@@ -647,13 +836,38 @@ export class SetupService {
 			throw new BadRequestException("Each account must use either debit or credit, not both.")
 		}
 
-		if (Math.abs(totalDebit - totalCredit) >= 0.01 || totalDebit <= 0) {
+		if (!input.draft && (Math.abs(totalDebit - totalCredit) >= 0.01 || totalDebit <= 0)) {
 			throw new BadRequestException("Opening debit and credit totals must be balanced.")
 		}
 
 		const companyId = await this.getUserCompanyId(userId)
 		if (!companyId)
 			throw new ConflictException("Create a company profile before saving opening balances.")
+
+		const companyAccounts = rowsFromExecuteResult<{
+			accountCode: string
+			accountName: string
+			accountType: string
+		}>(
+			await this.db.execute(sql`
+   SELECT account_code AS "accountCode", account_name AS "accountName", account_type AS "accountType"
+   FROM chart_of_accounts WHERE company_id = ${companyId} AND is_active = true AND is_posting_account = true
+  `)
+		)
+		if (new Set(normalizedRows.map(row => row.accountCode)).size !== normalizedRows.length)
+			throw new BadRequestException("Only one opening balance is allowed per account.")
+		for (const row of normalizedRows) {
+			const account = companyAccounts.find(a => a.accountCode === row.accountCode)
+			if (!account)
+				throw new BadRequestException(
+					`Account ${row.accountCode} is not an active posting account in your company.`
+				)
+			if (row.debit < 0 || row.credit < 0)
+				throw new BadRequestException("Opening balances cannot be negative.")
+			await this.db
+				.execute(sql`INSERT INTO finance_chart_accounts (account_code,title,classification,is_active,created_at,updated_at)
+    VALUES (${account.accountCode},${account.accountName},${accountTypeLabel(account.accountType)},true,now(),now()) ON CONFLICT (account_code) DO NOTHING`)
+		}
 
 		const now = new Date()
 		const openingReference = generatedOpeningReference(companyId)
@@ -677,33 +891,6 @@ export class SetupService {
 				"is_active" = true,
 				"updated_at" = ${now}
 		`)
-
-		for (const account of REQUIRED_FINANCE_ACCOUNTS) {
-			await this.db.execute(sql`
-				INSERT INTO "finance_chart_accounts" (
-					"account_code",
-					"title",
-					"classification",
-					"is_active",
-					"created_at",
-					"updated_at"
-				)
-				VALUES (
-					${account.accountCode},
-					${account.title},
-					${account.classification},
-					true,
-					${now},
-					${now}
-				)
-				ON CONFLICT ("account_code")
-				DO UPDATE SET
-					"title" = EXCLUDED."title",
-					"classification" = EXCLUDED."classification",
-					"is_active" = true,
-					"updated_at" = ${now}
-			`)
-		}
 
 		const candidateCodes = Array.from(
 			new Set(normalizedRows.flatMap(row => getAccountCandidates(row.accountCode)))
@@ -762,12 +949,12 @@ export class SetupService {
 					'Opening 2026',
 					'PHP',
 					1.000000,
-					'Posted',
+					${input.draft ? "Draft" : "Posted"},
 					'2026',
 					${userId},
 					${userId},
-					${userId},
-					${now},
+					${input.draft ? null : userId},
+					${input.draft ? null : now},
 					${now},
 					${now}
 				)
@@ -894,7 +1081,10 @@ export class SetupService {
 	private async isSeedCompanyLinkedToNonDemoUser(companyId: string, userId: string) {
 		// A company explicitly migrated to a UUID remains a valid assignment,
 		// even when its legal identity matches the original seeded company.
-		return companyId === "quanby-company-demo" && (await this.getUserEmail(userId)) !== "admin@quanby.com"
+		return (
+			companyId === "quanby-company-demo" &&
+			(await this.getUserEmail(userId)) !== "admin@quanby.com"
+		)
 	}
 
 	private async ensureCompanyForUser(userId: string, draft: SetupDraft = {}) {
@@ -914,13 +1104,12 @@ export class SetupService {
 		}
 
 		const normalizedScope = issuingScope(draft.issuingScope)
-		const defaultInvoiceTitle = invoiceTitleForScope(normalizedScope)
 		const suffix = setupSuffix(userId)
 		const company = {
 			legalName: stringValue(draft, "legalName", `Setup Company ${suffix}`),
 			tradeName: stringValue(draft, "tradeName", `Setup Store ${suffix}`),
-			logoUrl: stringValue(draft, "logoUrl", "/quanby.png"),
-			logoAlt: stringValue(draft, "logoAlt", `Setup Store ${suffix} logo`),
+			logoUrl: stringValue(draft, "logoUrl", ""),
+			logoAlt: `${stringValue(draft, "tradeName", stringValue(draft, "legalName", "Company"))} logo`,
 			profileAccentColor: stringValue(draft, "profileAccentColor", "#0b5fff"),
 			tin: stringValue(draft, "tin", generatedTinForUser(userId)),
 			branchCode: stringValue(draft, "branchCode", "00000"),
@@ -954,11 +1143,7 @@ export class SetupService {
 			posSupplierTin: stringValue(draft, "posSupplierTin", ""),
 			posSupplierAddress: stringValue(draft, "posSupplierAddress", ""),
 			posSupplierAccreditationNo: stringValue(draft, "posSupplierAccreditationNo", ""),
-			posSupplierAccreditationIssuedAt: stringValue(
-				draft,
-				"posSupplierAccreditationIssuedAt",
-				""
-			),
+			posSupplierAccreditationIssuedAt: stringValue(draft, "posSupplierAccreditationIssuedAt", ""),
 			posSupplierAccreditationValidUntil: stringValue(
 				draft,
 				"posSupplierAccreditationValidUntil",
@@ -969,8 +1154,8 @@ export class SetupService {
 			issuingScope: normalizedScope,
 			invoiceStrategy: invoiceStrategyForScope(),
 			dtiPsicDescriptor: stringValue(draft, "dtiPsicDescriptor", ""),
-			defaultGoodsInvoiceTitle: defaultInvoiceTitle,
-			defaultServicesInvoiceTitle: defaultInvoiceTitle,
+			defaultGoodsInvoiceTitle: "Sales Invoice",
+			defaultServicesInvoiceTitle: "Service Invoice",
 		}
 
 		if (company.tin === SEEDED_COMPANY_TIN || company.tin === UI_PLACEHOLDER_SETUP_TIN) {
@@ -1056,6 +1241,8 @@ export class SetupService {
 		const inserted = rowsFromExecuteResult<{ id: string }>(
 			await this.db.execute(sql`
 				INSERT INTO "companies" (
+					"accounts_initialized_at",
+					"tax_codes_initialized_at",
 					"legal_name",
 					"trade_name",
 					"logo_url",
@@ -1095,6 +1282,7 @@ export class SetupService {
 					"updated_at"
 				)
 				VALUES (
+					NULL, NULL,
 					${company.legalName},
 					${company.tradeName},
 					${company.logoUrl || null},
@@ -1156,10 +1344,11 @@ export class SetupService {
 		accountName: string,
 		type: string,
 		balance: string,
-		isPostingAccount = true
+		isPostingAccount = true,
+		executor: Pick<typeof this.db, "execute"> = this.db
 	) {
 		const now = new Date()
-		await this.db.execute(sql`
+		await executor.execute(sql`
 			INSERT INTO "chart_of_accounts" (
 				"company_id",
 				"account_code",
@@ -1194,9 +1383,7 @@ export class SetupService {
 	}
 
 	private async ensureRequiredAccounts(companyId: string, draft: SetupDraft = {}) {
-		for (const [code, name, type, balance] of REQUIRED_ACCOUNTS) {
-			await this.upsertAccount(companyId, code, name, type, balance)
-		}
+		await this.initializeCompanyRecords(companyId, "accounts")
 
 		const draftCode = stringValue(draft, "accountCode", "")
 		const draftName = stringValue(draft, "accountName", "")
@@ -1209,25 +1396,12 @@ export class SetupService {
 				normalBalance(draft.normalBalance),
 				booleanFromYesNo(draft.isPostingAccount, true)
 			)
+			await this.db.execute(sql`UPDATE chart_of_accounts SET
+				is_system_required = ${booleanFromYesNo(draft.isSystemRequired, false)},
+				is_active = ${!["Archived", "Inactive"].includes(String(draft.status))},
+				account_notes = ${nullableStringValue(draft, "accountNotes")}
+				WHERE company_id = ${companyId} AND account_code = ${draftCode}`)
 		}
-	}
-
-	private async getOutputVatAccountId(companyId: string) {
-		const account = rowsFromExecuteResult<{ id: number }>(
-			await this.db.execute(sql`
-				SELECT "id"
-				FROM "chart_of_accounts"
-				WHERE "company_id" = ${companyId}
-					AND "account_code" = '2100'
-				LIMIT 1
-			`)
-		)[0]
-
-		if (!account?.id) {
-			throw new Error("Output VAT account is missing.")
-		}
-
-		return account.id
 	}
 
 	private async upsertTaxCode(
@@ -1240,10 +1414,11 @@ export class SetupService {
 		isDefault: boolean,
 		effectiveFrom = new Date(),
 		birPaymentTaxTypeCode: string | null | undefined = undefined,
-		birPaymentAtc: string | null | undefined = undefined
+		birPaymentAtc: string | null | undefined = undefined,
+		executor: Pick<typeof this.db, "execute"> = this.db
 	) {
 		const now = new Date()
-		await this.db.execute(sql`
+		await executor.execute(sql`
 			INSERT INTO "tax_configurations" (
 				"company_id",
 				"code",
@@ -1297,25 +1472,21 @@ export class SetupService {
 
 	private async ensureTaxConfigurations(companyId: string, draft: SetupDraft = {}) {
 		await this.ensureRequiredAccounts(companyId)
-		const outputVatAccountId = await this.getOutputVatAccountId(companyId)
 		const effectiveFrom = dateValue(draft.effectiveFrom)
-
-		for (const [code, name, type, rate, isDefault] of DEFAULT_TAX_CODES) {
-			await this.upsertTaxCode(
-				companyId,
-				outputVatAccountId,
-				code,
-				name,
-				type,
-				rate,
-				isDefault,
-				effectiveFrom
-			)
-		}
+		await this.initializeCompanyRecords(companyId, "tax", effectiveFrom)
 
 		const draftCode = stringValue(draft, "code", "")
 		const draftName = stringValue(draft, "name", "")
 		if (draftCode && draftName) {
+			const outputCode = stringValue(draft, "outputVatAccount", "2100").split(" - ")[0]
+			const [outputAccount] = rowsFromExecuteResult<{ id: number }>(
+				await this.db.execute(
+					sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = ${outputCode} LIMIT 1`
+				)
+			)
+			if (!outputAccount)
+				throw new BadRequestException("Choose an Output VAT account in your company.")
+			const outputVatAccountId = outputAccount.id
 			await this.upsertTaxCode(
 				companyId,
 				outputVatAccountId,
@@ -1328,6 +1499,12 @@ export class SetupService {
 				nullableStringValue(draft, "birPaymentTaxTypeCode"),
 				nullableStringValue(draft, "birPaymentAtc")
 			)
+			await this.db.execute(sql`UPDATE tax_configurations SET
+				is_active = ${!["Archived", "Inactive"].includes(String(draft.status))},
+				effective_to = ${nullableStringValue(draft, "effectiveTo")}::timestamp,
+				discount_vat_rule = ${nullableStringValue(draft, "discountVatRule")},
+				tax_notes = ${nullableStringValue(draft, "taxNotes")}
+				WHERE company_id = ${companyId} AND code = ${draftCode}`)
 		}
 	}
 
@@ -1680,9 +1857,7 @@ export class SetupService {
 						FROM "chart_of_accounts" coa
 						WHERE coa.company_id = tc.id
 							AND coa.is_active = true
-							AND coa.account_code IN ('1010','1020','1100','1300','2000','2100','3100','4000','4010','4020','4030','5000')
-						GROUP BY coa.company_id
-						HAVING COUNT(DISTINCT coa.account_code) >= 12
+							AND coa.is_posting_account = true
 					) AS "chartOfAccounts",
 					(
 						EXISTS (

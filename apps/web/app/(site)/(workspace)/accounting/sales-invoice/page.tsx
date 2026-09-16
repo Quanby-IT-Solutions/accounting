@@ -61,13 +61,18 @@ import {
 } from "@/core/components/ui/table"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
+import {
+	birDocumentTitleForScope,
+	DEFAULT_ISSUING_SCOPE,
+	normalizeIssuingScope,
+} from "@/core/lib/bir-document-labels"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
+import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
 import { useRequestRefundTransactionMutation } from "@/features/refund-transactions/api/use-refund-transactions"
 import {
 	useCreateSalesInvoiceMutation,
@@ -81,9 +86,8 @@ import {
 	type SalesInvoice,
 	type SalesInvoiceListInput,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
-import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
+import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import {
-	buildReceiptExportHtml,
 	DEFAULT_RECEIPT_TEMPLATE,
 	formatReceiptCurrency,
 	type ReceiptPreviewData,
@@ -280,6 +284,7 @@ type ProductServiceOption = {
 	name: string
 	description: string
 	type: string
+	unit: string
 	unitPrice: string
 	status: string
 	taxCode: string
@@ -331,14 +336,14 @@ type InvoiceSetupOptions = {
 }
 
 const EMPTY_FORM: InvoiceFormState = {
-	companyId: "quanby-company-demo",
-	branchId: "1",
-	terminalId: "1",
-	customerId: "1",
-	customerName: "Quanby",
-	customerTin: "000-000-000-000",
-	customerAddress: "Metro Manila, Philippines",
-	businessStyle: "Software Services",
+	companyId: "",
+	branchId: "",
+	terminalId: "",
+	customerId: "",
+	customerName: "",
+	customerTin: "",
+	customerAddress: "",
+	businessStyle: "",
 	transactionDate: new Date().toISOString().slice(0, 10),
 	dueDate: "",
 	invoiceNo: "",
@@ -359,25 +364,22 @@ const EMPTY_FORM: InvoiceFormState = {
 	lineItems: [
 		createSalesInvoiceEditorLine({
 			id: "initial-line",
-			productServiceId: "1",
-			productServiceName: "Quanby Platform Fee",
-			description: "Quanby Platform Fee",
-			unitPrice: "100.00",
+			productServiceId: "",
+			productServiceName: "",
+			description: "",
+			unitPrice: "0.00",
 		}),
 	],
-	productServiceId: "1",
-	productServiceName: "Quanby Platform Fee",
-	description: "Quanby Platform Fee",
+	productServiceId: "",
+	productServiceName: "",
+	description: "",
 	quantity: "1",
-	unitPrice: "100.00",
+	unitPrice: "0.00",
 	discountAmount: "0.00",
 	notes: "",
 }
 
-let setupOptionsCache: InvoiceSetupOptions | null = null
-let setupOptionsPromise: Promise<InvoiceSetupOptions> | null = null
-
-async function fetchRecords<T>(url: string, cache: RequestCache = "force-cache"): Promise<T[]> {
+async function fetchRecords<T>(url: string, cache: RequestCache = "no-store"): Promise<T[]> {
 	const response = await fetch(url, { cache })
 	if (!response.ok) return []
 	const data = (await response.json()) as { records?: T[] }
@@ -433,14 +435,11 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 }
 
 async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
-	if (setupOptionsCache) return setupOptionsCache
-	if (setupOptionsPromise) return setupOptionsPromise
-
-	setupOptionsPromise = Promise.all([
+	return Promise.all([
 		fetchRecords<Record<string, unknown>>("/api/v1/customers"),
 		fetchRecords<Record<string, unknown>>("/api/v1/branches"),
 		fetchRecords<Record<string, unknown>>("/api/v1/pos-terminals"),
-		fetch("/api/v1/products-services", { cache: "force-cache" }).then(async response => {
+		fetch("/api/v1/products-services", { cache: "no-store" }).then(async response => {
 			const data = (await response.json().catch(() => null)) as {
 				records?: Record<string, unknown>[]
 				taxOptions?: TaxOption[]
@@ -523,6 +522,7 @@ async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
 					name: String(row.name ?? ""),
 					description: String(row.description ?? ""),
 					type: String(row.type ?? ""),
+					unit: String(row.unit ?? "unit"),
 					unitPrice: String(row.unitPrice ?? "0.00"),
 					status: String(row.status ?? ""),
 					taxCode: String(row.taxCode ?? ""),
@@ -530,11 +530,8 @@ async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
 				.filter(item => item.id && item.name),
 			taxes,
 		}
-		setupOptionsCache = options
 		return options
 	})
-
-	return setupOptionsPromise
 }
 
 function formatCurrency(value: string | number) {
@@ -630,8 +627,8 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 	const firstLine = invoice.lineItems[0]
 	return {
 		companyId: invoice.companyId,
-		branchId: String(invoice.branchId),
-		terminalId: String(invoice.terminalId),
+		branchId: String(invoice.branchId ?? ""),
+		terminalId: String(invoice.terminalId ?? ""),
 		customerId: String(invoice.customerId ?? ""),
 		customerName: "",
 		customerTin: "",
@@ -700,6 +697,7 @@ export default function SalesInvoicePage() {
 	const [detailId, setDetailId] = useState<number | null>(null)
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
+	const [createItemLineId, setCreateItemLineId] = useState<string | null>(null)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formState, setFormState] = useState<InvoiceFormState>(EMPTY_FORM)
 	const [formError, setFormError] = useState<string | null>(null)
@@ -716,6 +714,13 @@ export default function SalesInvoicePage() {
 		useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
 	const [documentTitle, setDocumentTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
+	)
+	const [issuingScope, setIssuingScope] = useState<string | null>(null)
+	const allowedDocumentTypes = invoiceDocumentTypeOptions.filter(
+		option =>
+			issuingScope === "goods_and_services" ||
+			(issuingScope === "goods_only" && option.value === "sales_invoice") ||
+			(issuingScope === "services_only" && option.value === "service_invoice")
 	)
 	const [companyName, setCompanyName] = useState("")
 	const [invoiceSeries, setInvoiceSeries] = useState<InvoiceSeriesPreview | null>(null)
@@ -738,7 +743,8 @@ export default function SalesInvoicePage() {
 	function applyOcrResult(result: SourceDocumentOcrResult) {
 		const extracted = normalizeSalesInvoiceOcr(result)
 		const firstCustomer = setupOptions.customers[0]
-		const firstItem = firstItemForDocumentType(setupOptions.items, "sales_invoice")
+		const documentType = issuingScope === "services_only" ? "service_invoice" : "sales_invoice"
+		const firstItem = firstItemForDocumentType(setupOptions.items, documentType)
 		const extractedLines = extracted.lines.map(line => ({
 			...line,
 			productServiceId: firstItem?.id ?? "",
@@ -758,6 +764,7 @@ export default function SalesInvoicePage() {
 		setFormError(null)
 		setFormState(prev => ({
 			...prev,
+			documentType,
 			customerId: prev.customerId || firstCustomer?.id || "",
 			customerName: extracted.customerName || prev.customerName,
 			customerTin: extracted.customerTin || prev.customerTin,
@@ -802,8 +809,7 @@ export default function SalesInvoicePage() {
 	const invoicesQuery = useSalesInvoicesQuery(listInput, !isPending)
 	const detailQuery = useSalesInvoiceQuery(detailId, typeof detailId === "number")
 	const previewQuery = useSalesInvoicePreviewQuery(detailId, typeof detailId === "number")
-	const templateCompanyId =
-		formState.companyId.trim() || invoicesQuery.data?.[0]?.companyId || EMPTY_FORM.companyId
+	const templateCompanyId = formState.companyId.trim()
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
 	const createMutation = useCreateSalesInvoiceMutation()
 	const updateMutation = useUpdateSalesInvoiceMutation()
@@ -813,7 +819,7 @@ export default function SalesInvoicePage() {
 	const requestRefundMutation = useRequestRefundTransactionMutation()
 
 	useEffect(() => {
-		if (isPending) return
+		if (isPending || !issuingScope) return
 		let cancelled = false
 		loadInvoiceSetupOptions()
 			.then(options => {
@@ -828,7 +834,6 @@ export default function SalesInvoicePage() {
 						options.terminals[0]
 					const firstCustomer =
 						options.customers.find(customer => customer.id === prev.customerId) ??
-						options.customers.find(customer => customer.customerNo === "QUANBY") ??
 						options.customers[0]
 					const firstItem =
 						options.items.find(
@@ -849,7 +854,7 @@ export default function SalesInvoicePage() {
 						productServiceName: prev.productServiceName || firstItem?.name || "",
 						description: prev.description || firstItem?.description || firstItem?.name || "",
 						unitPrice:
-							Number(prev.unitPrice) > 0 ? prev.unitPrice : itemUnitPrice(firstItem, "100.00"),
+							Number(prev.unitPrice) > 0 ? prev.unitPrice : itemUnitPrice(firstItem, "0.00"),
 						lineItems: prev.lineItems.map((line, index) => {
 							const lineItem = options.items.find(item => item.id === line.productServiceId)
 							if (lineItem && itemMatchesDocumentType(lineItem, prev.documentType)) {
@@ -866,7 +871,7 @@ export default function SalesInvoicePage() {
 								description: line.description || firstItem.description || firstItem.name,
 								taxConfigId: taxConfigIdForItem(firstItem, options.taxes),
 								unitPrice:
-									Number(line.unitPrice) > 0 ? line.unitPrice : itemUnitPrice(firstItem, "100.00"),
+									Number(line.unitPrice) > 0 ? line.unitPrice : itemUnitPrice(firstItem, "0.00"),
 							}
 						}),
 						taxConfigId: prev.taxConfigId || taxConfigIdForItem(firstItem, options.taxes),
@@ -883,7 +888,7 @@ export default function SalesInvoicePage() {
 		return () => {
 			cancelled = true
 		}
-	}, [isPending])
+	}, [isPending, issuingScope, session?.user?.id])
 
 	useEffect(() => {
 		if (!templateQuery.data) return
@@ -907,25 +912,36 @@ export default function SalesInvoicePage() {
 
 	useEffect(() => {
 		let cancelled = false
+		if (isPending || !session?.user?.id) return
 		fetch("/api/setup/issuing-scope", { cache: "no-store" })
-			.then(response => (response.ok ? response.json() : null))
+			.then(response => {
+				if (!response.ok) throw new Error("Unable to load company issuing scope.")
+				return response.json()
+			})
 			.then(
 				(
 					data: { companyId?: string | null; documentTitle?: string; issuingScope?: string } | null
 				) => {
 					if (!cancelled) {
+						const scope = normalizeIssuingScope(data?.issuingScope)
+						setIssuingScope(scope)
+						setFormState(prev => ({
+							...prev,
+							documentType: scope === "services_only" ? "service_invoice" : "sales_invoice",
+						}))
 						setDocumentTitle(data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope))
 						if (data?.companyId) setFormState(prev => ({ ...prev, companyId: data.companyId! }))
 					}
 				}
 			)
 			.catch(() => {
-				if (!cancelled) setDocumentTitle(birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE))
+				if (!cancelled)
+					setSetupOptionsError("Unable to load company issuing scope. Refresh to try again.")
 			})
 		return () => {
 			cancelled = true
 		}
-	}, [])
+	}, [isPending, session?.user?.id])
 
 	useEffect(() => {
 		fetch("/api/setup/module-records?module=company-profile", { cache: "no-store" })
@@ -968,7 +984,7 @@ export default function SalesInvoicePage() {
 		return () => {
 			cancelled = true
 		}
-	}, [formState.documentType])
+	}, [formState.documentType, isFormOpen])
 
 	useEffect(() => {
 		const first = invoicesQuery.data?.[0]
@@ -1193,19 +1209,8 @@ export default function SalesInvoicePage() {
 	const netPreviewAmount = parseMoney(editorTotals.totalSalesVatInclusive)
 	const outputVatPreviewAmount = parseMoney(editorTotals.vatAmount)
 	const vatablePreviewAmount = parseMoney(editorTotals.vatableSales)
-	const recordsNextInvoiceNumber = useMemo(() => {
-		const serviceInvoice = formState.documentType === "service_invoice"
-		const minimumSerial = serviceInvoice ? 5_000_000 : 0
-		const serials = (invoicesQuery.data ?? [])
-			.filter(invoice => invoice.documentType === formState.documentType)
-			.map(invoice => Number(invoiceNumber(invoice as SalesInvoiceRow)))
-			.filter(serial => Number.isFinite(serial) && serial > minimumSerial)
-		return Math.max(minimumSerial, ...serials) + 1
-	}, [formState.documentType, invoicesQuery.data])
-	// An empty prefix is valid for the numeric-only invoice series. Keep the
-	// fallback usable when the resolver request is unavailable or still loading.
-	const previewSeriesPrefix = invoiceSeries?.prefix ?? ""
-	const previewSeriesNextNo = invoiceSeries?.nextNo ?? recordsNextInvoiceNumber
+	const previewSeriesPrefix = invoiceSeries?.prefix ?? null
+	const previewSeriesNextNo = invoiceSeries?.nextNo ?? null
 	const previewSeriesStartNo = invoiceSeries?.startNo ?? null
 	const previewSeriesEndNo = invoiceSeries?.endNo ?? null
 	const invoiceSeriesPreview =
@@ -1226,7 +1231,7 @@ export default function SalesInvoicePage() {
 			: "-"
 	const draftReceiptPreview: ReceiptPreviewData = {
 		documentNo: formState.invoiceNo || invoiceSeriesPreview,
-		documentLabel: invoiceDocumentLabel(formState.documentType).toUpperCase(),
+		documentLabel: invoiceDocumentLabel(formState.documentType),
 		companyId: formState.companyId,
 		sellerRegisteredName: receiptTemplate.sellerRegisteredName,
 		sellerTradeName: receiptTemplate.brandName,
@@ -1291,21 +1296,21 @@ export default function SalesInvoicePage() {
 		const firstTerminal =
 			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ??
 			setupOptions.terminals[0]
-		const firstCustomer =
-			setupOptions.customers.find(customer => customer.customerNo === "QUANBY") ??
-			setupOptions.customers[0]
-		const firstItem = firstItemForDocumentType(setupOptions.items, "sales_invoice")
+		const firstCustomer = setupOptions.customers[0]
+		const documentType = issuingScope === "services_only" ? "service_invoice" : "sales_invoice"
+		const firstItem = firstItemForDocumentType(setupOptions.items, documentType)
 		setFormState(prev => ({
 			...prev,
+			documentType,
 			branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
 			terminalId: firstTerminal?.id || prev.terminalId,
 			customerId: firstCustomer?.id || prev.customerId,
-			customerName: firstCustomer?.name || "Quanby",
-			customerTin: firstCustomer?.tin || "000-000-000-000",
-			customerAddress: firstCustomer?.address || "Metro Manila, Philippines",
+			customerName: firstCustomer?.name || "",
+			customerTin: firstCustomer?.tin || "",
+			customerAddress: firstCustomer?.address || "",
 			businessStyle: "",
 			productServiceId: firstItem?.id || prev.productServiceId,
-			productServiceName: firstItem?.name || "Quanby Platform Fee",
+			productServiceName: firstItem?.name || "",
 			transactionDate: new Date().toISOString().slice(0, 10),
 			dueDate: "",
 			terms: "Cash",
@@ -1317,18 +1322,16 @@ export default function SalesInvoicePage() {
 			lineItems: [
 				createSalesInvoiceEditorLine({
 					productServiceId: firstItem?.id || "",
-					productServiceName: firstItem?.name || "Quanby Platform Fee",
-					description:
-						firstItem?.description || "Platform access and service fee for the Quanby platform.",
-					unitPrice: itemUnitPrice(firstItem, "100.00"),
+					productServiceName: firstItem?.name || "",
+					description: firstItem?.description || "",
+					unitPrice: itemUnitPrice(firstItem, "0.00"),
 				}),
 			],
 			taxConfigId: taxConfigIdForItem(firstItem, setupOptions.taxes),
 			quantity: "1",
-			unitPrice: itemUnitPrice(firstItem, "100.00"),
+			unitPrice: itemUnitPrice(firstItem, "0.00"),
 			discountAmount: "0.00",
-			description:
-				firstItem?.description || "Platform access and service fee for the Quanby platform.",
+			description: firstItem?.description || "",
 			notes: "",
 		}))
 		setIsFormOpen(true)
@@ -1475,7 +1478,12 @@ export default function SalesInvoicePage() {
 		})
 	}
 
-	function updateLine(lineId: string, key: keyof SalesInvoiceEditorLine, value: string | boolean) {
+	function updateLine(
+		lineId: string,
+		key: keyof SalesInvoiceEditorLine,
+		value: string | boolean,
+		options = setupOptions
+	) {
 		setFormState(current => {
 			const lineItems = current.lineItems.map(line => {
 				if (line.id !== lineId) return line
@@ -1488,13 +1496,14 @@ export default function SalesInvoicePage() {
 					nextLine = { ...line, [key]: String(value) }
 				} else {
 					const nextProductServiceId = String(value)
-					const item = setupOptions.items.find(option => option.id === nextProductServiceId)
+					const item = options.items.find(option => option.id === nextProductServiceId)
 					nextLine = {
 						...line,
 						productServiceId: nextProductServiceId,
 						productServiceName: item?.name || line.productServiceName,
+						unit: item?.unit || line.unit,
 						description: item?.name || item?.description || line.description,
-						taxConfigId: current.taxConfigId || taxConfigIdForItem(item, setupOptions.taxes),
+						taxConfigId: current.taxConfigId || taxConfigIdForItem(item, options.taxes),
 						unitPrice: itemUnitPrice(item, line.unitPrice),
 					}
 				}
@@ -1592,8 +1601,12 @@ export default function SalesInvoicePage() {
 	function buildPayload(customerIdOverride?: number) {
 		const companyId = formState.companyId.trim()
 		if (!companyId) throw new Error("Company ID is required.")
-		const branchId = toPositiveNumber(formState.branchId, "Branch ID")
-		const terminalId = toPositiveNumber(formState.terminalId, "Terminal ID")
+		const branchId = formState.branchId
+			? toPositiveNumber(formState.branchId, "Branch ID")
+			: undefined
+		const terminalId = formState.terminalId
+			? toPositiveNumber(formState.terminalId, "Terminal ID")
+			: undefined
 		const customerId = customerIdOverride ?? toPositiveNumber(formState.customerId, "Customer ID")
 		if (!formState.transactionDate) throw new Error("Invoice date is required.")
 		if (!formState.customerName.trim()) throw new Error("Registered name is required.")
@@ -1703,7 +1716,10 @@ export default function SalesInvoicePage() {
 				if (!editingId) throw new Error("Select an invoice to edit.")
 				await updateMutation.mutateAsync({ id: editingId, ...payload })
 			} else {
-				await createMutation.mutateAsync(payload)
+				const saved = await createMutation.mutateAsync(payload)
+				if (saved.postingError) {
+					setActionError(`Invoice ${invoiceNumber(saved)} was saved. ${saved.postingError}`)
+				}
 			}
 			setIsFormOpen(false)
 		} catch (error) {
@@ -1771,8 +1787,8 @@ export default function SalesInvoicePage() {
 			documentNo: invoiceNumber(invoice),
 			documentLabel: invoice.documentLabel ?? documentTitle.toUpperCase(),
 			companyId: invoice.companyId,
-			branchId: String(invoice.branchId),
-			terminalId: String(invoice.terminalId),
+			branchId: String(invoice.branchId ?? ""),
+			terminalId: String(invoice.terminalId ?? ""),
 			customerName:
 				lookupById(setupOptions.customers, invoice.customerId)?.name ??
 				`Customer #${invoice.customerId ?? "-"}`,
@@ -1808,49 +1824,6 @@ export default function SalesInvoicePage() {
 			additionalVat: parseMoney(invoice.additionalVat),
 			totalAmountDue: parseMoney(invoice.totalAmountDue),
 		}
-	}
-
-	async function exportInvoiceDocument(
-		invoicePreview: ReceiptPreviewData,
-		mode: "download" | "pdf"
-	) {
-		if (typeof detailId !== "number") {
-			setActionError("Select a saved invoice before exporting it.")
-			return
-		}
-		try {
-			await recordPrintMutation.mutateAsync({ id: detailId, mode })
-		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to record the print event.")
-			return
-		}
-		const html = buildReceiptExportHtml(invoicePreview, receiptTemplate)
-
-		if (mode === "pdf") {
-			const printWindow = window.open("", "_blank", "width=900,height=1100")
-			if (!printWindow) {
-				setActionError("Allow pop-ups to export the invoice.")
-				return
-			}
-			printWindow.document.open()
-			printWindow.document.write(html)
-			printWindow.document.close()
-			printWindow.focus()
-			window.setTimeout(() => {
-				printWindow.print()
-			}, 250)
-			return
-		}
-
-		const blob = new Blob([html], { type: "text/html;charset=utf-8" })
-		const url = URL.createObjectURL(blob)
-		const link = document.createElement("a")
-		link.href = url
-		link.download = `${invoicePreview.documentNo.toLowerCase()}-${Date.now()}.html`
-		document.body.appendChild(link)
-		link.click()
-		link.remove()
-		URL.revokeObjectURL(url)
 	}
 
 	return (
@@ -2193,13 +2166,14 @@ export default function SalesInvoicePage() {
 													className="bg-muted/50 font-medium"
 												/>
 												<p className="text-muted-foreground text-xs">
-													Generated automatically; editing is not allowed.
+													From your company’s invoice series. The number is confirmed when saved.
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2 md:col-span-2">
 												<Label htmlFor="invoice-document-type">Invoice Type</Label>
 												<Select
 													value={formState.documentType}
+													disabled={allowedDocumentTypes.length < 2}
 													onValueChange={value =>
 														updateForm("documentType", value ?? "sales_invoice")
 													}
@@ -2213,7 +2187,7 @@ export default function SalesInvoicePage() {
 														</SelectValue>
 													</SelectTrigger>
 													<SelectContent>
-														{invoiceDocumentTypeOptions.map(option => (
+														{allowedDocumentTypes.map(option => (
 															<SelectItem key={option.value} value={option.value}>
 																<div className="flex flex-col items-start gap-0.5">
 																	<span>{option.label}</span>
@@ -2661,6 +2635,22 @@ export default function SalesInvoicePage() {
 																					))}
 																				</CommandList>
 																			</Command>
+																			<div className="border-t p-2">
+																				<Button
+																					type="button"
+																					variant="outline"
+																					className="w-full"
+																					onClick={() => {
+																						setOpenProductServiceLineId(null)
+																						setCreateItemLineId(line.id)
+																					}}
+																				>
+																					+ Create{" "}
+																					{formState.documentType === "service_invoice"
+																						? "Service"
+																						: "Product"}
+																				</Button>
+																			</div>
 																		</PopoverContent>
 																	</Popover>
 																	<div className="text-muted-foreground mb-1 text-xs font-medium">
@@ -2813,7 +2803,7 @@ export default function SalesInvoicePage() {
 									</section>
 								</div>
 
-								<aside className="min-h-0 min-w-0 space-y-3 overflow-hidden">
+								<aside className="min-h-0 min-w-0 space-y-3 overflow-y-auto">
 									<div className="flex items-start justify-between gap-3">
 										<div>
 											<div className="text-sm font-semibold">
@@ -2821,22 +2811,31 @@ export default function SalesInvoicePage() {
 											</div>
 										</div>
 									</div>
-									<div className="bg-muted/30 h-full overflow-hidden rounded-md border p-3">
-										<ReceiptDocument
-											receipt={draftReceiptPreview}
-											template={{ ...receiptTemplate, documentTitle }}
-											className="qb-receipt-preview-fit w-full"
-										/>
+									<div className="bg-muted/30 rounded-md border p-3">
+										{issuingScope &&
+										formState.companyId &&
+										(formState.invoiceNo || invoiceSeries) ? (
+											<InvoicePdfPreview receipt={draftReceiptPreview} />
+										) : (
+											<p role="status">Loading company invoice settings…</p>
+										)}
 									</div>
 									{setupOptionsError ? (
 										<div className="text-destructive text-xs">{setupOptionsError}</div>
 									) : null}
 								</aside>
 							</div>
-							{formError ? <div className="text-destructive mt-4 text-sm">{formError}</div> : null}
 						</div>
 
-						<DialogFooter className="shrink-0 border-t px-6 pb-7 pt-4">
+						{formError ? (
+							<div
+								role="alert"
+								className="text-destructive bg-destructive/5 shrink-0 border-t px-6 py-3 text-sm"
+							>
+								{formError}
+							</div>
+						) : null}
+						<DialogFooter className="shrink-0 border-t px-6 pt-4 pb-7">
 							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
 								Cancel
 							</Button>
@@ -2844,14 +2843,17 @@ export default function SalesInvoicePage() {
 								type="button"
 								onClick={submitForm}
 								disabled={
-									createMutation.isPending || updateMutation.isPending || postMutation.isPending
+									!issuingScope ||
+									createMutation.isPending ||
+									updateMutation.isPending ||
+									postMutation.isPending
 								}
 							>
 								{formMode === "edit"
-									? "Save Draft"
+									? "Save Changes"
 									: formState.salesType === "cash"
 										? "Create Paid Invoice"
-										: "Create Draft"}
+										: "Create Invoice"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -2879,7 +2881,10 @@ export default function SalesInvoicePage() {
 							) : null}
 							{modalInvoicePreview ? (
 								<div className="bg-background rounded-lg border p-4">
-									<ReceiptDocument receipt={modalInvoicePreview} template={receiptTemplate} />
+									<InvoicePdfPreview
+										invoiceId={detailId ?? undefined}
+										onExport={() => recordPrintMutation.mutateAsync({ id: detailId!, mode: "pdf" })}
+									/>
 								</div>
 							) : null}
 						</div>
@@ -2888,26 +2893,34 @@ export default function SalesInvoicePage() {
 							<Button type="button" variant="outline" onClick={() => setDetailId(null)}>
 								Close
 							</Button>
-							{modalInvoicePreview ? (
-								<div className="flex flex-wrap gap-2">
-									<Button
-										type="button"
-										variant="outline"
-										onClick={() => exportInvoiceDocument(modalInvoicePreview, "download")}
-									>
-										Download
-									</Button>
-									<Button
-										type="button"
-										onClick={() => exportInvoiceDocument(modalInvoicePreview, "pdf")}
-									>
-										Export PDF
-									</Button>
-								</div>
-							) : null}
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
+
+				{createItemLineId && (
+					<ProductsServicesManager
+						inlineCreate={{
+							type: formState.documentType === "service_invoice" ? "Service" : "Product",
+							onClose: () => setCreateItemLineId(null),
+							onCreated: async id => {
+								try {
+									const options = await loadInvoiceSetupOptions()
+									setSetupOptions(options)
+									if (options.items.some(item => item.id === id))
+										updateLine(createItemLineId, "productServiceId", id, options)
+									else
+										setFormError(
+											"Item saved. Activate it in Products & Services before adding it to an invoice."
+										)
+								} catch {
+									setFormError(
+										"Item saved, but the catalog could not refresh. Reopen the invoice to load it."
+									)
+								}
+							},
+						}}
+					/>
+				)}
 
 				<SourceDocumentOcrDialog
 					type="invoices"

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { sql } from "drizzle-orm"
 
-import { createDBClient } from "@repo/db/client"
+import { createDBClient, type DBClient } from "@repo/db/client"
 
 import { getAuthUrl } from "@/services/better-auth/lib/utils"
 
@@ -32,7 +32,7 @@ async function getSessionFromRequest(
 	}
 }
 
-async function getCompanyId(db: ReturnType<typeof createDBClient>, userId: string) {
+async function getCompanyId(db: DBClient, userId: string) {
 	return (
 		rows<{ id: string }>(
 			await db.execute(sql`SELECT company_id AS id FROM users WHERE id = ${userId} LIMIT 1`)
@@ -221,10 +221,13 @@ export async function GET(request: NextRequest) {
 		return NextResponse.json({ records })
 	} catch (error) {
 		console.error("[pos-terminals GET]", error)
-		return NextResponse.json({
-			records: [],
-			message: "POS terminals could not be loaded from the database.",
-		})
+		return NextResponse.json(
+			{
+				records: [],
+				message: "POS terminals could not be loaded from the database.",
+			},
+			{ status: 500 }
+		)
 	}
 }
 
@@ -233,46 +236,75 @@ export async function POST(request: NextRequest) {
 	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
-		const db = createDBClient()
-		const companyId = await getCompanyId(db, session.user.id)
-		if (!companyId)
-			return NextResponse.json({ message: "No company found for user." }, { status: 409 })
+		const database = createDBClient()
+		return await database.transaction(async db => {
+			const companyId = await getCompanyId(db, session.user.id)
+			if (!companyId)
+				return NextResponse.json({ message: "No company found for user." }, { status: 409 })
 
-		const body = (await request.json()) as Record<string, unknown>
-		const id = body.id as string | undefined
-		const mode = body.mode as string | undefined
-		const now = new Date()
-		const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
-		const isOnline = String(body.onlineStatus ?? "Online") === "Online"
-		const isTrainingModeDisabled = String(body.trainingMode ?? "Disabled") === "Disabled"
+			const body = (await request.json()) as Record<string, unknown>
+			const id = body.id as string | undefined
+			const mode = body.mode as string | undefined
+			if (mode === "edit" && (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) {
+				return NextResponse.json(
+					{ message: "A valid record ID is required for editing." },
+					{ status: 400 }
+				)
+			}
+			const now = new Date()
+			const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
+			const isOnline = String(body.onlineStatus ?? "Online") === "Online"
+			const isTrainingModeDisabled = String(body.trainingMode ?? "Disabled") === "Disabled"
 
-		const branchName = String(body.branch ?? "")
-		const branch = rows<{ id: number }>(
-			await db.execute(sql`
+			const branchName = String(body.branch ?? "")
+			const branch = rows<{ id: number }>(
+				await db.execute(sql`
 				SELECT b.id
 				FROM branches b
 				WHERE b.company_id = ${companyId} AND b.name = ${branchName}
 				LIMIT 1
 			`)
-		)[0]
+			)[0]
 
-		if (!branch?.id) {
-			return NextResponse.json(
-				{ message: `Branch "${branchName}" not found. Create the branch first.` },
-				{ status: 409 }
-			)
-		}
+			if (!branch?.id) {
+				return NextResponse.json(
+					{ message: `Branch "${branchName}" not found. Create the branch first.` },
+					{ status: 409 }
+				)
+			}
 
-		const branchId = branch.id
-		const seqPrefix = body.sequencePrefix ? String(body.sequencePrefix) : null
-		const seqStart = body.sequenceStart ? Number(body.sequenceStart) : null
-		const seqEnd = body.sequenceEnd ? Number(body.sequenceEnd) : null
-		const seqNext = body.sequenceNext ? Number(body.sequenceNext) : null
-		const seriesAtpNo = body.seriesAtpNo ? String(body.seriesAtpNo) : null
-		const seriesPtuNo = body.seriesPtuNo ? String(body.seriesPtuNo) : null
+			const branchId = branch.id
+			const seqPrefix = body.sequencePrefix ? String(body.sequencePrefix) : null
+			const seqStart = body.sequenceStart ? Number(body.sequenceStart) : null
+			const seqEnd = body.sequenceEnd ? Number(body.sequenceEnd) : null
+			const seqNext = body.sequenceNext ? Number(body.sequenceNext) : null
+			const hasSeries = [
+				body.sequencePrefix,
+				body.sequenceStart,
+				body.sequenceEnd,
+				body.sequenceNext,
+			].some(value => value !== undefined && value !== null && value !== "")
+			if (
+				hasSeries &&
+				(!seqPrefix?.trim() ||
+					![seqStart, seqEnd, seqNext].every(
+						value => typeof value === "number" && Number.isSafeInteger(value) && value > 0
+					) ||
+					seqStart! > seqNext! ||
+					seqNext! > seqEnd!)
+			) {
+				return NextResponse.json(
+					{
+						message: "Provide a series prefix and positive start, next, and end numbers in order.",
+					},
+					{ status: 400 }
+				)
+			}
+			const seriesAtpNo = body.seriesAtpNo ? String(body.seriesAtpNo) : null
+			const seriesPtuNo = body.seriesPtuNo ? String(body.seriesPtuNo) : null
 
-		if (mode === "edit" && id) {
-			await db.execute(sql`
+			if (mode === "edit" && id) {
+				const updated = await db.execute(sql`
 				UPDATE pos_terminals
 				SET
 					branch_id                  = ${branchId},
@@ -294,9 +326,17 @@ export async function POST(request: NextRequest) {
 					notes                      = ${body.notes ? String(body.notes) : null},
 					updated_at                 = ${now}
 				WHERE id = ${Number(id)}
+				  AND branch_id IN (SELECT id FROM branches WHERE company_id = ${companyId})
+				RETURNING id
 			`)
-		} else {
-			await db.execute(sql`
+				if (rows(updated).length === 0) {
+					return NextResponse.json(
+						{ message: "Record not found in your company." },
+						{ status: 404 }
+					)
+				}
+			} else {
+				await db.execute(sql`
 				INSERT INTO pos_terminals (
 					branch_id, terminal_code, machine_identification_no,
 					serial_no, model, permit_to_use_no, accreditation_no,
@@ -326,55 +366,50 @@ export async function POST(request: NextRequest) {
 					${now}
 				)
 			`)
-		}
-
-		// Sync the primary invoice series in document_series when prefix/range is provided.
-		if (seqPrefix && seqStart && seqEnd && seqNext) {
-			// Resolve the terminal id (for insert: last inserted; for edit: id from body).
-			const terminalId =
-				mode === "edit" && id
-					? Number(id)
-					: (rows<{ id: number }>(
-							await db.execute(sql`
-									SELECT id FROM pos_terminals
-									WHERE terminal_code = ${String(body.terminalCode ?? "")}
-									  AND branch_id    = ${branchId}
-									LIMIT 1
-								`)
-						)[0]?.id ?? null)
-
-			if (terminalId) {
-				await db.execute(sql`
-					INSERT INTO document_series (
-						company_id, branch_id, terminal_id,
-						document_type, document_title,
-						prefix, start_no, next_no, end_no,
-						atp_no, ptu_no,
-						is_vat, is_primary, status, is_active,
-						created_at, updated_at
-					)
-					VALUES (
-						${companyId}, ${branchId}, ${terminalId},
-						'sales_invoice', 'Sales Invoice',
-						${seqPrefix}, ${seqStart}, ${seqNext}, ${seqEnd},
-						${seriesAtpNo}, ${seriesPtuNo},
-						true, true, 'active', true,
-						${now}, ${now}
-					)
-					ON CONFLICT (terminal_id, document_type) WHERE is_active = true
-					DO UPDATE SET
-						prefix     = EXCLUDED.prefix,
-						start_no   = EXCLUDED.start_no,
-						next_no    = EXCLUDED.next_no,
-						end_no     = EXCLUDED.end_no,
-						atp_no     = COALESCE(EXCLUDED.atp_no, document_series.atp_no),
-						ptu_no     = COALESCE(EXCLUDED.ptu_no, document_series.ptu_no),
-						updated_at = EXCLUDED.updated_at
-				`)
 			}
-		}
 
-		return NextResponse.json({ ok: true })
+			// The canonical series has a company-level primary index, not a
+			// (terminal_id, document_type) unique index. Serialize company series
+			// changes and upsert this terminal's series without replacing its primary.
+			if (seqPrefix && seqStart && seqEnd && seqNext) {
+				await db.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`)
+				const terminalId =
+					mode === "edit" && id
+						? Number(id)
+						: rows<{ id: number }>(
+								await db.execute(sql`SELECT id FROM pos_terminals
+					WHERE terminal_code = ${String(body.terminalCode ?? "")} AND branch_id = ${branchId} LIMIT 1`)
+							)[0]?.id
+				if (terminalId) {
+					await db.execute(sql`
+					WITH updated AS (
+						UPDATE document_series SET
+							prefix = ${seqPrefix}, start_no = ${seqStart},
+							next_no = GREATEST(next_no, ${seqNext}), end_no = ${seqEnd},
+							atp_no = COALESCE(${seriesAtpNo}, atp_no),
+							ptu_no = COALESCE(${seriesPtuNo}, ptu_no), updated_at = ${now}
+						WHERE company_id = ${companyId} AND terminal_id = ${terminalId}
+							AND document_type = 'sales_invoice' AND is_active = true
+						RETURNING id
+					)
+					INSERT INTO document_series (
+						company_id, branch_id, terminal_id, document_type, document_title,
+						prefix, start_no, next_no, end_no, atp_no, ptu_no,
+						is_vat, is_primary, status, is_active, created_at, updated_at
+					)
+					SELECT ${companyId}, ${branchId}, ${terminalId}, 'sales_invoice', 'Sales Invoice',
+						${seqPrefix}, ${seqStart}, ${seqNext}, ${seqEnd}, ${seriesAtpNo}, ${seriesPtuNo},
+						true, NOT EXISTS (
+							SELECT 1 FROM document_series WHERE company_id = ${companyId}
+							AND document_type = 'sales_invoice' AND is_primary = true AND is_active = true
+						), 'active', true, ${now}, ${now}
+					WHERE NOT EXISTS (SELECT 1 FROM updated)
+				`)
+				}
+			}
+
+			return NextResponse.json({ ok: true })
+		})
 	} catch (error) {
 		const msg = error instanceof Error ? error.message : ""
 		if (msg.includes("duplicate key") || msg.includes("unique constraint")) {

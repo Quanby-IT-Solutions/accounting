@@ -1,0 +1,80 @@
+import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
+
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
+	CanonicalPostingService: class {},
+}))
+jest.mock("@/modules/v1/payments/payments.service", () => ({ PaymentsService: class {} }))
+
+describe("receipt template company access", () => {
+	function fixture(companyId: string | null) {
+		const service = new SalesInvoiceOfficialReceiptService({} as never, {} as never)
+		const query = {
+			from: jest.fn().mockReturnThis(),
+			where: jest.fn().mockReturnThis(),
+			limit: jest.fn().mockResolvedValue([{ companyId }]),
+		}
+		Object.defineProperty(service, "db", { value: { select: () => query } })
+		const company = jest.spyOn(service as any, "getCompany").mockResolvedValue({
+			id: "own-company",
+			legalName: "Own Company",
+			tradeName: "Own",
+			tin: "123",
+			businessAddress: "Own address",
+		})
+		return { service, query, company }
+	}
+	it("rejects reads and writes for another company before loading its data", async () => {
+		const { service, company } = fixture("own-company")
+		await expect(service.getTemplate("other-company", "vat_invoice", "actor")).rejects.toThrow(
+			"company workspace"
+		)
+		await expect(
+			service.updateTemplate({ companyId: "other-company" } as never, "actor")
+		).rejects.toThrow("company workspace")
+		expect(company).not.toHaveBeenCalled()
+	})
+	it("does not fall back to demo data for an unassigned account", async () => {
+		const { service, company } = fixture(null)
+		await expect(
+			service.getTemplate("quanby-company-demo", "vat_invoice", "actor")
+		).rejects.toThrow("not assigned")
+		expect(company).not.toHaveBeenCalled()
+	})
+	it("loads the assigned company's profile when no template has been saved", async () => {
+		const { service, query } = fixture("own-company")
+		query.limit.mockResolvedValueOnce([{ companyId: "own-company" }]).mockResolvedValueOnce([])
+		const result = await service.getTemplate("own-company", "vat_invoice", "actor")
+		expect(result.companyId).toBe("own-company")
+		expect(result.sellerRegisteredName).toBe("Own Company")
+	})
+	it("replaces historical demo identity with the actual company and keeps empty profiles neutral", () => {
+		const { service } = fixture("own-company")
+		const company = {
+			id: "own-company",
+			legalName: "Cedar Company",
+			tradeName: "Cedar",
+			tin: "815-234-567-890",
+			businessAddress: "81 Test Street",
+		}
+		const map = (service as any).mapReceiptTemplate.bind(service)
+		const legacy = map(
+			{
+				companyId: "own-company",
+				templateType: "vat_invoice",
+				brandName: "Quanby",
+				sellerRegisteredName: "Quanby Solutions Inc.",
+				sellerTin: "000-000-000-000",
+				sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+			},
+			company,
+			"vat_invoice"
+		)
+		expect(legacy.sellerRegisteredName).toBe("Cedar Company")
+		expect(legacy.sellerTin).toBe(company.tin)
+		expect(legacy.sellerAddress).toBe(company.businessAddress)
+		const blank = map(null, { id: "blank" }, "vat_invoice")
+		expect(blank.sellerRegisteredName).toBe("")
+		expect(blank.logoUrl).toBe("")
+	})
+})

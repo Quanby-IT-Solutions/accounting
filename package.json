@@ -30,7 +30,8 @@
 		"lint:ws": "pnpm dlx sherif@latest",
 		"postinstall": "pnpm lint:ws",
 		"test:e2e": "turbo run test:e2e",
-		"typecheck": "turbo run typecheck"
+		"typecheck": "turbo run typecheck",
+		"db:seed:empty": "pnpm --filter @repo/db seed:empty"
 	},
 	"devDependencies": {
 		"@repo/prettier-config": "workspace:*",

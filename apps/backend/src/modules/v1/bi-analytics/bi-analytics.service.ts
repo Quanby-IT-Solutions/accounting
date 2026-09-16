@@ -517,8 +517,8 @@ function matchesSalesInvoiceFilters(
 	if (status === "draft" || status === "voided" || status === "cancelled") return false
 	if (getYearFromDate(row.transactionDate) !== filters.fiscalYear) return false
 	if (!isWithinDateRange(row.transactionDate, filters)) return false
-	if (branchIds.size > 0 && !branchIds.has(row.branchId)) return false
-	if (terminalIds.size > 0 && !terminalIds.has(row.terminalId)) return false
+	if (branchIds.size > 0 && (!row.branchId || !branchIds.has(row.branchId))) return false
+	if (terminalIds.size > 0 && (!row.terminalId || !terminalIds.has(row.terminalId))) return false
 	if (customerIds.size > 0 && (!row.customerId || !customerIds.has(row.customerId))) return false
 	return true
 }

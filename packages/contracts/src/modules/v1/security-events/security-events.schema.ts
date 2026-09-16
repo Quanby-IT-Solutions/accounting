@@ -4,6 +4,7 @@ import { APP_ROLES } from "../../../app-roles.js"
 import { UserRoleSchema } from "../users/users.schema.js"
 
 export const SECURITY_EVENT_TYPES = [
+	"seed_completed",
 	"account_change",
 	"account_deactivated",
 	"account_deleted",

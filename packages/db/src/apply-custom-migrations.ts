@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "./client.js"
 
 const db = createDBClient()
+
+await db.execute(sql.raw(readFileSync(new URL("./migrations/20260916110000_company_setup_initialization.sql", import.meta.url), "utf8")))
+
+await db.execute(sql.raw(readFileSync(new URL("./migrations/20260916123000_accounting_invoice_optional_pos.sql", import.meta.url), "utf8")))
 
 // Password expiry has been retired. Clear only records that were created by the
 // former expiry policy; an explicit administrator-set must-change flag with no

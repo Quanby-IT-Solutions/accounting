@@ -1,4 +1,4 @@
-import { type NextRequest, NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -31,9 +31,9 @@ const TYPE_FROM_DB: Record<string, string> = {
 
 const TYPE_TO_DB: Record<string, string> = {
 	"Walk-in": "walk_in",
-	Individual: "individual",
-	Company: "company",
-	Government: "government",
+	"Individual": "individual",
+	"Company": "company",
+	"Government": "government",
 }
 
 const AR_FROM_DB: Record<string, string> = {
@@ -46,14 +46,13 @@ const AR_FROM_DB: Record<string, string> = {
 const AR_TO_DB: Record<string, string> = {
 	"Cash Only": "cash_only",
 	"Good Standing": "good_standing",
-	Watchlist: "watchlist",
-	Blocked: "blocked",
+	"Watchlist": "watchlist",
+	"Blocked": "blocked",
 }
 
 export async function GET() {
 	const session = await getSession()
-	if (!session)
-		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
+	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
 		const db = createDBClient()
@@ -115,17 +114,19 @@ export async function GET() {
 		return NextResponse.json({ records })
 	} catch (error) {
 		console.error("[customers GET]", error)
-		return NextResponse.json({
-			records: [],
-			message: "Customers could not be loaded from the database.",
-		})
+		return NextResponse.json(
+			{
+				records: [],
+				message: "Customers could not be loaded from the database.",
+			},
+			{ status: 500 }
+		)
 	}
 }
 
 export async function POST(request: NextRequest) {
 	const session = await getSession()
-	if (!session)
-		return NextResponse.json({ message: "Authentication required." }, { status: 401 })
+	if (!session) return NextResponse.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
 		const db = createDBClient()
@@ -136,6 +137,12 @@ export async function POST(request: NextRequest) {
 		const body = (await request.json()) as Record<string, unknown>
 		const id = body.id as string | undefined
 		const mode = body.mode as string | undefined
+		if (mode === "edit" && (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) {
+			return NextResponse.json(
+				{ message: "A valid record ID is required for editing." },
+				{ status: 400 }
+			)
+		}
 		const now = new Date()
 		const isActive = String(body.status ?? "Active") !== "Archived"
 		const customerType = TYPE_TO_DB[String(body.type ?? "Individual")] ?? "individual"
@@ -157,7 +164,7 @@ export async function POST(request: NextRequest) {
 					)
 			}
 
-			await db.execute(sql`
+			const updated = await db.execute(sql`
 				UPDATE customers
 				SET
 					customer_no  = ${String(body.customerNo ?? "")},
@@ -173,7 +180,11 @@ export async function POST(request: NextRequest) {
 					is_active    = ${isActive},
 					updated_at   = ${now}
 				WHERE id = ${Number(id)} AND company_id = ${companyId}
+				RETURNING id
 			`)
+			if (rows(updated).length === 0) {
+				return NextResponse.json({ message: "Record not found in your company." }, { status: 404 })
+			}
 		} else {
 			await db.execute(sql`
 				INSERT INTO customers (
@@ -217,9 +228,6 @@ export async function POST(request: NextRequest) {
 				{ status: 409 }
 			)
 		}
-		return NextResponse.json(
-			{ message: combined || "Unable to save customer." },
-			{ status: 500 }
-		)
+		return NextResponse.json({ message: combined || "Unable to save customer." }, { status: 500 })
 	}
 }

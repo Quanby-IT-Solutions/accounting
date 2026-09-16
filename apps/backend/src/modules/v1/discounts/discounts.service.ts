@@ -641,7 +641,7 @@ export class DiscountsService {
 		tx: any,
 		input: {
 			companyId: string
-			branchId: number
+			branchId: number | null
 			customerId: number | null
 			discountId: number
 			invoiceId: number
@@ -754,7 +754,7 @@ export class DiscountsService {
 		tx: any,
 		input: {
 			companyId: string
-			branchId: number
+			branchId: number | null
 			userId: string | null
 			action: "create" | "update" | "post" | "void"
 			entityId: string

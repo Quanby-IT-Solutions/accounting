@@ -17,7 +17,8 @@ type Preview = V1Outputs["salesInvoices"]["preview"]
 export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): ReceiptPreviewData {
 	return {
 		documentNo: preview.receiptNo || invoice.primaryDocumentNo,
-		documentLabel: "Service Invoice",
+		documentLabel: invoice.documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice",
+		isDraft: invoice.status === "draft",
 		companyId: invoice.companyId,
 		sellerRegisteredName: preview.taxpayerName,
 		sellerTradeName: preview.tradeName,
@@ -50,7 +51,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		oscaPwdIdNo: preview.oscaPwdIdNo ?? "",
 		cardholderSignature: preview.cardholderSignature ?? "",
 		transactionDate: preview.transactionDate ?? "",
-		salesType: Number(preview.summary.balanceDue) > 0 ? "credit" : "cash",
+		salesType: invoice.salesType ?? (Number(preview.summary.balanceDue) > 0 ? "credit" : "cash"),
 		paymentRecorded: preview.payments.length > 0,
 		amountPaid: Math.max(
 			Number(preview.summary.grandTotal) - Number(preview.summary.balanceDue),
@@ -96,6 +97,13 @@ export async function buildQlegalInvoiceHtml(
 	preview: Preview,
 	template: ReceiptTemplateSettings
 ) {
+	return buildInvoicePdfHtml(qlegalReceiptPreview(invoice, preview), template)
+}
+
+export async function buildInvoicePdfHtml(
+	receipt: ReceiptPreviewData,
+	template: ReceiptTemplateSettings
+) {
 	const assets = resolve(__dirname, "../../../assets")
 	const [regular, bold, defaultLogo] = await Promise.all([
 		readFile(resolve(assets, "fonts/LiberationSans-Regular.ttf")),
@@ -104,12 +112,12 @@ export async function buildQlegalInvoiceHtml(
 	])
 	const settings = {
 		...template,
-		documentTitle: "Service Invoice",
+		documentTitle: receipt.documentLabel || template.documentTitle,
 		logoUrl: template.logoUrl || "/quanby.png",
 	}
 	// Embed after template sanitization: the UI intentionally limits saved URLs
 	// to 1,000 characters, while an embedded PNG is substantially larger.
-	return buildReceiptExportHtml(qlegalReceiptPreview(invoice, preview), settings)
+	return buildReceiptExportHtml(receipt, settings)
 		.replace('src="/quanby.png"', `src="data:image/png;base64,${defaultLogo.toString("base64")}"`)
 		.replace(
 			"</style>",
@@ -132,7 +140,10 @@ export async function buildQlegalInvoiceHtml(
 		.qb-receipt-preview-fit .qb-receipt-validity { max-width: 100%; }
 		</style>`
 		)
-		.replace("<body>", '<body><div class="qb-receipt-preview-fit">')
+		.replace(
+			"<body>",
+			`<body>${receipt.isDraft ? '<div style="position:fixed;top:43%;left:12%;transform:rotate(-25deg);font:bold 34px Arial;color:#64748b;opacity:0.14;z-index:10">DRAFT - NOT ISSUED</div>' : ""}<div class="qb-receipt-preview-fit">`
+		)
 		.replace("</body>", "</div></body>")
 }
 
@@ -142,7 +153,14 @@ export async function renderQlegalInvoicePdf(
 	preview: Preview,
 	template: ReceiptTemplateSettings
 ): Promise<Buffer> {
-	const html = await buildQlegalInvoiceHtml(invoice, preview, template)
+	return renderInvoicePdf(qlegalReceiptPreview(invoice, preview), template)
+}
+
+export async function renderInvoicePdf(
+	receipt: ReceiptPreviewData,
+	template: ReceiptTemplateSettings
+): Promise<Buffer> {
+	const html = await buildInvoicePdfHtml(receipt, template)
 	const browser = await chromium.launch({
 		headless: true,
 		executablePath: process.env.INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH || undefined,
@@ -156,6 +174,12 @@ export async function renderQlegalInvoicePdf(
 			.split(",")
 			.map(origin => origin.trim())
 			.filter(Boolean)
+		const bucket = process.env.AWS_S3_BUCKET_NAME || process.env.S3_BUCKET_NAME
+		if (bucket && /^[a-z0-9.-]+$/.test(bucket)) {
+			assetOrigins.push(`https://${bucket}.s3.amazonaws.com`)
+			if (process.env.AWS_REGION)
+				assetOrigins.push(`https://${bucket}.s3.${process.env.AWS_REGION}.amazonaws.com`)
+		}
 		// Only explicitly trusted company image origins may be requested. Default
 		// branding and fonts are embedded; scripts, stylesheets and frames never load.
 		await page.route("**/*", async route => {

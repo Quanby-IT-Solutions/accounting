@@ -7,21 +7,6 @@ import {
 } from "../components/setup-module-page"
 import { CHART_OF_ACCOUNT_RECORDS } from "./chart-of-account-records"
 
-const REQUIRED_ACCOUNT_CODES = [
-	"1010", // Cash on Hand
-	"1020", // Cash in Bank
-	"1100", // Accounts Receivable
-	"1300", // Inventory
-	"2000", // Accounts Payable
-	"2100", // Output VAT Payable
-	"3100", // Retained Earnings
-	"4000", // Sales Revenue
-	"4010", // Service Revenue
-	"4020", // Sales Returns
-	"4030", // Sales Discounts
-	"5000", // Cost of Sales
-]
-
 async function loadChartOfAccounts(): Promise<SetupRecord[]> {
 	const response = await fetch("/api/setup/module-records?module=chart-of-accounts", {
 		cache: "no-store",
@@ -32,36 +17,18 @@ async function loadChartOfAccounts(): Promise<SetupRecord[]> {
 }
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
-	const activeCodes = new Set(
-		rows.filter(row => row.status === "Active").map(row => row.accountCode)
-	)
-	const missing = REQUIRED_ACCOUNT_CODES.filter(code => !activeCodes.has(code))
-	const allPostingActive = REQUIRED_ACCOUNT_CODES.every(code =>
-		rows.some(row => row.accountCode === code && row.isPostingAccount === "Yes")
-	)
+	const active = rows.filter(row => row.status === "Active")
 	return [
 		{
-			label: "All 12 required system accounts active",
+			label: "Company accounts configured",
 			detail:
-				missing.length === 0
-					? "All required POS posting accounts are active."
-					: `Missing: ${missing.join(", ")}.`,
-			met: missing.length === 0,
-		},
-		{
-			label: "Posting accounts enabled",
-			detail: "Required accounts are marked as posting accounts.",
-			met: allPostingActive,
+				"At least one active posting account is required. Custom account codes are supported.",
+			met: active.some(row => row.isPostingAccount === "Yes"),
 		},
 		{
 			label: "Normal balances assigned",
-			detail: "Every active account has a debit or credit normal balance.",
-			met: rows.filter(row => row.status === "Active").every(row => Boolean(row.normalBalance)),
-		},
-		{
-			label: "Output VAT account active",
-			detail: "Account 2100 is active and available for tax configuration.",
-			met: rows.some(row => row.accountCode === "2100" && row.status === "Active"),
+			detail: "Active accounts have a debit or credit normal balance.",
+			met: active.length > 0 && active.every(row => Boolean(row.normalBalance)),
 		},
 	]
 }
@@ -117,9 +84,9 @@ export default function ChartOfAccountsPage() {
 					required: true,
 					options: ["Yes", "No"],
 				},
-				{ key: "postingUse", label: "Posting Use", required: true },
-				{ key: "taxMapping", label: "Tax Mapping" },
-				{ key: "requiredUse", label: "Required Use" },
+				{ key: "postingUse", label: "Posting Use", readOnly: true },
+				{ key: "taxMapping", label: "Tax Mapping", readOnly: true },
+				{ key: "requiredUse", label: "Required Use", readOnly: true },
 				{ key: "accountNotes", label: "Notes", type: "textarea" },
 			]}
 			metrics={rows => [
@@ -134,9 +101,11 @@ export default function ChartOfAccountsPage() {
 					detail: "Accounts available for posting.",
 				},
 				{
-					label: "System Accounts",
-					value: `${REQUIRED_ACCOUNT_CODES.filter(code => rows.some(row => row.accountCode === code && row.status === "Active")).length}/${REQUIRED_ACCOUNT_CODES.length}`,
-					detail: "Required system account coverage.",
+					label: "Posting Accounts",
+					value: String(
+						rows.filter(row => row.status === "Active" && row.isPostingAccount === "Yes").length
+					),
+					detail: "Active company accounts enabled for posting.",
 				},
 				{
 					label: "Review Items",

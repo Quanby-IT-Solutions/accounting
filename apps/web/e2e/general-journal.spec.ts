@@ -2,14 +2,18 @@ import { expect, test, type Page } from "@playwright/test"
 
 test.describe.configure({ retries: 2 })
 
-const API = "http://localhost:3000/api/v1"
+const API = "/api/v1"
 
 async function loginAsSuperAdministrator(page: Page) {
 	let lastError: unknown
 	for (let attempt = 0; attempt < 4; attempt++) {
 		try {
 			await page.goto("/login")
-			await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
+			await page.getByRole("button", { name: "Open demo accounts" }).click()
+			await page
+				.getByRole("dialog")
+				.getByRole("button", { name: /Complete demo/i })
+				.click()
 			await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
 			await page.waitForLoadState("domcontentloaded").catch(() => undefined)
 			return
@@ -95,7 +99,12 @@ test("direct route load shows the journal workspace and seeded entries", async (
 	await expect(page.getByRole("button", { name: /^Reversed \(/ })).toBeVisible()
 	// Manual-only-for-Super-Administrator: the create action is available when logged in as one.
 	await expect(page.getByRole("button", { name: "New Journal" })).toBeVisible()
-	await expect(page.getByText(/JE-\d{4}-\d{4}/).first()).toBeVisible({ timeout: 20_000 })
+	await page
+		.getByPlaceholder("Search by reference, period, description, or source…")
+		.fill("JE-BOOK-0001")
+	await expect(page.getByText("JE-BOOK-0001", { exact: false }).first()).toBeVisible({
+		timeout: 20_000,
+	})
 })
 
 test("journal register exposes the workbook-aligned fields", async ({ page }) => {

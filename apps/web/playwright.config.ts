@@ -16,7 +16,7 @@ export default defineConfig({
 	workers: 1,
 	reporter: [["list"]],
 	use: {
-		baseURL: "http://localhost:3001",
+		baseURL: process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3001",
 		trace: "off",
 		screenshot: "off",
 		video: "off",
@@ -27,18 +27,20 @@ export default defineConfig({
 			use: { ...devices["Desktop Chrome"], ...localChromeLaunchOptions },
 		},
 	],
-	webServer: [
-		{
-			command: "pnpm --filter @repo/backend dev",
-			url: "http://localhost:3000/api/v1/spec.json",
-			reuseExistingServer: !process.env.CI,
-			timeout: 120_000,
-		},
-		{
-			command: "pnpm --filter @repo/web exec next dev --turbopack -p 3001 -H localhost",
-			url: "http://localhost:3001",
-			reuseExistingServer: !process.env.CI,
-			timeout: 120_000,
-		},
-	],
+	webServer: process.env.PLAYWRIGHT_BASE_URL
+		? undefined
+		: [
+				{
+					command: "pnpm --filter @repo/backend dev",
+					url: "http://localhost:3000/api/v1/spec.json",
+					reuseExistingServer: !process.env.CI,
+					timeout: 120_000,
+				},
+				{
+					command: "pnpm --filter @repo/web exec next dev --turbopack -p 3001 -H localhost",
+					url: "http://localhost:3001",
+					reuseExistingServer: !process.env.CI,
+					timeout: 120_000,
+				},
+			],
 })

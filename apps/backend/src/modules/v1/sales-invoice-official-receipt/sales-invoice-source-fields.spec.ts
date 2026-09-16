@@ -1,8 +1,9 @@
-import { CreateSalesInvoiceSchema } from "../../../../../../packages/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 import {
 	buildReceiptDocumentMarkup,
 	DEFAULT_RECEIPT_TEMPLATE,
-} from "../../../../../web/features/sales-invoice-official-receipt/lib/receipt-template"
+} from "@repo/contracts/receipt-template"
+
+import { CreateSalesInvoiceSchema } from "../../../../../../packages/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 
 describe("sales invoice source-document contract", () => {
 	const validInput = {
