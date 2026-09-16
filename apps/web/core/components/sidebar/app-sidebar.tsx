@@ -184,7 +184,7 @@ function getQuanbySections(
 	].filter(item => item !== null)
 
 	const birForms = BIR_FORM_CATALOG.filter(
-		form => birFormAutomation(form.formNo) !== "manual_source_required"
+		form => form.slug !== "2551q" && birFormAutomation(form.formNo) !== "manual_source_required"
 	)
 		.map(form =>
 			routeItem(
